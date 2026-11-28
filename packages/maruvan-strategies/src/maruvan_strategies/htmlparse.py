@@ -1,0 +1,188 @@
+"""Link and text extraction from HTML, CSS and sitemaps for crawling."""
+
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from typing import Literal
+from urllib.parse import urljoin
+
+LinkKind = Literal["page", "requisite"]
+
+_SKIP_SCHEMES = ("mailto:", "javascript:", "data:", "tel:", "about:", "blob:", "#")
+_CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""", re.IGNORECASE)
+_CSS_IMPORT = re.compile(r"""@import\s+(?:url\()?\s*['"]([^'"]+)['"]""", re.IGNORECASE)
+_REFRESH = re.compile(r"url\s*=\s*['\"]?([^'\";]+)", re.IGNORECASE)
+_REQUISITE_RELS = frozenset(
+    {
+        "stylesheet",
+        "icon",
+        "shortcut",
+        "apple-touch-icon",
+        "preload",
+        "modulepreload",
+        "manifest",
+        "prefetch",
+    }
+)
+_PAGE_RELS = frozenset({"next", "prev", "alternate", "canonical"})
+_TEXT_SKIP = frozenset({"script", "style", "noscript", "template", "svg"})
+MAX_TEXT = 200_000
+
+
+@dataclass
+class ParsedPage:
+    links: list[tuple[str, LinkKind]] = field(default_factory=list)
+    title: str | None = None
+    lang: str | None = None
+    text: str = ""
+
+
+class _Extractor(HTMLParser):
+    def __init__(self, base_url: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.base = base_url
+        self.page = ParsedPage()
+        self._skip_depth = 0
+        self._in_title = False
+        self._title: list[str] = []
+        self._text: list[str] = []
+        self._text_len = 0
+        self._style: list[str] = []
+        self._in_style = False
+
+    def _add(self, value: str | None, kind: LinkKind) -> None:
+        if not value:
+            return
+        value = value.strip()
+        if not value or value.lower().startswith(_SKIP_SCHEMES):
+            return
+        self.page.links.append((urljoin(self.base, value), kind))
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {k.lower(): (v or "") for k, v in attrs}
+        if tag in _TEXT_SKIP:
+            self._skip_depth += 1
+        if tag == "style":
+            self._in_style = True
+        if tag == "title":
+            self._in_title = True
+        if tag == "html" and a.get("lang"):
+            self.page.lang = a["lang"].split("-")[0].lower()[:8] or None
+        if tag == "base" and a.get("href"):
+            self.base = urljoin(self.base, a["href"])
+        if tag in ("a", "area"):
+            self._add(a.get("href"), "page")
+        elif tag == "link":
+            rels = set(a.get("rel", "").lower().split())
+            if rels & _REQUISITE_RELS:
+                self._add(a.get("href"), "requisite")
+            elif rels & _PAGE_RELS:
+                self._add(a.get("href"), "page")
+        elif tag in ("img", "source"):
+            self._add(a.get("src"), "requisite")
+            for url in parse_srcset(a.get("srcset", "")):
+                self._add(url, "requisite")
+        elif tag in ("script", "embed", "track") or tag in ("iframe", "frame"):
+            self._add(a.get("src"), "requisite")
+        elif tag in ("video", "audio"):
+            self._add(a.get("src"), "requisite")
+            self._add(a.get("poster"), "requisite")
+        elif tag == "object":
+            self._add(a.get("data"), "requisite")
+        elif tag == "input" and a.get("type", "").lower() == "image":
+            self._add(a.get("src"), "requisite")
+        elif tag == "meta" and a.get("http-equiv", "").lower() == "refresh":
+            match = _REFRESH.search(a.get("content", ""))
+            if match:
+                self._add(match.group(1), "page")
+        if "style" in a:
+            for url in css_links(a["style"]):
+                self._add(url, "requisite")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _TEXT_SKIP and self._skip_depth:
+            self._skip_depth -= 1
+        if tag == "style" and self._in_style:
+            self._in_style = False
+            for url in css_links("".join(self._style)):
+                self._add(url, "requisite")
+            self._style = []
+        if tag == "title" and self._in_title:
+            self._in_title = False
+            self.page.title = " ".join("".join(self._title).split()) or None
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self._title.append(data)
+            return
+        if self._in_style:
+            self._style.append(data)
+            return
+        if self._skip_depth or self._text_len >= MAX_TEXT:
+            return
+        chunk = data.strip()
+        if chunk:
+            self._text.append(chunk)
+            self._text_len += len(chunk) + 1
+
+    def finish(self) -> ParsedPage:
+        if self._title and self.page.title is None:
+            self.page.title = " ".join("".join(self._title).split()) or None
+        self.page.text = " ".join(" ".join(self._text).split())[:MAX_TEXT]
+        return self.page
+
+
+def parse_html(text: str, base_url: str) -> ParsedPage:
+    extractor = _Extractor(base_url)
+    try:
+        extractor.feed(text)
+        extractor.close()
+    except Exception:  # broken HTML still yields what was parsed
+        pass
+    return extractor.finish()
+
+
+def css_links(text: str) -> list[str]:
+    found = [m.group(2).strip() for m in _CSS_URL.finditer(text)]
+    found += [m.group(1).strip() for m in _CSS_IMPORT.finditer(text)]
+    return [u for u in found if u and not u.lower().startswith(_SKIP_SCHEMES)]
+
+
+def parse_css(text: str, base_url: str) -> list[str]:
+    return [urljoin(base_url, u) for u in css_links(text)]
+
+
+def parse_srcset(value: str) -> list[str]:
+    urls = []
+    for part in value.split(","):
+        candidate = part.strip().split(" ", 1)[0]
+        if candidate:
+            urls.append(candidate)
+    return urls
+
+
+def parse_sitemap(data: bytes) -> tuple[list[str], list[str]]:
+    """``(page_urls, nested_sitemaps)`` from a sitemap or sitemap index."""
+    try:
+        root = ET.fromstring(data[:20_000_000])
+    except ET.ParseError:
+        return [], []
+    pages: list[str] = []
+    sitemaps: list[str] = []
+    for element in root.iter():
+        if not element.tag.endswith("loc") or not element.text:
+            continue
+        parent_is_index = root.tag.endswith("sitemapindex")
+        (sitemaps if parent_is_index else pages).append(element.text.strip())
+    return pages, sitemaps
+
+
+def robots_sitemaps(text: str) -> list[str]:
+    return [
+        line.split(":", 1)[1].strip()
+        for line in text.splitlines()
+        if line.lower().startswith("sitemap:") and ":" in line
+    ]

@@ -221,6 +221,16 @@ def test_secret_url_params_are_masked(tmp_path: Path, base_url: str) -> None:
         assert b"hunter2" not in gzip.decompress(warc.read_bytes())
 
 
+def test_storage_behind_symlink(tmp_path: Path, base_url: str) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    project = write_project(tmp_path, f"{base_url}/file.bin")
+    result = run(project, link / "storage")
+    assert result.exit_code == 0, result.message
+
+
 def test_lock_prevents_parallel_runs(tmp_path: Path, base_url: str) -> None:
     project = write_project(tmp_path, f"{base_url}/file.bin")
     storage = tmp_path / "storage"

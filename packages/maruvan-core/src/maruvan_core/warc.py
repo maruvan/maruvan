@@ -90,8 +90,13 @@ class WarcRecorder:
         response_headers: Iterable[tuple[str, str]],
         payload: IO[bytes] | None,
         payload_length: int,
+        truncated: str | None = None,
     ) -> dict[str, str]:
-        """Write a response record (with payload) and its request record."""
+        """Write a response record (with payload) and its request record.
+
+        Returns record ids plus ``offset``/``length`` of the response record in ``file``,
+        its ``date`` and ``payload_digest`` (for CDXJ indexes).
+        """
         writer = self._ensure_open()
         target = mask_url(url)
         headers = [
@@ -108,11 +113,71 @@ class WarcRecorder:
             payload=payload if payload is not None else io.BytesIO(b""),
             length=payload_length if payload is not None else 0,
             http_headers=http_headers,
+            warc_headers_dict={"WARC-Truncated": truncated} if truncated else None,
         )
-        writer.write_record(response)
+        offset, length = self._write(writer, response)
         response_id = str(response.rec_headers.get_header("WARC-Record-ID"))
         request_id = self._write_request(writer, method, target, request_headers, response_id)
-        return {"response": response_id, "request": request_id, "file": self.files[-1].name}
+        return {
+            "response": response_id,
+            "request": request_id,
+            "file": self.files[-1].name,
+            "offset": str(offset),
+            "length": str(length),
+            "date": str(response.rec_headers.get_header("WARC-Date")),
+            "payload_digest": str(response.rec_headers.get_header("WARC-Payload-Digest") or ""),
+        }
+
+    def write_revisit(
+        self,
+        *,
+        method: str,
+        url: str,
+        request_headers: Iterable[tuple[str, str]],
+        status: int,
+        reason: str,
+        http_version: str,
+        response_headers: Iterable[tuple[str, str]],
+        payload_digest: str,
+        refers_to_url: str,
+        refers_to_date: str,
+    ) -> dict[str, str]:
+        """Identical payload seen before: write a revisit record instead of the body."""
+        writer = self._ensure_open()
+        target = mask_url(url)
+        headers = [
+            (name, value)
+            for name, value in mask_headers(response_headers)
+            if name.lower() not in DROPPED_RESPONSE_HEADERS
+        ]
+        http_headers = StatusAndHeaders(
+            f"{status} {reason}".strip(), headers, protocol=_protocol(http_version)
+        )
+        record = writer.create_revisit_record(
+            target,
+            payload_digest,
+            mask_url(refers_to_url),
+            refers_to_date,
+            http_headers=http_headers,
+        )
+        offset, length = self._write(writer, record)
+        record_id = str(record.rec_headers.get_header("WARC-Record-ID"))
+        request_id = self._write_request(writer, method, target, request_headers, record_id)
+        return {
+            "revisit": record_id,
+            "request": request_id,
+            "file": self.files[-1].name,
+            "offset": str(offset),
+            "length": str(length),
+            "date": str(record.rec_headers.get_header("WARC-Date")),
+            "payload_digest": payload_digest,
+        }
+
+    def _write(self, writer: WARCWriter, record: object) -> tuple[int, int]:
+        assert self._fh is not None
+        start = self._fh.tell()
+        writer.write_record(record)
+        return start, self._fh.tell() - start
 
     def write_request_and_metadata(
         self,

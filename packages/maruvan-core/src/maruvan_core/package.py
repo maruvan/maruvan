@@ -48,6 +48,9 @@ class PackageWriter:
     """Writes into ``<final>.partial`` and renames to ``<final>`` on finalization (FR-STO-03)."""
 
     def __init__(self, final_dir: Path) -> None:
+        # resolve symlinks once (e.g. /var -> /private/var on macOS) so that all paths
+        # handed out by path() are relative to the same root
+        final_dir = final_dir.resolve()
         self.final_dir = final_dir
         self.root = final_dir.with_name(final_dir.name + ".partial")
         if final_dir.exists():

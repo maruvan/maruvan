@@ -199,7 +199,8 @@ def test_generic_website() -> None:
     assert [(c["resource_type"], c["title"]) for c in result["candidates"]] == [
         ("website", "Example")
     ]
-    assert result["candidates"][0]["strategies"] == []
+    [strategy] = result["candidates"][0]["strategies"]
+    assert strategy["strategy_id"] == "web.site.http" and strategy["recommended"]
 
 
 def test_unreachable_and_not_found() -> None:

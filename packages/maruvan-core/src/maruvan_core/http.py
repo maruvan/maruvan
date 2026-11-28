@@ -49,6 +49,23 @@ class Exchange:
 
 
 @dataclass
+class Captured(Exchange):
+    """A crawl response: any status, possibly truncated."""
+
+    truncated: bool = False
+
+    @property
+    def mime(self) -> str:
+        value = self.header("content-type") or ""
+        return value.split(";", 1)[0].strip().lower()
+
+    @property
+    def location(self) -> str | None:
+        value = self.header("location")
+        return urljoin(self.url, value) if value else None
+
+
+@dataclass
 class Fetched:
     """A bounded GET response used by detection."""
 
@@ -163,6 +180,64 @@ class HttpSession:
                 await response.aclose()
         raise MaruvanError(f"too many redirects starting at {url}")
 
+    async def capture(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: httpx.Timeout | None = None,
+        retries: int | None = None,
+    ) -> Captured:
+        """One GET for crawling: any status is a result, redirects are not followed.
+
+        The body is saved to a temporary file. A body over ``max_bytes`` is cut and marked
+        truncated (WARC-Truncated: length).
+        """
+        request = self._client.build_request(
+            "GET",
+            url,
+            headers={"Accept-Encoding": "identity"},
+            timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
+        )
+        response = await self._send_request(request, stream=True, retries=retries)
+        try:
+            sha256 = hashlib.sha256()
+            sha1 = hashlib.sha1()
+            size = 0
+            truncated = False
+            fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.temp_dir)
+            path = Path(name)
+            try:
+                with open(fd, "wb") as out:
+                    async for chunk in response.aiter_raw(CHUNK):
+                        if max_bytes is not None and size + len(chunk) > max_bytes:
+                            chunk = chunk[: max_bytes - size]
+                            truncated = True
+                        size += len(chunk)
+                        sha256.update(chunk)
+                        sha1.update(chunk)
+                        out.write(chunk)
+                        if truncated:
+                            break
+            except BaseException:
+                path.unlink(missing_ok=True)
+                raise
+        finally:
+            await response.aclose()
+        return Captured(
+            url=str(request.url),
+            status=response.status_code,
+            reason=response.reason_phrase,
+            http_version=response.http_version,
+            request_headers=raw_headers(request.headers),
+            response_headers=raw_headers(response.headers),
+            body_path=path,
+            size=size,
+            sha256=sha256.hexdigest(),
+            sha1=sha1.hexdigest(),
+            truncated=truncated,
+        )
+
     async def download(self, url: str, *, max_bytes: int | None = None) -> Exchange:
         """GET ``url`` following redirects. Redirect hops are recorded immediately."""
         redirects: list[str] = []
@@ -193,7 +268,10 @@ class HttpSession:
         response = await self._send_request(request, stream=False)
         return response
 
-    async def _send_request(self, request: httpx.Request, *, stream: bool) -> httpx.Response:
+    async def _send_request(
+        self, request: httpx.Request, *, stream: bool, retries: int | None = None
+    ) -> httpx.Response:
+        max_retries = self.retries if retries is None else retries
         attempt = 0
         while True:
             attempt += 1
@@ -201,11 +279,11 @@ class HttpSession:
             try:
                 response = await self._client.send(request, stream=stream)
             except httpx.TransportError as exc:
-                if attempt > self.retries:
+                if attempt > max_retries:
                     raise MaruvanError(f"network error for {request.url}: {exc}") from exc
                 await self._pause(self.backoff * 2 ** (attempt - 1), f"network error: {exc}")
                 continue
-            if response.status_code in RETRY_STATUSES and attempt <= self.retries:
+            if response.status_code in RETRY_STATUSES and attempt <= max_retries:
                 delay = _retry_after(response) or self.backoff * 2 ** (attempt - 1)
                 await response.aclose()
                 await self._pause(delay, f"HTTP {response.status_code} for {request.url}")

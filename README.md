@@ -34,6 +34,9 @@ maruvan run project.yaml
   REST API), Telegram-канал и пост, публичная папка Яндекс.Диска, Google Drive, обычный сайт
   и страница;
 - `maruvan project new URL` — черновик `project.yaml` по результатам распознавания;
+- `maruvan run` для стратегии `web.site.http`: обход сайта без JavaScript в WARC с раскладкой
+  WACZ (CDXJ, `pages.jsonl`, `datapackage.json`), с учётом `robots.txt` и `Crawl-delay`,
+  защитой от ловушек, лимитами и дедупликацией (`revisit`);
 - `maruvan run` для стратегии `file.http`: файл по ссылке сохраняется в BagIt-пакет
   с WARC, манифестом `maruvan.json` и нормализованной сущностью; есть `--dry-run`.
   Если стратегия не указана, она выбирается по распознаванию (`--policy recommended`

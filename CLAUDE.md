@@ -26,6 +26,7 @@ Planned, not created yet: `packages/maruvan-server`, `integrations/agent/` (skil
 Core flow of `maruvan run` (direct mode): `runner.py` validates the project, registers it in
 `storage.py`, opens a `PackageWriter` (BagIt, `.partial` then atomic rename), gives the strategy
 a `JobContext` (HTTP session with WARC recording, events), writes entities and `maruvan.json`.
+Web captures go to `data/web/` in WACZ layout (`web.py`: SURT, CDXJ, pages, datapackage).
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
 budget, then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
 `--policy` is exit code 2) and drafts `project.yaml`.
