@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:entity:1.0",
+  "title": "Maruvan normalized entity",
+  "description": "Unit of viewing and search, built from the source layer of a capture. Identity is (project_id, kind, native_id). Spec section 5.3, appendix D.",
+  "type": "object",
+  "required": ["id", "project_id", "kind", "native_id", "raw_ref", "first_seen_capture_id", "last_seen_capture_id", "content_hash"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$" },
+    "project_id": { "type": "string", "pattern": "^prj_[0-9A-HJKMNP-TV-Z]{26}$" },
+    "kind": {
+      "type": "string",
+      "enum": ["page", "post", "message", "comment", "media", "file", "folder", "account", "channel", "video", "playlist", "taxonomy"]
+    },
+    "platform": { "type": ["string", "null"] },
+    "native_id": { "type": "string", "minLength": 1 },
+    "url": { "type": ["string", "null"] },
+    "parent_id": { "$ref": "#/$defs/entityRef" },
+    "thread_id": { "$ref": "#/$defs/entityRef" },
+    "reply_to_id": { "$ref": "#/$defs/entityRef" },
+    "author": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "properties": {
+            "native_id": { "type": ["string", "null"] },
+            "name": { "type": ["string", "null"] },
+            "entity_id": { "$ref": "#/$defs/entityRef" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "created_at": { "$ref": "#/$defs/optionalTimestamp" },
+    "edited_at": { "$ref": "#/$defs/optionalTimestamp" },
+    "title": { "type": ["string", "null"] },
+    "text": { "type": ["string", "null"], "description": "Plain text for search." },
+    "content_html": { "type": ["string", "null"], "description": "Sanitized HTML for display (FR-ENT-04)." },
+    "lang": { "type": ["string", "null"] },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["entity_id"],
+        "properties": { "entity_id": { "$ref": "#/$defs/entityId" }, "role": { "type": "string" } },
+        "additionalProperties": false
+      }
+    },
+    "metrics": { "type": "object", "description": "Platform counters as of the capture: views, forwards, reactions and the like." },
+    "file": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["path", "size", "sha256"],
+          "properties": {
+            "path": { "type": "string", "pattern": "^data/" },
+            "size": { "type": "integer", "minimum": 0 },
+            "mime": { "type": ["string", "null"] },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "source_checksums": { "type": "object", "additionalProperties": { "type": "string" } },
+            "checksum_match": { "type": ["boolean", "null"] }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "extra": { "type": "object", "description": "Platform-specific fields kept without loss (FR-ENT-06)." },
+    "raw_ref": {
+      "type": "object",
+      "required": ["capture_id", "artifact"],
+      "properties": {
+        "capture_id": { "$ref": "#/$defs/captureId" },
+        "artifact": { "type": "string", "pattern": "^data/" },
+        "locator": { "type": ["string", "null"], "description": "line:N for JSONL, WARC-Record-ID, path inside the artifact." }
+      },
+      "additionalProperties": false
+    },
+    "first_seen_capture_id": { "$ref": "#/$defs/captureId" },
+    "last_seen_capture_id": { "$ref": "#/$defs/captureId" },
+    "deleted_detected_at": { "$ref": "#/$defs/optionalTimestamp" },
+    "content_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "entityId": { "type": "string", "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$" },
+    "entityRef": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/entityId" }] },
+    "captureId": { "type": "string", "pattern": "^cap_[0-9A-HJKMNP-TV-Z]{26}$" },
+    "optionalTimestamp": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$" }
+      ]
+    }
+  }
+}

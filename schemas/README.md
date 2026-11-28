@@ -1,0 +1,23 @@
+# maruvan-schemas
+
+JSON Schemas (draft 2020-12) of Maruvan formats. They are the contracts between the core,
+the CLI, the MCP server, plugins and external tools, and they are published so that
+other programs can validate Maruvan files.
+
+| Name | File | Describes |
+|---|---|---|
+| `project` | `project-1.0.schema.json` | Project file `project.yaml` (spec section 5.5, appendix E) |
+| `manifest` | `manifest-1.0.schema.json` | Capture manifest `maruvan.json` (appendix C) |
+| `entity` | `entity-1.0.schema.json` | Normalized entity (section 5.3, appendix D) |
+| `detection` | `detection-1.0.schema.json` | Detection result with candidates and strategy assessments (appendix A) |
+| `event` | `event-1.0.schema.json` | Progress and job events: CLI `--progress json`, SSE, MCP |
+| `describe` | `describe-1.0.schema.json` | Output of `maruvan describe --json` (FR-AGT-01) |
+
+Schema files live in `src/maruvan_schemas/json/`. A breaking change gets a new major
+version and a new file; a minor version only adds optional fields.
+
+```python
+import maruvan_schemas
+
+schema = maruvan_schemas.load("project")
+```

@@ -26,7 +26,27 @@ maruvan run project.yaml
 
 ## Статус
 
-Проектирование. Кода пока нет.
+Ранняя разработка. Есть каркас: JSON Schema форматов, ядро с проверкой `project.yaml`
+и CLI с командами `version`, `describe` и `project validate`.
+
+## Разработка
+
+Нужны [uv](https://docs.astral.sh/uv/) и Python 3.12+.
+
+```bash
+uv sync
+```
+
+```bash
+uv run pytest
+```
+
+```bash
+uv run maruvan project validate tests/fixtures/project-example.yaml
+```
+
+Правила для участников — в [CONTRIBUTING.md](CONTRIBUTING.md), для ИИ-агентов —
+в [CLAUDE.md](CLAUDE.md). Лицензия — `MIT OR Apache-2.0`.
 
 ## Документы
 

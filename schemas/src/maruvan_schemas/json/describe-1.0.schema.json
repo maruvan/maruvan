@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:describe:1.0",
+  "title": "Output of `maruvan describe --json`",
+  "description": "Machine-readable self-description of the installed CLI for AI agents and scripts (FR-AGT-01).",
+  "type": "object",
+  "required": ["schema", "maruvan_version", "project_formats", "plugin_api", "strategies", "exit_codes", "events", "defaults", "schemas"],
+  "properties": {
+    "schema": { "const": "maruvan.describe/1" },
+    "maruvan_version": { "type": "string" },
+    "project_formats": { "type": "array", "items": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" }, "minItems": 1 },
+    "plugin_api": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" },
+    "strategies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "version", "title", "resource_types", "capabilities", "experimental", "options_schema"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$" },
+          "version": { "type": "string" },
+          "title": { "$ref": "#/$defs/localized" },
+          "description": { "$ref": "#/$defs/localized" },
+          "resource_types": { "type": "array", "items": { "type": "string" } },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["resumable", "incremental", "warc_output", "evidence_mode", "needs_auth", "needs_browser", "needs_docker"]
+            },
+            "uniqueItems": true
+          },
+          "experimental": { "type": "boolean" },
+          "requires": { "type": "array", "items": { "type": "string" } },
+          "options_schema": { "type": "object", "description": "JSON Schema of the strategy options." },
+          "plugin": { "type": "string", "description": "Distribution that provides the strategy." }
+        },
+        "additionalProperties": false
+      }
+    },
+    "exit_codes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "name", "meaning"],
+        "properties": {
+          "code": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "name": { "type": "string", "pattern": "^[a-z_]+$" },
+          "meaning": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "events": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "defaults": {
+      "type": "object",
+      "required": ["robots_policy", "per_host_rps", "per_host_connections", "batch_confirm_projects", "batch_confirm_bytes"],
+      "properties": {
+        "robots_policy": { "type": "string", "enum": ["pages", "all", "ignore"] },
+        "per_host_rps": { "type": "number", "exclusiveMinimum": 0 },
+        "per_host_connections": { "type": "integer", "minimum": 1 },
+        "batch_confirm_projects": { "type": "integer", "minimum": 1, "description": "FR-AGT-08 project count threshold." },
+        "batch_confirm_bytes": { "type": "integer", "minimum": 1, "description": "FR-AGT-08 estimated size threshold, bytes." }
+      },
+      "additionalProperties": true
+    },
+    "schemas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "id"],
+        "properties": { "name": { "type": "string" }, "id": { "type": "string" } },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "localized": {
+      "description": "Text by language code, for example {\"ru\": \"…\", \"en\": \"…\"}.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "type": "string" }
+    }
+  }
+}

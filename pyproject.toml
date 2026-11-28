@@ -1,0 +1,50 @@
+[project]
+name = "maruvan-workspace"
+version = "0.0.0"
+description = "Maruvan development workspace (not published)"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "maruvan",
+    "maruvan-core",
+    "maruvan-schemas",
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-jsonschema",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["schemas", "packages/*"]
+
+[tool.uv.sources]
+maruvan = { workspace = true }
+maruvan-core = { workspace = true }
+maruvan-schemas = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["docs"]
+src = ["schemas/src", "packages/maruvan-core/src", "packages/maruvan-cli/src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["schemas/src", "packages/maruvan-core/src", "packages/maruvan-cli/src"]
+
+[[tool.mypy.overrides]]
+module = ["ruamel.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

@@ -1,0 +1,27 @@
+{
+  "input": "https://example.org/2024/05/some-post/",
+  "normalized_url": "https://example.org/2024/05/some-post/",
+  "final_url": "https://example.org/2024/05/some-post/",
+  "detected_at": "2026-11-27T10:00:03Z",
+  "availability": "available",
+  "candidates": [
+    {
+      "candidate_id": "cnd_01JDX0A1B2C3D4E5F6G7H8J9KM",
+      "resource_type": "website.wordpress",
+      "scope": "site",
+      "canonical_url": "https://example.org/",
+      "platform": "wordpress",
+      "title": "Example Blog",
+      "confidence": 0.98,
+      "evidence": ["GET /wp-json/ -> namespaces contains wp/v2"],
+      "access": {"level": "public", "rest_api": "enabled"},
+      "estimate": {"posts": 1240, "pages": 80, "media": 3391},
+      "attributes": {"wp_version": "6.6"},
+      "strategies": [
+        {"strategy_id": "cms.wordpress.api", "recommended": true, "score": 0.91, "pros": ["Fast"], "cons": ["No page layout"],
+         "warnings": [], "estimate": {"requests": 120, "bytes": 6200000000, "duration_s": 2400}, "requires": ["tool:wparc"]},
+        {"strategy_id": "web.site.http", "recommended": false, "score": 0.6, "warnings": ["~25 000 pages expected"]}
+      ]
+    }
+  ]
+}

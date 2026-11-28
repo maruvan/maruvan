@@ -1,0 +1,44 @@
+# Maruvan — instructions for coding agents
+
+Maruvan archives websites, Telegram channels, cloud folders and other resources into open
+formats (WARC/WACZ, BagIt, JSON). Read `docs/01-concept.md` for the why and
+`docs/02-technical-specification.md` for requirements. Decisions are in `docs/adr/`.
+
+## Priorities
+
+CLI and the agent skill come first (ADR-0015): release 0.1 is the `maruvan` CLI and the
+skill, 0.2 the MCP server and the Claude Code plugin, 0.3 the GUI. Do not start GUI work
+unless asked.
+
+## Layout
+
+- `schemas/` — package `maruvan-schemas`: JSON Schemas (public contracts).
+- `packages/maruvan-core/` — data model, project format, plugin API, describe.
+- `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
+- `tests/` — pytest; fixtures in `tests/fixtures/`.
+- `docs/` — concept, spec, strategy catalog, ADRs, specs of Ruarxive tools (Russian).
+
+Planned, not created yet: `packages/maruvan-strategies` (built-in strategies),
+`packages/maruvan-server`, `integrations/agent/` (skill, plugin), `ui/`, `desktop/`.
+
+## Commands
+
+```bash
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+uv run maruvan describe --json
+```
+
+## Rules
+
+- Code, comments, identifiers and commit messages in English. Docs are in Russian.
+- Python 3.12+, `mypy --strict` must pass, ruff must pass. Do not run ruff on `docs/`.
+- Reference requirement IDs (`FR-PRJ-05`, `FR-AGT-01`) in commits and test names where useful.
+- Schemas in `schemas/` are contracts: keep examples in `tests/fixtures/` valid, bump the
+  schema version for breaking changes.
+- Every CLI command supports `--json` and uses `maruvan_core.exitcodes.ExitCode`.
+- Safety lives in the tool, not in prompts (FR-AGT-07): rate limits, robots policy,
+  secret masking and the ban on bypassing protections are enforced in code.
+- Never put secrets in project files, logs, WARC or fixtures.
+- Dependencies: only licenses from the ADR-0001 allow-list; GPL/AGPL tools only as subprocesses.

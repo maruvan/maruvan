@@ -1,0 +1,393 @@
+"""Project files (``project.yaml``): safe parsing, validation, environment substitution.
+
+Rules (spec section 5.5, ADR-0011):
+
+* a safe subset of YAML 1.2: no anchors, aliases or custom tags, no duplicate keys;
+* JSON is accepted as well, since JSON is valid YAML 1.2;
+* the file is validated against the ``project`` schema and the options schema of the
+  selected strategy; unknown fields are errors except ``x-*``;
+* secrets are not allowed in the file: credentials are referenced by name;
+* ``${VAR}`` and ``${VAR:-default}`` are substituted in string values, except in ``kind``,
+  ``id`` and ``name``; a capture keeps the file as written, without substitution.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
+from ruamel.yaml.error import MarkedYAMLError, YAMLError
+from ruamel.yaml.events import AliasEvent, CollectionStartEvent, ScalarEvent
+
+import maruvan_schemas
+
+from . import PROJECT_FORMATS
+from .plugin_api import Strategy
+
+__all__ = [
+    "Problem",
+    "ProjectFile",
+    "ProjectFileError",
+    "interpolate_env",
+    "load_project",
+    "parse_project_text",
+    "validate_project",
+]
+
+PathKey = tuple[str | int, ...]
+Severity = Literal["error", "warning"]
+
+_STANDARD_TAG_PREFIX = "tag:yaml.org,2002:"
+_SECRET_KEYS = frozenset(
+    {
+        "password",
+        "passwd",
+        "secret",
+        "client_secret",
+        "token",
+        "access_token",
+        "refresh_token",
+        "api_key",
+        "apikey",
+        "api_hash",
+        "cookie",
+        "cookies",
+        "authorization",
+    }
+)
+_ENV_PATTERN = re.compile(r"\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+_NO_SUBSTITUTION_KEYS = frozenset({"kind", "id", "name"})
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One problem found in a project file. ``line`` and ``column`` are 1-based."""
+
+    message: str
+    path: str = ""
+    line: int | None = None
+    column: int | None = None
+    severity: Severity = "error"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "severity": self.severity,
+            "message": self.message,
+            "path": self.path,
+            "line": self.line,
+            "column": self.column,
+        }
+
+
+class ProjectFileError(Exception):
+    """The file cannot be read as a project file at all."""
+
+    def __init__(self, problems: list[Problem]) -> None:
+        super().__init__("; ".join(p.message for p in problems))
+        self.problems = problems
+
+
+@dataclass
+class ProjectFile:
+    """A parsed project file: plain data plus source positions for error messages."""
+
+    data: dict[str, Any]
+    source: str = "<string>"
+    positions: dict[PathKey, tuple[int, int]] = field(default_factory=dict)
+
+    def position(self, path: PathKey) -> tuple[int | None, int | None]:
+        """Position of the longest known prefix of ``path``."""
+        for end in range(len(path), -1, -1):
+            pos = self.positions.get(path[:end])
+            if pos is not None:
+                return pos
+        return None, None
+
+
+def load_project(path: Path) -> ProjectFile:
+    """Read and parse a project file. Raises ``ProjectFileError`` on unreadable input."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ProjectFileError([Problem(f"cannot read file: {exc.strerror or exc}")]) from exc
+    except UnicodeDecodeError as exc:
+        raise ProjectFileError([Problem("file is not valid UTF-8")]) from exc
+    return parse_project_text(text, source=str(path))
+
+
+def parse_project_text(text: str, source: str = "<string>") -> ProjectFile:
+    """Parse project file text with the safe YAML subset."""
+    _reject_unsafe_constructs(text)
+    yaml = YAML(typ="rt")
+    yaml.allow_duplicate_keys = False
+    try:
+        root = yaml.load(text)
+    except MarkedYAMLError as exc:
+        raise ProjectFileError([_problem_from_mark(exc)]) from exc
+    except YAMLError as exc:
+        raise ProjectFileError([Problem(f"invalid YAML: {exc}")]) from exc
+    if not isinstance(root, CommentedMap):
+        raise ProjectFileError([Problem("project file must be a mapping at the top level", line=1)])
+    positions: dict[PathKey, tuple[int, int]] = {(): (1, 1)}
+    problems: list[Problem] = []
+    data = _to_plain(root, (), positions, problems)
+    if problems:
+        raise ProjectFileError(problems)
+    assert isinstance(data, dict)
+    return ProjectFile(data=data, source=source, positions=positions)
+
+
+def validate_project(
+    project: ProjectFile,
+    strategies: Mapping[str, type[Strategy]] | None = None,
+) -> list[Problem]:
+    """Validate a parsed project file. Returns errors and warnings, errors first."""
+    problems: list[Problem] = []
+    validator = Draft202012Validator(maruvan_schemas.load("project"))
+    for error in sorted(validator.iter_errors(project.data), key=lambda e: list(e.absolute_path)):
+        path = tuple(error.absolute_path)
+        line, column = project.position(path)
+        problems.append(Problem(error.message, _format_path(path), line, column))
+
+    problems.extend(_check_secrets(project))
+    problems.extend(_check_format_version(project))
+    if strategies is not None:
+        problems.extend(_check_strategy(project, strategies))
+    problems.sort(key=lambda p: (p.severity != "error", p.line or 0, p.column or 0))
+    return problems
+
+
+def interpolate_env(
+    data: dict[str, Any], env: Mapping[str, str]
+) -> tuple[dict[str, Any], list[Problem]]:
+    """Return a copy of ``data`` with ``${VAR}`` substituted.
+
+    Also returns problems for variables that are not set and have no default.
+    """
+    problems: list[Problem] = []
+
+    def substitute(value: str, path: PathKey) -> str:
+        def repl(match: re.Match[str]) -> str:
+            if match.group(0) == "$$":
+                return "$"
+            name, default = match.group(1), match.group(2)
+            if name in env:
+                return env[name]
+            if default is not None:
+                return default
+            problems.append(Problem(f"environment variable {name} is not set", _format_path(path)))
+            return match.group(0)
+
+        return _ENV_PATTERN.sub(repl, value)
+
+    def walk(value: Any, path: PathKey) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: (
+                    item
+                    if len(path) == 0 and key in _NO_SUBSTITUTION_KEYS
+                    else walk(item, (*path, key))
+                )
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [walk(item, (*path, index)) for index, item in enumerate(value)]
+        if isinstance(value, str):
+            return substitute(value, path)
+        return value
+
+    result = walk(data, ())
+    assert isinstance(result, dict)
+    return result, problems
+
+
+def _reject_unsafe_constructs(text: str) -> None:
+    problems: list[Problem] = []
+    yaml = YAML(typ="rt")
+    try:
+        for event in yaml.parse(text):
+            line = event.start_mark.line + 1 if event.start_mark is not None else None
+            column = event.start_mark.column + 1 if event.start_mark is not None else None
+            if isinstance(event, AliasEvent):
+                problems.append(
+                    Problem("YAML aliases (*name) are not allowed", line=line, column=column)
+                )
+            elif isinstance(event, ScalarEvent | CollectionStartEvent):
+                if event.anchor:
+                    problems.append(
+                        Problem("YAML anchors (&name) are not allowed", line=line, column=column)
+                    )
+                tag = event.tag
+                if tag and tag != "!" and not str(tag).startswith(_STANDARD_TAG_PREFIX):
+                    problems.append(
+                        Problem(f"custom YAML tag {tag} is not allowed", line=line, column=column)
+                    )
+    except MarkedYAMLError as exc:
+        raise ProjectFileError([_problem_from_mark(exc)]) from exc
+    except YAMLError as exc:
+        raise ProjectFileError([Problem(f"invalid YAML: {exc}")]) from exc
+    if problems:
+        raise ProjectFileError(problems)
+
+
+def _to_plain(
+    node: Any,
+    path: PathKey,
+    positions: dict[PathKey, tuple[int, int]],
+    problems: list[Problem],
+) -> Any:
+    if isinstance(node, CommentedMap):
+        result: dict[str, Any] = {}
+        for key, value in node.items():
+            try:
+                line, column = node.lc.key(key)
+                positions[(*path, str(key))] = (line + 1, column + 1)
+            except (KeyError, TypeError):
+                line, column = -1, -1
+            if not isinstance(key, str):
+                problems.append(
+                    Problem(
+                        f"keys must be strings, got {key!r}",
+                        _format_path(path),
+                        line + 1,
+                        column + 1,
+                    )
+                )
+                continue
+            result[key] = _to_plain(value, (*path, key), positions, problems)
+        return result
+    if isinstance(node, CommentedSeq):
+        items: list[Any] = []
+        for index, value in enumerate(node):
+            try:
+                line, column = node.lc.item(index)
+                positions[(*path, index)] = (line + 1, column + 1)
+            except (KeyError, TypeError, IndexError):
+                pass
+            items.append(_to_plain(value, (*path, index), positions, problems))
+        return items
+    if isinstance(node, bool) or node is None:
+        return node
+    if isinstance(node, int):
+        return int(node)
+    if isinstance(node, float):
+        return float(node)
+    if isinstance(node, dt.datetime | dt.date):
+        return node.isoformat()
+    if isinstance(node, str):
+        return str(node)
+    return node
+
+
+def _check_secrets(project: ProjectFile) -> list[Problem]:
+    problems: list[Problem] = []
+
+    def walk(value: Any, path: PathKey) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                child = (*path, key)
+                if key.lower() in _SECRET_KEYS and item not in (None, "", [], {}):
+                    line, column = project.position(child)
+                    problems.append(
+                        Problem(
+                            f"secrets are not allowed in a project file ({key!r}); "
+                            "store them with `maruvan auth login` "
+                            "and reference them in `credentials`",
+                            _format_path(child),
+                            line,
+                            column,
+                        )
+                    )
+                walk(item, child)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                walk(item, (*path, index))
+
+    walk(project.data, ())
+    return problems
+
+
+def _check_format_version(project: ProjectFile) -> list[Problem]:
+    version = project.data.get("maruvan")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+", version):
+        return []
+    major, minor = (int(part) for part in version.split("."))
+    supported = [tuple(int(p) for p in v.split(".")) for v in PROJECT_FORMATS]
+    same_major = [s for s in supported if s[0] == major]
+    if same_major and minor > max(s[1] for s in same_major):
+        line, column = project.position(("maruvan",))
+        return [
+            Problem(
+                f"format version {version} is newer than this release reads "
+                f"({', '.join(PROJECT_FORMATS)}); update maruvan",
+                "maruvan",
+                line,
+                column,
+                "warning",
+            )
+        ]
+    return []
+
+
+def _check_strategy(
+    project: ProjectFile, strategies: Mapping[str, type[Strategy]]
+) -> list[Problem]:
+    strategy = project.data.get("strategy")
+    if not isinstance(strategy, dict) or not isinstance(strategy.get("id"), str):
+        return []
+    strategy_id = strategy["id"]
+    cls = strategies.get(strategy_id)
+    if cls is None:
+        line, column = project.position(("strategy", "id"))
+        return [
+            Problem(
+                f"strategy {strategy_id!r} is not installed; options are not checked",
+                "strategy.id",
+                line,
+                column,
+                "warning",
+            )
+        ]
+    options = strategy.get("options", {})
+    if not isinstance(options, dict):
+        return []
+    try:
+        cls.Options.model_validate(options)
+    except ValidationError as exc:
+        problems = []
+        for err in exc.errors():
+            path: PathKey = (
+                "strategy",
+                "options",
+                *(str(p) if not isinstance(p, int) else p for p in err["loc"]),
+            )
+            line, column = project.position(path)
+            problems.append(Problem(str(err["msg"]), _format_path(path), line, column))
+        return problems
+    return []
+
+
+def _problem_from_mark(exc: MarkedYAMLError) -> Problem:
+    mark = exc.problem_mark or exc.context_mark
+    line = mark.line + 1 if mark is not None else None
+    column = mark.column + 1 if mark is not None else None
+    message = exc.problem or exc.context or "invalid YAML"
+    return Problem(f"invalid YAML: {message}", line=line, column=column)
+
+
+def _format_path(path: PathKey) -> str:
+    out = ""
+    for part in path:
+        if isinstance(part, int):
+            out += f"[{part}]"
+        else:
+            out += f".{part}" if out else str(part)
+    return out

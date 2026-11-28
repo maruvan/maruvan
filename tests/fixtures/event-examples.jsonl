@@ -1,0 +1,4 @@
+{"ts": "2026-11-28T10:00:05Z", "event": "progress", "phase": "files", "done": 340, "total": 1240, "bytes": 52428800, "current": "https://example.org/a.pdf", "level": "info", "message": null}
+{"ts": "2026-11-28T10:00:06Z", "event": "wait", "seconds": 120, "level": "info", "message": "429 Too Many Requests"}
+{"ts": "2026-11-28T10:00:07Z", "event": "state", "job_id": "job_01JDX0A1B2C3D4E5F6G7H8J9KM", "state": "running"}
+{"ts": "2026-11-28T11:00:00Z", "event": "finished", "exit_code": 0, "state": "completed"}

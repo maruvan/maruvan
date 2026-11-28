@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:detection:1.0",
+  "title": "Maruvan detection result",
+  "description": "Result of recognizing a link: resource candidates of different scale with applicable strategies and their assessments. Spec section 6, appendix A.",
+  "type": "object",
+  "required": ["input", "normalized_url", "detected_at", "candidates"],
+  "properties": {
+    "input": { "type": "string" },
+    "normalized_url": { "type": "string" },
+    "final_url": { "type": ["string", "null"] },
+    "detected_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$" },
+    "availability": {
+      "type": "string",
+      "enum": ["available", "redirected", "not_found", "gone", "blocked", "unreachable", "tls_error"],
+      "description": "Overall reachability of the input (FR-DET-08)."
+    },
+    "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "candidate": {
+      "type": "object",
+      "required": ["candidate_id", "resource_type", "scope", "canonical_url", "confidence", "strategies"],
+      "properties": {
+        "candidate_id": { "type": "string", "pattern": "^cnd_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "resource_type": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$" },
+        "scope": { "type": "string" },
+        "canonical_url": { "type": "string" },
+        "platform": { "type": ["string", "null"] },
+        "title": { "type": ["string", "null"] },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "evidence": { "type": "array", "items": { "type": "string" } },
+        "access": {
+          "type": "object",
+          "properties": {
+            "level": { "type": "string", "enum": ["public", "needs_auth", "restricted", "unavailable"] }
+          },
+          "additionalProperties": true
+        },
+        "estimate": { "type": "object", "additionalProperties": { "type": ["number", "integer", "null"] } },
+        "attributes": { "type": "object" },
+        "strategies": { "type": "array", "items": { "$ref": "#/$defs/assessment" } }
+      },
+      "additionalProperties": false
+    },
+    "assessment": {
+      "type": "object",
+      "required": ["strategy_id", "recommended"],
+      "properties": {
+        "strategy_id": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$" },
+        "recommended": { "type": "boolean" },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "applicable": { "type": "boolean" },
+        "pros": { "type": "array", "items": { "type": "string" } },
+        "cons": { "type": "array", "items": { "type": "string" } },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "estimate": {
+          "type": "object",
+          "properties": {
+            "requests": { "type": "integer", "minimum": 0 },
+            "bytes": { "type": "integer", "minimum": 0 },
+            "duration_s": { "type": "number", "minimum": 0 }
+          },
+          "additionalProperties": true
+        },
+        "requires": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^(tool|credential|browser|docker)(:[A-Za-z0-9_.-]+)?$" }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

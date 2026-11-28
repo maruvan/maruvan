@@ -1,0 +1,20 @@
+[project]
+name = "maruvan-core"
+version = "0.1.0.dev0"
+description = "Maruvan core: data model, project format, plugin API, application services"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT OR Apache-2.0"
+dependencies = [
+    "maruvan-schemas",
+    "jsonschema>=4.18",
+    "pydantic>=2.7",
+    "ruamel.yaml>=0.18",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maruvan_core"]

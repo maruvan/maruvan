@@ -1,0 +1,1 @@
+"""Maruvan command line interface."""

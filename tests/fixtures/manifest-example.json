@@ -1,0 +1,31 @@
+{
+  "maruvan_manifest_version": "1.0",
+  "capture_id": "cap_01JDX0A1B2C3D4E5F6G7H8J9KM",
+  "project": {
+    "id": "prj_01JDW8Z3K4Q9M2V7N5T6R1Y0XB",
+    "name": "example-blog",
+    "title": "Блог Example: архив записей",
+    "collection": "blogs-region",
+    "file": "project.yaml",
+    "file_sha256": "4f6b5e7c1d2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4",
+    "input_url": "https://example.org/2024/05/some-post/",
+    "canonical_url": "https://example.org/",
+    "resource_type": "website.wordpress",
+    "scope": "site"
+  },
+  "strategy": {"id": "cms.wordpress.hybrid", "version": "0.1.0", "options": {"download_media": true}},
+  "software": [{"name": "maruvan", "version": "0.1.0"}, {"name": "wparc", "version": "1.0.0"}],
+  "started_at": "2026-11-27T10:00:05Z",
+  "finished_at": "2026-11-27T12:31:40Z",
+  "status": "complete",
+  "parent_capture_id": null,
+  "stats": {"entities": {"post": 1240, "page": 80}, "requests": 9812, "bytes": 8123456789, "errors": 12},
+  "coverage": {"complete": true, "skipped": [{"reason": "max_media_bytes", "count": 9}]},
+  "environment": {"os": "macOS 15.1", "proxy": "none", "robots_policy": "pages", "tls_verify": true, "masked_headers": ["Authorization", "Cookie"]},
+  "artifacts": [
+    {"path": "data/web/archive/maruvan-20261127100005-00000.warc.gz", "role": "warc", "bytes": 1073741824, "sha256": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"}
+  ],
+  "operator": {"label": "Проект «Блоги региона»"},
+  "notes": "",
+  "signatures": []
+}

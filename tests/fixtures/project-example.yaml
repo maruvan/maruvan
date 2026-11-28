@@ -1,0 +1,51 @@
+# Maruvan project: one data export (spec, appendix E)
+maruvan: "1.0"
+kind: project
+name: example-blog
+title: "Блог Example: архив записей"
+description: |
+  Полный архив блога example.org: записи, страницы, комментарии и медиафайлы.
+tags: [блоги, регион]
+language: ru
+collection: blogs-region
+operator: "Проект «Блоги региона»"
+rights: "Для исследовательских целей"
+
+target:
+  url: https://example.org/
+  type: website.wordpress
+  scope: site
+
+strategy:
+  id: cms.wordpress.hybrid
+  version: ">=0.1,<0.2"
+  options:
+    download_media: true
+    max_media_bytes: 500MB
+    web_include: [posts, pages, home]
+
+network:
+  robots_policy: pages
+  per_host_rps: 2
+  proxy: ${MARUVAN_PROXY:-}
+
+credentials: []
+
+limits:
+  max_bytes: 20GB
+  max_duration: 12h
+
+schedule:
+  every: 1d
+  mode: incremental
+
+export:
+  - format: wacz
+  - format: bagit
+    profile: ruarxive
+
+llm:
+  policy: allowed
+  tasks: [describe, summarize_changes]
+
+x-campaign: blogs-2026

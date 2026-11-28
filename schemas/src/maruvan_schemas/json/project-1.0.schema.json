@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:project:1.0",
+  "title": "Maruvan project file (project.yaml)",
+  "description": "One data export of Maruvan: what to save, how and when. Spec section 5.5, appendix E. Secrets are not allowed in this file; credentials are referenced by name.",
+  "type": "object",
+  "required": ["maruvan", "kind", "name", "title", "description", "target"],
+  "properties": {
+    "maruvan": {
+      "description": "Version of the project file format. Minor versions only add optional fields.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "kind": { "const": "project" },
+    "id": {
+      "description": "Permanent identifier, assigned on registration. External files may omit it; they are matched by collection and name.",
+      "$ref": "#/$defs/projectId"
+    },
+    "name": {
+      "description": "Machine name: lowercase Latin letters, digits and hyphens. Unique within the collection.",
+      "$ref": "#/$defs/slug"
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+    "description": { "type": "string", "minLength": 1 },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "uniqueItems": true
+    },
+    "language": {
+      "description": "BCP 47 language tag of the resource, for example ru or en.",
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$"
+    },
+    "collection": { "$ref": "#/$defs/slug" },
+    "operator": { "description": "Who maintains this export. Do not put personal contacts here unless intended.", "type": "string" },
+    "rights": { "description": "Terms of use of the archived materials.", "type": "string" },
+    "notes": { "type": "string" },
+    "target": { "$ref": "#/$defs/target" },
+    "strategy": { "$ref": "#/$defs/strategy" },
+    "network": { "$ref": "#/$defs/network" },
+    "credentials": {
+      "description": "References to credentials by name, for example telegram:main. Secret values are never stored in the project file.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*:[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+      "uniqueItems": true
+    },
+    "limits": { "$ref": "#/$defs/limits" },
+    "schedule": { "$ref": "#/$defs/schedule" },
+    "export": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/exportTarget" }
+    },
+    "llm": { "$ref": "#/$defs/llm" }
+  },
+  "patternProperties": { "^x-": true },
+  "additionalProperties": false,
+  "$defs": {
+    "projectId": { "type": "string", "pattern": "^prj_[0-9A-HJKMNP-TV-Z]{26}$" },
+    "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 100 },
+    "size": {
+      "description": "Size with unit, for example 500MB or 20GB.",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?(B|KB|MB|GB|TB)$"
+    },
+    "duration": {
+      "description": "Duration with suffix: s, m, h, d or w, for example 30s, 12h, 7d.",
+      "type": "string",
+      "pattern": "^[0-9]+(s|m|h|d|w)$"
+    },
+    "envOrString": {
+      "description": "A string that may contain ${VAR} or ${VAR:-default} references to environment variables.",
+      "type": "string"
+    },
+    "target": {
+      "type": "object",
+      "required": ["url"],
+      "properties": {
+        "url": { "type": "string", "pattern": "^https?://\\S+$" },
+        "type": {
+          "description": "Resource type from detection, for example website.wordpress or telegram.channel. When absent, detection runs at start.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$"
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["page", "site", "post", "channel", "account", "folder", "file", "playlist", "repository", "collection", "list"]
+        }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "strategy": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$" },
+        "version": {
+          "description": "Accepted strategy versions, PEP 440 style specifier, for example >=0.1,<0.2.",
+          "type": "string"
+        },
+        "options": {
+          "description": "Strategy options. Validated against the options schema of the selected strategy.",
+          "type": "object"
+        }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "network": {
+      "type": "object",
+      "properties": {
+        "robots_policy": { "type": "string", "enum": ["pages", "all", "ignore"] },
+        "per_host_rps": { "type": "number", "exclusiveMinimum": 0 },
+        "per_host_connections": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "proxy": { "$ref": "#/$defs/envOrString" },
+        "user_agent": { "$ref": "#/$defs/envOrString" },
+        "tls_verify": { "type": "boolean" },
+        "ca_bundle": { "$ref": "#/$defs/envOrString" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "max_bytes": { "$ref": "#/$defs/size" },
+        "max_items": { "type": "integer", "minimum": 1 },
+        "max_duration": { "$ref": "#/$defs/duration" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "schedule": {
+      "type": "object",
+      "properties": {
+        "every": { "$ref": "#/$defs/duration" },
+        "cron": { "type": "string", "minLength": 9 },
+        "mode": { "type": "string", "enum": ["full", "incremental"] },
+        "window": {
+          "type": "object",
+          "required": ["start", "end"],
+          "properties": {
+            "start": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+            "end": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+          },
+          "additionalProperties": false
+        },
+        "catch_up": { "type": "boolean" }
+      },
+      "oneOf": [
+        { "required": ["every"], "not": { "required": ["cron"] } },
+        { "required": ["cron"], "not": { "required": ["every"] } }
+      ],
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "exportTarget": {
+      "type": "object",
+      "required": ["format"],
+      "properties": {
+        "format": { "type": "string", "enum": ["wacz", "bagit", "jsonl", "csv", "html"] },
+        "profile": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
+        "to": { "$ref": "#/$defs/envOrString" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "llm": {
+      "type": "object",
+      "properties": {
+        "policy": { "type": "string", "enum": ["off", "local_only", "allowed"] },
+        "tasks": { "type": "array", "items": { "type": "string", "pattern": "^[a-z_]+$" }, "uniqueItems": true }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    }
+  }
+}
