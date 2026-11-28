@@ -1,0 +1,360 @@
+"""Running a project: validation, registration, capture package, manifest.
+
+This is the direct mode of ``maruvan run``: the strategy runs in the calling process.
+The job queue and workers (spec section 8) build on the same steps later.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import gzip
+import hashlib
+import json
+import os
+import platform
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .context import JobContext
+from .detect import detect
+from .drafts import Policy, choose
+from .errors import MaruvanError, UsageError
+from .events import Emitter, utc_now
+from .exitcodes import ExitCode
+from .http import HttpSession
+from .ids import new_id
+from .package import Artifact, PackageWriter
+from .plugin_api import ResourceCandidate, RunOutput, Strategy
+from .project import (
+    Problem,
+    ProjectFileError,
+    interpolate_env,
+    parse_project_text,
+    validate_project,
+)
+from .registry import discover_strategies
+from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
+from .warc import MASKED_HEADERS
+
+
+@dataclass
+class RunRequest:
+    path: Path
+    storage_root: Path | None = None
+    output_dir: Path | None = None
+    register: bool = True
+    force: bool = False
+    dry_run: bool = False
+    env: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
+    events: Emitter = field(default_factory=Emitter)
+    strategies: Mapping[str, type[Strategy]] | None = None
+    policy: Policy = None
+    http_retries: int = 3
+    http_backoff: float = 1.0
+
+
+@dataclass
+class RunResult:
+    exit_code: int
+    message: str | None = None
+    capture_dir: Path | None = None
+    manifest: dict[str, Any] | None = None
+    plan: dict[str, Any] | None = None
+    problems: list[Problem] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "exit_code": self.exit_code,
+            "message": self.message,
+            "capture": str(self.capture_dir) if self.capture_dir else None,
+            "manifest": self.manifest,
+            "plan": self.plan,
+            "problems": [p.to_dict() for p in self.problems],
+        }
+
+
+def run_project(request: RunRequest) -> RunResult:
+    """Run a project file and return the result; never raises for expected failures."""
+    try:
+        result = asyncio.run(_run(request))
+    except MaruvanError as exc:
+        request.events.error(str(exc))
+        request.events.finished(int(exc.exit_code), "failed", str(exc))
+        return RunResult(int(exc.exit_code), str(exc))
+    return result
+
+
+async def _run(request: RunRequest) -> RunResult:
+    if not request.register and request.output_dir is None:
+        raise UsageError("--no-register needs --output DIR")
+    try:
+        text = request.path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise UsageError(f"cannot read {request.path}: {exc.strerror or exc}") from exc
+    try:
+        project = parse_project_text(text, source=str(request.path))
+    except ProjectFileError as exc:
+        return RunResult(int(ExitCode.INVALID), "invalid project file", problems=exc.problems)
+
+    strategies = request.strategies
+    if strategies is None:
+        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    problems = validate_project(project, strategies)
+    resolved, env_problems = interpolate_env(project.data, request.env)
+    problems += env_problems
+    if any(p.severity == "error" for p in problems):
+        return RunResult(int(ExitCode.INVALID), "invalid project file", problems=problems)
+
+    strategy_section = resolved.get("strategy") or {}
+    strategy_id = strategy_section.get("id")
+    if not strategy_id:
+        # FR-STR-03: detect and choose; the choice is written into the stored copy
+        target_section = resolved["target"]
+        detection = await detect(target_section["url"], strategies=strategies)
+        choice = choose(
+            detection,
+            scope=target_section.get("scope"),
+            resource_type=target_section.get("type"),
+            policy=request.policy,
+        )
+        strategy_id = choice.strategy_id
+        if "strategy" not in project.data:
+            text = text.rstrip("\n") + f"\nstrategy:\n  id: {strategy_id}\n"
+            project = parse_project_text(text, source=str(request.path))
+            resolved, _ = interpolate_env(project.data, request.env)
+        request.events.emit("log", level="info", message=f"strategy chosen: {strategy_id}")
+    cls = strategies.get(strategy_id)
+    if cls is None:
+        raise UsageError(f"strategy {strategy_id!r} is not installed (see `maruvan describe`)")
+    options = cls.Options.model_validate(strategy_section.get("options") or {})
+    strategy = cls()
+    target = resolved["target"]
+    candidate = ResourceCandidate(
+        candidate_id=new_id("cnd"),
+        resource_type=target.get("type") or next(iter(sorted(cls.resource_types)), "unknown"),
+        scope=target.get("scope") or "file",
+        canonical_url=target["url"],
+        confidence=1.0,
+    )
+    network = resolved.get("network") or {}
+    user_agent = network.get("user_agent") or f"Maruvan/{__version__}"
+    verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
+    request.events.project = project.data["name"]
+
+    def session() -> HttpSession:
+        return HttpSession(
+            user_agent=user_agent,
+            events=request.events,
+            proxy=network.get("proxy") or None,
+            verify=verify,
+            retries=request.http_retries,
+            backoff=request.http_backoff,
+        )
+
+    if request.dry_run:
+        async with session() as http:
+            ctx = JobContext(
+                project.data.get("id") or "unregistered", "dry-run", http, request.events
+            )
+            plan = await strategy.estimate(ctx, candidate, options)
+        return RunResult(
+            int(ExitCode.OK),
+            plan={"project": project.data["name"], "strategy": strategy_id, **plan},
+        )
+
+    if request.register:
+        storage = Storage(request.storage_root or default_storage_root())
+        registered = storage.register(project.data, text, force=request.force)
+        project_id, lock_dir, stored_text = registered.id, registered.directory, registered.text
+        captures_dir = registered.directory / "captures"
+    else:
+        assert request.output_dir is not None
+        project_id = str(project.data.get("id") or new_id("prj"))
+        lock_dir = captures_dir = request.output_dir
+        stored_text = text
+
+    with Storage.lock(lock_dir):
+        capture_id = new_id("cap")
+        started = dt.datetime.now(dt.UTC)
+        started_iso = utc_now()
+        package = PackageWriter(captures_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}-{capture_id}")
+        request.events.state("running")
+        async with session() as http:
+            http.temp_dir = package.tmp
+            ctx = JobContext(
+                project_id,
+                capture_id,
+                http,
+                request.events,
+                package=package,
+                network=network,
+                warc_info={
+                    "software": f"Maruvan/{__version__}",
+                    "isPartOf": capture_id,
+                    "description": str(project.data["title"]),
+                    "maruvan-project": project_id,
+                    "maruvan-strategy": f"{cls.id} {cls.version}",
+                },
+            )
+            try:
+                output = await strategy.run(ctx, candidate, options)
+            except BaseException:
+                if ctx.recorder is not None:
+                    ctx.recorder.close()
+                package.discard()
+                raise
+            if ctx.recorder is not None:
+                ctx.recorder.close()
+                for warc_file in ctx.recorder.files:
+                    package.register(
+                        warc_file.relative_to(package.data).as_posix(), "warc", "application/warc"
+                    )
+            requests = http.requests
+
+        _write_entities(package, output)
+        manifest_holder: dict[str, Any] = {}
+
+        def build_manifest(artifacts: list[Artifact]) -> dict[str, Any]:
+            manifest = _manifest(
+                capture_id=capture_id,
+                project_id=project_id,
+                data=project.data,
+                stored_text=stored_text,
+                candidate=candidate,
+                cls=cls,
+                options=options.model_dump(mode="json"),
+                started=started_iso,
+                output=output,
+                requests=requests,
+                network=network,
+                user_agent=user_agent,
+                artifacts=artifacts,
+            )
+            manifest_holder["manifest"] = manifest
+            return manifest
+
+        final_dir = package.finalize(
+            build_manifest=build_manifest,
+            project_text=stored_text,
+            readme=_readme(project.data, capture_id, cls, started_iso),
+            bag_info=_bag_info(project.data, capture_id, project_id, output.status),
+        )
+
+    exit_code = output.exit_code or (int(ExitCode.PARTIAL) if output.status == "partial" else 0)
+    state = "completed" if exit_code == 0 else "partial" if output.status == "partial" else "failed"
+    request.events.finished(exit_code, state, output.message)
+    return RunResult(exit_code, output.message, final_dir, manifest_holder.get("manifest"))
+
+
+def _write_entities(package: PackageWriter, output: RunOutput) -> None:
+    if not output.entities:
+        return
+    target = package.path("normalized/entities.jsonl.gz")
+    with gzip.open(target, "wt", encoding="utf-8") as fh:
+        for entity in output.entities:
+            fh.write(json.dumps(entity, ensure_ascii=False) + "\n")
+    package.register("normalized/entities.jsonl.gz", "normalized", "application/gzip")
+
+
+def _manifest(
+    *,
+    capture_id: str,
+    project_id: str,
+    data: dict[str, Any],
+    stored_text: str,
+    candidate: ResourceCandidate,
+    cls: type[Strategy],
+    options: dict[str, Any],
+    started: str,
+    output: RunOutput,
+    requests: int,
+    network: dict[str, Any],
+    user_agent: str,
+    artifacts: list[Artifact],
+) -> dict[str, Any]:
+    manifest: dict[str, Any] = {
+        "maruvan_manifest_version": "1.0",
+        "capture_id": capture_id,
+        "project": {
+            "id": project_id,
+            "name": data["name"],
+            "title": data["title"],
+            "collection": data.get("collection") or DEFAULT_COLLECTION,
+            "file": "project.yaml",
+            "file_sha256": hashlib.sha256(stored_text.encode("utf-8")).hexdigest(),
+            "input_url": data["target"]["url"],
+            "canonical_url": candidate.canonical_url,
+            "resource_type": candidate.resource_type,
+            "scope": candidate.scope,
+        },
+        "strategy": {"id": cls.id, "version": cls.version, "options": options},
+        "software": _software(),
+        "started_at": started,
+        "finished_at": utc_now(),
+        "status": output.status,
+        "parent_capture_id": None,
+        "stats": {**output.stats, "requests": requests},
+        "coverage": output.coverage,
+        "environment": {
+            "os": platform.platform(),
+            "proxy": "configured" if network.get("proxy") else "none",
+            "user_agent": user_agent,
+            "robots_policy": output.robots_policy or "n/a",
+            "tls_verify": network.get("tls_verify", True) is not False,
+            "masked_headers": sorted(MASKED_HEADERS),
+        },
+        "artifacts": [artifact.to_dict() for artifact in artifacts],
+        "notes": "",
+        "signatures": [],
+    }
+    if data.get("operator"):
+        manifest["operator"] = {"label": data["operator"]}
+    return manifest
+
+
+def _software() -> list[dict[str, str]]:
+    items = [
+        {"name": "maruvan", "version": __version__},
+        {"name": "python", "version": platform.python_version()},
+    ]
+    for dist in ("maruvan-strategies", "httpx", "warcio"):
+        try:
+            items.append({"name": dist, "version": version(dist)})
+        except PackageNotFoundError:
+            continue
+    return items
+
+
+def _bag_info(
+    data: dict[str, Any], capture_id: str, project_id: str, status: str
+) -> dict[str, str]:
+    info = {
+        "External-Identifier": capture_id,
+        "External-Description": str(data["title"]),
+        "Maruvan-Project-ID": project_id,
+        "Maruvan-Status": status,
+    }
+    if data.get("operator"):
+        info["Source-Organization"] = str(data["operator"])
+    return info
+
+
+def _readme(data: dict[str, Any], capture_id: str, cls: type[Strategy], started: str) -> str:
+    return (
+        f"{data['title']}\n\n"
+        f"{str(data['description']).strip()}\n\n"
+        f"Source: {data['target']['url']}\n"
+        f"Capture: {capture_id}, started {started}\n"
+        f"Strategy: {cls.id} {cls.version}\n\n"
+        "This is a BagIt bag created by Maruvan. Saved data is in data/:\n"
+        "  data/files/       downloaded files as they were served\n"
+        "  data/api/, data/web/  WARC files with the HTTP exchanges\n"
+        "  data/normalized/  normalized entities (JSON Lines, gzip)\n"
+        "maruvan.json describes the provenance; project.yaml is the project file used.\n"
+        "manifest-sha256.txt lists checksums of all payload files.\n"
+    )

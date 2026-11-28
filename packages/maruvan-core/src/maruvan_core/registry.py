@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from importlib.metadata import entry_points
 from typing import Any, cast
 
-from .plugin_api import STRATEGY_ENTRY_POINT_GROUP, Strategy
+from .plugin_api import DETECTOR_ENTRY_POINT_GROUP, STRATEGY_ENTRY_POINT_GROUP, Detector, Strategy
 
 
 @dataclass(frozen=True)
@@ -52,9 +52,28 @@ _REQUIRED_ATTRS = (
     "requires",
     "Options",
     "assess",
+    "estimate",
     "run",
 )
 
 
 def _looks_like_strategy(cls: type) -> bool:
     return all(hasattr(cls, name) for name in _REQUIRED_ATTRS)
+
+
+def discover_detectors() -> list[type[Detector]]:
+    """Load detector classes from entry points, highest priority first."""
+    found: dict[str, type[Detector]] = {}
+    for ep in entry_points(group=DETECTOR_ENTRY_POINT_GROUP):
+        try:
+            obj: Any = ep.load()
+        except Exception as exc:  # a broken plugin must not break the CLI
+            warnings.warn(f"detector plugin {ep.name!r} failed to load: {exc}", stacklevel=2)
+            continue
+        names = ("id", "priority", "generic", "match_url", "probe")
+        if not isinstance(obj, type) or not all(hasattr(obj, n) for n in names):
+            warnings.warn(f"entry point {ep.name!r} is not a detector class", stacklevel=2)
+            continue
+        cls = cast("type[Detector]", obj)
+        found.setdefault(cls.id, cls)
+    return sorted(found.values(), key=lambda c: (-c.priority, c.id))

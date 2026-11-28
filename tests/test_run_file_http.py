@@ -1,0 +1,267 @@
+from __future__ import annotations
+
+import gzip
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import bagit
+import pytest
+from jsonschema import Draft202012Validator
+from typer.testing import CliRunner
+from warcio.archiveiterator import ArchiveIterator
+
+import maruvan_schemas
+from http_server import FILE_BODY, REPORT_NAME, serve
+from maruvan_cli.app import app
+from maruvan_core.events import Emitter
+from maruvan_core.runner import RunRequest, RunResult, run_project
+from maruvan_core.storage import Storage
+from maruvan_strategies.file_http import safe_filename
+
+
+@pytest.fixture(scope="module")
+def base_url() -> Iterator[str]:
+    with serve() as url:
+        yield url
+
+
+def write_project(directory: Path, url: str, options: str = "", name: str = "report") -> Path:
+    path = directory / f"{name}.yaml"
+    path.write_text(
+        f'maruvan: "1.0"\n'
+        f"kind: project  # one data export\n"
+        f"name: {name}\n"
+        f"title: Annual report\n"
+        f"description: A PDF file published on the site.\n"
+        f"target:\n  url: {url}\n  type: file\n  scope: file\n"
+        f"strategy:\n  id: file.http\n" + (f"  options:\n{options}" if options else ""),
+        encoding="utf-8",
+    )
+    return path
+
+
+def run(
+    path: Path, storage: Path, events: list[dict[str, Any]] | None = None, **kwargs: Any
+) -> RunResult:
+    emitter = Emitter(events.append if events is not None else None)
+    return run_project(
+        RunRequest(path=path, storage_root=storage, events=emitter, http_backoff=0.0, **kwargs)
+    )
+
+
+def warc_records(capture: Path) -> list[Any]:
+    records = []
+    for warc in sorted((capture / "data" / "api").glob("*.warc.gz")):
+        with warc.open("rb") as fh:
+            for record in ArchiveIterator(fh):
+                headers = record.http_headers.headers if record.http_headers else []
+                records.append(
+                    (
+                        record.rec_type,
+                        record.rec_headers.get_header("WARC-Target-URI"),
+                        headers,
+                        record.content_stream().read(),
+                        record.rec_headers,
+                    )
+                )
+    return records
+
+
+def test_download_creates_valid_package(tmp_path: Path, base_url: str) -> None:
+    events: list[dict[str, Any]] = []
+    project = write_project(tmp_path, f"{base_url}/redirect")
+    result = run(project, tmp_path / "storage", events)
+    assert result.exit_code == 0, result.message
+    capture = result.capture_dir
+    assert capture is not None and capture.is_dir()
+    assert not list(capture.parent.glob("*.partial"))
+
+    bagit.Bag(str(capture)).validate()
+
+    manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
+    Draft202012Validator(maruvan_schemas.load("manifest")).validate(manifest)
+    assert manifest["status"] == "complete"
+    roles = {a["path"]: a["role"] for a in manifest["artifacts"]}
+    assert roles[f"data/files/{REPORT_NAME}"] == "file"
+    assert (capture / "data" / "files" / REPORT_NAME).read_bytes() == FILE_BODY
+
+    with gzip.open(
+        capture / "data" / "normalized" / "entities.jsonl.gz", "rt", encoding="utf-8"
+    ) as fh:
+        [entity] = [json.loads(line) for line in fh]
+    Draft202012Validator(maruvan_schemas.load("entity")).validate(entity)
+    assert entity["created_at"] == "2024-05-01T10:00:00Z"
+    assert entity["project_id"] == manifest["project"]["id"]
+
+    records = warc_records(capture)
+    types = [r[0] for r in records]
+    assert types == ["warcinfo", "response", "request", "response", "request"]
+    redirect, final = records[1], records[3]
+    assert redirect[1].endswith("/redirect")
+    assert final[3] == FILE_BODY
+    assert ("Set-Cookie", "<masked>") in final[2]
+    assert final[4].get_header("WARC-Date")
+
+    assert events[0]["event"] == "state"
+    assert events[-1]["event"] == "finished" and events[-1]["exit_code"] == 0
+    validator = Draft202012Validator(maruvan_schemas.load("event"))
+    for event in events:
+        validator.validate(event)
+
+
+def test_registration_assigns_id_and_keeps_comments(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin")
+    storage = tmp_path / "storage"
+    first = run(project, storage)
+    second = run(project, storage)
+    assert first.exit_code == second.exit_code == 0
+    stored = Storage(storage).project_dir("default", "report") / "project.yaml"
+    text = stored.read_text(encoding="utf-8")
+    assert "kind: project  # one data export\nid: prj_" in text
+    captures = sorted((stored.parent / "captures").iterdir())
+    assert len(captures) == 2
+    assert first.manifest and second.manifest
+    assert first.manifest["project"]["id"] == second.manifest["project"]["id"]
+
+
+def test_conflict_when_both_copies_changed(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin")
+    storage = tmp_path / "storage"
+    assert run(project, storage).exit_code == 0
+    stored = Storage(storage).project_dir("default", "report") / "project.yaml"
+    stored.write_text(
+        stored.read_text(encoding="utf-8").replace("Annual report", "Edited in UI"),
+        encoding="utf-8",
+    )
+    project.write_text(
+        project.read_text(encoding="utf-8").replace("Annual report", "Edited in git"),
+        encoding="utf-8",
+    )
+    assert run(project, storage).exit_code == 6
+    assert run(project, storage, force=True).exit_code == 0
+
+
+def test_dry_run_downloads_nothing(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/redirect")
+    result = run(project, tmp_path / "storage", dry_run=True)
+    assert result.exit_code == 0
+    assert result.plan is not None
+    assert result.plan["estimate"]["bytes"] == len(FILE_BODY)
+    assert result.plan["filename"] == REPORT_NAME
+    assert not (tmp_path / "storage").exists()
+
+
+def test_requests_ask_for_identity_encoding(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin")
+    result = run(project, tmp_path / "storage")
+    assert result.capture_dir
+    requests = [r for r in warc_records(result.capture_dir) if r[0] == "request"]
+    assert requests and all(
+        ("Accept-Encoding", "identity") in r[2] or ("accept-encoding", "identity") in r[2]
+        for r in requests
+    )
+
+
+@pytest.mark.parametrize(("path", "code"), [("/missing", 8), ("/denied", 4)])
+def test_http_errors_map_to_exit_codes(tmp_path: Path, base_url: str, path: str, code: int) -> None:
+    project = write_project(tmp_path, f"{base_url}{path}")
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == code
+    captures = Storage(tmp_path / "storage").project_dir("default", "report") / "captures"
+    assert not captures.exists() or not any(captures.iterdir())
+
+
+def test_retry_after_503(tmp_path: Path, base_url: str) -> None:
+    events: list[dict[str, Any]] = []
+    project = write_project(tmp_path, f"{base_url}/flaky")
+    assert run(project, tmp_path / "storage", events).exit_code == 0
+    assert any(e["event"] == "wait" for e in events)
+
+
+def test_max_bytes(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/big.bin", "    max_bytes: 1MB\n")
+    assert run(project, tmp_path / "storage").exit_code == 2
+
+
+def test_files_only_policy_writes_metadata(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin", "    payload_policy: files-only\n")
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0 and result.capture_dir
+    types = [r[0] for r in warc_records(result.capture_dir)]
+    assert types == ["warcinfo", "metadata", "request"]
+    assert (result.capture_dir / "data" / "files" / REPORT_NAME).exists()
+
+
+def test_warc_only_policy_has_no_files(tmp_path: Path, base_url: str) -> None:
+    project = write_project(
+        tmp_path, f"{base_url}/plain/data.csv", "    payload_policy: warc-only\n"
+    )
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0 and result.capture_dir
+    assert not (result.capture_dir / "data" / "files").exists()
+    bagit.Bag(str(result.capture_dir)).validate()
+
+
+def test_checksum_mismatch_exit_5_keeps_capture(tmp_path: Path, base_url: str) -> None:
+    project = write_project(
+        tmp_path, f"{base_url}/plain/data.csv", "    expected_sha256: '" + "0" * 64 + "'\n"
+    )
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 5
+    assert result.capture_dir and (result.capture_dir / "data" / "files" / "data.csv").exists()
+
+
+def test_secret_url_params_are_masked(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/plain/data.csv?token=hunter2&x=1")
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0 and result.capture_dir
+    for warc in (result.capture_dir / "data" / "api").glob("*.warc.gz"):
+        assert b"hunter2" not in gzip.decompress(warc.read_bytes())
+
+
+def test_lock_prevents_parallel_runs(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin")
+    storage = tmp_path / "storage"
+    assert run(project, storage).exit_code == 0
+    project_dir = Storage(storage).project_dir("default", "report")
+    with Storage.lock(project_dir):
+        assert run(project, storage).exit_code == 6
+
+
+def test_cli_run_no_register(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin")
+    out = tmp_path / "out"
+    result = CliRunner().invoke(
+        app, ["run", str(project), "--output", str(out), "--no-register", "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["capture"].startswith(str(out))
+    bagit.Bag(report["capture"]).validate()
+
+
+def test_cli_no_register_requires_output(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin")
+    result = CliRunner().invoke(app, ["run", str(project), "--no-register"])
+    assert result.exit_code == 2
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("../../etc/passwd", "passwd"),
+        ("CON.txt", "_CON.txt"),
+        ('a<b>c:"d"|e?.pdf', "a_b_c__d__e_.pdf"),
+        ("  .hidden. ", "hidden"),
+        ("", "download"),
+    ],
+)
+def test_safe_filename(raw: str, expected: str) -> None:
+    assert safe_filename(raw) == expected
+
+
+def test_safe_filename_limits_length() -> None:
+    name = safe_filename("я" * 300 + ".pdf")
+    assert len(name.encode("utf-8")) <= 200 and name.endswith(".pdf")

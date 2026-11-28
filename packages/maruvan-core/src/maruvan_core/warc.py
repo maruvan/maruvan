@@ -1,0 +1,181 @@
+"""WARC 1.1 recording with secret masking (FR-REC-01, FR-REC-02, FR-STO-04)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import io
+from collections.abc import Iterable
+from pathlib import Path
+from typing import IO, Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from warcio.statusandheaders import StatusAndHeaders
+from warcio.warcwriter import WARCWriter
+
+MASK = "<masked>"
+MASKED_HEADERS = frozenset(
+    {"authorization", "cookie", "set-cookie", "x-api-key", "proxy-authorization"}
+)
+SECRET_PARAMS = frozenset({"access_token", "key", "token", "api_key", "apikey"})
+DROPPED_RESPONSE_HEADERS = frozenset({"transfer-encoding"})
+DEFAULT_MAX_FILE_SIZE = 1024**3
+
+
+def mask_headers(headers: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    return [(name, MASK if name.lower() in MASKED_HEADERS else value) for name, value in headers]
+
+
+def mask_url(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if not any(name.lower() in SECRET_PARAMS for name, _ in query):
+        return url
+    masked = [(name, MASK if name.lower() in SECRET_PARAMS else value) for name, value in query]
+    return urlunsplit(parts._replace(query=urlencode(masked, safe="<>")))
+
+
+class WarcRecorder:
+    """Writes request, response and metadata records into rotating ``.warc.gz`` files."""
+
+    def __init__(
+        self,
+        directory: Path,
+        prefix: str,
+        info: dict[str, str],
+        *,
+        max_file_size: int = DEFAULT_MAX_FILE_SIZE,
+    ) -> None:
+        self.directory = directory
+        self.prefix = prefix
+        self.info = {
+            "format": "WARC File Format 1.1",
+            "conformsTo": "https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/",
+            "maruvan-masked-headers": ", ".join(sorted(MASKED_HEADERS)),
+            "maruvan-masked-url-params": ", ".join(sorted(SECRET_PARAMS)),
+            "maruvan-notes": (
+                "Transfer-Encoding headers are removed; payloads are stored de-chunked"
+            ),
+            **info,
+        }
+        self.max_file_size = max_file_size
+        self.files: list[Path] = []
+        self._fh: IO[bytes] | None = None
+        self._writer: WARCWriter | None = None
+        self._stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%d%H%M%S")
+
+    def _ensure_open(self) -> WARCWriter:
+        if self._fh is not None and self._writer is not None:
+            if self._fh.tell() < self.max_file_size:
+                return self._writer
+            self._fh.close()
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self.directory / f"{self.prefix}-{self._stamp}-{len(self.files):05d}.warc.gz"
+        self._fh = path.open("wb")
+        self._writer = WARCWriter(self._fh, gzip=True, warc_version="1.1")
+        self.files.append(path)
+        self._writer.write_record(self._writer.create_warcinfo_record(path.name, self.info))
+        return self._writer
+
+    def write_exchange(
+        self,
+        *,
+        method: str,
+        url: str,
+        request_headers: Iterable[tuple[str, str]],
+        status: int,
+        reason: str,
+        http_version: str,
+        response_headers: Iterable[tuple[str, str]],
+        payload: IO[bytes] | None,
+        payload_length: int,
+    ) -> dict[str, str]:
+        """Write a response record (with payload) and its request record."""
+        writer = self._ensure_open()
+        target = mask_url(url)
+        headers = [
+            (name, value)
+            for name, value in mask_headers(response_headers)
+            if name.lower() not in DROPPED_RESPONSE_HEADERS
+        ]
+        http_headers = StatusAndHeaders(
+            f"{status} {reason}".strip(), headers, protocol=_protocol(http_version)
+        )
+        response = writer.create_warc_record(
+            target,
+            "response",
+            payload=payload if payload is not None else io.BytesIO(b""),
+            length=payload_length if payload is not None else 0,
+            http_headers=http_headers,
+        )
+        writer.write_record(response)
+        response_id = str(response.rec_headers.get_header("WARC-Record-ID"))
+        request_id = self._write_request(writer, method, target, request_headers, response_id)
+        return {"response": response_id, "request": request_id, "file": self.files[-1].name}
+
+    def write_request_and_metadata(
+        self,
+        *,
+        method: str,
+        url: str,
+        request_headers: Iterable[tuple[str, str]],
+        fields: dict[str, Any],
+    ) -> dict[str, str]:
+        """Write a request record and a metadata record instead of a response (FR-REC-04)."""
+        writer = self._ensure_open()
+        target = mask_url(url)
+        metadata_id = self.write_metadata(target, fields)
+        request_id = self._write_request(writer, method, target, request_headers, metadata_id)
+        return {"metadata": metadata_id, "request": request_id, "file": self.files[-1].name}
+
+    def write_metadata(
+        self, url: str, fields: dict[str, Any], concurrent_to: str | None = None
+    ) -> str:
+        writer = self._ensure_open()
+        body = "".join(f"{key}: {value}\r\n" for key, value in fields.items()).encode("utf-8")
+        headers = {"WARC-Concurrent-To": concurrent_to} if concurrent_to else None
+        record = writer.create_warc_record(
+            mask_url(url),
+            "metadata",
+            payload=io.BytesIO(body),
+            length=len(body),
+            warc_content_type="application/warc-fields",
+            warc_headers_dict=headers,
+        )
+        writer.write_record(record)
+        return str(record.rec_headers.get_header("WARC-Record-ID"))
+
+    def _write_request(
+        self,
+        writer: WARCWriter,
+        method: str,
+        target: str,
+        request_headers: Iterable[tuple[str, str]],
+        concurrent_to: str,
+    ) -> str:
+        parts = urlsplit(target)
+        path = parts.path or "/"
+        if parts.query:
+            path += "?" + parts.query
+        http_headers = StatusAndHeaders(
+            f"{method} {path} HTTP/1.1", mask_headers(request_headers), is_http_request=True
+        )
+        record = writer.create_warc_record(
+            target,
+            "request",
+            http_headers=http_headers,
+            warc_headers_dict={"WARC-Concurrent-To": concurrent_to},
+        )
+        writer.write_record(record)
+        return str(record.rec_headers.get_header("WARC-Record-ID"))
+
+    def close(self) -> None:
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+            self._writer = None
+
+
+def _protocol(http_version: str) -> str:
+    return http_version if http_version.startswith("HTTP/") else "HTTP/1.1"

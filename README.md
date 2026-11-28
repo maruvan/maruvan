@@ -26,8 +26,18 @@ maruvan run project.yaml
 
 ## Статус
 
-Ранняя разработка. Есть каркас: JSON Schema форматов, ядро с проверкой `project.yaml`
-и CLI с командами `version`, `describe` и `project validate`.
+Ранняя разработка. Работают:
+
+- JSON Schema форматов и проверка `project.yaml` (`maruvan project validate`);
+- `maruvan describe --json` для агентов и скриптов;
+- `maruvan detect URL` — распознавание: файл, сайт на WordPress (с оценкой объёма через
+  REST API), Telegram-канал и пост, публичная папка Яндекс.Диска, Google Drive, обычный сайт
+  и страница;
+- `maruvan project new URL` — черновик `project.yaml` по результатам распознавания;
+- `maruvan run` для стратегии `file.http`: файл по ссылке сохраняется в BagIt-пакет
+  с WARC, манифестом `maruvan.json` и нормализованной сущностью; есть `--dry-run`.
+  Если стратегия не указана, она выбирается по распознаванию (`--policy recommended`
+  при нескольких вариантах) и записывается в сохранённую копию проекта.
 
 ## Разработка
 

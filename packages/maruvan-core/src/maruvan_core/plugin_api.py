@@ -1,15 +1,19 @@
 """Plugin API of Maruvan, version 0.x (unstable until 1.0).
 
 Strategies, detectors and normalizers are provided by Python distributions through entry
-points (FR-PLG-01). This module defines what the core expects from them. Only strategy
-metadata is used so far: it feeds ``maruvan describe`` (FR-AGT-01).
+points (FR-PLG-01). This module defines what the core expects from them.
 """
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, Literal, Protocol, runtime_checkable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from .context import JobContext
+    from .detect import ProbeContext
 
 PLUGIN_API_VERSION = "0.1"
 
@@ -56,6 +60,20 @@ class Assessment(BaseModel):
     requires: list[str] = Field(default_factory=list)
 
 
+@dataclass
+class RunOutput:
+    """What a strategy returns after writing its artifacts."""
+
+    entities: list[dict[str, Any]] = field(default_factory=list)
+    stats: dict[str, Any] = field(default_factory=dict)
+    coverage: dict[str, Any] = field(default_factory=lambda: {"complete": True})
+    status: Literal["complete", "partial"] = "complete"
+    exit_code: int = 0
+    message: str | None = None
+    robots_policy: str | None = None
+    """Policy applied to the source, or None when robots.txt does not apply."""
+
+
 @runtime_checkable
 class Strategy(Protocol):
     """An archiving strategy (spec section 7, FR-STR-01)."""
@@ -72,9 +90,33 @@ class Strategy(Protocol):
 
     def assess(self, candidate: ResourceCandidate) -> Assessment: ...
 
-    async def run(self, ctx: Any, candidate: ResourceCandidate, options: BaseModel) -> Any:
-        """Write artifacts through ``ctx`` and report progress.
+    async def estimate(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> dict[str, Any]:
+        """Plan for ``--dry-run``: requests, bytes, warnings. Must not write artifacts."""
+        ...
 
-        ``ctx`` gets a concrete type together with the job runner.
-        """
+    async def run(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> RunOutput:
+        """Write artifacts through ``ctx.package`` and report progress through ``ctx.events``."""
+        ...
+
+
+@runtime_checkable
+class Detector(Protocol):
+    """Recognizes resources behind a URL (spec section 6, FR-DET-02, FR-DET-12)."""
+
+    id: ClassVar[str]
+    priority: ClassVar[int]
+    """Higher runs first. Generic detectors use low values."""
+    generic: ClassVar[bool]
+    """A generic detector (plain website or page) only adds candidates as a fallback."""
+
+    def match_url(self, url: str) -> float:
+        """Static check without network: 0 means not mine, more means worth probing."""
+        ...
+
+    async def probe(self, url: str, ctx: ProbeContext) -> list[ResourceCandidate]:
+        """Network probing within the limits of ``ctx``."""
         ...

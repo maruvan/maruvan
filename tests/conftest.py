@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate
+from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -38,8 +38,13 @@ class DummyStrategy:
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         return Assessment(applicable=True, score=0.9)
 
-    async def run(self, ctx: Any, candidate: ResourceCandidate, options: BaseModel) -> Any:
-        return None
+    async def estimate(
+        self, ctx: Any, candidate: ResourceCandidate, options: BaseModel
+    ) -> dict[str, Any]:
+        return {"estimate": {"requests": 1}}
+
+    async def run(self, ctx: Any, candidate: ResourceCandidate, options: BaseModel) -> RunOutput:
+        return RunOutput()
 
 
 @pytest.fixture

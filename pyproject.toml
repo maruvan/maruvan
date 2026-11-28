@@ -10,6 +10,8 @@ dev = [
     "maruvan",
     "maruvan-core",
     "maruvan-schemas",
+    "maruvan-strategies",
+    "bagit>=1.8",
     "pytest>=8",
     "ruff>=0.6",
     "mypy>=1.11",
@@ -26,23 +28,26 @@ members = ["schemas", "packages/*"]
 maruvan = { workspace = true }
 maruvan-core = { workspace = true }
 maruvan-schemas = { workspace = true }
+maruvan-strategies = { workspace = true }
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
 extend-exclude = ["docs"]
-src = ["schemas/src", "packages/maruvan-core/src", "packages/maruvan-cli/src", "tests"]
+src = ["schemas/src", "packages/maruvan-core/src", "packages/maruvan-strategies/src", "packages/maruvan-cli/src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+# Russian text in strings and comments is expected.
+ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["schemas/src", "packages/maruvan-core/src", "packages/maruvan-cli/src"]
+files = ["schemas/src", "packages/maruvan-core/src", "packages/maruvan-strategies/src", "packages/maruvan-cli/src"]
 
 [[tool.mypy.overrides]]
-module = ["ruamel.*"]
+module = ["ruamel.*", "warcio.*", "bagit"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -14,12 +14,23 @@ unless asked.
 
 - `schemas/` — package `maruvan-schemas`: JSON Schemas (public contracts).
 - `packages/maruvan-core/` — data model, project format, plugin API, describe.
+- `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
+  entry point group (`file.http` so far).
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
 - `tests/` — pytest; fixtures in `tests/fixtures/`.
 - `docs/` — concept, spec, strategy catalog, ADRs, specs of Ruarxive tools (Russian).
 
-Planned, not created yet: `packages/maruvan-strategies` (built-in strategies),
-`packages/maruvan-server`, `integrations/agent/` (skill, plugin), `ui/`, `desktop/`.
+Planned, not created yet: `packages/maruvan-server`, `integrations/agent/` (skill, plugin),
+`ui/`, `desktop/`.
+
+Core flow of `maruvan run` (direct mode): `runner.py` validates the project, registers it in
+`storage.py`, opens a `PackageWriter` (BagIt, `.partial` then atomic rename), gives the strategy
+a `JobContext` (HTTP session with WARC recording, events), writes entities and `maruvan.json`.
+Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
+budget, then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
+`--policy` is exit code 2) and drafts `project.yaml`.
+Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
+sites in tests.
 
 ## Commands
 

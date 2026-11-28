@@ -1,0 +1,309 @@
+"""HTTP fetching with WARC recording of every exchange, including redirects."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import io
+import json
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urljoin
+
+import httpx
+
+from .errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
+from .events import Emitter
+from .warc import WarcRecorder
+
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+MAX_REDIRECTS = 10
+MAX_RETRY_AFTER = 600.0
+CHUNK = 64 * 1024
+
+
+@dataclass
+class Exchange:
+    """A completed GET with its body saved to a temporary file (not yet recorded)."""
+
+    url: str
+    status: int
+    reason: str
+    http_version: str
+    request_headers: list[tuple[str, str]]
+    response_headers: list[tuple[str, str]]
+    body_path: Path
+    size: int
+    sha256: str
+    sha1: str
+    redirects: list[str] = field(default_factory=list)
+
+    def header(self, name: str) -> str | None:
+        lower = name.lower()
+        for key, value in self.response_headers:
+            if key.lower() == lower:
+                return value
+        return None
+
+
+@dataclass
+class Fetched:
+    """A bounded GET response used by detection."""
+
+    url: str
+    status: int
+    headers: httpx.Headers
+    body: bytes
+    redirects: list[str]
+
+    @property
+    def text(self) -> str:
+        charset = "utf-8"
+        content_type = self.headers.get("content-type", "")
+        if "charset=" in content_type:
+            charset = content_type.split("charset=", 1)[1].split(";", 1)[0].strip() or "utf-8"
+        try:
+            return self.body.decode(charset, errors="replace")
+        except LookupError:
+            return self.body.decode("utf-8", errors="replace")
+
+    def json(self) -> object:
+        return json.loads(self.body.decode("utf-8", errors="replace"))
+
+
+@dataclass
+class Head:
+    url: str
+    status: int
+    headers: dict[str, str]
+    redirects: list[str]
+
+
+class HttpSession:
+    """Shared HTTP layer of strategies: retries, redirects, size limits, WARC recording."""
+
+    def __init__(
+        self,
+        *,
+        user_agent: str,
+        recorder: WarcRecorder | None = None,
+        events: Emitter | None = None,
+        proxy: str | None = None,
+        verify: bool | str = True,
+        timeout: float = 60.0,
+        retries: int = 3,
+        backoff: float = 1.0,
+        temp_dir: Path | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.recorder = recorder
+        self.events = events or Emitter()
+        self.retries = retries
+        self.backoff = backoff
+        self.temp_dir = temp_dir
+        self.requests = 0
+        self._client = httpx.AsyncClient(
+            headers={"User-Agent": user_agent},
+            proxy=proxy or None,
+            verify=verify,
+            timeout=timeout,
+            follow_redirects=False,
+            transport=transport,
+        )
+
+    async def __aenter__(self) -> HttpSession:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def head(self, url: str) -> Head:
+        """HEAD with manual redirects. Not recorded: used for estimates only."""
+        redirects: list[str] = []
+        current = url
+        for _ in range(MAX_REDIRECTS + 1):
+            response = await self._send("HEAD", current)
+            if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
+                redirects.append(current)
+                current = urljoin(current, response.headers["location"])
+                continue
+            return Head(current, response.status_code, dict(response.headers), redirects)
+        raise MaruvanError(f"too many redirects starting at {url}")
+
+    async def fetch(self, url: str, *, max_bytes: int = 2_000_000) -> Fetched:
+        """GET for detection: follows redirects, reads at most ``max_bytes``, not recorded."""
+        redirects: list[str] = []
+        current = url
+        for _ in range(MAX_REDIRECTS + 1):
+            request = self._client.build_request("GET", current)
+            response = await self._send_request(request, stream=True)
+            try:
+                if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
+                    redirects.append(current)
+                    current = urljoin(current, response.headers["location"])
+                    continue
+                body = bytearray()
+                async for chunk in response.aiter_bytes(CHUNK):
+                    body.extend(chunk)
+                    if len(body) >= max_bytes:
+                        break
+                return Fetched(
+                    current,
+                    response.status_code,
+                    response.headers,
+                    bytes(body[:max_bytes]),
+                    redirects,
+                )
+            finally:
+                await response.aclose()
+        raise MaruvanError(f"too many redirects starting at {url}")
+
+    async def download(self, url: str, *, max_bytes: int | None = None) -> Exchange:
+        """GET ``url`` following redirects. Redirect hops are recorded immediately."""
+        redirects: list[str] = []
+        current = url
+        for _ in range(MAX_REDIRECTS + 1):
+            request = self._client.build_request(
+                "GET", current, headers={"Accept-Encoding": "identity"}
+            )
+            response = await self._send_request(request, stream=True)
+            try:
+                if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
+                    body = await response.aread()
+                    self._record_small(request, response, body)
+                    redirects.append(current)
+                    current = urljoin(current, response.headers["location"])
+                    continue
+                _raise_for_status(response, current)
+                exchange = await self._save_body(request, response, max_bytes)
+                exchange.redirects = redirects
+                return exchange
+            finally:
+                await response.aclose()
+        raise MaruvanError(f"too many redirects starting at {url}")
+
+    async def _send(self, method: str, url: str) -> httpx.Response:
+        # identity: sizes and digests must describe the file, not a compressed transfer
+        request = self._client.build_request(method, url, headers={"Accept-Encoding": "identity"})
+        response = await self._send_request(request, stream=False)
+        return response
+
+    async def _send_request(self, request: httpx.Request, *, stream: bool) -> httpx.Response:
+        attempt = 0
+        while True:
+            attempt += 1
+            self.requests += 1
+            try:
+                response = await self._client.send(request, stream=stream)
+            except httpx.TransportError as exc:
+                if attempt > self.retries:
+                    raise MaruvanError(f"network error for {request.url}: {exc}") from exc
+                await self._pause(self.backoff * 2 ** (attempt - 1), f"network error: {exc}")
+                continue
+            if response.status_code in RETRY_STATUSES and attempt <= self.retries:
+                delay = _retry_after(response) or self.backoff * 2 ** (attempt - 1)
+                await response.aclose()
+                await self._pause(delay, f"HTTP {response.status_code} for {request.url}")
+                continue
+            return response
+
+    async def _pause(self, seconds: float, message: str) -> None:
+        seconds = min(seconds, MAX_RETRY_AFTER)
+        self.events.wait(seconds, message)
+        await asyncio.sleep(seconds)
+
+    async def _save_body(
+        self, request: httpx.Request, response: httpx.Response, max_bytes: int | None
+    ) -> Exchange:
+        declared = response.headers.get("content-length")
+        if (
+            max_bytes is not None
+            and declared is not None
+            and declared.isdigit()
+            and int(declared) > max_bytes
+        ):
+            raise UsageError(
+                f"{request.url} is {int(declared)} bytes, more than max_bytes={max_bytes}; "
+                "raise the limit in the project options"
+            )
+        sha256 = hashlib.sha256()
+        sha1 = hashlib.sha1()  # WARC-Payload-Digest style checks
+        size = 0
+        fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.temp_dir)
+        path = Path(name)
+        try:
+            with open(fd, "wb") as out:
+                async for chunk in response.aiter_raw(CHUNK):
+                    size += len(chunk)
+                    if max_bytes is not None and size > max_bytes:
+                        raise UsageError(
+                            f"{request.url} exceeds max_bytes={max_bytes}; "
+                            "raise the limit in the project options"
+                        )
+                    sha256.update(chunk)
+                    sha1.update(chunk)
+                    out.write(chunk)
+                    self.events.progress("download", bytes_=size, current=str(request.url))
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        return Exchange(
+            url=str(request.url),
+            status=response.status_code,
+            reason=response.reason_phrase,
+            http_version=response.http_version,
+            request_headers=raw_headers(request.headers),
+            response_headers=raw_headers(response.headers),
+            body_path=path,
+            size=size,
+            sha256=sha256.hexdigest(),
+            sha1=sha1.hexdigest(),
+        )
+
+    def _record_small(self, request: httpx.Request, response: httpx.Response, body: bytes) -> None:
+        if self.recorder is None:
+            return
+        self.recorder.write_exchange(
+            method=request.method,
+            url=str(request.url),
+            request_headers=raw_headers(request.headers),
+            status=response.status_code,
+            reason=response.reason_phrase,
+            http_version=response.http_version,
+            response_headers=raw_headers(response.headers),
+            payload=io.BytesIO(body),
+            payload_length=len(body),
+        )
+
+
+def raw_headers(headers: httpx.Headers) -> list[tuple[str, str]]:
+    """Headers with their original names and order, as sent on the wire."""
+    return [(name.decode("latin-1"), value.decode("latin-1")) for name, value in headers.raw]
+
+
+def _raise_for_status(response: httpx.Response, url: str) -> None:
+    status = response.status_code
+    if status < 400:
+        return
+    if status in (401, 403):
+        raise AccessDenied(f"HTTP {status} for {url}: access denied; check access or use a proxy")
+    if status in (404, 410):
+        raise Unavailable(f"HTTP {status} for {url}: the resource is not available")
+    if status == 429:
+        raise Blocked(f"HTTP 429 for {url}: the source limits requests; try again later")
+    raise MaruvanError(f"HTTP {status} for {url}")
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    value = response.headers.get("retry-after")
+    if value is None:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        return None

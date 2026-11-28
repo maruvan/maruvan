@@ -1,0 +1,138 @@
+"""Archive package of a capture: a BagIt 1.0 bag written atomically (spec section 9.2)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import shutil
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+
+TAG_FILES = (
+    "bagit.txt",
+    "bag-info.txt",
+    "manifest-sha256.txt",
+    "maruvan.json",
+    "project.yaml",
+    "README.txt",
+)
+
+
+@dataclass(frozen=True)
+class Artifact:
+    path: str  # relative to the bag root, always starts with "data/"
+    role: str
+    bytes: int
+    sha256: str
+    mime: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "path": self.path,
+            "role": self.role,
+            "bytes": self.bytes,
+            "sha256": self.sha256,
+        }
+        if self.mime:
+            result["mime"] = self.mime
+        return result
+
+
+class PackageWriter:
+    """Writes into ``<final>.partial`` and renames to ``<final>`` on finalization (FR-STO-03)."""
+
+    def __init__(self, final_dir: Path) -> None:
+        self.final_dir = final_dir
+        self.root = final_dir.with_name(final_dir.name + ".partial")
+        if final_dir.exists():
+            raise FileExistsError(final_dir)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.data = self.root / "data"
+        self.data.mkdir(exist_ok=True)
+        self.tmp = self.root / ".tmp"
+        self.tmp.mkdir(exist_ok=True)
+        self._roles: dict[str, tuple[str, str | None]] = {}
+
+    def path(self, relpath: str) -> Path:
+        """Absolute path for ``data/<relpath>``; parent directories are created."""
+        target = (self.data / relpath).resolve()
+        if not target.is_relative_to(self.data.resolve()):
+            raise ValueError(f"path escapes the package: {relpath}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        return target
+
+    def register(self, relpath: str, role: str, mime: str | None = None) -> None:
+        self._roles[_posix(relpath)] = (role, mime)
+
+    def has_payload(self) -> bool:
+        return any(p.is_file() for p in self.data.rglob("*"))
+
+    def finalize(
+        self,
+        *,
+        build_manifest: Callable[[list[Artifact]], dict[str, Any]],
+        project_text: str,
+        readme: str,
+        bag_info: dict[str, str],
+    ) -> Path:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        artifacts = self._artifacts()
+        manifest = build_manifest(artifacts)
+        (self.root / "maruvan.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        (self.root / "project.yaml").write_text(project_text, encoding="utf-8")
+        (self.root / "README.txt").write_text(readme, encoding="utf-8")
+        (self.root / "bagit.txt").write_text(
+            "BagIt-Version: 1.0\nTag-File-Character-Encoding: UTF-8\n", encoding="utf-8"
+        )
+        payload_bytes = sum(a.bytes for a in artifacts)
+        info = {
+            "Bagging-Date": dt.datetime.now(dt.UTC).date().isoformat(),
+            "Bag-Software-Agent": f"Maruvan/{__version__}",
+            "Payload-Oxum": f"{payload_bytes}.{len(artifacts)}",
+            **bag_info,
+        }
+        (self.root / "bag-info.txt").write_text(
+            "".join(f"{key}: {_one_line(value)}\n" for key, value in info.items()), encoding="utf-8"
+        )
+        (self.root / "manifest-sha256.txt").write_text(
+            "".join(f"{a.sha256}  {a.path}\n" for a in artifacts), encoding="utf-8"
+        )
+        tag_lines = [f"{sha256_file(self.root / name)}  {name}\n" for name in TAG_FILES]
+        (self.root / "tagmanifest-sha256.txt").write_text("".join(tag_lines), encoding="utf-8")
+        os.replace(self.root, self.final_dir)
+        return self.final_dir
+
+    def discard(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _artifacts(self) -> list[Artifact]:
+        result = []
+        for file in sorted(p for p in self.data.rglob("*") if p.is_file()):
+            rel = "data/" + file.relative_to(self.data).as_posix()
+            role, mime = self._roles.get(rel[len("data/") :], ("raw", None))
+            result.append(Artifact(rel, role, file.stat().st_size, sha256_file(file), mime))
+        return result
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _posix(relpath: str) -> str:
+    return Path(relpath).as_posix()
+
+
+def _one_line(value: str) -> str:
+    return " ".join(value.split())

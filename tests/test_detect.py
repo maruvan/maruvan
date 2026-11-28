@@ -1,0 +1,224 @@
+from __future__ import annotations
+
+import gzip
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+from jsonschema import Draft202012Validator
+
+import maruvan_schemas
+from maruvan_core.detect import detect_sync, normalize_url
+from maruvan_core.http import HttpSession
+from maruvan_core.registry import discover_detectors
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+WP_HTML = """<html><head><title>Example Blog</title>
+<meta name="generator" content="WordPress 6.6">
+</head><body><img src="/wp-content/uploads/a.jpg"></body></html>"""
+
+TG_HTML = """<html><head><meta property="og:title" content="Example Channel">
+<meta property="og:description" content="News"></head><body>
+<div class="tgme_page_extra">12 345 subscribers</div></body></html>"""
+
+TG_PREVIEW = """<div class="tgme_widget_message" data-post="example/120"></div>
+<div class="tgme_widget_message" data-post="example/121"></div>"""
+
+
+def html(body: str, **headers: str) -> httpx.Response:
+    return httpx.Response(
+        200, text=body, headers={"content-type": "text/html; charset=utf-8", **headers}
+    )
+
+
+def run_detect(url: str, handler: Handler) -> dict[str, Any]:
+    session = HttpSession(user_agent="test", transport=httpx.MockTransport(handler), retries=0)
+    return detect_sync(url, http=session)
+
+
+def check_schema(result: dict[str, Any]) -> None:
+    Draft202012Validator(maruvan_schemas.load("detection")).validate(result)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("example.org", "https://example.org/"),
+        ("@durov_news", "https://t.me/durov_news"),
+        ("t.me/example", "https://t.me/example"),
+        ("https://Example.ORG:443/a?utm_source=x&b=1#frag", "https://example.org/a?b=1"),
+        ("https://пример.рф/страница", "https://xn--e1afmkfd.xn--p1ai/страница"),
+        ("http://example.org:8080/?fbclid=1", "http://example.org:8080/"),
+    ],
+)
+def test_normalize_url(raw: str, expected: str) -> None:
+    assert normalize_url(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw", ["not a link", "ftp://example.org/x", "https://user:pw@example.org/"]
+)
+def test_normalize_url_rejects(raw: str) -> None:
+    with pytest.raises(ValueError):
+        normalize_url(raw)
+
+
+def test_builtin_detectors_are_registered() -> None:
+    ids = [cls.id for cls in discover_detectors()]
+    assert ids[-1] == "web"
+    assert {"file", "wordpress", "telegram", "yandex_disk", "google_drive"} <= set(ids)
+
+
+def test_file_with_recommended_strategy() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"%PDF-1.7",
+            headers={"content-type": "application/pdf", "content-length": "8"},
+        )
+
+    result = run_detect("https://example.org/docs/report.pdf", handler)
+    check_schema(result)
+    first = result["candidates"][0]
+    assert (first["resource_type"], first["scope"]) == ("file", "file")
+    assert first["strategies"][0]["strategy_id"] == "file.http"
+    assert first["strategies"][0]["recommended"] is True
+
+
+def test_wordpress_site_with_estimates() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/wp-json/":
+            body = {"name": "Example Blog", "namespaces": ["oembed/1.0", "wp/v2"]}
+            return httpx.Response(200, json=body)
+        if path.startswith("/wp-json/wp/v2/"):
+            totals = {"posts": "1240", "pages": "80", "media": "3391", "comments": "5210"}
+            kind = path.rsplit("/", 1)[-1]
+            return httpx.Response(200, json=[{"id": 1}], headers={"x-wp-total": totals[kind]})
+        link = '<https://blog.example.org/wp-json/>; rel="https://api.w.org/"'
+        return html(WP_HTML, link=link)
+
+    result = run_detect("https://blog.example.org/2024/05/post/", handler)
+    check_schema(result)
+    by_type = {c["resource_type"]: c for c in result["candidates"]}
+    wp = by_type["website.wordpress"]
+    assert wp["canonical_url"] == "https://blog.example.org/"
+    assert wp["estimate"] == {"posts": 1240, "pages": 80, "media": 3391, "comments": 5210}
+    assert wp["access"]["rest_api"] == "enabled"
+    assert "website" not in by_type  # the generic site candidate is not duplicated
+    assert result["candidates"][0]["resource_type"] == "web.page"  # deep link: page first
+
+
+def test_wordpress_in_subdirectory() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/news/wp-json/":
+            return httpx.Response(200, json={"name": "News", "namespaces": ["wp/v2"]})
+        if "/wp-json/wp/v2/" in request.url.path:
+            return httpx.Response(200, json=[], headers={"x-wp-total": "3"})
+        return html(WP_HTML, link='<https://example.org/news/wp-json/>; rel="https://api.w.org/"')
+
+    result = run_detect("https://example.org/news/", handler)
+    wp = next(c for c in result["candidates"] if c["resource_type"] == "website.wordpress")
+    assert wp["canonical_url"] == "https://example.org/news/"
+
+
+def test_compressed_file_size_comes_from_head() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            assert request.headers["accept-encoding"] == "identity"
+            return httpx.Response(
+                200, headers={"content-type": "text/plain", "content-length": "11358"}
+            )
+        body = gzip.compress(b"x" * 11358)
+        headers = {
+            "content-type": "text/plain",
+            "content-encoding": "gzip",
+            "content-length": str(len(body)),
+        }
+        return httpx.Response(200, content=body, headers=headers)
+
+    result = run_detect("https://example.org/LICENSE.txt", handler)
+    assert result["candidates"][0]["estimate"] == {"bytes": 11358}
+
+
+def test_telegram_channel_and_post() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/s/"):
+            return html(TG_PREVIEW)
+        return html(TG_HTML)
+
+    result = run_detect("https://t.me/example/121", handler)
+    check_schema(result)
+    types = [c["resource_type"] for c in result["candidates"]]
+    assert types[:2] == ["telegram.post", "telegram.channel"]
+    channel = result["candidates"][1]
+    assert channel["title"] == "Example Channel"
+    assert channel["estimate"] == {"subscribers": 12345, "last_message_id": 121}
+    assert channel["attributes"]["preview"] is True
+
+
+def test_telegram_invite_needs_auth() -> None:
+    result = run_detect("https://t.me/+AbCdEf123", lambda r: html("<html></html>"))
+    channel = result["candidates"][0]
+    assert channel["access"]["level"] == "needs_auth"
+
+
+def test_yandex_disk_public_folder() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "cloud-api.yandex.net":
+            assert "public_key=https%3A%2F%2Fdisk.yandex.ru%2Fd%2FAbC" in str(request.url)
+            body = {"type": "dir", "name": "Отчёты", "_embedded": {"total": 42, "items": []}}
+            return httpx.Response(200, json=body)
+        return html("<html><title>Яндекс Диск</title></html>")
+
+    result = run_detect("https://disk.yandex.ru/d/AbC", handler)
+    check_schema(result)
+    first = result["candidates"][0]
+    assert (first["resource_type"], first["scope"], first["title"]) == (
+        "cloud.yandex_disk",
+        "folder",
+        "Отчёты",
+    )
+    assert first["estimate"] == {"top_level_items": 42}
+
+
+def test_google_drive_folder_with_resource_key() -> None:
+    url = "https://drive.google.com/drive/folders/1AbC_dEf-123?resourcekey=0-XyZ"
+    result = run_detect(url, lambda r: html("<html></html>"))
+    check_schema(result)
+    first = result["candidates"][0]
+    assert first["resource_type"] == "cloud.gdrive"
+    assert first["attributes"] == {"id": "1AbC_dEf-123", "kind": "folder", "resource_key": "0-XyZ"}
+
+
+def test_generic_website() -> None:
+    result = run_detect("https://example.org/", lambda r: html("<title>Example</title>"))
+    assert [(c["resource_type"], c["title"]) for c in result["candidates"]] == [
+        ("website", "Example")
+    ]
+    assert result["candidates"][0]["strategies"] == []
+
+
+def test_unreachable_and_not_found() -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("nodename nor servname provided", request=request)
+
+    assert run_detect("https://nope.invalid/", down)["availability"] == "unreachable"
+    missing = run_detect("https://example.org/gone", lambda r: httpx.Response(404, text="no"))
+    assert missing["availability"] == "not_found"
+    assert missing["candidates"] == []
+
+
+def test_probe_budget_is_respected() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return html(WP_HTML, link='<https://example.org/wp-json/>; rel="https://api.w.org/"')
+
+    run_detect("https://example.org/", handler)
+    assert len(calls) <= 20
+    assert json.dumps(calls)  # requests are plain URLs
