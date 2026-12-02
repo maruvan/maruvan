@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,7 +24,7 @@ from maruvan_core.credentials import (
     CredentialStore,
     parse_ref,
 )
-from maruvan_core.errors import AccessDenied, UsageError
+from maruvan_core.errors import AccessDenied, ConflictError, UsageError
 from maruvan_core.exitcodes import ExitCode
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.web_page_browser import WebPageBrowserOptions
@@ -186,3 +188,83 @@ def test_auth_login_failure_removes_new_profile(
     result = runner.invoke(cli.app, ["auth", "login", "browser", "--json"])
     assert result.exit_code == ExitCode.NEEDS_ACCESS
     assert not (credentials_dir / "browser_profiles" / "main").exists()
+
+
+def test_profile_lock_in_this_process(tmp_path: Path) -> None:
+    store = CredentialStore(tmp_path / "credentials")
+    profile, _ = store.create_browser_profile("work")
+    with profile.lock():
+        with pytest.raises(ConflictError, match="open in another browser window"), profile.lock():
+            pass
+        # logout while a capture or a login uses the profile is refused
+        with pytest.raises(ConflictError):
+            store.remove_browser_profile("work")
+        assert profile.exists()
+    with profile.lock():  # released
+        pass
+    assert store.remove_browser_profile("work")
+
+
+def test_profile_lock_across_processes(tmp_path: Path) -> None:
+    """The lock is the OS's: another Maruvan process sees it, as the second Chrome would not
+    report it on Windows."""
+    store = CredentialStore(tmp_path / "credentials")
+    profile, _ = store.create_browser_profile("work")
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys, time\n"
+            "from pathlib import Path\n"
+            "from maruvan_core.credentials import BrowserProfile\n"
+            "with BrowserProfile('work', Path(sys.argv[1])).lock():\n"
+            "    print('locked', flush=True)\n"
+            "    time.sleep(30)\n",
+            str(profile.path),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "locked"
+        with pytest.raises(ConflictError), profile.lock():
+            pass
+    finally:
+        holder.kill()
+        holder.wait()
+    with profile.lock():  # the OS frees the lock of a killed process
+        pass
+
+
+def test_open_profile_takes_the_lock_before_the_browser(tmp_path: Path) -> None:
+    """On Windows a second Chrome with the same profile quits and Playwright reports only
+    "browser has been closed": the conflict must not depend on that message."""
+    pytest.importorskip("playwright")
+    import asyncio
+
+    from playwright.async_api import Error
+
+    launches: list[str] = []
+
+    class Chromium:
+        async def launch_persistent_context(self, path: str, **options: object) -> None:
+            launches.append(path)
+            raise Error(
+                "BrowserType.launch_persistent_context: Target page, context or "
+                "browser has been closed"
+            )
+
+    class Playwright:
+        chromium = Chromium()
+
+    store = CredentialStore(tmp_path / "credentials")
+    profile, _ = store.create_browser_profile("busy")
+
+    async def second_window() -> None:
+        async with browsers.open_profile(Playwright(), profile, "auto", headless=True):  # type: ignore[arg-type]
+            pass
+
+    busy = pytest.raises(ConflictError, match="open in another browser window")
+    with profile.lock(), busy:  # the first window holds the profile
+        asyncio.run(second_window())
+    assert launches == []  # the browser was not even started
