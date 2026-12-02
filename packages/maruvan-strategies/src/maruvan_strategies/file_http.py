@@ -21,6 +21,7 @@ from maruvan_core.http import Exchange
 from maruvan_core.ids import new_id
 from maruvan_core.package import sha256_file
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.warc import mask_headers, mask_url
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
 _UNSAFE_CHARS = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
@@ -130,7 +131,12 @@ class FileHttp:
                     request_headers=exchange.request_headers,
                     fields={
                         "response-status": f"{exchange.status} {exchange.reason}",
-                        **{f"response-header-{k.lower()}": v for k, v in exchange.response_headers},
+                        **{
+                            f"response-header-{k.lower()}": v
+                            for k, v in mask_headers(
+                                exchange.response_headers, recorder.masked_headers
+                            )
+                        },
                         "payload-sha256": exchange.sha256,
                         **({"server-ip-address": exchange.ip} if exchange.ip else {}),
                         "payload-length": exchange.size,
@@ -207,19 +213,23 @@ def _entity(
             "source_checksums": {},
             "checksum_match": checksum_match,
         }
+    url = mask_url(exchange.url)  # as in WARC-Target-URI (FR-REC-02)
     return {
         "id": new_id("ent"),
         "project_id": ctx.project_id,
         "kind": "file",
         "platform": None,
-        "native_id": exchange.url,
-        "url": exchange.url,
+        "native_id": url,
+        "url": url,
         "parent_id": None,
         "author": None,
         "created_at": _last_modified(exchange.header("last-modified")),
         "title": name,
         "file": file_info,
-        "extra": {"http_status": exchange.status, "redirects": exchange.redirects},
+        "extra": {
+            "http_status": exchange.status,
+            "redirects": list(map(mask_url, exchange.redirects)),
+        },
         "raw_ref": {"capture_id": ctx.capture_id, "artifact": warc_relpath, "locator": record_id},
         "first_seen_capture_id": ctx.capture_id,
         "last_seen_capture_id": ctx.capture_id,

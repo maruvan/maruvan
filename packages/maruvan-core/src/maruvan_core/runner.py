@@ -44,7 +44,7 @@ from .project import (
 from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .units import parse_duration
-from .warc import MASKED_HEADERS, headers_to_mask, mask_url
+from .warc import MASKED_HEADERS, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
 
 @dataclass
@@ -219,10 +219,14 @@ async def _run(request: RunRequest) -> RunResult:
         lock_dir = captures_dir = request.output_dir
         stored_text = text
         project_dir = None
+    # the copy in the package (FR-PRJ-08) and every tag file are free of URL secrets:
+    # the project file may hold a link with a token, the stored options resolve ${VAR}
+    # (FR-REC-02, FR-AUTH-04); the project in the storage keeps them for the next run
+    package_text = mask_urls_in_text(stored_text)
 
     with Storage.lock(lock_dir):
         package, capture_id, started_iso, resume = _open_capture(
-            captures_dir, cls, options.model_dump(mode="json"), request
+            captures_dir, cls, mask_urls(options.model_dump(mode="json")), request
         )
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
         request.events.emit(
@@ -313,7 +317,7 @@ async def _run(request: RunRequest) -> RunResult:
                 capture_id=capture_id,
                 project_id=project_id,
                 data=project.data,
-                stored_text=stored_text,
+                stored_text=package_text,
                 candidate=candidate,
                 cls=cls,
                 options=options.model_dump(mode="json"),
@@ -330,9 +334,9 @@ async def _run(request: RunRequest) -> RunResult:
 
         final_dir = package.finalize(
             build_manifest=build_manifest,
-            project_text=stored_text,
-            readme=_readme(project.data, capture_id, cls, started_iso),
-            bag_info=_bag_info(project.data, capture_id, project_id, output.status),
+            project_text=package_text,
+            readme=mask_urls_in_text(_readme(project.data, capture_id, cls, started_iso)),
+            bag_info=mask_urls(_bag_info(project.data, capture_id, project_id, output.status)),
         )
 
     exit_code = output.exit_code or (int(ExitCode.PARTIAL) if output.status == "partial" else 0)
@@ -453,7 +457,9 @@ def _manifest(
     }
     if data.get("operator"):
         manifest["operator"] = {"label": data["operator"]}
-    return manifest
+    # input and resolved URLs, options and coverage of strategies (FR-REC-02, FR-AUTH-04)
+    masked: dict[str, Any] = mask_urls(manifest)
+    return masked
 
 
 def _extra_headers(network: Mapping[str, Any]) -> dict[str, str]:
