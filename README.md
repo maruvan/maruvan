@@ -36,7 +36,15 @@ maruvan run project.yaml
 - `maruvan project new URL` — черновик `project.yaml` по результатам распознавания;
 - `maruvan run` для стратегии `web.site.http`: обход сайта без JavaScript в WARC с раскладкой
   WACZ (CDXJ, `pages.jsonl`, `datapackage.json`), с учётом `robots.txt` и `Crawl-delay`,
-  защитой от ловушек, лимитами и дедупликацией (`revisit`);
+  защитой от ловушек, лимитами и дедупликацией (`revisit`); прерванный обход (Ctrl+C, SIGTERM,
+  даже `kill -9`) продолжается тем же `maruvan run`, `--fresh` начинает заново;
+- `maruvan export` — WACZ (проходит `wacz validate`), BagIt ZIP и JSON Lines сущностей;
+  `maruvan captures list|show` — снимки проекта, в том числе прерванные;
+- `maruvan run` показывает ход работы: папку проекта в хранилище, папку снимка, лимиты,
+  строку прогресса, предупреждения и итог. `-v` добавляет каждый сохранённый URL, `--debug` —
+  HTTP-запросы и трассировку ошибок, `-q` оставляет только ошибки. Хранилище по умолчанию:
+  `~/Library/Application Support/maruvan/storage` (macOS), `~/.local/share/maruvan/storage`
+  (Linux); другое задаётся `--storage DIR` или `MARUVAN_STORAGE`;
 - `maruvan run` для стратегии `file.http`: файл по ссылке сохраняется в BagIt-пакет
   с WARC, манифестом `maruvan.json` и нормализованной сущностью; есть `--dry-run`.
   Если стратегия не указана, она выбирается по распознаванию (`--policy recommended`

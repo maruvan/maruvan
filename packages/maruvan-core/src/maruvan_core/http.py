@@ -280,8 +280,13 @@ class HttpSession:
                 response = await self._client.send(request, stream=stream)
             except httpx.TransportError as exc:
                 if attempt > max_retries:
-                    raise MaruvanError(f"network error for {request.url}: {exc}") from exc
-                await self._pause(self.backoff * 2 ** (attempt - 1), f"network error: {exc}")
+                    raise MaruvanError(
+                        f"network error for {request.url}: {describe_error(exc)}"
+                    ) from exc
+                await self._pause(
+                    self.backoff * 2 ** (attempt - 1),
+                    f"network error for {request.url}: {describe_error(exc)}",
+                )
                 continue
             if response.status_code in RETRY_STATUSES and attempt <= max_retries:
                 delay = _retry_after(response) or self.backoff * 2 ** (attempt - 1)
@@ -385,3 +390,12 @@ def _retry_after(response: httpx.Response) -> float | None:
         return max(0.0, float(value))
     except ValueError:
         return None
+
+
+def describe_error(exc: BaseException) -> str:
+    """Text of an exception for messages; timeouts of httpx have an empty text."""
+    text = str(exc).strip()
+    name = type(exc).__name__
+    if isinstance(exc, MaruvanError):
+        return text or name
+    return f"{name}: {text}" if text else name

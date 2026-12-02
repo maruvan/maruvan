@@ -14,6 +14,7 @@ from typing import Any
 
 from . import __version__
 
+RESUME_FILE = "maruvan-resume.json"
 TAG_FILES = (
     "bagit.txt",
     "bag-info.txt",
@@ -62,6 +63,22 @@ class PackageWriter:
         self.tmp.mkdir(exist_ok=True)
         self._roles: dict[str, tuple[str, str | None]] = {}
 
+    @classmethod
+    def reopen(cls, partial_dir: Path) -> PackageWriter:
+        """Continue writing an interrupted capture (FR-JOB-06)."""
+        writer = cls.__new__(cls)
+        writer.root = partial_dir.resolve()
+        writer.final_dir = writer.root.with_name(writer.root.name.removesuffix(".partial"))
+        writer.data = writer.root / "data"
+        writer.data.mkdir(exist_ok=True)
+        writer.tmp = writer.root / ".tmp"
+        writer.tmp.mkdir(exist_ok=True)
+        writer._roles = {}
+        return writer
+
+    def write_resume_state(self, state: dict[str, Any]) -> None:
+        (self.root / RESUME_FILE).write_text(json.dumps(state, indent=2), encoding="utf-8")
+
     def path(self, relpath: str) -> Path:
         """Absolute path for ``data/<relpath>``; parent directories are created."""
         target = (self.data / relpath).resolve()
@@ -85,6 +102,7 @@ class PackageWriter:
         bag_info: dict[str, str],
     ) -> Path:
         shutil.rmtree(self.tmp, ignore_errors=True)
+        (self.root / RESUME_FILE).unlink(missing_ok=True)
         artifacts = self._artifacts()
         manifest = build_manifest(artifacts)
         (self.root / "maruvan.json").write_text(
@@ -120,9 +138,19 @@ class PackageWriter:
         result = []
         for file in sorted(p for p in self.data.rglob("*") if p.is_file()):
             rel = "data/" + file.relative_to(self.data).as_posix()
-            role, mime = self._roles.get(rel[len("data/") :], ("raw", None))
+            role, mime = self._roles.get(rel[len("data/") :], (_default_role(file.name), None))
             result.append(Artifact(rel, role, file.stat().st_size, sha256_file(file), mime))
         return result
+
+
+def _default_role(name: str) -> str:
+    if name.endswith((".warc.gz", ".warc")):
+        return "warc"
+    if name.endswith(".cdxj"):
+        return "cdxj"
+    if name == "pages.jsonl":
+        return "pages"
+    return "raw"
 
 
 def sha256_file(path: Path) -> str:

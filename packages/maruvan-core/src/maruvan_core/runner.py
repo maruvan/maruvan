@@ -28,7 +28,7 @@ from .events import Emitter, utc_now
 from .exitcodes import ExitCode
 from .http import HttpSession
 from .ids import new_id
-from .package import Artifact, PackageWriter
+from .package import RESUME_FILE, Artifact, PackageWriter
 from .plugin_api import ResourceCandidate, RunOutput, Strategy
 from .project import (
     Problem,
@@ -54,6 +54,8 @@ class RunRequest:
     events: Emitter = field(default_factory=Emitter)
     strategies: Mapping[str, type[Strategy]] | None = None
     policy: Policy = None
+    fresh: bool = False
+    """Start a new capture even if an interrupted one can be resumed."""
     http_retries: int = 3
     http_backoff: float = 1.0
 
@@ -64,6 +66,8 @@ class RunResult:
     message: str | None = None
     capture_dir: Path | None = None
     manifest: dict[str, Any] | None = None
+    project_dir: Path | None = None
+    """Where the project lives in the storage (None with --no-register)."""
     plan: dict[str, Any] | None = None
     problems: list[Problem] = field(default_factory=list)
 
@@ -72,6 +76,7 @@ class RunResult:
             "exit_code": self.exit_code,
             "message": self.message,
             "capture": str(self.capture_dir) if self.capture_dir else None,
+            "project_dir": str(self.project_dir) if self.project_dir else None,
             "manifest": self.manifest,
             "plan": self.plan,
             "problems": [p.to_dict() for p in self.problems],
@@ -172,17 +177,25 @@ async def _run(request: RunRequest) -> RunResult:
         registered = storage.register(project.data, text, force=request.force)
         project_id, lock_dir, stored_text = registered.id, registered.directory, registered.text
         captures_dir = registered.directory / "captures"
+        project_dir: Path | None = registered.directory
+        request.events.emit(
+            "log", level="info", message=f"project {project.data['name']}: {registered.directory}"
+        )
     else:
         assert request.output_dir is not None
         project_id = str(project.data.get("id") or new_id("prj"))
         lock_dir = captures_dir = request.output_dir
         stored_text = text
+        project_dir = None
 
     with Storage.lock(lock_dir):
-        capture_id = new_id("cap")
-        started = dt.datetime.now(dt.UTC)
-        started_iso = utc_now()
-        package = PackageWriter(captures_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}-{capture_id}")
+        package, capture_id, started_iso, resume = _open_capture(
+            captures_dir, cls, options.model_dump(mode="json"), request
+        )
+        request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
+        request.events.emit(
+            "log", level="info", message=f"strategy {cls.id} {cls.version}: {target['url']}"
+        )
         request.events.state("running")
         async with session() as http:
             http.temp_dir = package.tmp
@@ -200,13 +213,27 @@ async def _run(request: RunRequest) -> RunResult:
                     "maruvan-project": project_id,
                     "maruvan-strategy": f"{cls.id} {cls.version}",
                 },
+                resume=resume,
             )
             try:
                 output = await strategy.run(ctx, candidate, options)
-            except BaseException:
+            except BaseException as exc:
                 if ctx.recorder is not None:
                     ctx.recorder.close()
-                package.discard()
+                # an interruption or an unforeseen error keeps the partial capture of a
+                # resumable strategy: the next run continues it (FR-JOB-06); expected
+                # failures (MaruvanError) leave nothing worth continuing
+                if "resumable" in cls.capabilities and not isinstance(exc, MaruvanError):
+                    request.events.emit(
+                        "log",
+                        level="info",
+                        message=(
+                            f"partial capture kept: {package.root}; run the same command "
+                            "again to resume, or add --fresh to start over"
+                        ),
+                    )
+                else:
+                    package.discard()
                 raise
             if ctx.recorder is not None:
                 ctx.recorder.close()
@@ -248,7 +275,49 @@ async def _run(request: RunRequest) -> RunResult:
     exit_code = output.exit_code or (int(ExitCode.PARTIAL) if output.status == "partial" else 0)
     state = "completed" if exit_code == 0 else "partial" if output.status == "partial" else "failed"
     request.events.finished(exit_code, state, output.message)
-    return RunResult(exit_code, output.message, final_dir, manifest_holder.get("manifest"))
+    return RunResult(
+        exit_code, output.message, final_dir, manifest_holder.get("manifest"), project_dir
+    )
+
+
+def _open_capture(
+    captures_dir: Path,
+    cls: type[Strategy],
+    options: dict[str, Any],
+    request: RunRequest,
+) -> tuple[PackageWriter, str, str, bool]:
+    """Resume the latest interrupted capture of this strategy, or start a new one."""
+    partials = sorted(captures_dir.glob("*.partial")) if captures_dir.exists() else []
+    for partial in reversed(partials):
+        state_path = partial / RESUME_FILE
+        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+        resumable = (
+            "resumable" in cls.capabilities
+            and state.get("strategy") == cls.id
+            and state.get("options") == options
+        )
+        if resumable and not request.fresh:
+            request.events.emit(
+                "log", level="info", message=f"resuming interrupted capture {state['capture_id']}"
+            )
+            return PackageWriter.reopen(partial), state["capture_id"], state["started_at"], True
+        abandoned = partial.with_name(partial.name.removesuffix(".partial") + ".abandoned")
+        partial.rename(abandoned)
+        request.events.warning(f"interrupted capture kept as {abandoned.name}; starting a new one")
+    capture_id = new_id("cap")
+    started = dt.datetime.now(dt.UTC)
+    started_iso = utc_now()
+    package = PackageWriter(captures_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}-{capture_id}")
+    package.write_resume_state(
+        {
+            "capture_id": capture_id,
+            "started_at": started_iso,
+            "strategy": cls.id,
+            "strategy_version": cls.version,
+            "options": options,
+        }
+    )
+    return package, capture_id, started_iso, False
 
 
 def _write_entities(package: PackageWriter, output: RunOutput) -> None:

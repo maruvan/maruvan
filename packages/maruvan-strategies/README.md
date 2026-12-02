@@ -7,7 +7,7 @@ plugins (FR-STR-14).
 | Strategy | Status |
 |---|---|
 | `file.http` | File by URL: redirects recorded in WARC, payload policy, checksums. Resume is not implemented yet |
-| `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, revisit records, dead-host detection, WACZ layout in `data/web/`. Resume after interruption is not implemented yet |
+| `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, revisit records, dead-host detection, WACZ layout in `data/web/`. Resumable: the crawl state lives in SQLite and survives `kill -9` |
 
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `telegram`, `yandex_disk`,
 `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are

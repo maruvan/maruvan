@@ -61,6 +61,10 @@ class WarcRecorder:
         }
         self.max_file_size = max_file_size
         self.files: list[Path] = []
+        # continue numbering after files of an interrupted run (they are never appended to)
+        self._first_index = (
+            len(list(directory.glob(f"{prefix}-*.warc.gz"))) if directory.exists() else 0
+        )
         self._fh: IO[bytes] | None = None
         self._writer: WARCWriter | None = None
         self._stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%d%H%M%S")
@@ -71,7 +75,8 @@ class WarcRecorder:
                 return self._writer
             self._fh.close()
         self.directory.mkdir(parents=True, exist_ok=True)
-        path = self.directory / f"{self.prefix}-{self._stamp}-{len(self.files):05d}.warc.gz"
+        index = self._first_index + len(self.files)
+        path = self.directory / f"{self.prefix}-{self._stamp}-{index:05d}.warc.gz"
         self._fh = path.open("wb")
         self._writer = WARCWriter(self._fh, gzip=True, warc_version="1.1")
         self.files.append(path)
@@ -240,6 +245,29 @@ class WarcRecorder:
             self._fh.close()
             self._fh = None
             self._writer = None
+
+
+def repair_warc(path: Path) -> int:
+    """Cut an incomplete last record left by a killed process (NFR-REL-03).
+
+    Returns the number of bytes removed.
+    """
+    from warcio.archiveiterator import ArchiveIterator
+
+    good_end = 0
+    with path.open("rb") as fh:
+        iterator = ArchiveIterator(fh)
+        try:
+            for record in iterator:
+                record.content_stream().read()
+                good_end = iterator.get_record_offset() + iterator.get_record_length()
+        except Exception:
+            pass
+    size = path.stat().st_size
+    if good_end < size:
+        with path.open("r+b") as fh:
+            fh.truncate(good_end)
+    return size - good_end
 
 
 def _protocol(http_version: str) -> str:

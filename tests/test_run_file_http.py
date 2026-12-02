@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -104,7 +105,11 @@ def test_download_creates_valid_package(tmp_path: Path, base_url: str) -> None:
     assert ("Set-Cookie", "<masked>") in final[2]
     assert final[4].get_header("WARC-Date")
 
-    assert events[0]["event"] == "state"
+    # milestones name the project folder and the capture folder before the work starts
+    logs = [e["message"] for e in events if e["event"] == "log"]
+    assert any(m.startswith("project report: ") for m in logs), logs
+    assert any(m.startswith("capture cap_") and m.endswith(".partial") for m in logs), logs
+    assert [e["state"] for e in events if e["event"] == "state"] == ["running"]
     assert events[-1]["event"] == "finished" and events[-1]["exit_code"] == 0
     validator = Draft202012Validator(maruvan_schemas.load("event"))
     for event in events:
@@ -221,6 +226,7 @@ def test_secret_url_params_are_masked(tmp_path: Path, base_url: str) -> None:
         assert b"hunter2" not in gzip.decompress(warc.read_bytes())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
 def test_storage_behind_symlink(tmp_path: Path, base_url: str) -> None:
     real = tmp_path / "real"
     real.mkdir()

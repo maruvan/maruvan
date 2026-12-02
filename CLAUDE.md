@@ -17,6 +17,9 @@ unless asked.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group (`file.http` so far).
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
+  Human output goes to stderr through `console.py` (events, progress line, logging);
+  results go to stdout. Emit `log` events (`info` milestones, `debug` details) from the
+  core and strategies instead of printing.
 - `tests/` — pytest; fixtures in `tests/fixtures/`.
 - `docs/` — concept, spec, strategy catalog, ADRs, specs of Ruarxive tools (Russian).
 
@@ -27,6 +30,9 @@ Core flow of `maruvan run` (direct mode): `runner.py` validates the project, reg
 `storage.py`, opens a `PackageWriter` (BagIt, `.partial` then atomic rename), gives the strategy
 a `JobContext` (HTTP session with WARC recording, events), writes entities and `maruvan.json`.
 Web captures go to `data/web/` in WACZ layout (`web.py`: SURT, CDXJ, pages, datapackage).
+Resume: a capture starts as `<dir>.partial` with `maruvan-resume.json`; a strategy with the
+`resumable` capability keeps its state under `.tmp/` and continues when `ctx.resume` is true.
+WARC files are never appended to after a restart; `repair_warc` cuts a broken tail.
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
 budget, then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
 `--policy` is exit code 2) and drafts `project.yaml`.

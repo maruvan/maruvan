@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import fnmatch
+import json
+import logging
 import re
 import sqlite3
 import time
@@ -20,12 +22,14 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
 from maruvan_core.context import JobContext
 from maruvan_core.errors import UsageError
-from maruvan_core.http import Captured
+from maruvan_core.http import Captured, describe_error
 from maruvan_core.ids import new_id
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
-from maruvan_core.web import WebIndex
+from maruvan_core.web import WebIndex, index_entry, page_entry
 
 from .htmlparse import parse_css, parse_html, parse_sitemap, robots_sitemaps
+
+log = logging.getLogger(__name__)
 
 Scope = Literal["auto", "page", "prefix", "host", "domain"]
 DEFAULT_STRIP = ["utm_*", "fbclid", "gclid", "yclid", "_openstat"]
@@ -83,7 +87,7 @@ class WebSiteHttp:
         "en": "Crawl a website without JavaScript into WARC with a WACZ layout",
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website", "web.page"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     Options: ClassVar[type[BaseModel]] = WebSiteHttpOptions
@@ -180,14 +184,101 @@ class HostLimiter:
 
 
 class Frontier:
-    """Crawl queue in SQLite (NFR-PERF-06): url, kind, depth, state."""
+    """Durable crawl state in SQLite (NFR-PERF-06, FR-JOB-06).
+
+    Queue, index entries, pages, entities and payload digests survive ``kill -9``:
+    the connection is in autocommit mode with WAL, so a new run continues the crawl.
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS urls (id INTEGER PRIMARY KEY, url TEXT UNIQUE, kind TEXT,"
+        " depth INTEGER, via TEXT, state TEXT DEFAULT 'queued', reason TEXT)",
+        "CREATE TABLE IF NOT EXISTS cdx (id INTEGER PRIMARY KEY, surt TEXT, ts TEXT, data TEXT)",
+        "CREATE TABLE IF NOT EXISTS pages (id INTEGER PRIMARY KEY, data TEXT)",
+        "CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, data TEXT)",
+        "CREATE TABLE IF NOT EXISTS digests (digest TEXT PRIMARY KEY, url TEXT, date TEXT)",
+        "CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY, url TEXT, kind TEXT,"
+        " status INTEGER, bytes INTEGER, record_type TEXT)",
+    )
 
     def __init__(self, path: Path) -> None:
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        for statement in self.SCHEMA:
+            self.db.execute(statement)
+        self.resumed = bool(self.db.execute("SELECT COUNT(*) FROM urls").fetchone()[0])
+        # URLs in flight when the previous run stopped are fetched again
+        self.db.execute("UPDATE urls SET state = 'queued' WHERE state = 'active'")
+
+    def add_cdx(self, entry: tuple[str, str, dict[str, str]]) -> None:
+        key, ts, data = entry
         self.db.execute(
-            "CREATE TABLE IF NOT EXISTS urls (id INTEGER PRIMARY KEY, url TEXT UNIQUE, kind TEXT,"
-            " depth INTEGER, via TEXT, state TEXT DEFAULT 'queued', reason TEXT)"
+            "INSERT INTO cdx (surt, ts, data) VALUES (?, ?, ?)", (key, ts, json.dumps(data))
         )
+
+    def add_page(self, page: dict[str, Any]) -> None:
+        self.db.execute(
+            "INSERT INTO pages (data) VALUES (?)", (json.dumps(page, ensure_ascii=False),)
+        )
+
+    def add_entity(self, entity: dict[str, Any]) -> None:
+        self.db.execute(
+            "INSERT INTO entities (data) VALUES (?)", (json.dumps(entity, ensure_ascii=False),)
+        )
+
+    def digest(self, digest: str) -> tuple[str, str] | None:
+        row = self.db.execute(
+            "SELECT url, date FROM digests WHERE digest = ?", (digest,)
+        ).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def add_digest(self, digest: str, url: str, date: str) -> None:
+        self.db.execute(
+            "INSERT OR IGNORE INTO digests (digest, url, date) VALUES (?, ?, ?)",
+            (digest, url, date),
+        )
+
+    def add_result(self, url: str, kind: str, status: int, size: int, record_type: str) -> None:
+        self.db.execute(
+            "INSERT INTO results (url, kind, status, bytes, record_type) VALUES (?, ?, ?, ?, ?)",
+            (url, kind, status, size, record_type),
+        )
+
+    def cdx_rows(self) -> list[tuple[str, str, dict[str, str]]]:
+        rows = self.db.execute("SELECT surt, ts, data FROM cdx ORDER BY surt, ts, id")
+        return [(key, ts, json.loads(data)) for key, ts, data in rows]
+
+    def page_rows(self) -> list[dict[str, Any]]:
+        return [json.loads(row[0]) for row in self.db.execute("SELECT data FROM pages ORDER BY id")]
+
+    def entity_rows(self) -> list[dict[str, Any]]:
+        rows = self.db.execute("SELECT data FROM entities ORDER BY id")
+        return [json.loads(row[0]) for row in rows]
+
+    def totals(self) -> Stats:
+        stats = Stats()
+        for kind, count, size in self.db.execute(
+            "SELECT kind, COUNT(*), COALESCE(SUM(bytes), 0) FROM results GROUP BY kind"
+        ):
+            if kind == "page":
+                stats.pages = int(count)
+            elif kind == "requisite":
+                stats.requisites = int(count)
+            stats.bytes += int(size)
+        stats.revisits = int(
+            self.db.execute(
+                "SELECT COUNT(*) FROM results WHERE record_type = 'revisit'"
+            ).fetchone()[0]
+        )
+        stats.errors = int(
+            self.db.execute("SELECT COUNT(*) FROM urls WHERE state = 'failed'").fetchone()[0]
+        )
+        for status, count in self.db.execute(
+            "SELECT status, COUNT(*) FROM results GROUP BY status"
+        ):
+            stats.statuses[int(status)] = int(count)
+        return stats
 
     def add(self, url: str, kind: str, depth: int, via: str | None) -> bool:
         cursor = self.db.execute(
@@ -280,9 +371,7 @@ class Crawl:
         self.dead_hosts: set[str] = set()
         self._failed: set[str] = set()
         self._variants: Counter[tuple[str, str]] = Counter()
-        self._digests: dict[str, tuple[str, str]] = {}
         self.stats = Stats()
-        self.entities: list[dict[str, Any]] = []
 
     # --- URL rules ---------------------------------------------------------------------
 
@@ -424,7 +513,9 @@ class Crawl:
 
     # --- capture --------------------------------------------------------------------------
 
-    async def _capture_and_record(self, url: str) -> tuple[Captured, dict[str, str]] | None:
+    async def _capture_and_record(
+        self, url: str, kind: str = "requisite"
+    ) -> tuple[Captured, dict[str, str]] | None:
         host = urlsplit(url).netloc.lower()
         if host in self.dead_hosts:
             return None
@@ -447,16 +538,16 @@ class Crawl:
                     self.ctx.events.warning(
                         f"{host} does not respond; its remaining URLs are skipped"
                     )
-                self.ctx.events.warning(f"{url}: {exc}")
+                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
                 return None
         self._host_failures[host] = 0
-        return captured, self._record(captured)
+        return captured, self._record(captured, kind)
 
-    def _record(self, captured: Captured) -> dict[str, str]:
+    def _record(self, captured: Captured, kind: str) -> dict[str, str]:
         recorder = self.ctx.recorder
         assert recorder is not None
         digest = "sha1:" + base64.b32encode(bytes.fromhex(captured.sha1)).decode()
-        previous = self._digests.get(digest)
+        previous = self.frontier.digest(digest)
         if (
             previous is not None
             and captured.status == 200
@@ -476,7 +567,6 @@ class Crawl:
                 refers_to_date=previous[1],
             )
             record_type = "revisit"
-            self.stats.revisits += 1
         else:
             with captured.body_path.open("rb") as payload:
                 ids = recorder.write_exchange(
@@ -493,20 +583,22 @@ class Crawl:
                 )
             record_type = "response"
             if captured.status == 200 and captured.size > 0:
-                self._digests.setdefault(digest, (captured.url, ids["date"]))
+                self.frontier.add_digest(digest, captured.url, ids["date"])
         self.stats.bytes += captured.size
-        self.stats.statuses[captured.status] += 1
-        self.index.add_record(
-            url=captured.url,
-            warc_date=ids["date"],
-            mime=captured.mime,
-            status=captured.status,
-            digest=digest,
-            length=ids["length"],
-            offset=ids["offset"],
-            filename=ids["file"],
-            record_type=record_type,
+        self.frontier.add_cdx(
+            index_entry(
+                url=captured.url,
+                warc_date=ids["date"],
+                mime=captured.mime,
+                status=captured.status,
+                digest=digest,
+                length=ids["length"],
+                offset=ids["offset"],
+                filename=ids["file"],
+                record_type=record_type,
+            )
         )
+        self.frontier.add_result(captured.url, kind, captured.status, captured.size, record_type)
         ids["record_type"] = record_type
         return ids
 
@@ -514,16 +606,26 @@ class Crawl:
 
     async def run(self) -> RunOutput:
         package = self.ctx.require_package()
-        self.ctx.start_warc("web/archive", prefix="maruvan")
-        self.index = WebIndex(package.data / "web")
         frontier = Frontier(package.tmp / "frontier.sqlite")
+        self.frontier = frontier
+        resuming = frontier.resumed
+        if resuming:
+            self.stats = frontier.totals()
+            self.ctx.events.emit(
+                "log",
+                level="info",
+                message=(
+                    f"resuming crawl: {self.stats.pages} pages saved, {frontier.queued()} queued"
+                ),
+            )
+        self.ctx.start_warc("web/archive", prefix="maruvan")
         limits = Limits(
             max_pages=self.opts.max_pages,
             max_bytes=int(self.opts.max_bytes),
             deadline=time.monotonic() + _seconds(self.opts.max_duration),
         )
         try:
-            for seed in self.seeds:
+            for seed in [] if resuming else self.seeds:
                 await self.robots_for(seed)
                 if not self.allowed(seed, "page") and not self.opts.save_disallowed_seeds:
                     raise UsageError(
@@ -532,9 +634,27 @@ class Crawl:
                         "or network.robots_policy: ignore (ADR-0006)"
                     )
                 frontier.add(seed, "page", 0, None)
-            if self.opts.use_sitemaps and self.scope != "page":
-                for url in await self.sitemap_urls(self.seeds[0]):
+            if not resuming:
+                self.ctx.events.emit(
+                    "log",
+                    level="info",
+                    message=(
+                        f"crawling {', '.join(self.seeds)} (scope {self.scope}, "
+                        f"robots {self.robots_policy}; limits: {self.opts.max_pages} pages, "
+                        f"{self.opts.max_bytes.human_readable(decimal=True, separator=' ')}, "
+                        f"{self.opts.max_duration})"
+                    ),
+                )
+            if self.opts.use_sitemaps and self.scope != "page" and not resuming:
+                from_sitemaps = await self.sitemap_urls(self.seeds[0])
+                for url in from_sitemaps:
                     self._enqueue(frontier, url, "page", 1, "sitemap")
+                if from_sitemaps:
+                    self.ctx.events.emit(
+                        "log",
+                        level="info",
+                        message=f"sitemaps: {len(from_sitemaps)} page URLs found",
+                    )
             workers = [
                 asyncio.create_task(self._worker(frontier, limits))
                 for _ in range(self.opts.concurrency)
@@ -542,12 +662,17 @@ class Crawl:
             await asyncio.gather(*workers)
             queued_left = frontier.queued()
             skipped = frontier.skipped()
+            totals = frontier.totals()
+            index = WebIndex(package.data / "web")
+            index.entries = frontier.cdx_rows()
+            index.pages = frontier.page_rows()
+            entities = frontier.entity_rows()
         finally:
             frontier.close()
         recorder = self.ctx.recorder
         if recorder is not None:
             recorder.close()
-        written = self.index.write(
+        written = index.write(
             title=self.ctx.warc_info.get("description", "Website"), main_page=self.seeds[0]
         )
         roles = {"pages.jsonl": "pages", "index.cdxj": "cdxj"}
@@ -565,15 +690,15 @@ class Crawl:
             coverage["stopped_by"] = limits.stop_reason
             coverage["queued_left"] = queued_left
         output = RunOutput(
-            entities=self.entities,
+            entities=entities,
             stats={
-                "entities": {"page": self.stats.pages},
-                "pages": self.stats.pages,
-                "requisites": self.stats.requisites,
-                "revisits": self.stats.revisits,
-                "bytes": self.stats.bytes,
-                "errors": self.stats.errors,
-                "statuses": {str(k): v for k, v in sorted(self.stats.statuses.items())},
+                "entities": {"page": len(entities)},
+                "pages": totals.pages,
+                "requisites": totals.requisites,
+                "revisits": totals.revisits,
+                "bytes": totals.bytes,
+                "errors": totals.errors,
+                "statuses": {str(k): v for k, v in sorted(totals.statuses.items())},
             },
             coverage=coverage,
             status="partial" if partial else "complete",
@@ -611,13 +736,19 @@ class Crawl:
             self._active += 1
             try:
                 await self._process(frontier, url, kind, depth)
+            except Exception as exc:
+                # a page the parser or the recorder cannot handle: note it and go on
+                self.stats.errors += 1
+                frontier.done(url, "failed", "error")
+                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
+                log.debug("failed to process %s", url, exc_info=exc)
             finally:
                 self._active -= 1
 
     async def _process(self, frontier: Frontier, url: str, kind: str, depth: int) -> None:
         if kind == "page" or self.robots_policy == "all":
             await self.robots_for(url)
-        result = await self._capture_and_record(url)
+        result = await self._capture_and_record(url, kind)
         if result is None:
             host = urlsplit(url).netloc.lower()
             if url not in self._failed and host in self.dead_hosts:
@@ -631,6 +762,14 @@ class Crawl:
                 self.stats.pages += 1
             else:
                 self.stats.requisites += 1
+            self.ctx.events.emit(
+                "log",
+                level="debug",
+                message=(
+                    f"{captured.status} {kind} {url} ({captured.size} bytes"
+                    f"{', revisit' if ids['record_type'] == 'revisit' else ''})"
+                ),
+            )
             self.ctx.events.progress(
                 "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=url
             )
@@ -640,10 +779,12 @@ class Crawl:
             elif captured.status == 200 and captured.mime in HTML_TYPES and kind == "page":
                 text = captured.body_path.read_bytes().decode(_charset(captured), errors="replace")
                 parsed = parse_html(text, captured.url)
-                self.index.add_page(
-                    url=captured.url, warc_date=ids["date"], title=parsed.title, status=200
+                frontier.add_page(
+                    page_entry(
+                        url=captured.url, warc_date=ids["date"], title=parsed.title, status=200
+                    )
                 )
-                self.entities.append(
+                frontier.add_entity(
                     self._page_entity(captured, ids, parsed.title, parsed.text, parsed.lang)
                 )
                 for link, link_kind in parsed.links:

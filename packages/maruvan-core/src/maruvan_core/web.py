@@ -7,6 +7,7 @@ are laid out so that ``data/web`` can be served or zipped as WACZ without repack
 from __future__ import annotations
 
 import json
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,45 @@ def warc_date_to_timestamp(warc_date: str) -> str:
     return digits.ljust(14, "0")
 
 
+def index_entry(
+    *,
+    url: str,
+    warc_date: str,
+    mime: str,
+    status: int,
+    digest: str,
+    length: str,
+    offset: str,
+    filename: str,
+    record_type: str = "response",
+) -> tuple[str, str, dict[str, str]]:
+    """One CDXJ entry: ``(surt, timestamp, data)``."""
+    data = {
+        "url": url,
+        "mime": "warc/revisit" if record_type == "revisit" else (mime or "unk"),
+        "status": str(status),
+        "digest": digest,
+        "length": length,
+        "offset": offset,
+        "filename": filename,
+    }
+    return surt(url), warc_date_to_timestamp(warc_date), data
+
+
+def page_entry(*, url: str, warc_date: str, title: str | None, status: int) -> dict[str, Any]:
+    """One line of ``pages.jsonl``.
+
+    ``id`` is always present: validators read pages.jsonl as a table with the columns of the
+    header line (format, id, title), and a page without them would look like a blank row.
+    """
+    page: dict[str, Any] = {"id": uuid.uuid4().hex, "url": url, "ts": warc_date[:19] + "Z"}
+    if title:
+        page["title"] = title
+    if status != 200:
+        page["status"] = status
+    return page
+
+
 @dataclass
 class WebIndex:
     """Collects index entries and pages during a crawl and writes the WACZ layout."""
@@ -59,26 +99,22 @@ class WebIndex:
         filename: str,
         record_type: str = "response",
     ) -> None:
-        data = {
-            "url": url,
-            "mime": mime or "unk",
-            "status": str(status),
-            "digest": digest,
-            "length": length,
-            "offset": offset,
-            "filename": filename,
-        }
-        if record_type == "revisit":
-            data["mime"] = "warc/revisit"
-        self.entries.append((surt(url), warc_date_to_timestamp(warc_date), data))
+        self.entries.append(
+            index_entry(
+                url=url,
+                warc_date=warc_date,
+                mime=mime,
+                status=status,
+                digest=digest,
+                length=length,
+                offset=offset,
+                filename=filename,
+                record_type=record_type,
+            )
+        )
 
     def add_page(self, *, url: str, warc_date: str, title: str | None, status: int) -> None:
-        page: dict[str, Any] = {"url": url, "ts": warc_date[:19] + "Z"}
-        if title:
-            page["title"] = title
-        if status != 200:
-            page["status"] = status
-        self.pages.append(page)
+        self.pages.append(page_entry(url=url, warc_date=warc_date, title=title, status=status))
 
     def write(self, *, title: str, main_page: str | None) -> list[Path]:
         """Write index, pages and datapackage. Returns the written files."""

@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import json
 import platform
+import signal
 import sys
+import traceback
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -21,6 +24,15 @@ from maruvan_core.drafts import choose, draft_project, parse_set_options
 from maruvan_core.errors import MaruvanError
 from maruvan_core.events import Emitter, json_lines_sink
 from maruvan_core.exitcodes import ExitCode
+from maruvan_core.export import (
+    capture_summary,
+    credentials_used,
+    default_output,
+    export_capture,
+    find_capture,
+    find_project,
+    list_captures,
+)
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.project import (
     Problem,
@@ -31,6 +43,19 @@ from maruvan_core.project import (
 )
 from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import RunRequest, run_project
+from maruvan_core.storage import Storage, default_storage_root
+
+from .console import (
+    DEBUG,
+    NORMAL,
+    QUIET,
+    VERBOSE,
+    Console,
+    configure_logging,
+    human_bytes,
+    human_duration,
+    reset_logging,
+)
 
 app = typer.Typer(
     name="maruvan",
@@ -40,14 +65,68 @@ app = typer.Typer(
 )
 project_app = typer.Typer(help="Project files (project.yaml).", no_args_is_help=True)
 app.add_typer(project_app, name="project")
+captures_app = typer.Typer(help="Captures of a project.", no_args_is_help=True)
+app.add_typer(captures_app, name="captures")
+StorageOption = Annotated[
+    Path | None, typer.Option("--storage", envvar="MARUVAN_STORAGE", help="Storage root.")
+]
+CollectionOption = Annotated[str | None, typer.Option("--collection", help="Collection name.")]
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Machine-readable output.")]
+VerboseOption = Annotated[
+    bool, typer.Option("-v", "--verbose", help="Show every saved URL and other details.")
+]
+QuietOption = Annotated[bool, typer.Option("-q", "--quiet", help="Show only errors.")]
+DebugOption = Annotated[
+    bool, typer.Option("--debug", help="Show HTTP requests, debug logs and tracebacks.")
+]
 
 PROJECT_SUFFIXES = (".yaml", ".yml", ".json")
 
 
+@dataclass
+class Output:
+    """Verbosity chosen before the command name: ``maruvan --debug run ...``."""
+
+    verbose: bool = False
+    quiet: bool = False
+    debug: bool = False
+
+    def level(self, *, verbose: bool = False, quiet: bool = False, debug: bool = False) -> int:
+        if debug or self.debug:
+            return DEBUG
+        if verbose or self.verbose:
+            return VERBOSE
+        if quiet or self.quiet:
+            return QUIET
+        return NORMAL
+
+
+OUTPUT = Output()
+
+
+@app.callback()
+def options(
+    verbose: VerboseOption = False, quiet: QuietOption = False, debug: DebugOption = False
+) -> None:
+    """Archive websites, channels, cloud folders and other resources into open formats."""
+    OUTPUT.verbose, OUTPUT.quiet, OUTPUT.debug = verbose, quiet, debug
+
+
 def _print_json(document: Any) -> None:
     typer.echo(json.dumps(document, ensure_ascii=False, indent=2))
+
+
+def _report_unexpected(exc: BaseException, *, debug: bool, json_output: bool = False) -> None:
+    """A bug or an unforeseen condition: a short message, the traceback only with --debug."""
+    message = f"unexpected error: {type(exc).__name__}: {exc}"
+    if json_output:
+        _print_json({"exit_code": int(ExitCode.ERROR), "message": message})
+    if debug:
+        traceback.print_exception(exc, file=sys.stderr)
+    typer.echo(f"error: {message}", err=True)
+    if not debug:
+        typer.echo("run the command again with --debug to see the details", err=True)
 
 
 @app.command()
@@ -104,35 +183,73 @@ def run(
     force: Annotated[
         bool, typer.Option("--force", help="Replace a stored copy changed since the last run.")
     ] = False,
+    fresh: Annotated[
+        bool,
+        typer.Option("--fresh", help="Start a new capture instead of resuming an interrupted one."),
+    ] = False,
     progress: Annotated[
-        str | None, typer.Option("--progress", help="Write events to stderr: json.")
+        str | None,
+        typer.Option(
+            "--progress",
+            help="Events on stderr: text (default; none with --json), json or none.",
+        ),
     ] = None,
     policy: Annotated[
         str | None,
         typer.Option("--policy", help="When several strategies apply: recommended."),
     ] = None,
+    verbose: VerboseOption = False,
+    quiet: QuietOption = False,
+    debug: DebugOption = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Run a project: save the resource into a new capture package."""
-    if progress not in (None, "json"):
-        typer.echo("--progress accepts only: json", err=True)
+    """Run a project: save the resource into a new capture package.
+
+    Progress, warnings and the storage path are printed to stderr; -v shows every saved URL,
+    --debug also HTTP requests and tracebacks, -q only errors.
+    """
+    if progress not in (None, "text", "json", "none"):
+        typer.echo("--progress accepts only: text, json, none", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
     if policy not in (None, "recommended"):
         typer.echo("--policy accepts only: recommended", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
-    events = Emitter(json_lines_sink() if progress == "json" else None)
-    result = run_project(
-        RunRequest(
-            path=path,
-            storage_root=storage,
-            output_dir=output,
-            register=not no_register,
-            force=force,
-            dry_run=dry_run,
-            events=events,
-            policy="recommended" if policy else None,
+    level = OUTPUT.level(verbose=verbose, quiet=quiet, debug=debug)
+    if progress is None:
+        # with --json the caller reads stdout; keep stderr quiet unless asked
+        progress = "none" if json_output and level <= NORMAL else "text"
+    console = Console(verbosity=level if progress == "text" else QUIET)
+    if progress == "text" or level >= DEBUG:
+        configure_logging(console)
+    if progress == "json":
+        events = Emitter(json_lines_sink())
+    else:
+        events = Emitter(console if progress == "text" else None)
+    try:
+        result = run_project(
+            RunRequest(
+                path=path,
+                storage_root=storage,
+                output_dir=output,
+                register=not no_register,
+                force=force,
+                dry_run=dry_run,
+                events=events,
+                policy="recommended" if policy else None,
+                fresh=fresh,
+            )
         )
-    )
+    except KeyboardInterrupt:
+        console.close()
+        typer.echo("interrupted; run the same command again to resume", err=True)
+        raise typer.Exit(130) from None
+    except Exception as exc:
+        console.close()
+        _report_unexpected(exc, debug=level >= DEBUG, json_output=json_output)
+        raise typer.Exit(int(ExitCode.ERROR)) from None
+    finally:
+        console.close()
+        reset_logging()
     if json_output:
         _print_json(result.to_dict())
     else:
@@ -140,11 +257,31 @@ def run(
             typer.echo(_format_problem(str(path), problem.to_dict()), err=True)
         if result.plan is not None:
             _print_json(result.plan)
-        if result.capture_dir is not None:
-            typer.echo(f"saved: {result.capture_dir}")
         if result.message:
             typer.echo(result.message, err=True)
+        if result.manifest is not None and level >= NORMAL:
+            typer.echo(_summary(result.manifest, console.elapsed()), err=True)
+        if result.capture_dir is not None:
+            typer.echo(f"saved: {result.capture_dir}")
     raise typer.Exit(result.exit_code)
+
+
+def _summary(manifest: dict[str, Any], seconds: float) -> str:
+    """One line about a finished capture: status, counts, size, errors, duration."""
+    stats = manifest.get("stats") or {}
+    parts = []
+    for key, label in (("pages", "pages"), ("requisites", "page resources")):
+        if stats.get(key) is not None:
+            parts.append(f"{stats[key]} {label}")
+    if not parts:
+        for kind, count in (stats.get("entities") or {}).items():
+            parts.append(f"{count} {kind}{'' if count == 1 else 's'}")
+    if stats.get("bytes") is not None:
+        parts.append(human_bytes(stats["bytes"]))
+    if stats.get("errors"):
+        parts.append(f"{stats['errors']} errors")
+    detail = ", ".join(parts)
+    return f"{manifest.get('status', 'done')}: {detail} in {human_duration(seconds)}"
 
 
 @app.command("detect")
@@ -279,6 +416,96 @@ def project_new(
         raise typer.Exit(int(ExitCode.INVALID))
 
 
+@captures_app.command("list")
+def captures_list(
+    project: Annotated[str, typer.Argument(help="Project name.")],
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List captures of a project, including interrupted ones."""
+    try:
+        directory = find_project(Storage(storage or default_storage_root()), project, collection)
+    except MaruvanError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(int(exc.exit_code)) from None
+    items = list_captures(directory)
+    if json_output:
+        _print_json(items)
+        return
+    if not items:
+        typer.echo("no captures yet")
+    for item in items:
+        size = f"{item['bytes'] / 1_000_000:.1f} MB" if item.get("bytes") is not None else ""
+        typer.echo(
+            f"{item['capture_id']}  {item['status']:<11} {item.get('started_at') or '':<20} "
+            f"{item.get('strategy') or '':<16} {size}"
+        )
+
+
+@captures_app.command("show")
+def captures_show(
+    capture: Annotated[str, typer.Argument(help="Capture id, project name (latest) or path.")],
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show the provenance manifest of a capture."""
+    try:
+        path = find_capture(Storage(storage or default_storage_root()), capture, collection)
+    except MaruvanError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(int(exc.exit_code)) from None
+    if json_output:
+        _print_json(json.loads((path / "maruvan.json").read_text(encoding="utf-8")))
+        return
+    summary = capture_summary(path)
+    for key, value in summary.items():
+        typer.echo(f"{key}: {value}")
+
+
+@app.command("export")
+def export_command(
+    target: Annotated[str, typer.Argument(help="Capture id, project name (latest) or path.")],
+    fmt: Annotated[str, typer.Option("--format", help="wacz, bagit or jsonl.")] = "bagit",
+    output: Annotated[Path | None, typer.Option("-o", "--output", help="Output file.")] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Export a capture: WACZ for web captures, BagIt ZIP for any capture, JSON Lines entities."""
+    try:
+        capture = find_capture(Storage(storage or default_storage_root()), target, collection)
+        if fmt not in ("wacz", "bagit", "jsonl"):
+            raise MaruvanError(f"unknown format {fmt!r}: use wacz, bagit or jsonl")
+        destination = output or default_output(capture, fmt, Path.cwd())
+        if credentials_used(capture):
+            typer.echo(
+                "warning: this capture was made with credentials and may contain personal data "
+                "of other people (FR-EXP-08); check before sharing",
+                err=True,
+            )
+        path = export_capture(capture, fmt, destination)
+    except MaruvanError as exc:
+        if json_output:
+            _print_json({"error": str(exc)})
+        else:
+            typer.echo(str(exc), err=True)
+        code = int(exc.exit_code) if exc.exit_code != ExitCode.ERROR else int(ExitCode.USAGE)
+        raise typer.Exit(code) from None
+    if json_output:
+        _print_json(
+            {
+                "path": str(path),
+                "format": fmt,
+                "bytes": path.stat().st_size,
+                "capture": str(capture),
+            }
+        )
+    else:
+        typer.echo(f"exported: {path}")
+
+
 @project_app.command("validate")
 def project_validate(
     paths: Annotated[
@@ -358,7 +585,23 @@ def _format_problem(path: str, problem: dict[str, Any]) -> str:
 
 
 def main() -> None:
+    # SIGTERM behaves like Ctrl+C: strategies save their state and the next run resumes
+    signal.signal(signal.SIGTERM, _terminate)
     try:
         app()
     except KeyboardInterrupt:
+        typer.echo("interrupted; run the same command again to resume", err=True)
         sys.exit(130)
+    except Exception as exc:
+        _report_unexpected(exc, debug=OUTPUT.debug or "--debug" in sys.argv)
+        sys.exit(int(ExitCode.ERROR))
+
+
+def _terminate(signum: int, frame: object) -> None:
+    if callable(signal.getsignal(signal.SIGINT)):
+        # deliver it as SIGINT: inside asyncio.run this cancels the main task at its next
+        # await, so cleanup (closing the WARC and the crawl state) is not cut in the middle
+        signal.raise_signal(signal.SIGINT)
+    else:
+        # SIGINT is ignored (a background job of a script, nohup): stop here and now
+        raise KeyboardInterrupt
