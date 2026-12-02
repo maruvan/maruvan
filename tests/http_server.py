@@ -15,6 +15,7 @@ REPORT_NAME = "отчёт 2024.pdf"
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     flaky_hits = 0
+    main_port = 0
     external_port = 0  # a second server: another netloc for "external" requisites
 
     def log_message(self, format: str, *args: object) -> None:
@@ -80,6 +81,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, body.encode(), {"Content-Type": "application/xml"})
         elif path.startswith("/site/") or path.startswith("/ext/"):
             self._site(path)
+        elif path.startswith("/crw/"):
+            self._crawl_rules(path)
         else:
             self._send(404, b"", {})
 
@@ -141,10 +144,86 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, b"", {})
 
+    def _crawl_rules(self, path: str) -> None:
+        """Pages for FR-CRW-01…05: redirects, requisites, encodings, ignore sets, lazy images."""
+        query = self.path.split("?", 1)[1] if "?" in self.path else ""
+        own = self.server.server_address[1]
+        other = Handler.external_port if own != Handler.external_port else Handler.main_port
+        far = f"http://127.0.0.1:{other}"
+        if path == "/crw/move":
+            self._send(301, b"", {"Location": f"http://127.0.0.1:{Handler.external_port}/crw/"})
+        elif path == "/crw/":
+            self._html(
+                "<html><head><title>Rules</title>"
+                f"<link rel='stylesheet' href='{far}/crw/fonts.css'></head><body>"
+                "<iframe src='frame.html'></iframe>"
+                "<img src='placeholder.gif' data-src='lazy.png'>"
+                "<img data-srcset='s1.png 1x, s2.png 2x'><div data-bg='url(bg.png)'></div>"
+                "<a href='cp1251'>1</a><a href='koi8'>2</a><a href='guess'>3</a>"
+                "<a href='away'>4</a><a href='files/'>5</a><a href='loop'>6</a>"
+                "<a href='chain?n=0'>7</a><a href='/wp-login.php?redirect_to=1'>8</a>"
+                "</body></html>"
+            )
+        elif path == "/crw/fonts.css":
+            self._send(200, b'@import "face.css";', {"Content-Type": "text/css"})
+        elif path == "/crw/face.css":
+            css = b"@font-face{font-family:x;src:url(font.woff2)}"
+            self._send(200, css, {"Content-Type": "text/css"})
+        elif path == "/crw/frame.html":
+            self._html(
+                "<html><body><img src='in-frame.png'><a href='from-frame'>x</a></body></html>"
+            )
+        elif path in ("/crw/from-frame", "/crw/only-from-far", "/crw/search"):
+            self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
+        elif path == "/crw/cp1251":
+            body = (
+                '<html><head><meta charset="windows-1251"><title>Привет</title></head>'
+                '<body><a href="search?q=привет">поиск</a></body></html>'
+            )
+            self._send(200, body.encode("cp1251"), {"Content-Type": "text/html"})
+        elif path == "/crw/koi8":
+            body = (
+                '<html><head><meta http-equiv="Content-Type" content="text/html; charset=koi8-r">'
+                '<title>Мир</title></head><body><a href="search?q=мир">поиск</a></body></html>'
+            )
+            self._send(200, body.encode("koi8_r"), {"Content-Type": "text/html"})
+        elif path == "/crw/guess":
+            body = (
+                "<html><head><title>Угадай кодировку</title></head>"
+                "<body><p>Русский текст без объявления кодировки</p></body></html>"
+            )
+            self._send(200, body.encode("cp1251"), {"Content-Type": "text/html"})
+        elif path == "/crw/away":
+            self._send(302, b"", {"Location": f"{far}/crw/far"})
+        elif path == "/crw/far":
+            main = f"http://127.0.0.1:{Handler.main_port}"
+            self._html(
+                "<html><head><title>Far</title></head><body><img src='far.png'>"
+                f"<a href='{main}/crw/only-from-far'>back</a></body></html>"
+            )
+        elif path == "/crw/files/":
+            self._html(
+                "<html><head><title>Index of /crw/files</title></head><body>"
+                "<a href='?C=N;O=D'>Name</a><a href='?C=M;O=A'>Last modified</a>"
+                "<a href='data.txt'>data.txt</a></body></html>"
+            )
+        elif path == "/crw/files/data.txt":
+            self._send(200, b"data", {"Content-Type": "text/plain"})
+        elif path == "/crw/loop":
+            self._send(302, b"", {"Location": "/crw/loop"})
+        elif path == "/crw/chain":
+            n = int(query.split("=", 1)[1])
+            self._send(302, b"", {"Location": f"/crw/chain?n={n + 1}"})
+        elif path.endswith((".png", ".gif", ".woff2")):
+            self._send(200, b"\x89PNG" + path.encode(), {"Content-Type": "image/png"})
+        else:
+            self._send(404, b"", {})
+
 
 @contextmanager
 def serve() -> Iterator[str]:
     servers = [ThreadingHTTPServer(("127.0.0.1", 0), Handler) for _ in range(2)]
+    Handler.main_port = servers[0].server_address[1]
     Handler.external_port = servers[1].server_address[1]
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()

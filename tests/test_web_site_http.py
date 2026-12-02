@@ -5,6 +5,7 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import bagit
 import pytest
@@ -206,3 +207,126 @@ def test_detection_picks_crawl_for_website(tmp_path: Path, base_url: str) -> Non
     result = run(project(tmp_path, f"{base_url}/site/", strategy=False), tmp_path, dry_run=True)
     assert result.exit_code == 0, result.message
     assert result.plan and result.plan["strategy"] == "web.site.http"
+
+
+# --- FR-CRW-01…05: redirects, requisites, encodings, ignore sets, lazy images ---------------
+
+RULES = "    use_sitemaps: false\n"
+
+
+def all_urls(capture: Path) -> dict[str, dict[str, Any]]:
+    return {data["url"]: data for _, _, data in cdxj(capture)}
+
+
+def skipped_reasons(capture: Path) -> set[str]:
+    manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
+    return {item["reason"] for item in manifest["coverage"]["skipped"]}
+
+
+@pytest.fixture(scope="module")
+def rules_capture(tmp_path_factory: pytest.TempPathFactory, base_url: str) -> Path:
+    tmp = tmp_path_factory.mktemp("rules")
+    result = run(project(tmp, f"{base_url}/crw/", RULES), tmp)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    return result.capture_dir
+
+
+def other_base(base_url: str) -> str:
+    from http_server import Handler
+
+    return f"http://127.0.0.1:{Handler.external_port}"
+
+
+def test_fr_crw_05_lazy_attributes_are_requisites(rules_capture: Path, base_url: str) -> None:
+    seen = all_urls(rules_capture)
+    for name in ("lazy.png", "placeholder.gif", "s1.png", "s2.png", "bg.png"):
+        assert f"{base_url}/crw/{name}" in seen, name
+
+
+def test_fr_crw_02_requisites_of_requisites(rules_capture: Path, base_url: str) -> None:
+    seen = all_urls(rules_capture)
+    other = other_base(base_url)
+    # page -> CSS on another host -> @import -> font: three steps
+    for url in (f"{other}/crw/fonts.css", f"{other}/crw/face.css", f"{other}/crw/font.woff2"):
+        assert url in seen, url
+    # a frame in the scope gives its requisites and its links
+    assert f"{base_url}/crw/in-frame.png" in seen
+    assert f"{base_url}/crw/from-frame" in seen
+
+
+def test_fr_crw_02_requisites_depth_limit(tmp_path: Path, base_url: str) -> None:
+    result = run(
+        project(tmp_path, f"{base_url}/crw/", RULES + "    requisites_depth: 2\n"), tmp_path
+    )
+    assert result.exit_code == 0 and result.capture_dir
+    seen = all_urls(result.capture_dir)
+    other = other_base(base_url)
+    assert f"{other}/crw/face.css" in seen
+    assert f"{other}/crw/font.woff2" not in seen
+    assert "requisites_depth" in skipped_reasons(result.capture_dir)
+
+
+def test_fr_crw_03_query_in_document_encoding(rules_capture: Path, base_url: str) -> None:
+    seen = all_urls(rules_capture)
+    assert f"{base_url}/crw/search?q={quote('привет'.encode('cp1251'))}" in seen
+    assert f"{base_url}/crw/search?q={quote('мир'.encode('koi8_r'))}" in seen
+    pages = (rules_capture / "data/web/pages/pages.jsonl").read_text(encoding="utf-8")
+    titles = {json.loads(line).get("title") for line in pages.splitlines()}
+    assert {"Привет", "Мир", "Угадай кодировку"} <= titles
+
+
+def test_fr_crw_04_ignore_sets(rules_capture: Path, base_url: str) -> None:
+    seen = all_urls(rules_capture)
+    assert f"{base_url}/crw/files/data.txt" in seen
+    assert not [url for url in seen if "?C=" in url]
+    assert not [url for url in seen if "wp-login" in url]
+    assert {"ignore:nosortedindex", "ignore:global"} <= skipped_reasons(rules_capture)
+
+
+def test_fr_crw_04_ignore_sets_can_be_turned_off(tmp_path: Path, base_url: str) -> None:
+    options = RULES + "    ignore_sets: []\n    max_redirects: 0\n"
+    result = run(project(tmp_path, f"{base_url}/crw/", options), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir
+    assert f"{base_url}/crw/files/?C=N;O=D" in all_urls(result.capture_dir)
+
+
+def test_fr_crw_01_redirect_target_outside_scope(rules_capture: Path, base_url: str) -> None:
+    seen = all_urls(rules_capture)
+    other = other_base(base_url)
+    assert seen[f"{base_url}/crw/away"]["status"] == "302"
+    assert seen[f"{other}/crw/far"]["status"] == "200"
+    assert f"{other}/crw/far.png" in seen  # requisites of the target are saved
+    assert f"{base_url}/crw/only-from-far" not in seen  # its links are not followed
+
+
+def test_fr_crw_01_redirect_loops_and_chains(rules_capture: Path, base_url: str) -> None:
+    seen = all_urls(rules_capture)
+    assert seen[f"{base_url}/crw/loop"]["status"] == "302"
+    chain = [url for url in seen if "/crw/chain?" in url]
+    assert len(chain) == 21  # the link and 20 redirects (max_redirects)
+    assert "max_redirects" in skipped_reasons(rules_capture)
+
+
+def test_fr_crw_01_seed_redirect_extends_scope(tmp_path: Path, base_url: str) -> None:
+    result = run(project(tmp_path, f"{base_url}/crw/move", RULES), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    seen = all_urls(result.capture_dir)
+    other = other_base(base_url)
+    assert seen[f"{base_url}/crw/move"]["status"] == "301"
+    assert f"{other}/crw/" in seen
+    assert f"{other}/crw/cp1251" in seen  # a link on the new host is in the scope
+    assert "ignore:global" in skipped_reasons(result.capture_dir)  # {seed_host} follows
+
+
+def test_fr_crw_options_are_validated() -> None:
+    from pydantic import ValidationError
+
+    from maruvan_strategies.web_site_http import WebSiteHttpOptions
+
+    with pytest.raises(ValidationError):
+        WebSiteHttpOptions.model_validate({"ignore_sets": ["no-such-set"]})
+    with pytest.raises(ValidationError):
+        WebSiteHttpOptions.model_validate({"remote_encoding": "no-such-encoding"})
+    assert WebSiteHttpOptions.model_validate({"remote_encoding": "windows-1251"})

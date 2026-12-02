@@ -7,8 +7,12 @@ plugins (FR-STR-14).
 | Strategy | Status |
 |---|---|
 | `file.http` | File by URL: redirects recorded in WARC, payload policy, checksums. Resume is not implemented yet |
-| `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, revisit records, dead-host detection, WACZ layout in `data/web/`. Resumable: the crawl state lives in SQLite and survives `kill -9` |
+| `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, ignore sets `global` and `nosortedindex` from grab-site, seed redirects that extend the scope, requisites of requisites up to `requisites_depth`, lazy-load attributes, document encodings (WHATWG query encoding), revisit records, dead-host detection, WACZ layout in `data/web/`. Resumable: the crawl state lives in SQLite and survives `kill -9` |
 
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `telegram`, `yandex_disk`,
 `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
 not implemented yet, so `maruvan detect` already reports them.
+
+`src/maruvan_strategies/ignore_sets/` holds ignore sets copied from
+[grab-site](https://github.com/ArchiveTeam/grab-site) under the MIT license; the license
+text is in `LICENSE-grab-site` there.
