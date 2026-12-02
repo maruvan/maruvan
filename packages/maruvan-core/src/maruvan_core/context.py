@@ -8,7 +8,7 @@ from typing import Any
 from .events import Emitter
 from .http import HttpSession
 from .package import PackageWriter
-from .warc import WarcRecorder, repair_warc
+from .warc import MASKED_HEADERS, WarcRecorder, repair_warc
 
 
 @dataclass
@@ -24,6 +24,8 @@ class JobContext:
     warc_info: dict[str, str] = field(default_factory=dict)
     resume: bool = False
     """True when continuing an interrupted capture: strategies load their saved state."""
+    masked_headers: frozenset[str] = MASKED_HEADERS
+    """Headers masked in WARC records of this capture (FR-REC-02, ADR-0016)."""
 
     def start_warc(self, subdir: str, prefix: str = "maruvan") -> WarcRecorder:
         """Open the WARC recorder in ``data/<subdir>/`` and attach it to the HTTP session."""
@@ -37,7 +39,9 @@ class JobContext:
                         self.events.warning(
                             f"{existing.name}: cut {removed} bytes of a broken last record"
                         )
-            self.recorder = WarcRecorder(directory, prefix, self.warc_info)
+            self.recorder = WarcRecorder(
+                directory, prefix, self.warc_info, masked_headers=self.masked_headers
+            )
             self.http.recorder = self.recorder
         return self.recorder
 

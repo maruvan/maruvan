@@ -116,7 +116,12 @@
         "proxy": { "$ref": "#/$defs/envOrString" },
         "user_agent": { "$ref": "#/$defs/envOrString" },
         "tls_verify": { "type": "boolean" },
-        "ca_bundle": { "$ref": "#/$defs/envOrString" }
+        "ca_bundle": { "$ref": "#/$defs/envOrString" },
+        "mask_cookies": {
+          "description": "auto: mask Cookie and Set-Cookie only when the capture uses credentials or a URL with a secret; always: mask them in every capture (ADR-0016).",
+          "type": "string",
+          "enum": ["auto", "always"]
+        }
       },
       "patternProperties": { "^x-": true },
       "additionalProperties": false

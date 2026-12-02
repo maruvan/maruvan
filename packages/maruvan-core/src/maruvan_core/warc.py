@@ -13,16 +13,38 @@ from warcio.statusandheaders import StatusAndHeaders
 from warcio.warcwriter import WARCWriter
 
 MASK = "<masked>"
-MASKED_HEADERS = frozenset(
-    {"authorization", "cookie", "set-cookie", "x-api-key", "proxy-authorization"}
-)
+ALWAYS_MASKED = frozenset({"authorization", "x-api-key", "proxy-authorization"})
+COOKIE_HEADERS = frozenset({"cookie", "set-cookie"})
+MASKED_HEADERS = ALWAYS_MASKED | COOKIE_HEADERS
 SECRET_PARAMS = frozenset({"access_token", "key", "token", "api_key", "apikey"})
 DROPPED_RESPONSE_HEADERS = frozenset({"transfer-encoding"})
 DEFAULT_MAX_FILE_SIZE = 1024**3
 
 
-def mask_headers(headers: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
-    return [(name, MASK if name.lower() in MASKED_HEADERS else value) for name, value in headers]
+def has_secret_param(url: str) -> bool:
+    query = urlsplit(url).query
+    return bool(query) and any(
+        name.lower() in SECRET_PARAMS for name, _ in parse_qsl(query, keep_blank_values=True)
+    )
+
+
+def headers_to_mask(*, mask_cookies: str, credentials: bool, urls: Iterable[str]) -> frozenset[str]:
+    """Headers a capture masks in WARC (FR-REC-02, ADR-0016).
+
+    ``Cookie`` and ``Set-Cookie`` of an anonymous capture are server cookies of the
+    crawler's own session and are recorded as they are. With credentials, or a URL that
+    carries a secret (a link that works as a login), they are masked, as with
+    ``mask_cookies: always``.
+    """
+    if mask_cookies == "always" or credentials or any(has_secret_param(url) for url in urls):
+        return MASKED_HEADERS
+    return ALWAYS_MASKED
+
+
+def mask_headers(
+    headers: Iterable[tuple[str, str]], masked: frozenset[str] = MASKED_HEADERS
+) -> list[tuple[str, str]]:
+    return [(name, MASK if name.lower() in masked else value) for name, value in headers]
 
 
 def mask_url(url: str) -> str:
@@ -46,13 +68,15 @@ class WarcRecorder:
         info: dict[str, str],
         *,
         max_file_size: int = DEFAULT_MAX_FILE_SIZE,
+        masked_headers: frozenset[str] = MASKED_HEADERS,
     ) -> None:
         self.directory = directory
         self.prefix = prefix
+        self.masked_headers = masked_headers
         self.info = {
             "format": "WARC File Format 1.1",
             "conformsTo": "https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/",
-            "maruvan-masked-headers": ", ".join(sorted(MASKED_HEADERS)),
+            "maruvan-masked-headers": ", ".join(sorted(masked_headers)),
             "maruvan-masked-url-params": ", ".join(sorted(SECRET_PARAMS)),
             "maruvan-notes": (
                 "Transfer-Encoding headers are removed; payloads are stored de-chunked"
@@ -106,7 +130,7 @@ class WarcRecorder:
         target = mask_url(url)
         headers = [
             (name, value)
-            for name, value in mask_headers(response_headers)
+            for name, value in mask_headers(response_headers, self.masked_headers)
             if name.lower() not in DROPPED_RESPONSE_HEADERS
         ]
         http_headers = StatusAndHeaders(
@@ -152,7 +176,7 @@ class WarcRecorder:
         target = mask_url(url)
         headers = [
             (name, value)
-            for name, value in mask_headers(response_headers)
+            for name, value in mask_headers(response_headers, self.masked_headers)
             if name.lower() not in DROPPED_RESPONSE_HEADERS
         ]
         http_headers = StatusAndHeaders(
@@ -229,7 +253,9 @@ class WarcRecorder:
         if parts.query:
             path += "?" + parts.query
         http_headers = StatusAndHeaders(
-            f"{method} {path} HTTP/1.1", mask_headers(request_headers), is_http_request=True
+            f"{method} {path} HTTP/1.1",
+            mask_headers(request_headers, self.masked_headers),
+            is_http_request=True,
         )
         record = writer.create_warc_record(
             target,

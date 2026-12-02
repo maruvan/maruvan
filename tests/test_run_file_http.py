@@ -19,6 +19,7 @@ from maruvan_cli.app import app
 from maruvan_core.events import Emitter
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.storage import Storage
+from maruvan_core.warc import ALWAYS_MASKED, MASKED_HEADERS, headers_to_mask
 from maruvan_strategies.file_http import safe_filename
 
 
@@ -28,7 +29,9 @@ def base_url() -> Iterator[str]:
         yield url
 
 
-def write_project(directory: Path, url: str, options: str = "", name: str = "report") -> Path:
+def write_project(
+    directory: Path, url: str, options: str = "", name: str = "report", extra: str = ""
+) -> Path:
     path = directory / f"{name}.yaml"
     path.write_text(
         f'maruvan: "1.0"\n'
@@ -37,7 +40,7 @@ def write_project(directory: Path, url: str, options: str = "", name: str = "rep
         f"title: Annual report\n"
         f"description: A PDF file published on the site.\n"
         f"target:\n  url: {url}\n  type: file\n  scope: file\n"
-        f"strategy:\n  id: file.http\n" + (f"  options:\n{options}" if options else ""),
+        f"strategy:\n  id: file.http\n" + (f"  options:\n{options}" if options else "") + extra,
         encoding="utf-8",
     )
     return path
@@ -102,7 +105,11 @@ def test_download_creates_valid_package(tmp_path: Path, base_url: str) -> None:
     redirect, final = records[1], records[3]
     assert redirect[1].endswith("/redirect")
     assert final[3] == FILE_BODY
-    assert ("Set-Cookie", "<masked>") in final[2]
+    # an anonymous capture records server cookies as they are (FR-REC-02, ADR-0016)
+    assert ("Set-Cookie", "session=supersecret") in final[2]
+    anonymous = ["authorization", "proxy-authorization", "x-api-key"]
+    assert manifest["environment"]["masked_headers"] == anonymous
+    assert b"maruvan-masked-headers: authorization, proxy-authorization, x-api-key" in records[0][3]
     assert final[4].get_header("WARC-Date")
 
     # milestones name the project folder and the capture folder before the work starts
@@ -281,3 +288,36 @@ def test_safe_filename(raw: str, expected: str) -> None:
 def test_safe_filename_limits_length() -> None:
     name = safe_filename("я" * 300 + ".pdf")
     assert len(name.encode("utf-8")) <= 200 and name.endswith(".pdf")
+
+
+@pytest.mark.parametrize(
+    ("extra", "query"),
+    [
+        ("network:\n  mask_cookies: always\n", ""),
+        ("credentials: [cookies:site]\n", ""),
+        ("", "?token=abc"),  # a link with a secret works as a login
+    ],
+)
+def test_fr_rec_02_cookies_masked_with_credentials(
+    tmp_path: Path, base_url: str, extra: str, query: str
+) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin{query}", extra=extra)
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir and result.manifest
+    final = [r for r in warc_records(result.capture_dir) if r[0] == "response"][-1]
+    assert ("Set-Cookie", "<masked>") in final[2]
+    assert "set-cookie" in result.manifest["environment"]["masked_headers"]
+    for warc in (result.capture_dir / "data" / "api").glob("*.warc.gz"):
+        assert b"supersecret" not in gzip.decompress(warc.read_bytes())
+
+
+def test_fr_rec_02_headers_to_mask() -> None:
+    anonymous = headers_to_mask(mask_cookies="auto", credentials=False, urls=["http://a/?x=1"])
+    assert anonymous == ALWAYS_MASKED and "authorization" in anonymous
+    assert headers_to_mask(mask_cookies="always", credentials=False, urls=[]) == MASKED_HEADERS
+    assert headers_to_mask(mask_cookies="auto", credentials=True, urls=[]) == MASKED_HEADERS
+    secret_url = ["http://a/?API_KEY=1"]
+    assert headers_to_mask(mask_cookies="auto", credentials=False, urls=secret_url) == (
+        MASKED_HEADERS
+    )
