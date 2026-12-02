@@ -812,14 +812,16 @@ requires-dist = [{ name = "maruvan-core", editable = "packages/maruvan-core" }]
 name = "maruvan-workspace"
 version = "0.0.0"
 source = { virtual = "." }
-
-[package.dev-dependencies]
-dev = [
-    { name = "bagit" },
+dependencies = [
     { name = "maruvan" },
     { name = "maruvan-core" },
     { name = "maruvan-schemas" },
     { name = "maruvan-strategies" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "bagit" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -828,14 +830,16 @@ dev = [
 ]
 
 [package.metadata]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "bagit", specifier = ">=1.8" },
+requires-dist = [
     { name = "maruvan", editable = "packages/maruvan-cli" },
     { name = "maruvan-core", editable = "packages/maruvan-core" },
     { name = "maruvan-schemas", editable = "schemas" },
     { name = "maruvan-strategies", editable = "packages/maruvan-strategies" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "bagit", specifier = ">=1.8" },
     { name = "mypy", specifier = ">=1.11" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
