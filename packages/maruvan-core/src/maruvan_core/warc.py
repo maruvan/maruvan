@@ -136,9 +136,9 @@ class WarcRecorder:
     ) -> dict[str, str]:
         """Write a response record (with payload) and its request record.
 
-        ``request_body`` is the payload of a POST or PUT request, kept for replay.
-        Returns record ids plus ``offset``/``length`` of the response record in ``file``,
-        its ``date`` and ``payload_digest`` (for CDXJ indexes).
+        ``request_body`` is the payload of a POST or PUT request (a GraphQL or JSON-RPC
+        call), kept for replay. Returns record ids plus ``offset``/``length`` of the response
+        record in ``file``, its ``date`` and ``payload_digest`` (for CDXJ indexes).
         """
         writer = self._ensure_open()
         target = mask_url(url)
