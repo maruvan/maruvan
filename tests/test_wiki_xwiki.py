@@ -48,8 +48,32 @@ def test_pages_versions_and_attachments(tmp_path: Path) -> None:
     assert set(pages) == {
         "xwiki:Main.WebHome",
         "xwiki:Help.Guide.WebHome",
+        "xwiki:Blog.Post",
         "xwiki:XWiki.XWikiPreferences",
     }
+    # a blog post keeps its text in an object: the objects are saved without class data
+    post = pages["xwiki:Blog.Post"]
+    assert post["objects"] == [
+        {
+            "class": "Blog.BlogPostClass",
+            "number": 0,
+            "guid": "g1",
+            "headline": "h",
+            "properties": {
+                "title": "Release notes",
+                "content": "We **shipped**.",
+                "published": "1",
+            },
+            "types": {"title": "String", "content": "TextArea", "published": "Boolean"},
+        }
+    ]
+    with gzip.open(capture / "data/normalized/entities.jsonl.gz", "rt", encoding="utf-8") as fh:
+        entities = {e["native_id"]: e for e in map(json.loads, fh)}
+    assert entities["xwiki:Blog.Post"]["text"] == "Release notes\n\nWe **shipped**."
+    assert (
+        entities["xwiki:Blog.Post"]["content_hash"]
+        != entities["xwiki:XWiki.XWikiPreferences"]["content_hash"]
+    )
     home = pages["xwiki:Main.WebHome"]
     assert home["revisions"] == 3 and home["history"] == "full" and home["title"] == "Home"
     assert home["created_at"] == "2023-07-22T04:26:40Z" and home["syntax"] == "xwiki/2.1"

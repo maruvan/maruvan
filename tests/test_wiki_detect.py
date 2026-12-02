@@ -227,3 +227,29 @@ def test_confluence_cloud_probes_v2() -> None:
     candidate = by_type(run_detect(url, handler), "website.confluence")
     assert candidate["access"]["api"] == "enabled"
     assert "/wiki/rest/api/space" not in seen
+
+
+def test_wiki_pages_behind_bot_check_but_open_api() -> None:
+    """Fandom: HTML pages answer a challenge, api.php answers JSON."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api.php":
+            data = json.loads(json.dumps(MW_SITEINFO))
+            data["query"]["general"]["base"] = "https://hp.fandom.com/wiki/Main_Page"
+            return json_response(data)
+        return html("<title>Just a moment...</title>", 403)
+
+    result = run_detect("https://hp.fandom.com/wiki/Main_Page", handler)
+    assert result["availability"] == "blocked"
+    candidate = by_type(result, "website.mediawiki")
+    assert candidate["attributes"]["api_url"] == "https://hp.fandom.com/api.php"
+    assert candidate["access"]["api"] == "enabled"
+
+
+def test_blocked_page_without_wiki_api_gives_nothing() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return html("<title>Bot Check</title>", 402)
+
+    result = run_detect("https://bots.example.org/wiki/Page", handler)
+    assert result["availability"] == "blocked"
+    assert result["candidates"] == []

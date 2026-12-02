@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 
 import maruvan_schemas
 from maruvan_core.runner import RunRequest, run_project
+from maruvan_core.warc import mask_headers
 from maruvan_strategies.wiki.confluence import (
     base_candidates,
     confluence_meta,
@@ -140,8 +141,19 @@ def test_cloud_rest_v2(tmp_path: Path) -> None:
     assert [r["revision"] for r in revisions] == ["1", "2", "3"]
     assert revisions[0]["author"]["id"] == "acc-1"
     assert (capture / "data/files/DOC/101/spec.pdf").read_bytes() == SPEC_PDF
+    # FR-REC-02: the token of a signed media redirect is masked in files.jsonl and WARC
+    [attachment] = jsonl(wiki_dir / "files.jsonl")
+    assert "token=<masked>" in attachment["url"]
+    assert b"SECRETJWT" not in (wiki_dir / "files.jsonl").read_bytes()
+    for warc in (capture / "data" / "api").glob("*.warc.gz"):
+        assert b"SECRETJWT" not in gzip.decompress(warc.read_bytes())
     assert not any("/rest/api/" in p for _, p, _ in log)
     assert not any("/wiki/wiki/" in p for _, p, _ in log)
+
+
+def test_location_header_params_masked() -> None:
+    masked = mask_headers([("Location", "https://m.example/f?token=abc&client=1"), ("X", "y")])
+    assert masked == [("Location", "https://m.example/f?token=<masked>&client=1"), ("X", "y")]
 
 
 def test_next_url() -> None:

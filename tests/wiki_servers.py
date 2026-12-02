@@ -380,7 +380,7 @@ class FakeConfluence:
         return f"{self.base}/confluence"
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
-        if path.startswith("/wiki/"):
+        if path.startswith(("/wiki/", "/media/")):
             return self._cloud(path, query)
         if path == "/confluence/display/DOC/Home":
             return html_reply(
@@ -486,8 +486,11 @@ class FakeConfluence:
 
     def _cloud(self, path: str, query: dict[str, str]) -> Reply:
         root = f"{self.base}/wiki"
-        if path == "/wiki/download/attachments/101/spec.pdf":
+        if path == "/media/file/1/binary":
             return 200, {"Content-Type": "application/pdf"}, SPEC_PDF
+        if path == "/wiki/download/attachments/101/spec.pdf":  # a signed media redirect
+            media = f"{self.base}/media/file/1/binary?token=SECRETJWT&client=c1&name=spec.pdf"
+            return 302, {"Location": media}, b""
         route = path.removeprefix("/wiki/api/v2/")
         parts = route.split("/")
         spaces = {"1": ("DOC", "Docs"), "2": ("OTHER", "Other")}
@@ -719,6 +722,12 @@ class FakeXWiki:
                 "path": "spaces/Help/spaces/Guide/pages/WebHome",
                 "versions": [("1.1", "**guide**")],
             },
+            "xwiki:Blog.Post": {
+                "space": "Blog",
+                "name": "Post",
+                "path": "spaces/Blog/pages/Post",
+                "versions": [("1.1", "")],
+            },
             "xwiki:XWiki.XWikiPreferences": {
                 "space": "XWiki",
                 "name": "XWikiPreferences",
@@ -836,4 +845,22 @@ class FakeXWiki:
             "modifierName": "Admin",
             "comment": f"v{number}",
             "xwikiAbsoluteUrl": f"{self.base}/xwiki/bin/view/{page['space'].replace('.', '/')}/",
+            **({"objects": self._objects(key)} if self._objects(key) else {}),
         }
+
+    def _objects(self, key: str) -> dict[str, Any] | None:
+        if key != "xwiki:Blog.Post":
+            return None
+        attrs = [{"name": "prettyName", "value": "x"}] * 3  # class data REST repeats
+        props = [
+            {"name": "title", "type": "String", "value": "Release notes", "attributes": attrs},
+            {
+                "name": "content",
+                "type": "TextArea",
+                "value": "We **shipped**.",
+                "attributes": attrs,
+            },
+            {"name": "published", "type": "Boolean", "value": "1", "attributes": attrs},
+        ]
+        summary = {"className": "Blog.BlogPostClass", "number": 0, "guid": "g1", "headline": "h"}
+        return {"objectSummaries": [{**summary, "properties": props}]}

@@ -173,12 +173,13 @@ class ConfluenceCapture(WikiCapture):
     async def find_base(self) -> tuple[str, dict[str, str]]:
         url = self.candidate.canonical_url
         meta: dict[str, str] = {}
-        try:
-            page = await self.api.request(url)
-            if page.status < 400:
-                meta = confluence_meta(page.text)
-        except MaruvanError:
-            pass
+        if not is_cloud(url):  # Cloud: the base is known from the host, its pages are heavy
+            try:
+                page = await self.api.request(url)
+                if page.status < 400:
+                    meta = confluence_meta(page.text)
+            except MaruvanError:
+                pass
         found = meta.get("confluence-base-url") or meta.get("ajs-base-url")
         candidates = [found] if found else []
         candidates += [c for c in base_candidates(url) if c not in candidates]
@@ -261,12 +262,16 @@ class ConfluenceCapture(WikiCapture):
                         "content", {"spaceKey": space["key"], "type": kind, "status": "current"}
                     )
                 async for item in items:
-                    if item.get("id"):
-                        count += state.add_page(
-                            str(item["id"]),
-                            str(item.get("title") or item["id"]),
-                            {"space": space["key"], "type": kind},
-                        )
+                    if not item.get("id"):
+                        continue
+                    if not self.queue_page(
+                        state,
+                        str(item["id"]),
+                        str(item.get("title") or item["id"]),
+                        {"space": space["key"], "type": kind},
+                    ):
+                        return
+                    count += 1
                 state.commit()
             self._log(f"space {space['key']}: {count} pages", level="debug")
 

@@ -286,8 +286,11 @@ class DokuWikiCapture(WikiCapture):
             params = {"id": "start", "do": "index", **({"idx": ns} if ns else {})}
             parsed = IndexParser.parse((await self.get(self.doku, params)).text)
             for page, label in parsed.pages.items():
-                if _inside(page, wanted):
-                    state.add_page(page, page, {"label": label})
+                if _inside(page, wanted) and not self.queue_page(
+                    state, page, page, {"label": label}
+                ):
+                    state.put("namespaces", namespaces)
+                    return
             queue += sorted(n for n in parsed.namespaces - seen if _inside(n, wanted, ns=True))
             state.commit()
         state.put("namespaces", namespaces)

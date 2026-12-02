@@ -200,14 +200,21 @@ def test_newest_revisions_only(tmp_path: Path, wiki: tuple[str, FakeMediaWiki, A
 def test_page_limit_gives_partial_capture(
     tmp_path: Path, wiki: tuple[str, FakeMediaWiki, Any]
 ) -> None:
-    url, _app, _log = wiki
-    project = write_project(tmp_path, url, "    max_pages: 2\n    files: false\n")
-    result = run(project, tmp_path / "storage")
+    """The listing stops at max_pages: a huge wiki is not listed in full for a few pages."""
+    url, _app, log = wiki
+    project = write_project(tmp_path, url, "    max_pages: 2\n    logs: true\n")
+    events: list[dict[str, Any]] = []
+    result = run(project, tmp_path / "storage", events)
     assert result.exit_code == int(ExitCode.PARTIAL)
     assert result.manifest is not None
     coverage = result.manifest["coverage"]
-    assert coverage["stopped_by"] == "max_pages" and coverage["pages_left"] == 2
-    assert "max_pages" in (result.message or "")
+    assert coverage["stopped_by"] == "max_pages" and coverage["listing_truncated"] is True
+    assert coverage["pages_left"] == 0 and result.manifest["stats"]["pages"] == 2
+    assert "the wiki has more" in (result.message or "")
+    assert sum(1 for _, p, _ in log if "list=allpages" in p) == 2  # the second shows more
+    # the files of the whole wiki are not listed for a part of its pages
+    assert not any("list=allimages" in p for _, p, _ in log)
+    assert any("list of all files" in e.get("message", "") for e in events)
 
 
 def test_private_wiki_needs_access(tmp_path: Path) -> None:

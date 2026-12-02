@@ -56,7 +56,11 @@ class XWikiOptions(WikiOptions):
         description="Spaces to save with their nested spaces, such as Main or Help.Guide.",
     )
     objects: bool = Field(
-        default=False, description="Save the objects of pages: comments, tags, class data."
+        default=True,
+        description=(
+            "Save the objects of the current version of pages: blog posts, comments, tags, "
+            "data of applications. Many applications keep their text there, not in the page."
+        ),
     )
 
 
@@ -91,6 +95,30 @@ def page_link(item: dict[str, Any]) -> str | None:
         if isinstance(link, dict) and link.get("rel") == REL_PAGE and link.get("href"):
             return str(link["href"])
     return None
+
+
+def compact_objects(raw: Any) -> list[dict[str, Any]]:
+    """Objects of a page without the class definitions that REST repeats for each property."""
+    summaries = raw.get("objectSummaries") if isinstance(raw, dict) else None
+    result = []
+    for obj in summaries or []:
+        if not isinstance(obj, dict):
+            continue
+        props = [p for p in obj.get("properties") or [] if isinstance(p, dict) and p.get("name")]
+        result.append(
+            {
+                "class": obj.get("className"),
+                "number": obj.get("number"),
+                "guid": obj.get("guid"),
+                "headline": obj.get("headline"),
+                "properties": {str(p["name"]): p.get("value") for p in props},
+                "types": {str(p["name"]): p.get("type") for p in props},
+            }
+        )
+    return result
+
+
+TEXT_TYPES = frozenset({"TextArea", "String"})
 
 
 def space_path(space: str) -> list[str]:
@@ -211,7 +239,8 @@ class XWikiCapture(WikiCapture):
             space = str(item.get("space") or "")
             if not key or not self.wanted(space):
                 continue
-            state.add_page(
+            if not self.queue_page(
+                state,
                 str(key),
                 str(item.get("fullName") or key),
                 {
@@ -220,7 +249,8 @@ class XWikiCapture(WikiCapture):
                     "name": item.get("name"),
                     "title": item.get("title"),
                 },
-            )
+            ):
+                break
         state.commit()
 
     def href(self, item: PageItem) -> str:
@@ -277,10 +307,22 @@ class XWikiCapture(WikiCapture):
             "creator": {"name": data.get("creatorName"), "id": data.get("creator")}
             if data.get("creator")
             else None,
-            **({"objects": data.get("objects")} if self.xw.objects else {}),
+            **({"objects": compact_objects(data.get("objects"))} if self.xw.objects else {}),
             "status": "ok",
         }
         return PageResult(item.key, row, revisions, files)
+
+    def page_text(self, row: dict[str, Any], content: str | None) -> str | None:
+        """The source of the page, or the text of its objects when the page itself is empty."""
+        if content and content.strip():
+            return content
+        parts = [
+            str(value)
+            for obj in row.get("objects") or []
+            for name, value in (obj.get("properties") or {}).items()
+            if (obj.get("types") or {}).get(name) in TEXT_TYPES and isinstance(value, str) and value
+        ]
+        return "\n\n".join(parts) or None
 
     def _revision(self, key: str, data: dict[str, Any]) -> dict[str, Any]:
         content = data.get("content")
@@ -396,6 +438,7 @@ __all__ = [
     "XWikiApi",
     "XWikiCapture",
     "XWikiOptions",
+    "compact_objects",
     "iso_time",
     "rest_candidates",
     "rest_from_html",

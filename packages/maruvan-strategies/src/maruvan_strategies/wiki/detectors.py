@@ -312,7 +312,14 @@ class WikiDetector:
         if urlsplit(page.url).path.endswith("api.php"):
             return await probe_mediawiki(page, PageInfo(), ctx, [f"api.php URL: {page.url}"])
         if page.status >= 400 or not is_html(page):
-            return []
+            if self.match_url(url) < 0.9:
+                return []
+            # the pages may be closed by a bot check while api.php answers openly (Fandom):
+            # the API is used as the site serves it, the check is not bypassed
+            found = await probe_mediawiki(
+                page, PageInfo(), ctx, [f"start page: HTTP {page.status}, api.php answers"]
+            )
+            return [c for c in found if c.access.get("api") == "enabled"]
         info = PageInfo.parse(page.text)
         engines: list[tuple[Callable[[Fetched, PageInfo], list[str]], Probe]] = [
             (_is_mediawiki, probe_mediawiki),

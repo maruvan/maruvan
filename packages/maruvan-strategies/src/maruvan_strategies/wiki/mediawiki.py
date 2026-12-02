@@ -358,10 +358,13 @@ class MediaWikiCapture(WikiCapture):
                 {"list": "allpages", "apnamespace": ns, "aplimit": "max"}
             ):
                 for page in query_list(data, "allpages"):
-                    if "pageid" in page and "title" in page:
-                        count += state.add_page(
-                            str(page["pageid"]), str(page["title"]), {"ns": page.get("ns", ns)}
-                        )
+                    if "pageid" not in page or "title" not in page:
+                        continue
+                    if not self.queue_page(
+                        state, str(page["pageid"]), str(page["title"]), {"ns": page.get("ns", ns)}
+                    ):
+                        return
+                    count += 1
                 state.commit()
             self._log(f"namespace {ns}: {count} pages", level="debug")
 
@@ -506,6 +509,9 @@ class MediaWikiCapture(WikiCapture):
                 for event in query_list(data, "logevents"):
                     out.write(json.dumps(event, ensure_ascii=False) + "\n")
                     count += 1
+                if limit := self.over_limit():
+                    self.ctx.events.warning(f"the log is cut by {limit} after {count} events")
+                    break
         package.register(relpath, "raw", "application/gzip")
         self._log(f"log events saved: {count}")
 

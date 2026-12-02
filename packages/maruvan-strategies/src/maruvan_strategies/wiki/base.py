@@ -37,6 +37,7 @@ from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import ResourceCandidate, RunOutput
 from maruvan_core.units import parse_duration
+from maruvan_core.warc import mask_url
 
 from ..file_http import safe_filename, store_body
 from ..htmlparse import parse_html
@@ -277,7 +278,7 @@ class WikiApi:
             mime = captured.mime or None
             result: dict[str, Any] = {
                 "status": "saved",
-                "url": captured.url,
+                "url": mask_url(captured.url),  # a signed redirect target carries a token
                 "mime": mime,
                 "size": captured.size,
                 "sha256": captured.sha256,
@@ -578,6 +579,10 @@ class WikiCapture:
         self.api = WikiApi(ctx, rps=float(network.get("per_host_rps") or DEFAULT_RPS))
         self.site: dict[str, Any] = {}
         self.errors = 0
+        self.listed = 0
+        self.truncated = False
+        """The listing stopped at ``max_pages``: the wiki has more pages."""
+        self.deadline = time.monotonic() + parse_duration(opts.max_duration)
 
     # --- hooks of an engine -----------------------------------------------------------------
 
@@ -594,7 +599,29 @@ class WikiCapture:
         return str(self.site.get("name") or self.candidate.canonical_url)
 
     async def list_pages(self, state: WikiState) -> None:
+        """Queue the pages through :meth:`queue_page`; stop when it returns False."""
         raise NotImplementedError
+
+    def queue_page(
+        self, state: WikiState, key: str, title: str, info: dict[str, Any] | None = None
+    ) -> bool:
+        """Queue a page. False once ``max_pages`` pages are queued: listing more is useless."""
+        if self.listed >= self.opts.max_pages:
+            if not self.truncated:
+                self.truncated = True
+                state.put("listing_truncated", True)
+            return False
+        if state.add_page(key, title, info):
+            self.listed += 1
+        return True
+
+    def over_limit(self) -> str | None:
+        """``max_bytes`` or ``max_duration`` reached."""
+        if self.api.bytes >= self.opts.max_bytes:
+            return "max_bytes"
+        if time.monotonic() >= self.deadline:
+            return "max_duration"
+        return None
 
     async def capture_pages(self, items: list[PageItem]) -> list[PageResult]:
         raise NotImplementedError
@@ -652,14 +679,14 @@ class WikiCapture:
 
     # --- run ------------------------------------------------------------------------------------
 
-    def _limit(self, deadline: float, state: WikiState, *, pages: bool = True) -> str | None:
-        if pages and state.count_pages("done") >= self.opts.max_pages:
+    def _limit(self, state: WikiState, *, pages: bool = True) -> str | None:
+        if (
+            pages
+            and state.count_pages("done") >= self.opts.max_pages
+            and (self.truncated or state.count_pages("queued") > 0)
+        ):
             return "max_pages"
-        if self.api.bytes >= self.opts.max_bytes:
-            return "max_bytes"
-        if time.monotonic() >= deadline:
-            return "max_duration"
-        return None
+        return self.over_limit()
 
     def _log(self, message: str, level: str = "info") -> None:
         self.ctx.events.emit("log", level=level, message=message)
@@ -668,7 +695,7 @@ class WikiCapture:
         package = self.ctx.require_package()
         state = WikiState(package.tmp / "wiki.sqlite")
         self.ctx.start_warc("api", prefix="api")
-        deadline = time.monotonic() + parse_duration(self.opts.max_duration)
+        self.deadline = time.monotonic() + parse_duration(self.opts.max_duration)
         try:
             site = state.get("site")
             if site is None:
@@ -682,12 +709,14 @@ class WikiCapture:
                     f"{state.count_pages('queued')} left"
                 )
             self.site = site
+            self.listed = state.count_pages()
+            self.truncated = bool(state.get("listing_truncated"))
             if not state.get("pages_listed"):
                 await self.list_pages(state)
                 state.commit()
                 state.put("pages_listed", True)
                 self._log(f"pages listed: {state.count_pages()}")
-            stop = await self._pages(state, deadline)
+            stop = await self._pages(state)
             # the page limit still lets the rest of the wiki and the files be saved
             more = stop in (None, "max_pages")
             if more and not state.get("extras_done"):
@@ -695,21 +724,27 @@ class WikiCapture:
                 state.put("extras_done", True)
             if more and self.opts.files:
                 if not state.get("files_listed"):
-                    await self.list_files(state)
+                    if self.truncated:  # files of the whole wiki for a part of its pages
+                        self.ctx.events.warning(
+                            "the list of all files of the wiki is skipped: max_pages limits "
+                            "the capture; only files found with saved pages are downloaded"
+                        )
+                    else:
+                        await self.list_files(state)
                     state.commit()
                     state.put("files_listed", True)
-                stop = await self._files(state, package, deadline) or stop
+                stop = await self._files(state, package) or stop
             entities = self._write(package, state)
             output = self._output(state, entities, stop)
         finally:
             state.close()
         return output
 
-    async def _pages(self, state: WikiState, deadline: float) -> str | None:
+    async def _pages(self, state: WikiState) -> str | None:
         total = state.count_pages()
         failures = 0
         while True:
-            stop = self._limit(deadline, state)
+            stop = self._limit(state)
             if stop is not None:
                 return stop
             room = self.opts.max_pages - state.count_pages("done")
@@ -734,12 +769,12 @@ class WikiCapture:
             done = total - state.count_pages("queued")
             self.ctx.events.progress("pages", done=done, total=total, current=items[-1].title)
 
-    async def _files(self, state: WikiState, package: PackageWriter, deadline: float) -> str | None:
+    async def _files(self, state: WikiState, package: PackageWriter) -> str | None:
         total = state.count_files()
         failures = 0
         while True:
             # the page limit does not stop the files of saved pages
-            stop = self._limit(deadline, state, pages=False)
+            stop = self._limit(state, pages=False)
             if stop is not None:
                 return stop
             items = state.pending_files(1)
@@ -842,8 +877,8 @@ class WikiCapture:
     ) -> dict[str, Any]:
         latest = revisions[-1] if revisions else {}
         content = latest.get("content")
-        text = self.entity_text(content) if isinstance(content, str) else None
-        digest_source = content if isinstance(content, str) else json.dumps(row, sort_keys=True)
+        text = self.page_text(row, content if isinstance(content, str) else None)
+        digest_source = content or json.dumps(row, sort_keys=True, ensure_ascii=False)
         author = latest.get("author") or None
         return {
             "id": new_id("ent"),
@@ -880,6 +915,10 @@ class WikiCapture:
     def entity_text(self, content: str) -> str:
         """Text of a page for search; markup engines may strip their syntax."""
         return content
+
+    def page_text(self, row: dict[str, Any], content: str | None) -> str | None:
+        """Text of the page entity: its latest source by default."""
+        return self.entity_text(content) if content else None
 
     def _file_entity(self, row: dict[str, Any], parent: str | None, line: int) -> dict[str, Any]:
         file_info = None
@@ -953,6 +992,8 @@ class WikiCapture:
         if failed:
             coverage["failed_pages"] = failed
         partial = stop is not None
+        if self.truncated:
+            coverage["listing_truncated"] = True
         if partial:
             coverage["stopped_by"] = stop
             coverage["pages_left"] = pages.get("queued", 0)
@@ -970,14 +1011,21 @@ class WikiCapture:
             coverage=coverage,
             status="partial" if partial else "complete",
         )
-        if partial:
+        if stop == "errors":
+            output.message = (
+                f"stopped after {MAX_FAILURES} failed requests in a row; "
+                "the wiki may be down or blocking requests"
+            )
+        elif stop == "max_pages" and self.truncated and not coverage["pages_left"]:
+            output.message = (
+                f"stopped: max_pages; {pages.get('done', 0)} pages saved, the wiki has more; "
+                "raise max_pages in the strategy options to save more"
+            )
+        elif partial:
             output.message = (
                 f"stopped: {stop}; {coverage['pages_left']} pages and "
                 f"{coverage['files_left']} files left; raise the limit in the strategy "
                 "options to save more"
-                if stop != "errors"
-                else f"stopped after {MAX_FAILURES} failed requests in a row; "
-                "the wiki may be down or blocking requests"
             )
         return output
 
