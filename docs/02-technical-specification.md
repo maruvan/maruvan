@@ -486,6 +486,7 @@ flowchart LR
 | `wiki.xwiki.api` | Вики на XWiki | Встроенная: REST API ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
 | `wiki.wikijs.graphql` | Вики на Wiki.js 2.x | Встроенная: GraphQL, исходный текст и история — при правах гостя `read:source` и `read:history`, иначе отрисованный HTML ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
 | `storage.ftp` | Каталог или файл анонимного FTP ([каталог, 1.11](03-strategies.md#111-storageftp--ftp-сервер)) | Встроенная на `ftplib` | Нет | 0.1 |
+| `storage.s3.public` | Открытый бакет S3 и совместимых хранилищ ([каталог, 1.12](03-strategies.md#112-storages3public--открытый-бакет-s3)) | Встроенная, `ListObjectsV2` без подписи | Нет | 0.1 |
 | `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp | Опционально cookies | 0.2 |
@@ -518,7 +519,6 @@ flowchart LR
 | `repository.oaipmh` | Репозитории и журналы с OAI-PMH (DSpace, EPrints, OJS) | Новый инструмент `oaiarc` ([ТЗ](tools/oaiarc.md)) | Нет | 0.3 |
 | `web.recover.wayback` | Исчезнувший ресурс с копиями в Wayback Machine | Встроенная, затем `waybackarc` ([ТЗ](tools/waybackarc.md)) | Нет | 0.3 |
 | `storage.ftp`: FTPS, учётные записи, SFTP | Каталог на FTPS, FTP со входом, SFTP | `ftplib` с TLS, rclone для SFTP | Логин и пароль или ключ | 0.3 |
-| `storage.s3.public` | Открытый бакет S3 и совместимых хранилищ | Встроенная, `ListObjectsV2` без подписи | Нет | 0.3 |
 | `cloud.nextcloud.public` | Публичная ссылка Nextcloud, ownCloud | Встроенная, WebDAV публичной ссылки | Нет, опционально пароль ссылки | 0.3 |
 | `mail.imap` | Свой почтовый ящик | Встроенная на `imaplib` | Пароль приложения или OAuth | 0.3 |
 | `import.mail`, `import.google.takeout`, `import.social.meta`, `import.social.vk` | Файлы mbox, EML, PST, официальные экспорты аккаунтов | Встроенная, PST — readpst | — | 0.3 |

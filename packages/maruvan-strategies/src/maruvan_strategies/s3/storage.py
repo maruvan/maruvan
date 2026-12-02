@@ -1,0 +1,956 @@
+"""Strategy ``storage.s3.public``: a public bucket of S3-compatible storage (catalog 1.12).
+
+The bucket is listed page by page with ``ListObjectsV2`` without a signature
+(``GET /?list-type=2``, ``continuation-token``); a server that answers in the V1 form is
+continued with ``marker``. Objects of a page are downloaded before the next page is asked,
+so the queue stays small on buckets with millions of keys. Every listing page and object
+is an HTTP exchange in ``data/api/s3-*.warc.gz``; objects also go to ``files/`` with the key
+as the path (FR-REC-04 decides). The ETag of a simple upload is the MD5 of the object and is
+checked. State lives in ``.tmp/s3.sqlite``: an interrupted capture continues after the last
+listed key and skips saved objects.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import fnmatch
+import hashlib
+import json
+import posixpath
+import sqlite3
+import time
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, ClassVar, Literal
+
+from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
+
+from maruvan_core.context import JobContext
+from maruvan_core.errors import AccessDenied, Unavailable
+from maruvan_core.exitcodes import ExitCode
+from maruvan_core.http import Captured
+from maruvan_core.ids import new_id
+from maruvan_core.package import PackageWriter
+from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.warc import mask_headers
+
+from ..file_http import safe_filename
+from ..filetypes import TypeFilter, check_rule
+from .bucket import (
+    MAX_LISTING_BYTES,
+    BucketRef,
+    ListPage,
+    NotAListing,
+    ObjectInfo,
+    Style,
+    md5_etag,
+    parse_error,
+    parse_listing,
+    resolve,
+)
+
+DEFAULT_RPS = 2.0
+MAX_REDIRECTS = 5
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+ARCHIVED_CLASSES = frozenset({"GLACIER", "DEEP_ARCHIVE"})
+"""Storage classes whose objects must be restored before a GET: not readable anonymously."""
+SKIPPED_LOG_HEADER = ("key", "url", "reason")
+
+
+class StorageS3PublicOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    style: Literal["auto", "path", "virtual"] = Field(
+        default="auto",
+        description=(
+            "Addressing: virtual (bucket in the host name), path (bucket as the first path "
+            "segment) or auto: known hosts decide, other servers are tried path style first."
+        ),
+    )
+    include: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Glob patterns (fnmatch) for keys relative to the prefix of the link: when set, "
+            "only matching objects are saved."
+        ),
+    )
+    exclude: list[str] = Field(
+        default_factory=list,
+        description="Glob patterns for keys relative to the prefix: matching objects are skipped.",
+    )
+    skip_types: list[str] = Field(
+        default_factory=list,
+        description="Categories, MIME types or extensions of objects to skip (FR-CRW-07).",
+    )
+    accept_types: list[str] = Field(
+        default_factory=list,
+        description="When set, only objects of these types are saved (FR-CRW-07).",
+    )
+    max_file_bytes: ByteSize | None = Field(
+        default=None, description="Skip objects larger than this."
+    )
+    max_files: int | None = Field(default=None, ge=1, description="Stop after this many objects.")
+    max_total_bytes: ByteSize | None = Field(
+        default=None, description="Stop after saving this many bytes of objects."
+    )
+    payload_policy: Literal["auto", "files-only", "warc-only", "both"] = Field(
+        default="auto",
+        description=(
+            "Where object bodies go: files/ and WARC (both), only one of them, or auto: "
+            "both up to payload_threshold, files-only above it (FR-REC-04)."
+        ),
+    )
+    payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
+    page_size: int = Field(
+        default=1000, ge=1, le=1000, description="Keys per listing request (max-keys)."
+    )
+
+    @field_validator("skip_types", "accept_types")
+    @classmethod
+    def _types(cls, value: list[str]) -> list[str]:
+        return [check_rule(rule) for rule in value]
+
+
+@dataclass(frozen=True)
+class Item:
+    id: int
+    key: str
+    rel: str
+    size: int | None
+    etag: str | None
+    last_modified: str | None
+    storage_class: str | None
+    parent_entity: str | None
+    entity_id: str
+    local: str | None
+
+
+class S3State:
+    """Durable state of a bucket capture: listing position, objects and virtual folders."""
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)",
+        "CREATE TABLE IF NOT EXISTS objects (id INTEGER PRIMARY KEY, key TEXT UNIQUE,"
+        " rel TEXT, size INTEGER, etag TEXT, last_modified TEXT, storage_class TEXT,"
+        " parent_entity TEXT, entity_id TEXT, state TEXT DEFAULT 'queued', reason TEXT,"
+        " local TEXT, bytes INTEGER, entity TEXT)",
+        "CREATE INDEX IF NOT EXISTS objects_state ON objects (state)",
+        "CREATE TABLE IF NOT EXISTS folders (prefix TEXT PRIMARY KEY, entity_id TEXT, entity TEXT)",
+    )
+
+    def __init__(self, path: Path) -> None:
+        self.db = sqlite3.connect(path, isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        for statement in self.SCHEMA:
+            self.db.execute(statement)
+
+    def close(self) -> None:
+        self.db.close()
+
+    def meta(self, key: str) -> str | None:
+        row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return None if row is None else str(row[0])
+
+    def set_meta(self, **values: str | None) -> None:
+        for key, value in values.items():
+            if value is None:
+                self.db.execute("DELETE FROM meta WHERE key = ?", (key,))
+            else:
+                self.db.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value)
+                )
+
+    def folder(self, prefix: str) -> str | None:
+        row = self.db.execute(
+            "SELECT entity_id FROM folders WHERE prefix = ?", (prefix,)
+        ).fetchone()
+        return None if row is None else str(row[0])
+
+    def add_folder(self, prefix: str, entity: dict[str, Any]) -> None:
+        self.db.execute(
+            "INSERT OR IGNORE INTO folders (prefix, entity_id, entity) VALUES (?, ?, ?)",
+            (prefix, entity["id"], json.dumps(entity, ensure_ascii=False)),
+        )
+
+    def add(
+        self,
+        info: ObjectInfo,
+        rel: str,
+        parent_entity: str | None,
+        *,
+        state: str = "queued",
+        reason: str | None = None,
+    ) -> bool:
+        cursor = self.db.execute(
+            "INSERT OR IGNORE INTO objects (key, rel, size, etag, last_modified, storage_class,"
+            " parent_entity, entity_id, state, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                info.key,
+                rel,
+                info.size,
+                info.etag,
+                info.last_modified,
+                info.storage_class,
+                parent_entity,
+                new_id("ent"),
+                state,
+                reason,
+            ),
+        )
+        return cursor.rowcount > 0
+
+    def next(self) -> Item | None:
+        row = self.db.execute(
+            "SELECT id, key, rel, size, etag, last_modified, storage_class, parent_entity,"
+            " entity_id, local FROM objects WHERE state = 'queued' ORDER BY id LIMIT 1"
+        ).fetchone()
+        return None if row is None else Item(*row)
+
+    def set_local(self, item: Item, local: str) -> None:
+        self.db.execute("UPDATE objects SET local = ? WHERE id = ?", (local, item.id))
+
+    def local_taken(self, local: str, item: Item) -> bool:
+        row = self.db.execute(
+            "SELECT 1 FROM objects WHERE local = ? AND id != ?", (local, item.id)
+        ).fetchone()
+        return row is not None
+
+    def done(self, item: Item, entity: dict[str, Any], size: int) -> None:
+        self.db.execute(
+            "UPDATE objects SET state = 'done', entity = ?, bytes = ? WHERE id = ?",
+            (json.dumps(entity, ensure_ascii=False), size, item.id),
+        )
+
+    def fail(self, item: Item, reason: str) -> None:
+        self.db.execute(
+            "UPDATE objects SET state = 'failed', reason = ? WHERE id = ?", (reason, item.id)
+        )
+
+    def counts(self) -> Counter[str]:
+        rows = self.db.execute("SELECT state, COUNT(*) FROM objects GROUP BY state")
+        return Counter({state: count for state, count in rows})
+
+    def saved_bytes(self) -> int:
+        row = self.db.execute(
+            "SELECT COALESCE(SUM(bytes), 0) FROM objects WHERE state = 'done'"
+        ).fetchone()
+        return int(row[0])
+
+    def reasons(self, state: str) -> Counter[str]:
+        rows = self.db.execute(
+            "SELECT reason, COUNT(*) FROM objects WHERE state = ? GROUP BY reason", (state,)
+        )
+        return Counter({str(reason): count for reason, count in rows})
+
+    def entities(self) -> list[dict[str, Any]]:
+        folders = [
+            json.loads(row[0])
+            for row in self.db.execute("SELECT entity FROM folders ORDER BY rowid")
+        ]
+        objects = [
+            json.loads(row[0])
+            for row in self.db.execute(
+                "SELECT entity FROM objects WHERE entity IS NOT NULL ORDER BY id"
+            )
+        ]
+        return folders + objects
+
+    def not_saved(self) -> list[tuple[str, str]]:
+        rows = self.db.execute(
+            "SELECT key, state, reason FROM objects WHERE state IN ('skipped', 'failed') "
+            "ORDER BY id"
+        )
+        return [(str(key), f"{state}:{reason}") for key, state, reason in rows]
+
+
+class StorageS3Public:
+    id: ClassVar[str] = "storage.s3.public"
+    version: ClassVar[str] = "0.1.0"
+    title: ClassVar[dict[str, str]] = {
+        "ru": "Открытый бакет S3",
+        "en": "Public S3 bucket",
+    }
+    description: ClassVar[dict[str, str]] = {
+        "ru": (
+            "Листинг открытого бакета S3, MinIO, Yandex Object Storage без подписи и загрузка "
+            "объектов: обмен в WARC, файлы по ключам, сверка MD5 по ETag, продолжение после "
+            "остановки"
+        ),
+        "en": (
+            "List a public bucket of S3, MinIO or Yandex Object Storage without a signature "
+            "and download its objects: exchanges in WARC, files by key, MD5 checked against "
+            "the ETag, resume after a stop"
+        ),
+    }
+    resource_types: ClassVar[frozenset[str]] = frozenset({"storage.s3"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    experimental: ClassVar[bool] = False
+    requires: ClassVar[tuple[str, ...]] = ()
+    Options: ClassVar[type[BaseModel]] = StorageS3PublicOptions
+
+    def assess(self, candidate: ResourceCandidate) -> Assessment:
+        if not candidate.resource_type.startswith("storage.s3"):
+            return Assessment(applicable=False, score=0.0)
+        return Assessment(
+            applicable=True,
+            score=0.9,
+            pros=["every key of the bucket or the prefix", "MD5 checked against the ETag"],
+            cons=["only buckets that allow public listing"],
+            estimate=dict(candidate.estimate),
+        )
+
+    async def estimate(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> dict[str, Any]:
+        opts = StorageS3PublicOptions.model_validate(options.model_dump())
+        client = S3Client(ctx, record=False)
+        ref, _ = await client.resolve(candidate.canonical_url, opts)
+        objects = size = 0
+        token: str | None = None
+        after: str | None = None
+        truncated = True
+        pages = 0
+        version = 2
+        while truncated and pages < 3:
+            page = await client.list_page(ref, opts.page_size, token, after, version=version)
+            version = page.version
+            pages += 1
+            objects += len(page.objects)
+            size += sum(o.size or 0 for o in page.objects)
+            truncated = page.truncated
+            token = page.next_token
+            after = page.objects[-1].key if page.objects else None
+            if not page.objects:
+                break
+        warnings = []
+        if truncated:
+            warnings.append(
+                f"the bucket has more than {objects} keys: only {pages} listing pages were read"
+            )
+        return {
+            "bucket": ref.name,
+            "prefix": ref.prefix,
+            "style": ref.style,
+            "estimate": {
+                "files": None if truncated else objects,
+                "bytes": None if truncated else size,
+                "files_at_least": objects,
+                "bytes_at_least": size,
+                "requests": None if truncated else objects + pages + 1,
+            },
+            "warnings": warnings,
+        }
+
+    async def run(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> RunOutput:
+        opts = StorageS3PublicOptions.model_validate(options.model_dump())
+        package = ctx.require_package()
+        ctx.start_warc("api", prefix="s3")
+        state = S3State(package.tmp / "s3.sqlite")
+        try:
+            crawl = S3Crawl(ctx, opts, state, package)
+            return await crawl.run(candidate.canonical_url)
+        finally:
+            state.close()
+
+
+@dataclass
+class Fetched:
+    """A response whose body is in a temporary file; the caller records and removes it."""
+
+    captured: Captured
+    record_ids: dict[str, str] | None = None
+
+    @property
+    def status(self) -> int:
+        return self.captured.status
+
+    def read(self) -> bytes:
+        return self.captured.body_path.read_bytes()
+
+    def discard(self) -> None:
+        self.captured.body_path.unlink(missing_ok=True)
+
+
+class S3Client:
+    """Anonymous requests to the storage: paced, redirects followed, exchanges recorded."""
+
+    def __init__(self, ctx: JobContext, *, record: bool = True) -> None:
+        self.ctx = ctx
+        self.record_enabled = record
+        rps = float(ctx.network.get("per_host_rps") or DEFAULT_RPS)
+        self.interval = 1.0 / rps if rps > 0 else 0.0
+        self._next = 0.0
+        self.requests = 0
+
+    async def _turn(self) -> None:
+        now = time.monotonic()
+        if now < self._next:
+            await asyncio.sleep(self._next - now)
+            now = time.monotonic()
+        self._next = now + self.interval
+
+    def record(self, captured: Captured) -> dict[str, str] | None:
+        recorder = self.ctx.recorder
+        if recorder is None or not self.record_enabled:
+            return None
+        with captured.body_path.open("rb") as payload:
+            return recorder.write_exchange(
+                method=captured.method,
+                url=captured.url,
+                request_headers=captured.request_headers,
+                status=captured.status,
+                reason=captured.reason,
+                http_version=captured.http_version,
+                response_headers=captured.response_headers,
+                payload=payload,
+                payload_length=captured.size,
+                truncated=captured.truncated,
+                ip_address=captured.ip,
+            )
+
+    async def get(self, url: str, *, max_bytes: int | None = None, record: bool = True) -> Fetched:
+        """GET following redirects; hops are recorded, the final answer when ``record``."""
+        target = url
+        for _ in range(MAX_REDIRECTS + 1):
+            await self._turn()
+            captured = await self.ctx.http.capture(target, max_bytes=max_bytes)
+            self.requests += 1
+            location = captured.location
+            if captured.status in REDIRECT_STATUSES and location:
+                self.record(captured)
+                captured.body_path.unlink(missing_ok=True)
+                target = location
+                continue
+            ids = self.record(captured) if record else None
+            return Fetched(captured, ids)
+        raise Unavailable(f"too many redirects starting at {url}")
+
+    async def get_bytes(self, url: str) -> tuple[int, bytes]:
+        fetched = await self.get(url, max_bytes=MAX_LISTING_BYTES)
+        try:
+            return fetched.status, fetched.read()
+        finally:
+            fetched.discard()
+
+    async def resolve(self, url: str, opts: StorageS3PublicOptions) -> tuple[BucketRef, ListPage]:
+        style: Style | None = None if opts.style == "auto" else opts.style
+        try:
+            return await resolve(url, self.get_bytes, style=style)
+        except NotAListing as exc:
+            text = str(exc)
+            if "AccessDenied" in text or "AllAccessDisabled" in text:
+                raise AccessDenied(
+                    f"the bucket does not allow public listing ({text}); save known object "
+                    "links with file.http"
+                ) from None
+            raise Unavailable(f"no listable bucket at {url}: {text}") from None
+
+    async def list_page(
+        self,
+        ref: BucketRef,
+        page_size: int,
+        token: str | None,
+        after: str | None,
+        *,
+        version: int,
+    ) -> ListPage:
+        page, _ = await self.list_page_recorded(ref, page_size, token, after, version=version)
+        return page
+
+    async def list_page_recorded(
+        self,
+        ref: BucketRef,
+        page_size: int,
+        token: str | None,
+        after: str | None,
+        *,
+        version: int,
+    ) -> tuple[ListPage, dict[str, str] | None]:
+        params = {"list-type": "2", "max-keys": str(page_size)}
+        if ref.prefix:
+            params["prefix"] = ref.prefix
+        if version == 1:
+            if after:
+                params["marker"] = after
+        elif token:
+            params["continuation-token"] = token
+        elif after:
+            params["start-after"] = after
+        fetched = await self.get(ref.listing_url(params), max_bytes=MAX_LISTING_BYTES)
+        try:
+            body = fetched.read()
+        finally:
+            fetched.discard()
+        if fetched.status != 200:
+            error = parse_error(body)
+            detail = f"{error.code}: {error.message}" if error else f"HTTP {fetched.status}"
+            raise ListingError(detail)
+        try:
+            return parse_listing(body), fetched.record_ids
+        except NotAListing as exc:
+            raise ListingError(str(exc)) from None
+
+
+class ListingError(Exception):
+    """A listing page could not be read."""
+
+
+class S3Crawl:
+    def __init__(
+        self,
+        ctx: JobContext,
+        opts: StorageS3PublicOptions,
+        state: S3State,
+        package: PackageWriter,
+    ) -> None:
+        self.ctx = ctx
+        self.opts = opts
+        self.state = state
+        self.package = package
+        self.client = S3Client(ctx)
+        self.types = TypeFilter(opts.skip_types, opts.accept_types)
+        self.tally = state.counts()
+        self.bytes_done = state.saved_bytes()
+        self.errors = 0
+        self.ref: BucketRef
+
+    async def run(self, url: str) -> RunOutput:
+        base = self.state.meta("base")
+        if base is None:
+            ref, _ = await self.client.resolve(url, self.opts)
+            self.ref = ref
+            self.state.set_meta(base=ref.base, name=ref.name, prefix=ref.prefix, style=ref.style)
+            self.ctx.events.emit(
+                "log",
+                level="info",
+                message=f"S3 bucket {ref.name} ({ref.style} style), prefix {ref.prefix!r}",
+            )
+        else:
+            style: Style = "path" if self.state.meta("style") == "path" else "virtual"
+            self.ref = BucketRef(
+                base, self.state.meta("name") or "", self.state.meta("prefix") or "", style
+            )
+            self.ctx.events.emit("log", level="info", message="S3: continuing the saved listing")
+
+        stop: str | None = None
+        while True:
+            stop = self._limit_reached()
+            if stop:
+                break
+            item = self.state.next()
+            if item is not None:
+                await self._download(item)
+                continue
+            if self.state.meta("listing_done"):
+                break
+            try:
+                await self._list_next()
+            except ListingError as exc:
+                if not self.state.meta("pages"):
+                    raise Unavailable(f"{self.ref.base}: {exc}") from None
+                self.errors += 1
+                self.ctx.events.warning(f"listing stopped: {exc}")
+                stop = "listing_error"
+                break
+
+        written = self._write_log()
+        if written:
+            self.package.register(written, "log", "text/tab-separated-values")
+        return self._output(stop)
+
+    def _limit_reached(self) -> str | None:
+        if not self.tally["queued"] and self.state.meta("listing_done"):
+            return None
+        if self.opts.max_files is not None and self.tally["done"] >= self.opts.max_files:
+            return "max_files"
+        if self.opts.max_total_bytes is not None and self.bytes_done >= self.opts.max_total_bytes:
+            return "max_total_bytes"
+        return None
+
+    async def _list_next(self) -> None:
+        version = int(self.state.meta("version") or 2)
+        token = self.state.meta("token")
+        after = self.state.meta("after")
+        page, ids = await self.client.list_page_recorded(
+            self.ref, self.opts.page_size, token, after, version=version
+        )
+        pages = int(self.state.meta("pages") or 0) + 1
+        record = ids["response"] if ids else ""
+        warc_file = ids["file"] if ids else ""
+        root = self._root_folder(record, warc_file)
+        queued = 0
+        for info in page.objects:
+            queued += self._queue(info, root, record, warc_file)
+        last = page.objects[-1].key if page.objects else None
+        done = not page.truncated
+        if page.truncated and not page.next_token and (last is None or last == after):
+            # a server that claims more keys but does not move on would loop forever
+            self.ctx.events.warning("the listing claims more keys but gives no way to continue")
+            done = True
+        self.state.set_meta(
+            version=str(page.version),
+            token=page.next_token if page.version == 2 else None,
+            after=last or after,
+            pages=str(pages),
+            listing_done="1" if done else None,
+        )
+        self.ctx.events.progress(
+            "list",
+            done=pages,
+            current=self.ref.listing_url({"prefix": self.ref.prefix}),
+            message=f"{len(page.objects)} keys, {queued} queued",
+        )
+
+    def _root_folder(self, record: str, warc_file: str) -> str:
+        entity_id = self.state.folder(self.ref.prefix)
+        if entity_id is not None:
+            return entity_id
+        title = self.ref.prefix.rstrip("/").rsplit("/", 1)[-1] or self.ref.name
+        entity = self._folder_entity(self.ref.prefix, title, None, record, warc_file)
+        self.state.add_folder(self.ref.prefix, entity)
+        return str(entity["id"])
+
+    def _folder_for(self, rel: str, root: str, record: str, warc_file: str) -> str:
+        """The entity of the virtual folder that holds ``rel``, created with its parents."""
+        parent = root
+        path = ""
+        for segment in rel.split("/")[:-1]:
+            path += segment + "/"
+            prefix = self.ref.prefix + path
+            existing = self.state.folder(prefix)
+            if existing is None:
+                entity = self._folder_entity(prefix, segment or "/", parent, record, warc_file)
+                self.state.add_folder(prefix, entity)
+                existing = str(entity["id"])
+            parent = existing
+        return parent
+
+    def _queue(self, info: ObjectInfo, root: str, record: str, warc_file: str) -> int:
+        prefix = self.ref.prefix
+        rel = info.key[len(prefix) :] if info.key.startswith(prefix) else info.key
+        reason = self._reason(info, rel)
+        # skipped keys get no folders: a folder of nothing saved would only be noise
+        parent = None if reason else self._folder_for(rel, root, record, warc_file)
+        state = "skipped" if reason else "queued"
+        if not self.state.add(info, rel, parent, state=state, reason=reason):
+            return 0
+        self.tally[state] += 1
+        return 0 if reason else 1
+
+    def _reason(self, info: ObjectInfo, rel: str) -> str | None:
+        if info.key.endswith("/"):
+            return "folder_marker"
+        if (info.storage_class or "").upper() in ARCHIVED_CLASSES:
+            return "archived_storage_class"
+        if any(fnmatch.fnmatchcase(rel, pattern) for pattern in self.opts.exclude):
+            return "exclude"
+        if self.opts.include and not any(
+            fnmatch.fnmatchcase(rel, pattern) for pattern in self.opts.include
+        ):
+            return "include"
+        type_reason = self.types.by_url("https://host/" + posixpath.basename(info.key))
+        if type_reason:
+            return type_reason
+        limit = self.opts.max_file_bytes
+        if info.size is not None and limit is not None and info.size > limit:
+            return "max_file_bytes"
+        return None
+
+    def _move(self, to: str) -> None:
+        self.tally["queued"] -= 1
+        self.tally[to] += 1
+
+    async def _download(self, item: Item) -> None:
+        url = self.ref.object_url(item.key)
+        fetched = await self.client.get(url, record=False)
+        captured = fetched.captured
+        try:
+            if captured.status != 200 or captured.truncated:
+                error = parse_error(fetched.read()[:100_000]) if captured.status != 200 else None
+                self.client.record(captured)
+                reason = (
+                    f"truncated_{captured.truncated}"
+                    if captured.status == 200
+                    else f"http_{captured.status}" + (f"_{error.code}" if error else "")
+                )
+                self.errors += 1
+                self.state.fail(item, reason)
+                self._move("failed")
+                self.ctx.events.warning(f"{url}: {reason}")
+                return
+            await self._save(item, url, captured)
+        finally:
+            fetched.discard()
+
+    async def _save(self, item: Item, url: str, captured: Captured) -> None:
+        size = captured.size
+        md5 = _md5(captured.body_path)
+        get_etag = (captured.header("etag") or "").strip().strip('"') or None
+        expected = md5_etag(get_etag) or md5_etag(item.etag)
+        checksum_match = None if expected is None else md5 == expected
+        if checksum_match is False:
+            self.errors += 1
+            self.ctx.events.warning(f"{url}: MD5 {md5} does not match the ETag {expected}")
+        if item.size is not None and size != item.size:
+            self.ctx.events.warning(
+                f"{url}: received {size} bytes, the listing said {item.size}; "
+                "the object may have changed"
+            )
+        mime = _mime(captured)
+        policy = self.opts.payload_policy
+        if policy == "auto":
+            policy = "both" if size <= self.opts.payload_threshold else "files-only"
+        local = None
+        if policy in ("both", "files-only"):
+            local = self._local_path(item)
+            target = self.package.path(local)
+            _copy(captured.body_path, target)
+            self.package.register(local, "file", mime)
+        recorder = self.ctx.recorder
+        assert recorder is not None
+        if policy in ("both", "warc-only"):
+            ids = self.client.record(captured) or {}
+            record_id = ids.get("response", "")
+            warc_file = ids.get("file", "")
+        else:
+            meta = recorder.write_request_and_metadata(
+                method="GET",
+                url=captured.url,
+                request_headers=captured.request_headers,
+                fields={
+                    "response-status": f"{captured.status} {captured.reason}",
+                    **{
+                        f"response-header-{k.lower()}": v
+                        for k, v in mask_headers(captured.response_headers, recorder.masked_headers)
+                    },
+                    "payload-sha256": captured.sha256,
+                    **({"server-ip-address": captured.ip} if captured.ip else {}),
+                    "payload-length": size,
+                    "payload-stored-at": f"data/{local}",
+                },
+            )
+            record_id, warc_file = meta["metadata"], meta["file"]
+        entity = self._file_entity(
+            item,
+            url,
+            local,
+            size,
+            mime,
+            captured.sha256,
+            md5,
+            expected,
+            checksum_match,
+            get_etag,
+            warc_file,
+            record_id,
+        )
+        self.state.done(item, entity, size)
+        self._move("done")
+        self.bytes_done += size
+        self.ctx.events.progress(
+            "download",
+            done=self.tally["done"],
+            total=self.tally["done"] + self.tally["queued"],
+            bytes_=self.bytes_done,
+            current=url,
+        )
+
+    def _local_path(self, item: Item) -> str:
+        """``files/<key relative to the prefix>`` with safe names (FR-STO-12)."""
+        if item.local:
+            return item.local
+        segments = [safe_filename(s) for s in item.rel.split("/") if s] or ["download"]
+        local = "files/" + "/".join(segments)
+        stem, dot, ext = local.rpartition(".")
+        if not dot or "/" in ext:
+            stem, ext = local, ""
+        counter = 1
+        while self.state.local_taken(local, item) or (self.package.data / local).exists():
+            local = f"{stem}-{counter}.{ext}" if ext else f"{stem}-{counter}"
+            counter += 1
+        self.state.set_local(item, local)
+        return local
+
+    def _folder_entity(
+        self, prefix: str, title: str, parent: str | None, record: str, warc_file: str
+    ) -> dict[str, Any]:
+        url = self.ref.folder_url(prefix) if prefix else f"{self.ref.base}/"
+        return {
+            "id": new_id("ent"),
+            "project_id": self.ctx.project_id,
+            "kind": "folder",
+            "platform": "s3",
+            "native_id": url,
+            "url": url,
+            "parent_id": parent,
+            "author": None,
+            "created_at": None,
+            "title": title,
+            "file": None,
+            "extra": {"bucket": self.ref.name, "prefix": prefix},
+            "raw_ref": {
+                "capture_id": self.ctx.capture_id,
+                "artifact": f"data/api/{warc_file}",
+                "locator": record,
+            },
+            "first_seen_capture_id": self.ctx.capture_id,
+            "last_seen_capture_id": self.ctx.capture_id,
+            "deleted_detected_at": None,
+            # a virtual folder has no content of its own: its address identifies it
+            "content_hash": f"sha256:{hashlib.sha256(url.encode('utf-8')).hexdigest()}",
+        }
+
+    def _file_entity(
+        self,
+        item: Item,
+        url: str,
+        local: str | None,
+        size: int,
+        mime: str | None,
+        sha256: str,
+        md5: str,
+        expected_md5: str | None,
+        checksum_match: bool | None,
+        etag: str | None,
+        warc_file: str,
+        record_id: str,
+    ) -> dict[str, Any]:
+        file_info = None
+        if local is not None:
+            file_info = {
+                "path": f"data/{local}",
+                "size": size,
+                "mime": mime,
+                "sha256": sha256,
+                "source_checksums": {"md5": expected_md5} if expected_md5 else {},
+                "checksum_match": checksum_match,
+            }
+        extra: dict[str, Any] = {"bucket": self.ref.name, "key": item.key, "md5": md5}
+        if etag or item.etag:
+            extra["etag"] = etag or item.etag
+        if item.etag and etag and item.etag != etag:
+            extra["changed_since_listing"] = True
+        if item.size is not None:
+            extra["listed_size"] = item.size
+        if item.storage_class:
+            extra["storage_class"] = item.storage_class
+        return {
+            "id": item.entity_id,
+            "project_id": self.ctx.project_id,
+            "kind": "file",
+            "platform": "s3",
+            "native_id": url,
+            "url": url,
+            "parent_id": item.parent_entity,
+            "author": None,
+            "created_at": item.last_modified,
+            "title": posixpath.basename(item.key),
+            "file": file_info,
+            "extra": extra,
+            "raw_ref": {
+                "capture_id": self.ctx.capture_id,
+                "artifact": f"data/api/{warc_file}",
+                "locator": record_id,
+            },
+            "first_seen_capture_id": self.ctx.capture_id,
+            "last_seen_capture_id": self.ctx.capture_id,
+            "deleted_detected_at": None,
+            "content_hash": f"sha256:{sha256}",
+        }
+
+    def _write_log(self) -> str | None:
+        rows = self.state.not_saved()
+        if not rows:
+            return None
+        relpath = "logs/skipped.tsv"
+        with self.package.path(relpath).open("w", encoding="utf-8", newline="") as fh:
+            fh.write("\t".join(SKIPPED_LOG_HEADER) + "\n")
+            for key, reason in rows:
+                cells = (key, self.ref.object_url(key), reason)
+                fh.write("\t".join(c.replace("\t", " ").replace("\n", " ") for c in cells) + "\n")
+        return relpath
+
+    def _output(self, stop: str | None) -> RunOutput:
+        counts = self.state.counts()
+        entities = self.state.entities()
+        skipped: list[dict[str, Any]] = [
+            {"reason": reason, "count": count}
+            for reason, count in sorted(self.state.reasons("skipped").items())
+        ]
+        failed: list[dict[str, Any]] = [
+            {"reason": f"failed:{reason}", "count": count}
+            for reason, count in sorted(self.state.reasons("failed").items())
+        ]
+        mismatches = sum(
+            1
+            for e in entities
+            if e["kind"] == "file" and e["file"] and e["file"]["checksum_match"] is False
+        )
+        coverage: dict[str, Any] = {
+            "complete": stop is None and not failed,
+            "bucket": self.ref.name,
+            "prefix": self.ref.prefix,
+            "style": self.ref.style,
+            "listing_version": int(self.state.meta("version") or 2),
+            "listing_pages": int(self.state.meta("pages") or 0),
+            "keys_listed": sum(counts.values()),
+            "skipped": skipped + failed,
+        }
+        if mismatches:
+            coverage["checksum_mismatches"] = mismatches
+        if stop:
+            coverage["stopped_by"] = stop
+            coverage["files_left"] = counts["queued"]
+            coverage["listing_finished"] = bool(self.state.meta("listing_done"))
+        output = RunOutput(
+            entities=entities,
+            stats={
+                "entities": dict(Counter(str(e["kind"]) for e in entities)),
+                "files": counts["done"],
+                "bytes": self.state.saved_bytes(),
+                "errors": self.errors,
+            },
+            coverage=coverage,
+            status="partial" if stop else "complete",
+        )
+        if stop:
+            left = "" if coverage["listing_finished"] else ", the listing is not finished"
+            output.message = (
+                f"stopped: {stop}; {coverage['files_left']} objects left{left}; raise the "
+                "limit in the strategy options to save more"
+            )
+        elif failed:
+            total = sum(int(item["count"]) for item in failed)
+            output.message = f"{total} objects could not be saved: see logs/skipped.tsv"
+        if mismatches:
+            output.exit_code = int(ExitCode.INVALID)
+            output.message = (
+                f"{mismatches} objects do not match their ETag (MD5); they are saved, "
+                "check the source"
+            )
+        return output
+
+
+def _md5(path: Path) -> str:
+    digest = hashlib.md5(usedforsecurity=False)
+    with path.open("rb") as fh:
+        while chunk := fh.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _copy(source: Path, target: Path) -> None:
+    with source.open("rb") as src, target.open("wb") as dst:
+        while chunk := src.read(1 << 20):
+            dst.write(chunk)
+
+
+def _mime(captured: Captured) -> str | None:
+    value = captured.header("content-type")
+    return value.split(";", 1)[0].strip() if value else None
+
+
+__all__ = ["S3State", "StorageS3Public", "StorageS3PublicOptions"]

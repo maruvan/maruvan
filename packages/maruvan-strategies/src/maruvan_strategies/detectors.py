@@ -11,6 +11,8 @@ from maruvan_core.detect import ProbeContext, make_candidate
 from maruvan_core.http import Fetched
 from maruvan_core.plugin_api import ResourceCandidate
 
+from .s3.bucket import looks_like_listing
+
 FILE_EXTENSIONS = frozenset(
     [
         "pdf",
@@ -157,6 +159,8 @@ class FileDetector:
         attachment = "attachment" in disposition.lower()
         if is_html(response) and not attachment:
             return []
+        if not attachment and looks_like_listing(response.body):
+            return []  # the listing of an S3 bucket: the s3 detector offers the bucket
         evidence = [f"Content-Type: {response.headers.get('content-type', 'unknown')}"]
         if attachment:
             evidence.append("Content-Disposition: attachment")

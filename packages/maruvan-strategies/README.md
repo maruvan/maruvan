@@ -33,8 +33,16 @@ dropped connection, filters and limits, symlinks not followed, loops cut by the 
 `unique` fact. Resumable through `.tmp/ftp.sqlite`. FTPS, accounts and SFTP are not
 implemented yet.
 
+`storage.s3.public` (`src/maruvan_strategies/s3/`) saves a public bucket of S3-compatible
+storage (Amazon S3, Yandex Object Storage, MinIO, Ceph) or a prefix of it: path style or
+virtual-hosted addressing, `ListObjectsV2` without a signature page by page (V1 servers
+continue with `marker`), every listing page and object as an HTTP exchange in
+`data/api/s3-*.warc.gz`, objects in `data/files/` by key, MD5 checked against simple
+ETags, folder markers and Glacier objects skipped, filters and limits. Resumable through
+`.tmp/s3.sqlite`. Signed requests and object versions are not implemented.
+
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
-Confluence, XWiki, Wiki.js), `ftp`, `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
+Confluence, XWiki, Wiki.js), `ftp`, `s3`, `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
 not implemented yet, so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from
