@@ -15,7 +15,9 @@ unless asked.
 - `schemas/` — package `maruvan-schemas`: JSON Schemas (public contracts).
 - `packages/maruvan-core/` — data model, project format, plugin API, describe.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
-  entry point group (`file.http` so far).
+  entry point group: `file.http`, `web.site.http`, `web.page.browser`. Browser strategies need
+  the optional `browser` extra (Playwright); `browser.py` launches an installed Chrome or Edge
+  and never downloads a browser by itself.
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
   Human output goes to stderr through `console.py` (events, progress line, logging);
   results go to stdout. Emit `log` events (`info` milestones, `debug` details) from the
@@ -36,6 +38,9 @@ WARC files are never appended to after a restart; `repair_warc` cuts a broken ta
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
 budget, then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
 `--policy` is exit code 2) and drafts `project.yaml`.
+Browser recording (`web_page_browser.py`, ADR-0017): Playwright `response` events are written
+to WARC as they arrive; bodies come decoded, so `Content-Encoding` is dropped; ranges and large
+bodies are fetched again over HTTP. Browser tests skip themselves when no browser is available.
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
 

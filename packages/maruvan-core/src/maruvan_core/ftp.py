@@ -195,7 +195,7 @@ async def ftp_get(
 def record(recorder: WarcRecorder, result: FtpResult) -> dict[str, str]:
     """Write the ``resource`` and its ``metadata`` record (control conversation)."""
     with result.body_path.open("rb") as payload:
-        ids = recorder.write_resource(
+        ids = recorder.write_resource_stream(
             url=result.url,
             payload=payload,
             payload_length=result.size,

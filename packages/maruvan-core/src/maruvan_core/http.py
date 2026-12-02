@@ -22,7 +22,7 @@ import httpx
 
 from .errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
 from .events import Emitter
-from .warc import WarcRecorder
+from .warc import WarcRecorder, mask_url
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -241,7 +241,7 @@ class HttpSession:
                 current = urljoin(current, response.headers["location"])
                 continue
             return Head(current, response.status_code, dict(response.headers), redirects)
-        raise MaruvanError(f"too many redirects starting at {url}")
+        raise MaruvanError(f"too many redirects starting at {mask_url(url)}")
 
     async def fetch(self, url: str, *, max_bytes: int = 2_000_000) -> Fetched:
         """GET for detection: follows redirects, reads at most ``max_bytes``, not recorded."""
@@ -269,7 +269,7 @@ class HttpSession:
                 )
             finally:
                 await response.aclose()
-        raise MaruvanError(f"too many redirects starting at {url}")
+        raise MaruvanError(f"too many redirects starting at {mask_url(url)}")
 
     async def capture(
         self,
@@ -362,7 +362,7 @@ class HttpSession:
                 return exchange
             finally:
                 await response.aclose()
-        raise MaruvanError(f"too many redirects starting at {url}")
+        raise MaruvanError(f"too many redirects starting at {mask_url(url)}")
 
     async def _send(self, method: str, url: str) -> httpx.Response:
         # identity: sizes and digests must describe the file, not a compressed transfer
@@ -383,17 +383,19 @@ class HttpSession:
             except httpx.TransportError as exc:
                 if attempt > max_retries:
                     raise MaruvanError(
-                        f"network error for {request.url}: {describe_error(exc)}"
+                        f"network error for {mask_url(str(request.url))}: {describe_error(exc)}"
                     ) from exc
                 await self._pause(
                     self.backoff * 2 ** (attempt - 1),
-                    f"network error for {request.url}: {describe_error(exc)}",
+                    f"network error for {mask_url(str(request.url))}: {describe_error(exc)}",
                 )
                 continue
             if response.status_code in RETRY_STATUSES and attempt <= max_retries:
                 delay = _retry_after(response) or self.backoff * 2 ** (attempt - 1)
                 await response.aclose()
-                await self._pause(delay, f"HTTP {response.status_code} for {request.url}")
+                await self._pause(
+                    delay, f"HTTP {response.status_code} for {mask_url(str(request.url))}"
+                )
                 continue
             return response
 
@@ -405,6 +407,7 @@ class HttpSession:
     async def _save_body(
         self, request: httpx.Request, response: httpx.Response, max_bytes: int | None
     ) -> Exchange:
+        shown = mask_url(str(request.url))  # for messages and events (FR-REC-02)
         declared = response.headers.get("content-length")
         if (
             max_bytes is not None
@@ -413,7 +416,7 @@ class HttpSession:
             and int(declared) > max_bytes
         ):
             raise UsageError(
-                f"{request.url} is {int(declared)} bytes, more than max_bytes={max_bytes}; "
+                f"{shown} is {int(declared)} bytes, more than max_bytes={max_bytes}; "
                 "raise the limit in the project options"
             )
         sha256 = hashlib.sha256()
@@ -427,13 +430,13 @@ class HttpSession:
                     size += len(chunk)
                     if max_bytes is not None and size > max_bytes:
                         raise UsageError(
-                            f"{request.url} exceeds max_bytes={max_bytes}; "
+                            f"{shown} exceeds max_bytes={max_bytes}; "
                             "raise the limit in the project options"
                         )
                     sha256.update(chunk)
                     sha1.update(chunk)
                     out.write(chunk)
-                    self.events.progress("download", bytes_=size, current=str(request.url))
+                    self.events.progress("download", bytes_=size, current=shown)
         except BaseException:
             path.unlink(missing_ok=True)
             raise
@@ -526,13 +529,14 @@ def _raise_for_status(response: httpx.Response, url: str) -> None:
     status = response.status_code
     if status < 400:
         return
+    shown = mask_url(url)  # messages reach events and logs (FR-REC-02)
     if status in (401, 403):
-        raise AccessDenied(f"HTTP {status} for {url}: access denied; check access or use a proxy")
+        raise AccessDenied(f"HTTP {status} for {shown}: access denied; check access or use a proxy")
     if status in (404, 410):
-        raise Unavailable(f"HTTP {status} for {url}: the resource is not available")
+        raise Unavailable(f"HTTP {status} for {shown}: the resource is not available")
     if status == 429:
-        raise Blocked(f"HTTP 429 for {url}: the source limits requests; try again later")
-    raise MaruvanError(f"HTTP {status} for {url}")
+        raise Blocked(f"HTTP 429 for {shown}: the source limits requests; try again later")
+    raise MaruvanError(f"HTTP {status} for {shown}")
 
 
 def _retry_after(response: httpx.Response) -> float | None:

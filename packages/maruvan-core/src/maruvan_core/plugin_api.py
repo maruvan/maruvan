@@ -77,6 +77,10 @@ class RunOutput:
     message: str | None = None
     robots_policy: str | None = None
     """Policy applied to the source, or None when robots.txt does not apply."""
+    software: list[dict[str, str]] = field(default_factory=list)
+    """Tools the strategy used besides Maruvan, such as a browser: name and version (FR-TOOL-05)."""
+    environment: dict[str, Any] = field(default_factory=dict)
+    """Additions to ``environment`` of the manifest, such as the browser's User-Agent."""
 
 
 @runtime_checkable

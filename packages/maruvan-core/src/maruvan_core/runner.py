@@ -226,7 +226,9 @@ async def _run(request: RunRequest) -> RunResult:
         )
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
         request.events.emit(
-            "log", level="info", message=f"strategy {cls.id} {cls.version}: {target['url']}"
+            "log",
+            level="info",
+            message=f"strategy {cls.id} {cls.version}: {mask_url(str(target['url']))}",
         )
         request.events.state("running")
         async with session() as http:
@@ -431,7 +433,7 @@ def _manifest(
             "scope": candidate.scope,
         },
         "strategy": {"id": cls.id, "version": cls.version, "options": options},
-        "software": _software(),
+        "software": _software() + output.software,
         "started_at": started,
         "finished_at": utc_now(),
         "status": output.status,
@@ -450,6 +452,7 @@ def _manifest(
                 if network.get("host_overrides")
                 else {}
             ),
+            **output.environment,
         },
         "artifacts": [artifact.to_dict() for artifact in artifacts],
         "notes": "",
