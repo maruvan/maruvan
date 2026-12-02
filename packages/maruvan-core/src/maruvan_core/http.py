@@ -68,6 +68,9 @@ class Captured(Exchange):
 
     truncated: str | None = None
     rejected: str | None = None
+    method: str = "GET"
+    request_body: bytes | None = None
+    """Body of a POST (API calls such as GraphQL or JSON-RPC), recorded in the WARC request."""
 
     @property
     def is_stream(self) -> bool:
@@ -260,19 +263,25 @@ class HttpSession:
         retries: int | None = None,
         check: Callable[[Captured], str | None] | None = None,
         stream_limit: float | None = None,
+        method: str = "GET",
+        content: bytes | None = None,
+        headers: dict[str, str] | None = None,
     ) -> Captured:
-        """One GET for crawling: any status is a result, redirects are not followed.
+        """One request for crawling: any status is a result, redirects are not followed.
 
         The body is saved to a temporary file. A body over ``max_bytes`` is cut and marked
         truncated (WARC-Truncated: length); a body that takes longer than the response
         timeout, or a stream (:attr:`Captured.is_stream`) longer than ``stream_limit``
         seconds, is cut by time (WARC-Truncated: time). ``check`` sees the response
         headers before the body: a returned reason rejects the response unread.
+        ``method``, ``content`` and ``headers`` serve API calls (a GraphQL or JSON-RPC
+        POST); the request body is kept in :attr:`Captured.request_body` for the WARC.
         """
         request = self._client.build_request(
-            "GET",
+            method,
             url,
-            headers={"Accept-Encoding": "identity"},
+            content=content,
+            headers={"Accept-Encoding": "identity", **(headers or {})},
             timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
         )
         response = await self._send_request(request, stream=True, retries=retries)
@@ -291,6 +300,8 @@ class HttpSession:
             sha256="",
             sha1="",
             ip=self._server_ip(request, response),
+            method=method,
+            request_body=content,
         )
         try:
             captured.rejected = check(captured) if check is not None else None

@@ -15,7 +15,8 @@ unless asked.
 - `schemas/` — package `maruvan-schemas`: JSON Schemas (public contracts).
 - `packages/maruvan-core/` — data model, project format, plugin API, describe.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
-  entry point group (`file.http` so far).
+  entry point group: `file.http`, `web.site.http`, wiki strategies `wiki.*.api` on the shared
+  framework in `wiki/` (ADR-0017).
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
   Human output goes to stderr through `console.py` (events, progress line, logging);
   results go to stdout. Emit `log` events (`info` milestones, `debug` details) from the

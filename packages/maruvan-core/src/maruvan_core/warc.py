@@ -121,11 +121,13 @@ class WarcRecorder:
         payload_length: int,
         truncated: str | None = None,
         ip_address: str | None = None,
+        request_body: bytes | None = None,
     ) -> dict[str, str]:
         """Write a response record (with payload) and its request record.
 
-        Returns record ids plus ``offset``/``length`` of the response record in ``file``,
-        its ``date`` and ``payload_digest`` (for CDXJ indexes).
+        ``request_body`` is the body of a POST (a GraphQL or JSON-RPC call). Returns record
+        ids plus ``offset``/``length`` of the response record in ``file``, its ``date`` and
+        ``payload_digest`` (for CDXJ indexes).
         """
         writer = self._ensure_open()
         target = mask_url(url)
@@ -150,7 +152,9 @@ class WarcRecorder:
         )
         offset, length = self._write(writer, response)
         response_id = str(response.rec_headers.get_header("WARC-Record-ID"))
-        request_id = self._write_request(writer, method, target, request_headers, response_id)
+        request_id = self._write_request(
+            writer, method, target, request_headers, response_id, request_body
+        )
         return {
             "response": response_id,
             "request": request_id,
@@ -253,6 +257,7 @@ class WarcRecorder:
         target: str,
         request_headers: Iterable[tuple[str, str]],
         concurrent_to: str,
+        body: bytes | None = None,
     ) -> str:
         parts = urlsplit(target)
         path = parts.path or "/"
@@ -266,6 +271,8 @@ class WarcRecorder:
         record = writer.create_warc_record(
             target,
             "request",
+            payload=io.BytesIO(body) if body else None,
+            length=len(body) if body else None,
             http_headers=http_headers,
             warc_headers_dict={"WARC-Concurrent-To": concurrent_to},
         )

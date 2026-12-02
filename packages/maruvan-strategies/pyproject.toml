@@ -10,10 +10,15 @@ dependencies = ["maruvan-core"]
 [project.entry-points."maruvan.strategies"]
 "file.http" = "maruvan_strategies.file_http:FileHttp"
 "web.site.http" = "maruvan_strategies.web_site_http:WebSiteHttp"
+"wiki.mediawiki.api" = "maruvan_strategies.wiki.mediawiki:MediaWikiApi"
+"wiki.confluence.api" = "maruvan_strategies.wiki.confluence:ConfluenceApi"
+"wiki.dokuwiki.api" = "maruvan_strategies.wiki.dokuwiki:DokuWikiApi"
+"wiki.xwiki.api" = "maruvan_strategies.wiki.xwiki:XWikiApi"
 
 [project.entry-points."maruvan.detectors"]
 file = "maruvan_strategies.detectors:FileDetector"
 wordpress = "maruvan_strategies.detectors:WordPressDetector"
+wiki = "maruvan_strategies.wiki.detectors:WikiDetector"
 telegram = "maruvan_strategies.detectors:TelegramDetector"
 yandex_disk = "maruvan_strategies.detectors:YandexDiskDetector"
 google_drive = "maruvan_strategies.detectors:GoogleDriveDetector"

@@ -9,8 +9,20 @@ plugins (FR-STR-14).
 | `file.http` | File by URL: redirects recorded in WARC, payload policy, checksums. Resume is not implemented yet |
 | `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, ignore sets `global` and `nosortedindex` from grab-site, seed redirects that extend the scope, requisites of requisites up to `requisites_depth`, lazy-load attributes, document encodings (WHATWG query encoding), optional external pages at depth 1, type filters and stream cut-off, session id removal, deferred retries, crawl logs in `logs/` of the WACZ, seeds files with `{1..N}` ranges, revisit records, dead-host detection, WACZ layout in `data/web/`. Resumable: the crawl state lives in SQLite and survives `kill -9` |
 
-Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `telegram`, `yandex_disk`,
-`google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
+Wiki strategies share the framework in `src/maruvan_strategies/wiki/` (ADR-0017): pages,
+revisions with their source text and files through the API of the engine, every API
+exchange in `data/api/api-*.warc.gz`, results in `data/wiki/` (`site.json`, `pages.jsonl`,
+`revisions.jsonl.gz`, `files.jsonl`) and files in `data/files/`. Limits `max_pages`,
+`max_bytes`, `max_duration`; requests go one at a time; resumable through `.tmp/wiki.sqlite`.
+
+| Strategy | Status |
+|---|---|
+| `wiki.mediawiki.api` | MediaWiki 1.16+ (Fandom, Miraheze, wiki.gg) through the Action API: all namespaces, full history or current revisions, `maxlag`, uploaded files with sha1 checks, optional log, XML dump in the export-0.11 format for `importDump.php` |
+| `wiki.dokuwiki.api` | DokuWiki through the reader actions: page tree from `do=index`, old revisions from `do=revisions`, sources from `do=export_raw`, media from the media manager and page sources |
+| `wiki.confluence.api` | Public spaces of Confluence Server, Data Center and Cloud through REST v1: pages and blog posts in the storage format with versions, comments, labels and attachments |
+
+Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
+Confluence, XWiki), `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
 not implemented yet, so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from
