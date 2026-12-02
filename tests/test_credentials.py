@@ -11,6 +11,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -232,8 +233,17 @@ def test_profile_lock_across_processes(tmp_path: Path) -> None:
     finally:
         holder.kill()
         holder.wait()
-    with profile.lock():  # the OS frees the lock of a killed process
-        pass
+    # the OS frees the lock of a killed process; Windows does it a little later, "depending
+    # upon available system resources" (LockFileEx), so the release is awaited
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            with profile.lock():
+                break
+        except ConflictError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
 
 
 def test_open_profile_takes_the_lock_before_the_browser(tmp_path: Path) -> None:
