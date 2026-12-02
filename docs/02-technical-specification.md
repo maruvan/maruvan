@@ -484,6 +484,7 @@ flowchart LR
 | `wiki.dokuwiki.api` | Вики на DokuWiki | Встроенная: действия экспорта `export_raw`, `index`, `revisions`, медиа ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
 | `wiki.confluence.api` | Публичные пространства Confluence | Встроенная: REST v1 (Server, Data Center), REST v2 (Cloud) ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
 | `wiki.xwiki.api` | Вики на XWiki | Встроенная: REST API ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.wikijs.graphql` | Вики на Wiki.js 2.x | Встроенная: GraphQL, исходный текст и история — при правах гостя `read:source` и `read:history`, иначе отрисованный HTML ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
 | `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp | Опционально cookies | 0.2 |
@@ -515,7 +516,7 @@ flowchart LR
 | `geo.arcgis.rest` | Геосервисы ArcGIS REST | pyesridump | Нет | 0.3 |
 | `repository.oaipmh` | Репозитории и журналы с OAI-PMH (DSpace, EPrints, OJS) | Новый инструмент `oaiarc` ([ТЗ](tools/oaiarc.md)) | Нет | 0.3 |
 | `web.recover.wayback` | Исчезнувший ресурс с копиями в Wayback Machine | Встроенная, затем `waybackarc` ([ТЗ](tools/waybackarc.md)) | Нет | 0.3 |
-| Остальные платформы каталога: Wiki.js, BookStack, Outline, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
+| Остальные платформы каталога: BookStack, Outline, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
 
 ### 7.5. Веб-обход
 

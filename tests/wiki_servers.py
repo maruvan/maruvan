@@ -864,3 +864,132 @@ class FakeXWiki:
         ]
         summary = {"className": "Blog.BlogPostClass", "number": 0, "guid": "g1", "headline": "h"}
         return {"objectSummaries": [{**summary, "properties": props}]}
+
+
+# --- Wiki.js --------------------------------------------------------------------------------
+
+WJ_LOGO = b"\x89PNG wikijs logo"
+
+
+class FakeWikiJs:
+    """Wiki.js 2.5: guests read pages, assets and comments; source and history by flags."""
+
+    def __init__(self, *, source: bool = False, history: bool = False) -> None:
+        self.source = source
+        self.history = history
+        self.pages = {
+            1: {"path": "home", "title": "Home", "body": "# Home\n\nWelcome & hello"},
+            2: {"path": "guide/install", "title": "Install", "body": "Run `npm i`."},
+        }
+        self.versions = {1: [(10, "initial", "# Home v1"), (11, "edit", "# Home v2")]}
+
+    def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
+        if path == "/graphql" and method == "POST":
+            request = json.loads(body)
+            return json_reply(self._graphql(request["query"], request.get("variables") or {}))
+        if path == "/logo.png":
+            return 200, {"Content-Type": "image/png"}, WJ_LOGO
+        if path == "/docs/manual.pdf":
+            return 200, {"Content-Type": "application/pdf"}, b"%PDF manual"
+        for page_id, page in self.pages.items():
+            if path == f"/s/en/{page['path']}":
+                if not self.source:
+                    return html_reply("<h1>Unauthorized</h1>", 403)
+                code = page["body"].replace("&", "&amp;").replace("<", "&lt;")
+                return html_reply(
+                    f'<div id="root"><page-source page-id="{page_id}" locale="en" '
+                    f'path="{page["path"]}"><code v-pre>{code}</code></page-source></div>'
+                )
+            if path in (f"/en/{page['path']}", f"/{page['path']}"):
+                rendered = f"<div><h1>{page['title']}</h1><p>Welcome &amp; hello</p></div>"
+                return html_reply(
+                    "<html><head><title>Docs</title>"
+                    '<script>var siteConfig = {"title":"Docs Wiki","lang":"en","theme":{}};'
+                    "</script><script src='/_assets/js/app.js'></script></head><body>"
+                    f'<div id="root"><page title="{page["title"]}" author-name="Bob" '
+                    f'author-id="2" locale="en" path="{page["path"]}">'
+                    f'<template slot="contents">{rendered}</template></page></div></body></html>'
+                )
+        return html_reply("not found", 404)
+
+    def _graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        forbidden = {"errors": [{"message": "You are not authorized to view the history."}]}
+        if "list(limit: 1)" in query:
+            return {"data": {"pages": {"list": [{"id": 1}]}}}
+        if "list(orderBy" in query:
+            items = [
+                {
+                    "id": k,
+                    "path": p["path"],
+                    "locale": "en",
+                    "title": p["title"],
+                    "description": "",
+                    "contentType": "markdown",
+                    "isPublished": True,
+                    "isPrivate": False,
+                    "privateNS": None,
+                    "createdAt": "2024-01-01T00:00:00.000Z",
+                    "updatedAt": "2024-03-01T00:00:00.000Z",
+                    "tags": ["start"] if k == 1 else [],
+                }
+                for k, p in self.pages.items()
+            ]
+            return {"data": {"pages": {"list": items}}}
+        if "history(" in query:
+            if not self.history:
+                return {**forbidden, "data": {"pages": {"history": None}}}
+            trail = [
+                {
+                    "versionId": v,
+                    "authorId": 1,
+                    "authorName": "Ann",
+                    "actionType": action,
+                    "versionDate": f"2024-0{v - 9}-01T00:00:00.000Z",
+                }
+                for v, action, _ in reversed(self.versions.get(variables["id"], []))
+            ]
+            return {"data": {"pages": {"history": {"trail": trail, "total": len(trail)}}}}
+        if "version(" in query:
+            found = next(
+                x for x in self.versions[variables["pageId"]] if x[0] == variables["versionId"]
+            )
+            version = {
+                "versionId": found[0],
+                "action": found[1],
+                "content": found[2],
+                "contentType": "markdown",
+                "authorId": 1,
+                "authorName": "Ann",
+                "versionDate": f"2024-0{found[0] - 9}-01T00:00:00.000Z",
+                "title": "Home",
+            }
+            return {"data": {"pages": {"version": version}}}
+        if "comments" in query:
+            comments = []
+            if variables.get("path") == "home":
+                comments.append(
+                    {
+                        "id": 7,
+                        "render": "<p>Nice</p>",
+                        "authorName": "Cid",
+                        "createdAt": "2024-04-01",
+                    }
+                )
+            return {"data": {"comments": {"list": comments}}}
+        if "folders(" in query:
+            folders = (
+                [{"id": 3, "slug": "docs", "name": "Docs"}] if variables["parent"] == 0 else []
+            )
+            return {"data": {"assets": {"folders": folders}}}
+        if "assets { list(" in query:
+            assets = {
+                0: [
+                    {"id": 5, "filename": "logo.png", "mime": "image/png", "fileSize": len(WJ_LOGO)}
+                ],
+                3: [
+                    {"id": 6, "filename": "manual.pdf", "mime": "application/pdf", "fileSize": 11},
+                    {"id": 7, "filename": "notes.md", "mime": "text/markdown", "fileSize": 3},
+                ],
+            }.get(variables["folder"], [])
+            return {"data": {"assets": {"list": assets}}}
+        return {"errors": [{"message": f"unknown query {query}"}]}

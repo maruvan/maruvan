@@ -22,9 +22,11 @@ exchange in `data/api/api-*.warc.gz`, results in `data/wiki/` (`site.json`, `pag
 | `wiki.mediawiki.api` | MediaWiki 1.16+ (Fandom, Miraheze, wiki.gg) through the Action API: all namespaces, full history or current revisions, `maxlag`, uploaded files with sha1 checks, optional log, XML dump in the export-0.11 format for `importDump.php` |
 | `wiki.dokuwiki.api` | DokuWiki through the reader actions: page tree from `do=index`, old revisions from `do=revisions`, sources from `do=export_raw`, media from the media manager and page sources |
 | `wiki.confluence.api` | Public spaces of Confluence Server, Data Center and Cloud through REST v1: pages and blog posts in the storage format with versions, comments, labels and attachments |
+| `wiki.xwiki.api` | XWiki through REST: all pages including nested spaces, versions, attachments, objects of pages (blog posts keep their text there) |
+| `wiki.wikijs.graphql` | Wiki.js 2.x through GraphQL: the page list, comments and assets; the source from `/s/` and the history when guests have `read:source` and `read:history`, else the rendered HTML |
 
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
-Confluence, XWiki), `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
+Confluence, XWiki, Wiki.js), `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
 not implemented yet, so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from

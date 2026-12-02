@@ -1,4 +1,4 @@
-"""Detection of wiki engines: MediaWiki, DokuWiki, Confluence, XWiki (FR-DET-14).
+"""Detection of wiki engines: MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js (FR-DET-14).
 
 One detector reads the page once, recognizes the engine by its markers and asks the API
 of that engine whether it answers anonymously. Each engine costs one or two requests of
@@ -21,6 +21,7 @@ from .base import with_params
 from .confluence import base_candidates, confluence_meta, is_cloud, space_from_url
 from .dokuwiki import IndexParser, base_from_html, base_from_url
 from .mediawiki import api_candidates, api_from_html, is_wikimedia
+from .wikijs import site_config
 from .xwiki import rest_candidates, rest_from_html
 
 _SKIP_HOSTS = re.compile(
@@ -282,6 +283,49 @@ async def probe_xwiki(
     ]
 
 
+# --- Wiki.js --------------------------------------------------------------------------------
+
+
+def _is_wikijs(page: Fetched, info: PageInfo) -> list[str]:
+    if "siteConfig" in page.text and "/_assets/" in page.text:
+        return ["var siteConfig and /_assets/ of Wiki.js"]
+    return []
+
+
+async def probe_wikijs(
+    page: Fetched, info: PageInfo, ctx: ProbeContext, evidence: list[str]
+) -> list[ResourceCandidate]:
+    root = site_root(page.url).rstrip("/")
+    config = site_config(page.text)
+    response = await ctx.try_get(
+        with_params(f"{root}/graphql", {"query": "{pages{list(limit:1){id}}}"})
+    )
+    data = _json(response)
+    access: dict[str, Any] = {"level": "public", "api": "unknown"}
+    if isinstance(data, dict) and isinstance((data.get("data") or {}).get("pages"), dict):
+        access["api"] = "enabled"
+        evidence.append(f"{root}/graphql: pages.list answered anonymously")
+    elif isinstance(data, dict) and data.get("errors"):
+        access = {"level": "needs_auth", "api": "private"}
+        evidence.append(f"{root}/graphql: guests may not list pages")
+    return [
+        make_candidate(
+            "website.wikijs",
+            "site",
+            root + "/",
+            confidence=0.95 if access["api"] == "enabled" else 0.7,
+            title=config.get("title") or info.title,
+            platform="wikijs",
+            evidence=evidence,
+            access=access,
+            attributes={
+                "base_url": root,
+                **({"lang": config["lang"]} if config.get("lang") else {}),
+            },
+        )
+    ]
+
+
 # --- detector -------------------------------------------------------------------------------
 
 
@@ -326,6 +370,7 @@ class WikiDetector:
             (_is_dokuwiki, probe_dokuwiki),
             (_is_confluence, probe_confluence),
             (_is_xwiki, probe_xwiki),
+            (_is_wikijs, probe_wikijs),
         ]
         for markers, probe in engines:
             evidence = markers(page, info)

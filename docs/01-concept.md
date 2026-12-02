@@ -270,7 +270,7 @@ schedule: {every: 1d, mode: incremental}
 | Веб-страница | Статья, пост, страница товара | Браузерная запись: WARC, скриншот, PDF | Встроенная запись через Playwright |
 | Сайт на CMS | WordPress | Через REST API. Комбинированно: API + WARC | wparc |
 | | Drupal, Ghost, Blogger, Substack, LiveJournal, Tumblr | Через JSON API и ленты. LiveJournal — свой журнал через API, чужой — обходом | ljdump, tumblr-utils, apibackuper, разработать |
-| Вики | MediaWiki, Fandom, DokuWiki, Confluence, XWiki | Страницы с историей правок и файлами через API движка, XML-дамп MediaWiki | Встроенные стратегии ([ADR-0019](adr/0019-wiki-strategies.md)); wikiteam3, dokuwiki-dumper — запасной вариант |
+| Вики | MediaWiki, Fandom, DokuWiki, Confluence, XWiki, Wiki.js | Страницы с историей правок и файлами через API движка, XML-дамп MediaWiki | Встроенные стратегии ([ADR-0019](adr/0019-wiki-strategies.md)); wikiteam3, dokuwiki-dumper — запасной вариант |
 | Форум, рассылка | Discourse, phpBB, vBulletin, XenForo, Mailman | JSON Discourse, WARC с профилем форума, архивы mbox | apibackuper, разработать |
 | Портал данных, API | CKAN, Socrata, OpenDataSoft, произвольный REST API | Выгрузка API | ckanapi, apibackuper |
 | Научные данные и журналы | OJS, DSpace, EPrints (OAI-PMH), Zenodo, OSF, Hugging Face | Метаданные и полные тексты, файлы с контрольными суммами | osfclient, huggingface_hub, разработать |

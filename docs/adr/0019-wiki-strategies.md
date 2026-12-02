@@ -29,7 +29,7 @@
 1. **Встроенные стратегии** `wiki.<движок>.api` на общем каркасе
    `maruvan_strategies.wiki`. Первые движки: MediaWiki (включая Fandom, Miraheze,
    wiki.gg), DokuWiki, Confluence (REST v1 для Server и Data Center, REST v2 для Cloud:
-   в Cloud эндпоинты v1 объявлены устаревшими), XWiki.
+   в Cloud эндпоинты v1 объявлены устаревшими), XWiki, Wiki.js 2.x (GraphQL).
 2. **Общий формат выхода** в `data/wiki/`: `site.json`, `pages.jsonl`,
    `revisions.jsonl.gz` (правки с исходным текстом), `files.jsonl`; файлы — в
    `data/files/` по политике FR-REC-04. Все запросы к API пишутся в
@@ -46,10 +46,12 @@
    пункт 5). В манифесте — `robots_policy: "n/a"`.
 7. **Только публичные данные.** Закрытая вики (`readapidenied`, HTTP 401/403) даёт код
    выхода 4. Стратегии с токенами (BookStack, Outline, Notion, Wiki.js с API-ключом)
-   появятся вместе с хранилищем учётных данных. Wiki.js 2.x без входа отдаёт только
-   список страниц и отрисованный HTML: права гостя по умолчанию не включают
-   `read:source` и `read:history`, а `pages.single` требует `manage:pages`. Поэтому
-   для гостя Wiki.js сохраняется веб-копией.
+   появятся вместе с хранилищем учётных данных. Wiki.js 2.x гостю по умолчанию отдаёт
+   список страниц, комментарии и ассеты, но не исходный текст и не историю: права
+   `read:source` и `read:history` гостям не выданы, а `pages.single` требует
+   `manage:pages`. Стратегия берёт исходный текст из `/s/{locale}/{path}` и историю из
+   `pages.history`, если администратор дал гостям эти права, а иначе — отрисованный HTML
+   страницы. Недостающие права фиксируются в `site.json`.
 8. Обёртки wikiteam3 и dokuwiki-dumper остаются запасным вариантом для вики без API
    или очень старых версий движка. Они оформляются отдельными стратегиями
    (`wiki.mediawiki.wikiteam`, `wiki.dokuwiki.dumper`), когда появится FR-TOOL.

@@ -253,3 +253,23 @@ def test_blocked_page_without_wiki_api_gives_nothing() -> None:
     result = run_detect("https://bots.example.org/wiki/Page", handler)
     assert result["availability"] == "blocked"
     assert result["candidates"] == []
+
+
+WJ_HTML = """<html><head><title>Docs</title>
+<script>var siteConfig = {"title":"Docs Wiki","lang":"en"};</script>
+<script src="/_assets/js/app.js?1700000000"></script></head>
+<body><div id="root"></div></body></html>"""
+
+
+def test_wikijs_detected() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/graphql":
+            return json_response({"data": {"pages": {"list": [{"id": 1}]}}})
+        return html(WJ_HTML)
+
+    result = run_detect("https://docs.example.org/en/home", handler)
+    candidate = by_type(result, "website.wikijs")
+    assert candidate["canonical_url"] == "https://docs.example.org/"
+    assert candidate["title"] == "Docs Wiki" and candidate["access"]["api"] == "enabled"
+    strategies = {s["strategy_id"]: s for s in candidate["strategies"]}
+    assert strategies["wiki.wikijs.graphql"]["recommended"] is True

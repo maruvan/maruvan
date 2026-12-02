@@ -16,7 +16,7 @@ unless asked.
 - `packages/maruvan-core/` — data model, project format, plugin API, describe.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
-  `wiki.*.api` on the shared framework in `wiki/` (ADR-0019). Browser strategies need
+  `wiki.*` on the shared framework in `wiki/` (ADR-0019). Browser strategies need
   the optional `browser` extra (Playwright); `browser.py` launches an installed Chrome or Edge
   and never downloads a browser by itself.
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.

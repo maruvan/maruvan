@@ -28,7 +28,7 @@
   - [1.8. `cloud.gdrive.public` — Google Drive](#18-cloudgdrivepublic--google-drive)
   - [1.9. `file.http` — файл по ссылке](#19-filehttp--файл-по-ссылке)
   - [1.10. Вики через API](#110-вики-через-api): `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
-    `wiki.confluence.api`, `wiki.xwiki.api`
+    `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`
 - [2. Стратегии релиза 0.2](#2-стратегии-релиза-02)
 - [3. Стратегии релиза 0.3 и позже](#3-стратегии-релиза-03-и-позже)
 - [4. Профили обхода для CMS](#4-профили-обхода-для-cms)
@@ -690,7 +690,7 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 ([ADR-0019](adr/0019-wiki-strategies.md)).
 
 **Применимость.** `website.mediawiki`, `website.dokuwiki`, `website.confluence`,
-`website.xwiki`, если API отвечает без входа. Распознавание (детектор `wiki`) читает
+`website.xwiki`, `website.wikijs`, если API отвечает без входа. Распознавание (детектор `wiki`) читает
 страницу один раз, находит движок по признакам и проверяет API одним-двумя запросами.
 Если API закрыт, стратегия неприменима и остаётся `web.site.http`.
 
@@ -834,11 +834,35 @@ REST API (`/xwiki/rest` или `/rest`) находится по атрибуту
 текст сущности берётся из свойств объектов. Старые версии REST отдаёт без объектов. Служебные страницы
 (`XWiki.*`) тоже попадают в выгрузку: `spaces` её сужает.
 
+#### `wiki.wikijs.graphql` — Wiki.js
+
+Wiki.js 2.x (GraphQL `/graphql`, запросы POST). Что доступно без входа, решают права
+группы Guests. По умолчанию это `read:pages`, `read:assets`, `read:comments`, но не
+`read:source` и не `read:history`; `pages.single` требует `manage:pages`.
+
+- `pages.list` — все страницы одним запросом: путь, язык, заголовок, описание, метки,
+  тип содержимого, даты.
+- Исходный текст — `/s/{locale}/{path}` (страница исходника, текст внутри
+  `<code v-pre>`), если гостям разрешён `read:source`. Иначе сохраняется отрисованный
+  HTML из `/{locale}/{path}` (формат `html-rendered`); текст сущности очищается от разметки.
+- История — `pages.history` и `pages.version`, если разрешён `read:history`. Версия
+  Wiki.js — состояние страницы до очередной правки; текущее состояние — правка `current`.
+- `comments.list` — комментарии (отрисованный HTML; исходник требует `write:comments`).
+- `assets.folders` и `assets.list` — файлы, загрузка по пути `/<папки>/<имя>`. Файлы
+  `.md`, `.html`, `.txt` Wiki.js отдаёт как страницы, поэтому они только описываются.
+
+Отказ в праве замечается один раз: стратегия предупреждает, записывает его в
+`site.json` (`rights`) и больше его не запрашивает. Параметры: `base_url`, `comments`
+(`true`), `rendered` (`false`: сохранять ли отрисованный HTML и при наличии исходника).
+Wiki.js 3 с другим API не поддерживается. Полная выгрузка с API-ключом — после хранилища
+учётных данных.
+
 **Приёмка:** тесты на эталонных ответах каждого движка (`tests/test_wiki_*.py`), в том
 числе старой MediaWiki 1.19, Confluence Cloud v2 и продолжения прерванного снимка.
 Проверено 2026-12-02 на mediawiki.org, harrypotter.fandom.com, openwrt.org (DokuWiki),
 cwiki.apache.org (Confluence Data Center 9.2), lf-hyperledger.atlassian.net
-(Confluence Cloud) и xwiki.org (XWiki 18.4) с малыми лимитами. Страницы Fandom закрыты
+(Confluence Cloud), xwiki.org (XWiki 18.4) и docs.requarks.io (Wiki.js 2: гостям
+разрешён `read:source`, но не `read:history` и `read:comments`) с малыми лимитами. Страницы Fandom закрыты
 проверкой Cloudflare, а `api.php` отвечает открыто: распознавание проверяет API напрямую.
 dokuwiki.org отвечает ботам страницей проверки (HTTP 402); такие проверки не обходятся.
 
@@ -1038,7 +1062,7 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 | DokuWiki | `generator` DokuWiki, `doku.php`, `lib/exe/` | Действия читателя: `do=index`, `do=revisions`, `do=export_raw`, медиа (1.10). Удалённый API (JSON-RPC с 2024-02-06) по умолчанию закрыт | dokuwiki-dumper (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.dokuwiki.api`; `wiki.dokuwiki.dumper` | 0.1; 0.3 |
 | Confluence, публичные пространства | Метатеги `ajs-*`, `confluence-base-url`, заголовок `X-Confluence-Request-Time`, `*.atlassian.net/wiki` | REST v1 (Server, Data Center), REST v2 (Cloud): страницы и блоги с версиями, комментарии, вложения (1.10) | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)) | `wiki.confluence.api` | 0.1 |
 | XWiki | Атрибуты `data-xwiki-*`, заголовок `XWiki-Version` | REST API: страницы с исходным текстом и версиями, вложения, объекты (1.10) | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)) | `wiki.xwiki.api` | 0.1 |
-| Wiki.js 2.x | `var siteConfig`, ресурсы `/_assets/`, `/healthz` | GraphQL `/graphql` (GET и POST). Гостю по умолчанию доступны `pages.list`, `pages.tree`, ассеты, отрисованный HTML. Исходный текст (`read:source`) и история (`read:history`) закрыты, `pages.single` требует `manage:pages`. С API-ключом — полная выгрузка | — | WARC-профиль для гостя; встроенная с ключом — после хранилища учётных данных | `wiki.wikijs.graphql` | C |
+| Wiki.js 2.x | `var siteConfig`, ресурсы `/_assets/`, `/healthz` | GraphQL `/graphql`: список страниц, комментарии, ассеты; исходный текст из `/s/` и история — если гостям выданы `read:source` и `read:history`, иначе отрисованный HTML (1.10). С API-ключом — полная выгрузка | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); с ключом — после хранилища учётных данных | `wiki.wikijs.graphql` | 0.1 |
 | BookStack | Признаки — исследовать | REST API `/api/` только с токеном (`Authorization: Token <id>:<secret>`), `count`/`offset` | — | Встроенная с токеном; без токена — WARC | `wiki.bookstack.api` | C |
 | Outline | `*.getoutline.com`, свой хост | `POST /api/:method` с токеном; без входа — только публичные ссылки (`shares.info`, `documents.info` с `shareId`) | — | Встроенная: публичная ссылка без входа, пространство с токеном | `wiki.outline.api` | C |
 | TiddlyWiki | Один HTML-файл | Вся вики — один файл | — | `file.http` | `file.http` | 0.1 |

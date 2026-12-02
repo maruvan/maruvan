@@ -19,6 +19,7 @@ browser = ["playwright>=1.49"]
 "wiki.confluence.api" = "maruvan_strategies.wiki.confluence:ConfluenceApi"
 "wiki.dokuwiki.api" = "maruvan_strategies.wiki.dokuwiki:DokuWikiApi"
 "wiki.xwiki.api" = "maruvan_strategies.wiki.xwiki:XWikiApi"
+"wiki.wikijs.graphql" = "maruvan_strategies.wiki.wikijs:WikiJsGraphql"
 
 [project.entry-points."maruvan.detectors"]
 file = "maruvan_strategies.detectors:FileDetector"

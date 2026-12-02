@@ -70,6 +70,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "website.dokuwiki": ("DokuWiki wiki", "Вики на DokuWiki"),
     "website.confluence": ("Confluence space", "Пространства Confluence"),
     "website.xwiki": ("XWiki wiki", "Вики на XWiki"),
+    "website.wikijs": ("Wiki.js wiki", "Вики на Wiki.js"),
     "telegram.channel": ("Telegram channel", "Telegram-канал"),
     "telegram.post": ("Telegram post", "Пост в Telegram"),
     "telegram.account": ("Telegram account", "Аккаунт Telegram"),
