@@ -1,0 +1,341 @@
+"""Strategy web.page.browser: recording in a real browser (catalog 1.2, AC-05).
+
+The tests need Playwright and a browser (Chrome, Edge or Chromium for Playwright);
+without them they are skipped.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import gzip
+import io
+import json
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+import bagit
+import pytest
+from jsonschema import Draft202012Validator
+from warcio.archiveiterator import ArchiveIterator
+
+import maruvan_schemas
+from http_server import serve
+from maruvan_core.exitcodes import ExitCode
+from maruvan_core.plugin_api import ResourceCandidate
+from maruvan_core.runner import RunRequest, RunResult, run_project
+from maruvan_strategies import browser as browsers
+from maruvan_strategies.web_page_browser import WebPageBrowser, WebPageBrowserOptions
+
+pytest.importorskip("playwright")
+
+FAST = "network:\n  per_host_rps: 1000\n"
+
+
+def _browser_available() -> bool:
+    from playwright.async_api import async_playwright
+
+    async def probe() -> bool:
+        async with async_playwright() as playwright:
+            try:
+                browser, _ = await browsers.launch(playwright, "auto", headless=True, proxy=None)
+            except browsers.BrowserMissing:
+                return False
+            await browser.close()
+            return True
+
+    return asyncio.run(probe())
+
+
+pytestmark = pytest.mark.skipif(not _browser_available(), reason="no browser for Playwright")
+
+
+@pytest.fixture(scope="module")
+def base_url() -> Iterator[str]:
+    with serve() as url:
+        yield url
+
+
+def project(tmp_path: Path, url: str, options: str = "", network: str = FAST) -> Path:
+    path = tmp_path / "page.yaml"
+    path.write_text(
+        'maruvan: "1.0"\nkind: project\nname: test-page\ntitle: Test page\n'
+        f"description: Browser test.\ntarget:\n  url: {url}\n{network}"
+        "strategy:\n  id: web.page.browser\n" + (f"  options:\n{options}" if options else ""),
+        encoding="utf-8",
+    )
+    return path
+
+
+def run(path: Path, tmp_path: Path, **kwargs: Any) -> RunResult:
+    return run_project(
+        RunRequest(path=path, storage_root=tmp_path / "storage", http_backoff=0, **kwargs)
+    )
+
+
+def records(capture: Path) -> list[dict[str, Any]]:
+    found = []
+    for warc in sorted((capture / "data/web/archive").glob("*.warc.gz")):
+        with warc.open("rb") as fh:
+            for record in ArchiveIterator(fh):
+                headers = record.http_headers
+                found.append(
+                    {
+                        "type": record.rec_type,
+                        "uri": record.rec_headers.get_header("WARC-Target-URI"),
+                        "content_type": record.rec_headers.get_header("Content-Type"),
+                        "status": headers.get_statuscode() if headers else None,
+                        "headers": dict(headers.headers) if headers else {},
+                        "protocol": headers.protocol if headers else None,
+                        "body": record.content_stream().read(),
+                    }
+                )
+    return found
+
+
+def cdxj(capture: Path) -> list[tuple[str, str, dict[str, Any]]]:
+    lines = (capture / "data/web/indexes/index.cdxj").read_text(encoding="utf-8").splitlines()
+    return [(k, ts, json.loads(data)) for k, ts, data in (line.split(" ", 2) for line in lines)]
+
+
+def entities(capture: Path) -> list[dict[str, Any]]:
+    with gzip.open(capture / "data/normalized/entities.jsonl.gz", "rt", encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh]
+
+
+@pytest.fixture(scope="module")
+def js_capture(tmp_path_factory: pytest.TempPathFactory, base_url: str) -> RunResult:
+    """One full capture of the JavaScript page, shared by the tests below."""
+    tmp_path = tmp_path_factory.mktemp("js")
+    options = (
+        f"    urls: [{base_url}/js/plain]\n"
+        "    pdf: true\n"
+        "    dom_snapshot: true\n"
+        "    scroll_timeout: 30\n"
+        '    expand_selectors: ["button.more"]\n'
+    )
+    result = run(project(tmp_path, f"{base_url}/js/redirect", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    return result
+
+
+def test_ac_05_content_from_javascript_and_lazy_loading(js_capture: RunResult) -> None:
+    capture = js_capture.capture_dir
+    assert capture is not None
+    bagit.Bag(str(capture)).validate()
+    paths = {data["url"].split("/js/", 1)[-1] for _, _, data in cdxj(capture)}
+    # requests made by scripts, by scrolling and by the "show more" click are all saved
+    for path in (
+        "",
+        "redirect",
+        "style.css",
+        "api/items",
+        "api/search",
+        "api/extra",
+        "lazy.png",
+        "api/more?page=1",
+        "api/more?page=2",
+        "api/more?page=3",
+        "clip.mp4",
+        "plain",
+    ):
+        assert path in paths, path
+
+    page = next(e for e in entities(capture) if e["url"].endswith("/js/"))
+    for text in (
+        "Статический текст",
+        "Пункт 3",
+        "Найдено: архив",
+        "Скрытый текст",
+        "Дополнительно",
+        "Порция 3",
+    ):
+        assert text in page["text"], text
+    assert page["title"] == "JS page" and page["lang"] == "ru"
+    assert page["extra"]["requested_url"].endswith("/js/redirect")
+    validator = Draft202012Validator(maruvan_schemas.load("entity"))
+    for entity in entities(capture):
+        validator.validate(entity)
+
+
+def test_screenshot_thumbnail_pdf_and_dom(js_capture: RunResult) -> None:
+    capture = js_capture.capture_dir
+    assert capture is not None
+    data = capture / "data"
+    png = (data / "screenshots/1.png").read_bytes()
+    assert png.startswith(b"\x89PNG")
+    # full page: taller than the 768 px viewport (the page has a 3000 px spacer and a feed)
+    height = int.from_bytes(png[20:24], "big")
+    assert height > 3000
+    assert (data / "screenshots/1.thumb.webp").read_bytes()[8:12] == b"WEBP"
+    assert (data / "files/1.pdf").read_bytes().startswith(b"%PDF")
+    dom = (data / "files/1.html").read_text(encoding="utf-8")
+    assert "Пункт 2" in dom and "<script" not in dom and "<base " in dom
+    assert (data / "screenshots/2.png").exists()
+
+    manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
+    Draft202012Validator(maruvan_schemas.load("manifest")).validate(manifest)
+    roles = {a["path"]: a["role"] for a in manifest["artifacts"]}
+    assert roles["data/screenshots/1.png"] == "screenshot"
+    assert roles["data/files/1.pdf"] == "pdf"
+    assert roles["data/files/1.html"] == "view"
+    names = {s["name"] for s in manifest["software"]}
+    assert "playwright" in names and names & {"chrome", "msedge", "chromium"}
+    assert "Maruvan/" in manifest["environment"]["user_agent"]
+    assert manifest["environment"]["browser"]
+    assert manifest["stats"]["pages"] == 2 and manifest["stats"]["entities"] == {"page": 2}
+    assert manifest["coverage"]["complete"] is True
+
+
+def test_warc_records_as_the_page_received_them(js_capture: RunResult) -> None:
+    capture = js_capture.capture_dir
+    assert capture is not None
+    found = records(capture)
+
+    def record(suffix: str, kind: str = "response") -> dict[str, Any]:
+        return next(r for r in found if r["type"] == kind and r["uri"].endswith(suffix))
+
+    assert record("/js/redirect")["status"] == "302"
+    # the browser hands bodies back decoded: the stored headers describe the stored payload
+    css = record("/style.css")
+    assert css["body"].startswith(b"body{")
+    assert "Content-Encoding" not in css["headers"]
+    assert css["headers"]["Content-Length"] == str(len(css["body"]))
+    # a POST keeps its body in the request record
+    search = record("/api/search", "request")
+    assert search["protocol"] == "POST" and json.loads(search["body"]) == {"q": "архив"}
+    # screenshot and DOM snapshot as resource records (catalog 1.2, step 6)
+    screenshot = next(r for r in found if r["uri"] and r["uri"].startswith("urn:maruvan:screen"))
+    assert screenshot["type"] == "resource" and screenshot["content_type"] == "image/png"
+    assert screenshot["uri"].endswith("/js/") and screenshot["body"].startswith(b"\x89PNG")
+    dom = next(r for r in found if r["uri"] and r["uri"].startswith("urn:maruvan:dom:"))
+    assert dom["body"].startswith(b"<!DOCTYPE html>")
+    # robots.txt is saved (ADR-0006, point 6); the recording is described in warcinfo
+    assert record("/robots.txt")["status"] == "200"
+    info = next(r for r in found if r["type"] == "warcinfo")["body"].decode()
+    assert "maruvan-browser: " in info and "Content-Encoding is removed" in info
+    assert "maruvan-robots-policy: pages" in info
+
+
+def test_index_matches_cdxj_indexer(js_capture: RunResult) -> None:
+    """Keys of the index, POST included, are what replay tools compute (cdxj-indexer)."""
+    cdxj_indexer = pytest.importorskip("cdxj_indexer.main")
+    capture = js_capture.capture_dir
+    assert capture is not None
+    out = io.StringIO()
+    warcs = sorted(str(p) for p in (capture / "data/web/archive").glob("*.warc.gz"))
+    cdxj_indexer.write_cdx_index(out, warcs, {"post_append": True})
+
+    def slashless(key: str) -> str:
+        # the SURT of pywb drops a trailing slash of the path; ReplayWeb.page and
+        # web.site.http keep it, so does this strategy
+        return re.sub(r"/(?=\?|$)", "", key)
+
+    theirs = {}
+    for line in out.getvalue().splitlines():
+        key, ts, data = line.split(" ", 2)
+        fields = json.loads(data)
+        theirs[(slashless(key), ts, fields["offset"])] = fields
+    ours = {(slashless(key), ts, data["offset"]): data for key, ts, data in cdxj(capture)}
+    assert set(ours) == set(theirs)
+    key, post = next((k, data) for k, data in ours.items() if data.get("method") == "POST")
+    assert post["requestBody"] == theirs[key]["requestBody"] == urlencode({"q": "архив"})
+
+
+def test_pages_and_logs_in_wacz(js_capture: RunResult) -> None:
+    capture = js_capture.capture_dir
+    assert capture is not None
+    web = capture / "data/web"
+    pages = [json.loads(line) for line in (web / "pages/pages.jsonl").read_text().splitlines()]
+    assert pages[0]["format"] == "json-pages-1.0"
+    assert [p["title"] for p in pages[1:]] == ["JS page", "Plain"]
+    assert pages[1]["url"].endswith("/js/")  # the final URL after the redirect
+    package = json.loads((web / "datapackage.json").read_text(encoding="utf-8"))
+    assert package["mainPageUrl"].endswith("/js/")
+    log = (web / "logs/crawl.log.tsv").read_text(encoding="utf-8").splitlines()
+    assert log[0].startswith("time\tstatus")
+    assert any("\tpage\t" in line and line.split("\t")[5].endswith("/js/") for line in log)
+
+
+def test_dry_run_reports_browser_and_pages(tmp_path: Path, base_url: str) -> None:
+    path = project(tmp_path, f"{base_url}/js/", f"    urls: [{base_url}/js/plain]\n")
+    result = run(path, tmp_path, dry_run=True)
+    assert result.exit_code == 0 and result.plan is not None
+    assert result.plan["pages"] == [f"{base_url}/js/", f"{base_url}/js/plain"]
+    assert result.plan["browser"] and result.plan["estimate"]["pages"] == 2
+    assert not (tmp_path / "storage").exists()
+
+
+def test_robots_disallowed_page_needs_consent(tmp_path: Path, base_url: str) -> None:
+    result = run(project(tmp_path, f"{base_url}/site/private/secret"), tmp_path)
+    assert result.exit_code == ExitCode.USAGE
+    assert "save_disallowed_seeds" in (result.message or "")
+
+
+def test_bot_check_is_not_bypassed(tmp_path: Path, base_url: str) -> None:
+    options = "    screenshot: false\n    autoscroll: false\n"
+    result = run(project(tmp_path, f"{base_url}/js/busy", options), tmp_path)
+    assert result.exit_code == ExitCode.BLOCKED
+
+
+def test_failed_page_makes_the_capture_partial(tmp_path: Path, base_url: str) -> None:
+    options = "    urls: [http://127.0.0.1:9/nothing]\n    autoscroll: false\n"
+    result = run(project(tmp_path, f"{base_url}/js/plain", options), tmp_path)
+    assert result.exit_code == ExitCode.PARTIAL
+    assert result.manifest is not None
+    pages = result.manifest["coverage"]["pages"]
+    assert pages[0]["status"] == 200 and "error" in pages[1]
+
+
+def test_fr_rec_02_secret_url_parameters_are_masked(tmp_path: Path, base_url: str) -> None:
+    secret = "SECRET4242"
+    options = "    autoscroll: false\n    dom_snapshot: true\n"
+    result = run(project(tmp_path, f"{base_url}/js/go?token={secret}", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir is not None
+    data = result.capture_dir / "data"
+    checked = 0
+    for path in data.rglob("*"):
+        if not path.is_file() or path.suffix in (".png", ".webp"):
+            continue
+        raw = path.read_bytes()
+        content = gzip.decompress(raw) if path.name.endswith(".gz") else raw  # all members
+        assert secret.encode() not in content, path
+        checked += 1
+    assert checked >= 6
+    found = records(result.capture_dir)
+    css = next(r for r in found if r["type"] == "request" and r["uri"].endswith("/style.css"))
+    assert "token=<masked>" in css["headers"]["Referer"]
+    # a URL with a secret works as a login: cookies are masked too (ADR-0016)
+    assert result.manifest is not None
+    assert "set-cookie" in result.manifest["environment"]["masked_headers"]
+
+
+def test_mobile_viewport(tmp_path: Path, base_url: str) -> None:
+    options = "    viewport: mobile\n    autoscroll: false\n"
+    result = run(project(tmp_path, f"{base_url}/js/plain", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.manifest is not None
+    assert "Mobile" in result.manifest["environment"]["user_agent"]
+
+
+def test_options_are_validated() -> None:
+    with pytest.raises(ValueError):
+        WebPageBrowserOptions.model_validate({"viewport": "huge"})
+    with pytest.raises(ValueError):
+        WebPageBrowserOptions.model_validate({"urls": ["ftp://example.org/"]})
+    assert WebPageBrowserOptions.model_validate({"viewport": "1920x1080"})
+
+
+def test_assess_prefers_the_browser_for_pages() -> None:
+    candidate = ResourceCandidate(
+        candidate_id="cnd_1",
+        resource_type="web.page",
+        scope="page",
+        canonical_url="https://example.org/a",
+        confidence=0.6,
+    )
+    result = WebPageBrowser().assess(candidate)
+    assert result.applicable and result.score > 0.55 and result.requires == ["browser"]

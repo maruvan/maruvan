@@ -14,6 +14,7 @@ from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
 from http_server import serve
+from maruvan_core.exitcodes import ExitCode
 from maruvan_core.package import sha256_file
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.web import surt
@@ -204,9 +205,20 @@ def test_dry_run_uses_sitemap(tmp_path: Path, base_url: str) -> None:
 
 
 def test_detection_picks_crawl_for_website(tmp_path: Path, base_url: str) -> None:
-    result = run(project(tmp_path, f"{base_url}/site/", strategy=False), tmp_path, dry_run=True)
+    path = project(tmp_path, f"{base_url}/site/", strategy=False)
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("/site/\n", "/site/\n  scope: site\n", 1), encoding="utf-8")
+    result = run(path, tmp_path, dry_run=True)
     assert result.exit_code == 0, result.message
     assert result.plan and result.plan["strategy"] == "web.site.http"
+
+
+def test_fr_str_03_a_page_needs_a_choice(tmp_path: Path, base_url: str) -> None:
+    # a deep link is a page first: the HTTP crawl and the browser both apply to it
+    result = run(project(tmp_path, f"{base_url}/site/", strategy=False), tmp_path, dry_run=True)
+    assert result.exit_code == ExitCode.USAGE
+    assert "web.page.browser" in (result.message or "")
+    assert "web.site.http" in (result.message or "")
 
 
 # --- FR-CRW-01…05: redirects, requisites, encodings, ignore sets, lazy images ---------------
