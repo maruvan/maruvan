@@ -160,9 +160,6 @@ class HttpSession:
         self.host_overrides = {k.lower(): v for k, v in (host_overrides or {}).items()}
         self.local_address = local_address
         """Local address to connect from; ``0.0.0.0`` or ``::`` picks IPv4 or IPv6 (FR-NET-13)."""
-        read = timeout.read if isinstance(timeout, httpx.Timeout) else timeout
-        self.read_timeout = float(read or 60.0)
-        """Seconds to wait for data, also for FTP (FR-NET-09)."""
         if self.host_overrides and transport is None:
             if self.proxy:
                 raise UsageError("network.host_overrides cannot be used with a proxy")

@@ -15,9 +15,7 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
-from maruvan_core import ftp
 from maruvan_core.context import JobContext
-from maruvan_core.errors import UsageError
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import Exchange
 from maruvan_core.ids import new_id
@@ -67,13 +65,6 @@ class FileHttp:
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> dict[str, Any]:
         opts = FileHttpOptions.model_validate(options.model_dump())
-        if candidate.canonical_url.startswith("ftp://"):
-            return {
-                "url": candidate.canonical_url,
-                "filename": _filename(candidate.canonical_url, None),
-                "estimate": {"requests": 1, "bytes": None},
-                "warnings": ["FTP: the size is known only after the download"],
-            }
         head = await ctx.http.head(candidate.canonical_url)
         length = head.headers.get("content-length")
         size = int(length) if length and length.isdigit() else None
@@ -99,27 +90,9 @@ class FileHttp:
         opts = FileHttpOptions.model_validate(options.model_dump())
         package = ctx.require_package()
         recorder = ctx.start_warc("api", prefix="file")
-        max_bytes = int(opts.max_bytes) if opts.max_bytes else None
-        fetched: ftp.FtpResult | None = None
-        if candidate.canonical_url.startswith("ftp://"):  # FR-NET-15
-            fetched = await ftp.ftp_get(
-                candidate.canonical_url,
-                max_bytes=max_bytes,
-                timeout=ctx.http.read_timeout,
-                temp_dir=package.tmp,
-                local_address=ctx.http.local_address,
-            )
-            exchange = _ftp_exchange(fetched)
-            if fetched.is_directory or fetched.truncated:
-                exchange.body_path.unlink(missing_ok=True)
-                raise UsageError(
-                    f"{candidate.canonical_url} is an FTP directory: save it with web.site.http"
-                    if fetched.is_directory
-                    else f"{candidate.canonical_url} exceeds max_bytes={max_bytes}; "
-                    "raise the limit in the project options"
-                )
-        else:
-            exchange = await ctx.http.download(candidate.canonical_url, max_bytes=max_bytes)
+        exchange = await ctx.http.download(
+            candidate.canonical_url, max_bytes=int(opts.max_bytes) if opts.max_bytes else None
+        )
         try:
             policy = opts.payload_policy
             if policy == "auto":
@@ -136,22 +109,7 @@ class FileHttp:
                 file_sha256, file_size = store_body(exchange, package.path(relpath))
                 package.register(relpath, "file", _mime(exchange))
 
-            if fetched is not None and policy in ("both", "warc-only"):
-                ids = ftp.record(recorder, fetched)
-                record_id = ids["resource"]
-            elif fetched is not None:
-                record_id = recorder.write_metadata(
-                    exchange.url,
-                    {
-                        "ftp-reply": fetched.reply,
-                        "ftp-control": " | ".join(fetched.control),
-                        "payload-sha256": exchange.sha256,
-                        "payload-length": exchange.size,
-                        "payload-stored-at": f"data/{relpath}",
-                    },
-                )
-                ids = {"file": recorder.files[-1].name}
-            elif policy in ("both", "warc-only"):
+            if policy in ("both", "warc-only"):
                 with exchange.body_path.open("rb") as payload:
                     ids = recorder.write_exchange(
                         method="GET",
@@ -217,23 +175,6 @@ class FileHttp:
             )
             ctx.events.warning(output.message)
         return output
-
-
-def _ftp_exchange(result: ftp.FtpResult) -> Exchange:
-    """An FTP file in the shape of an HTTP exchange, for naming and storing."""
-    return Exchange(
-        url=result.url,
-        status=result.reply,
-        reason="",
-        http_version="FTP",
-        request_headers=[],
-        response_headers=[("Content-Type", result.mime)],
-        body_path=result.body_path,
-        size=result.size,
-        sha256=result.sha256,
-        sha1=result.sha1,
-        ip=result.ip,
-    )
 
 
 def store_body(exchange: Exchange, target: Path) -> tuple[str, int]:

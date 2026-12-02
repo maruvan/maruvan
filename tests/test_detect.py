@@ -59,7 +59,7 @@ def test_normalize_url(raw: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "raw", ["not a link", "gopher://example.org/x", "https://user:pw@example.org/"]
+    "raw", ["not a link", "ftp://example.org/x", "https://user:pw@example.org/"]
 )
 def test_normalize_url_rejects(raw: str) -> None:
     with pytest.raises(ValueError):

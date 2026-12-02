@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import fnmatch
-import ftplib
 import gzip
 import json
 import logging
@@ -23,7 +22,6 @@ from urllib.robotparser import RobotFileParser
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
-from maruvan_core import ftp
 from maruvan_core.context import JobContext
 from maruvan_core.errors import UsageError
 from maruvan_core.events import utc_now
@@ -631,12 +629,10 @@ class Crawl:
         self.types = TypeFilter(opts.skip_types, opts.accept_types)
         self.stream_limit = parse_duration(opts.stream_limit)
         self._since_cookie_save = 0
-        ftp_tree = self.seeds[0].startswith("ftp://") and self.seeds[0].endswith("/")
         self.scope = (
             opts.scope
             if opts.scope != "auto"
-            # an FTP directory is mirrored below itself, as wget and wpull do
-            else ("page" if candidate.scope == "page" else "prefix" if ftp_tree else "host")
+            else ("page" if candidate.scope == "page" else "host")
         )
         # start URLs, including targets of their redirects, define the scope (FR-CRW-01)
         self.seed_urls: set[str] = set()
@@ -685,7 +681,7 @@ class Crawl:
             url = f"{base}{joiner}_escaped_fragment_={quote(state, safe='/=:;,$()*@![]~')}"
         url, _ = urldefrag(encode_url(url))
         parts = urlsplit(url)
-        if parts.scheme not in ("http", "https", "ftp") or not parts.hostname:
+        if parts.scheme not in ("http", "https") or not parts.hostname:
             return None
         strip_sessions = sessions and self.opts.strip_session_ids
         query = "&".join(
@@ -697,11 +693,8 @@ class Crawl:
         if parts.port and not (
             (parts.scheme == "http" and parts.port == 80)
             or (parts.scheme == "https" and parts.port == 443)
-            or (parts.scheme == "ftp" and parts.port == 21)
         ):
             netloc += f":{parts.port}"
-        if parts.username:  # an FTP user name; a password never gets this far
-            netloc = f"{parts.username}@{netloc}"
         path = strip_path(parts.path) if strip_sessions else parts.path
         return urlunsplit((parts.scheme, netloc, path or "/", query, ""))
 
@@ -827,9 +820,6 @@ class Crawl:
         origin = f"{parts.scheme}://{parts.netloc}"
         if origin in self._robots:
             return self._robots[origin]
-        if parts.scheme == "ftp":  # robots.txt is an HTTP convention
-            self._robots[origin] = None
-            return None
         robots_url = origin + "/robots.txt"
         parser: RobotFileParser | None = None
         try:
@@ -1144,12 +1134,7 @@ class Crawl:
                         f"{self.opts.max_duration})"
                     ),
                 )
-            if (
-                self.opts.use_sitemaps
-                and self.scope != "page"
-                and not resuming
-                and not self.seeds[0].startswith("ftp://")
-            ):
+            if self.opts.use_sitemaps and self.scope != "page" and not resuming:
                 from_sitemaps = await self.sitemap_urls(self.seeds[0])
                 for url in from_sitemaps:
                     self._enqueue(frontier, url, "page", 1, "sitemap")
@@ -1286,9 +1271,6 @@ class Crawl:
 
     async def _process(self, frontier: Frontier, item: Item) -> None:
         url, kind = item.url, item.kind
-        if url.startswith("ftp://"):
-            await self._process_ftp(frontier, item)
-            return
         if kind == "page" or self.robots_policy == "all":
             await self.robots_for(url)
             # a redirect may lead to a host whose robots.txt was unknown when it was queued
@@ -1417,83 +1399,6 @@ class Crawl:
             snapshot = f"{item.url}{joiner}_escaped_fragment_="
             self._enqueue(frontier, snapshot, "page", item.depth, item.url)
         return note
-
-    async def _process_ftp(self, frontier: Frontier, item: Item) -> None:
-        """An FTP file or directory: a resource record; a directory queues its entries."""
-        url = item.url
-        host = urlsplit(url).netloc.lower()
-        if host in self.dead_hosts:
-            frontier.done(url, "skipped", "host_unreachable")
-            return
-        async with self.limiter.semaphore(host):
-            await self.limiter.wait_turn(host)
-            try:
-                result = await ftp.ftp_get(
-                    url,
-                    max_bytes=int(self.opts.max_file_bytes),
-                    timeout=self.ctx.http.read_timeout,
-                    temp_dir=self.ctx.require_package().tmp,
-                    local_address=self.ctx.http.local_address,
-                )
-            except ftplib.error_perm as exc:  # 550 no such file and the like: final
-                self.stats.errors += 1
-                frontier.done(url, "failed", f"failed:ftp {str(exc)[:3]}")
-                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
-                return
-            except Exception as exc:
-                error = error_class(exc)
-                self._host_failed(host, error)
-                retry = error in ("timeout", "network") and host not in self.dead_hosts
-                if retry and item.attempts < self.opts.max_retries:
-                    frontier.defer(url, time.time() + self._retry_delay(item, None), error)
-                    return
-                self.stats.errors += 1
-                frontier.done(url, "failed", f"failed:{error}")
-                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
-                return
-        self._host_failures[host] = 0
-        try:
-            recorder = self.ctx.recorder
-            assert recorder is not None
-            ids = ftp.record(recorder, result)
-            digest = "sha1:" + base64.b32encode(bytes.fromhex(result.sha1)).decode()
-            self.frontier.add_cdx(
-                index_entry(
-                    url=result.url,
-                    warc_date=ids["date"],
-                    mime=result.mime,
-                    status=200,
-                    digest=digest,
-                    length=ids["length"],
-                    offset=ids["offset"],
-                    filename=ids["file"],
-                    record_type="resource",
-                )
-            )
-            frontier.add_result(
-                result.url,
-                item.kind,
-                200,
-                result.size,
-                "resource",
-                ids["date"][:19] + "Z",
-                result.mime,
-                result.ip,
-                result.truncated,
-            )
-            self.stats.bytes += result.size
-            if item.kind == "page":
-                self.stats.pages += 1
-            else:
-                self.stats.requisites += 1
-            self.ctx.events.progress(
-                "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=url
-            )
-            for child, _ in result.entry_urls() if result.is_directory else []:
-                self._enqueue(frontier, child, "page", item.depth + 1, result.url)
-            frontier.done(url)
-        finally:
-            result.body_path.unlink(missing_ok=True)
 
     def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:
         target = self.canonical(location)

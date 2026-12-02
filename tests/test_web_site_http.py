@@ -798,3 +798,10 @@ def test_fr_crw_17_pause_on_low_memory(
     waits = [e for e in events if e["event"] == "wait" and "min_free_memory" in e["message"]]
     assert len(waits) == 2
     assert f"{base_url}/crw/n/1" in all_urls(result.capture_dir)
+
+
+def test_fr_crw_17_available_memory() -> None:
+    from maruvan_core.system import available_memory
+
+    free = available_memory()
+    assert free is None or free > 0

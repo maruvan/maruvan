@@ -379,43 +379,6 @@ class WarcRecorder:
         if self.on_close is not None:
             self.on_close(path)
 
-    def write_resource_stream(
-        self,
-        *,
-        url: str,
-        payload: IO[bytes],
-        payload_length: int,
-        mime: str,
-        truncated: str | None = None,
-        ip_address: str | None = None,
-    ) -> dict[str, str]:
-        """A ``resource`` record read from a stream, such as an FTP file (FR-NET-15).
-
-        Unlike :meth:`write_resource` it does not hold the payload in memory and records
-        truncation and the server address.
-        """
-        writer = self._ensure_open()
-        extra = {"WARC-Truncated": truncated} if truncated else {}
-        if ip_address:
-            extra["WARC-IP-Address"] = ip_address
-        record = writer.create_warc_record(
-            mask_url(url),
-            "resource",
-            payload=payload,
-            length=payload_length,
-            warc_content_type=mime or "application/octet-stream",
-            warc_headers_dict=extra or None,
-        )
-        offset, length = self._write(writer, record)
-        return {
-            "resource": str(record.rec_headers.get_header("WARC-Record-ID")),
-            "file": self.files[-1].name,
-            "offset": str(offset),
-            "length": str(length),
-            "date": str(record.rec_headers.get_header("WARC-Date")),
-            "payload_digest": str(record.rec_headers.get_header("WARC-Payload-Digest") or ""),
-        }
-
 
 def repair_warc(path: Path) -> int:
     """Cut an incomplete last record left by a killed process (NFR-REL-03).
