@@ -246,13 +246,27 @@
 | `expand_selectors` | список CSS-селекторов | `[]` | Кнопки «показать ещё» |
 | `max_file_bytes` | int | 500 МБ | Предел файла, загружаемого вне браузера |
 | `save_disallowed_seeds` | bool | `false` | Сохранять страницы, запрещённые `robots.txt` |
-| `profile` | ссылка на учётные данные | — | Профиль браузера с входом. Пока не реализован: нужно хранилище учётных данных (FR-AUTH-02, FR-AUTH-05) |
+| `profile` | `browser_profile:<имя>` | — | Профиль браузера с входом (FR-AUTH-05, [ADR-0018](adr/0018-browser-profiles.md)). Ссылка должна быть и в `credentials` проекта |
+
+**Вход на сайт.** Пользователь входит сам в видимом окне браузера с отдельным профилем:
+
+```
+maruvan auth login browser --label work --url https://example.org/login
+```
+
+Команда ждёт, пока окно закроют. Проект ссылается на профиль дважды:
+`credentials: [browser_profile:work]` и параметр `profile: browser_profile:work`.
+Без ссылки в `credentials` снимок не запускается (код 2), без профиля на компьютере —
+код 4 с командой входа. С профилем `Cookie` и `Set-Cookie` маскируются во всём WARC
+([ADR-0016](adr/0016-cookie-masking.md)). Профиль хранится в папке с правами 0700,
+сессионные cookie сохраняются между запусками браузера, дисковый кэш профиля при записи
+не используется ([ADR-0018](adr/0018-browser-profiles.md)).
 
 **Выход:** `web/archive/*.warc.gz`, `web/indexes/index.cdxj`, `web/pages/pages.jsonl`,
 `web/datapackage.json`, `web/logs/crawl.log.tsv`, `web/logs/skipped.tsv`,
 `screenshots/<n>.png`, `screenshots/<n>.thumb.webp`, `files/<n>.pdf`, `files/<n>.html`.
 `<n>` — номер страницы в списке, с 1. В манифесте `software` содержит версии Playwright
-и браузера, `environment` — User-Agent, браузер и размер окна.
+и браузера, `environment` — User-Agent, браузер, размер окна и ссылку на профиль входа.
 
 **Нормализация.** Сущность `page`: URL после редиректов, заголовок, отрисованный текст
 (`innerText`), язык. В `extra` — статус, пути скриншота, миниатюры, PDF и DOM-снимка,

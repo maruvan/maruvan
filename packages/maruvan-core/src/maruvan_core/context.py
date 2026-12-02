@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .credentials import Credentials
 from .events import Emitter
 from .http import HttpSession
 from .package import PackageWriter, sha256_file
@@ -29,6 +30,8 @@ class JobContext:
     """Headers masked in WARC records of this capture (FR-REC-02, ADR-0016)."""
     project_dir: Path | None = None
     """Folder of ``project.yaml``: relative paths in strategy options resolve against it."""
+    credentials: Credentials = field(default_factory=Credentials)
+    """Credentials the project lists, resolved on this machine (FR-AUTH-01, ADR-0018)."""
 
     def start_warc(self, subdir: str, prefix: str = "maruvan") -> WarcRecorder:
         """Open the WARC recorder in ``data/<subdir>/`` and attach it to the HTTP session."""

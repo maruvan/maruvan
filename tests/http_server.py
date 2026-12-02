@@ -14,6 +14,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
 FILE_BODY = bytes(range(256)) * 800  # 204 800 bytes
+SESSION_SECRET = "sess-marker-7f3c9a1e"
+"""Value of the login cookie of /auth/: it must never reach WARC (FR-AUTH-04, AC-13)."""
+REFRESHED_SECRET = "sess-marker-refresh-42d8"
 BIG_BODY = b"x" * 2_000_000
 REPORT_NAME = "отчёт 2024.pdf"
 PNG_PIXEL = base64.b64decode(
@@ -148,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
             self._crawl_rules(path)
         elif path.startswith("/js/"):
             self._browser(path)
+        elif path.startswith("/auth/"):
+            self._auth(path)
         else:
             self._send(404, b"", {})
 
@@ -197,6 +202,43 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif path == "/js/busy":
             self._send(429, b"slow down", {"Content-Type": "text/plain", "Retry-After": "60"})
+        else:
+            self._send(404, b"", {})
+
+    def _auth(self, path: str) -> None:
+        """A site with a login: a session cookie opens /auth/private (FR-AUTH-05)."""
+        logged_in = f"sid={SESSION_SECRET}" in self.headers.get("Cookie", "")
+        if path == "/auth/login":
+            body = "<html><head><title>Logged in</title></head><body>Вход выполнен</body></html>"
+            self._send(
+                200,
+                body.encode(),
+                {
+                    "Content-Type": "text/html; charset=utf-8",
+                    # a session cookie: no Expires, the browser drops it on restart
+                    "Set-Cookie": f"sid={SESSION_SECRET}; Path=/; HttpOnly",
+                },
+            )
+        elif path == "/auth/private" and logged_in:
+            body = (
+                "<html><head><title>Private</title><link rel='stylesheet' href='/auth/style.css'>"
+                "</head><body><p>Секретная страница</p></body></html>"
+            )
+            self._send(
+                200,
+                body.encode(),
+                {
+                    "Content-Type": "text/html; charset=utf-8",
+                    "Set-Cookie": f"seen={REFRESHED_SECRET}; Path=/; Max-Age=3600",
+                },
+            )
+        elif path == "/auth/style.css" and logged_in:
+            self._send(200, b"p{color:#333}", {"Content-Type": "text/css"})
+        elif path in ("/auth/private", "/auth/style.css"):
+            self._html(
+                "<html><head><title>Login required</title></head><body>Войдите</body></html>",
+                status=403,
+            )
         else:
             self._send(404, b"", {})
 

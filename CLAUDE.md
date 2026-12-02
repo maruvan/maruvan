@@ -41,6 +41,11 @@ budget, then assesses installed strategies; `drafts.py` chooses a strategy (ambi
 Browser recording (`web_page_browser.py`, ADR-0017): Playwright `response` events are written
 to WARC as they arrive; bodies come decoded, so `Content-Encoding` is dropped; ranges and large
 bodies are fetched again over HTTP. Browser tests skip themselves when no browser is available.
+Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` in `credentials`;
+`ctx.credentials` resolves only listed ones, and a listed one makes the capture mask cookies
+(ADR-0016). Browser profiles (`browser_profile:NAME`) are 0700 folders under the user data dir
+(`MARUVAN_CREDENTIALS_DIR` in tests), created by `maruvan auth login browser`; session cookies
+are kept in the profile between browser runs. Tests never use the real credentials folder.
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
 
