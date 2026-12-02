@@ -18,6 +18,8 @@ COOKIE_HEADERS = frozenset({"cookie", "set-cookie"})
 MASKED_HEADERS = ALWAYS_MASKED | COOKIE_HEADERS
 SECRET_PARAMS = frozenset({"access_token", "key", "token", "api_key", "apikey"})
 DROPPED_RESPONSE_HEADERS = frozenset({"transfer-encoding"})
+URL_HEADERS = frozenset({"referer", "location", "content-location"})
+"""Headers that carry a URL: a secret parameter in it is masked as in the target URI."""
 DEFAULT_MAX_FILE_SIZE = 1024**3
 
 
@@ -44,7 +46,16 @@ def headers_to_mask(*, mask_cookies: str, credentials: bool, urls: Iterable[str]
 def mask_headers(
     headers: Iterable[tuple[str, str]], masked: frozenset[str] = MASKED_HEADERS
 ) -> list[tuple[str, str]]:
-    return [(name, MASK if name.lower() in masked else value) for name, value in headers]
+    """Secret headers become ``<masked>``; URL headers lose secret parameters (FR-REC-02)."""
+    result = []
+    for name, value in headers:
+        lower = name.lower()
+        if lower in masked:
+            value = MASK
+        elif lower in URL_HEADERS:
+            value = mask_url(value)
+        result.append((name, value))
+    return result
 
 
 def mask_url(url: str) -> str:
@@ -121,9 +132,11 @@ class WarcRecorder:
         payload_length: int,
         truncated: str | None = None,
         ip_address: str | None = None,
+        request_body: bytes | None = None,
     ) -> dict[str, str]:
         """Write a response record (with payload) and its request record.
 
+        ``request_body`` is the payload of a POST or PUT request, kept for replay.
         Returns record ids plus ``offset``/``length`` of the response record in ``file``,
         its ``date`` and ``payload_digest`` (for CDXJ indexes).
         """
@@ -150,7 +163,9 @@ class WarcRecorder:
         )
         offset, length = self._write(writer, response)
         response_id = str(response.rec_headers.get_header("WARC-Record-ID"))
-        request_id = self._write_request(writer, method, target, request_headers, response_id)
+        request_id = self._write_request(
+            writer, method, target, request_headers, response_id, request_body
+        )
         return {
             "response": response_id,
             "request": request_id,
@@ -175,6 +190,7 @@ class WarcRecorder:
         refers_to_url: str,
         refers_to_date: str,
         ip_address: str | None = None,
+        request_body: bytes | None = None,
     ) -> dict[str, str]:
         """Identical payload seen before: write a revisit record instead of the body."""
         writer = self._ensure_open()
@@ -197,7 +213,9 @@ class WarcRecorder:
         )
         offset, length = self._write(writer, record)
         record_id = str(record.rec_headers.get_header("WARC-Record-ID"))
-        request_id = self._write_request(writer, method, target, request_headers, record_id)
+        request_id = self._write_request(
+            writer, method, target, request_headers, record_id, request_body
+        )
         return {
             "revisit": record_id,
             "request": request_id,
@@ -246,6 +264,34 @@ class WarcRecorder:
         writer.write_record(record)
         return str(record.rec_headers.get_header("WARC-Record-ID"))
 
+    def write_resource(
+        self, uri: str, content_type: str, payload: bytes, concurrent_to: str | None = None
+    ) -> dict[str, str]:
+        """A resource record made by Maruvan itself, such as a screenshot of a page.
+
+        Returns the record id plus ``file``, ``offset``, ``length``, ``date`` and
+        ``payload_digest`` (for CDXJ indexes).
+        """
+        writer = self._ensure_open()
+        headers = {"WARC-Concurrent-To": concurrent_to} if concurrent_to else None
+        record = writer.create_warc_record(
+            mask_url(uri),
+            "resource",
+            payload=io.BytesIO(payload),
+            length=len(payload),
+            warc_content_type=content_type,
+            warc_headers_dict=headers,
+        )
+        offset, length = self._write(writer, record)
+        return {
+            "resource": str(record.rec_headers.get_header("WARC-Record-ID")),
+            "file": self.files[-1].name,
+            "offset": str(offset),
+            "length": str(length),
+            "date": str(record.rec_headers.get_header("WARC-Date")),
+            "payload_digest": str(record.rec_headers.get_header("WARC-Payload-Digest") or ""),
+        }
+
     def _write_request(
         self,
         writer: WARCWriter,
@@ -253,6 +299,7 @@ class WarcRecorder:
         target: str,
         request_headers: Iterable[tuple[str, str]],
         concurrent_to: str,
+        body: bytes | None = None,
     ) -> str:
         parts = urlsplit(target)
         path = parts.path or "/"
@@ -266,6 +313,8 @@ class WarcRecorder:
         record = writer.create_warc_record(
             target,
             "request",
+            payload=io.BytesIO(body) if body else None,
+            length=len(body) if body else None,
             http_headers=http_headers,
             warc_headers_dict={"WARC-Concurrent-To": concurrent_to},
         )
