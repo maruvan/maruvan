@@ -7,19 +7,22 @@ import hashlib
 import io
 import json
 import socket
+import ssl
 import tempfile
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from http.cookiejar import LWPCookieJar
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
+import certifi
 import httpcore
 import httpx
 
+from .credentials import ClientCertificate
 from .errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
 from .events import Emitter
 from .warc import WarcRecorder, mask_url
@@ -147,6 +150,7 @@ class HttpSession:
         transport: httpx.AsyncBaseTransport | None = None,
         host_overrides: dict[str, str] | None = None,
         local_address: str | None = None,
+        client_certs: Sequence[ClientCertificate] | None = None,
     ) -> None:
         self.recorder = recorder
         self.events = events or Emitter()
@@ -160,22 +164,60 @@ class HttpSession:
         self.host_overrides = {k.lower(): v for k, v in (host_overrides or {}).items()}
         self.local_address = local_address
         """Local address to connect from; ``0.0.0.0`` or ``::`` picks IPv4 or IPv6 (FR-NET-13)."""
+        # a CA bundle path becomes a TLS context: httpx no longer takes a path in verify
+        tls: bool | ssl.SSLContext = _tls_context(verify) if isinstance(verify, str) else verify
         if self.host_overrides and transport is None:
             if self.proxy:
                 raise UsageError("network.host_overrides cannot be used with a proxy")
-            transport = _override_transport(verify, self.host_overrides, local_address)
+            transport = _override_transport(tls, self.host_overrides, local_address)
         elif local_address and transport is None:
-            transport = httpx.AsyncHTTPTransport(verify=verify, local_address=local_address)
+            transport = httpx.AsyncHTTPTransport(verify=tls, local_address=local_address)
+        self.client_certs = list(client_certs or [])
         self._client = httpx.AsyncClient(
             headers={"User-Agent": user_agent, **(headers or {})},
             proxy=self.proxy,
-            verify=verify,
+            verify=tls,
             timeout=timeout,
             follow_redirects=False,
             transport=transport,
+            mounts=self._certificate_mounts(verify, local_address) or None,
             # with fixed addresses the environment's proxy would get the request instead
             trust_env=not self.host_overrides,
         )
+
+    def _certificate_mounts(
+        self, verify: bool | str, local_address: str | None
+    ) -> dict[str, httpx.AsyncBaseTransport]:
+        """A transport with the client certificate for each of its hosts, and only them.
+
+        A server that asks for a certificate gets it only if it is one of the hosts the
+        certificate is bound to (ADR-0020). Proxies and fixed addresses still apply.
+        """
+        mounts: dict[str, httpx.AsyncBaseTransport] = {}
+        for cert in self.client_certs:
+            context = _tls_context(verify)
+            cert.load_into(context)
+            for host in cert.hosts:
+                if self.host_overrides:
+                    mounts[f"https://{host}"] = _override_transport(
+                        context, self.host_overrides, local_address
+                    )
+                else:
+                    mounts[f"https://{host}"] = httpx.AsyncHTTPTransport(
+                        verify=context,
+                        local_address=local_address,
+                        proxy=self._proxy_for(host.removeprefix("*.")),
+                        trust_env=False,
+                    )
+        return mounts
+
+    def _proxy_for(self, host: str) -> str | None:
+        """The proxy the client would use for ``https://host``, so a mount keeps it."""
+        if self.proxy:
+            return self.proxy
+        proxies = urllib.request.getproxies()
+        found = proxies.get("https") or proxies.get("all")
+        return found if found and not urllib.request.proxy_bypass(host) else None
 
     @property
     def cookies(self) -> httpx.Cookies:
@@ -517,8 +559,20 @@ class _FixedAddresses(httpcore.AsyncNetworkBackend):
         await self._inner.sleep(seconds)
 
 
+def _tls_context(verify: bool | str) -> ssl.SSLContext:
+    """The TLS context httpx would build from ``verify``, to add a client certificate to."""
+    if verify is False:
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        return context
+    return ssl.create_default_context(cafile=verify if isinstance(verify, str) else certifi.where())
+
+
 def _override_transport(
-    verify: bool | str, addresses: dict[str, str], local_address: str | None = None
+    verify: bool | str | ssl.SSLContext,
+    addresses: dict[str, str],
+    local_address: str | None = None,
 ) -> httpx.AsyncHTTPTransport:
     transport = httpx.AsyncHTTPTransport(
         verify=verify, trust_env=False, local_address=local_address

@@ -21,7 +21,13 @@ import typer
 
 from maruvan_core import PROJECT_FORMATS, __version__
 from maruvan_core.crawlstate import find_crawl, read_queue
-from maruvan_core.credentials import BROWSER_PROFILE, CredentialStore, check_name, parse_ref
+from maruvan_core.credentials import (
+    BROWSER_PROFILE,
+    CLIENT_CERT,
+    CredentialStore,
+    check_name,
+    parse_ref,
+)
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.detect import detect_sync
 from maruvan_core.drafts import choose, draft_project, parse_set_options
@@ -73,7 +79,8 @@ app.add_typer(project_app, name="project")
 captures_app = typer.Typer(help="Captures of a project.", no_args_is_help=True)
 app.add_typer(captures_app, name="captures")
 auth_app = typer.Typer(
-    help="Credentials of this computer: browser profiles with a login.", no_args_is_help=True
+    help="Credentials of this computer: browser profiles with a login, client certificates.",
+    no_args_is_help=True,
 )
 app.add_typer(auth_app, name="auth")
 StorageOption = Annotated[
@@ -674,6 +681,11 @@ def auth_login(
     """
     try:
         if kind != "browser":
+            if kind in (CLIENT_CERT, "client-cert"):
+                raise UsageError(
+                    "a client certificate is not a login: add it with "
+                    "`maruvan auth add client_cert --label NAME --cert FILE --key FILE --host HOST`"
+                )
             if kind in LOGIN_KINDS_LATER:
                 raise UsageError(f"logging in to {kind} is not available yet; use: browser")
             raise UsageError(f"unknown kind {kind!r}: use browser")
@@ -734,17 +746,98 @@ def auth_login(
     typer.echo(f"saved: {profile.ref}")
 
 
+@auth_app.command("add")
+def auth_add(
+    kind: Annotated[str, typer.Argument(help="What to add: client_cert.")],
+    label: Annotated[
+        str,
+        typer.Option("--label", help="Name: the project refers to it as client_cert:NAME."),
+    ] = "main",
+    cert: Annotated[
+        Path | None, typer.Option("--cert", help="PEM certificate (with the chain if needed).")
+    ] = None,
+    key: Annotated[
+        Path | None,
+        typer.Option("--key", help="PEM private key, unless it is in the --cert file."),
+    ] = None,
+    hosts: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--host", help="A site the certificate is for, such as portal.example.org; repeat."
+        ),
+    ] = None,
+    replace: Annotated[bool, typer.Option("--replace", help="Replace an existing one.")] = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Add a TLS client certificate for sites that ask for one (ADR-0020).
+
+    The certificate and key are copied into a folder only your OS user can open and are
+    sent only to the --host sites. The passphrase of an encrypted key is not stored: set
+    MARUVAN_CRED_<NAME> for each run (you are asked for it here only to check the key).
+    """
+    try:
+        if kind not in (CLIENT_CERT, "client-cert"):
+            raise UsageError(f"unknown kind {kind!r}: use client_cert (browsers: auth login)")
+        name = check_name(label)
+        if cert is None:
+            raise UsageError("--cert is required: the PEM certificate file")
+        store = CredentialStore()
+        probe = store.client_cert(name)
+        key_text = (key or cert).read_bytes() if (key or cert).is_file() else b""
+        asked = False
+        if b"ENCRYPTED" in key_text and probe.password_env not in os.environ:
+            if not sys.stdin.isatty():
+                raise UsageError(
+                    f"the key is encrypted: set {probe.password_env} to its passphrase"
+                )
+            os.environ[probe.password_env] = typer.prompt("Key passphrase", hide_input=True)
+            asked = True
+        try:
+            added = store.add_client_cert(name, cert, key, list(hosts or []), replace=replace)
+        finally:
+            if asked:
+                os.environ.pop(probe.password_env, None)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    document = {
+        **added.describe(),
+        "project": {"credentials": [added.ref]},
+        **({"passphrase_env": added.password_env} if added.describe()["encrypted_key"] else {}),
+    }
+    if json_output:
+        _print_json(document)
+        return
+    typer.echo(
+        f"the certificate goes only to: {', '.join(added.hosts)}\n"
+        f"add to the project file:\n  credentials: [{added.ref}]",
+        err=True,
+    )
+    if document.get("passphrase_env"):
+        typer.echo(f"the key is encrypted: set {added.password_env} for each run", err=True)
+    typer.echo(f"saved: {added.ref}")
+
+
 @auth_app.command("list")
 def auth_list(json_output: JsonOption = False) -> None:
-    """List credentials of this computer: browser profiles, never their secrets."""
-    profiles = [profile.describe() for profile in CredentialStore().browser_profiles()]
+    """List credentials of this computer: browser profiles and client certificates, never
+    their secrets."""
+    store = CredentialStore()
+    items = [p.describe() for p in store.browser_profiles()] + [
+        c.describe() for c in store.client_certs()
+    ]
     if json_output:
-        _print_json(profiles)
+        _print_json(items)
         return
-    if not profiles:
+    if not items:
         typer.echo("no credentials yet; log in with: maruvan auth login browser --url URL")
-    for item in profiles:
+    for item in items:
         hosts = ", ".join(item["hosts"])
+        if item["kind"] == CLIENT_CERT:
+            typer.echo(
+                f"{item['credential']}  valid until {item['not_after'] or 'unknown'}"
+                + (f"  {hosts}" if hosts else "")
+            )
+            continue
         typer.echo(
             f"{item['credential']}  {item['browser'] or '':<8} "
             f"last login {item['last_login_at'] or 'never'}" + (f"  {hosts}" if hosts else "")
@@ -753,18 +846,30 @@ def auth_list(json_output: JsonOption = False) -> None:
 
 @auth_app.command("logout")
 def auth_logout(
-    name: Annotated[str, typer.Argument(help="browser_profile:NAME or NAME.")],
+    name: Annotated[
+        str, typer.Argument(help="browser_profile:NAME, client_cert:NAME or a profile NAME.")
+    ],
     json_output: JsonOption = False,
 ) -> None:
-    """Delete a browser profile with its login from this computer.
+    """Delete a browser profile with its login, or a client certificate, from this computer.
 
     The session on the site is not ended: log out on the site first if it matters.
     """
     try:
         if ":" in name:
             kind, name = parse_ref(name)
+            if kind == CLIENT_CERT:
+                if not CredentialStore().remove_client_cert(name):
+                    raise Unavailable(f"no client certificate {name!r} on this computer")
+                if json_output:
+                    _print_json({"credential": f"{CLIENT_CERT}:{name}", "removed": True})
+                else:
+                    typer.echo(f"removed: {CLIENT_CERT}:{name}")
+                return
             if kind != BROWSER_PROFILE:
-                raise UsageError(f"only {BROWSER_PROFILE} credentials can be removed so far")
+                raise UsageError(
+                    f"only {BROWSER_PROFILE} and {CLIENT_CERT} credentials can be removed"
+                )
         store = CredentialStore()
         profile = store.browser_profile(name)
         if not store.remove_browser_profile(name):

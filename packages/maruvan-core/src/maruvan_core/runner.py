@@ -167,6 +167,8 @@ async def _run(request: RunRequest) -> RunResult:
         tuple(str(ref) for ref in resolved.get("credentials") or ()),
         CredentialStore(request.credentials_root),
     )
+    client_certs = credentials.client_certs()  # ADR-0020: each for its own hosts
+    cert_bindings = [{"credential": c.ref, "hosts": c.hosts} for c in client_certs]
     masked_headers = headers_to_mask(
         mask_cookies=str(network.get("mask_cookies") or "auto"),
         credentials=bool(credentials.refs),
@@ -194,6 +196,7 @@ async def _run(request: RunRequest) -> RunResult:
             headers=extra_headers,
             host_overrides=overrides,
             local_address=local_address,
+            client_certs=client_certs,
             retries=request.http_retries,
             backoff=request.http_backoff,
         )
@@ -246,6 +249,8 @@ async def _run(request: RunRequest) -> RunResult:
             message=f"strategy {cls.id} {cls.version}: {mask_url(str(target['url']))}",
         )
         request.events.state("running")
+        for cert in client_certs:
+            cert.update_info(last_used_at=utc_now())
         async with session() as http:
             http.temp_dir = package.tmp
             ctx = JobContext(
@@ -288,6 +293,16 @@ async def _run(request: RunRequest) -> RunResult:
                             )
                         }
                         if overrides
+                        else {}
+                    ),
+                    **(
+                        {
+                            "maruvan-client-certificates": "; ".join(
+                                f"{b['credential']} ({', '.join(b['hosts'])})"
+                                for b in cert_bindings
+                            )
+                        }
+                        if cert_bindings
                         else {}
                     ),
                 },
@@ -346,6 +361,7 @@ async def _run(request: RunRequest) -> RunResult:
                 network=network,
                 user_agent=user_agent,
                 masked_headers=masked_headers,
+                client_certificates=cert_bindings,
                 artifacts=artifacts,
             )
             manifest_holder["manifest"] = manifest
@@ -431,6 +447,7 @@ def _manifest(
     network: dict[str, Any],
     user_agent: str,
     masked_headers: frozenset[str],
+    client_certificates: list[dict[str, Any]],
     artifacts: list[Artifact],
 ) -> dict[str, Any]:
     manifest: dict[str, Any] = {
@@ -470,6 +487,8 @@ def _manifest(
                 if network.get("host_overrides")
                 else {}
             ),
+            # which certificate went to which hosts; never its subject: a person (ADR-0020)
+            **({"client_certificates": client_certificates} if client_certificates else {}),
             **output.environment,
         },
         "artifacts": [artifact.to_dict() for artifact in artifacts],

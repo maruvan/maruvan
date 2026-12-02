@@ -49,6 +49,8 @@ Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` i
 (ADR-0016). Browser profiles (`browser_profile:NAME`) are 0700 folders under the user data dir
 (`MARUVAN_CREDENTIALS_DIR` in tests), created by `maruvan auth login browser`; session cookies
 are kept in the profile between browser runs. Tests never use the real credentials folder.
+Client certificates (`client_cert:NAME`, ADR-0020) are PEM files in the same kind of folder,
+mounted by `HttpSession` only for the hosts they are bound to; tests make them with `trustme`.
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
 
