@@ -10,6 +10,7 @@ import asyncio
 import datetime as dt
 import gzip
 import hashlib
+import ipaddress
 import json
 import os
 import platform
@@ -159,6 +160,7 @@ async def _run(request: RunRequest) -> RunResult:
     verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
     timeouts = {**DEFAULT_TIMEOUTS, **(network.get("timeouts") or {})}
     extra_headers = _extra_headers(network)
+    overrides = _host_overrides(network)
     source_dir = request.path.parent.resolve()  # folder of the project file
     request.events.project = project.data["name"]
 
@@ -173,6 +175,7 @@ async def _run(request: RunRequest) -> RunResult:
             ),
             response_timeout=parse_duration(timeouts["response"]),
             headers=extra_headers,
+            host_overrides=overrides,
             retries=request.http_retries,
             backoff=request.http_backoff,
         )
@@ -242,6 +245,16 @@ async def _run(request: RunRequest) -> RunResult:
                             )
                         }
                         if extra_headers
+                        else {}
+                    ),
+                    # FR-NET-12: connections went to these addresses instead of DNS answers
+                    **(
+                        {
+                            "maruvan-host-overrides": ", ".join(
+                                f"{host}={ip}" for host, ip in sorted(overrides.items())
+                            )
+                        }
+                        if overrides
                         else {}
                     ),
                 },
@@ -416,6 +429,11 @@ def _manifest(
             "robots_policy": output.robots_policy or "n/a",
             "tls_verify": network.get("tls_verify", True) is not False,
             "masked_headers": sorted(masked_headers),
+            **(
+                {"host_overrides": dict(sorted(network["host_overrides"].items()))}
+                if network.get("host_overrides")
+                else {}
+            ),
         },
         "artifacts": [artifact.to_dict() for artifact in artifacts],
         "notes": "",
@@ -435,6 +453,21 @@ def _extra_headers(network: Mapping[str, Any]) -> dict[str, str]:
             f"network.headers must not set {', '.join(forbidden)}: secrets go to credentials"
         )
     return headers
+
+
+def _host_overrides(network: Mapping[str, Any]) -> dict[str, str]:
+    """``network.host_overrides``: host name to IP address (FR-NET-12)."""
+    overrides = {str(k).lower(): str(v) for k, v in (network.get("host_overrides") or {}).items()}
+    for host, address in overrides.items():
+        try:
+            ipaddress.ip_address(address)
+        except ValueError:
+            raise UsageError(
+                f"network.host_overrides: {address!r} for {host} is not an IP"
+            ) from None
+    if overrides and network.get("proxy"):
+        raise UsageError("network.host_overrides cannot be used with network.proxy")
+    return overrides
 
 
 def _strings(value: Any) -> list[str]:

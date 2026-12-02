@@ -1,0 +1,12 @@
+# Ignore set 'facebook' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Change: the placeholder {any_start_netloc} is renamed to {seed_host}.
+id: facebook
+description: 'Facebook noscript variants and photo viewer loops'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/facebook
+license: MIT
+patterns:
+  - '^https?://error\.facebook\.com/common/scribe_endpoint\.php\?c='
+  - '^https?://www\.facebook\.com/[^/]+/(posts/|app_)[^/]+\?(ref=page_internal&)?_fb_noscript='
+  - '^https?://www\.facebook\.com/[^/]+/photos/(pb|a)\.[^/]+/[^/]+/.{4}/'
+  - '^https?://www\.facebook\.com/[^/]+/photos/(pb|a)\.[^/]+/[^/]+/\?type='

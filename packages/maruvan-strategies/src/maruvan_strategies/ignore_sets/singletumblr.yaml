@@ -1,0 +1,16 @@
+# Ignore set 'singletumblr' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Change: the placeholder {any_start_netloc} is renamed to {seed_host}.
+id: singletumblr
+description: 'Homepages of other Tumblr blogs, for archiving a single Tumblr blog'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/singletumblr
+license: MIT
+patterns:
+  # You generally want this ignore set if you are archiving a tumblr blog,
+  # because tumblr blogs can have tens of thousands of links to other tumblr
+  # blogs, and grab-site's default --offsite-links behavior will otherwise grab
+  # all of their homepages.
+  #
+  # This homepage ignore won't apply to any of the start URLs given to grab-site.
+
+  - '^https?://[^/]+\.tumblr\.com/$'

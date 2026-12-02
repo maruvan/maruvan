@@ -1,0 +1,9 @@
+# Ignore set 'noonion' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Change: the placeholder {any_start_netloc} is renamed to {seed_host}.
+id: noonion
+description: 'Links to .onion sites'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/noonion
+license: MIT
+patterns:
+  - '^https?://[^/]+\.onion/'

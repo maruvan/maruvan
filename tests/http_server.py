@@ -316,6 +316,29 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/crw/cookie/check":
             cookie = self.headers.get("Cookie", "")
             self._html(f"<html><head><title>cookie {cookie}</title></head><body>ok</body></html>")
+        elif path == "/crw/cal/":
+            # an endless calendar: every day looks the same apart from its numbers
+            day = int(query.split("=", 1)[1]) if "=" in query else 0
+            self._html(
+                f"<html><head><title>Day {day}</title></head><body><h1>Events</h1>"
+                f"<p>No events on 2024-05-{day:02d}</p>"
+                f"<input type='hidden' name='csrf' value='{day * 7919:x}'>"
+                f"<a href='?d={day + 1}'>next day</a></body></html>"
+            )
+        elif path == "/crw/js/":
+            self._html(
+                "<html><head><script src='app.js'></script><script>"
+                "var img = \"/crw/js/from-inline.png\"; var page = '/crw/js/page.html';"
+                'var api = "/crw/js/api/items"; var out = "http://example.invalid/x.png";'
+                "</script></head><body>js</body></html>"
+            )
+        elif path == "/crw/js/app.js":
+            body = b"load('/crw/js/from-file.css'); fetch(`/crw/js/${id}.png`);"
+            self._send(200, body, {"Content-Type": "application/javascript"})
+        elif path == "/crw/js/page.html":
+            self._html("<html><head><title>From JS</title></head><body>ok</body></html>")
+        elif path == "/crw/js/from-file.css":
+            self._send(200, b"p{}", {"Content-Type": "text/css"})
         elif path.startswith("/crw/n/"):
             self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
         else:
