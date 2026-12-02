@@ -454,7 +454,9 @@ def _manifest(
         "finished_at": utc_now(),
         "status": output.status,
         "parent_capture_id": None,
-        "stats": {**output.stats, "requests": requests},
+        # HTTP requests of the session plus requests over other protocols (FTP commands)
+        # that the strategy counts itself
+        "stats": {**output.stats, "requests": requests + int(output.stats.get("requests", 0))},
         "coverage": output.coverage,
         "environment": {
             "os": platform.platform(),

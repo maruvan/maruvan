@@ -295,10 +295,15 @@ class WarcRecorder:
         return {"metadata": metadata_id, "request": request_id, "file": self.files[-1].name}
 
     def write_metadata(
-        self, url: str, fields: dict[str, Any], concurrent_to: str | None = None
+        self,
+        url: str,
+        fields: dict[str, Any] | Iterable[tuple[str, Any]],
+        concurrent_to: str | None = None,
     ) -> str:
+        """A metadata record in ``application/warc-fields``; a list of pairs may repeat names."""
         writer = self._ensure_open()
-        body = "".join(f"{key}: {value}\r\n" for key, value in fields.items()).encode("utf-8")
+        pairs = fields.items() if isinstance(fields, dict) else fields
+        body = "".join(f"{key}: {value}\r\n" for key, value in pairs).encode("utf-8")
         headers = {"WARC-Concurrent-To": concurrent_to} if concurrent_to else None
         record = writer.create_warc_record(
             mask_url(url),
@@ -312,22 +317,37 @@ class WarcRecorder:
         return str(record.rec_headers.get_header("WARC-Record-ID"))
 
     def write_resource(
-        self, uri: str, content_type: str, payload: bytes, concurrent_to: str | None = None
+        self,
+        uri: str,
+        content_type: str,
+        payload: bytes | IO[bytes],
+        concurrent_to: str | None = None,
+        *,
+        length: int | None = None,
+        ip_address: str | None = None,
     ) -> dict[str, str]:
-        """A resource record made by Maruvan itself, such as a screenshot of a page.
+        """A resource record: a screenshot made by Maruvan, or a file fetched over a protocol
+        without HTTP headers, such as FTP. A stream ``payload`` needs ``length``.
 
         Returns the record id plus ``file``, ``offset``, ``length``, ``date`` and
         ``payload_digest`` (for CDXJ indexes).
         """
         writer = self._ensure_open()
-        headers = {"WARC-Concurrent-To": concurrent_to} if concurrent_to else None
+        if isinstance(payload, bytes):
+            length = len(payload)
+            payload = io.BytesIO(payload)
+        elif length is None:
+            raise ValueError("a stream payload needs its length")
+        headers = {"WARC-Concurrent-To": concurrent_to} if concurrent_to else {}
+        if ip_address:
+            headers["WARC-IP-Address"] = ip_address
         record = writer.create_warc_record(
             mask_url(uri),
             "resource",
-            payload=io.BytesIO(payload),
-            length=len(payload),
+            payload=payload,
+            length=length,
             warc_content_type=content_type,
-            warc_headers_dict=headers,
+            warc_headers_dict=headers or None,
         )
         offset, length = self._write(writer, record)
         return {
