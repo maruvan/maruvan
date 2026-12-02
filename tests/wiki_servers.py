@@ -175,6 +175,7 @@ class FakeMediaWiki:
         self.private = private
         self.base = ""
         self.lag_once = True
+        self.file_headers: dict[str, str] = {}
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path in ("/", "/wiki/Main_Page"):
@@ -186,7 +187,7 @@ class FakeMediaWiki:
                 "<body>wiki</body></html>"
             )
         if path == "/images/Logo.png":
-            return 200, {"Content-Type": "image/png"}, LOGO
+            return 200, {"Content-Type": "image/png", **self.file_headers}, LOGO
         if path != "/w/api.php":
             return 404, {}, b""
         if self.private:

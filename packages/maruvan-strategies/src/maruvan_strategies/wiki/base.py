@@ -37,7 +37,7 @@ from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import ResourceCandidate, RunOutput
 from maruvan_core.units import parse_duration
-from maruvan_core.warc import mask_url
+from maruvan_core.warc import mask_headers, mask_url
 
 from ..file_http import safe_filename, store_body
 from ..htmlparse import parse_html
@@ -294,14 +294,19 @@ class WikiApi:
                 package.register(relpath, "file", mime)
             if chosen in ("both", "warc-only"):
                 self.record(captured)
-            elif self.ctx.recorder is not None:
-                self.ctx.recorder.write_request_and_metadata(
+            elif (recorder := self.ctx.recorder) is not None:
+                recorder.write_request_and_metadata(
                     method="GET",
                     url=captured.url,
                     request_headers=captured.request_headers,
                     fields={
                         "response-status": f"{captured.status} {captured.reason}",
-                        **{f"response-header-{k.lower()}": v for k, v in captured.response_headers},
+                        **{
+                            f"response-header-{k.lower()}": v
+                            for k, v in mask_headers(
+                                captured.response_headers, recorder.masked_headers
+                            )
+                        },
                         "payload-sha256": captured.sha256,
                         **({"server-ip-address": captured.ip} if captured.ip else {}),
                         "payload-length": captured.size,

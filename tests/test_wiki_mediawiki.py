@@ -27,6 +27,7 @@ from maruvan_strategies.wiki.mediawiki import (
 from wiki_servers import LOGO, FakeMediaWiki, serve_app
 
 NS = "{http://www.mediawiki.org/xml/export-0.11/}"
+SECRET = "SECRET4242"
 
 
 @pytest.fixture
@@ -37,14 +38,18 @@ def wiki() -> Iterator[tuple[str, FakeMediaWiki, list[tuple[str, str, bytes]]]]:
         yield url, app, log
 
 
-def write_project(directory: Path, url: str, options: str = "", name: str = "wiki") -> Path:
+def write_project(
+    directory: Path, url: str, options: str = "", name: str = "wiki", extra: str = ""
+) -> Path:
     path = directory / f"{name}.yaml"
     path.write_text(
         'maruvan: "1.0"\nkind: project\n'
         f"name: {name}\ntitle: Test wiki\ndescription: A MediaWiki wiki.\n"
         f"target:\n  url: {url}\n  type: website.mediawiki\n  scope: site\n"
         "network:\n  per_host_rps: 1000\n"
-        "strategy:\n  id: wiki.mediawiki.api\n" + (f"  options:\n{options}" if options else ""),
+        + extra
+        + "strategy:\n  id: wiki.mediawiki.api\n"
+        + (f"  options:\n{options}" if options else ""),
         encoding="utf-8",
     )
     return path
@@ -215,6 +220,48 @@ def test_page_limit_gives_partial_capture(
     # the files of the whole wiki are not listed for a part of its pages
     assert not any("list=allimages" in p for _, p, _ in log)
     assert any("list of all files" in e.get("message", "") for e in events)
+
+
+@pytest.mark.parametrize(
+    ("headers", "extra"),
+    [
+        ({"Location": "{url}/images/Logo.png?token=" + SECRET}, ""),
+        ({"Set-Cookie": f"sid={SECRET}; Path=/; HttpOnly"}, "credentials: [cookies:wiki]\n"),
+    ],
+    ids=["location", "set-cookie"],
+)
+def test_fr_rec_02_files_only_metadata_masks_headers(
+    tmp_path: Path, wiki: tuple[str, FakeMediaWiki, Any], headers: dict[str, str], extra: str
+) -> None:
+    """FR-REC-02, FR-AUTH-04: the metadata record of a files-only file keeps secrets out."""
+    url, app, _log = wiki
+    app.file_headers = {k: v.format(url=url) for k, v in headers.items()}
+    project = write_project(tmp_path, f"{url}/", "    payload_policy: files-only\n", extra=extra)
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0, result.message
+    capture = result.capture_dir
+    assert capture is not None
+    assert (capture / "data" / "files" / "Logo.png").read_bytes() == LOGO
+
+    fields: dict[str, str] = {}
+    for warc in sorted((capture / "data" / "api").glob("api-*.warc.gz")):
+        with warc.open("rb") as fh:
+            for record in ArchiveIterator(fh):
+                target = record.rec_headers.get_header("WARC-Target-URI")
+                if record.rec_type == "metadata" and target == f"{url}/images/Logo.png":
+                    text = record.content_stream().read().decode("utf-8")
+                    fields = dict(line.split(": ", 1) for line in text.splitlines() if line)
+    assert fields["payload-stored-at"] == "data/files/Logo.png"
+    if "Location" in headers:
+        assert fields["response-header-location"] == f"{url}/images/Logo.png?token=<masked>"
+    else:
+        assert fields["response-header-set-cookie"] == "<masked>"
+
+    for path in capture.rglob("*"):
+        if path.is_file():
+            raw = path.read_bytes()
+            content = gzip.decompress(raw) if path.name.endswith(".gz") else raw
+            assert SECRET.encode() not in content, path
 
 
 def test_private_wiki_needs_access(tmp_path: Path) -> None:
