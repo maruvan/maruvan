@@ -19,6 +19,8 @@ unless asked.
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous
   FTP on `ftplib`; tests use `tests/ftp_server.py`), `storage.s3.public` in `s3/` (public
   bucket listing without a signature; tests use `tests/s3_server.py`),
+  `cloud.nextcloud.public` in `nextcloud/` (public shares over WebDAV; tests use
+  `tests/nextcloud_server.py`),
   `telegram.channel.preview` in `telegram/` (HTML of t.me/s/ through the small DOM of
   `htmltree.py`, no parser dependency; tests use the fake preview of
   `tests/telegram_fixture.py`). Browser strategies need
