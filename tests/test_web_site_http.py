@@ -330,3 +330,188 @@ def test_fr_crw_options_are_validated() -> None:
     with pytest.raises(ValidationError):
         WebSiteHttpOptions.model_validate({"remote_encoding": "no-such-encoding"})
     assert WebSiteHttpOptions.model_validate({"remote_encoding": "windows-1251"})
+
+
+# --- S 0.1 items of the wpull and grab-site analysis ----------------------------------------
+
+
+def warc_responses(capture: Path) -> dict[str, Any]:
+    records = {}
+    for warc in sorted((capture / "data/web/archive").glob("*.warc.gz")):
+        with warc.open("rb") as fh:
+            for record in ArchiveIterator(fh):
+                if record.rec_type in ("response", "revisit"):
+                    records[record.rec_headers.get_header("WARC-Target-URI")] = record.rec_headers
+    return records
+
+
+def tsv(path: Path) -> list[dict[str, str]]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    return [dict(zip(header, line.split("\t"), strict=True)) for line in lines[1:]]
+
+
+def page_titles(capture: Path) -> dict[str, Any]:
+    lines = (capture / "data/web/pages/pages.jsonl").read_text(encoding="utf-8").splitlines()
+    return {page["url"]: page for page in map(json.loads, lines[1:])}
+
+
+def test_fr_crw_10_logs_in_wacz(rules_capture: Path, base_url: str) -> None:
+    logs = rules_capture / "data/web/logs"
+    crawl = tsv(logs / "crawl.log.tsv")
+    home = next(row for row in crawl if row["url"] == f"{base_url}/crw/")
+    assert home["status"] == "200" and home["kind"] == "page" and home["mime"] == "text/html"
+    assert home["ip"] == "127.0.0.1"  # FR-REC-01
+    reasons = {row["reason"] for row in tsv(logs / "skipped.tsv")}
+    assert {"out_of_scope", "ignore:nosortedindex", "ignore:global", "max_redirects"} <= reasons
+    package = json.loads((rules_capture / "data/web/datapackage.json").read_text(encoding="utf-8"))
+    paths = {resource["path"] for resource in package["resources"]}
+    assert {"logs/crawl.log.tsv", "logs/skipped.tsv"} <= paths
+    manifest = json.loads((rules_capture / "maruvan.json").read_text(encoding="utf-8"))
+    roles = {a["path"]: a["role"] for a in manifest["artifacts"]}
+    assert roles["data/web/logs/skipped.tsv"] == "log"
+
+
+def test_fr_rec_01_ip_address_and_compressed_bodies(rules_capture: Path, base_url: str) -> None:
+    records = warc_responses(rules_capture)
+    assert records[f"{base_url}/crw/"].get_header("WARC-IP-Address") == "127.0.0.1"
+    # a gzip body is stored as received and still parsed for links
+    assert f"{base_url}/crw/gz-child" in records
+
+
+def test_fr_crw_06_external_links(tmp_path: Path, base_url: str) -> None:
+    options = RULES + "    external_links: depth1\n    max_redirects: 0\n"
+    result = run(project(tmp_path, f"{base_url}/crw/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    other = other_base(base_url)
+    seen = all_urls(result.capture_dir)
+    assert f"{other}/crw/elsewhere" in seen and f"{other}/crw/elsewhere.png" in seen
+    assert f"{other}/crw/deeper" not in seen  # links of an external page are not followed
+    pages = page_titles(result.capture_dir)
+    assert pages[f"{other}/crw/elsewhere"]["external"] is True
+    assert "external" not in pages[f"{base_url}/crw/"]
+
+
+def test_fr_crw_07_type_filters_and_streams(tmp_path: Path, base_url: str) -> None:
+    options = RULES + "    skip_types: [video, .zip]\n    stream_limit: 1s\n"
+    result = run(project(tmp_path, f"{base_url}/crw/media/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    seen = all_urls(result.capture_dir)
+    assert f"{base_url}/crw/doc.pdf" in seen
+    for name in ("movie.mp4", "clip", "files/archive.zip"):
+        assert f"{base_url}/crw/{name}" not in seen, name
+    skipped = {
+        row["url"]: row["reason"] for row in tsv(result.capture_dir / "data/web/logs/skipped.tsv")
+    }
+    assert skipped[f"{base_url}/crw/movie.mp4"] == "skip_type:video"  # by extension
+    assert skipped[f"{base_url}/crw/clip"] == "skip_type:video"  # by Content-Type
+    assert skipped[f"{base_url}/crw/files/archive.zip"] == "skip_type:.zip"
+    stream = warc_responses(result.capture_dir)[f"{base_url}/crw/stream"]
+    assert stream.get_header("WARC-Truncated") == "time"
+
+
+def test_fr_crw_07_accept_types(tmp_path: Path, base_url: str) -> None:
+    options = RULES + "    accept_types: [application/pdf]\n"
+    result = run(project(tmp_path, f"{base_url}/crw/media/", options), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir
+    seen = all_urls(result.capture_dir)
+    assert f"{base_url}/crw/doc.pdf" in seen and f"{base_url}/crw/media/" in seen
+    assert not [url for url in seen if url.endswith(("mp4", "clip", "stream", "zip"))]
+    # a redirect has no type of its own: it is followed, its HTML target is saved
+    assert f"{other_base(base_url)}/crw/far" in seen
+
+
+def test_fr_crw_08_session_ids(tmp_path: Path, base_url: str) -> None:
+    result = run(project(tmp_path, f"{base_url}/crw/sess/", RULES), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir
+    seen = all_urls(result.capture_dir)
+    for path in ("a?x=1", "b", "c?sid=5", "d"):
+        assert f"{base_url}/crw/sess/{path}" in seen, path
+    assert not [url for url in seen if "ABC123" in url or "PHPSESSID" in url]
+    # the server insists on its session id: the URL is taken as the server gives it
+    assert seen[f"{base_url}/crw/sess/insist;jsessionid=XYZ"]["status"] == "200"
+
+
+def test_fr_crw_09_deferred_retries(tmp_path: Path, base_url: str) -> None:
+    network = FAST + "  timeouts:\n    read: 1s\n"
+    result = run(project(tmp_path, f"{base_url}/crw/retry/", RULES, network=network), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    seen = all_urls(result.capture_dir)
+    assert seen[f"{base_url}/crw/retry/flaky"]["status"] == "200"  # 503, then later 200
+    assert seen[f"{base_url}/crw/retry/slow"]["status"] == "200"  # timeout, then later 200
+    assert seen[f"{base_url}/crw/retry/always"]["status"] == "503"  # recorded after 2 retries
+    log = tsv(result.capture_dir / "data/web/logs/crawl.log.tsv")
+    assert len([row for row in log if row["url"].endswith("/crw/retry/always")]) == 1
+
+
+def test_fr_net_09_response_timeout(tmp_path: Path, base_url: str) -> None:
+    network = FAST + "  timeouts:\n    response: 1s\n"
+    options = RULES + "    scope: page\n"
+    result = run(project(tmp_path, f"{base_url}/crw/slowbody", options, network=network), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    record = warc_responses(result.capture_dir)[f"{base_url}/crw/slowbody"]
+    assert record.get_header("WARC-Truncated") == "time"
+
+
+def test_fr_net_10_headers(tmp_path: Path, base_url: str) -> None:
+    network = FAST + "  headers:\n    Accept-Language: ru\n"
+    options = RULES + "    scope: page\n"
+    result = run(project(tmp_path, f"{base_url}/crw/lang", options, network=network), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir
+    assert page_titles(result.capture_dir)[f"{base_url}/crw/lang"]["title"] == "lang ru"
+    warc = next((result.capture_dir / "data/web/archive").glob("*.warc.gz"))
+    assert b"maruvan-request-headers: Accept-Language: ru" in gzip.decompress(warc.read_bytes())
+
+    # secrets in headers are refused: by the project check or by the network layer
+    secret = FAST + "  headers:\n    Authorization: Bearer x\n"
+    refused = run(project(tmp_path, f"{base_url}/crw/lang", options, network=secret), tmp_path)
+    assert refused.exit_code == 5
+    api_key = FAST + "  headers:\n    X-Api-Key: x\n"
+    refused = run(project(tmp_path, f"{base_url}/crw/lang", options, network=api_key), tmp_path)
+    assert refused.exit_code == 2 and refused.message and "credentials" in refused.message
+
+
+def test_fr_net_11_cookie_jar(tmp_path: Path, base_url: str) -> None:
+    result = run(project(tmp_path, f"{base_url}/crw/cookie/set", RULES), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir
+    title = page_titles(result.capture_dir)[f"{base_url}/crw/cookie/check"]["title"]
+    assert title == "cookie lang=ru"
+    assert not (result.capture_dir / ".tmp").exists()  # the jar stays out of the package
+
+
+def test_fr_crw_11_seeds_file_and_ranges(tmp_path: Path, base_url: str) -> None:
+    (tmp_path / "urls.txt").write_text(
+        f"# list of pages\n{base_url}/crw/n/{{1..3}}\n\n{base_url}/crw/n/{{08..10}}  # padded\n",
+        encoding="utf-8",
+    )
+    options = RULES + "    scope: page\n    seeds_file: urls.txt\n"
+    result = run(project(tmp_path, f"{base_url}/crw/n/0", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    seen = all_urls(result.capture_dir)
+    for n in ("0", "1", "2", "3", "08", "09", "10"):
+        assert f"{base_url}/crw/n/{n}" in seen, n
+
+    too_many = RULES + "    scope: page\n    seeds_file: urls.txt\n    max_pages: 5\n"
+    assert run(project(tmp_path, f"{base_url}/crw/n/0", too_many), tmp_path).exit_code == 2
+    escaping = RULES + "    scope: page\n    seeds_file: ../urls.txt\n"
+    assert run(project(tmp_path, f"{base_url}/crw/n/0", escaping), tmp_path).exit_code == 2
+
+
+def test_fr_crw_12_dry_run_rules(tmp_path: Path, base_url: str) -> None:
+    options = RULES + "    skip_types: [video]\n    exclude: ['/private/']\n"
+    result = run(project(tmp_path, f"{base_url}/crw/", options), tmp_path, dry_run=True)
+    assert result.exit_code == 0 and result.plan
+    rules = result.plan["rules"]
+    assert rules["hosts"] == [base_url.split("://", 1)[1]]
+    assert {item["id"]: item["patterns"] for item in rules["ignore_sets"]} == {
+        "global": 190,
+        "nosortedindex": 1,
+    }
+    assert rules["skip_types"] == ["video"] and rules["exclude"] == ["/private/"]
+    assert rules["timeouts"] == {"connect": "10s", "read": "30s", "response": "30m"}
+    assert rules["limits"]["max_pages"] == 10_000

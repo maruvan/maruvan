@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from .events import Emitter
@@ -26,6 +27,8 @@ class JobContext:
     """True when continuing an interrupted capture: strategies load their saved state."""
     masked_headers: frozenset[str] = MASKED_HEADERS
     """Headers masked in WARC records of this capture (FR-REC-02, ADR-0016)."""
+    project_dir: Path | None = None
+    """Folder of ``project.yaml``: relative paths in strategy options resolve against it."""
 
     def start_warc(self, subdir: str, prefix: str = "maruvan") -> WarcRecorder:
         """Open the WARC recorder in ``data/<subdir>/`` and attach it to the HTTP session."""

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import gzip
 import threading
+import time
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 FILE_BODY = bytes(range(256)) * 800  # 204 800 bytes
 BIG_BODY = b"x" * 2_000_000
@@ -15,6 +19,7 @@ REPORT_NAME = "отчёт 2024.pdf"
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     flaky_hits = 0
+    hits: ClassVar[Counter[str]] = Counter()  # requests per path, for retry fixtures
     main_port = 0
     external_port = 0  # a second server: another netloc for "external" requisites
 
@@ -162,6 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 "<a href='cp1251'>1</a><a href='koi8'>2</a><a href='guess'>3</a>"
                 "<a href='away'>4</a><a href='files/'>5</a><a href='loop'>6</a>"
                 "<a href='chain?n=0'>7</a><a href='/wp-login.php?redirect_to=1'>8</a>"
+                f"<a href='{far}/crw/elsewhere'>9</a><a href='gz'>10</a>"
                 "</body></html>"
             )
         elif path == "/crw/fonts.css":
@@ -216,6 +222,102 @@ class Handler(BaseHTTPRequestHandler):
             self._send(302, b"", {"Location": f"/crw/chain?n={n + 1}"})
         elif path.endswith((".png", ".gif", ".woff2")):
             self._send(200, b"\x89PNG" + path.encode(), {"Content-Type": "image/png"})
+        else:
+            self._crawl_rules_s(path, query)
+
+    def _stream(self, chunk: bytes, pause: float, seconds: float, headers: dict[str, str]) -> None:
+        """A response without a length that goes on until the client leaves."""
+        self.send_response(200)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        deadline = time.monotonic() + seconds
+        try:
+            while time.monotonic() < deadline:
+                self.wfile.write(chunk)
+                self.wfile.flush()
+                time.sleep(pause)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _crawl_rules_s(self, path: str, query: str) -> None:
+        """Pages for FR-CRW-06…12 and FR-NET-09…11."""
+        Handler.hits[path] += 1
+        hits = Handler.hits[path]
+        if path == "/crw/elsewhere":
+            self._html(
+                "<html><head><title>Elsewhere</title></head><body>"
+                "<img src='elsewhere.png'><a href='deeper'>deeper</a></body></html>"
+            )
+        elif path in (
+            "/crw/deeper",
+            "/crw/gz-child",
+            "/crw/sess/a",
+            "/crw/sess/b",
+            "/crw/sess/c",
+            "/crw/sess/d",
+        ):
+            self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
+        elif path == "/crw/gz":
+            body = gzip.compress(b"<html><body><a href='gz-child'>child</a></body></html>")
+            self._send(
+                200, body, {"Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip"}
+            )
+        elif path == "/crw/media/":
+            self._html(
+                "<html><body><a href='/crw/movie.mp4'>m</a><a href='/crw/clip'>c</a>"
+                "<a href='/crw/stream'>s</a><a href='/crw/files/archive.zip'>z</a>"
+                "<a href='/crw/doc.pdf'>d</a><a href='/crw/away'>r</a></body></html>"
+            )
+        elif path in ("/crw/movie.mp4", "/crw/clip"):
+            self._send(200, b"0123456789", {"Content-Type": "video/mp4"})
+        elif path == "/crw/files/archive.zip":
+            self._send(200, b"PK\x03\x04", {"Content-Type": "application/zip"})
+        elif path == "/crw/doc.pdf":
+            self._send(200, b"%PDF-1.4", {"Content-Type": "application/pdf"})
+        elif path == "/crw/stream":
+            self._stream(
+                b"\xff\xfb" * 512, 0.05, 10, {"Content-Type": "audio/mpeg", "icy-name": "t"}
+            )
+        elif path == "/crw/slowbody":
+            self._stream(b"x" * 1000, 0.1, 10, {"Content-Type": "application/octet-stream"})
+        elif path == "/crw/sess/":
+            self._html(
+                "<html><body><a href='a;jsessionid=ABC123?x=1'>a</a>"
+                "<a href='b?PHPSESSID=0123456789abcdef0123456789'>b</a>"
+                "<a href='c?sid=5'>c</a><a href='d?sid=0123456789abcdef0123456789abcdef'>d</a>"
+                "<a href='insist'>i</a></body></html>"
+            )
+        elif path.startswith("/crw/sess/insist"):
+            if ";jsessionid=" in path:
+                self._html("<html><head><title>Insist</title></head><body>ok</body></html>")
+            else:
+                self._send(302, b"", {"Location": "/crw/sess/insist;jsessionid=XYZ"})
+        elif path == "/crw/retry/":
+            self._html(
+                "<html><body><a href='flaky'>f</a><a href='always'>a</a>"
+                "<a href='slow'>s</a></body></html>"
+            )
+        elif path == "/crw/retry/always" or (path == "/crw/retry/flaky" and hits == 1):
+            self._send(503, b"busy", {"Retry-After": "0"})
+        elif path == "/crw/retry/slow" and hits == 1:
+            time.sleep(2)
+            self._html("<html><body>late</body></html>")
+        elif path in ("/crw/retry/flaky", "/crw/retry/slow"):
+            self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
+        elif path == "/crw/lang":
+            lang = self.headers.get("Accept-Language", "")
+            self._html(f"<html><head><title>lang {lang}</title></head><body>ok</body></html>")
+        elif path == "/crw/cookie/set":
+            body = b"<html><body><a href='check'>check</a></body></html>"
+            self._send(200, body, {"Content-Type": "text/html", "Set-Cookie": "lang=ru; Path=/"})
+        elif path == "/crw/cookie/check":
+            cookie = self.headers.get("Cookie", "")
+            self._html(f"<html><head><title>cookie {cookie}</title></head><body>ok</body></html>")
+        elif path.startswith("/crw/n/"):
+            self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
         else:
             self._send(404, b"", {})
 

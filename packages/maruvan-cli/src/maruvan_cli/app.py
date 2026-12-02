@@ -18,6 +18,7 @@ from typing import Annotated, Any
 import typer
 
 from maruvan_core import PROJECT_FORMATS, __version__
+from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.detect import detect_sync
 from maruvan_core.drafts import choose, draft_project, parse_set_options
@@ -462,6 +463,44 @@ def captures_show(
     summary = capture_summary(path)
     for key, value in summary.items():
         typer.echo(f"{key}: {value}")
+
+
+@captures_app.command("queue")
+def captures_queue(
+    target: Annotated[
+        str, typer.Argument(help="Project name (latest unfinished capture) or capture path.")
+    ],
+    status: Annotated[
+        str | None,
+        typer.Option(help="queued, active, done, failed or skipped."),
+    ] = None,
+    host: Annotated[str | None, typer.Option(help="Only URLs of this host[:port].")] = None,
+    group_by: Annotated[
+        str | None, typer.Option("--group-by", help="Summary by host or prefix.")
+    ] = None,
+    limit: Annotated[int, typer.Option(min=1, help="URLs or groups to show.")] = 50,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show the queue of a running or interrupted crawl, to spot a trap (FR-CLI-11)."""
+    try:
+        capture = find_crawl(Storage(storage or default_storage_root()), target, collection)
+        result = read_queue(capture, status=status, host=host, group_by=group_by, limit=limit)
+    except MaruvanError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(int(exc.exit_code)) from None
+    if json_output:
+        _print_json(result)
+        return
+    counts = ", ".join(f"{state} {count}" for state, count in result["counts"].items())
+    typer.echo(f"{result['capture']}\n{counts}")
+    for group in result.get("groups", []):
+        states = ", ".join(f"{k} {v}" for k, v in sorted(group["states"].items()))
+        typer.echo(f"{group['count']:>8}  {group['key']}  ({states})")
+    for item in result.get("items", []):
+        note = f"  {item['reason']}" if item["reason"] else ""
+        typer.echo(f"{item['state']:<8} {item['kind']:<9} {item['url']}{note}")
 
 
 @app.command("export")

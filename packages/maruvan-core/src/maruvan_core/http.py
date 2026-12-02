@@ -6,8 +6,13 @@ import asyncio
 import hashlib
 import io
 import json
+import socket
 import tempfile
+import time
+import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from http.cookiejar import LWPCookieJar
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -20,6 +25,8 @@ from .warc import WarcRecorder
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 MAX_REDIRECTS = 10
+DEFAULT_TIMEOUTS = {"connect": "10s", "read": "30s", "response": "30m"}
+"""``network.timeouts`` defaults (FR-NET-09): ``response`` limits one crawl response."""
 MAX_RETRY_AFTER = 600.0
 CHUNK = 64 * 1024
 
@@ -39,6 +46,8 @@ class Exchange:
     sha256: str
     sha1: str
     redirects: list[str] = field(default_factory=list)
+    ip: str | None = None
+    """Address of the server; ``None`` behind a proxy (WARC-IP-Address, FR-REC-01)."""
 
     def header(self, name: str) -> str | None:
         lower = name.lower()
@@ -50,9 +59,24 @@ class Exchange:
 
 @dataclass
 class Captured(Exchange):
-    """A crawl response: any status, possibly truncated."""
+    """A crawl response: any status, possibly truncated.
 
-    truncated: bool = False
+    ``truncated`` is the WARC-Truncated reason (``length`` or ``time``). ``rejected``
+    is set when the ``check`` of :meth:`HttpSession.capture` refused the response by its
+    headers: the body was not read.
+    """
+
+    truncated: str | None = None
+    rejected: str | None = None
+
+    @property
+    def is_stream(self) -> bool:
+        """An endless response: audio or video without a length, or an Icecast stream."""
+        if self.header("content-length") is not None:
+            return False
+        if any(name.lower().startswith("icy-") for name, _ in self.response_headers):
+            return True
+        return self.mime.startswith(("audio/", "video/"))
 
     @property
     def mime(self) -> str:
@@ -109,7 +133,9 @@ class HttpSession:
         events: Emitter | None = None,
         proxy: str | None = None,
         verify: bool | str = True,
-        timeout: float = 60.0,
+        timeout: float | httpx.Timeout = 60.0,
+        response_timeout: float | None = None,
+        headers: dict[str, str] | None = None,
         retries: int = 3,
         backoff: float = 1.0,
         temp_dir: Path | None = None,
@@ -121,13 +147,58 @@ class HttpSession:
         self.backoff = backoff
         self.temp_dir = temp_dir
         self.requests = 0
+        self.response_timeout = response_timeout
+        """Limit of a whole crawl response in seconds (FR-NET-09); ``None``: no limit."""
+        self.proxy = proxy or None
         self._client = httpx.AsyncClient(
-            headers={"User-Agent": user_agent},
-            proxy=proxy or None,
+            headers={"User-Agent": user_agent, **(headers or {})},
+            proxy=self.proxy,
             verify=verify,
             timeout=timeout,
             follow_redirects=False,
             transport=transport,
+        )
+
+    @property
+    def cookies(self) -> httpx.Cookies:
+        """The cookie jar of the job: server cookies are sent back (FR-NET-11)."""
+        return self._client.cookies
+
+    def save_cookies(self, path: Path) -> None:
+        jar = LWPCookieJar(str(path))
+        for cookie in self._client.cookies.jar:
+            jar.set_cookie(cookie)
+        jar.save(ignore_discard=True, ignore_expires=True)
+
+    def load_cookies(self, path: Path) -> int:
+        if not path.exists():
+            return 0
+        jar = LWPCookieJar(str(path))
+        jar.load(ignore_discard=True, ignore_expires=True)
+        count = 0
+        for cookie in jar:
+            self._client.cookies.jar.set_cookie(cookie)
+            count += 1
+        return count
+
+    def _server_ip(self, request: httpx.Request, response: httpx.Response) -> str | None:
+        if self._proxied(request.url.host, request.url.scheme):
+            return None  # the address would be the proxy's
+        stream = response.extensions.get("network_stream")
+        if stream is None:
+            return None
+        try:
+            address = stream.get_extra_info("server_addr")
+        except Exception:
+            return None
+        return str(address[0]) if isinstance(address, tuple) and address else None
+
+    def _proxied(self, host: str, scheme: str) -> bool:
+        if self.proxy:
+            return True
+        proxies = urllib.request.getproxies()
+        return bool(proxies.get(scheme) or proxies.get("all")) and not urllib.request.proxy_bypass(
+            host
         )
 
     async def __aenter__(self) -> HttpSession:
@@ -187,11 +258,16 @@ class HttpSession:
         max_bytes: int | None = None,
         timeout: httpx.Timeout | None = None,
         retries: int | None = None,
+        check: Callable[[Captured], str | None] | None = None,
+        stream_limit: float | None = None,
     ) -> Captured:
         """One GET for crawling: any status is a result, redirects are not followed.
 
         The body is saved to a temporary file. A body over ``max_bytes`` is cut and marked
-        truncated (WARC-Truncated: length).
+        truncated (WARC-Truncated: length); a body that takes longer than the response
+        timeout, or a stream (:attr:`Captured.is_stream`) longer than ``stream_limit``
+        seconds, is cut by time (WARC-Truncated: time). ``check`` sees the response
+        headers before the body: a returned reason rejects the response unread.
         """
         request = self._client.build_request(
             "GET",
@@ -200,43 +276,49 @@ class HttpSession:
             timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
         )
         response = await self._send_request(request, stream=True, retries=retries)
-        try:
-            sha256 = hashlib.sha256()
-            sha1 = hashlib.sha1()
-            size = 0
-            truncated = False
-            fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.temp_dir)
-            path = Path(name)
-            try:
-                with open(fd, "wb") as out:
-                    async for chunk in response.aiter_raw(CHUNK):
-                        if max_bytes is not None and size + len(chunk) > max_bytes:
-                            chunk = chunk[: max_bytes - size]
-                            truncated = True
-                        size += len(chunk)
-                        sha256.update(chunk)
-                        sha1.update(chunk)
-                        out.write(chunk)
-                        if truncated:
-                            break
-            except BaseException:
-                path.unlink(missing_ok=True)
-                raise
-        finally:
-            await response.aclose()
-        return Captured(
+        sha256 = hashlib.sha256()
+        sha1 = hashlib.sha1()
+        fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.temp_dir)
+        captured = Captured(
             url=str(request.url),
             status=response.status_code,
             reason=response.reason_phrase,
             http_version=response.http_version,
             request_headers=raw_headers(request.headers),
             response_headers=raw_headers(response.headers),
-            body_path=path,
-            size=size,
-            sha256=sha256.hexdigest(),
-            sha1=sha1.hexdigest(),
-            truncated=truncated,
+            body_path=Path(name),
+            size=0,
+            sha256="",
+            sha1="",
+            ip=self._server_ip(request, response),
         )
+        try:
+            captured.rejected = check(captured) if check is not None else None
+            limit = stream_limit if stream_limit is not None and captured.is_stream else None
+            limit = limit if limit is not None else self.response_timeout
+            deadline = time.monotonic() + limit if limit is not None else None
+            with open(fd, "wb") as out:
+                if captured.rejected is None:
+                    async for chunk in response.aiter_raw(CHUNK):
+                        if max_bytes is not None and captured.size + len(chunk) > max_bytes:
+                            chunk = chunk[: max_bytes - captured.size]
+                            captured.truncated = "length"
+                        captured.size += len(chunk)
+                        sha256.update(chunk)
+                        sha1.update(chunk)
+                        out.write(chunk)
+                        if captured.truncated is None and deadline and time.monotonic() > deadline:
+                            captured.truncated = "time"
+                        if captured.truncated:
+                            break
+        except BaseException:
+            captured.body_path.unlink(missing_ok=True)
+            raise
+        finally:
+            await response.aclose()
+        captured.sha256 = sha256.hexdigest()
+        captured.sha1 = sha1.hexdigest()
+        return captured
 
     async def download(self, url: str, *, max_bytes: int | None = None) -> Exchange:
         """GET ``url`` following redirects. Redirect hops are recorded immediately."""
@@ -346,6 +428,7 @@ class HttpSession:
             size=size,
             sha256=sha256.hexdigest(),
             sha1=sha1.hexdigest(),
+            ip=self._server_ip(request, response),
         )
 
     def _record_small(self, request: httpx.Request, response: httpx.Response, body: bytes) -> None:
@@ -361,6 +444,7 @@ class HttpSession:
             response_headers=raw_headers(response.headers),
             payload=io.BytesIO(body),
             payload_length=len(body),
+            ip_address=self._server_ip(request, response),
         )
 
 
@@ -390,6 +474,31 @@ def _retry_after(response: httpx.Response) -> float | None:
         return max(0.0, float(value))
     except ValueError:
         return None
+
+
+def error_class(exc: BaseException) -> str:
+    """``dns``, ``refused``, ``timeout`` or ``network`` for a failed request (FR-CRW-09)."""
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    found: set[str] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, socket.gaierror):
+            found.add("dns")
+        elif isinstance(current, ConnectionRefusedError):
+            found.add("refused")
+        elif isinstance(current, httpx.TimeoutException | TimeoutError):
+            found.add("timeout")
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        pending.extend(e for e in (current.__cause__, current.__context__) if e is not None)
+    for name in ("dns", "refused", "timeout"):
+        if name in found:
+            return name
+    return "network"
 
 
 def describe_error(exc: BaseException) -> str:

@@ -120,6 +120,7 @@ class WarcRecorder:
         payload: IO[bytes] | None,
         payload_length: int,
         truncated: str | None = None,
+        ip_address: str | None = None,
     ) -> dict[str, str]:
         """Write a response record (with payload) and its request record.
 
@@ -136,13 +137,16 @@ class WarcRecorder:
         http_headers = StatusAndHeaders(
             f"{status} {reason}".strip(), headers, protocol=_protocol(http_version)
         )
+        extra = {"WARC-Truncated": truncated} if truncated else {}
+        if ip_address:
+            extra["WARC-IP-Address"] = ip_address
         response = writer.create_warc_record(
             target,
             "response",
             payload=payload if payload is not None else io.BytesIO(b""),
             length=payload_length if payload is not None else 0,
             http_headers=http_headers,
-            warc_headers_dict={"WARC-Truncated": truncated} if truncated else None,
+            warc_headers_dict=extra or None,
         )
         offset, length = self._write(writer, response)
         response_id = str(response.rec_headers.get_header("WARC-Record-ID"))
@@ -170,6 +174,7 @@ class WarcRecorder:
         payload_digest: str,
         refers_to_url: str,
         refers_to_date: str,
+        ip_address: str | None = None,
     ) -> dict[str, str]:
         """Identical payload seen before: write a revisit record instead of the body."""
         writer = self._ensure_open()
@@ -188,6 +193,7 @@ class WarcRecorder:
             mask_url(refers_to_url),
             refers_to_date,
             http_headers=http_headers,
+            warc_headers_dict={"WARC-IP-Address": ip_address} if ip_address else None,
         )
         offset, length = self._write(writer, record)
         record_id = str(record.rec_headers.get_header("WARC-Record-ID"))
