@@ -18,7 +18,9 @@ unless asked.
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous
   FTP on `ftplib`; tests use `tests/ftp_server.py`), `storage.s3.public` in `s3/` (public
-  bucket listing without a signature; tests use `tests/s3_server.py`). Browser strategies need
+  bucket listing without a signature; tests use `tests/s3_server.py`),
+  `cloud.nextcloud.public` in `nextcloud/` (public shares over WebDAV; tests use
+  `tests/nextcloud_server.py`). Browser strategies need
   the optional `browser` extra (Playwright); `browser.py` launches an installed Chrome or Edge
   and never downloads a browser by itself.
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.

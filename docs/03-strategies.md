@@ -31,6 +31,7 @@
     `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`
   - [1.11. `storage.ftp` — FTP-сервер](#111-storageftp--ftp-сервер)
   - [1.12. `storage.s3.public` — открытый бакет S3](#112-storages3public--открытый-бакет-s3)
+  - [1.13. `cloud.nextcloud.public` — публичная ссылка Nextcloud или ownCloud](#113-cloudnextcloudpublic--публичная-ссылка-nextcloud-или-owncloud)
 - [2. Стратегии релиза 0.2](#2-стратегии-релиза-02)
 - [3. Стратегии релиза 0.3 и позже](#3-стратегии-релиза-03-и-позже)
 - [4. Профили обхода для CMS](#4-профили-обхода-для-cms)
@@ -1027,6 +1028,77 @@ dokuwiki.org отвечает ботам страницей проверки (HT
 
 ---
 
+### 1.13. `cloud.nextcloud.public` — публичная ссылка Nextcloud или ownCloud
+
+**Назначение.** Сохранить публичную папку или файл Nextcloud и ownCloud 10: этим
+пользуются вузы, ведомства и НКО вместо внешних облаков. Веб-обход страницы ссылки
+файлов не видит: список строится скриптом.
+
+**Применимость.** `cloud.nextcloud`: ссылка вида `https://хост[/префикс][/index.php]/s/<токен>`,
+в том числе с `?path=/папка` (в старых версиях `?dir=`). Детектор `nextcloud` узнаёт форму
+ссылки и подтверждает сервер по `status.php` (JSON с `installed` и `productname`) или по
+признакам страницы. Подтверждённая ссылка скрывает общие кандидаты «страница» и «сайт».
+Страница с формой пароля (`/s/<токен>/authenticate`) даёт `access.level: needs_auth`.
+
+**Реализация.** Встроенная, `maruvan_strategies.nextcloud` на сетевом слое Maruvan,
+без учётной записи.
+
+1. Конечная точка WebDAV: сначала `/public.php/dav/files/<токен>/` (Nextcloud 29+),
+   затем `/public.php/webdav/`, где токен — имя пользователя Basic с пустым паролем
+   (старые Nextcloud и ownCloud 10). Выбор проверяется `PROPFIND` с `Depth: 0`.
+   Заголовок `Authorization` в WARC маскируется (FR-REC-02).
+2. Папки — `PROPFIND` с `Depth: 1`. Запрашиваются тип, размер, дата, ETag, MIME,
+   `oc:fileid`, `oc:checksums`, `oc:permissions`. Тело запроса сохраняется в записи
+   `request` WARC.
+3. Файлы — `GET`. Если сервер хранит контрольные суммы (`oc:checksums`: SHA1, MD5),
+   они сверяются; Adler-32 только сохраняется. При расхождении файл сохраняется, снимок
+   завершается с кодом 5. ETag Nextcloud — не хеш содержимого и не сверяется.
+4. Имя файла, расшаренного отдельно, берётся из `Content-Disposition`: в пути WebDAV
+   его нет.
+5. Ссылки с запретом скачивания («скрыть загрузку») отвечают на `GET` кодом 403. Такие
+   файлы отмечаются как неудачные с пояснением, запрет не обходится (FR-AGT-07).
+6. Частота запросов — `network.per_host_rps` (FR-NET-05). Повторы 429 и 5xx — сетевой слой.
+
+**Параметры:**
+
+| Параметр | По умолчанию | Смысл |
+|---|---|---|
+| `endpoint` | `auto` | `dav` или `webdav` вместо выбора |
+| `max_depth` | `30` | Уровней папок ниже стартовой; `0` — только стартовая |
+| `include`, `exclude` | — | Шаблоны fnmatch путей от стартовой папки; `exclude` не пускает и в папки |
+| `skip_types`, `accept_types` | — | Фильтры типов по расширению (FR-CRW-07) |
+| `max_file_bytes` | не ограничен | Пропускать файлы крупнее |
+| `max_files`, `max_total_bytes` | не ограничены | Остановиться после стольких файлов или байтов, снимок частичный |
+| `payload_policy`, `payload_threshold` | `auto`, `100MB` | Как у `file.http` (FR-REC-04) |
+
+**Выход:**
+
+- `api/nextcloud-*.warc.gz` — обмены `PROPFIND` и `GET`. При `files-only` для файла
+  пишется запись `metadata` с `payload-stored-at`.
+- `files/<путь от стартовой папки>` — имена приведены к безопасному виду (FR-STO-12).
+- `logs/skipped.tsv` — пропущенные и неудачные элементы с причиной.
+
+Состояние хранится в `.tmp/nextcloud.sqlite`: выбранная конечная точка, папки и файлы.
+Прерванный снимок продолжается, сохранённые файлы повторно не запрашиваются.
+
+**Нормализация.** Сущности `folder` и `file` с `platform: nextcloud`, связанные через
+`parent_id`. `native_id` строится по `oc:fileid`, если сервер его дал: так переименованный
+файл узнаётся в следующем снимке. `created_at` — `getlastmodified`. Контрольные суммы
+сервера — в `file.source_checksums` и `extra.server_checksums`.
+
+**Ограничения.** Ссылки с паролем — после хранилища секретов (FR-AUTH-01), сейчас код 4.
+ownCloud Infinite Scale (oCIS) с другим API и Seafile не поддерживаются. Докачки больших
+файлов через `Range` нет.
+
+**Приёмка:** `tests/test_cloud_nextcloud.py` на локальном сервере
+(`tests/nextcloud_server.py`): обе конечные точки WebDAV с маскировкой `Authorization`,
+установка в подкаталоге и ссылки `/index.php/s/`, ссылка на вложенную папку, ссылка на
+один файл, ссылка с паролем, удалённая ссылка, запрет скачивания, сверка и расхождение
+контрольных сумм, фильтры и лимиты, продолжение прерванного снимка, распознавание. На
+живых серверах не проверено.
+
+---
+
 ## 2. Стратегии релиза 0.2
 
 | ID | Назначение | Реализация и ключевые параметры | Ограничения |
@@ -1062,7 +1134,6 @@ dokuwiki.org отвечает ботам страницей проверки (HT
 | `import.messenger.discord` | Экспорт Discord | Разбор JSON-экспорта DiscordChatExporter | — | Только экспорт пользователя |
 | `import.messenger.slack` | Экспорт Slack или Mattermost | Разбор JSON-экспорта: каналы, участники, сообщения, файлы по ссылкам из экспорта | — | Бесплатный тариф Slack экспортирует только публичные каналы |
 | `storage.ftp` | FTPS, FTP с учётной записью, SFTP | Анонимный FTP реализован в релизе 0.1 (1.11). Дальше: явный TLS (`AUTH TLS`) на `ftplib`, учётные записи из хранилища секретов (FR-AUTH-01), SFTP через rclone | Логин и пароль, для SFTP — ключ | Пароль по обычному FTP идёт открытым текстом — только с TLS или с явного согласия |
-| `cloud.nextcloud.public` | Публичная ссылка Nextcloud или ownCloud | WebDAV публичной ссылки: `PROPFIND` по `/public.php/dav/files/<token>/` (Nextcloud 29+) или `/public.php/webdav/` с токеном в роли логина (старые версии и ownCloud). Конечные точки сверить при реализации | Нет, пароль ссылки — секрет | Ссылки с запретом скачивания не поддерживаются |
 | `mail.imap` | Свой почтовый ящик | Встроенная на `imaplib`: папки, письма в EML в `mail/<папка>/`, сводный mbox на папку, индекс `messages.jsonl` (отправитель, тема, дата, `Message-ID`, вложения). Инкремент по `UIDVALIDITY` и `UID` | Пароль приложения (`imap:<имя>`), OAuth для Gmail и Outlook | Только свой ящик. Письма содержат персональные данные третьих лиц — предупреждение в карточке выбора |
 | `import.mail` | Файлы mbox, EML, PST | Встроенная для mbox и EML. PST и OST — readpst (libpst, GPL-2.0, отдельный процесс) с выводом в EML. Нормализация как в `mail.imap` | — | Повреждённые PST разбираются частично |
 | `import.google.takeout` | Google Takeout | Разбор ZIP: Gmail (mbox через `import.mail`), YouTube (видео и метаданные), Blogger, Google Фото с JSON-метаданными, Диск | — | Только свой аккаунт. Состав архива Google меняет без объявления |
@@ -1299,7 +1370,7 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 |---|---|---|---|---|---|---|
 | FTP, FTPS, SFTP | Схема `ftp://`, приветствие сервера; позже `ftps://`, `sftp://` | Рекурсивный обход каталогов, докачка (1.11) | `ftplib`; rclone (MIT) для SFTP | Встроенная, SFTP — обёртка | `storage.ftp` | 0.1 — анонимный FTP; 0.3 — FTPS, учётные записи, SFTP |
 | Amazon S3 и совместимые: MinIO, Yandex Object Storage | Ответ `ListBucketResult`, домены `*.s3.amazonaws.com`, `storage.yandexcloud.net`, заголовки `x-amz-*` | `ListObjectsV2` без подписи, V1 для старых серверов (1.12) | rclone (MIT) | Встроенная | `storage.s3.public` | 0.1 |
-| Nextcloud, ownCloud | Пути `/s/<token>`, `/index.php/s/<token>`, ресурсы Nextcloud в HTML | WebDAV публичной ссылки (раздел 3) | rclone `webdav` (MIT) | Встроенная | `cloud.nextcloud.public` | 0.3 |
+| Nextcloud, ownCloud | Пути `/s/<token>`, `/index.php/s/<token>`, ресурсы Nextcloud в HTML | WebDAV публичной ссылки: `/public.php/dav/files/<token>/` и `/public.php/webdav/` (1.13) | rclone `webdav` (MIT) | Встроенная | `cloud.nextcloud.public` | 0.1 |
 | Seafile | Пути `/f/<token>/`, `/d/<token>/` | API публичных ссылок — исследовать | — | Исследовать | — | C |
 | IPFS | `ipfs://<CID>`, пути `/ipfs/<CID>` на шлюзах | Загрузка CAR через шлюз (`?format=car`) или `ipfs get` | kubo (MIT и Apache-2.0) | Встроенная через шлюз | `net.ipfs` | C |
 

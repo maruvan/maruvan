@@ -79,7 +79,7 @@ class FileHttp:
             "url": head.url,
             "redirects": head.redirects,
             "content_type": head.headers.get("content-type"),
-            "filename": _filename(head.url, head.headers.get("content-disposition")),
+            "filename": filename_from(head.url, head.headers.get("content-disposition")),
             "estimate": {"requests": 2 + len(head.redirects), "bytes": size},
             "warnings": warnings,
         }
@@ -100,7 +100,7 @@ class FileHttp:
 
             name = _unique_name(
                 package.path("files"),
-                _filename(exchange.url, exchange.header("content-disposition")),
+                filename_from(exchange.url, exchange.header("content-disposition")),
             )
             relpath = f"files/{name}"
             file_sha256 = exchange.sha256
@@ -238,7 +238,7 @@ def _entity(
     }
 
 
-def _filename(url: str, content_disposition: str | None) -> str:
+def filename_from(url: str, content_disposition: str | None) -> str:
     """File name from Content-Disposition (RFC 6266, including filename*) or from the URL."""
     name = None
     if content_disposition:
@@ -297,4 +297,4 @@ def _last_modified(value: str | None) -> str | None:
     return parsed.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-__all__ = ["FileHttp", "FileHttpOptions", "safe_filename", "store_body"]
+__all__ = ["FileHttp", "FileHttpOptions", "filename_from", "safe_filename", "store_body"]
