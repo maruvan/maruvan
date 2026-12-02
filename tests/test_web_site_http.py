@@ -14,6 +14,7 @@ from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
 from http_server import serve
+from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.package import sha256_file
 from maruvan_core.runner import RunRequest, RunResult, run_project
@@ -394,6 +395,46 @@ def test_fr_rec_01_ip_address_and_compressed_bodies(rules_capture: Path, base_ur
     assert records[f"{base_url}/crw/"].get_header("WARC-IP-Address") == "127.0.0.1"
     # a gzip body is stored as received and still parsed for links
     assert f"{base_url}/crw/gz-child" in records
+
+
+def test_fr_rec_02_secret_url_parameters_are_masked(tmp_path: Path, base_url: str) -> None:
+    """FR-REC-02, FR-AUTH-04: a secret URL parameter is in no file of the capture, no event."""
+    secret = "SECRET4242"
+    events: list[dict[str, Any]] = []
+    result = run(
+        project(tmp_path, f"{base_url}/site/?token={secret}", "    max_query_variants: 3\n"),
+        tmp_path,
+        events=Emitter(events.append),
+    )
+    assert result.exit_code == 0, result.message
+    capture = result.capture_dir
+    assert capture is not None
+    checked = 0
+    for path in (capture / "data").rglob("*"):
+        if not path.is_file():
+            continue
+        raw = path.read_bytes()
+        content = gzip.decompress(raw) if path.name.endswith(".gz") else raw  # all members
+        assert secret.encode() not in content, path
+        checked += 1
+    assert checked >= 8
+    assert events
+    assert secret not in json.dumps(events, ensure_ascii=False)
+    # the URL is still there, masked as in WARC-Target-URI
+    shown = f"{base_url}/site/?token=<masked>"
+    assert shown in warc_responses(capture)
+    assert any(data["url"] == shown for _, _, data in cdxj(capture))
+    assert shown in page_titles(capture)
+    web = capture / "data/web"
+    datapackage = json.loads((web / "datapackage.json").read_text(encoding="utf-8"))
+    assert datapackage["mainPageUrl"] == shown
+    assert "mainPageDate" in datapackage
+    assert shown in {row["url"] for row in tsv(web / "logs/crawl.log.tsv")}
+    assert shown in {row["via"] for row in tsv(web / "logs/skipped.tsv")}
+    assert shown in {row["via"] for row in tsv(web / "logs/crawl.log.tsv")}
+    with gzip.open(capture / "data/normalized/entities.jsonl.gz", "rt", encoding="utf-8") as fh:
+        entities = [json.loads(line) for line in fh]
+    assert any(e["url"] == shown and e["native_id"] == shown for e in entities)
 
 
 def test_fr_crw_06_external_links(tmp_path: Path, base_url: str) -> None:

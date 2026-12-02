@@ -24,6 +24,7 @@ import httpx
 
 from . import __version__
 from .context import JobContext
+from .credentials import Credentials, CredentialStore
 from .detect import detect
 from .drafts import Policy, choose
 from .errors import MaruvanError, UsageError
@@ -43,7 +44,7 @@ from .project import (
 from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .units import parse_duration
-from .warc import MASKED_HEADERS, headers_to_mask
+from .warc import MASKED_HEADERS, headers_to_mask, mask_url
 
 
 @dataclass
@@ -62,6 +63,8 @@ class RunRequest:
     """Start a new capture even if an interrupted one can be resumed."""
     http_retries: int = 3
     http_backoff: float = 1.0
+    credentials_root: Path | None = None
+    """Where credentials of this machine live; by default the user data folder (ADR-0018)."""
 
 
 @dataclass
@@ -151,9 +154,13 @@ async def _run(request: RunRequest) -> RunResult:
         confidence=1.0,
     )
     network = resolved.get("network") or {}
+    credentials = Credentials(
+        tuple(str(ref) for ref in resolved.get("credentials") or ()),
+        CredentialStore(request.credentials_root),
+    )
     masked_headers = headers_to_mask(
         mask_cookies=str(network.get("mask_cookies") or "auto"),
-        credentials=bool(resolved.get("credentials")),
+        credentials=bool(credentials.refs),
         urls=[str(target["url"]), *_strings(options.model_dump(mode="json"))],
     )
     user_agent = network.get("user_agent") or f"Maruvan/{__version__}"
@@ -189,6 +196,7 @@ async def _run(request: RunRequest) -> RunResult:
                 request.events,
                 network=network,
                 project_dir=source_dir,
+                credentials=credentials,
             )
             plan = await strategy.estimate(ctx, candidate, options)
         return RunResult(
@@ -218,7 +226,9 @@ async def _run(request: RunRequest) -> RunResult:
         )
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
         request.events.emit(
-            "log", level="info", message=f"strategy {cls.id} {cls.version}: {target['url']}"
+            "log",
+            level="info",
+            message=f"strategy {cls.id} {cls.version}: {mask_url(str(target['url']))}",
         )
         request.events.state("running")
         async with session() as http:
@@ -261,6 +271,7 @@ async def _run(request: RunRequest) -> RunResult:
                 resume=resume,
                 masked_headers=masked_headers,
                 project_dir=source_dir,
+                credentials=credentials,
             )
             cookies = "masked" if "set-cookie" in masked_headers else "recorded as they are"
             request.events.emit(

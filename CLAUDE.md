@@ -16,7 +16,7 @@ unless asked.
 - `packages/maruvan-core/` — data model, project format, plugin API, describe.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
-  `wiki.*.api` on the shared framework in `wiki/` (ADR-0018). Browser strategies need
+  `wiki.*.api` on the shared framework in `wiki/` (ADR-0019). Browser strategies need
   the optional `browser` extra (Playwright); `browser.py` launches an installed Chrome or Edge
   and never downloads a browser by itself.
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
@@ -42,6 +42,11 @@ budget, then assesses installed strategies; `drafts.py` chooses a strategy (ambi
 Browser recording (`web_page_browser.py`, ADR-0017): Playwright `response` events are written
 to WARC as they arrive; bodies come decoded, so `Content-Encoding` is dropped; ranges and large
 bodies are fetched again over HTTP. Browser tests skip themselves when no browser is available.
+Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` in `credentials`;
+`ctx.credentials` resolves only listed ones, and a listed one makes the capture mask cookies
+(ADR-0016). Browser profiles (`browser_profile:NAME`) are 0700 folders under the user data dir
+(`MARUVAN_CREDENTIALS_DIR` in tests), created by `maruvan auth login browser`; session cookies
+are kept in the profile between browser runs. Tests never use the real credentials folder.
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
 

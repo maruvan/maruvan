@@ -480,10 +480,10 @@ flowchart LR
 | `cloud.yandex_disk.public` | Публичный файл или папка | ydiskarc | Нет | 0.1 |
 | `cloud.gdrive.public` | Публичный файл или папка | Drive API v3 или веб | Нет, API-ключ или OAuth | 0.1 |
 | `file.http` | Файл по ссылке | Встроенный загрузчик | Нет | 0.1 |
-| `wiki.mediawiki.api` | Вики на MediaWiki, Fandom, Miraheze, wiki.gg | Встроенная: Action API, история правок, файлы, XML-дамп ([ADR-0018](adr/0018-wiki-strategies.md)) | Нет | 0.1 |
-| `wiki.dokuwiki.api` | Вики на DokuWiki | Встроенная: действия экспорта `export_raw`, `index`, `revisions`, медиа ([ADR-0018](adr/0018-wiki-strategies.md)) | Нет | 0.1 |
-| `wiki.confluence.api` | Публичные пространства Confluence | Встроенная: REST v1 (Server, Data Center), REST v2 (Cloud) ([ADR-0018](adr/0018-wiki-strategies.md)) | Нет | 0.1 |
-| `wiki.xwiki.api` | Вики на XWiki | Встроенная: REST API ([ADR-0018](adr/0018-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.mediawiki.api` | Вики на MediaWiki, Fandom, Miraheze, wiki.gg | Встроенная: Action API, история правок, файлы, XML-дамп ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.dokuwiki.api` | Вики на DokuWiki | Встроенная: действия экспорта `export_raw`, `index`, `revisions`, медиа ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.confluence.api` | Публичные пространства Confluence | Встроенная: REST v1 (Server, Data Center), REST v2 (Cloud) ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.xwiki.api` | Вики на XWiki | Встроенная: REST API ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
 | `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp | Опционально cookies | 0.2 |
@@ -812,7 +812,7 @@ stateDiagram-v2
 | FR-AUTH-02 | Секреты на десктопе хранятся в хранилище секретов ОС (keyring). Каталог хранит только ссылку и несекретные метаданные: подпись, провайдер, даты, область применения | M | 0.1 |
 | FR-AUTH-03 | В серверном режиме секреты шифруются мастер-ключом из переменной окружения или файла-секрета и изолируются по пользователям | M | 1.0 |
 | FR-AUTH-04 | Секреты никогда не попадают в журналы, WARC (FR-REC-02), манифесты, экспорт и отчёты об ошибках | M | 0.1 |
-| FR-AUTH-05 | Вход через браузер. Maruvan открывает видимое окно браузера с отдельным постоянным профилем, пользователь входит сам, Maruvan пароль не видит. Каталог профиля доступен только пользователю ОС (права 0700) | M | 0.1 |
+| FR-AUTH-05 | Вход через браузер. Maruvan открывает видимое окно браузера с отдельным постоянным профилем, пользователь входит сам, Maruvan пароль не видит. Каталог профиля доступен только пользователю ОС (права 0700), ссылка на него — `browser_profile:<имя>` ([ADR-0018](adr/0018-browser-profiles.md)) | M | 0.1 |
 | FR-AUTH-06 | Вход в Telegram: api_id/api_hash проекта или пользователя ([ADR-0003](adr/0003-telegram-client.md)), номер телефона, код, пароль 2FA. Экран входа сообщает, что Maruvan использует Telegram API. Сессия хранится как секрет. «Выйти» завершает сессию на стороне Telegram и удаляет её локально | M | 0.1 |
 | FR-AUTH-07 | OAuth через loopback-редирект (RFC 8252) с PKCE (RFC 7636). Запрашиваются минимальные права только на чтение, если провайдер их предлагает | S | 0.2 |
 | FR-AUTH-08 | Учётные данные привязываются к стратегиям и доменам. При использовании личного аккаунта показывается рекомендация завести отдельный | M | 0.1 |
@@ -970,7 +970,7 @@ maruvan view PROJECT|CAPTURE_ID           # локальный просмотр 
 maruvan cite CAPTURE_ID [--format text|bibtex|csl-json]
 
 # Доступы, LLM, расширения
-maruvan auth login telegram|browser|google|microsoft --label NAME
+maruvan auth login telegram|browser|google|microsoft --label NAME [--url URL]
 maruvan auth list|logout [NAME]
 maruvan llm providers list|add|test|remove [NAME]
 maruvan llm run TASK [PROJECT] [--dry-run]  # задачи раздела 17

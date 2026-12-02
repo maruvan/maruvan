@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Документ | Каталог стратегий (приложение к техническому заданию) |
-| Версия | 0.6 (черновик; приняты ADR-0001…0018) |
+| Версия | 0.6 (черновик; приняты ADR-0001…0019) |
 | Дата | 2026-12-02 |
 | Связанные документы | [Концепция](01-concept.md) · [Техническое задание](02-technical-specification.md) |
 
@@ -243,13 +243,27 @@
 | `expand_selectors` | список CSS-селекторов | `[]` | Кнопки «показать ещё» |
 | `max_file_bytes` | int | 500 МБ | Предел файла, загружаемого вне браузера |
 | `save_disallowed_seeds` | bool | `false` | Сохранять страницы, запрещённые `robots.txt` |
-| `profile` | ссылка на учётные данные | — | Профиль браузера с входом. Пока не реализован: нужно хранилище учётных данных (FR-AUTH-02, FR-AUTH-05) |
+| `profile` | `browser_profile:<имя>` | — | Профиль браузера с входом (FR-AUTH-05, [ADR-0018](adr/0018-browser-profiles.md)). Ссылка должна быть и в `credentials` проекта |
+
+**Вход на сайт.** Пользователь входит сам в видимом окне браузера с отдельным профилем:
+
+```
+maruvan auth login browser --label work --url https://example.org/login
+```
+
+Команда ждёт, пока окно закроют. Проект ссылается на профиль дважды:
+`credentials: [browser_profile:work]` и параметр `profile: browser_profile:work`.
+Без ссылки в `credentials` снимок не запускается (код 2), без профиля на компьютере —
+код 4 с командой входа. С профилем `Cookie` и `Set-Cookie` маскируются во всём WARC
+([ADR-0016](adr/0016-cookie-masking.md)). Профиль хранится в папке с правами 0700,
+сессионные cookie сохраняются между запусками браузера, дисковый кэш профиля при записи
+не используется ([ADR-0018](adr/0018-browser-profiles.md)).
 
 **Выход:** `web/archive/*.warc.gz`, `web/indexes/index.cdxj`, `web/pages/pages.jsonl`,
 `web/datapackage.json`, `web/logs/crawl.log.tsv`, `web/logs/skipped.tsv`,
 `screenshots/<n>.png`, `screenshots/<n>.thumb.webp`, `files/<n>.pdf`, `files/<n>.html`.
 `<n>` — номер страницы в списке, с 1. В манифесте `software` содержит версии Playwright
-и браузера, `environment` — User-Agent, браузер и размер окна.
+и браузера, `environment` — User-Agent, браузер, размер окна и ссылку на профиль входа.
 
 **Нормализация.** Сущность `page`: URL после редиректов, заголовок, отрисованный текст
 (`innerText`), язык. В `extra` — статус, пути скриншота, миниатюры, PDF и DOM-снимка,
@@ -673,7 +687,7 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 **Назначение.** Сохранить вики целиком: исходный текст страниц, историю правок с авторами
 и комментариями, загруженные файлы. WARC-обход даёт только текущий вид страниц и
 попадает в ловушки ссылок «история», «правка», «различия»
-([ADR-0018](adr/0018-wiki-strategies.md)).
+([ADR-0019](adr/0019-wiki-strategies.md)).
 
 **Применимость.** `website.mediawiki`, `website.dokuwiki`, `website.confluence`,
 `website.xwiki`, если API отвечает без входа. Распознавание (детектор `wiki`) читает
@@ -1019,11 +1033,11 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 
 | Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
 |---|---|---|---|---|---|---|
-| MediaWiki, Fandom, Miraheze, wiki.gg | `generator` MediaWiki, ссылка `EditURI`, `api.php?action=query&meta=siteinfo` | Action API: история правок, файлы, XML-дамп export-0.11 (1.10). Для вики без API — XML-дамп wikiteam3 | wikiteam3 (GPL-3.0) — запасной вариант | Встроенная ([ADR-0018](adr/0018-wiki-strategies.md)); обёртка — позже | `wiki.mediawiki.api`; `wiki.mediawiki.wikiteam` | 0.1; 0.3 |
+| MediaWiki, Fandom, Miraheze, wiki.gg | `generator` MediaWiki, ссылка `EditURI`, `api.php?action=query&meta=siteinfo` | Action API: история правок, файлы, XML-дамп export-0.11 (1.10). Для вики без API — XML-дамп wikiteam3 | wikiteam3 (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.mediawiki.api`; `wiki.mediawiki.wikiteam` | 0.1; 0.3 |
 | Проекты Викимедиа | `*.wikipedia.org`, `*.wikimedia.org` и др. | Официальные дампы `dumps.wikimedia.org` вместо обхода | — | Встроенная: выбор дампа и загрузка через `file.http` | `wiki.wikimedia.dumps` | C |
-| DokuWiki | `generator` DokuWiki, `doku.php`, `lib/exe/` | Действия читателя: `do=index`, `do=revisions`, `do=export_raw`, медиа (1.10). Удалённый API (JSON-RPC с 2024-02-06) по умолчанию закрыт | dokuwiki-dumper (GPL-3.0) — запасной вариант | Встроенная ([ADR-0018](adr/0018-wiki-strategies.md)); обёртка — позже | `wiki.dokuwiki.api`; `wiki.dokuwiki.dumper` | 0.1; 0.3 |
-| Confluence, публичные пространства | Метатеги `ajs-*`, `confluence-base-url`, заголовок `X-Confluence-Request-Time`, `*.atlassian.net/wiki` | REST v1 (Server, Data Center), REST v2 (Cloud): страницы и блоги с версиями, комментарии, вложения (1.10) | — | Встроенная ([ADR-0018](adr/0018-wiki-strategies.md)) | `wiki.confluence.api` | 0.1 |
-| XWiki | Атрибуты `data-xwiki-*`, заголовок `XWiki-Version` | REST API: страницы с исходным текстом и версиями, вложения, объекты (1.10) | — | Встроенная ([ADR-0018](adr/0018-wiki-strategies.md)) | `wiki.xwiki.api` | 0.1 |
+| DokuWiki | `generator` DokuWiki, `doku.php`, `lib/exe/` | Действия читателя: `do=index`, `do=revisions`, `do=export_raw`, медиа (1.10). Удалённый API (JSON-RPC с 2024-02-06) по умолчанию закрыт | dokuwiki-dumper (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.dokuwiki.api`; `wiki.dokuwiki.dumper` | 0.1; 0.3 |
+| Confluence, публичные пространства | Метатеги `ajs-*`, `confluence-base-url`, заголовок `X-Confluence-Request-Time`, `*.atlassian.net/wiki` | REST v1 (Server, Data Center), REST v2 (Cloud): страницы и блоги с версиями, комментарии, вложения (1.10) | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)) | `wiki.confluence.api` | 0.1 |
+| XWiki | Атрибуты `data-xwiki-*`, заголовок `XWiki-Version` | REST API: страницы с исходным текстом и версиями, вложения, объекты (1.10) | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)) | `wiki.xwiki.api` | 0.1 |
 | Wiki.js 2.x | `var siteConfig`, ресурсы `/_assets/`, `/healthz` | GraphQL `/graphql` (GET и POST). Гостю по умолчанию доступны `pages.list`, `pages.tree`, ассеты, отрисованный HTML. Исходный текст (`read:source`) и история (`read:history`) закрыты, `pages.single` требует `manage:pages`. С API-ключом — полная выгрузка | — | WARC-профиль для гостя; встроенная с ключом — после хранилища учётных данных | `wiki.wikijs.graphql` | C |
 | BookStack | Признаки — исследовать | REST API `/api/` только с токеном (`Authorization: Token <id>:<secret>`), `count`/`offset` | — | Встроенная с токеном; без токена — WARC | `wiki.bookstack.api` | C |
 | Outline | `*.getoutline.com`, свой хост | `POST /api/:method` с токеном; без входа — только публичные ссылки (`shares.info`, `documents.info` с `shareId`) | — | Встроенная: публичная ссылка без входа, пространство с токеном | `wiki.outline.api` | C |

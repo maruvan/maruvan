@@ -11,7 +11,7 @@ plugins (FR-STR-14).
 
 | `web.page.browser` | Pages recorded in a browser (ADR-0017): an installed Chrome or Edge through Playwright (the `browser` extra), every response written to WARC as received, ranges and large bodies fetched again whole over HTTP, POST bodies and their CDXJ keys, autoscroll, lazy images, `<details>`, "show more" selectors, media, full-page screenshot with a WebP thumbnail, optional PDF and DOM snapshot, robots policy for navigation, bot checks reported and not bypassed, WACZ layout in `data/web/`. Browser profiles with a login are not implemented yet |
 
-Wiki strategies share the framework in `src/maruvan_strategies/wiki/` (ADR-0018): pages,
+Wiki strategies share the framework in `src/maruvan_strategies/wiki/` (ADR-0019): pages,
 revisions with their source text and files through the API of the engine, every API
 exchange in `data/api/api-*.warc.gz`, results in `data/wiki/` (`site.json`, `pages.jsonl`,
 `revisions.jsonl.gz`, `files.jsonl`) and files in `data/files/`. Limits `max_pages`,

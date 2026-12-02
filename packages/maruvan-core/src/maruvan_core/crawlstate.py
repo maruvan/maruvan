@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from .errors import UsageError
 from .export import find_project
 from .storage import Storage
+from .warc import mask_url
 
 FRONTIER = Path(".tmp") / "frontier.sqlite"
 STATES = ("queued", "active", "done", "failed", "skipped")
@@ -95,13 +96,14 @@ def read_queue(
             for key, states in ordered[:limit]
         ]
     else:
+        # the queue keeps raw URLs for fetching; output masks secret parameters (FR-REC-02)
         result["items"] = [
             {
-                "url": url,
+                "url": mask_url(url),
                 "state": state,
                 "kind": kind,
                 "depth": depth,
-                "via": via,
+                "via": mask_url(via) if via else via,
                 "reason": reason,
                 "attempts": int(tries or 0),
             }

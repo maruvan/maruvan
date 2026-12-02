@@ -7,17 +7,32 @@ Behaviors are written for Maruvan, without code from Browsertrix (ADR-0005).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import importlib.util
+import tempfile
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
-from maruvan_core.errors import MaruvanError
+from maruvan_core.credentials import BrowserProfile
+from maruvan_core.errors import ConflictError, MaruvanError, UsageError
+from maruvan_core.events import utc_now
 from maruvan_core.exitcodes import ExitCode
 
 if TYPE_CHECKING:
-    from playwright.async_api import Browser, Page, Playwright, ProxySettings
+    from playwright.async_api import (
+        Browser,
+        BrowserContext,
+        Frame,
+        Page,
+        Playwright,
+        ProxySettings,
+    )
 
 CHANNELS: dict[str, tuple[str, ...]] = {
     "auto": ("chrome", "msedge", "chromium"),
@@ -102,6 +117,220 @@ def host_resolver_args(overrides: dict[str, str] | None) -> list[str]:
         for host, address in sorted(overrides.items())
     ]
     return ["--host-resolver-rules=" + ", ".join(rules)]
+
+
+def profile_channel(profile: BrowserProfile, choice: str) -> str:
+    """The browser for a profile: the one it was created in, never another one.
+
+    Chrome, Edge and Chromium for Playwright keep profiles in their own formats, and an
+    older browser may refuse the profile of a newer one.
+    """
+    created_in = profile.info().get("browser")
+    if not created_in or created_in not in CHANNELS:
+        return choice
+    if choice not in ("auto", created_in):
+        raise UsageError(
+            f"{profile.ref} was created in {created_in}; set the option browser: {created_in} "
+            "or auto, or log in again into a new profile"
+        )
+    return str(created_in)
+
+
+@dataclass
+class OpenProfile:
+    context: BrowserContext
+    channel: str
+    cookies: SessionCookies
+
+
+@asynccontextmanager
+async def open_profile(
+    playwright: Playwright,
+    profile: BrowserProfile,
+    choice: str,
+    *,
+    headless: bool,
+    proxy: ProxySettings | None = None,
+    args: list[str] | None = None,
+    **options: Any,
+) -> AsyncIterator[OpenProfile]:
+    """A browser with the user's persistent profile (FR-AUTH-05, ADR-0018).
+
+    The disk cache goes to a temporary folder: every resource then passes through the
+    network and is recorded, and the profile keeps only the login (cookies, storage).
+    Session cookies, which a browser drops on restart, are restored from the profile and
+    saved back when the context closes.
+    """
+    from playwright.async_api import Error
+
+    choice = profile_channel(profile, choice)
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="maruvan-cache-") as cache:
+        for channel in CHANNELS[choice]:
+            try:
+                context = await playwright.chromium.launch_persistent_context(
+                    profile.path,
+                    channel=None if channel == "chromium" else channel,
+                    headless=headless,
+                    proxy=proxy,
+                    args=[f"--disk-cache-dir={cache}", *(args or [])],
+                    **options,
+                )
+            except Error as exc:
+                text = str(exc).strip().splitlines()[0]
+                if "ProcessSingleton" in text or "already in use" in text:
+                    raise ConflictError(
+                        f"{profile.ref} is open in another browser window; close it and retry"
+                    ) from None
+                if "not found" not in text and "doesn't exist" not in text:
+                    raise MaruvanError(f"cannot open {profile.ref} in {channel}: {text}") from None
+                problems.append(f"{channel}: {text}")
+                continue
+            break
+        else:
+            raise BrowserMissing(
+                f"no browser for {profile.ref} (" + "; ".join(problems) + "). Install Google "
+                "Chrome or Microsoft Edge, or download Chromium for Playwright "
+                f"(about 150 MB): {INSTALL_CHROMIUM}"
+            )
+        opened = OpenProfile(context, channel, SessionCookies(profile))
+        try:
+            await opened.cookies.restore(context)
+            yield opened
+        finally:
+            await opened.cookies.snapshot(context)
+            # the browser may have quit with its last window: the latest snapshot is kept
+            opened.cookies.save()
+            with suppress(Error):
+                await context.close()
+
+
+class SessionCookies:
+    """Session cookies of a profile, kept across browser restarts (ADR-0018).
+
+    A browser keeps cookies without an expiry date only until it quits, and logins often
+    use them. Their latest state is kept in the profile folder (mode 0600 in a 0700
+    folder), next to the browser's own cookie store.
+    """
+
+    def __init__(self, profile: BrowserProfile) -> None:
+        self.profile = profile
+        self.latest: list[dict[str, Any]] | None = None
+
+    async def restore(self, context: BrowserContext) -> None:
+        saved = self.profile.session_cookies()
+        if saved:
+            await context.add_cookies(saved)  # type: ignore[arg-type]
+
+    async def snapshot(self, context: BrowserContext) -> None:
+        """Remember the session cookies while the browser is still open."""
+        from playwright.async_api import Error
+
+        with suppress(Error):
+            cookies = await context.cookies()
+            self.latest = [dict(c) for c in cookies if c.get("expires", -1) == -1]
+
+    def save(self) -> None:
+        if self.latest is not None:
+            self.profile.save_session_cookies(self.latest)
+
+
+@dataclass
+class LoginResult:
+    channel: str
+    closed_by_user: bool
+    hosts: list[str]
+
+
+async def wait_closed(
+    context: BrowserContext,
+    timeout: float | None,
+    *,
+    tick: float = 0.5,
+    on_tick: Callable[[], Awaitable[None]] | None = None,
+) -> bool:
+    """Wait until the user closes every window of ``context`` or quits the browser.
+
+    Returns False when ``timeout`` seconds pass first. ``on_tick`` is awaited every
+    ``tick`` seconds while the browser is open.
+    """
+    done = asyncio.Event()
+
+    def check(_: object = None) -> None:
+        if not context.pages:
+            done.set()
+
+    def watch(page: Page) -> None:
+        page.on("close", check)
+
+    context.on("close", lambda _: done.set())
+    context.on("page", watch)
+    for page in context.pages:
+        watch(page)
+    check()
+    deadline = None if not timeout else time.monotonic() + timeout
+    while not done.is_set():
+        if on_tick is not None:
+            await on_tick()
+        remaining = tick if deadline is None else min(tick, deadline - time.monotonic())
+        if remaining <= 0:
+            return False
+        with suppress(TimeoutError):
+            await asyncio.wait_for(done.wait(), remaining)
+    return True
+
+
+async def login(
+    profile: BrowserProfile,
+    url: str | None,
+    choice: str = "auto",
+    *,
+    timeout: float | None = None,
+    headless: bool = False,
+) -> LoginResult:
+    """Open a visible browser with ``profile`` at ``url`` until the user closes it.
+
+    The user logs in by themselves: Maruvan does not see the password (FR-AUTH-05).
+    ``headless`` is for tests: such a browser is closed by ``timeout``.
+    """
+    from playwright.async_api import Error, async_playwright
+
+    require_playwright()
+    hosts: list[str] = []
+    async with (
+        async_playwright() as playwright,
+        open_profile(playwright, profile, choice, headless=headless) as opened,
+    ):
+        context = opened.context
+
+        def visited(page: Page) -> None:
+            page.on("framenavigated", lambda frame: _note_host(frame, hosts))
+
+        context.on("page", visited)
+        for page in context.pages:
+            visited(page)
+        page = context.pages[0] if context.pages else await context.new_page()
+        if url:
+            with suppress(Error):  # a wrong address: the user can type another one
+                await page.goto(url)
+
+        async def remember() -> None:
+            await opened.cookies.snapshot(context)
+
+        closed = await wait_closed(context, timeout, on_tick=remember)
+        channel = opened.channel
+    known = profile.info().get("hosts") or []
+    profile.update_info(browser=channel, last_login_at=utc_now(), hosts=sorted({*known, *hosts}))
+    return LoginResult(channel=channel, closed_by_user=closed, hosts=sorted(hosts))
+
+
+def _note_host(frame: Frame, hosts: list[str]) -> None:
+    """Hosts of pages the user opened while logging in: metadata of the profile."""
+    if frame.parent_frame is not None:
+        return
+    parts = urlsplit(frame.url)
+    if parts.scheme in ("http", "https") and parts.hostname and parts.hostname not in hosts:
+        hosts.append(parts.hostname)
 
 
 def proxy_settings(value: str | None) -> ProxySettings | None:
