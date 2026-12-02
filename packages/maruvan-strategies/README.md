@@ -25,8 +25,16 @@ exchange in `data/api/api-*.warc.gz`, results in `data/wiki/` (`site.json`, `pag
 | `wiki.xwiki.api` | XWiki through REST: all pages including nested spaces, versions, attachments, objects of pages (blog posts keep their text there) |
 | `wiki.wikijs.graphql` | Wiki.js 2.x through GraphQL: the page list, comments and assets; the source from `/s/` and the history when guests have `read:source` and `read:history`, else the rendered HTML |
 
+`storage.ftp` (`src/maruvan_strategies/ftp/`) saves a folder tree or a file of an anonymous
+FTP server: `MLSD` or `LIST` (Unix and DOS forms), listings and files as WARC `resource`
+records with `ftp://` URIs plus `metadata` records with the control conversation, files in
+`data/files/` in the server's folder structure, name encodings such as cp1251, `REST` after a
+dropped connection, filters and limits, symlinks not followed, loops cut by the MLSD
+`unique` fact. Resumable through `.tmp/ftp.sqlite`. FTPS, accounts and SFTP are not
+implemented yet.
+
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
-Confluence, XWiki, Wiki.js), `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
+Confluence, XWiki, Wiki.js), `ftp`, `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
 not implemented yet, so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from

@@ -24,6 +24,9 @@ MAX_PROBE_REQUESTS = 20
 PROBE_DEADLINE_S = 15.0
 _TELEGRAM_HANDLE = re.compile(r"^@([A-Za-z][A-Za-z0-9_]{3,31})$")
 _BARE_DOMAIN = re.compile(r"^[^\s/:@]+\.[^\s/:@]{2,}(:\d+)?(/.*)?$")
+DEFAULT_PORTS = {"http": 80, "https": 443, "ftp": 21}
+"""Schemes of links Maruvan accepts, with their default ports."""
+WEB_SCHEMES = frozenset({"http", "https"})
 
 
 class ProbeBudgetExceeded(Exception):
@@ -41,7 +44,8 @@ def normalize_url(value: str) -> str:
             raise ValueError(f"not a link: {value!r}")
         raw = "https://" + raw
     parts = urlsplit(raw)
-    if parts.scheme.lower() not in ("http", "https"):
+    scheme = parts.scheme.lower()
+    if scheme not in DEFAULT_PORTS:
         raise ValueError(f"unsupported scheme: {parts.scheme}")
     host = (parts.hostname or "").rstrip(".")
     if not host:
@@ -51,10 +55,7 @@ def normalize_url(value: str) -> str:
     except UnicodeError as exc:
         raise ValueError(f"invalid host in {value!r}") from exc
     netloc = host
-    if parts.port and not (
-        (parts.scheme == "http" and parts.port == 80)
-        or (parts.scheme == "https" and parts.port == 443)
-    ):
+    if parts.port and parts.port != DEFAULT_PORTS[scheme]:
         netloc += f":{parts.port}"
     if parts.username:
         raise ValueError("links with credentials are not accepted")
@@ -64,7 +65,10 @@ def normalize_url(value: str) -> str:
         if not (k.lower().startswith("utm_") or k.lower() in TRACKING_PARAMS)
     ]
     path = parts.path or "/"
-    return urlunsplit((parts.scheme.lower(), netloc, path, urlencode(query, doseq=True), ""))
+    if scheme not in WEB_SCHEMES:
+        # an FTP path is a file name: a query or a fragment is part of nothing
+        return urlunsplit((scheme, netloc, path, "", ""))
+    return urlunsplit((scheme, netloc, path, urlencode(query, doseq=True), ""))
 
 
 @dataclass
@@ -135,11 +139,16 @@ async def detect(
     own_session = http is None
     session = http or HttpSession(user_agent=f"Maruvan/{__version__}", retries=1, backoff=0.5)
     ctx = ProbeContext(session)
+    web = urlsplit(normalized).scheme in WEB_SCHEMES
     try:
-        availability, final_url = await _availability(ctx, normalized)
+        if web:
+            availability, final_url = await _availability(ctx, normalized)
+        else:
+            # other protocols (FTP) are probed by their own detectors, not over HTTP
+            availability, final_url = "available", None
         matched = [(cls, cls().match_url(normalized)) for cls in detector_classes]
         specific = [(cls, score) for cls, score in matched if score > 0 and not cls.generic]
-        generic = [(cls, score) for cls, score in matched if score > 0 and cls.generic]
+        generic = [(cls, score) for cls, score in matched if score > 0 and cls.generic and web]
         candidates: list[ResourceCandidate] = []
         exclusive = False
         for cls, score in sorted(specific, key=lambda item: (-item[1], -item[0].priority)):
@@ -158,6 +167,8 @@ async def detect(
         if own_session:
             await session.aclose()
 
+    if not web and not candidates:
+        availability = "unreachable"
     deep = urlsplit(normalized).path not in ("", "/")
     candidates = _dedupe(candidates)
     candidates.sort(
