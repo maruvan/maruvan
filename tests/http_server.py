@@ -467,6 +467,16 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/crw/cookie/check":
             cookie = self.headers.get("Cookie", "")
             self._html(f"<html><head><title>cookie {cookie}</title></head><body>ok</body></html>")
+        elif path == "/crw/ajax/":
+            # the AJAX crawling scheme of 2009-2015: #! links and an HTML snapshot
+            state = (
+                query.split("_escaped_fragment_=", 1)[1] if "_escaped_fragment_=" in query else None
+            )
+            title = "Ajax app" if state is None else f"Snapshot {state or 'home'}"
+            self._html(
+                f"<html><head><title>{title}</title><meta name='fragment' content='!'></head>"
+                "<body><a href='#!/news/1'>news</a></body></html>"
+            )
         elif path == "/crw/cal/":
             # an endless calendar: every day looks the same apart from its numbers
             day = int(query.split("=", 1)[1]) if "=" in query else 0

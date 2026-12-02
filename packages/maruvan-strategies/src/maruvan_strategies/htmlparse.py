@@ -108,6 +108,8 @@ class ParsedPage:
     text: str = ""
     scripts: list[str] = field(default_factory=list)
     """Inline JavaScript, for URL candidates (FR-CRW-14)."""
+    fragment_meta: bool = False
+    """``<meta name="fragment" content="!">`` of the AJAX crawling scheme (FR-CRW-16)."""
 
 
 class _Extractor(HTMLParser):
@@ -129,7 +131,8 @@ class _Extractor(HTMLParser):
         if not value:
             return
         value = value.strip()
-        if not value or value.lower().startswith(_SKIP_SCHEMES):
+        # "#!state" is a page of an AJAX site, not an anchor (FR-CRW-16)
+        if not value or (value.lower().startswith(_SKIP_SCHEMES) and not value.startswith("#!")):
             return
         url = urljoin(self.base, value)
         self.page.links.append((encode_url(url, encoding or self.encoding), kind))
@@ -174,6 +177,8 @@ class _Extractor(HTMLParser):
             self._add(a.get("data"), "requisite")
         elif tag == "input" and a.get("type", "").lower() == "image":
             self._add(a.get("src"), "requisite")
+        elif tag == "meta" and a.get("name", "").lower() == "fragment":
+            self.page.fragment_meta = a.get("content", "").strip() == "!"
         elif tag == "meta" and a.get("http-equiv", "").lower() == "refresh":
             match = _REFRESH.search(a.get("content", ""))
             if match:

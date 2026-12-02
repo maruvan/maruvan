@@ -139,6 +139,8 @@
 | `stream_limit` | длительность | `60s` | Предел записи потокового ответа (FR-CRW-07) |
 | `max_retries` | int | 2 | Отложенные повторы (FR-CRW-09) |
 | `retry_statuses` | список кодов | 429, 500, 502, 503, 504 | Коды для повтора (FR-CRW-09) |
+| `escaped_fragment` | bool | `false` | Схема AJAX: `#!` как `?_escaped_fragment_=` (FR-CRW-16) |
+| `min_free_memory` | размер | 200 МБ | Пауза при нехватке памяти, 0 — выключено (FR-CRW-17) |
 | `dupe_detection` | bool | `true` | Не обходить ссылки страниц-дублей (FR-CRW-13) |
 | `js_link_extraction` | bool | `true` | Брать URL из JavaScript внутри области (FR-CRW-14) |
 | `hooks` | список имён | `[]` | Хуки обходчика из точки входа `maruvan.crawl_hooks` (FR-CRW-15) |

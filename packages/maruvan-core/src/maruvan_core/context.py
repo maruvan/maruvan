@@ -9,7 +9,7 @@ from typing import Any
 from .credentials import Credentials
 from .events import Emitter
 from .http import HttpSession
-from .package import PackageWriter
+from .package import PackageWriter, sha256_file
 from .warc import MASKED_HEADERS, WarcRecorder, repair_warc
 
 
@@ -46,10 +46,34 @@ class JobContext:
                             f"{existing.name}: cut {removed} bytes of a broken last record"
                         )
             self.recorder = WarcRecorder(
-                directory, prefix, self.warc_info, masked_headers=self.masked_headers
+                directory,
+                prefix,
+                self.warc_info,
+                masked_headers=self.masked_headers,
+                suffix=self.capture_id,
+                on_close=self._segment_closed,
             )
             self.http.recorder = self.recorder
         return self.recorder
+
+    def _segment_closed(self, path: Path) -> None:
+        """Announce a finished WARC file: an outside script may copy it away (D4)."""
+        package = self.require_package()
+        relative = path.relative_to(package.root).as_posix()
+        size = path.stat().st_size
+        self.events.emit(
+            "log",
+            level="info",
+            message=f"WARC segment closed: {relative} ({size} bytes)",
+            data={
+                "warc_segment": {
+                    "path": relative,
+                    "location": str(path),
+                    "bytes": size,
+                    "sha256": sha256_file(path),
+                }
+            },
+        )
 
     def require_package(self) -> PackageWriter:
         if self.package is None:

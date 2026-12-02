@@ -8,6 +8,7 @@ import fnmatch
 import gzip
 import json
 import logging
+import random
 import re
 import sqlite3
 import time
@@ -16,7 +17,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
-from urllib.parse import unquote, urldefrag, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urldefrag, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
@@ -35,6 +36,7 @@ from maruvan_core.plugin_api import (
     RunOutput,
 )
 from maruvan_core.registry import discover_crawl_hooks
+from maruvan_core.system import available_memory
 from maruvan_core.units import parse_duration
 from maruvan_core.warc import mask_url
 from maruvan_core.web import WebIndex, index_entry, page_entry
@@ -67,6 +69,8 @@ JS_TYPES = (
     "text/ecmascript",
 )
 MAX_HOOK_WAIT = 60.0
+MEMORY_CHECK_EVERY = 1.0  # seconds between checks of free memory (FR-CRW-17)
+MEMORY_PAUSE = 5.0
 MAX_HOOK_BODY = 20_000_000
 ROBOTS_AGENT = "Maruvan"
 
@@ -160,6 +164,17 @@ class WebSiteHttpOptions(BaseModel):
     hooks: list[str] = Field(
         default_factory=list,
         description="Crawl hooks to use, by entry point name (FR-CRW-15).",
+    )
+    escaped_fragment: bool = Field(
+        default=False,
+        description=(
+            "Old AJAX sites: fetch #! URLs as ?_escaped_fragment_= and follow "
+            "<meta name=fragment content=!> (FR-CRW-16)."
+        ),
+    )
+    min_free_memory: ByteSize = Field(
+        default=ByteSize(200_000_000),
+        description="Pause the crawl while free memory is below this; 0 turns it off (FR-CRW-17).",
     )
     seeds_file: str | None = Field(
         default=None,
@@ -279,9 +294,11 @@ class Limits:
 class HostLimiter:
     """Per-host politeness: connection limit and minimal interval (FR-NET-05)."""
 
-    def __init__(self, rps: float, connections: int) -> None:
+    def __init__(self, rps: float, connections: int, jitter: float = 0.0) -> None:
         self.interval = 1.0 / rps if rps > 0 else 0.0
         self.connections = connections
+        self.jitter = jitter
+        """Random share of each interval, so requests do not come like clockwork (FR-NET-14)."""
         self._semaphores: dict[str, asyncio.Semaphore] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._next: dict[str, float] = {}
@@ -294,6 +311,8 @@ class HostLimiter:
         lock = self._locks.setdefault(host, asyncio.Lock())
         async with lock:
             interval = max(self.interval, self.delays.get(host, 0.0))
+            if self.jitter:
+                interval *= 1 + random.uniform(-self.jitter, self.jitter)
             now = time.monotonic()
             ready = self._next.get(host, now)
             if ready > now:
@@ -388,21 +407,22 @@ class Frontier:
             (digest, url, date),
         )
 
-    def add_result(self, captured: Captured, kind: str, record_type: str, ts: str) -> None:
+    def add_result(
+        self,
+        url: str,
+        kind: str,
+        status: int,
+        size: int,
+        record_type: str,
+        ts: str,
+        mime: str,
+        ip: str | None,
+        truncated: str | None,
+    ) -> None:
         self.db.execute(
             "INSERT INTO results (url, kind, status, bytes, record_type, ts, mime, ip, truncated)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                captured.url,
-                kind,
-                captured.status,
-                captured.size,
-                record_type,
-                ts,
-                captured.mime,
-                captured.ip,
-                captured.truncated,
-            ),
+            (url, kind, status, size, record_type, ts, mime, ip, truncated),
         )
 
     def cdx_rows(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -593,8 +613,11 @@ class Crawl:
         network = ctx.network or {}
         self.robots_policy: str = network.get("robots_policy") or "pages"
         self.limiter = HostLimiter(
-            float(network.get("per_host_rps") or 2.0), int(network.get("per_host_connections") or 2)
+            float(network.get("per_host_rps") or 2.0),
+            int(network.get("per_host_connections") or 2),
+            float(network.get("jitter") or 0.0),
         )
+        self._memory_checked = 0.0
         raw_seeds = [candidate.canonical_url, *opts.seeds]
         if opts.seeds_file:
             raw_seeds += seed_lists.read_file(ctx.project_dir, opts.seeds_file)
@@ -650,7 +673,13 @@ class Crawl:
     def canonical(self, url: str, *, sessions: bool = True) -> str | None:
         # percent escapes of the query are kept as they are: they may be in the
         # encoding of the page the link comes from (FR-CRW-03)
-        url, _ = urldefrag(encode_url(url.strip()))
+        url = url.strip()
+        if self.opts.escaped_fragment and "#!" in url:
+            # the AJAX crawling scheme: #!state is served as ?_escaped_fragment_=state
+            base, state = url.split("#!", 1)
+            joiner = "&" if "?" in base else "?"
+            url = f"{base}{joiner}_escaped_fragment_={quote(state, safe='/=:;,$()*@![]~')}"
+        url, _ = urldefrag(encode_url(url))
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return None
@@ -1037,7 +1066,17 @@ class Crawl:
                 record_type=record_type,
             )
         )
-        self.frontier.add_result(captured, kind, record_type, ids["date"][:19] + "Z")
+        self.frontier.add_result(
+            captured.url,
+            kind,
+            captured.status,
+            captured.size,
+            record_type,
+            ids["date"][:19] + "Z",
+            captured.mime,
+            captured.ip,
+            captured.truncated,
+        )
         ids["record_type"] = record_type
         return ids
 
@@ -1179,6 +1218,8 @@ class Crawl:
                     limits.stop_reason = "max_duration"
             if limits.stop_reason is not None:
                 return
+            if await self._low_memory():
+                continue
             item = frontier.take(time.time())
             if item is None:
                 retry_at = frontier.next_retry()
@@ -1208,6 +1249,25 @@ class Crawl:
                 if self._since_cookie_save >= COOKIE_SAVE_EVERY:
                     self._since_cookie_save = 0
                     self.ctx.http.save_cookies(self.cookie_path)
+
+    async def _low_memory(self) -> bool:
+        """Pause while free memory is short; ``True`` after a pause (FR-CRW-17)."""
+        limit = int(self.opts.min_free_memory)
+        now = time.monotonic()
+        if not limit or now - self._memory_checked < MEMORY_CHECK_EVERY:
+            return False
+        self._memory_checked = now
+        free = available_memory()
+        if free is None or free >= limit:
+            return False
+        self.ctx.events.wait(
+            MEMORY_PAUSE,
+            f"free memory {free // 1_000_000} MB is below min_free_memory "
+            f"({limit // 1_000_000} MB): the crawl waits",
+        )
+        await asyncio.sleep(MEMORY_PAUSE)
+        self._memory_checked = 0.0
+        return True
 
     async def _process(self, frontier: Frontier, item: Item) -> None:
         url, kind = item.url, item.kind
@@ -1332,6 +1392,12 @@ class Crawl:
                 self._enqueue(frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1)
         if self.opts.js_link_extraction and (follow or item.kind == "requisite"):
             self._js_links(frontier, item, parsed.scripts)
+        # <meta name="fragment" content="!">: the page has an HTML snapshot (FR-CRW-16)
+        snapshot_wanted = self.opts.escaped_fragment and parsed.fragment_meta and follow
+        if snapshot_wanted and "_escaped_fragment_=" not in item.url:
+            joiner = "&" if "?" in item.url else "?"
+            snapshot = f"{item.url}{joiner}_escaped_fragment_="
+            self._enqueue(frontier, snapshot, "page", item.depth, item.url)
         return note
 
     def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:

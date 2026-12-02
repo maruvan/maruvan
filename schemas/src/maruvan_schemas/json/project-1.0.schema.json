@@ -141,6 +141,21 @@
           "type": "object",
           "additionalProperties": { "type": "string" }
         },
+        "bind_address": {
+          "description": "Local IP address to connect from, for a machine with several addresses (FR-NET-13).",
+          "type": "string"
+        },
+        "ip_family": {
+          "description": "auto, or ipv4 or ipv6 only (FR-NET-13).",
+          "type": "string",
+          "enum": ["auto", "ipv4", "ipv6"]
+        },
+        "jitter": {
+          "description": "Random share of the interval between requests to a host, 0 to 1 (FR-NET-14).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "mask_cookies": {
           "description": "auto: mask Cookie and Set-Cookie only when the capture uses credentials or a URL with a secret; always: mask them in every capture (ADR-0016).",
           "type": "string",

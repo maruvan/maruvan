@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import io
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import IO, Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -118,10 +118,16 @@ class WarcRecorder:
         *,
         max_file_size: int = DEFAULT_MAX_FILE_SIZE,
         masked_headers: frozenset[str] = MASKED_HEADERS,
+        suffix: str | None = None,
+        on_close: Callable[[Path], None] | None = None,
     ) -> None:
         self.directory = directory
         self.prefix = prefix
         self.masked_headers = masked_headers
+        # IIPC naming is prefix-timestamp-serial-crawlhost; the capture id stands in for
+        # the host name, which would tell who made the archive (D3)
+        self.suffix = suffix
+        self.on_close = on_close
         self.info = {
             "format": "WARC File Format 1.1",
             "conformsTo": "https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/",
@@ -147,9 +153,12 @@ class WarcRecorder:
             if self._fh.tell() < self.max_file_size:
                 return self._writer
             self._fh.close()
+            self._closed(self.files[-1])
         self.directory.mkdir(parents=True, exist_ok=True)
         index = self._first_index + len(self.files)
-        path = self.directory / f"{self.prefix}-{self._stamp}-{index:05d}.warc.gz"
+        # lowercase: WACZ resource names must match ^[-a-z0-9._/]+$ (frictionless)
+        tail = f"-{self.suffix.lower()}" if self.suffix else ""
+        path = self.directory / f"{self.prefix}-{self._stamp}-{index:05d}{tail}.warc.gz"
         self._fh = path.open("wb")
         self._writer = WARCWriter(self._fh, gzip=True, warc_version="1.1")
         self.files.append(path)
@@ -384,6 +393,11 @@ class WarcRecorder:
             self._fh.close()
             self._fh = None
             self._writer = None
+            self._closed(self.files[-1])
+
+    def _closed(self, path: Path) -> None:
+        if self.on_close is not None:
+            self.on_close(path)
 
 
 def repair_warc(path: Path) -> int:

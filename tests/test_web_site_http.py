@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
+import re
+import socket
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -703,3 +706,102 @@ def test_fr_crw_15_crawl_hooks(
 
     unknown = RULES + "    hooks: [absent]\n"
     assert run(project(tmp_path, f"{base_url}/crw/sess/", unknown), tmp_path).exit_code == 2
+
+
+# --- C items of the wpull and grab-site analysis -------------------------------------------
+
+
+def test_warcinfo_fields_and_iipc_names(tmp_path: Path, base_url: str) -> None:
+    path = project(tmp_path, f"{base_url}/crw/n/1", RULES + "    scope: page\n")
+    path.write_text(
+        path.read_text(encoding="utf-8") + 'operator: "Test archive"\n', encoding="utf-8"
+    )
+    result = run(path, tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    [warc] = (result.capture_dir / "data/web/archive").glob("*.warc.gz")
+    # IIPC: prefix-timestamp-serial-<capture id instead of the host name> (FR-STO-04)
+    assert re.fullmatch(r"maruvan-\d{14}-00000-cap_[0-9a-z]{26}\.warc\.gz", warc.name)
+    with warc.open("rb") as fh:
+        info = next(iter(ArchiveIterator(fh))).content_stream().read().decode()
+    for field in ("operator: Test archive", "robots: pages", "http-header-user-agent: Maruvan/"):
+        assert field in info, field
+    assert socket.gethostname() not in info
+
+
+def test_fr_sto_13_segment_closed_event(tmp_path: Path, base_url: str) -> None:
+    events: list[dict[str, Any]] = []
+    path = project(tmp_path, f"{base_url}/crw/n/1", RULES + "    scope: page\n")
+    result = run(path, tmp_path, events=Emitter(events.append))
+    assert result.exit_code == 0 and result.capture_dir
+    [segment] = [e["data"]["warc_segment"] for e in events if "warc_segment" in e.get("data", {})]
+    final = result.capture_dir / segment["path"]
+    assert segment["path"].startswith("data/web/archive/") and final.exists()
+    assert segment["sha256"] == sha256_file(final) and segment["bytes"] == final.stat().st_size
+
+
+def test_fr_net_13_bind_address_and_family(tmp_path: Path, base_url: str) -> None:
+    options = RULES + "    scope: page\n"
+    url = f"{base_url}/crw/n/1"
+    for network in (
+        FAST + "  bind_address: 127.0.0.1\n",
+        FAST + "  ip_family: ipv4\n",
+    ):
+        result = run(project(tmp_path, url, options, network=network), tmp_path)
+        assert result.exit_code == 0, result.message
+    mismatch = FAST + "  bind_address: 127.0.0.1\n  ip_family: ipv6\n"
+    assert run(project(tmp_path, url, options, network=mismatch), tmp_path).exit_code == 2
+    not_ip = FAST + "  bind_address: eth0\n"
+    assert run(project(tmp_path, url, options, network=not_ip), tmp_path).exit_code == 2
+
+
+def test_fr_net_14_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
+    import maruvan_strategies.web_site_http as crawler
+
+    monkeypatch.setattr(crawler.random, "uniform", lambda low, high: high)
+    limiter = crawler.HostLimiter(10.0, 1, jitter=0.5)
+
+    async def two_turns() -> float:
+        await limiter.wait_turn("a.org")
+        first = limiter._next["a.org"]
+        await limiter.wait_turn("a.org")
+        return limiter._next["a.org"] - first
+
+    assert asyncio.run(two_turns()) == pytest.approx(0.15)  # 0.1 s plus half of it
+
+
+def test_fr_crw_16_escaped_fragment(tmp_path: Path, base_url: str) -> None:
+    options = RULES + "    escaped_fragment: true\n"
+    result = run(project(tmp_path, f"{base_url}/crw/ajax/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    titles = {page.get("title") for page in page_titles(result.capture_dir).values()}
+    assert {"Ajax app", "Snapshot /news/1", "Snapshot home"} <= titles
+    off = run(project(tmp_path, f"{base_url}/crw/ajax/", RULES), tmp_path)
+    assert off.capture_dir
+    assert not [url for url in all_urls(off.capture_dir) if "_escaped_fragment_" in url]
+
+
+def test_fr_crw_17_pause_on_low_memory(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import maruvan_strategies.web_site_http as crawler
+
+    readings = iter([50_000_000, 50_000_000])
+    monkeypatch.setattr(crawler, "available_memory", lambda: next(readings, 10_000_000_000))
+    monkeypatch.setattr(crawler, "MEMORY_PAUSE", 0.01)
+    monkeypatch.setattr(crawler, "MEMORY_CHECK_EVERY", 0.0)
+    events: list[dict[str, Any]] = []
+    path = project(tmp_path, f"{base_url}/crw/n/1", RULES + "    scope: page\n")
+    result = run(path, tmp_path, events=Emitter(events.append))
+    assert result.exit_code == 0 and result.capture_dir
+    waits = [e for e in events if e["event"] == "wait" and "min_free_memory" in e["message"]]
+    assert len(waits) == 2
+    assert f"{base_url}/crw/n/1" in all_urls(result.capture_dir)
+
+
+def test_fr_crw_17_available_memory() -> None:
+    from maruvan_core.system import available_memory
+
+    free = available_memory()
+    assert free is None or free > 0
