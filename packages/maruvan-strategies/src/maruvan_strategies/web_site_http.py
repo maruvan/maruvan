@@ -36,6 +36,7 @@ from maruvan_core.plugin_api import (
 )
 from maruvan_core.registry import discover_crawl_hooks
 from maruvan_core.units import parse_duration
+from maruvan_core.warc import mask_url
 from maruvan_core.web import WebIndex, index_entry, page_entry
 
 from . import seeds as seed_lists
@@ -250,7 +251,7 @@ class WebSiteHttp:
         if pages is None:
             warnings.append("page count is unknown: no sitemap")
         return {
-            "url": seed,
+            "url": mask_url(seed),
             "scope": crawl.scope,
             "robots_policy": crawl.robots_policy,
             "estimate": {"pages": pages, "requests": None, "bytes": None},
@@ -684,7 +685,7 @@ class Crawl:
         elif self.scope == "domain":
             area["domains"] = sorted(self.domains)
         elif self.scope == "page":
-            area["pages"] = sorted(self.seed_urls)
+            area["pages"] = sorted(mask_url(u) for u in self.seed_urls)
         network = self.ctx.network or {}
         return {
             "scope": self.scope,
@@ -741,7 +742,9 @@ class Crawl:
         if self.scope_netlocs != netlocs:
             self.ignore.compile(self.scope_netlocs)
             self.ctx.events.emit(
-                "log", level="info", message=f"start URL redirects to {url}: host added to scope"
+                "log",
+                level="info",
+                message=f"start URL redirects to {mask_url(url)}: host added to scope",
             )
 
     def in_area(self, url: str) -> bool:
@@ -879,7 +882,7 @@ class Crawl:
             except Exception as exc:
                 self.stats.errors += 1
                 self._host_failed(host, error_class(exc))
-                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
+                self.ctx.events.warning(f"{mask_url(url)}: {describe_error(exc)}")
                 return None
         self._host_failures[host] = 0
         return captured, self._record(captured, kind)
@@ -924,7 +927,7 @@ class Crawl:
                     return None
                 self.stats.errors += 1
                 frontier.done(url, "failed", f"failed:{error}")
-                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
+                self.ctx.events.warning(f"{mask_url(url)}: {describe_error(exc)}")
                 return None
         self._host_failures[host] = 0
         if captured.rejected:
@@ -1022,7 +1025,8 @@ class Crawl:
         self.stats.bytes += captured.size
         self.frontier.add_cdx(
             index_entry(
-                url=captured.url,
+                # WARC masks secret URL parameters: so do the index, pages, entities and logs
+                url=mask_url(captured.url),
                 warc_date=ids["date"],
                 mime=captured.mime,
                 status=captured.status,
@@ -1075,7 +1079,7 @@ class Crawl:
                 await self.robots_for(seed)
                 if not self.allowed(seed, "page") and not self.opts.save_disallowed_seeds:
                     raise UsageError(
-                        f"robots.txt disallows {seed}; set the strategy option "
+                        f"robots.txt disallows {mask_url(seed)}; set the strategy option "
                         "save_disallowed_seeds: true to save it anyway, "
                         "or network.robots_policy: ignore (ADR-0006)"
                     )
@@ -1085,7 +1089,7 @@ class Crawl:
                     "log",
                     level="info",
                     message=(
-                        f"crawling {', '.join(self.seeds)} (scope {self.scope}, "
+                        f"crawling {', '.join(map(mask_url, self.seeds))} (scope {self.scope}, "
                         f"robots {self.robots_policy}; limits: {self.opts.max_pages} pages, "
                         f"{self.opts.max_bytes.human_readable(decimal=True, separator=' ')}, "
                         f"{self.opts.max_duration})"
@@ -1122,7 +1126,8 @@ class Crawl:
             recorder.close()
         # logs are written first: the datapackage of the WACZ lists them (FR-CRW-10)
         written = index.write(
-            title=self.ctx.warc_info.get("description", "Website"), main_page=self.seeds[0]
+            title=self.ctx.warc_info.get("description", "Website"),
+            main_page=mask_url(self.seeds[0]),
         )
         roles = {"pages.jsonl": "pages", "index.cdxj": "cdxj"}
         for path in written:
@@ -1195,8 +1200,8 @@ class Crawl:
                 # a page the parser or the recorder cannot handle: note it and go on
                 self.stats.errors += 1
                 frontier.done(item.url, "failed", "error")
-                self.ctx.events.warning(f"{item.url}: {describe_error(exc)}")
-                log.debug("failed to process %s", item.url, exc_info=exc)
+                self.ctx.events.warning(f"{mask_url(item.url)}: {describe_error(exc)}")
+                log.debug("failed to process %s", mask_url(item.url), exc_info=exc)
             finally:
                 self._active -= 1
                 self._since_cookie_save += 1
@@ -1217,6 +1222,7 @@ class Crawl:
         captured = await self._fetch(frontier, item)
         if captured is None:
             return
+        shown = mask_url(url)
         try:
             ids = self._record(captured, kind)
             if kind == "page":
@@ -1227,12 +1233,12 @@ class Crawl:
                 "log",
                 level="debug",
                 message=(
-                    f"{captured.status} {kind} {url} ({captured.size} bytes"
+                    f"{captured.status} {kind} {shown} ({captured.size} bytes"
                     f"{', revisit' if ids['record_type'] == 'revisit' else ''})"
                 ),
             )
             self.ctx.events.progress(
-                "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=url
+                "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=shown
             )
             note = None
             location = captured.location if 300 <= captured.status < 400 else None
@@ -1307,10 +1313,10 @@ class Crawl:
             if first is not None and first != captured.url:
                 # same content under another URL: a trap such as an endless calendar
                 follow = False
-                note = f"dupe:{first}"
+                note = f"dupe:{mask_url(first)}"  # the note goes to the crawl log
         if item.kind == "page":
             page = page_entry(
-                url=captured.url, warc_date=ids["date"], title=parsed.title, status=200
+                url=mask_url(captured.url), warc_date=ids["date"], title=parsed.title, status=200
             )
             if not follow and note is None:
                 page["external"] = True
@@ -1425,13 +1431,14 @@ class Crawl:
         text: str,
         lang: str | None,
     ) -> dict[str, Any]:
+        shown = mask_url(captured.url)
         return {
             "id": new_id("ent"),
             "project_id": self.ctx.project_id,
             "kind": "page",
             "platform": None,
-            "native_id": captured.url,
-            "url": captured.url,
+            "native_id": shown,
+            "url": shown,
             "title": title,
             "text": text or None,
             "lang": lang,
@@ -1494,11 +1501,13 @@ def write_logs(frontier: Frontier, directory: Path) -> list[Path]:
         ("crawl.log.tsv", CRAWL_LOG_HEADER, frontier.crawl_log()),
         ("skipped.tsv", SKIPPED_LOG_HEADER, frontier.skipped_log()),
     ):
+        # the frontier keeps raw URLs for fetching; the logs show them masked (FR-REC-02)
+        urls = {i for i, column in enumerate(header) if column in ("url", "via")}
         path = directory / name
         with path.open("w", encoding="utf-8", newline="") as fh:
             fh.write(_tsv(header))
             for row in rows:
-                fh.write(_tsv(row))
+                fh.write(_tsv([mask_url(v) if i in urls and v else v for i, v in enumerate(row)]))
         written.append(path)
     return written
 

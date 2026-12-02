@@ -43,7 +43,7 @@ from .project import (
 from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .units import parse_duration
-from .warc import MASKED_HEADERS, headers_to_mask
+from .warc import MASKED_HEADERS, headers_to_mask, mask_url
 
 
 @dataclass
@@ -218,7 +218,9 @@ async def _run(request: RunRequest) -> RunResult:
         )
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
         request.events.emit(
-            "log", level="info", message=f"strategy {cls.id} {cls.version}: {target['url']}"
+            "log",
+            level="info",
+            message=f"strategy {cls.id} {cls.version}: {mask_url(str(target['url']))}",
         )
         request.events.state("running")
         async with session() as http:

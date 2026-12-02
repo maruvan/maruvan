@@ -59,6 +59,22 @@ def test_fr_cli_11_queue_errors(tmp_path: Path) -> None:
     assert result.exit_code == 2
 
 
+def test_fr_rec_02_queue_masks_secret_parameters(tmp_path: Path) -> None:
+    capture = tmp_path / "20261202T000000Z-cap_secret.partial"
+    (capture / ".tmp").mkdir(parents=True)
+    frontier = Frontier(capture / ".tmp" / "frontier.sqlite")
+    frontier.add(
+        "http://a.org/feed?api_key=SECRET4242", "page", 1, "http://a.org/?token=SECRET4242"
+    )
+    frontier.close()
+    result = runner.invoke(app, ["captures", "queue", str(capture), "--json"])
+    assert result.exit_code == 0, result.output
+    assert "SECRET4242" not in result.output
+    item = json.loads(result.output)["items"][0]
+    assert item["url"] == "http://a.org/feed?api_key=<masked>"
+    assert item["via"] == "http://a.org/?token=<masked>"
+
+
 def test_fr_crw_09_error_classes() -> None:
     def wrapped(cause: BaseException) -> BaseException:
         try:
