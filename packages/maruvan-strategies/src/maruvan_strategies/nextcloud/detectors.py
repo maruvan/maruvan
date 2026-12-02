@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 import re
 from typing import ClassVar
+from urllib.parse import urlsplit
 
 from maruvan_core.detect import ProbeContext, make_candidate
 from maruvan_core.plugin_api import ResourceCandidate
 
 from .share import Share
+
+NOT_NEXTCLOUD_HOSTS = frozenset({"t.me", "telegram.me", "telegram.dog"})
+"""Hosts whose ``/s/<name>`` links are something else: the Telegram web preview."""
 
 _MARKERS = re.compile(rb"sharingToken|nextcloud|owncloud|oc-dialog|files_sharing", re.IGNORECASE)
 _PASSWORD_FORM = re.compile(rb"/s/[A-Za-z0-9]+/authenticate", re.IGNORECASE)
@@ -26,6 +30,8 @@ class NextcloudDetector:
     def match_url(self, url: str) -> float:
         # the /s/<token> shape is common: the probe confirms the server before the
         # candidate counts, so a confirmed share hides generic page candidates
+        if (urlsplit(url).hostname or "").lower() in NOT_NEXTCLOUD_HOSTS:
+            return 0.0
         return 1.0 if Share.from_url(url) is not None else 0.0
 
     async def probe(self, url: str, ctx: ProbeContext) -> list[ResourceCandidate]:

@@ -15,6 +15,7 @@ browser = ["playwright>=1.49"]
 "file.http" = "maruvan_strategies.file_http:FileHttp"
 "web.site.http" = "maruvan_strategies.web_site_http:WebSiteHttp"
 "web.page.browser" = "maruvan_strategies.web_page_browser:WebPageBrowser"
+"telegram.channel.preview" = "maruvan_strategies.telegram.preview:TelegramChannelPreview"
 "wiki.mediawiki.api" = "maruvan_strategies.wiki.mediawiki:MediaWikiApi"
 "wiki.confluence.api" = "maruvan_strategies.wiki.confluence:ConfluenceApi"
 "wiki.dokuwiki.api" = "maruvan_strategies.wiki.dokuwiki:DokuWikiApi"

@@ -410,6 +410,13 @@ def test_detect_password_share(server: str) -> None:
     assert candidate["strategies"][0]["warnings"]
 
 
+def test_telegram_preview_links_are_not_shares() -> None:
+    from maruvan_strategies.nextcloud.detectors import NextcloudDetector
+
+    assert NextcloudDetector().match_url("https://t.me/s/telegram") == 0.0
+    assert NextcloudDetector().match_url("https://cloud.example.org/s/telegram") == 1.0
+
+
 def test_detect_missing_share(server: str) -> None:
     result = detect_sync(f"{server}/s/Missing12345")
     assert all(c["resource_type"] != "cloud.nextcloud" for c in result["candidates"])

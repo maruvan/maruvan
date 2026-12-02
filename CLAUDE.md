@@ -20,7 +20,10 @@ unless asked.
   FTP on `ftplib`; tests use `tests/ftp_server.py`), `storage.s3.public` in `s3/` (public
   bucket listing without a signature; tests use `tests/s3_server.py`),
   `cloud.nextcloud.public` in `nextcloud/` (public shares over WebDAV; tests use
-  `tests/nextcloud_server.py`). Browser strategies need
+  `tests/nextcloud_server.py`),
+  `telegram.channel.preview` in `telegram/` (HTML of t.me/s/ through the small DOM of
+  `htmltree.py`, no parser dependency; tests use the fake preview of
+  `tests/telegram_fixture.py`). Browser strategies need
   the optional `browser` extra (Playwright); `browser.py` launches an installed Chrome or Edge
   and never downloads a browser by itself.
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
