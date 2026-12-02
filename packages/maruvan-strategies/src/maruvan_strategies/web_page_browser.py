@@ -16,6 +16,7 @@ import io
 import logging
 import time
 from collections import Counter
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
@@ -27,13 +28,14 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core import __version__
 from maruvan_core.context import JobContext
+from maruvan_core.credentials import BROWSER_PROFILE, NAME_PATTERN, BrowserProfile
 from maruvan_core.errors import Blocked, MaruvanError, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import Captured, describe_error
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
-from maruvan_core.warc import mask_url
+from maruvan_core.warc import COOKIE_HEADERS, mask_url
 from maruvan_core.web import WebIndex, index_entry
 
 from . import browser as browsers
@@ -51,6 +53,7 @@ if TYPE_CHECKING:
         BrowserContext,
         FloatRect,
         Page,
+        Playwright,
         Request,
         Response,
         Route,
@@ -124,6 +127,15 @@ class WebPageBrowserOptions(BaseModel):
     save_disallowed_seeds: bool = Field(
         default=False, description="Save pages that robots.txt disallows (ADR-0006)."
     )
+    profile: str | None = Field(
+        default=None,
+        pattern=rf"^{BROWSER_PROFILE}:{NAME_PATTERN}$",
+        description=(
+            "Browser profile with a login: browser_profile:NAME, created by "
+            "`maruvan auth login browser` and listed in the project's credentials, so that "
+            "cookies are masked in WARC (ADR-0016, ADR-0018)."
+        ),
+    )
 
     @field_validator("urls")
     @classmethod
@@ -183,6 +195,11 @@ class WebPageBrowser:
         opts = WebPageBrowserOptions.model_validate(options.model_dump())
         capture = BrowserCapture(ctx, candidate, opts)
         warnings: list[str] = []
+        if capture.profile is not None:
+            warnings.append(
+                f"{capture.profile.ref}: the capture is made with a login and contains "
+                "personal data; cookies are masked in WARC"
+            )
         for url in capture.pages:
             await capture.robots.load(url)
             if not capture.robots.allowed(url):
@@ -196,7 +213,7 @@ class WebPageBrowser:
 
             async with async_playwright() as playwright:
                 browser, channel = await browsers.launch(
-                    playwright, opts.browser, headless=True, proxy=None
+                    playwright, capture.browser_choice, headless=True, proxy=None
                 )
                 browser_info = f"{channel} {browser.version}"
                 await browser.close()
@@ -313,6 +330,12 @@ class BrowserCapture:
         self.stats = Stats()
         self.current: str | None = None
         self.user_agent = ""
+        self.profile: BrowserProfile | None = None
+        """The user's browser profile with a login (FR-AUTH-05), only if listed in credentials."""
+        self.browser_choice: str = opts.browser
+        if opts.profile is not None:
+            self.profile = ctx.credentials.browser_profile(opts.profile)
+            self.browser_choice = browsers.profile_channel(self.profile, opts.browser)
 
     # --- recording ------------------------------------------------------------------------
 
@@ -622,21 +645,70 @@ class BrowserCapture:
     async def _new_context(
         self, browser: Browser, viewport: dict[str, Any], network: dict[str, Any]
     ) -> BrowserContext:
-        options = dict(viewport)
-        context = await browser.new_context(
-            **options,
-            user_agent=self.user_agent,
-            extra_http_headers={str(k): str(v) for k, v in (network.get("headers") or {}).items()},
-            ignore_https_errors=network.get("tls_verify", True) is False,
-            service_workers="block",  # a service worker would answer from its own cache
-            accept_downloads=False,
-        )
+        context = await browser.new_context(**self._context_options(viewport, network))
+        await self._listen(context)
+        return context
+
+    def _context_options(self, viewport: dict[str, Any], network: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **viewport,
+            "user_agent": self.user_agent,
+            "extra_http_headers": {
+                str(k): str(v) for k, v in (network.get("headers") or {}).items()
+            },
+            "ignore_https_errors": network.get("tls_verify", True) is False,
+            "service_workers": "block",  # a service worker would answer from its own cache
+            "accept_downloads": False,
+        }
+
+    async def _listen(self, context: BrowserContext) -> None:
         context.on("request", self._on_request)
         context.on("requestfinished", self._on_finished)
         context.on("requestfailed", self._on_failed)
         context.on("response", self._on_response)
         if self.robots.policy == "all":
             await context.route("**/*", self._robots_route)
+
+    async def _profile_context(
+        self,
+        playwright: Playwright,
+        channel: str,
+        viewport: dict[str, Any],
+        network: dict[str, Any],
+        stack: AsyncExitStack,
+    ) -> BrowserContext:
+        """The user's profile in the browser of the capture (FR-AUTH-05, ADR-0018)."""
+        assert self.profile is not None
+        if not self.ctx.masked_headers >= COOKIE_HEADERS:
+            # the runner masks cookies of a capture with credentials (ADR-0016); a profile
+            # holds the user's session, which must never reach WARC (FR-AUTH-04)
+            raise UsageError(
+                f"{self.profile.ref} needs Cookie and Set-Cookie masked in WARC; "
+                f"list it in the project's credentials"
+            )
+        opened = await stack.enter_async_context(
+            browsers.open_profile(
+                playwright,
+                self.profile,
+                channel,
+                headless=not self.opts.headful,
+                proxy=browsers.proxy_settings(self.proxy),
+                args=browsers.host_resolver_args(network.get("host_overrides")),
+                **self._context_options(viewport, network),
+            )
+        )
+        context = opened.context
+        # the first blank window stays open: closing the last window of a visible browser
+        # may quit it; pages the browser restored from an earlier session are closed
+        for page in context.pages[1:]:
+            await page.close()
+        await self._listen(context)
+        self.profile.update_info(last_used_at=utc_now())
+        self.ctx.events.emit(
+            "log",
+            level="info",
+            message=f"browser profile {self.profile.ref}: cookies are masked in WARC",
+        )
         return context
 
     async def _default_user_agent(self, browser: Browser, viewport: dict[str, Any]) -> str:
@@ -664,7 +736,7 @@ class BrowserCapture:
         async with async_playwright() as playwright:
             browser, channel = await browsers.launch(
                 playwright,
-                self.opts.browser,
+                self.browser_choice,
                 headless=not self.opts.headful,
                 proxy=browsers.proxy_settings(self.proxy),
                 args=browsers.host_resolver_args(network.get("host_overrides")),
@@ -694,11 +766,18 @@ class BrowserCapture:
                     ),
                 )
                 await self._check_robots()
-                context = await self._new_context(browser, viewport, network)
-                tools = await browser.new_context()  # thumbnails; nothing here is recorded
-                tools_page = await tools.new_page()
-                results = []
-                try:
+                async with AsyncExitStack() as stack:
+                    if self.profile is None:
+                        context = await self._new_context(browser, viewport, network)
+                        stack.push_async_callback(context.close)
+                    else:
+                        context = await self._profile_context(
+                            playwright, channel, viewport, network, stack
+                        )
+                    tools = await browser.new_context()  # thumbnails; nothing here is recorded
+                    stack.push_async_callback(tools.close)
+                    tools_page = await tools.new_page()
+                    results = []
                     for n, url in enumerate(self.pages, 1):
                         result = await self._capture_page(context, tools_page, package, n, url)
                         results.append(result)
@@ -709,9 +788,6 @@ class BrowserCapture:
                             bytes_=self.stats.bytes,
                             current=url,
                         )
-                finally:
-                    await context.close()
-                    await tools.close()
             finally:
                 await browser.close()
         return self._finish(package, results, channel, browser_name)
@@ -1006,6 +1082,7 @@ class BrowserCapture:
                 "user_agent": self.user_agent,
                 "browser": browser_name,
                 "viewport": self.opts.viewport,
+                **({"browser_profile": self.profile.ref} if self.profile else {}),
             },
         )
         problems = []

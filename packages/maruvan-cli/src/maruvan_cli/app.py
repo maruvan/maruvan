@@ -6,7 +6,9 @@ The CLI is a thin interface over ``maruvan_core`` (ADR-0010). Every command supp
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import platform
 import signal
 import sys
@@ -19,10 +21,11 @@ import typer
 
 from maruvan_core import PROJECT_FORMATS, __version__
 from maruvan_core.crawlstate import find_crawl, read_queue
+from maruvan_core.credentials import BROWSER_PROFILE, CredentialStore, check_name, parse_ref
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.detect import detect_sync
 from maruvan_core.drafts import choose, draft_project, parse_set_options
-from maruvan_core.errors import MaruvanError
+from maruvan_core.errors import MaruvanError, Unavailable, UsageError
 from maruvan_core.events import Emitter, json_lines_sink
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import (
@@ -45,6 +48,7 @@ from maruvan_core.project import (
 from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.storage import Storage, default_storage_root
+from maruvan_strategies import browser as browsers
 
 from .console import (
     DEBUG,
@@ -68,6 +72,10 @@ project_app = typer.Typer(help="Project files (project.yaml).", no_args_is_help=
 app.add_typer(project_app, name="project")
 captures_app = typer.Typer(help="Captures of a project.", no_args_is_help=True)
 app.add_typer(captures_app, name="captures")
+auth_app = typer.Typer(
+    help="Credentials of this computer: browser profiles with a login.", no_args_is_help=True
+)
+app.add_typer(auth_app, name="auth")
 StorageOption = Annotated[
     Path | None, typer.Option("--storage", envvar="MARUVAN_STORAGE", help="Storage root.")
 ]
@@ -621,6 +629,152 @@ def _format_problem(path: str, problem: dict[str, Any]) -> str:
             location += f":{problem['column']}"
     where = f" (at {problem['path']})" if problem.get("path") else ""
     return f"{location}: {problem['severity']}: {problem['message']}{where}"
+
+
+LOGIN_KINDS_LATER = ("telegram", "google", "microsoft")
+
+
+def _fail(exc: MaruvanError, json_output: bool) -> typer.Exit:
+    if json_output:
+        _print_json({"exit_code": int(exc.exit_code), "message": str(exc)})
+    else:
+        typer.echo(str(exc), err=True)
+    return typer.Exit(int(exc.exit_code))
+
+
+@auth_app.command("login")
+def auth_login(
+    kind: Annotated[str, typer.Argument(help="What to log in to: browser.")],
+    label: Annotated[
+        str,
+        typer.Option(
+            "--label", help="Profile name: the project refers to it as browser_profile:NAME."
+        ),
+    ] = "main",
+    url: Annotated[
+        str | None, typer.Option("--url", help="Page to open, such as the site's login page.")
+    ] = None,
+    browser: Annotated[
+        str, typer.Option("--browser", help="auto, chrome, msedge or chromium.")
+    ] = "auto",
+    timeout: Annotated[
+        int,
+        typer.Option(
+            "--timeout", min=0, help="Close the browser after this many seconds; 0: no limit."
+        ),
+    ] = 1800,
+    json_output: JsonOption = False,
+) -> None:
+    """Log in to a site in a visible browser with a separate profile (FR-AUTH-05).
+
+    You type the password yourself: Maruvan never sees it. The command waits until you
+    close the browser window. The profile stays on this computer, in a folder only your
+    OS user can open; projects refer to it as browser_profile:NAME in `credentials` and in
+    the strategy option `profile`, and their captures mask cookies in WARC.
+    """
+    try:
+        if kind != "browser":
+            if kind in LOGIN_KINDS_LATER:
+                raise UsageError(f"logging in to {kind} is not available yet; use: browser")
+            raise UsageError(f"unknown kind {kind!r}: use browser")
+        name = check_name(label)
+        if url is not None and not url.startswith(("http://", "https://")):
+            raise UsageError("--url must be an http or https address")
+        if browser not in browsers.CHANNELS:
+            raise UsageError("--browser accepts only: " + ", ".join(browsers.CHANNELS))
+        if sys.platform.startswith("linux") and not (
+            os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+        ):
+            raise browsers.BrowserMissing(
+                "logging in needs a visible browser window: run the command in a desktop "
+                "session, then copy the profile folder if needed"
+            )
+        browsers.require_playwright()
+        store = CredentialStore()
+        profile, created = store.create_browser_profile(name)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    typer.echo(
+        f"Opening a browser with the profile {profile.ref} ({profile.path}).\n"
+        "Log in to the site yourself: Maruvan does not see the password. "
+        "Close the browser window when you are done.\n"
+        "Use an account made for archiving, not your personal one: captures contain "
+        "what this account sees (FR-AUTH-08).",
+        err=True,
+    )
+    try:
+        result = asyncio.run(browsers.login(profile, url, browser, timeout=timeout or None))
+    except KeyboardInterrupt:
+        typer.echo("interrupted; the browser was closed", err=True)
+        raise typer.Exit(130) from None
+    except MaruvanError as exc:
+        if created:
+            store.remove_browser_profile(name)
+        raise _fail(exc, json_output) from None
+    document = {
+        **profile.describe(),
+        "created": created,
+        "closed_by_user": result.closed_by_user,
+        "project": {"credentials": [profile.ref], "strategy_options": {"profile": profile.ref}},
+    }
+    if json_output:
+        _print_json(document)
+        return
+    if not result.closed_by_user:
+        typer.echo(
+            "time is up (--timeout): the browser was closed; the login so far is kept",
+            err=True,
+        )
+    typer.echo(
+        "add to the project file:\n"
+        f"  credentials: [{profile.ref}]\n"
+        f"  strategy:\n    options:\n      profile: {profile.ref}",
+        err=True,
+    )
+    typer.echo(f"saved: {profile.ref}")
+
+
+@auth_app.command("list")
+def auth_list(json_output: JsonOption = False) -> None:
+    """List credentials of this computer: browser profiles, never their secrets."""
+    profiles = [profile.describe() for profile in CredentialStore().browser_profiles()]
+    if json_output:
+        _print_json(profiles)
+        return
+    if not profiles:
+        typer.echo("no credentials yet; log in with: maruvan auth login browser --url URL")
+    for item in profiles:
+        hosts = ", ".join(item["hosts"])
+        typer.echo(
+            f"{item['credential']}  {item['browser'] or '':<8} "
+            f"last login {item['last_login_at'] or 'never'}" + (f"  {hosts}" if hosts else "")
+        )
+
+
+@auth_app.command("logout")
+def auth_logout(
+    name: Annotated[str, typer.Argument(help="browser_profile:NAME or NAME.")],
+    json_output: JsonOption = False,
+) -> None:
+    """Delete a browser profile with its login from this computer.
+
+    The session on the site is not ended: log out on the site first if it matters.
+    """
+    try:
+        if ":" in name:
+            kind, name = parse_ref(name)
+            if kind != BROWSER_PROFILE:
+                raise UsageError(f"only {BROWSER_PROFILE} credentials can be removed so far")
+        store = CredentialStore()
+        profile = store.browser_profile(name)
+        if not store.remove_browser_profile(name):
+            raise Unavailable(f"no browser profile {name!r} on this computer")
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json({"credential": profile.ref, "removed": True})
+    else:
+        typer.echo(f"removed: {profile.ref}")
 
 
 def main() -> None:
