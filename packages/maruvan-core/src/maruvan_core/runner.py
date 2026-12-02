@@ -19,6 +19,8 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from . import __version__
 from .context import JobContext
 from .detect import detect
@@ -26,7 +28,7 @@ from .drafts import Policy, choose
 from .errors import MaruvanError, UsageError
 from .events import Emitter, utc_now
 from .exitcodes import ExitCode
-from .http import HttpSession
+from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .package import RESUME_FILE, Artifact, PackageWriter
 from .plugin_api import ResourceCandidate, RunOutput, Strategy
@@ -39,7 +41,8 @@ from .project import (
 )
 from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
-from .warc import headers_to_mask
+from .units import parse_duration
+from .warc import MASKED_HEADERS, headers_to_mask
 
 
 @dataclass
@@ -154,6 +157,9 @@ async def _run(request: RunRequest) -> RunResult:
     )
     user_agent = network.get("user_agent") or f"Maruvan/{__version__}"
     verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
+    timeouts = {**DEFAULT_TIMEOUTS, **(network.get("timeouts") or {})}
+    extra_headers = _extra_headers(network)
+    source_dir = request.path.parent.resolve()  # folder of the project file
     request.events.project = project.data["name"]
 
     def session() -> HttpSession:
@@ -162,6 +168,11 @@ async def _run(request: RunRequest) -> RunResult:
             events=request.events,
             proxy=network.get("proxy") or None,
             verify=verify,
+            timeout=httpx.Timeout(
+                parse_duration(timeouts["read"]), connect=parse_duration(timeouts["connect"])
+            ),
+            response_timeout=parse_duration(timeouts["response"]),
+            headers=extra_headers,
             retries=request.http_retries,
             backoff=request.http_backoff,
         )
@@ -169,7 +180,12 @@ async def _run(request: RunRequest) -> RunResult:
     if request.dry_run:
         async with session() as http:
             ctx = JobContext(
-                project.data.get("id") or "unregistered", "dry-run", http, request.events
+                project.data.get("id") or "unregistered",
+                "dry-run",
+                http,
+                request.events,
+                network=network,
+                project_dir=source_dir,
             )
             plan = await strategy.estimate(ctx, candidate, options)
         return RunResult(
@@ -217,9 +233,21 @@ async def _run(request: RunRequest) -> RunResult:
                     "description": str(project.data["title"]),
                     "maruvan-project": project_id,
                     "maruvan-strategy": f"{cls.id} {cls.version}",
+                    # FR-REC-01: how payloads were requested and what the WARC holds
+                    "maruvan-http": "HTTP/1.1, Accept-Encoding: identity; payloads as received",
+                    **(
+                        {
+                            "maruvan-request-headers": "; ".join(
+                                f"{name}: {value}" for name, value in extra_headers.items()
+                            )
+                        }
+                        if extra_headers
+                        else {}
+                    ),
                 },
                 resume=resume,
                 masked_headers=masked_headers,
+                project_dir=source_dir,
             )
             cookies = "masked" if "set-cookie" in masked_headers else "recorded as they are"
             request.events.emit(
@@ -396,6 +424,17 @@ def _manifest(
     if data.get("operator"):
         manifest["operator"] = {"label": data["operator"]}
     return manifest
+
+
+def _extra_headers(network: Mapping[str, Any]) -> dict[str, str]:
+    """``network.headers`` without secrets: those come only from credentials (FR-NET-10)."""
+    headers = {str(k): str(v) for k, v in (network.get("headers") or {}).items()}
+    forbidden = sorted(name for name in headers if name.lower() in MASKED_HEADERS)
+    if forbidden:
+        raise UsageError(
+            f"network.headers must not set {', '.join(forbidden)}: secrets go to credentials"
+        )
+    return headers
 
 
 def _strings(value: Any) -> list[str]:

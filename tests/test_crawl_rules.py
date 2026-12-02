@@ -109,3 +109,55 @@ def test_fr_crw_04_rules_match() -> None:
     assert rules.match("http://example.org/css/css/css/a.css") == "global"
     assert rules.match("https://www.facebook.com/sharer.php?u=x") == "global"
     assert rules.match("http://example.org/news/2024/") is None
+
+
+# --- FR-CRW-07, FR-CRW-08, FR-CRW-11 -----------------------------------------------------
+
+
+def test_fr_crw_07_type_filter() -> None:
+    from maruvan_strategies.filetypes import TypeFilter, check_rule
+
+    skip = TypeFilter(["video", "image/*", ".iso"], [])
+    assert skip.by_url("http://a/films/x.MP4?y=1") == "skip_type:video"
+    assert skip.by_url("http://a/disk.iso") == "skip_type:.iso"
+    assert skip.by_url("http://a/photo.jpg") == "skip_type:image/*"
+    assert skip.by_url("http://a/page") is None and skip.by_url("http://a/doc.pdf") is None
+    assert skip.by_mime("video/webm") == "skip_type:video"
+    assert skip.by_mime("text/html") is None
+    accept = TypeFilter([], ["application/pdf", ".csv"])
+    assert accept.by_url("http://a/x.png") == "accept_types"
+    assert accept.by_url("http://a/x.pdf") is None and accept.by_url("http://a/data.csv") is None
+    assert accept.by_url("http://a/index.html") is None and accept.by_url("http://a/x") is None
+    assert accept.by_mime("image/png") == "accept_types"
+    assert accept.by_mime("text/csv") is None and accept.by_mime("text/html") is None
+    with pytest.raises(ValueError):
+        check_rule("videos")
+
+
+def test_fr_crw_08_session_params() -> None:
+    from maruvan_strategies.sessionids import is_session_param, strip_path
+
+    assert is_session_param("JSESSIONID", "anything")
+    assert is_session_param("PHPSESSID", "0123456789abcdef0123456789")
+    assert is_session_param("sid", "0123456789ABCDEF0123456789abcdef")
+    assert not is_session_param("sid", "5")  # a short sid of a site stays
+    assert is_session_param("ASPSESSIONIDQQGGGNCG", "LBEAJHFDOFNFJJIHFAGAEBMM")
+    assert is_session_param("CFID", "1234") and is_session_param("osCsid", "a" * 26)
+    assert not is_session_param("page", "2")
+    assert strip_path("/a;jsessionid=XYZ/b;JSESSIONID=1") == "/a/b"
+
+
+def test_fr_crw_11_ranges() -> None:
+    from maruvan_core.errors import UsageError
+    from maruvan_strategies.seeds import expand, expand_all
+
+    assert expand("http://a/p/{1..3}") == ["http://a/p/1", "http://a/p/2", "http://a/p/3"]
+    assert expand("http://a/{08..10}") == ["http://a/08", "http://a/09", "http://a/10"]
+    assert expand("http://a/{2..1}/{1..2}") == [
+        "http://a/2/1",
+        "http://a/2/2",
+        "http://a/1/1",
+        "http://a/1/2",
+    ]
+    with pytest.raises(UsageError):
+        expand_all(["http://a/{1..1000000000}"], 10_000)  # refused before expanding

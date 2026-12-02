@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import fnmatch
+import gzip
 import json
 import logging
 import re
 import sqlite3
 import time
+import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,19 +19,23 @@ from typing import Any, ClassVar, Literal
 from urllib.parse import unquote, urldefrag, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
-import httpx
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
 from maruvan_core.errors import UsageError
-from maruvan_core.http import Captured, describe_error
+from maruvan_core.events import utc_now
+from maruvan_core.http import DEFAULT_TIMEOUTS, Captured, describe_error, error_class
 from maruvan_core.ids import new_id
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.units import parse_duration
 from maruvan_core.web import WebIndex, index_entry, page_entry
 
+from . import seeds as seed_lists
 from .encoding import css_encoding, decode, encode_url, html_encoding, normalize
+from .filetypes import TypeFilter, check_rule
 from .htmlparse import parse_css, parse_html, parse_sitemap, robots_sitemaps
-from .ignoresets import DEFAULT_SETS, IgnoreRules, available
+from .ignoresets import DEFAULT_SETS, IgnoreRules, available, load
+from .sessionids import is_session_param, strip_path
 
 log = logging.getLogger(__name__)
 
@@ -38,9 +44,10 @@ DEFAULT_STRIP = ["utm_*", "fbclid", "gclid", "yclid", "_openstat"]
 MAX_URL_LENGTH = 2048
 MAX_PATH_DEPTH = 20
 MAX_CRAWL_DELAY = 30.0
-CRAWL_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
-CRAWL_RETRIES = 1
+AUX_RETRIES = 1  # robots.txt and sitemaps; queued URLs are retried later (FR-CRW-09)
+MAX_RETRY_DELAY = 600.0
 DEAD_HOST_FAILURES = 2
+COOKIE_SAVE_EVERY = 20
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 ROBOTS_AGENT = "Maruvan"
 
@@ -87,6 +94,43 @@ class WebSiteHttpOptions(BaseModel):
         default=list(DEFAULT_SETS),
         description="Named sets of URL patterns to skip (FR-CRW-04); [] turns them off.",
     )
+    external_links: Literal["none", "depth1"] = Field(
+        default="none",
+        description="depth1: also save pages of other sites linked from the scope (FR-CRW-06).",
+    )
+    skip_types: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Types to skip: video, audio, archive, disk_image, executable, a MIME type "
+            "such as image/* or an extension such as .iso (FR-CRW-07)."
+        ),
+    )
+    accept_types: list[str] = Field(
+        default_factory=list,
+        description="If set, only these types are saved besides HTML pages (FR-CRW-07).",
+    )
+    stream_limit: str = Field(
+        default="60s",
+        pattern=r"^[0-9]+(s|m|h)$",
+        description="Endless audio and video streams are cut after this time (FR-CRW-07).",
+    )
+    strip_session_ids: bool = Field(
+        default=True, description="Remove session ids such as ;jsessionid= (FR-CRW-08)."
+    )
+    max_retries: int = Field(
+        default=2,
+        ge=0,
+        le=10,
+        description="Deferred retries of timeouts, network errors, retry_statuses (FR-CRW-09).",
+    )
+    retry_statuses: list[int] = Field(
+        default_factory=lambda: [429, 500, 502, 503, 504],
+        description="HTTP statuses retried later in the crawl (FR-CRW-09).",
+    )
+    seeds_file: str | None = Field(
+        default=None,
+        description="File of start URLs next to project.yaml, one per line (FR-CRW-11).",
+    )
     strip_params: list[str] = Field(default_factory=lambda: list(DEFAULT_STRIP))
     save_disallowed_seeds: bool = Field(
         default=False, description="Save start URLs that robots.txt disallows (ADR-0006)."
@@ -107,6 +151,11 @@ class WebSiteHttpOptions(BaseModel):
         if unknown:
             raise ValueError(f"unknown ignore sets {unknown}; available: {available()}")
         return value
+
+    @field_validator("skip_types", "accept_types")
+    @classmethod
+    def _known_types(cls, value: list[str]) -> list[str]:
+        return [check_rule(rule) for rule in value]
 
 
 class WebSiteHttp:
@@ -173,6 +222,7 @@ class WebSiteHttp:
             "robots_policy": crawl.robots_policy,
             "estimate": {"pages": pages, "requests": None, "bytes": None},
             "limits": {"max_pages": opts.max_pages, "max_bytes": int(opts.max_bytes)},
+            "rules": crawl.rules(),
             "warnings": warnings,
         }
 
@@ -222,20 +272,35 @@ class Frontier:
 
     Queue, index entries, pages, entities and payload digests survive ``kill -9``:
     the connection is in autocommit mode with WAL, so a new run continues the crawl.
+    ``maruvan captures queue`` reads the ``urls`` table while the crawl runs (FR-CLI-11).
     """
 
     SCHEMA = (
         "CREATE TABLE IF NOT EXISTS urls (id INTEGER PRIMARY KEY, url TEXT UNIQUE, kind TEXT,"
         " depth INTEGER, via TEXT, state TEXT DEFAULT 'queued', reason TEXT,"
-        " hops INTEGER DEFAULT 0, redirects INTEGER DEFAULT 0)",
+        " hops INTEGER DEFAULT 0, redirects INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0,"
+        " not_before REAL, ts TEXT)",
         "CREATE TABLE IF NOT EXISTS seeds (url TEXT PRIMARY KEY)",
+        "CREATE TABLE IF NOT EXISTS offsite (url TEXT PRIMARY KEY, via TEXT, reason TEXT, ts TEXT)",
         "CREATE TABLE IF NOT EXISTS cdx (id INTEGER PRIMARY KEY, surt TEXT, ts TEXT, data TEXT)",
         "CREATE TABLE IF NOT EXISTS pages (id INTEGER PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS digests (digest TEXT PRIMARY KEY, url TEXT, date TEXT)",
         "CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY, url TEXT, kind TEXT,"
-        " status INTEGER, bytes INTEGER, record_type TEXT)",
+        " status INTEGER, bytes INTEGER, record_type TEXT, ts TEXT, mime TEXT, ip TEXT,"
+        " truncated TEXT)",
     )
+    # columns added after the first release: a frontier of an earlier version gets them
+    COLUMNS: ClassVar[dict[str, dict[str, str]]] = {
+        "urls": {
+            "hops": "INTEGER DEFAULT 0",
+            "redirects": "INTEGER DEFAULT 0",
+            "attempts": "INTEGER DEFAULT 0",
+            "not_before": "REAL",
+            "ts": "TEXT",
+        },
+        "results": {"ts": "TEXT", "mime": "TEXT", "ip": "TEXT", "truncated": "TEXT"},
+    }
 
     def __init__(self, path: Path) -> None:
         self.db = sqlite3.connect(path, isolation_level=None)
@@ -243,10 +308,11 @@ class Frontier:
         self.db.execute("PRAGMA synchronous=NORMAL")
         for statement in self.SCHEMA:
             self.db.execute(statement)
-        columns = {row[1] for row in self.db.execute("PRAGMA table_info(urls)")}
-        for column in ("hops", "redirects"):
-            if column not in columns:  # a frontier written by an earlier version
-                self.db.execute(f"ALTER TABLE urls ADD COLUMN {column} INTEGER DEFAULT 0")
+        for table, wanted in self.COLUMNS.items():
+            columns = {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}
+            for column, kind in wanted.items():
+                if column not in columns:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.resumed = bool(self.db.execute("SELECT COUNT(*) FROM urls").fetchone()[0])
         # URLs in flight when the previous run stopped are fetched again
         self.db.execute("UPDATE urls SET state = 'queued' WHERE state = 'active'")
@@ -279,10 +345,21 @@ class Frontier:
             (digest, url, date),
         )
 
-    def add_result(self, url: str, kind: str, status: int, size: int, record_type: str) -> None:
+    def add_result(self, captured: Captured, kind: str, record_type: str, ts: str) -> None:
         self.db.execute(
-            "INSERT INTO results (url, kind, status, bytes, record_type) VALUES (?, ?, ?, ?, ?)",
-            (url, kind, status, size, record_type),
+            "INSERT INTO results (url, kind, status, bytes, record_type, ts, mime, ip, truncated)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                captured.url,
+                kind,
+                captured.status,
+                captured.size,
+                record_type,
+                ts,
+                captured.mime,
+                captured.ip,
+                captured.truncated,
+            ),
         )
 
     def cdx_rows(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -344,23 +421,55 @@ class Frontier:
 
     def skip(self, url: str, kind: str, depth: int, via: str | None, reason: str) -> None:
         self.db.execute(
-            "INSERT OR IGNORE INTO urls (url, kind, depth, via, state, reason)"
-            " VALUES (?, ?, ?, ?, 'skipped', ?)",
-            (url, kind, depth, via, reason),
+            "INSERT OR IGNORE INTO urls (url, kind, depth, via, state, reason, ts)"
+            " VALUES (?, ?, ?, ?, 'skipped', ?, ?)",
+            (url, kind, depth, via, reason, utc_now()),
         )
 
-    def take(self) -> Item | None:
+    def offsite(self, url: str, via: str | None, reason: str) -> None:
+        """A link not queued because of the scope: only logged (FR-CRW-10).
+
+        Kept apart from ``urls`` so the same URL can still be queued as a requisite.
+        """
+        self.db.execute(
+            "INSERT OR IGNORE INTO offsite (url, via, reason, ts) VALUES (?, ?, ?, ?)",
+            (url, via, reason, utc_now()),
+        )
+
+    def take(self, now: float) -> Item | None:
+        # retried URLs (more attempts) go after the others (FR-CRW-09)
         row = self.db.execute(
-            "SELECT id, url, kind, depth, hops, redirects FROM urls WHERE state = 'queued'"
-            " ORDER BY kind = 'page', id LIMIT 1"
+            "SELECT id, url, kind, depth, hops, redirects, attempts FROM urls"
+            " WHERE state = 'queued' AND (not_before IS NULL OR not_before <= ?)"
+            " ORDER BY attempts, kind = 'page', id LIMIT 1",
+            (now,),
         ).fetchone()
         if row is None:
             return None
         self.db.execute("UPDATE urls SET state = 'active' WHERE id = ?", (row[0],))
-        return Item(row[1], row[2], int(row[3]), int(row[4] or 0), int(row[5] or 0))
+        return Item(
+            row[1], row[2], int(row[3]), int(row[4] or 0), int(row[5] or 0), int(row[6] or 0)
+        )
+
+    def next_retry(self) -> float | None:
+        """Time of the earliest deferred retry, if one is waiting."""
+        row = self.db.execute(
+            "SELECT MIN(not_before) FROM urls WHERE state = 'queued' AND not_before IS NOT NULL"
+        ).fetchone()
+        return float(row[0]) if row and row[0] is not None else None
+
+    def defer(self, url: str, not_before: float, reason: str) -> None:
+        self.db.execute(
+            "UPDATE urls SET state = 'queued', attempts = attempts + 1, not_before = ?,"
+            " reason = ?, ts = ? WHERE url = ?",
+            (not_before, reason, utc_now(), url),
+        )
 
     def done(self, url: str, state: str = "done", reason: str | None = None) -> None:
-        self.db.execute("UPDATE urls SET state = ?, reason = ? WHERE url = ?", (state, reason, url))
+        self.db.execute(
+            "UPDATE urls SET state = ?, reason = ?, ts = ? WHERE url = ?",
+            (state, reason, utc_now(), url),
+        )
 
     def queued(self) -> int:
         return int(
@@ -370,8 +479,34 @@ class Frontier:
     def skipped(self) -> dict[str, int]:
         rows = self.db.execute(
             "SELECT reason, COUNT(*) FROM urls WHERE state = 'skipped' GROUP BY reason"
+            " UNION ALL SELECT reason, COUNT(*) FROM offsite"
+            " WHERE url NOT IN (SELECT url FROM urls) GROUP BY reason"
         )
-        return {str(reason): int(count) for reason, count in rows}
+        counts: Counter[str] = Counter()
+        for reason, count in rows:
+            counts[str(reason)] += int(count)
+        return dict(counts)
+
+    def crawl_log(self) -> list[tuple[Any, ...]]:
+        """Rows of ``logs/crawl.log.tsv``: fetched URLs, then failed ones."""
+        fetched = self.db.execute(
+            "SELECT r.ts, r.status, r.bytes, r.mime, r.ip, r.url, u.via, u.depth, r.kind,"
+            " r.record_type, r.truncated FROM results r LEFT JOIN urls u ON u.url = r.url"
+            " ORDER BY r.id"
+        ).fetchall()
+        failed = self.db.execute(
+            "SELECT ts, '-', 0, '', '', url, via, depth, kind, '', reason FROM urls"
+            " WHERE state = 'failed' ORDER BY ts, id"
+        ).fetchall()
+        return [*fetched, *failed]
+
+    def skipped_log(self) -> list[tuple[Any, ...]]:
+        """Rows of ``logs/skipped.tsv``: URLs not saved and why."""
+        return self.db.execute(
+            "SELECT ts, url, via, reason FROM urls WHERE state = 'skipped'"
+            " UNION ALL SELECT ts, url, via, reason FROM offsite"
+            " WHERE url NOT IN (SELECT url FROM urls) ORDER BY 1, 2"
+        ).fetchall()
 
     def close(self) -> None:
         self.db.close()
@@ -386,6 +521,7 @@ class Item:
     depth: int
     hops: int = 0
     redirects: int = 0
+    attempts: int = 0
 
 
 @dataclass
@@ -416,9 +552,16 @@ class Crawl:
             float(network.get("per_host_rps") or 2.0), int(network.get("per_host_connections") or 2)
         )
         raw_seeds = [candidate.canonical_url, *opts.seeds]
-        self.seeds: list[str] = [c for u in raw_seeds if (c := self.canonical(u)) is not None]
+        if opts.seeds_file:
+            raw_seeds += seed_lists.read_file(ctx.project_dir, opts.seeds_file)
+        expanded = seed_lists.expand_all(raw_seeds, opts.max_pages)  # FR-CRW-11
+        seeds = [c for u in expanded if (c := self.canonical(u)) is not None]
+        self.seeds: list[str] = list(dict.fromkeys(seeds))
         if not self.seeds:
             raise UsageError("no valid start URL")
+        self.types = TypeFilter(opts.skip_types, opts.accept_types)
+        self.stream_limit = parse_duration(opts.stream_limit)
+        self._since_cookie_save = 0
         self.scope = (
             opts.scope
             if opts.scope != "auto"
@@ -441,27 +584,23 @@ class Crawl:
         self._active = 0
         self._host_failures: Counter[str] = Counter()
         self.dead_hosts: set[str] = set()
-        self._failed: set[str] = set()
         self._variants: Counter[tuple[str, str]] = Counter()
         self.stats = Stats()
 
     # --- URL rules ---------------------------------------------------------------------
 
-    def canonical(self, url: str) -> str | None:
+    def canonical(self, url: str, *, sessions: bool = True) -> str | None:
         # percent escapes of the query are kept as they are: they may be in the
         # encoding of the page the link comes from (FR-CRW-03)
         url, _ = urldefrag(encode_url(url.strip()))
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return None
+        strip_sessions = sessions and self.opts.strip_session_ids
         query = "&".join(
             pair
             for pair in parts.query.split("&")
-            if pair
-            and not any(
-                fnmatch.fnmatch(unquote(pair.split("=", 1)[0]).lower(), pattern)
-                for pattern in self.opts.strip_params
-            )
+            if pair and not self._stripped(pair, strip_sessions)
         )
         netloc = parts.hostname.lower()
         if parts.port and not (
@@ -469,7 +608,59 @@ class Crawl:
             or (parts.scheme == "https" and parts.port == 443)
         ):
             netloc += f":{parts.port}"
-        return urlunsplit((parts.scheme, netloc, parts.path or "/", query, ""))
+        path = strip_path(parts.path) if strip_sessions else parts.path
+        return urlunsplit((parts.scheme, netloc, path or "/", query, ""))
+
+    def _stripped(self, pair: str, sessions: bool) -> bool:
+        name, _, value = pair.partition("=")
+        name = unquote(name)
+        if any(fnmatch.fnmatch(name.lower(), pattern) for pattern in self.opts.strip_params):
+            return True
+        return sessions and is_session_param(name, unquote(value))
+
+    def rules(self) -> dict[str, Any]:
+        """The crawl rules after expansion, shown by ``--dry-run`` (FR-CRW-12)."""
+        opts = self.opts
+        area: dict[str, Any] = {"hosts": sorted(self.scope_netlocs)}
+        if self.scope == "prefix":
+            area["prefixes"] = sorted(f"{n}{p}" for n, p in self.prefixes)
+        elif self.scope == "domain":
+            area["domains"] = sorted(self.domains)
+        elif self.scope == "page":
+            area["pages"] = sorted(self.seed_urls)
+        network = self.ctx.network or {}
+        return {
+            "scope": self.scope,
+            **area,
+            "seeds": len(self.seeds),
+            "include": opts.include,
+            "exclude": opts.exclude,
+            "ignore_sets": [
+                {"id": name, "patterns": len(load(name).patterns), "source": load(name).source}
+                for name in opts.ignore_sets
+            ],
+            "strip_params": opts.strip_params,
+            "strip_session_ids": opts.strip_session_ids,
+            "skip_types": opts.skip_types,
+            "accept_types": opts.accept_types,
+            "stream_limit": opts.stream_limit,
+            "requisites_depth": opts.requisites_depth,
+            "external_requisites": opts.external_requisites,
+            "external_links": opts.external_links,
+            "max_redirects": opts.max_redirects,
+            "max_retries": opts.max_retries,
+            "retry_statuses": opts.retry_statuses,
+            "robots_policy": self.robots_policy,
+            "timeouts": {**DEFAULT_TIMEOUTS, **(network.get("timeouts") or {})},
+            "limits": {
+                "max_pages": opts.max_pages,
+                "max_bytes": int(opts.max_bytes),
+                "max_duration": opts.max_duration,
+                "max_file_bytes": int(opts.max_file_bytes),
+                "max_depth": opts.max_depth,
+                "max_query_variants": opts.max_query_variants,
+            },
+        }
 
     def _extend_scope(self, url: str) -> None:
         parts = urlsplit(url)
@@ -623,25 +814,76 @@ class Crawl:
             await self.limiter.wait_turn(host)
             try:
                 captured = await self.ctx.http.capture(
-                    url,
-                    max_bytes=int(self.opts.max_file_bytes),
-                    timeout=CRAWL_TIMEOUT,
-                    retries=CRAWL_RETRIES,
+                    url, max_bytes=int(self.opts.max_file_bytes), retries=AUX_RETRIES
                 )
             except Exception as exc:
                 self.stats.errors += 1
-                self._failed.add(url)
-                self._host_failures[host] += 1
-                if self._host_failures[host] >= DEAD_HOST_FAILURES and host not in self.dead_hosts:
-                    # stop waiting on a host that does not answer (firewall, dead CDN)
-                    self.dead_hosts.add(host)
-                    self.ctx.events.warning(
-                        f"{host} does not respond; its remaining URLs are skipped"
-                    )
+                self._host_failed(host, error_class(exc))
                 self.ctx.events.warning(f"{url}: {describe_error(exc)}")
                 return None
         self._host_failures[host] = 0
         return captured, self._record(captured, kind)
+
+    def _host_failed(self, host: str, error: str) -> None:
+        """Count a failure; a host that does not resolve or answer is given up (FR-CRW-09)."""
+        self._host_failures[host] += 1
+        dead = error == "dns" or self._host_failures[host] >= DEAD_HOST_FAILURES
+        if dead and host not in self.dead_hosts:
+            # stop waiting on a host that does not answer (firewall, dead CDN, lost domain)
+            self.dead_hosts.add(host)
+            self.ctx.events.warning(f"{host} does not respond; its remaining URLs are skipped")
+
+    async def _fetch(self, frontier: Frontier, item: Item) -> Captured | None:
+        """Fetch a queued URL. ``None``: the URL is settled (failed, skipped or deferred)."""
+        url = item.url
+        host = urlsplit(url).netloc.lower()
+        if host in self.dead_hosts:
+            frontier.done(url, "skipped", "host_unreachable")
+            return None
+        async with self.limiter.semaphore(host):
+            await self.limiter.wait_turn(host)
+            try:
+                captured = await self.ctx.http.capture(
+                    url,
+                    max_bytes=int(self.opts.max_file_bytes),
+                    retries=0,
+                    check=self._check_type,
+                    stream_limit=self.stream_limit,
+                )
+            except Exception as exc:
+                error = error_class(exc)
+                self._host_failed(host, error)
+                retry = error in ("timeout", "network") and host not in self.dead_hosts
+                if retry and item.attempts < self.opts.max_retries:
+                    frontier.defer(url, time.time() + self._retry_delay(item, None), error)
+                    return None
+                self.stats.errors += 1
+                frontier.done(url, "failed", f"failed:{error}")
+                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
+                return None
+        self._host_failures[host] = 0
+        if captured.rejected:
+            captured.body_path.unlink(missing_ok=True)
+            frontier.done(url, "skipped", captured.rejected)
+            return None
+        if captured.status in self.opts.retry_statuses and item.attempts < self.opts.max_retries:
+            captured.body_path.unlink(missing_ok=True)
+            delay = self._retry_delay(item, captured.header("retry-after"))
+            frontier.defer(url, time.time() + delay, f"status:{captured.status}")
+            return None
+        return captured
+
+    def _check_type(self, response: Captured) -> str | None:
+        # only a successful body is judged by type: redirects and errors pass as they are
+        return self.types.by_mime(response.mime) if 200 <= response.status < 300 else None
+
+    def _retry_delay(self, item: Item, retry_after: str | None) -> float:
+        try:
+            asked = float(retry_after) if retry_after else 0.0
+        except ValueError:
+            asked = 0.0
+        backoff = self.ctx.http.backoff * 2**item.attempts
+        return float(min(max(asked, backoff), MAX_RETRY_DELAY))
 
     def _record(self, captured: Captured, kind: str) -> dict[str, str]:
         recorder = self.ctx.recorder
@@ -665,6 +907,7 @@ class Crawl:
                 payload_digest=digest,
                 refers_to_url=previous[0],
                 refers_to_date=previous[1],
+                ip_address=captured.ip,
             )
             record_type = "revisit"
         else:
@@ -679,7 +922,8 @@ class Crawl:
                     response_headers=captured.response_headers,
                     payload=payload,
                     payload_length=captured.size,
-                    truncated="length" if captured.truncated else None,
+                    truncated=captured.truncated,
+                    ip_address=captured.ip,
                 )
             record_type = "response"
             if captured.status == 200 and captured.size > 0:
@@ -698,7 +942,7 @@ class Crawl:
                 record_type=record_type,
             )
         )
-        self.frontier.add_result(captured.url, kind, captured.status, captured.size, record_type)
+        self.frontier.add_result(captured, kind, record_type, ids["date"][:19] + "Z")
         ids["record_type"] = record_type
         return ids
 
@@ -722,8 +966,15 @@ class Crawl:
         limits = Limits(
             max_pages=self.opts.max_pages,
             max_bytes=int(self.opts.max_bytes),
-            deadline=time.monotonic() + _seconds(self.opts.max_duration),
+            deadline=time.monotonic() + parse_duration(self.opts.max_duration),
         )
+        self.cookie_path = package.tmp / "cookies.lwp"  # FR-NET-11: survives a resume
+        if resuming:
+            restored = self.ctx.http.load_cookies(self.cookie_path)
+            if restored:
+                self.ctx.events.emit(
+                    "log", level="debug", message=f"cookie jar restored: {restored} cookies"
+                )
         try:
             for url in frontier.seed_rows():  # targets of seed redirects of an earlier run
                 self._extend_scope(url)
@@ -771,17 +1022,22 @@ class Crawl:
             index.entries = frontier.cdx_rows()
             index.pages = frontier.page_rows()
             entities = frontier.entity_rows()
+            logs = write_logs(frontier, package.data / "web" / "logs")
         finally:
+            self.ctx.http.save_cookies(self.cookie_path)
             frontier.close()
         recorder = self.ctx.recorder
         if recorder is not None:
             recorder.close()
+        # logs are written first: the datapackage of the WACZ lists them (FR-CRW-10)
         written = index.write(
             title=self.ctx.warc_info.get("description", "Website"), main_page=self.seeds[0]
         )
         roles = {"pages.jsonl": "pages", "index.cdxj": "cdxj"}
         for path in written:
             package.register(path.relative_to(package.data).as_posix(), roles.get(path.name, "raw"))
+        for path in logs:
+            package.register(path.relative_to(package.data).as_posix(), "log")
         partial = limits.stop_reason is not None
         coverage: dict[str, Any] = {
             "complete": not partial,
@@ -827,8 +1083,13 @@ class Crawl:
                     limits.stop_reason = "max_duration"
             if limits.stop_reason is not None:
                 return
-            item = frontier.take()
+            item = frontier.take(time.time())
             if item is None:
+                retry_at = frontier.next_retry()
+                if retry_at is not None:
+                    # deferred retries are waiting (FR-CRW-09)
+                    await asyncio.sleep(min(max(retry_at - time.time(), 0.01), 1.0))
+                    continue
                 # other workers may still add URLs: wait a little before giving up
                 idle_rounds += 1
                 if idle_rounds > 20 or self._active == 0:
@@ -847,6 +1108,10 @@ class Crawl:
                 log.debug("failed to process %s", item.url, exc_info=exc)
             finally:
                 self._active -= 1
+                self._since_cookie_save += 1
+                if self._since_cookie_save >= COOKIE_SAVE_EVERY:
+                    self._since_cookie_save = 0
+                    self.ctx.http.save_cookies(self.cookie_path)
 
     async def _process(self, frontier: Frontier, item: Item) -> None:
         url, kind = item.url, item.kind
@@ -858,16 +1123,11 @@ class Crawl:
             ):
                 frontier.done(url, "skipped", "robots.txt")
                 return
-        result = await self._capture_and_record(url, kind)
-        if result is None:
-            host = urlsplit(url).netloc.lower()
-            if url not in self._failed and host in self.dead_hosts:
-                frontier.done(url, "skipped", "host_unreachable")
-            else:
-                frontier.done(url, "failed", "network")
+        captured = await self._fetch(frontier, item)
+        if captured is None:
             return
-        captured, ids = result
         try:
+            ids = self._record(captured, kind)
             if kind == "page":
                 self.stats.pages += 1
             else:
@@ -889,7 +1149,7 @@ class Crawl:
             elif captured.status == 200 and captured.mime in HTML_TYPES:
                 self._html(frontier, item, captured, ids)
             elif captured.status == 200 and captured.mime == "text/css":
-                data = captured.body_path.read_bytes()
+                data = _decoded(captured)
                 css = decode(data, css_encoding(data, captured.header("content-type")))
                 for link in parse_css(css, captured.url):
                     self._enqueue(frontier, link, "requisite", item.depth, url, hops=item.hops + 1)
@@ -900,19 +1160,22 @@ class Crawl:
     def _html(
         self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
     ) -> None:
-        data = captured.body_path.read_bytes()
+        data = _decoded(captured)
         encoding = html_encoding(data, captured.header("content-type"), self.encoding)
         parsed = parse_html(decode(data, encoding), captured.url, encoding)
+        # outside the scope (redirect targets, external pages, requisites such as frames)
+        # only requisites are taken, links to pages are not followed (FR-CRW-01, 02, 06)
+        follow = self.in_area(item.url)
         if item.kind == "page":
-            frontier.add_page(
-                page_entry(url=captured.url, warc_date=ids["date"], title=parsed.title, status=200)
+            page = page_entry(
+                url=captured.url, warc_date=ids["date"], title=parsed.title, status=200
             )
+            if not follow:
+                page["external"] = True
+            frontier.add_page(page)
             frontier.add_entity(
                 self._page_entity(captured, ids, parsed.title, parsed.text, parsed.lang)
             )
-        # outside the scope (redirect targets, requisites such as frames) only requisites
-        # are taken, links to pages are not followed (FR-CRW-01, FR-CRW-02)
-        follow = self.in_area(item.url)
         for link, link_kind in parsed.links:
             if link_kind == "page":
                 if follow:
@@ -922,7 +1185,11 @@ class Crawl:
 
     def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:
         target = self.canonical(location)
-        if target is None:
+        sessions = True
+        if target == item.url:
+            # the server sends back to the URL with its session id: take it as it is
+            target, sessions = self.canonical(location, sessions=False), False
+        if target is None or target == item.url:
             return
         if item.redirects >= self.opts.max_redirects:
             frontier.skip(target, item.kind, item.depth, item.url, "max_redirects")
@@ -938,6 +1205,7 @@ class Crawl:
             hops=item.hops,
             redirects=item.redirects + 1,
             redirect=True,
+            sessions=sessions,
         )
 
     def _enqueue(
@@ -951,14 +1219,23 @@ class Crawl:
         hops: int = 0,
         redirects: int = 0,
         redirect: bool = False,
+        sessions: bool = True,
     ) -> None:
-        url = self.canonical(raw)
+        url = self.canonical(raw, sessions=sessions)
         if url is None:
             return
         excluded = bool(self.exclude) and any(p.search(url) for p in self.exclude)
         if kind == "page":
-            # the target of a redirect is fetched even outside the scope (FR-CRW-01)
-            if not (self.in_scope(url) or (redirect and not excluded)):
+            # the target of a redirect is fetched even outside the scope (FR-CRW-01);
+            # with external_links: depth1, so is a page another site links to (FR-CRW-06)
+            linked = (
+                self.opts.external_links == "depth1"
+                and via not in (None, "sitemap")
+                and not self.in_area(url)
+            )
+            if not (self.in_scope(url) or ((redirect or linked) and not excluded)):
+                if not self.in_area(url) or excluded:
+                    frontier.offsite(url, via, "exclude" if excluded else "out_of_scope")
                 return
             if self.opts.max_depth and depth > self.opts.max_depth:
                 frontier.skip(url, kind, depth, via, "max_depth")
@@ -966,10 +1243,15 @@ class Crawl:
         else:
             external = urlsplit(url).netloc.lower() not in self.scope_netlocs
             if (external and not self.opts.external_requisites) or excluded:
+                frontier.offsite(url, via, "exclude" if excluded else "external_requisites")
                 return
             if hops > self.opts.requisites_depth:
                 frontier.skip(url, kind, depth, via, "requisites_depth")
                 return
+        by_type = self.types.by_url(url)
+        if by_type:
+            frontier.skip(url, kind, depth, via, by_type)
+            return
         ignored = self.ignore.match(url)
         if ignored:
             frontier.skip(url, kind, depth, via, f"ignore:{ignored}")
@@ -1017,9 +1299,59 @@ class Crawl:
         }
 
 
-def _seconds(duration: str) -> float:
-    value, unit = int(duration[:-1]), duration[-1]
-    return float(value * {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit])
+def _decoded(captured: Captured) -> bytes:
+    """The body for parsing: WARC keeps it as received, compressed or not (FR-REC-01)."""
+    data = captured.body_path.read_bytes()
+    encoding = (captured.header("content-encoding") or "").strip().lower()
+    try:
+        if encoding in ("gzip", "x-gzip"):
+            return gzip.decompress(data)
+        if encoding == "deflate":
+            try:
+                return zlib.decompress(data)
+            except zlib.error:
+                return zlib.decompress(data, -zlib.MAX_WBITS)  # raw deflate without a header
+    except (OSError, EOFError, zlib.error):
+        return data
+    return data
+
+
+CRAWL_LOG_HEADER = (
+    "time",
+    "status",
+    "bytes",
+    "mime",
+    "ip",
+    "url",
+    "via",
+    "depth",
+    "kind",
+    "record",
+    "note",
+)
+SKIPPED_LOG_HEADER = ("time", "url", "via", "reason")
+
+
+def _tsv(values: tuple[Any, ...] | list[Any]) -> str:
+    cells = ("" if v is None else str(v).replace("\t", " ").replace("\n", " ") for v in values)
+    return "\t".join(cells) + "\n"
+
+
+def write_logs(frontier: Frontier, directory: Path) -> list[Path]:
+    """``logs/crawl.log.tsv`` and ``logs/skipped.tsv`` of the WACZ (FR-CRW-10)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, header, rows in (
+        ("crawl.log.tsv", CRAWL_LOG_HEADER, frontier.crawl_log()),
+        ("skipped.tsv", SKIPPED_LOG_HEADER, frontier.skipped_log()),
+    ):
+        path = directory / name
+        with path.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(_tsv(header))
+            for row in rows:
+                fh.write(_tsv(row))
+        written.append(path)
+    return written
 
 
 __all__ = ["WebSiteHttp", "WebSiteHttpOptions"]

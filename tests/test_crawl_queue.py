@@ -1,0 +1,91 @@
+"""Queue of an unfinished crawl (FR-CLI-11), error classes (FR-CRW-09), cookie jar (FR-NET-11)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+from pathlib import Path
+
+import httpx
+from typer.testing import CliRunner
+
+from maruvan_cli.app import app
+from maruvan_core.http import HttpSession, error_class
+from maruvan_strategies.web_site_http import Frontier
+
+runner = CliRunner()
+
+
+def unfinished_capture(tmp_path: Path) -> Path:
+    capture = tmp_path / "20261202T000000Z-cap_test.partial"
+    (capture / ".tmp").mkdir(parents=True)
+    frontier = Frontier(capture / ".tmp" / "frontier.sqlite")
+    for i in range(5):
+        frontier.add(f"http://a.org/calendar/?day={i}", "page", 1, "http://a.org/")
+    frontier.add("http://a.org/news/1", "page", 1, "http://a.org/")
+    frontier.add("http://cdn.org/x.css", "requisite", 0, "http://a.org/", hops=1)
+    frontier.done("http://a.org/news/1")
+    frontier.skip("http://a.org/?C=N;O=D", "page", 1, "http://a.org/", "ignore:nosortedindex")
+    frontier.close()
+    return capture
+
+
+def test_fr_cli_11_queue_items_and_groups(tmp_path: Path) -> None:
+    capture = unfinished_capture(tmp_path)
+    result = runner.invoke(app, ["captures", "queue", str(capture), "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert data["counts"] == {"queued": 6, "active": 0, "done": 1, "failed": 0, "skipped": 1}
+    assert len(data["items"]) == 8
+
+    result = runner.invoke(
+        app,
+        ["captures", "queue", str(capture), "--status", "queued", "--group-by", "prefix", "--json"],
+    )
+    groups = json.loads(result.output)["groups"]
+    assert groups[0] == {"key": "a.org/calendar/", "count": 5, "states": {"queued": 5}}
+
+    result = runner.invoke(app, ["captures", "queue", str(capture), "--host", "cdn.org"])
+    assert result.exit_code == 0 and "http://cdn.org/x.css" in result.output
+    assert "calendar" not in result.output
+
+
+def test_fr_cli_11_queue_errors(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["captures", "queue", str(tmp_path)])
+    assert result.exit_code == 2 and "no crawl queue" in result.output
+    capture = unfinished_capture(tmp_path)
+    result = runner.invoke(app, ["captures", "queue", str(capture), "--status", "lost"])
+    assert result.exit_code == 2
+
+
+def test_fr_crw_09_error_classes() -> None:
+    def wrapped(cause: BaseException) -> BaseException:
+        try:
+            try:
+                raise cause
+            except BaseException as inner:
+                raise httpx.ConnectError("All connection attempts failed") from inner
+        except BaseException as outer:
+            return outer
+
+    assert error_class(wrapped(socket.gaierror(8, "nodename nor servname provided"))) == "dns"
+    assert error_class(wrapped(ConnectionRefusedError(61, "refused"))) == "refused"
+    assert error_class(wrapped(ExceptionGroup("all", [ConnectionRefusedError()]))) == "refused"
+    assert error_class(httpx.ReadTimeout("slow")) == "timeout"
+    assert error_class(httpx.RemoteProtocolError("broken")) == "network"
+
+
+def test_fr_net_11_cookies_survive_a_resume(tmp_path: Path) -> None:
+    path = tmp_path / "cookies.lwp"
+
+    async def check() -> None:
+        async with HttpSession(user_agent="test") as first:
+            first.cookies.set("lang", "ru", domain="a.org", path="/")
+            first.save_cookies(path)
+        async with HttpSession(user_agent="test") as second:
+            assert second.load_cookies(path) == 1
+            assert second.cookies.get("lang", domain="a.org") == "ru"
+            assert second.load_cookies(tmp_path / "missing.lwp") == 0
+
+    asyncio.run(check())

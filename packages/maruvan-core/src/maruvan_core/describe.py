@@ -8,6 +8,7 @@ import maruvan_schemas
 
 from . import PROJECT_FORMATS, __version__
 from .exitcodes import MEANINGS, ExitCode
+from .http import DEFAULT_TIMEOUTS
 from .plugin_api import PLUGIN_API_VERSION
 from .registry import StrategyEntry, discover_strategies
 
@@ -28,6 +29,7 @@ DEFAULTS: dict[str, Any] = {
     "per_host_rps": 2.0,
     "per_host_connections": 2,
     "mask_cookies": "auto",
+    "timeouts": dict(DEFAULT_TIMEOUTS),
     "batch_confirm_projects": 20,
     "batch_confirm_bytes": 50 * 1024**3,
 }

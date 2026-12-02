@@ -120,6 +120,7 @@ class FileHttp:
                         response_headers=exchange.response_headers,
                         payload=payload,
                         payload_length=exchange.size,
+                        ip_address=exchange.ip,
                     )
                 record_id = ids["response"]
             else:
@@ -131,6 +132,7 @@ class FileHttp:
                         "response-status": f"{exchange.status} {exchange.reason}",
                         **{f"response-header-{k.lower()}": v for k, v in exchange.response_headers},
                         "payload-sha256": exchange.sha256,
+                        **({"server-ip-address": exchange.ip} if exchange.ip else {}),
                         "payload-length": exchange.size,
                         "payload-stored-at": f"data/{relpath}",
                     },
