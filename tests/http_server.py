@@ -12,6 +12,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
+from urllib.parse import parse_qsl
+
+import telegram_fixture as tg
 
 FILE_BODY = bytes(range(256)) * 800  # 204 800 bytes
 SESSION_SECRET = "sess-marker-7f3c9a1e"
@@ -19,6 +22,7 @@ SESSION_SECRET = "sess-marker-7f3c9a1e"
 REFRESHED_SECRET = "sess-marker-refresh-42d8"
 BIG_BODY = b"x" * 2_000_000
 REPORT_NAME = "отчёт 2024.pdf"
+TELEGRAM_PAGES = frozenset({f"/{tg.CHANNEL}", "/closedchan", "/busychan"})
 PNG_PIXEL = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 )
@@ -82,6 +86,7 @@ class Handler(BaseHTTPRequestHandler):
     flaky_hits = 0
     hits: ClassVar[Counter[str]] = Counter()  # requests per path, for retry fixtures
     main_port = 0
+    telegram_requests: ClassVar[list[str]] = []
     external_port = 0  # a second server: another netloc for "external" requisites
 
     def log_message(self, format: str, *args: object) -> None:
@@ -151,6 +156,8 @@ class Handler(BaseHTTPRequestHandler):
             self._crawl_rules(path)
         elif path.startswith("/js/"):
             self._browser(path)
+        elif path.startswith(("/s/", "/tgmedia/", "/tgassets/")) or path in TELEGRAM_PAGES:
+            self._telegram(path)
         elif path.startswith("/auth/"):
             self._auth(path)
         else:
@@ -162,6 +169,36 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/js/api/search":
             found = {"results": [f"Найдено: {data.get('q')}"]}
             self._send(200, json.dumps(found).encode(), {"Content-Type": "application/json"})
+        else:
+            self._send(404, b"", {})
+
+    def _telegram(self, path: str) -> None:
+        """A fake web preview of Telegram channels (telegram.channel.preview)."""
+        query = dict(parse_qsl(self.path.split("?", 1)[1])) if "?" in self.path else {}
+        Handler.telegram_requests.append(self.path)
+        if path == f"/s/{tg.CHANNEL}":
+            before = int(query["before"]) if query.get("before", "").isdigit() else None
+            self._html(tg.feed_page(before))
+        elif path == f"/{tg.CHANNEL}":
+            self._html(tg.channel_page())
+        elif path == "/s/closedchan":  # the web preview is off: back to the channel page
+            self._send(302, b"", {"Location": "/closedchan"})
+        elif path in ("/closedchan", "/busychan"):
+            self._html(tg.closed_page(path.strip("/")))
+        elif path == "/s/busychan":
+            self._send(429, b"Too Many Requests", {"Retry-After": "0"})
+        elif path.startswith("/tgmedia/"):
+            if path.endswith(".mp4"):
+                self._send(200, tg.MP4, {"Content-Type": "video/mp4"})
+            else:
+                self._send(200, tg.PNG, {"Content-Type": "image/jpeg"})
+        elif path == "/tgassets/widget.css":
+            css = b"body{font-family:Roboto}@font-face{font-family:Roboto;src:url(font.woff2)}"
+            self._send(200, css, {"Content-Type": "text/css"})
+        elif path == "/tgassets/widget.js":
+            self._send(200, b"window.TWidget={}", {"Content-Type": "application/javascript"})
+        elif path == "/tgassets/font.woff2":
+            self._send(200, b"wOF2", {"Content-Type": "font/woff2"})
         else:
             self._send(404, b"", {})
 
