@@ -143,6 +143,7 @@ class HttpSession:
         temp_dir: Path | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         host_overrides: dict[str, str] | None = None,
+        local_address: str | None = None,
     ) -> None:
         self.recorder = recorder
         self.events = events or Emitter()
@@ -154,10 +155,17 @@ class HttpSession:
         """Limit of a whole crawl response in seconds (FR-NET-09); ``None``: no limit."""
         self.proxy = proxy or None
         self.host_overrides = {k.lower(): v for k, v in (host_overrides or {}).items()}
+        self.local_address = local_address
+        """Local address to connect from; ``0.0.0.0`` or ``::`` picks IPv4 or IPv6 (FR-NET-13)."""
+        read = timeout.read if isinstance(timeout, httpx.Timeout) else timeout
+        self.read_timeout = float(read or 60.0)
+        """Seconds to wait for data, also for FTP (FR-NET-09)."""
         if self.host_overrides and transport is None:
             if self.proxy:
                 raise UsageError("network.host_overrides cannot be used with a proxy")
-            transport = _override_transport(verify, self.host_overrides)
+            transport = _override_transport(verify, self.host_overrides, local_address)
+        elif local_address and transport is None:
+            transport = httpx.AsyncHTTPTransport(verify=verify, local_address=local_address)
         self._client = httpx.AsyncClient(
             headers={"User-Agent": user_agent, **(headers or {})},
             proxy=self.proxy,
@@ -498,8 +506,12 @@ class _FixedAddresses(httpcore.AsyncNetworkBackend):
         await self._inner.sleep(seconds)
 
 
-def _override_transport(verify: bool | str, addresses: dict[str, str]) -> httpx.AsyncHTTPTransport:
-    transport = httpx.AsyncHTTPTransport(verify=verify, trust_env=False)
+def _override_transport(
+    verify: bool | str, addresses: dict[str, str], local_address: str | None = None
+) -> httpx.AsyncHTTPTransport:
+    transport = httpx.AsyncHTTPTransport(
+        verify=verify, trust_env=False, local_address=local_address
+    )
     pool = transport._pool  # httpx has no option for the network backend of its pool
     pool._network_backend = _FixedAddresses(pool._network_backend, addresses)
     return transport

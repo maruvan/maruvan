@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -43,7 +44,7 @@ from .project import (
 from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .units import parse_duration
-from .warc import MASKED_HEADERS, headers_to_mask
+from .warc import MASKED_HEADERS, headers_to_mask, mask_url
 
 
 @dataclass
@@ -151,6 +152,11 @@ async def _run(request: RunRequest) -> RunResult:
         confidence=1.0,
     )
     network = resolved.get("network") or {}
+    for value in [str(target["url"]), *_strings(options.model_dump(mode="json"))]:
+        if "://" in value and urlsplit(value).password is not None:
+            raise UsageError(
+                f"a URL with a password is a secret and cannot be in a project: {mask_url(value)}"
+            )
     masked_headers = headers_to_mask(
         mask_cookies=str(network.get("mask_cookies") or "auto"),
         credentials=bool(resolved.get("credentials")),
@@ -161,6 +167,7 @@ async def _run(request: RunRequest) -> RunResult:
     timeouts = {**DEFAULT_TIMEOUTS, **(network.get("timeouts") or {})}
     extra_headers = _extra_headers(network)
     overrides = _host_overrides(network)
+    local_address = _local_address(network)
     source_dir = request.path.parent.resolve()  # folder of the project file
     request.events.project = project.data["name"]
 
@@ -176,6 +183,7 @@ async def _run(request: RunRequest) -> RunResult:
             response_timeout=parse_duration(timeouts["response"]),
             headers=extra_headers,
             host_overrides=overrides,
+            local_address=local_address,
             retries=request.http_retries,
             backoff=request.http_backoff,
         )
@@ -234,6 +242,14 @@ async def _run(request: RunRequest) -> RunResult:
                     "software": f"Maruvan/{__version__}",
                     "isPartOf": capture_id,
                     "description": str(project.data["title"]),
+                    # WARC 1.1 warcinfo fields (D3); the host name of the machine is left out
+                    **(
+                        {"operator": str(project.data["operator"])}
+                        if project.data.get("operator")
+                        else {}
+                    ),
+                    "robots": str(network.get("robots_policy") or "pages"),
+                    "http-header-user-agent": user_agent,
                     "maruvan-project": project_id,
                     "maruvan-strategy": f"{cls.id} {cls.version}",
                     # FR-REC-01: how payloads were requested and what the WARC holds
@@ -468,6 +484,21 @@ def _host_overrides(network: Mapping[str, Any]) -> dict[str, str]:
     if overrides and network.get("proxy"):
         raise UsageError("network.host_overrides cannot be used with network.proxy")
     return overrides
+
+
+def _local_address(network: Mapping[str, Any]) -> str | None:
+    """``network.bind_address`` and ``network.ip_family`` as one local address (FR-NET-13)."""
+    family = str(network.get("ip_family") or "auto")
+    bind = network.get("bind_address")
+    if bind is None:
+        return {"ipv4": "0.0.0.0", "ipv6": "::"}.get(family)
+    try:
+        address = ipaddress.ip_address(str(bind))
+    except ValueError:
+        raise UsageError(f"network.bind_address: {bind!r} is not an IP address") from None
+    if family != "auto" and f"ipv{address.version}" != family:
+        raise UsageError(f"network.bind_address {bind} does not match ip_family {family}")
+    return str(address)
 
 
 def _strings(value: Any) -> list[str]:

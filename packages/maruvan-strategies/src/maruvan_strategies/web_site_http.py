@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import fnmatch
+import ftplib
 import gzip
 import json
 import logging
+import random
 import re
 import sqlite3
 import time
@@ -16,11 +18,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
-from urllib.parse import unquote, urldefrag, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urldefrag, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
+from maruvan_core import ftp
 from maruvan_core.context import JobContext
 from maruvan_core.errors import UsageError
 from maruvan_core.events import utc_now
@@ -35,6 +38,7 @@ from maruvan_core.plugin_api import (
     RunOutput,
 )
 from maruvan_core.registry import discover_crawl_hooks
+from maruvan_core.system import available_memory
 from maruvan_core.units import parse_duration
 from maruvan_core.web import WebIndex, index_entry, page_entry
 
@@ -66,6 +70,8 @@ JS_TYPES = (
     "text/ecmascript",
 )
 MAX_HOOK_WAIT = 60.0
+MEMORY_CHECK_EVERY = 1.0  # seconds between checks of free memory (FR-CRW-17)
+MEMORY_PAUSE = 5.0
 MAX_HOOK_BODY = 20_000_000
 ROBOTS_AGENT = "Maruvan"
 
@@ -159,6 +165,17 @@ class WebSiteHttpOptions(BaseModel):
     hooks: list[str] = Field(
         default_factory=list,
         description="Crawl hooks to use, by entry point name (FR-CRW-15).",
+    )
+    escaped_fragment: bool = Field(
+        default=False,
+        description=(
+            "Old AJAX sites: fetch #! URLs as ?_escaped_fragment_= and follow "
+            "<meta name=fragment content=!> (FR-CRW-16)."
+        ),
+    )
+    min_free_memory: ByteSize = Field(
+        default=ByteSize(200_000_000),
+        description="Pause the crawl while free memory is below this; 0 turns it off (FR-CRW-17).",
     )
     seeds_file: str | None = Field(
         default=None,
@@ -278,9 +295,11 @@ class Limits:
 class HostLimiter:
     """Per-host politeness: connection limit and minimal interval (FR-NET-05)."""
 
-    def __init__(self, rps: float, connections: int) -> None:
+    def __init__(self, rps: float, connections: int, jitter: float = 0.0) -> None:
         self.interval = 1.0 / rps if rps > 0 else 0.0
         self.connections = connections
+        self.jitter = jitter
+        """Random share of each interval, so requests do not come like clockwork (FR-NET-14)."""
         self._semaphores: dict[str, asyncio.Semaphore] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._next: dict[str, float] = {}
@@ -293,6 +312,8 @@ class HostLimiter:
         lock = self._locks.setdefault(host, asyncio.Lock())
         async with lock:
             interval = max(self.interval, self.delays.get(host, 0.0))
+            if self.jitter:
+                interval *= 1 + random.uniform(-self.jitter, self.jitter)
             now = time.monotonic()
             ready = self._next.get(host, now)
             if ready > now:
@@ -387,21 +408,22 @@ class Frontier:
             (digest, url, date),
         )
 
-    def add_result(self, captured: Captured, kind: str, record_type: str, ts: str) -> None:
+    def add_result(
+        self,
+        url: str,
+        kind: str,
+        status: int,
+        size: int,
+        record_type: str,
+        ts: str,
+        mime: str,
+        ip: str | None,
+        truncated: str | None,
+    ) -> None:
         self.db.execute(
             "INSERT INTO results (url, kind, status, bytes, record_type, ts, mime, ip, truncated)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                captured.url,
-                kind,
-                captured.status,
-                captured.size,
-                record_type,
-                ts,
-                captured.mime,
-                captured.ip,
-                captured.truncated,
-            ),
+            (url, kind, status, size, record_type, ts, mime, ip, truncated),
         )
 
     def cdx_rows(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -592,8 +614,11 @@ class Crawl:
         network = ctx.network or {}
         self.robots_policy: str = network.get("robots_policy") or "pages"
         self.limiter = HostLimiter(
-            float(network.get("per_host_rps") or 2.0), int(network.get("per_host_connections") or 2)
+            float(network.get("per_host_rps") or 2.0),
+            int(network.get("per_host_connections") or 2),
+            float(network.get("jitter") or 0.0),
         )
+        self._memory_checked = 0.0
         raw_seeds = [candidate.canonical_url, *opts.seeds]
         if opts.seeds_file:
             raw_seeds += seed_lists.read_file(ctx.project_dir, opts.seeds_file)
@@ -605,10 +630,12 @@ class Crawl:
         self.types = TypeFilter(opts.skip_types, opts.accept_types)
         self.stream_limit = parse_duration(opts.stream_limit)
         self._since_cookie_save = 0
+        ftp_tree = self.seeds[0].startswith("ftp://") and self.seeds[0].endswith("/")
         self.scope = (
             opts.scope
             if opts.scope != "auto"
-            else ("page" if candidate.scope == "page" else "host")
+            # an FTP directory is mirrored below itself, as wget and wpull do
+            else ("page" if candidate.scope == "page" else "prefix" if ftp_tree else "host")
         )
         # start URLs, including targets of their redirects, define the scope (FR-CRW-01)
         self.seed_urls: set[str] = set()
@@ -649,9 +676,15 @@ class Crawl:
     def canonical(self, url: str, *, sessions: bool = True) -> str | None:
         # percent escapes of the query are kept as they are: they may be in the
         # encoding of the page the link comes from (FR-CRW-03)
-        url, _ = urldefrag(encode_url(url.strip()))
+        url = url.strip()
+        if self.opts.escaped_fragment and "#!" in url:
+            # the AJAX crawling scheme: #!state is served as ?_escaped_fragment_=state
+            base, state = url.split("#!", 1)
+            joiner = "&" if "?" in base else "?"
+            url = f"{base}{joiner}_escaped_fragment_={quote(state, safe='/=:;,$()*@![]~')}"
+        url, _ = urldefrag(encode_url(url))
         parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
+        if parts.scheme not in ("http", "https", "ftp") or not parts.hostname:
             return None
         strip_sessions = sessions and self.opts.strip_session_ids
         query = "&".join(
@@ -663,8 +696,11 @@ class Crawl:
         if parts.port and not (
             (parts.scheme == "http" and parts.port == 80)
             or (parts.scheme == "https" and parts.port == 443)
+            or (parts.scheme == "ftp" and parts.port == 21)
         ):
             netloc += f":{parts.port}"
+        if parts.username:  # an FTP user name; a password never gets this far
+            netloc = f"{parts.username}@{netloc}"
         path = strip_path(parts.path) if strip_sessions else parts.path
         return urlunsplit((parts.scheme, netloc, path or "/", query, ""))
 
@@ -788,6 +824,9 @@ class Crawl:
         origin = f"{parts.scheme}://{parts.netloc}"
         if origin in self._robots:
             return self._robots[origin]
+        if parts.scheme == "ftp":  # robots.txt is an HTTP convention
+            self._robots[origin] = None
+            return None
         robots_url = origin + "/robots.txt"
         parser: RobotFileParser | None = None
         try:
@@ -1033,7 +1072,17 @@ class Crawl:
                 record_type=record_type,
             )
         )
-        self.frontier.add_result(captured, kind, record_type, ids["date"][:19] + "Z")
+        self.frontier.add_result(
+            captured.url,
+            kind,
+            captured.status,
+            captured.size,
+            record_type,
+            ids["date"][:19] + "Z",
+            captured.mime,
+            captured.ip,
+            captured.truncated,
+        )
         ids["record_type"] = record_type
         return ids
 
@@ -1091,7 +1140,12 @@ class Crawl:
                         f"{self.opts.max_duration})"
                     ),
                 )
-            if self.opts.use_sitemaps and self.scope != "page" and not resuming:
+            if (
+                self.opts.use_sitemaps
+                and self.scope != "page"
+                and not resuming
+                and not self.seeds[0].startswith("ftp://")
+            ):
                 from_sitemaps = await self.sitemap_urls(self.seeds[0])
                 for url in from_sitemaps:
                     self._enqueue(frontier, url, "page", 1, "sitemap")
@@ -1174,6 +1228,8 @@ class Crawl:
                     limits.stop_reason = "max_duration"
             if limits.stop_reason is not None:
                 return
+            if await self._low_memory():
+                continue
             item = frontier.take(time.time())
             if item is None:
                 retry_at = frontier.next_retry()
@@ -1204,8 +1260,30 @@ class Crawl:
                     self._since_cookie_save = 0
                     self.ctx.http.save_cookies(self.cookie_path)
 
+    async def _low_memory(self) -> bool:
+        """Pause while free memory is short; ``True`` after a pause (FR-CRW-17)."""
+        limit = int(self.opts.min_free_memory)
+        now = time.monotonic()
+        if not limit or now - self._memory_checked < MEMORY_CHECK_EVERY:
+            return False
+        self._memory_checked = now
+        free = available_memory()
+        if free is None or free >= limit:
+            return False
+        self.ctx.events.wait(
+            MEMORY_PAUSE,
+            f"free memory {free // 1_000_000} MB is below min_free_memory "
+            f"({limit // 1_000_000} MB): the crawl waits",
+        )
+        await asyncio.sleep(MEMORY_PAUSE)
+        self._memory_checked = 0.0
+        return True
+
     async def _process(self, frontier: Frontier, item: Item) -> None:
         url, kind = item.url, item.kind
+        if url.startswith("ftp://"):
+            await self._process_ftp(frontier, item)
+            return
         if kind == "page" or self.robots_policy == "all":
             await self.robots_for(url)
             # a redirect may lead to a host whose robots.txt was unknown when it was queued
@@ -1326,7 +1404,90 @@ class Crawl:
                 self._enqueue(frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1)
         if self.opts.js_link_extraction and (follow or item.kind == "requisite"):
             self._js_links(frontier, item, parsed.scripts)
+        # <meta name="fragment" content="!">: the page has an HTML snapshot (FR-CRW-16)
+        snapshot_wanted = self.opts.escaped_fragment and parsed.fragment_meta and follow
+        if snapshot_wanted and "_escaped_fragment_=" not in item.url:
+            joiner = "&" if "?" in item.url else "?"
+            snapshot = f"{item.url}{joiner}_escaped_fragment_="
+            self._enqueue(frontier, snapshot, "page", item.depth, item.url)
         return note
+
+    async def _process_ftp(self, frontier: Frontier, item: Item) -> None:
+        """An FTP file or directory: a resource record; a directory queues its entries."""
+        url = item.url
+        host = urlsplit(url).netloc.lower()
+        if host in self.dead_hosts:
+            frontier.done(url, "skipped", "host_unreachable")
+            return
+        async with self.limiter.semaphore(host):
+            await self.limiter.wait_turn(host)
+            try:
+                result = await ftp.ftp_get(
+                    url,
+                    max_bytes=int(self.opts.max_file_bytes),
+                    timeout=self.ctx.http.read_timeout,
+                    temp_dir=self.ctx.require_package().tmp,
+                    local_address=self.ctx.http.local_address,
+                )
+            except ftplib.error_perm as exc:  # 550 no such file and the like: final
+                self.stats.errors += 1
+                frontier.done(url, "failed", f"failed:ftp {str(exc)[:3]}")
+                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
+                return
+            except Exception as exc:
+                error = error_class(exc)
+                self._host_failed(host, error)
+                retry = error in ("timeout", "network") and host not in self.dead_hosts
+                if retry and item.attempts < self.opts.max_retries:
+                    frontier.defer(url, time.time() + self._retry_delay(item, None), error)
+                    return
+                self.stats.errors += 1
+                frontier.done(url, "failed", f"failed:{error}")
+                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
+                return
+        self._host_failures[host] = 0
+        try:
+            recorder = self.ctx.recorder
+            assert recorder is not None
+            ids = ftp.record(recorder, result)
+            digest = "sha1:" + base64.b32encode(bytes.fromhex(result.sha1)).decode()
+            self.frontier.add_cdx(
+                index_entry(
+                    url=result.url,
+                    warc_date=ids["date"],
+                    mime=result.mime,
+                    status=200,
+                    digest=digest,
+                    length=ids["length"],
+                    offset=ids["offset"],
+                    filename=ids["file"],
+                    record_type="resource",
+                )
+            )
+            frontier.add_result(
+                result.url,
+                item.kind,
+                200,
+                result.size,
+                "resource",
+                ids["date"][:19] + "Z",
+                result.mime,
+                result.ip,
+                result.truncated,
+            )
+            self.stats.bytes += result.size
+            if item.kind == "page":
+                self.stats.pages += 1
+            else:
+                self.stats.requisites += 1
+            self.ctx.events.progress(
+                "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=url
+            )
+            for child, _ in result.entry_urls() if result.is_directory else []:
+                self._enqueue(frontier, child, "page", item.depth + 1, result.url)
+            frontier.done(url)
+        finally:
+            result.body_path.unlink(missing_ok=True)
 
     def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:
         target = self.canonical(location)

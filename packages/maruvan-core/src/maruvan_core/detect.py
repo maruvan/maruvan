@@ -41,7 +41,7 @@ def normalize_url(value: str) -> str:
             raise ValueError(f"not a link: {value!r}")
         raw = "https://" + raw
     parts = urlsplit(raw)
-    if parts.scheme.lower() not in ("http", "https"):
+    if parts.scheme.lower() not in ("http", "https", "ftp"):
         raise ValueError(f"unsupported scheme: {parts.scheme}")
     host = (parts.hostname or "").rstrip(".")
     if not host:
@@ -54,6 +54,7 @@ def normalize_url(value: str) -> str:
     if parts.port and not (
         (parts.scheme == "http" and parts.port == 80)
         or (parts.scheme == "https" and parts.port == 443)
+        or (parts.scheme == "ftp" and parts.port == 21)
     ):
         netloc += f":{parts.port}"
     if parts.username:
@@ -132,6 +133,8 @@ async def detect(
         else {e.strategy.id: e.strategy for e in discover_strategies()}
     )
     normalized = normalize_url(value)
+    if normalized.startswith("ftp://"):
+        return _detect_ftp(value, normalized, strategy_classes)
     own_session = http is None
     session = http or HttpSession(user_agent=f"Maruvan/{__version__}", retries=1, backoff=0.5)
     ctx = ProbeContext(session)
@@ -170,6 +173,33 @@ async def detect(
         "detected_at": utc_now(),
         "availability": availability,
         "candidates": [_candidate_doc(c, strategy_classes) for c in candidates],
+    }
+
+
+def _detect_ftp(
+    value: str, normalized: str, strategy_classes: Mapping[str, type[Strategy]]
+) -> dict[str, Any]:
+    """An FTP URL is a file, or with a final slash a directory tree (FR-NET-15).
+
+    FTP is not probed: detectors speak HTTP.
+    """
+    directory = normalized.endswith("/")
+    candidate = ResourceCandidate(
+        candidate_id=new_id("cnd"),
+        resource_type="website" if directory else "file",
+        scope="site" if directory else "file",
+        canonical_url=normalized,
+        platform="ftp",
+        confidence=0.9,
+        evidence=["ftp:// URL" + (" of a directory" if directory else "")],
+    )
+    return {
+        "input": value,
+        "normalized_url": normalized,
+        "final_url": None,
+        "detected_at": utc_now(),
+        "availability": "available",
+        "candidates": [_candidate_doc(candidate, strategy_classes)],
     }
 
 

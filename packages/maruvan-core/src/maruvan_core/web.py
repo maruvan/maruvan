@@ -142,7 +142,7 @@ class WebIndex:
                 continue
             resources.append(
                 {
-                    "name": path.name,
+                    "name": path.name.lower(),  # data package names are lowercase
                     "path": rel,
                     "hash": f"sha256:{sha256_file(path)}",
                     "bytes": path.stat().st_size,

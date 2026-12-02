@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import IO, Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -49,6 +49,11 @@ def mask_headers(
 
 def mask_url(url: str) -> str:
     parts = urlsplit(url)
+    if parts.password is not None:
+        # a password in the URL (ftp://user:secret@host/) never reaches WARC
+        host = parts.netloc.rsplit("@", 1)[1]
+        parts = parts._replace(netloc=f"{parts.username}@{host}" if parts.username else host)
+        url = urlunsplit(parts)
     if not parts.query:
         return url
     query = parse_qsl(parts.query, keep_blank_values=True)
@@ -69,10 +74,16 @@ class WarcRecorder:
         *,
         max_file_size: int = DEFAULT_MAX_FILE_SIZE,
         masked_headers: frozenset[str] = MASKED_HEADERS,
+        suffix: str | None = None,
+        on_close: Callable[[Path], None] | None = None,
     ) -> None:
         self.directory = directory
         self.prefix = prefix
         self.masked_headers = masked_headers
+        # IIPC naming is prefix-timestamp-serial-crawlhost; the capture id stands in for
+        # the host name, which would tell who made the archive (D3)
+        self.suffix = suffix
+        self.on_close = on_close
         self.info = {
             "format": "WARC File Format 1.1",
             "conformsTo": "https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/",
@@ -98,9 +109,12 @@ class WarcRecorder:
             if self._fh.tell() < self.max_file_size:
                 return self._writer
             self._fh.close()
+            self._closed(self.files[-1])
         self.directory.mkdir(parents=True, exist_ok=True)
         index = self._first_index + len(self.files)
-        path = self.directory / f"{self.prefix}-{self._stamp}-{index:05d}.warc.gz"
+        # lowercase: WACZ resource names must match ^[-a-z0-9._/]+$ (frictionless)
+        tail = f"-{self.suffix.lower()}" if self.suffix else ""
+        path = self.directory / f"{self.prefix}-{self._stamp}-{index:05d}{tail}.warc.gz"
         self._fh = path.open("wb")
         self._writer = WARCWriter(self._fh, gzip=True, warc_version="1.1")
         self.files.append(path)
@@ -277,6 +291,44 @@ class WarcRecorder:
             self._fh.close()
             self._fh = None
             self._writer = None
+            self._closed(self.files[-1])
+
+    def _closed(self, path: Path) -> None:
+        if self.on_close is not None:
+            self.on_close(path)
+
+    def write_resource(
+        self,
+        *,
+        url: str,
+        payload: IO[bytes],
+        payload_length: int,
+        mime: str,
+        truncated: str | None = None,
+        ip_address: str | None = None,
+    ) -> dict[str, str]:
+        """A ``resource`` record: content without an HTTP exchange, such as an FTP file."""
+        writer = self._ensure_open()
+        extra = {"WARC-Truncated": truncated} if truncated else {}
+        if ip_address:
+            extra["WARC-IP-Address"] = ip_address
+        record = writer.create_warc_record(
+            mask_url(url),
+            "resource",
+            payload=payload,
+            length=payload_length,
+            warc_content_type=mime or "application/octet-stream",
+            warc_headers_dict=extra or None,
+        )
+        offset, length = self._write(writer, record)
+        return {
+            "resource": str(record.rec_headers.get_header("WARC-Record-ID")),
+            "file": self.files[-1].name,
+            "offset": str(offset),
+            "length": str(length),
+            "date": str(record.rec_headers.get_header("WARC-Date")),
+            "payload_digest": str(record.rec_headers.get_header("WARC-Payload-Digest") or ""),
+        }
 
 
 def repair_warc(path: Path) -> int:
