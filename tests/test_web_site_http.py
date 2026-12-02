@@ -14,6 +14,7 @@ from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
 from http_server import serve
+from maruvan_core.exitcodes import ExitCode
 from maruvan_core.package import sha256_file
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.web import surt
@@ -62,7 +63,12 @@ def urls(capture: Path) -> dict[str, dict[str, Any]]:
 
 def test_full_crawl(tmp_path: Path, base_url: str) -> None:
     result = run(
-        project(tmp_path, f"{base_url}/site/", "    max_query_variants: 3\n    concurrency: 2\n"),
+        project(
+            tmp_path,
+            f"{base_url}/site/",
+            # the calendar trap is left to max_query_variants here (FR-CRW-13 is tested apart)
+            "    max_query_variants: 3\n    concurrency: 2\n    dupe_detection: false\n",
+        ),
         tmp_path,
     )
     assert result.exit_code == 0, result.message
@@ -204,9 +210,20 @@ def test_dry_run_uses_sitemap(tmp_path: Path, base_url: str) -> None:
 
 
 def test_detection_picks_crawl_for_website(tmp_path: Path, base_url: str) -> None:
-    result = run(project(tmp_path, f"{base_url}/site/", strategy=False), tmp_path, dry_run=True)
+    path = project(tmp_path, f"{base_url}/site/", strategy=False)
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("/site/\n", "/site/\n  scope: site\n", 1), encoding="utf-8")
+    result = run(path, tmp_path, dry_run=True)
     assert result.exit_code == 0, result.message
     assert result.plan and result.plan["strategy"] == "web.site.http"
+
+
+def test_fr_str_03_a_page_needs_a_choice(tmp_path: Path, base_url: str) -> None:
+    # a deep link is a page first: the HTTP crawl and the browser both apply to it
+    result = run(project(tmp_path, f"{base_url}/site/", strategy=False), tmp_path, dry_run=True)
+    assert result.exit_code == ExitCode.USAGE
+    assert "web.page.browser" in (result.message or "")
+    assert "web.site.http" in (result.message or "")
 
 
 # --- FR-CRW-01…05: redirects, requisites, encodings, ignore sets, lazy images ---------------
@@ -515,3 +532,129 @@ def test_fr_crw_12_dry_run_rules(tmp_path: Path, base_url: str) -> None:
     assert rules["skip_types"] == ["video"] and rules["exclude"] == ["/private/"]
     assert rules["timeouts"] == {"connect": "10s", "read": "30s", "response": "30m"}
     assert rules["limits"]["max_pages"] == 10_000
+
+
+# --- S 0.2 items of the wpull and grab-site analysis ----------------------------------------
+
+
+def test_fr_crw_13_duplicate_pages_stop_a_trap(tmp_path: Path, base_url: str) -> None:
+    result = run(project(tmp_path, f"{base_url}/crw/cal/", RULES), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    days = [url for url in all_urls(result.capture_dir) if "/crw/cal/" in url]
+    assert days == [f"{base_url}/crw/cal/", f"{base_url}/crw/cal/?d=1"]
+    log = {row["url"]: row for row in tsv(result.capture_dir / "data/web/logs/crawl.log.tsv")}
+    assert log[f"{base_url}/crw/cal/?d=1"]["note"] == f"dupe:{base_url}/crw/cal/"
+    # the copy is saved: only its links are not followed
+    assert f"{base_url}/crw/cal/?d=1" in page_titles(result.capture_dir)
+
+
+def test_fr_crw_13_can_be_turned_off(tmp_path: Path, base_url: str) -> None:
+    options = RULES + "    dupe_detection: false\n    max_query_variants: 4\n"
+    result = run(project(tmp_path, f"{base_url}/crw/cal/", options), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir
+    days = [url for url in all_urls(result.capture_dir) if "/crw/cal/" in url]
+    assert len(days) == 5  # the seed and 4 query variants
+
+
+def test_fr_crw_14_links_from_javascript(tmp_path: Path, base_url: str) -> None:
+    result = run(project(tmp_path, f"{base_url}/crw/js/", RULES), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    seen = all_urls(result.capture_dir)
+    for name in ("from-inline.png", "page.html", "app.js", "from-file.css"):
+        assert f"{base_url}/crw/js/{name}" in seen, name
+    assert f"{base_url}/crw/js/api/items" not in seen  # no extension: an API route
+    assert not [url for url in seen if "example.invalid" in url or "${" in url]
+
+    off = RULES + "    js_link_extraction: false\n"
+    result = run(project(tmp_path, f"{base_url}/crw/js/", off), tmp_path)
+    assert result.capture_dir
+    assert f"{base_url}/crw/js/page.html" not in all_urls(result.capture_dir)
+
+
+def test_fr_crw_04_ignore_set_from_project_file(tmp_path: Path, base_url: str) -> None:
+    (tmp_path / "mine.yaml").write_text(
+        "id: mine\ndescription: test\npatterns:\n  - '/crw/sess/c'\n", encoding="utf-8"
+    )
+    options = RULES + "    ignore_sets: [global, mine.yaml]\n"
+    result = run(project(tmp_path, f"{base_url}/crw/sess/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    assert f"{base_url}/crw/sess/c?sid=5" not in all_urls(result.capture_dir)
+    assert "ignore:mine" in skipped_reasons(result.capture_dir)
+
+    missing = RULES + "    ignore_sets: [global, nothere.yaml]\n"
+    assert run(project(tmp_path, f"{base_url}/crw/sess/", missing), tmp_path).exit_code == 2
+
+
+def test_fr_net_12_host_overrides(tmp_path: Path, base_url: str) -> None:
+    port = base_url.rsplit(":", 1)[1]
+    network = FAST + "  host_overrides:\n    archived.test: 127.0.0.1\n"
+    options = RULES + "    scope: page\n"
+    url = f"http://archived.test:{port}/crw/n/1"
+    result = run(project(tmp_path, url, options, network=network), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    record = warc_responses(result.capture_dir)[url]  # the WARC keeps the host name
+    assert record.get_header("WARC-IP-Address") == "127.0.0.1"
+    warc = next((result.capture_dir / "data/web/archive").glob("*.warc.gz"))
+    assert b"maruvan-host-overrides: archived.test=127.0.0.1" in gzip.decompress(warc.read_bytes())
+    manifest = json.loads((result.capture_dir / "maruvan.json").read_text(encoding="utf-8"))
+    assert manifest["environment"]["host_overrides"] == {"archived.test": "127.0.0.1"}
+
+    bad = FAST + "  host_overrides:\n    archived.test: not-an-ip\n"
+    assert run(project(tmp_path, url, options, network=bad), tmp_path).exit_code == 2
+    proxied = bad.replace("not-an-ip", "127.0.0.1") + "  proxy: http://127.0.0.1:9\n"
+    assert run(project(tmp_path, url, options, network=proxied), tmp_path).exit_code == 2
+
+
+def test_fr_crw_15_crawl_hooks(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maruvan_core.plugin_api import CrawlHook, HookResponse
+
+    seen_responses: list[str] = []
+
+    class Narrow(CrawlHook):
+        def accept_url(self, url: str, kind: str, via: str | None) -> bool:
+            return "/crw/sess/b" not in url
+
+        def check_response(self, response: HookResponse) -> str | None:
+            return "nope" if "/crw/sess/c" in response.url else None
+
+        def extra_urls(self, response: HookResponse) -> list[tuple[str, str]]:
+            if response.url.endswith("/crw/sess/"):
+                assert response.body and b"jsessionid" in response.body
+                return [(f"{base_url}/crw/n/7", "page"), ("http://example.invalid/", "page")]
+            return []
+
+        def on_response(self, response: HookResponse) -> None:
+            seen_responses.append(response.url)
+
+        def wait_time(self, url: str) -> float:
+            return 0.01
+
+    class Broken(CrawlHook):
+        def on_response(self, response: HookResponse) -> None:
+            raise RuntimeError("hook bug")
+
+    import maruvan_strategies.web_site_http as crawler
+
+    monkeypatch.setattr(
+        crawler, "discover_crawl_hooks", lambda: {"narrow": Narrow, "broken": Broken}
+    )
+    options = RULES + "    hooks: [narrow, broken]\n"
+    result = run(project(tmp_path, f"{base_url}/crw/sess/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    seen = all_urls(result.capture_dir)
+    assert f"{base_url}/crw/n/7" in seen  # suggested by the hook, inside the scope
+    assert not [url for url in seen if "example.invalid" in url]  # outside: refused
+    assert f"{base_url}/crw/sess/b" not in seen and f"{base_url}/crw/sess/c?sid=5" not in seen
+    reasons = skipped_reasons(result.capture_dir)
+    assert {"hook:narrow", "hook:narrow:nope"} <= reasons
+    assert f"{base_url}/crw/sess/" in seen_responses
+
+    unknown = RULES + "    hooks: [absent]\n"
+    assert run(project(tmp_path, f"{base_url}/crw/sess/", unknown), tmp_path).exit_code == 2

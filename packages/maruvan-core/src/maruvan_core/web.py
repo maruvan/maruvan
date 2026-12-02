@@ -6,31 +6,113 @@ are laid out so that ``data/web`` can be served or zipped as WACZ without repack
 
 from __future__ import annotations
 
+import base64
 import json
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlencode, urlsplit
 
 from . import __version__
 from .events import utc_now
 from .package import sha256_file
 
 WACZ_VERSION = "1.1.1"
+MAX_REQUEST_QUERY = 4096
+"""Longest request body query in an index key, as in cdxj-indexer."""
 
 
 def surt(url: str) -> str:
-    """SURT key as used in CDXJ: ``org,example)/path?query``, lowercased, without ``www.``."""
+    """SURT key as used in CDXJ: ``org,example)/path?query``, lowercased, without ``www.``.
+
+    Query arguments are sorted, as the SURT of cdxj-indexer and pywb does. A URI that is
+    not HTTP, such as ``urn:maruvan:screenshot:…``, is its own key.
+    """
     parts = urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https"):
+        return url
     host = (parts.hostname or "").lower()
     if host.startswith("www."):
         host = host[4:]
     reversed_host = ",".join(reversed(host.split("."))) if host else ""
     port = f":{parts.port}" if parts.port and parts.port not in (80, 443) else ""
-    path = parts.path or "/"
-    query = f"?{parts.query}" if parts.query else ""
-    return f"{reversed_host}{port})" + (path + query).lower()
+    path = (parts.path or "/").lower()
+    query = _sorted_query(parts.query.lower())
+    return f"{reversed_host}{port}){path}" + (f"?{query}" if query else "")
+
+
+def _sorted_query(query: str) -> str:
+    if len(query) <= 1:
+        return query
+    pairs = sorted(tuple(arg.split("=", 1)) for arg in query.split("&"))
+    return "&".join("=".join(pair) for pair in pairs)
+
+
+def request_query(method: str, content_type: str | None, body: bytes | None) -> str:
+    """The body of a POST or PUT request as a query string for its index key.
+
+    Follows cdxj-indexer and the Webrecorder request body canonicalization, so that
+    replay tools find the response: form data as it is, JSON as its flattened values,
+    anything else as ``__wb_post_data=<base64>``.
+    """
+    if method.upper() not in ("POST", "PUT"):
+        return ""
+    data = body or b""
+    mime = (content_type or "").lower()
+
+    def binary() -> str:
+        return "__wb_post_data=" + base64.b64encode(data).decode("ascii")
+
+    query: str
+    if mime.startswith("application/x-www-form-urlencoded"):
+        try:
+            query = unquote_plus(data.decode("utf-8"))
+        except UnicodeDecodeError:
+            query = binary()
+    elif mime.startswith("application/json"):
+        try:
+            query = _json_query(data)
+        except ValueError:
+            query = ""
+    elif mime.startswith("text/plain"):
+        try:
+            query = _json_query(data)
+        except ValueError:
+            query = binary()
+    else:
+        query = binary()
+    return query[:MAX_REQUEST_QUERY]
+
+
+def _json_query(data: bytes) -> str:
+    values: dict[str, str] = {}
+    dupes: dict[str, int] = {}
+
+    def key(name: str) -> str:
+        if name not in values:
+            return name
+        dupes[name] = dupes.get(name, 1) + 1
+        return f"{name}.{dupes[name]}_"
+
+    def walk(value: Any, name: str = "") -> None:
+        if isinstance(value, dict):
+            for child_name, child in value.items():
+                walk(child, child_name)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child, name)
+        elif name:
+            values[key(name)] = str(value)
+
+    try:
+        walk(json.loads(data))
+    except json.JSONDecodeError:
+        if b"\n" not in data:
+            raise
+        for line in data.split(b"\n"):
+            walk(json.loads(line))
+    return urlencode(values)
 
 
 def warc_date_to_timestamp(warc_date: str) -> str:
@@ -50,8 +132,16 @@ def index_entry(
     offset: str,
     filename: str,
     record_type: str = "response",
+    method: str = "GET",
+    request_type: str | None = None,
+    request_body: bytes | None = None,
 ) -> tuple[str, str, dict[str, str]]:
-    """One CDXJ entry: ``(surt, timestamp, data)``."""
+    """One CDXJ entry: ``(surt, timestamp, data)``.
+
+    A POST or PUT gets the key of cdxj-indexer with ``--post-append``: the URL with
+    ``__wb_method`` and the request body as query arguments (:func:`request_query`).
+    A resource record has no HTTP status: ``status`` 0 leaves it out.
+    """
     data = {
         "url": url,
         "mime": "warc/revisit" if record_type == "revisit" else (mime or "unk"),
@@ -61,7 +151,16 @@ def index_entry(
         "offset": offset,
         "filename": filename,
     }
-    return surt(url), warc_date_to_timestamp(warc_date), data
+    if not status:
+        del data["status"]
+    key_url = url
+    if method.upper() in ("POST", "PUT"):
+        query = request_query(method, request_type, request_body)
+        key_url += ("&" if "?" in url else "?") + "__wb_method=" + method.upper()
+        key_url += f"&{query}" if query else ""
+        data["requestBody"] = query
+        data["method"] = method.upper()
+    return surt(key_url), warc_date_to_timestamp(warc_date), data
 
 
 def page_entry(*, url: str, warc_date: str, title: str | None, status: int) -> dict[str, Any]:

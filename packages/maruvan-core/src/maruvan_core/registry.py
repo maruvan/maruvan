@@ -7,7 +7,14 @@ from dataclasses import dataclass
 from importlib.metadata import entry_points
 from typing import Any, cast
 
-from .plugin_api import DETECTOR_ENTRY_POINT_GROUP, STRATEGY_ENTRY_POINT_GROUP, Detector, Strategy
+from .plugin_api import (
+    CRAWL_HOOK_ENTRY_POINT_GROUP,
+    DETECTOR_ENTRY_POINT_GROUP,
+    STRATEGY_ENTRY_POINT_GROUP,
+    CrawlHook,
+    Detector,
+    Strategy,
+)
 
 
 @dataclass(frozen=True)
@@ -77,3 +84,19 @@ def discover_detectors() -> list[type[Detector]]:
         cls = cast("type[Detector]", obj)
         found.setdefault(cls.id, cls)
     return sorted(found.values(), key=lambda c: (-c.priority, c.id))
+
+
+def discover_crawl_hooks() -> dict[str, type[CrawlHook]]:
+    """Crawl hooks by entry point name (FR-CRW-15); broken plugins are skipped."""
+    found: dict[str, type[CrawlHook]] = {}
+    for ep in entry_points(group=CRAWL_HOOK_ENTRY_POINT_GROUP):
+        try:
+            obj: Any = ep.load()
+        except Exception as exc:  # a broken plugin must not break the CLI
+            warnings.warn(f"crawl hook {ep.name!r} failed to load: {exc}", stacklevel=2)
+            continue
+        if not isinstance(obj, type) or not issubclass(obj, CrawlHook):
+            warnings.warn(f"entry point {ep.name!r} is not a CrawlHook subclass", stacklevel=2)
+            continue
+        found.setdefault(ep.name, obj)
+    return found

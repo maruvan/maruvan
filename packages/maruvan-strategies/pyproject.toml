@@ -7,9 +7,14 @@ requires-python = ">=3.12"
 license = "MIT OR Apache-2.0"
 dependencies = ["maruvan-core"]
 
+[project.optional-dependencies]
+# browser strategies (web.page.browser): Playwright drives an installed Chrome or Edge
+browser = ["playwright>=1.49"]
+
 [project.entry-points."maruvan.strategies"]
 "file.http" = "maruvan_strategies.file_http:FileHttp"
 "web.site.http" = "maruvan_strategies.web_site_http:WebSiteHttp"
+"web.page.browser" = "maruvan_strategies.web_page_browser:WebPageBrowser"
 "wiki.mediawiki.api" = "maruvan_strategies.wiki.mediawiki:MediaWikiApi"
 "wiki.confluence.api" = "maruvan_strategies.wiki.confluence:ConfluenceApi"
 "wiki.dokuwiki.api" = "maruvan_strategies.wiki.dokuwiki:DokuWikiApi"

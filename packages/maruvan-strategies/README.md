@@ -7,9 +7,11 @@ plugins (FR-STR-14).
 | Strategy | Status |
 |---|---|
 | `file.http` | File by URL: redirects recorded in WARC, payload policy, checksums. Resume is not implemented yet |
-| `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, ignore sets `global` and `nosortedindex` from grab-site, seed redirects that extend the scope, requisites of requisites up to `requisites_depth`, lazy-load attributes, document encodings (WHATWG query encoding), optional external pages at depth 1, type filters and stream cut-off, session id removal, deferred retries, crawl logs in `logs/` of the WACZ, seeds files with `{1..N}` ranges, revisit records, dead-host detection, WACZ layout in `data/web/`. Resumable: the crawl state lives in SQLite and survives `kill -9` |
+| `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, ignore sets from grab-site (`global` and `nosortedindex` on by default, 13 more on demand, plus sets from plugins and project files), detection of duplicate pages, URLs from JavaScript, crawl hooks (`maruvan.crawl_hooks`), seed redirects that extend the scope, requisites of requisites up to `requisites_depth`, lazy-load attributes, document encodings (WHATWG query encoding), optional external pages at depth 1, type filters and stream cut-off, session id removal, deferred retries, crawl logs in `logs/` of the WACZ, seeds files with `{1..N}` ranges, revisit records, dead-host detection, WACZ layout in `data/web/`. Resumable: the crawl state lives in SQLite and survives `kill -9` |
 
-Wiki strategies share the framework in `src/maruvan_strategies/wiki/` (ADR-0017): pages,
+| `web.page.browser` | Pages recorded in a browser (ADR-0017): an installed Chrome or Edge through Playwright (the `browser` extra), every response written to WARC as received, ranges and large bodies fetched again whole over HTTP, POST bodies and their CDXJ keys, autoscroll, lazy images, `<details>`, "show more" selectors, media, full-page screenshot with a WebP thumbnail, optional PDF and DOM snapshot, robots policy for navigation, bot checks reported and not bypassed, WACZ layout in `data/web/`. Browser profiles with a login are not implemented yet |
+
+Wiki strategies share the framework in `src/maruvan_strategies/wiki/` (ADR-0018): pages,
 revisions with their source text and files through the API of the engine, every API
 exchange in `data/api/api-*.warc.gz`, results in `data/wiki/` (`site.json`, `pages.jsonl`,
 `revisions.jsonl.gz`, `files.jsonl`) and files in `data/files/`. Limits `max_pages`,

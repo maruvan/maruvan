@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import gzip
+import json
 import threading
 import time
 from collections import Counter
@@ -14,6 +16,62 @@ from typing import ClassVar
 FILE_BODY = bytes(range(256)) * 800  # 204 800 bytes
 BIG_BODY = b"x" * 2_000_000
 REPORT_NAME = "отчёт 2024.pdf"
+PNG_PIXEL = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+JS_PAGE = """<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>JS page</title>
+<link rel="stylesheet" href="/js/style.css"></head>
+<body>
+<p id="static">Статический текст</p>
+<ul id="items"></ul>
+<p id="search"></p>
+<details><summary>Подробнее</summary><p>Скрытый текст</p></details>
+<button class="more" type="button">Показать ещё</button>
+<div id="extra"></div>
+<video src="/js/clip.mp4" preload="none"></video>
+<div style="height: 3000px">spacer</div>
+<img id="lazy" loading="lazy" src="/js/lazy.png" alt="lazy">
+<div id="feed"></div>
+<div id="sentinel">loading…</div>
+<script>
+fetch("/js/api/items").then((r) => r.json()).then((data) => {
+  for (const item of data.items) {
+    const li = document.createElement("li");
+    li.textContent = item;
+    document.getElementById("items").append(li);
+  }
+});
+fetch("/js/api/search", {method: "POST", headers: {"Content-Type": "application/json"},
+  body: JSON.stringify({q: "архив"})}).then((r) => r.json()).then((data) => {
+  document.getElementById("search").textContent = data.results[0];
+});
+document.querySelector("button.more").addEventListener("click", (event) => {
+  event.target.remove();
+  fetch("/js/api/extra").then((r) => r.json()).then((data) => {
+    document.getElementById("extra").textContent = data.text;
+  });
+});
+let page = 0;
+let done = false;
+const observer = new IntersectionObserver((entries) => {
+  if (done || !entries.some((e) => e.isIntersecting)) return;
+  page += 1;
+  fetch("/js/api/more?page=" + page).then((r) => r.json()).then((data) => {
+    const p = document.createElement("p");
+    p.style.height = "1500px";
+    p.textContent = data.text;
+    document.getElementById("feed").append(p);
+    if (data.last) {
+      done = true;
+      document.getElementById("sentinel").textContent = "end";
+    }
+  });
+});
+observer.observe(document.getElementById("sentinel"));
+</script>
+</body></html>
+"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -88,6 +146,57 @@ class Handler(BaseHTTPRequestHandler):
             self._site(path)
         elif path.startswith("/crw/"):
             self._crawl_rules(path)
+        elif path.startswith("/js/"):
+            self._browser(path)
+        else:
+            self._send(404, b"", {})
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        data = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/js/api/search":
+            found = {"results": [f"Найдено: {data.get('q')}"]}
+            self._send(200, json.dumps(found).encode(), {"Content-Type": "application/json"})
+        else:
+            self._send(404, b"", {})
+
+    def _browser(self, path: str) -> None:
+        """Pages for web.page.browser: content from JavaScript and lazy loading (AC-05)."""
+        query = self.path.split("?", 1)[1] if "?" in self.path else ""
+        if path == "/js/":
+            self._html(JS_PAGE)
+        elif path == "/js/redirect":
+            self._send(302, b"", {"Location": "/js/"})
+        elif path == "/js/style.css":
+            css = gzip.compress(b"body{font-family:sans-serif} #static{color:#333}")
+            self._send(200, css, {"Content-Type": "text/css", "Content-Encoding": "gzip"})
+        elif path == "/js/api/items":
+            items = {"items": ["Пункт 1", "Пункт 2", "Пункт 3"]}
+            self._send(200, json.dumps(items).encode(), {"Content-Type": "application/json"})
+        elif path == "/js/api/more":
+            page = int(query.split("=", 1)[1])
+            body = json.dumps({"text": f"Порция {page}", "last": page >= 3}).encode()
+            self._send(200, body, {"Content-Type": "application/json"})
+        elif path == "/js/api/extra":
+            body = json.dumps({"text": "Дополнительно"}).encode()
+            self._send(200, body, {"Content-Type": "application/json"})
+        elif path in ("/js/lazy.png", "/js/pixel.png"):
+            self._send(200, PNG_PIXEL, {"Content-Type": "image/png"})
+        elif path == "/js/clip.mp4":
+            self._send(
+                200, b"\x00\x00\x00\x18ftypmp42" + b"0" * 4000, {"Content-Type": "video/mp4"}
+            )
+        elif path == "/js/plain":
+            self._html("<html><head><title>Plain</title></head><body><p>Просто</p></body></html>")
+        elif path == "/js/go":
+            self._send(302, b"", {"Location": f"/js/lite?{query}"})
+        elif path == "/js/lite":
+            self._html(
+                "<html><head><title>Lite</title><link rel='stylesheet' href='/js/style.css'>"
+                "</head><body><p>Лёгкая страница</p><img src='/js/pixel.png'></body></html>"
+            )
+        elif path == "/js/busy":
+            self._send(429, b"slow down", {"Content-Type": "text/plain", "Retry-After": "60"})
         else:
             self._send(404, b"", {})
 
@@ -316,6 +425,29 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/crw/cookie/check":
             cookie = self.headers.get("Cookie", "")
             self._html(f"<html><head><title>cookie {cookie}</title></head><body>ok</body></html>")
+        elif path == "/crw/cal/":
+            # an endless calendar: every day looks the same apart from its numbers
+            day = int(query.split("=", 1)[1]) if "=" in query else 0
+            self._html(
+                f"<html><head><title>Day {day}</title></head><body><h1>Events</h1>"
+                f"<p>No events on 2024-05-{day:02d}</p>"
+                f"<input type='hidden' name='csrf' value='{day * 7919:x}'>"
+                f"<a href='?d={day + 1}'>next day</a></body></html>"
+            )
+        elif path == "/crw/js/":
+            self._html(
+                "<html><head><script src='app.js'></script><script>"
+                "var img = \"/crw/js/from-inline.png\"; var page = '/crw/js/page.html';"
+                'var api = "/crw/js/api/items"; var out = "http://example.invalid/x.png";'
+                "</script></head><body>js</body></html>"
+            )
+        elif path == "/crw/js/app.js":
+            body = b"load('/crw/js/from-file.css'); fetch(`/crw/js/${id}.png`);"
+            self._send(200, body, {"Content-Type": "application/javascript"})
+        elif path == "/crw/js/page.html":
+            self._html("<html><head><title>From JS</title></head><body>ok</body></html>")
+        elif path == "/crw/js/from-file.css":
+            self._send(200, b"p{}", {"Content-Type": "text/css"})
         elif path.startswith("/crw/n/"):
             self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
         else:

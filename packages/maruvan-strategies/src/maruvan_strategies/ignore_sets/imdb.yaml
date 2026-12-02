@@ -1,0 +1,21 @@
+# Ignore set 'imdb' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Change: the placeholder {any_start_netloc} is renamed to {seed_host}.
+id: imdb
+description: 'IMDb forum views, referral links, registration and trackers (http only)'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/imdb
+license: MIT
+patterns:
+  # Intended for archiving imdb forums
+
+  - '^http://b\.scorecardresearch\.com/'
+  - '^http://ad\.doubleclick\.net/'
+  - '^http://www\.imdb\.com/rd/'
+  - '^http://www\.imdb\.com/.+\?ref_='
+  - '^http://www\.imdb\.com/.+/board/flat/'
+  - '^http://www\.imdb\.com/.+/board/inline/'
+  - '^http://www\.imdb\.com/.+/board/thread/'
+  - '^http://www\.imdb\.com/help/boards_posting\.html'
+  - '^http://www\.imdb\.com/register/'
+  - '^http://www\.imdb\.com/.+/board/.+/\d+\?d='
+  - '^http://www\.imdb\.com/.+/videogallery/.+/.+/'
