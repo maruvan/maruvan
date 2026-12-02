@@ -158,12 +158,16 @@ def test_telegram_channel_and_post() -> None:
     assert channel["title"] == "Example Channel"
     assert channel["estimate"] == {"subscribers": 12345, "last_message_id": 121}
     assert channel["attributes"]["preview"] is True
+    [strategy] = channel["strategies"]
+    assert strategy["strategy_id"] == "telegram.channel.preview" and strategy["recommended"]
+    assert strategy["estimate"]["last_message_id"] == 121
 
 
 def test_telegram_invite_needs_auth() -> None:
     result = run_detect("https://t.me/+AbCdEf123", lambda r: html("<html></html>"))
     channel = result["candidates"][0]
     assert channel["access"]["level"] == "needs_auth"
+    assert channel["strategies"] == []  # the web preview cannot open it
 
 
 def test_yandex_disk_public_folder() -> None:

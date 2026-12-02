@@ -8,7 +8,6 @@ plugins (FR-STR-14).
 |---|---|
 | `file.http` | File by URL: redirects recorded in WARC, payload policy, checksums. Resume is not implemented yet |
 | `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, ignore sets from grab-site (`global` and `nosortedindex` on by default, 13 more on demand, plus sets from plugins and project files), detection of duplicate pages, URLs from JavaScript, crawl hooks (`maruvan.crawl_hooks`), `#!` URLs of old AJAX sites, a pause while memory is short, seed redirects that extend the scope, requisites of requisites up to `requisites_depth`, lazy-load attributes, document encodings (WHATWG query encoding), optional external pages at depth 1, type filters and stream cut-off, session id removal, deferred retries, crawl logs in `logs/` of the WACZ, seeds files with `{1..N}` ranges, revisit records, dead-host detection, WACZ layout in `data/web/`. Resumable: the crawl state lives in SQLite and survives `kill -9` |
-
 | `web.page.browser` | Pages recorded in a browser (ADR-0017): an installed Chrome or Edge through Playwright (the `browser` extra), every response written to WARC as received, ranges and large bodies fetched again whole over HTTP, POST bodies and their CDXJ keys, autoscroll, lazy images, `<details>`, "show more" selectors, media, full-page screenshot with a WebP thumbnail, optional PDF and DOM snapshot, robots policy for navigation, bot checks reported and not bypassed, WACZ layout in `data/web/`. Browser profiles with a login are not implemented yet |
 
 Wiki strategies share the framework in `src/maruvan_strategies/wiki/` (ADR-0019): pages,
@@ -40,6 +39,15 @@ continue with `marker`), every listing page and object as an HTTP exchange in
 `data/api/s3-*.warc.gz`, objects in `data/files/` by key, MD5 checked against simple
 ETags, folder markers and Glacier objects skipped, filters and limits. Resumable through
 `.tmp/s3.sqlite`. Signed requests and object versions are not implemented.
+
+`telegram.channel.preview` (`src/maruvan_strategies/telegram/`) saves a public Telegram
+channel without an account from the web preview `t.me/s/<name>`: pages back to the start,
+a period or `max_messages`; messages with text, sanitized HTML, views, edits, forwards,
+replies, link previews and polls; photos, videos, voice and stickers in `data/media/` and
+WARC; the feed pages with styles, scripts, fonts and images as a web copy in `data/web/`.
+Media the preview does not give (large videos, documents) are marked and the capture is
+partial. HTML is read with the small DOM of `htmltree.py`. Resumable through
+`.tmp/telegram.sqlite`.
 
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
 Confluence, XWiki, Wiki.js), `ftp`, `s3`, `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
