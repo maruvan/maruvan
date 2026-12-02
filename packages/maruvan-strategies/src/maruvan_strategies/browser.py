@@ -58,7 +58,12 @@ def require_playwright() -> None:
 
 
 async def launch(
-    playwright: Playwright, choice: str, *, headless: bool, proxy: ProxySettings | None
+    playwright: Playwright,
+    choice: str,
+    *,
+    headless: bool,
+    proxy: ProxySettings | None,
+    args: list[str] | None = None,
 ) -> tuple[Browser, str]:
     """Start the first available browser of ``choice``: ``(browser, channel)``.
 
@@ -74,6 +79,7 @@ async def launch(
                 channel=None if channel == "chromium" else channel,
                 headless=headless,
                 proxy=proxy,
+                args=args or [],
             )
         except Error as exc:
             problems.append(f"{channel}: {str(exc).strip().splitlines()[0]}")
@@ -85,6 +91,17 @@ async def launch(
         + "). Install Google Chrome or Microsoft Edge, or download Chromium for Playwright "
         f"(about 150 MB): {INSTALL_CHROMIUM}"
     )
+
+
+def host_resolver_args(overrides: dict[str, str] | None) -> list[str]:
+    """``network.host_overrides`` for Chromium: the host name stays in URLs and TLS (FR-NET-12)."""
+    if not overrides:
+        return []
+    rules = [
+        f"MAP {host.lower()} {f'[{address}]' if ':' in address else address}"
+        for host, address in sorted(overrides.items())
+    ]
+    return ["--host-resolver-rules=" + ", ".join(rules)]
 
 
 def proxy_settings(value: str | None) -> ProxySettings | None:

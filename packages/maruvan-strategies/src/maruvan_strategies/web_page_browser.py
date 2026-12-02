@@ -667,6 +667,7 @@ class BrowserCapture:
                 self.opts.browser,
                 headless=not self.opts.headful,
                 proxy=browsers.proxy_settings(self.proxy),
+                args=browsers.host_resolver_args(network.get("host_overrides")),
             )
             try:
                 viewport = browsers.viewport_options(playwright, self.opts.viewport)

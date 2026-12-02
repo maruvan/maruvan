@@ -313,6 +313,17 @@ def test_fr_rec_02_secret_url_parameters_are_masked(tmp_path: Path, base_url: st
     assert "set-cookie" in result.manifest["environment"]["masked_headers"]
 
 
+def test_fr_net_12_host_overrides(tmp_path: Path, base_url: str) -> None:
+    port = base_url.rsplit(":", 1)[1]
+    network = FAST + "  host_overrides:\n    archived.test: 127.0.0.1\n"
+    url = f"http://archived.test:{port}/js/lite"
+    result = run(project(tmp_path, url, "    autoscroll: false\n", network), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir is not None
+    page = next(r for r in records(result.capture_dir) if r["uri"] == url)
+    assert page["type"] == "response" and b"\xd0\x9b" in page["body"]  # "Л" of the page text
+
+
 def test_mobile_viewport(tmp_path: Path, base_url: str) -> None:
     options = "    viewport: mobile\n    autoscroll: false\n"
     result = run(project(tmp_path, f"{base_url}/js/plain", options), tmp_path)
