@@ -1,0 +1,14 @@
+# Ignore set 'pinterest' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Change: the placeholder {any_start_netloc} is renamed to {seed_host}.
+id: pinterest
+description: 'Pinterest relative-link loops and script bundles'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/pinterest
+license: MIT
+patterns:
+  - '^https?://www\.pinterest\.com/[^/]+/\^/[^/]+/'
+  - '^https?://www\.pinterest\.com/[^/]+/[^/]+/\^/[^/]+/'
+  - '^https?://www\.pinterest\.com/[^/]+/[^/]+\.[^/]+'
+  - '^https?://www\.pinterest\.com/[^/]+/[^/]+/[^/]+\.[^/]+'
+  - '^https?://www\.pinterest\.com/[^/]+/webapp/js/app/(desktop|common)/bundle-(jcrop|mapbox)\.js'
+  - '^https?://www\.pinterest\.com/[^/]+/[^/]+/webapp/js/app/(desktop|common)/bundle-(jcrop|mapbox)\.js'

@@ -16,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
-from urllib.parse import unquote, urldefrag, urlsplit, urlunsplit
+from urllib.parse import unquote, urldefrag, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
@@ -26,15 +26,24 @@ from maruvan_core.errors import UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import DEFAULT_TIMEOUTS, Captured, describe_error, error_class
 from maruvan_core.ids import new_id
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    Assessment,
+    Capability,
+    CrawlHook,
+    HookResponse,
+    ResourceCandidate,
+    RunOutput,
+)
+from maruvan_core.registry import discover_crawl_hooks
 from maruvan_core.units import parse_duration
 from maruvan_core.web import WebIndex, index_entry, page_entry
 
 from . import seeds as seed_lists
+from .dupes import fingerprint
 from .encoding import css_encoding, decode, encode_url, html_encoding, normalize
 from .filetypes import TypeFilter, check_rule
-from .htmlparse import parse_css, parse_html, parse_sitemap, robots_sitemaps
-from .ignoresets import DEFAULT_SETS, IgnoreRules, available, load
+from .htmlparse import js_urls, parse_css, parse_html, parse_sitemap, robots_sitemaps
+from .ignoresets import DEFAULT_SETS, IgnoreRules, IgnoreSet, available, is_file, load_file
 from .sessionids import is_session_param, strip_path
 
 log = logging.getLogger(__name__)
@@ -49,6 +58,15 @@ MAX_RETRY_DELAY = 600.0
 DEAD_HOST_FAILURES = 2
 COOKIE_SAVE_EVERY = 20
 HTML_TYPES = ("text/html", "application/xhtml+xml")
+JS_TYPES = (
+    "application/javascript",
+    "text/javascript",
+    "application/x-javascript",
+    "application/ecmascript",
+    "text/ecmascript",
+)
+MAX_HOOK_WAIT = 60.0
+MAX_HOOK_BODY = 20_000_000
 ROBOTS_AGENT = "Maruvan"
 
 
@@ -127,6 +145,21 @@ class WebSiteHttpOptions(BaseModel):
         default_factory=lambda: [429, 500, 502, 503, 504],
         description="HTTP statuses retried later in the crawl (FR-CRW-09).",
     )
+    dupe_detection: bool = Field(
+        default=True,
+        description=(
+            "Do not follow links of a page whose content repeats an earlier page "
+            "(FR-CRW-13); directory listings are never treated as copies."
+        ),
+    )
+    js_link_extraction: bool = Field(
+        default=True,
+        description="Take URL-like strings of JavaScript that fall inside the scope (FR-CRW-14).",
+    )
+    hooks: list[str] = Field(
+        default_factory=list,
+        description="Crawl hooks to use, by entry point name (FR-CRW-15).",
+    )
     seeds_file: str | None = Field(
         default=None,
         description="File of start URLs next to project.yaml, one per line (FR-CRW-11).",
@@ -147,7 +180,7 @@ class WebSiteHttpOptions(BaseModel):
     @field_validator("ignore_sets")
     @classmethod
     def _known_sets(cls, value: list[str]) -> list[str]:
-        unknown = sorted(set(value) - set(available()))
+        unknown = sorted(name for name in set(value) - set(available()) if not is_file(name))
         if unknown:
             raise ValueError(f"unknown ignore sets {unknown}; available: {available()}")
         return value
@@ -286,6 +319,7 @@ class Frontier:
         "CREATE TABLE IF NOT EXISTS pages (id INTEGER PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS digests (digest TEXT PRIMARY KEY, url TEXT, date TEXT)",
+        "CREATE TABLE IF NOT EXISTS fingerprints (digest TEXT PRIMARY KEY, url TEXT)",
         "CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY, url TEXT, kind TEXT,"
         " status INTEGER, bytes INTEGER, record_type TEXT, ts TEXT, mime TEXT, ip TEXT,"
         " truncated TEXT)",
@@ -338,6 +372,14 @@ class Frontier:
             "SELECT url, date FROM digests WHERE digest = ?", (digest,)
         ).fetchone()
         return (row[0], row[1]) if row else None
+
+    def fingerprint(self, digest: str, url: str) -> str | None:
+        """The first URL with this page fingerprint, or ``None`` if ``url`` is the first."""
+        self.db.execute(
+            "INSERT OR IGNORE INTO fingerprints (digest, url) VALUES (?, ?)", (digest, url)
+        )
+        row = self.db.execute("SELECT url FROM fingerprints WHERE digest = ?", (digest,)).fetchone()
+        return str(row[0]) if row else None
 
     def add_digest(self, digest: str, url: str, date: str) -> None:
         self.db.execute(
@@ -491,7 +533,8 @@ class Frontier:
         """Rows of ``logs/crawl.log.tsv``: fetched URLs, then failed ones."""
         fetched = self.db.execute(
             "SELECT r.ts, r.status, r.bytes, r.mime, r.ip, r.url, u.via, u.depth, r.kind,"
-            " r.record_type, r.truncated FROM results r LEFT JOIN urls u ON u.url = r.url"
+            " r.record_type, COALESCE(r.truncated, u.reason) FROM results r"
+            " LEFT JOIN urls u ON u.url = r.url"
             " ORDER BY r.id"
         ).fetchall()
         failed = self.db.execute(
@@ -574,8 +617,22 @@ class Crawl:
         self.domains: set[str] = set()
         for seed in self.seeds:
             self._extend_scope(seed)
-        self.ignore = IgnoreRules(opts.ignore_sets)
+        sets: list[IgnoreSet | str] = [
+            load_file(seed_lists.project_path(ctx.project_dir, name, "ignore_sets"))
+            if is_file(name)
+            else name
+            for name in opts.ignore_sets
+        ]
+        self.ignore = IgnoreRules(sets)
         self.ignore.compile(self.scope_netlocs)
+        installed = discover_crawl_hooks()
+        missing = sorted(set(opts.hooks) - set(installed))
+        if missing:
+            raise UsageError(
+                f"crawl hooks not installed: {', '.join(missing)}; "
+                f"installed: {', '.join(sorted(installed)) or 'none'}"
+            )
+        self.hooks: list[tuple[str, CrawlHook]] = [(name, installed[name]()) for name in opts.hooks]
         self.encoding = None if opts.remote_encoding == "auto" else opts.remote_encoding
         self.include = [re.compile(p) for p in opts.include]
         self.exclude = [re.compile(p) for p in opts.exclude]
@@ -636,9 +693,12 @@ class Crawl:
             "include": opts.include,
             "exclude": opts.exclude,
             "ignore_sets": [
-                {"id": name, "patterns": len(load(name).patterns), "source": load(name).source}
-                for name in opts.ignore_sets
+                {"id": item.id, "patterns": len(item.patterns), "source": item.source}
+                for item in self.ignore.sets
             ],
+            "dupe_detection": opts.dupe_detection,
+            "js_link_extraction": opts.js_link_extraction,
+            "hooks": opts.hooks,
             "strip_params": opts.strip_params,
             "strip_session_ids": opts.strip_session_ids,
             "skip_types": opts.skip_types,
@@ -842,16 +902,21 @@ class Crawl:
             return None
         async with self.limiter.semaphore(host):
             await self.limiter.wait_turn(host)
+            extra = sum(self._hook(name, hook.wait_time, 0.0, url) for name, hook in self.hooks)
+            if extra > 0:  # hooks may only slow the crawl down (FR-AGT-07)
+                await asyncio.sleep(min(extra, MAX_HOOK_WAIT))
             try:
                 captured = await self.ctx.http.capture(
                     url,
                     max_bytes=int(self.opts.max_file_bytes),
                     retries=0,
-                    check=self._check_type,
+                    check=lambda response: self._check_response(item, response),
                     stream_limit=self.stream_limit,
                 )
             except Exception as exc:
                 error = error_class(exc)
+                for name, hook in self.hooks:
+                    self._hook(name, hook.on_error, None, url, error)
                 self._host_failed(host, error)
                 retry = error in ("timeout", "network") and host not in self.dead_hosts
                 if retry and item.attempts < self.opts.max_retries:
@@ -873,9 +938,35 @@ class Crawl:
             return None
         return captured
 
-    def _check_type(self, response: Captured) -> str | None:
+    def _check_response(self, item: Item, response: Captured) -> str | None:
         # only a successful body is judged by type: redirects and errors pass as they are
-        return self.types.by_mime(response.mime) if 200 <= response.status < 300 else None
+        if 200 <= response.status < 300 and (reason := self.types.by_mime(response.mime)):
+            return reason
+        view = self._hook_view(item, response, None)
+        for name, hook in self.hooks:
+            reason = self._hook(name, hook.check_response, None, view)
+            if reason:
+                return f"hook:{name}:{reason}"
+        return None
+
+    def _hook_view(self, item: Item, captured: Captured, body: bytes | None) -> HookResponse:
+        return HookResponse(
+            url=captured.url,
+            kind=item.kind,
+            depth=item.depth,
+            status=captured.status,
+            mime=captured.mime,
+            headers=tuple(captured.response_headers),
+            body=body,
+        )
+
+    def _hook(self, name: str, method: Any, default: Any, *args: Any) -> Any:
+        """Call a hook; a failing hook is reported and treated as if it changed nothing."""
+        try:
+            return method(*args)
+        except Exception as exc:
+            self.ctx.events.warning(f"crawl hook {name}: {describe_error(exc)}")
+            return default
 
     def _retry_delay(self, item: Item, retry_after: str | None) -> float:
         try:
@@ -1143,34 +1234,85 @@ class Crawl:
             self.ctx.events.progress(
                 "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=url
             )
+            note = None
             location = captured.location if 300 <= captured.status < 400 else None
             if location:
                 self._redirect(frontier, item, location)
             elif captured.status == 200 and captured.mime in HTML_TYPES:
-                self._html(frontier, item, captured, ids)
+                note = self._html(frontier, item, captured, ids)
             elif captured.status == 200 and captured.mime == "text/css":
                 data = _decoded(captured)
                 css = decode(data, css_encoding(data, captured.header("content-type")))
                 for link in parse_css(css, captured.url):
                     self._enqueue(frontier, link, "requisite", item.depth, url, hops=item.hops + 1)
-            frontier.done(url)
+            elif (
+                captured.status == 200
+                and captured.mime in JS_TYPES
+                and self.opts.js_link_extraction
+            ):
+                script = _decoded(captured).decode("utf-8", errors="replace")
+                self._js_links(frontier, item, [script])
+            self._after_response(frontier, item, captured)
+            frontier.done(url, reason=note)
         finally:
             captured.body_path.unlink(missing_ok=True)
 
+    def _after_response(self, frontier: Frontier, item: Item, captured: Captured) -> None:
+        """Hooks see the recorded response; their URLs pass the usual checks (FR-CRW-15)."""
+        if not self.hooks:
+            return
+        body = None
+        if captured.size <= MAX_HOOK_BODY and not captured.truncated:
+            body = _decoded(captured)
+        view = self._hook_view(item, captured, body)
+        for name, hook in self.hooks:
+            self._hook(name, hook.on_response, None, view)
+            for link, kind in self._hook(name, hook.extra_urls, [], view) or []:
+                if kind == "page":
+                    self._enqueue(frontier, str(link), "page", item.depth + 1, item.url)
+                else:
+                    self._enqueue(
+                        frontier, str(link), "requisite", item.depth, item.url, hops=item.hops + 1
+                    )
+
+    def _js_links(self, frontier: Frontier, item: Item, scripts: list[str]) -> None:
+        """URL candidates of JavaScript, only inside the scope (FR-CRW-14)."""
+        for script in scripts:
+            for value, kind in js_urls(script):
+                link = self.canonical(urljoin(item.url, value))
+                if link is None or not self.in_area(link):
+                    continue
+                if kind == "page":
+                    self._enqueue(frontier, link, "page", item.depth + 1, item.url)
+                else:
+                    self._enqueue(
+                        frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1
+                    )
+
     def _html(
         self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
-    ) -> None:
+    ) -> str | None:
+        """Parse a page and queue its links; returns a note for the crawl log."""
         data = _decoded(captured)
         encoding = html_encoding(data, captured.header("content-type"), self.encoding)
-        parsed = parse_html(decode(data, encoding), captured.url, encoding)
+        text = decode(data, encoding)
+        parsed = parse_html(text, captured.url, encoding)
         # outside the scope (redirect targets, external pages, requisites such as frames)
         # only requisites are taken, links to pages are not followed (FR-CRW-01, 02, 06)
         follow = self.in_area(item.url)
+        note = None
+        if follow and item.kind == "page" and self.opts.dupe_detection:
+            digest = fingerprint(text, captured.url)
+            first = frontier.fingerprint(digest, captured.url) if digest else None
+            if first is not None and first != captured.url:
+                # same content under another URL: a trap such as an endless calendar
+                follow = False
+                note = f"dupe:{first}"
         if item.kind == "page":
             page = page_entry(
                 url=captured.url, warc_date=ids["date"], title=parsed.title, status=200
             )
-            if not follow:
+            if not follow and note is None:
                 page["external"] = True
             frontier.add_page(page)
             frontier.add_entity(
@@ -1182,6 +1324,9 @@ class Crawl:
                     self._enqueue(frontier, link, "page", item.depth + 1, item.url)
             else:
                 self._enqueue(frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1)
+        if self.opts.js_link_extraction and (follow or item.kind == "requisite"):
+            self._js_links(frontier, item, parsed.scripts)
+        return note
 
     def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:
         target = self.canonical(location)
@@ -1252,6 +1397,10 @@ class Crawl:
         if by_type:
             frontier.skip(url, kind, depth, via, by_type)
             return
+        for name, hook in self.hooks:
+            if self._hook(name, hook.accept_url, True, url, kind, via) is False:
+                frontier.skip(url, kind, depth, via, f"hook:{name}")
+                return
         ignored = self.ignore.match(url)
         if ignored:
             frontier.skip(url, kind, depth, via, f"ignore:{ignored}")

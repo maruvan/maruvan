@@ -20,6 +20,11 @@ PLUGIN_API_VERSION = "0.1"
 STRATEGY_ENTRY_POINT_GROUP = "maruvan.strategies"
 DETECTOR_ENTRY_POINT_GROUP = "maruvan.detectors"
 NORMALIZER_ENTRY_POINT_GROUP = "maruvan.normalizers"
+IGNORE_SET_ENTRY_POINT_GROUP = "maruvan.ignore_sets"
+"""Ignore sets of crawls (FR-CRW-04): a callable or iterable giving mappings with ``id``,
+``description``, ``source`` and ``patterns``."""
+CRAWL_HOOK_ENTRY_POINT_GROUP = "maruvan.crawl_hooks"
+"""Hooks of the built-in crawler (FR-CRW-15): subclasses of :class:`CrawlHook`."""
 
 Capability = Literal[
     "resumable",
@@ -124,3 +129,49 @@ class Detector(Protocol):
     async def probe(self, url: str, ctx: ProbeContext) -> list[ResourceCandidate]:
         """Network probing within the limits of ``ctx``."""
         ...
+
+
+@dataclass(frozen=True)
+class HookResponse:
+    """A response as hooks see it: read only. ``body`` is ``None`` before it is read."""
+
+    url: str
+    kind: str
+    depth: int
+    status: int
+    mime: str
+    headers: tuple[tuple[str, str], ...]
+    body: bytes | None = None
+
+
+class CrawlHook:
+    """Extension point of the built-in crawler ``web.site.http`` (FR-CRW-15).
+
+    A project turns hooks on by name (strategy option ``hooks``). Hooks can narrow the
+    crawl and suggest URLs, but cannot widen it past the protections of the tool
+    (FR-AGT-07): suggested URLs still pass scope, robots.txt, ignore sets, trap guards
+    and limits, and a hook can only add to the politeness delay. Every method is
+    optional; the defaults change nothing. An exception in a hook is logged and ignored.
+    """
+
+    def accept_url(self, url: str, kind: str, via: str | None) -> bool:
+        """``False`` skips a URL before it is queued (reason ``hook:<name>``)."""
+        return True
+
+    def check_response(self, response: HookResponse) -> str | None:
+        """A reason to skip a response by its headers, before the body is read."""
+        return None
+
+    def extra_urls(self, response: HookResponse) -> list[tuple[str, str]]:
+        """More ``(url, kind)`` pairs from a saved response; ``kind`` is page or requisite."""
+        return []
+
+    def on_response(self, response: HookResponse) -> None:
+        """Called for every recorded response."""
+
+    def on_error(self, url: str, error: str) -> None:
+        """Called when a request fails: ``error`` is dns, refused, timeout or network."""
+
+    def wait_time(self, url: str) -> float:
+        """Extra seconds to wait before requesting ``url`` (at most 60)."""
+        return 0.0

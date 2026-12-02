@@ -1,0 +1,36 @@
+# Ignore set 'forums' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Change: the placeholder {any_start_netloc} is renamed to {seed_host}.
+id: forums
+description: 'Service pages of forums (phpBB, vBulletin, SMF, IPB): login, posting, private messages, feeds, next and previous topic'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/forums
+license: MIT
+patterns:
+  - '/cron\.php\?'
+  - '/external\.php\?type=rss'
+  - '/login\.php\?'
+  - '/newreply\.php\?'
+  - '/private\.php\?'
+  - '/privmsg\.php\?'
+  - '/register\.php\?'
+  - '/sendmessage\.php\?'
+  - '/subscription\.php\?'
+  - '/posting\.php\?'
+  - '/viewtopic\.php\?.+&view=(next|previous)'
+  - '/viewtopic\.php\?.+&hilit='
+  - '/feed\.php\?'
+  - '/index\.php\?option=com_mailto'
+  - '&view=login&return='
+  - '&format=opensearch'
+  - '/misc\.php\?do=whoposted'
+  - '/newthread\.php\?'
+  - '/post_thanks\.php\?'
+  - '/blog_post\.php\?do=newblog'
+  - '/forumdisplay\.php.*[\?&]do=markread'
+  - '/userpoll/vote\.php\?'
+  - '/showthread\.php.*[\?&]goto=(next(old|new)est|newpost)'
+  - '/editpost\.php\?'
+  - '/\?view=getlastpost$'
+  - '/index\.php\?sharelink='
+  - '/ucp\.php\?mode=delete_cookies'
+  - '/index.php\?action=(verificationcode|reporttm|emailuser|quickmod2)'

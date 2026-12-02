@@ -1,0 +1,12 @@
+# Ignore set 'coppermine' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Change: the placeholder {any_start_netloc} is renamed to {seed_host}.
+id: coppermine
+description: 'Coppermine galleries: top and random albums, ratings, favourites, slideshows'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/coppermine
+license: MIT
+patterns:
+  - '(?:displayimage|thumbnails)\.php[?&]album=(?:topn|toprated|lastcom|lastup|lastupby|random|lastcomby)'
+  - 'ratepic\.php'
+  - 'addfav\.php\?.*ref=displayimage\.php'
+  - 'displayimage\.php\?.*slideshow=\d+'

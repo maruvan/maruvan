@@ -1,0 +1,43 @@
+# Ignore set 'mediawiki' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Changes: the placeholder {any_start_netloc} is renamed to {seed_host}; patterns for
+# Russian namespaces are added at the end.
+id: mediawiki
+description: 'MediaWiki page histories, diffs, edit and service pages, recent changes; Russian namespaces added by Maruvan'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/mediawiki
+license: MIT
+patterns:
+  # This ignore set avoids grabbing the full history of each page, because there
+  # are generally far too many ?oldid= pages to crawl completely.
+  - '^https?://{seed_host}/.+[\?&]oldid=\d+'
+  - '^https?://{seed_host}/.+[\?&]curid=\d+'
+  - '^https?://{seed_host}/.+[\?&]limit=(20|100|250|500)'
+  - '^https?://{seed_host}/.+[\?&]hide(minor|bots|anons|liu|myself|redirs|links|trans|patrolled)='
+  - '^https?://{seed_host}/.+([\?&]title=|/)Special:(UserLogin|UserLogout|Translate|MobileFeedback|MobileOptions|RecentChangesLinked|Diff|MobileDiff)'
+  - '^https?://{seed_host}/.+([\?&]title=|/)Special:RecentChanges&from=\d+'
+  - '^https?://{seed_host}/.+([\?&]title=|/)Special:ListFiles&dir=prev&offset=\d+'
+  - '^https?://{seed_host}/.+([\?&]title=|/)Special:(ListFiles|PrefixIndex).*&amp;'
+  - '^https?://{seed_host}/.+([\?&]title=|/)Special:ListFiles.*&user='
+  - '^https?://{seed_host}/.+([\?&]title=|/)Special:Log/'
+  - '^https?://{seed_host}/.+[\?&]action=edit&section=(\d+|new)'
+  - '^https?://{seed_host}/.+[\?&]feed(format)?=atom'
+  - '^https?://{seed_host}/.+[\?&]printable=yes'
+  - '^https?://{seed_host}/.+[\?&]mobileaction='
+  - '^https?://{seed_host}/.+[\?&]undo(after)?=\d+'
+  - '^https?://{seed_host}/.+[\?&]lqt_method='
+
+  # Links to pages that don't exist
+  - '^https?://{seed_host}/.+[\?&]redlink=1'
+
+  # Loops
+  - '^https?://{seed_host}/.*User_talk:.+/User_talk:'
+  - '^https?://{seed_host}/.*User_blog:.+/User_blog:'
+  - '^https?://{seed_host}/.*User:.+/User:'
+
+  # Maruvan additions: the same service pages under Russian namespace names, matched
+  # against the decoded URL (MediaWiki links them as Служебная:, Участник: and so on).
+  - '^https?://{seed_host}/.+([\?&]title=|/)Служебная:(Вход|Выход|Связанные_правки)'
+  - '^https?://{seed_host}/.+([\?&]title=|/)Служебная:Свежие_правки&from=\d+'
+  - '^https?://{seed_host}/.+([\?&]title=|/)Служебная:Журналы/'
+  - '^https?://{seed_host}/.*Обсуждение_участника:.+/Обсуждение_участника:'
+  - '^https?://{seed_host}/.*Участник:.+/Участник:'

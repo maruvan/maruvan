@@ -43,20 +43,26 @@ def expand_all(urls: list[str], limit: int) -> list[str]:
     return [expanded for url in urls for expanded in expand(url)]
 
 
-def read_file(project_dir: Path | None, name: str) -> list[str]:
-    """URLs of ``seeds_file``: one per line, ``#`` starts a comment.
+def project_path(project_dir: Path | None, name: str, option: str) -> Path:
+    """A file named in a strategy option, relative to the folder of ``project.yaml``.
 
-    The path is relative to the folder of ``project.yaml`` and must stay inside it, so the
-    project folder can be moved to another machine as a whole.
+    It must stay inside that folder, so the project folder can be moved to another
+    machine as a whole.
     """
     if project_dir is None:
-        raise UsageError("seeds_file needs a project file")
+        raise UsageError(f"{option} needs a project file")
     relative = Path(name)
     path = (project_dir / relative).resolve()
     if relative.is_absolute() or not path.is_relative_to(project_dir.resolve()):
-        raise UsageError(f"seeds_file {name!r} must be a path inside the project folder")
+        raise UsageError(f"{option} {name!r} must be a path inside the project folder")
     if not path.is_file():
-        raise UsageError(f"seeds_file {name!r} not found in {project_dir}")
+        raise UsageError(f"{option} {name!r} not found in {project_dir}")
+    return path
+
+
+def read_file(project_dir: Path | None, name: str) -> list[str]:
+    """URLs of ``seeds_file``: one per line, ``#`` starts a comment."""
+    path = project_path(project_dir, name, "seeds_file")
     urls = []
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.split("#", 1)[0].strip()
