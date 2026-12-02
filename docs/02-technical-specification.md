@@ -500,7 +500,7 @@ flowchart LR
 | `data.api.apibackuper` | Произвольный REST API, API-профили платформ | apibackuper | Опционально | 0.3 |
 | `portal.sharepoint.public` | Публичный SharePoint | spcrawler | Нет | 0.3 |
 | `code.git.mirror` | Репозиторий GitHub или GitLab | git + API | Опционально токен | 0.3 |
-| `import.messenger.*` | Экспорты WhatsApp, Discord и др. | Встроенная | — | C |
+| `import.messenger.*` | Экспорты WhatsApp, Discord, Slack и др. | Встроенная | — | C |
 | `cms.drupal.jsonapi`, `cms.ghost.content_api`, `blog.blogger.feed`, `blog.substack.api`, `forum.discourse.api` | CMS, блоги и форумы с публичным JSON API | API-профили apibackuper | Нет (ключ Ghost берётся со страницы) | 0.3 |
 | `blog.livejournal.own`, `blog.livejournal.public` | LiveJournal, Dreamwidth | ljdump (свой журнал); WARC-профиль, затем `ljarc` ([ТЗ](tools/ljarc.md)) | Свой журнал — вход | 0.3 |
 | `blog.tumblr.backup` | Tumblr | tumblr-utils | Ключ API | 0.3 |
@@ -511,7 +511,15 @@ flowchart LR
 | `geo.arcgis.rest` | Геосервисы ArcGIS REST | pyesridump | Нет | 0.3 |
 | `repository.oaipmh` | Репозитории и журналы с OAI-PMH (DSpace, EPrints, OJS) | Новый инструмент `oaiarc` ([ТЗ](tools/oaiarc.md)) | Нет | 0.3 |
 | `web.recover.wayback` | Исчезнувший ресурс с копиями в Wayback Machine | Встроенная, затем `waybackarc` ([ТЗ](tools/waybackarc.md)) | Нет | 0.3 |
-| Остальные платформы каталога: Confluence, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
+| `storage.ftp` | Каталог на FTP, FTPS, SFTP | Встроенная на `ftplib`, rclone для SFTP | Нет, логин и пароль или ключ | 0.3 |
+| `storage.s3.public` | Открытый бакет S3 и совместимых хранилищ | Встроенная, `ListObjectsV2` без подписи | Нет | 0.3 |
+| `cloud.nextcloud.public` | Публичная ссылка Nextcloud, ownCloud | Встроенная, WebDAV публичной ссылки | Нет, опционально пароль ссылки | 0.3 |
+| `mail.imap` | Свой почтовый ящик | Встроенная на `imaplib` | Пароль приложения или OAuth | 0.3 |
+| `import.mail`, `import.google.takeout`, `import.social.meta`, `import.social.vk` | Файлы mbox, EML, PST, официальные экспорты аккаунтов | Встроенная, PST — readpst | — | 0.3 |
+| `video.live.record` | Прямая трансляция | streamlink, yt-dlp | Опционально cookies | 0.3 |
+| `app.android.apk` | Android-приложение | apkeep | Google Play — аккаунт | 0.3 |
+| `feed.ical`, `import.folder` | Календарь iCalendar, локальная папка | Встроенная, определение форматов — Siegfried | — | C |
+| Остальные платформы каталога: Confluence, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit, SPARQL, NextGIS Web, STAC, тайлы OGC, Google My Maps, uMap, OPDS, IPFS, Matrix, публичные каналы Max, интернет-радио, Gitea и Forgejo, образы OCI, PyPI и npm, Moodle | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
 
 ### 7.5. Веб-обход
 
