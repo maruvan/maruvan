@@ -20,11 +20,13 @@ browser = ["playwright>=1.49"]
 "wiki.dokuwiki.api" = "maruvan_strategies.wiki.dokuwiki:DokuWikiApi"
 "wiki.xwiki.api" = "maruvan_strategies.wiki.xwiki:XWikiApi"
 "wiki.wikijs.graphql" = "maruvan_strategies.wiki.wikijs:WikiJsGraphql"
+"storage.ftp" = "maruvan_strategies.ftp.storage:StorageFtp"
 
 [project.entry-points."maruvan.detectors"]
 file = "maruvan_strategies.detectors:FileDetector"
 wordpress = "maruvan_strategies.detectors:WordPressDetector"
 wiki = "maruvan_strategies.wiki.detectors:WikiDetector"
+ftp = "maruvan_strategies.ftp.detectors:FtpDetector"
 telegram = "maruvan_strategies.detectors:TelegramDetector"
 yandex_disk = "maruvan_strategies.detectors:YandexDiskDetector"
 google_drive = "maruvan_strategies.detectors:GoogleDriveDetector"

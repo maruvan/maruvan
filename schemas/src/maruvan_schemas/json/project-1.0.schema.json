@@ -76,7 +76,11 @@
       "type": "object",
       "required": ["url"],
       "properties": {
-        "url": { "type": "string", "pattern": "^https?://\\S+$" },
+        "url": {
+          "description": "Link to the resource: http, https or ftp.",
+          "type": "string",
+          "pattern": "^(https?|ftp)://\\S+$"
+        },
         "type": {
           "description": "Resource type from detection, for example website.wordpress or telegram.channel. When absent, detection runs at start.",
           "type": "string",
