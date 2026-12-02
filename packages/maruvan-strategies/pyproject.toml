@@ -21,12 +21,14 @@ browser = ["playwright>=1.49"]
 "wiki.xwiki.api" = "maruvan_strategies.wiki.xwiki:XWikiApi"
 "wiki.wikijs.graphql" = "maruvan_strategies.wiki.wikijs:WikiJsGraphql"
 "storage.ftp" = "maruvan_strategies.ftp.storage:StorageFtp"
+"storage.s3.public" = "maruvan_strategies.s3.storage:StorageS3Public"
 
 [project.entry-points."maruvan.detectors"]
 file = "maruvan_strategies.detectors:FileDetector"
 wordpress = "maruvan_strategies.detectors:WordPressDetector"
 wiki = "maruvan_strategies.wiki.detectors:WikiDetector"
 ftp = "maruvan_strategies.ftp.detectors:FtpDetector"
+s3 = "maruvan_strategies.s3.detectors:S3Detector"
 telegram = "maruvan_strategies.detectors:TelegramDetector"
 yandex_disk = "maruvan_strategies.detectors:YandexDiskDetector"
 google_drive = "maruvan_strategies.detectors:GoogleDriveDetector"
