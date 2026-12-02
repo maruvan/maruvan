@@ -909,6 +909,25 @@ dokuwiki.org отвечает ботам страницей проверки (HT
 | `code.git.mirror` | Репозиторий GitHub или GitLab | `git clone --mirror`, плюс API: issues, pull requests, релизы, wiki. Можно использовать готовые инструменты резервного копирования GitHub | Опционально токен | Лимиты API без токена |
 | `import.messenger.whatsapp` | Экспорт чата WhatsApp | Разбор текстового экспорта и вложений | — | Только экспорт пользователя |
 | `import.messenger.discord` | Экспорт Discord | Разбор JSON-экспорта DiscordChatExporter | — | Только экспорт пользователя |
+| `import.messenger.slack` | Экспорт Slack или Mattermost | Разбор JSON-экспорта: каналы, участники, сообщения, файлы по ссылкам из экспорта | — | Бесплатный тариф Slack экспортирует только публичные каналы |
+| `storage.ftp` | Каталог на FTP, FTPS или SFTP | Встроенная на `ftplib` для FTP и FTPS, обёртка rclone для SFTP. Рекурсивный обход, листинг через `MLSD`, при его отсутствии — разбор `LIST`. Докачка через `REST`. Фильтры `skip_types` и `accept_types` (FR-CRW-07). Файлы и листинги каталогов — записи `resource` с `WARC-Target-URI: ftp://…`, диалог управления — запись `metadata`, по образцу Heritrix | Нет (anonymous), логин и пароль, для SFTP — ключ | Пассивный режим ломается за NAT. Формат `LIST` у серверов разный. Лимит соединений на сервер (FR-NET-05) |
+| `storage.s3.public` | Открытый бакет S3, MinIO, Yandex Object Storage | `GET /?list-type=2` без подписи (`ListObjectsV2`, пагинация по `continuation-token`), объекты загружаются как в `file.http`. Листинги и объекты пишутся в WARC. `ETag` без `-` — MD5 объекта, сверяется после загрузки. Параметр `prefix` | Нет | Бакеты бывают огромными: оценка объёма по листингу до загрузки. Листинг бывает закрыт при открытых объектах — тогда только `file.http` по известным ссылкам |
+| `cloud.nextcloud.public` | Публичная ссылка Nextcloud или ownCloud | WebDAV публичной ссылки: `PROPFIND` по `/public.php/dav/files/<token>/` (Nextcloud 29+) или `/public.php/webdav/` с токеном в роли логина (старые версии и ownCloud). Конечные точки сверить при реализации | Нет, пароль ссылки — секрет | Ссылки с запретом скачивания не поддерживаются |
+| `mail.imap` | Свой почтовый ящик | Встроенная на `imaplib`: папки, письма в EML в `mail/<папка>/`, сводный mbox на папку, индекс `messages.jsonl` (отправитель, тема, дата, `Message-ID`, вложения). Инкремент по `UIDVALIDITY` и `UID` | Пароль приложения (`imap:<имя>`), OAuth для Gmail и Outlook | Только свой ящик. Письма содержат персональные данные третьих лиц — предупреждение в карточке выбора |
+| `import.mail` | Файлы mbox, EML, PST | Встроенная для mbox и EML. PST и OST — readpst (libpst, GPL-2.0, отдельный процесс) с выводом в EML. Нормализация как в `mail.imap` | — | Повреждённые PST разбираются частично |
+| `import.google.takeout` | Google Takeout | Разбор ZIP: Gmail (mbox через `import.mail`), YouTube (видео и метаданные), Blogger, Google Фото с JSON-метаданными, Диск | — | Только свой аккаунт. Состав архива Google меняет без объявления |
+| `import.social.meta` | Экспорт Facebook, Instagram, Threads | Разбор экспорта «Скачать информацию» в формате JSON: публикации, медиа, комментарии | — | Только свой аккаунт. Экспорт в формате HTML не поддерживается |
+| `import.social.vk` | Архив данных ВКонтакте | Разбор архива из раздела защиты данных: стена, фото, сообщения | — | Только свой аккаунт. Архив в HTML, разметка меняется |
+| `video.live.record` | Прямая трансляция: YouTube, VK Видео, RuTube, Twitch | streamlink (BSD-2-Clause) или yt-dlp с `--live-from-start`. Запуск сразу или по расписанию проекта. Параметры `duration`, `wait_for_start`. Метаданные и чат, если инструмент их отдаёт | Опционально cookies | Задание длится столько же, сколько эфир. После разрыва потока запись продолжается в новый файл |
+| `app.android.apk` | Android-приложение | apkeep (MIT): Google Play, F-Droid, APKPure, Huawei AppGallery. Выбранные версии, метаданные карточки приложения. Split APK сохраняются набором | Google Play — аккаунт и токен | Только бесплатные приложения. RuStore — исследовать |
+| `feed.ical` | Календарь iCalendar (`.ics`) | Встроенная, как `feed.rss`: снимок файла и события в `events.jsonl` | Нет | Ценность — в регулярных снимках |
+| `import.folder` | Локальная папка или носитель | Копирование в пакет с контрольными суммами. Определение форматов по реестру PRONOM через Siegfried (Apache-2.0, отдельный процесс). Даты и права файлов — в манифесте | — | Источник только читается |
+
+**Контекст домена.** Кандидат в параметр веб-стратегий, а не отдельная стратегия. При захвате
+записываются ответы DNS (A, AAAA, MX, NS, TXT), RDAP домена, цепочка сертификатов TLS
+и история сертификатов из журналов Certificate Transparency (crt.sh). Запись — `metadata`
+в WARC и раздел в `maruvan.json`. Нужен доказательному режиму и сохранению сайта
+с отобранным доменом (FR-NET-12). Приоритет C.
 
 ## 4. Профили обхода для CMS
 
@@ -985,10 +1004,11 @@ grab-site (`forums`, `mediawiki` и др., лицензия MIT) с указан
 | Обёртка | Существующий инструмент как отдельный процесс или библиотека (ADR-0009) |
 | API-профиль | Шаблон конфигурации apibackuper и нормализатор Maruvan, без нового кода загрузки (5.2) |
 | Встроенная | Своя стратегия на сетевом слое Maruvan |
-| Новый инструмент | Отдельная утилита в стиле Ruarxive, Maruvan её оборачивает (5.10) |
+| Новый инструмент | Отдельная утилита в стиле Ruarxive, Maruvan её оборачивает (5.14) |
 | WARC-профиль | `web.site.http` или `web.site.browser` с профилем обхода (раздел 4) |
 
-Лицензии и состояние инструментов сверены 2026-11-28 по их репозиториям.
+Лицензии и состояние инструментов сверены 2026-11-28 по их репозиториям, для подразделов
+5.8–5.11 — 2026-12-02.
 
 ### 5.1. Порядок выбора
 
@@ -997,7 +1017,7 @@ grab-site (`forums`, `mediawiki` и др., лицензия MIT) с указан
 3. API нестандартный, кода немного — **встроенная** стратегия.
 4. API нет, платформа массовая и сложная, инструмент полезен и без Maruvan — **новый инструмент**.
 5. API нет, обход даёт полную копию — **WARC-профиль**.
-6. Нужен обход защиты, платного доступа или DRM — **не поддерживается** (5.9).
+6. Нужен обход защиты, платного доступа или DRM — **не поддерживается** (5.13).
 
 Признаки распознавания каждой платформы хранятся данными рядом со стратегией (FR-DET-16).
 
@@ -1105,6 +1125,13 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 | OSF | `osf.io` | API OSF | osfclient (BSD-3-Clause): `osf init`, `osf clone` | Обёртка | `data.osf` | C |
 | Hugging Face | `huggingface.co/datasets/…`, `huggingface.co/<org>/<model>` | Наборы данных и модели | huggingface_hub (Apache-2.0): `snapshot_download`, `hf download` | Обёртка как библиотека | `data.huggingface` | C |
 | Figshare, Dataverse, Kaggle | Домены платформ | Публичные API, Kaggle — с ключом | — | API-профиль или встроенная | `data.figshare`, `data.dataverse`, `data.kaggle` | C |
+| SPARQL-эндпоинт | Ответ на запрос `ASK`, описание сервиса (SPARQL Service Description) | Выгрузка по именованным графам или постраничный `CONSTRUCT` с `LIMIT` и `OFFSET` в N-Triples | — | Встроенная | `data.sparql` | C |
+| NextGIS Web | Пути `/api/resource/`, `/resource/<id>/display` | REST API: дерево ресурсов, выгрузка векторных слоёв в GeoJSON, метаданные. Конечные точки сверить при реализации | — | Встроенная | `geo.nextgis.api` | C |
+| STAC | Корневой каталог с полем `stac_version`, путь `/collections` | Каталоги, коллекции и объекты. Ассеты (снимки) — по фильтру, они большие | pystac (Apache-2.0) | Обёртка как библиотека | `geo.stac.catalog` | C |
+| OGC WMS, WMTS, тайлы XYZ | Ответ на `GetCapabilities`, шаблон `{z}/{x}/{y}` | Пирамида тайлов в заданном охвате и диапазоне масштабов, упаковка в MBTiles. Число тайлов растёт вчетверо на уровень — оценка до загрузки | — | Встроенная | `geo.ogc.tiles` | C |
+| Google My Maps | `google.com/maps/d/…?mid=<id>` | KML карты: `/maps/d/kml?mid=<id>&forcekml=1` | — | Встроенная | `geo.mymaps.kml` | C |
+| uMap | Пути `/map/<имя>_<id>`, ресурсы uMap | Данные карты и слоёв в GeoJSON через API экземпляра. Конечные точки сверить при реализации | — | Встроенная | `geo.umap.api` | C |
+| Конструктор Яндекс.Карт | `yandex.ru/map-constructor`, параметр `um=constructor:` | Публичной выгрузки нет — исследовать | — | Исследовать, до этого браузерная запись | — | C |
 
 ### 5.7. Музеи, библиотеки, веб-архивы
 
@@ -1114,25 +1141,76 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 | Omeka S | Путь `/api/items` | Публичный REST API: объекты и медиа | apibackuper | API-профиль | `repository.omeka` | C |
 | Wayback Machine | Ресурс недоступен (FR-DET-09) | CDX API → исходные копии с модификатором `id_` → WARC с пометкой, что содержимое взято из веб-архива | waybackpack (MIT), wayback-machine-downloader (MIT, Ruby). Оба пишут файлы, а не WARC | Встроенная, затем новый инструмент `waybackarc` ([ТЗ](tools/waybackarc.md)) | `web.recover.wayback` | 0.3 |
 | Internet Archive | `archive.org/details/…` | API элементов, файлы с контрольными суммами | internetarchive (лицензию сверить) | Обёртка | `archive.ia.item` | C |
+| Каталоги OPDS | `Content-Type: application/atom+xml;profile=opds-catalog`, OPDS 2.0 в JSON | Обход навигационных фидов, книги по ссылкам `http://opds-spec.org/acquisition/open-access`. Ссылки на покупку и книги с DRM пропускаются | — | Встроенная | `library.opds` | C |
 
-### 5.8. Медиа и универсальные загрузчики
+### 5.8. Сетевые хранилища и протоколы
+
+| Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
+|---|---|---|---|---|---|---|
+| FTP, FTPS, SFTP | Схемы `ftp://`, `ftps://`, `sftp://`, приветствие сервера | Рекурсивный обход каталогов, докачка (раздел 3) | `ftplib`; rclone (MIT) для SFTP | Встроенная, SFTP — обёртка | `storage.ftp` | 0.3 |
+| Amazon S3 и совместимые: MinIO, Yandex Object Storage | Ответ `ListBucketResult`, домены `*.s3.amazonaws.com`, `storage.yandexcloud.net`, заголовки `x-amz-*` | `ListObjectsV2` без подписи (раздел 3) | rclone (MIT) | Встроенная | `storage.s3.public` | 0.3 |
+| Nextcloud, ownCloud | Пути `/s/<token>`, `/index.php/s/<token>`, ресурсы Nextcloud в HTML | WebDAV публичной ссылки (раздел 3) | rclone `webdav` (MIT) | Встроенная | `cloud.nextcloud.public` | 0.3 |
+| Seafile | Пути `/f/<token>/`, `/d/<token>/` | API публичных ссылок — исследовать | — | Исследовать | — | C |
+| IPFS | `ipfs://<CID>`, пути `/ipfs/<CID>` на шлюзах | Загрузка CAR через шлюз (`?format=car`) или `ipfs get` | kubo (MIT и Apache-2.0) | Встроенная через шлюз | `net.ipfs` | C |
+
+### 5.9. Почта и экспорты аккаунтов
+
+Официальный экспорт — предпочтительный путь для своих аккаунтов и закрытых профилей (5.13):
+данные получены законно и не зависят от изменений API платформы.
+
+| Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
+|---|---|---|---|---|---|---|
+| Почтовый ящик IMAP | Сервер и учётную запись задаёт пользователь | Папки и письма в EML и mbox, инкремент по `UID` (раздел 3) | `imaplib` | Встроенная | `mail.imap` | 0.3 |
+| mbox, EML, PST | Строка `From ` в начале mbox, сигнатура `!BDN` у PST | Разбор в EML и индекс писем | readpst (libpst, GPL-2.0) для PST | Встроенная, PST — обёртка | `import.mail` | 0.3 |
+| Google Takeout | ZIP с папкой `Takeout/` и `archive_browser.html` | Разбор по сервисам (раздел 3) | — | Встроенная | `import.google.takeout` | 0.3 |
+| Facebook, Instagram, Threads | ZIP экспорта Meta с JSON | Публикации, медиа, комментарии | — | Встроенная | `import.social.meta` | 0.3 |
+| ВКонтакте | Архив данных с `index.html` и папками разделов | Стена, фото, сообщения | — | Встроенная | `import.social.vk` | 0.3 |
+| Slack, Mattermost | ZIP с `channels.json` и `users.json` | Каналы и сообщения, файлы по ссылкам | — | Встроенная | `import.messenger.slack` | C |
+
+### 5.10. Мессенджеры и прямой эфир
+
+| Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
+|---|---|---|---|---|---|---|
+| Max, публичные каналы | Домен `max.ru` | Веб-превью без входа — исследовать. Личные чаты не поддерживаются (5.13) | — | Исследовать | `max.channel.preview` (экспериментальная) | C |
+| Matrix, публичные комнаты | Ссылки `matrix.to/#/#комната:сервер`, `/.well-known/matrix/client` | Client-Server API: `/rooms/{id}/messages` постранично, медиа. Гостевой доступ к комнатам с `history_visibility: world_readable`, иначе аккаунт | — | Встроенная | `matrix.room.api` | C |
+| Трансляции: YouTube, VK Видео, RuTube, Twitch | `is_live` в метаданных yt-dlp | Запись потока сразу или по расписанию (раздел 3) | streamlink (BSD-2-Clause), yt-dlp (Unlicense) | Обёртка | `video.live.record` | 0.3 |
+| Интернет-радио: Icecast, SHOUTcast | Заголовки `icy-*`, `audio/*` без `Content-Length`, плейлисты `.pls` и `.m3u` | Запись потока заданной длительности. Смена `StreamTitle` — в `tracks.jsonl`. `web.site.http` такие потоки обрывает (FR-CRW-07) | — | Встроенная | `audio.radio.stream` | C |
+
+### 5.11. Код, ПО и учебные платформы
+
+| Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
+|---|---|---|---|---|---|---|
+| Gitea, Forgejo, Codeberg | Метатеги Gitea и Forgejo, ответ `/api/v1/version` | Зеркало git и API v1: задачи, pull requests, релизы, wiki | — | Расширение `code.git.mirror` | `code.git.mirror` | C |
+| GitFlic, GitVerse | `gitflic.ru`, `gitverse.ru` | Зеркало git. API задач и релизов — исследовать | — | Расширение `code.git.mirror` | `code.git.mirror` | C |
+| Android-приложения | `play.google.com/store/apps/details?id=`, `f-droid.org/packages/` | APK выбранных версий и метаданные карточки (раздел 3) | apkeep (MIT) | Обёртка | `app.android.apk` | 0.3 |
+| RuStore | `rustore.ru/catalog/app/` | Исследовать | — | Исследовать | — | C |
+| Образы Docker и OCI | Ссылки `docker.io/…`, `ghcr.io/…` и другие реестры | Образ с манифестами всех платформ в OCI-архив | skopeo (Apache-2.0): `skopeo copy --all docker://… oci-archive:…` | Обёртка | `package.oci.image` | C |
+| PyPI, npm | `pypi.org/project/…`, `npmjs.com/package/…` | JSON API реестра: все версии и файлы с контрольными суммами, загрузка через `file.http` | — | Встроенная | `package.registry.api` | C |
+| Moodle | Пути `/course/view.php?id=`, cookie `MoodleSession` | Web Services с токеном пользователя: `core_course_get_contents` и файлы ресурсов. Готовая резервная копия курса `.mbz` — по ссылке преподавателя | — | Встроенная | `edu.moodle.api` | C |
+
+### 5.12. Медиа и универсальные загрузчики
 
 | Инструмент | Что покрывает | Лицензия | Где используется |
 |---|---|---|---|
 | yt-dlp | YouTube, VK Видео, RuTube, OK.ru, Vimeo, SoundCloud, Bandcamp, Twitch и сотни других | Unlicense | `video.ytdlp` |
 | gallery-dl | По списку поддерживаемых сайтов: Tumblr (OAuth), Reddit (OAuth), Flickr (OAuth), Pinterest (cookies), Instagram (cookies), VK, Telegraph, Bluesky, часть инстансов Mastodon. Разработка перешла на Codeberg | GPL-2.0 | `media.gallerydl`, запасной путь для 5.3 и 5.5 |
-| rclone | Облака с авторизацией пользователя, в том числе Облако Mail.ru, Яндекс.Диск, MEGA, Box, pCloud | MIT | `cloud.rclone` |
+| rclone | Облака с авторизацией пользователя, в том числе Облако Mail.ru, Яндекс.Диск, MEGA, Box, pCloud. Протоколы SFTP, WebDAV, S3 | MIT | `cloud.rclone`, SFTP в `storage.ftp` |
+| streamlink | Прямые трансляции Twitch, YouTube и других платформ | BSD-2-Clause | `video.live.record` |
 
-### 5.9. Что не поддерживается
+### 5.13. Что не поддерживается
 
 - Защищённые просмотрщики и платный контент: Scribd, Issuu, Calameo, ЛитРес, Google Книги,
   платные записи Substack и Boosty.
 - Закрытые профили Facebook, Instagram, Threads сверх того, что пользователь видит сам
-  (браузерная запись своей сессии) и что есть в его официальном экспорте данных.
-- Живые чаты WhatsApp, Max, Discord. Только импорт экспорта пользователя.
+  (браузерная запись своей сессии) и что есть в его официальном экспорте данных
+  (`import.social.meta`, 5.9).
+- Личные чаты и группы WhatsApp, Max, Discord. Только импорт экспорта пользователя.
+  Публичные каналы Max — кандидат `max.channel.preview` (5.10).
+- Платные приложения и приложения с защитой от копирования. Трансляции с платным доступом
+  или DRM.
 - Ресурсы, сохранение которых требует обхода CAPTCHA или защиты от ботов.
 
-### 5.10. Кандидаты в новые инструменты Ruarxive
+### 5.14. Кандидаты в новые инструменты Ruarxive
 
 Требования ко всем — [общий контракт инструментов](tools/README.md#общий-контракт): лицензия MIT, CLI и Python-API, контракт раздела 21 ТЗ
 (JSON-прогресс, коды выхода, продолжение после остановки), отдельный репозиторий,

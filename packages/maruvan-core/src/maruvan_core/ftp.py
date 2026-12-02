@@ -2,8 +2,8 @@
 
 ``ftplib`` runs in a worker thread. A file becomes a WARC ``resource`` record, and the
 control conversation a ``metadata`` record next to it, as wpull does. A password in the
-URL is refused: logins come only from credentials (FR-REC-02). Without a user name the
-login is anonymous.
+URL is not supported yet: logins with a password will come from credentials. Without a
+user name the login is anonymous.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def _fetch(
     size, truncated, entries = 0, None, []
     try:
         if parts.password is not None:
-            raise UsageError("a password in an FTP URL is a secret: it is not used")
+            raise UsageError("FTP login with a password is not supported: use anonymous FTP")
         ftp.connect(parts.hostname or "", parts.port or 21)
         ftp.login(unquote(parts.username) if parts.username else "anonymous", "anonymous@")
         ip = str(ftp.sock.getpeername()[0]) if ftp.sock else None

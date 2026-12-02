@@ -124,7 +124,9 @@ def test_fr_net_15_list_parsing_and_masked_passwords() -> None:
         "total 12",
     ]
     assert _parse_list(lines) == [("docs", True), ("read me.txt", False), ("latest", False)]
-    assert mask_url("ftp://user:hunter2@host/a?token=x") == "ftp://user@host/a?token=<masked>"
+    assert mask_url("ftp://user:hunter2@host/a?token=x") == (
+        "ftp://user:<masked>@host/a?token=<masked>"
+    )
 
 
 def test_fr_crw_17_available_memory() -> None:
@@ -132,3 +134,14 @@ def test_fr_crw_17_available_memory() -> None:
 
     free = available_memory()
     assert free is None or free > 0
+
+
+def test_fr_net_15_password_placeholder_is_not_refused_as_a_secret(
+    tmp_path: Path, ftp_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FTP_PASS", "hunter2")
+    url = ftp_url.replace("ftp://", "ftp://user:${FTP_PASS}@") + "/pub/readme.txt"
+    result = run(project(tmp_path, url, "file.http"), tmp_path)
+    # the project file holds no secret; the FTP client then refuses password logins
+    assert result.exit_code == 2 and result.message
+    assert "not supported" in result.message and "hunter2" not in result.message

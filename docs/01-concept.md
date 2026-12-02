@@ -272,23 +272,31 @@ schedule: {every: 1d, mode: incremental}
 | | Drupal, Ghost, Blogger, Substack, LiveJournal, Tumblr | Через JSON API и ленты. LiveJournal — свой журнал через API, чужой — обходом | ljdump, tumblr-utils, apibackuper, разработать |
 | Вики | MediaWiki, Fandom, DokuWiki, Confluence, XWiki, Wiki.js | Страницы с историей правок и файлами через API движка, XML-дамп MediaWiki | Встроенные стратегии ([ADR-0019](adr/0019-wiki-strategies.md)); wikiteam3, dokuwiki-dumper — запасной вариант |
 | Форум, рассылка | Discourse, phpBB, vBulletin, XenForo, Mailman | JSON Discourse, WARC с профилем форума, архивы mbox | apibackuper, разработать |
-| Портал данных, API | CKAN, Socrata, OpenDataSoft, произвольный REST API | Выгрузка API | ckanapi, apibackuper |
+| Портал данных, API | CKAN, Socrata, OpenDataSoft, SPARQL-эндпоинт, произвольный REST API | Выгрузка API | ckanapi, apibackuper |
 | Научные данные и журналы | OJS, DSpace, EPrints (OAI-PMH), Zenodo, OSF, Hugging Face | Метаданные и полные тексты, файлы с контрольными суммами | osfclient, huggingface_hub, разработать |
-| Геоданные | ArcGIS REST, OGC WFS | Слои в GeoJSON | pyesridump, разработать |
-| Музейные коллекции | IIIF, Omeka S | Изображения и метаданные | Разработать |
+| Геоданные и карты | ArcGIS REST, OGC WFS, NextGIS Web, STAC, тайлы WMS и WMTS, Google My Maps, uMap | Слои в GeoJSON и KML, тайлы в MBTiles, каталоги снимков | pyesridump, pystac, разработать |
+| Музеи и библиотеки | IIIF, Omeka S, каталоги OPDS | Изображения, открытые книги, метаданные | Разработать |
 | Исчезнувший сайт | Копии в Wayback Machine | Восстановление в WARC с пометкой происхождения | Разработать |
 | Корпоративный портал | Публичный SharePoint | Через открытые API | spcrawler |
-| Облачная папка или файл | Яндекс.Диск, Google Drive, OneDrive, Dropbox, Облако Mail.ru | Через публичный API. Через авторизованный API | ydiskarc, разработать, rclone |
+| Облачная папка или файл | Яндекс.Диск, Google Drive, OneDrive, Dropbox, Облако Mail.ru, Nextcloud | Через публичный API. Через авторизованный API | ydiskarc, разработать, rclone |
+| Сетевое хранилище | FTP, SFTP, открытые бакеты S3, IPFS | Обход каталогов, файлы с контрольными суммами | Встроенный загрузчик, rclone |
 | Файл по ссылке | PDF, архив, дистрибутив | Прямая загрузка с проверкой и докачкой | Встроенный загрузчик |
+| Почта | Свой ящик IMAP, файлы mbox, EML, PST | Письма в EML и mbox, индекс писем | Разработать, readpst |
+| Экспорт аккаунта | Google Takeout, Facebook и Instagram, ВКонтакте, Slack | Импорт официального экспорта | Разработать |
 | Канал или чат мессенджера | Telegram | Через веб-превью без аккаунта. Через MTProto с аккаунтом. Импорт экспорта Telegram Desktop | Разработать на базе Telethon, tgarc |
+| | Max, Matrix | Публичные каналы и комнаты | Исследовать, разработать |
 | | WhatsApp, Discord и др. | Импорт пользовательского экспорта | Разработать |
 | Аккаунт в соцсети | X/Twitter | Импорт архива аккаунта. Браузерная запись профиля | Разработать, twscrape (экспериментально) |
 | | ВКонтакте | Через API с токеном. Браузерная запись | Разработать |
 | | Mastodon, Bluesky | Через открытые API. Для Bluesky — полный репозиторий аккаунта (CAR) | Разработать |
 | | Instagram, Reddit и др. | Через медиа-загрузчики | gallery-dl |
 | Видео и аудио | YouTube, VK Видео, RuTube, подкасты | Видео, метаданные, субтитры, комментарии | yt-dlp |
-| Репозиторий кода | GitHub, GitLab | Зеркало git, issues, релизы, wiki | git, разработать |
-| Лента | RSS/Atom | Записи и вложения | Разработать |
+| | Прямые трансляции, интернет-радио | Запись потока сразу или по расписанию | streamlink, yt-dlp, разработать |
+| Репозиторий кода | GitHub, GitLab, Gitea, Forgejo | Зеркало git, issues, релизы, wiki | git, разработать |
+| ПО и приложения | Android-приложения, образы Docker, пакеты PyPI и npm | Файлы версий с метаданными и контрольными суммами | apkeep, skopeo, разработать |
+| Учебный курс | Moodle | Материалы курса через Web Services | Разработать |
+| Лента | RSS/Atom, iCalendar | Записи, события и вложения | Разработать |
+| Локальные файлы | Папка, носитель | Пакет BagIt с определением форматов | Siegfried |
 
 Требования к стратегиям — в [техническом задании](02-technical-specification.md#7-стратегии-архивации).
 Подробные спецификации с параметрами и очерёдностью — в [каталоге стратегий](03-strategies.md).

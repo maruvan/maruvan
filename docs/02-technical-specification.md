@@ -356,7 +356,7 @@ flowchart LR
 | FR-PRJ-05 | Валидация по схеме формата и схеме параметров выбранной стратегии. Неизвестные поля, кроме `x-*`, — ошибка. Сообщение об ошибке указывает строку и поле | M | 0.1 |
 | FR-PRJ-06 | Проект создаётся в интерфейсе из карточки выбора стратегии, командой `maruvan project new` или вручную в редакторе. Черновики `title` и `description` заполняются по результатам распознавания: название ресурса, тип, оценка объёма | M | 0.1 |
 | FR-PRJ-07 | Запуск проекта из интерфейса, по расписанию и командой `maruvan run` даёт одинаковый результат | M | 0.1 |
-| FR-PRJ-08 | Каждый снимок хранит копию `project.yaml` на момент запуска (тег-файл пакета) и её sha256 в `maruvan.json` | M | 0.1 |
+| FR-PRJ-08 | Каждый снимок хранит копию `project.yaml` на момент запуска (тег-файл пакета) и её sha256 в `maruvan.json`. В копии секреты в URL маскируются по FR-REC-02, ссылки на переменные окружения `${VAR}` остаются как есть. Файл проекта в хранилище не меняется: токен нужен следующему запуску | M | 0.1 |
 | FR-PRJ-09 | Пакетное создание: один проект на каждую ссылку списка. Имена генерируются из названия ресурса или домена, стратегия выбирается по политике FR-RUL-03 | M | 0.1 |
 | FR-PRJ-10 | Файл проекта можно передать другому человеку или перенести в другое хранилище: `maruvan project export` и `maruvan project import`. Снимки при этом не копируются | S | 0.1 |
 | FR-PRJ-11 | Шаблоны проектов: встроенные (например, «Telegram-канал ежедневно») и пользовательские | S | 0.2 |
@@ -460,7 +460,7 @@ flowchart LR
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
 | FR-REC-01 | Встроенные стратегии выполняют HTTP-запросы через сетевой слой. Он пишет пары `request`/`response` в WARC. Для API-стратегий это файл `api-*.warc.gz`. Сетевой слой работает по HTTP/1.1 и запрашивает `Accept-Encoding: identity`. Запись `response` хранит тело в том виде, как оно получено, вместе с `Content-Encoding`, если сервер всё же сжал ответ. Политика фиксируется в `warcinfo`. Записи `response` и `revisit` содержат `WARC-IP-Address`, если запрос шёл без прокси | M | 0.1 |
-| FR-REC-02 | В WARC всегда маскируются заголовки `Authorization`, `X-Api-Key`, `Proxy-Authorization`, а также заданные пользователем. Маскируются параметры URL с секретами (`access_token`, `key`, `token`, `api_key`, `apikey`), в том числе в заголовках с URL (`Referer`, `Location`, `Content-Location`). Заголовки `Cookie` и `Set-Cookie` маскируются по параметру `network.mask_cookies`: `auto` (по умолчанию) — если в снимке используются учётные данные или в URL затравки есть параметр с секретом, `always` — всегда. При анонимном обходе с `auto` cookie сервера пишутся как есть ([ADR-0016](adr/0016-cookie-masking.md)). Фактически маскируемые заголовки фиксируются в записи `warcinfo` и в манифесте | M | 0.1 |
+| FR-REC-02 | В WARC всегда маскируются заголовки `Authorization`, `X-Api-Key`, `Proxy-Authorization`, а также заданные пользователем. Маскируются параметры URL с секретами (`access_token`, `key`, `token`, `api_key`, `apikey`) и пароль в `user:password@`, в том числе в заголовках с URL (`Referer`, `Location`, `Content-Location`). Так же URL маскируются во всех файлах пакета: индексах, журналах, сущностях, `maruvan.json`, `README.txt`, `bag-info.txt` и копии `project.yaml`. Заголовки `Cookie` и `Set-Cookie` маскируются по параметру `network.mask_cookies`: `auto` (по умолчанию) — если в снимке используются учётные данные или в URL затравки есть параметр с секретом, `always` — всегда. При анонимном обходе с `auto` cookie сервера пишутся как есть ([ADR-0016](adr/0016-cookie-masking.md)). Фактически маскируемые заголовки фиксируются в записи `warcinfo` и в манифесте | M | 0.1 |
 | FR-REC-03 | Для внешних инструментов доступен записывающий прокси в духе warcprox. Инструмент запускается с HTTP(S)-прокси Maruvan и локальным доверенным CA через `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE` или аналог, трафик пишется в WARC. Режим включается флажком «Доказательный режим» | S | 0.2 |
 | FR-REC-04 | Политика полезной нагрузки для файлов: `files-only` (файл в `data/files/`, в WARC — запись `request` и запись `metadata` с заголовками ответа, sha256 и путём), `warc-only`, `both`. По умолчанию `both` для файлов до 100 МБ и `files-only` для более крупных. Порог настраивается | M | 0.1 |
 
@@ -505,7 +505,7 @@ flowchart LR
 | `data.api.apibackuper` | Произвольный REST API, API-профили платформ | apibackuper | Опционально | 0.3 |
 | `portal.sharepoint.public` | Публичный SharePoint | spcrawler | Нет | 0.3 |
 | `code.git.mirror` | Репозиторий GitHub или GitLab | git + API | Опционально токен | 0.3 |
-| `import.messenger.*` | Экспорты WhatsApp, Discord и др. | Встроенная | — | C |
+| `import.messenger.*` | Экспорты WhatsApp, Discord, Slack и др. | Встроенная | — | C |
 | `cms.drupal.jsonapi`, `cms.ghost.content_api`, `blog.blogger.feed`, `blog.substack.api`, `forum.discourse.api` | CMS, блоги и форумы с публичным JSON API | API-профили apibackuper | Нет (ключ Ghost берётся со страницы) | 0.3 |
 | `blog.livejournal.own`, `blog.livejournal.public` | LiveJournal, Dreamwidth | ljdump (свой журнал); WARC-профиль, затем `ljarc` ([ТЗ](tools/ljarc.md)) | Свой журнал — вход | 0.3 |
 | `blog.tumblr.backup` | Tumblr | tumblr-utils | Ключ API | 0.3 |
@@ -516,7 +516,15 @@ flowchart LR
 | `geo.arcgis.rest` | Геосервисы ArcGIS REST | pyesridump | Нет | 0.3 |
 | `repository.oaipmh` | Репозитории и журналы с OAI-PMH (DSpace, EPrints, OJS) | Новый инструмент `oaiarc` ([ТЗ](tools/oaiarc.md)) | Нет | 0.3 |
 | `web.recover.wayback` | Исчезнувший ресурс с копиями в Wayback Machine | Встроенная, затем `waybackarc` ([ТЗ](tools/waybackarc.md)) | Нет | 0.3 |
-| Остальные платформы каталога: BookStack, Outline, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
+| `storage.ftp` | Каталог на FTP, FTPS, SFTP | Встроенная на `ftplib`, rclone для SFTP | Нет, логин и пароль или ключ | 0.3 |
+| `storage.s3.public` | Открытый бакет S3 и совместимых хранилищ | Встроенная, `ListObjectsV2` без подписи | Нет | 0.3 |
+| `cloud.nextcloud.public` | Публичная ссылка Nextcloud, ownCloud | Встроенная, WebDAV публичной ссылки | Нет, опционально пароль ссылки | 0.3 |
+| `mail.imap` | Свой почтовый ящик | Встроенная на `imaplib` | Пароль приложения или OAuth | 0.3 |
+| `import.mail`, `import.google.takeout`, `import.social.meta`, `import.social.vk` | Файлы mbox, EML, PST, официальные экспорты аккаунтов | Встроенная, PST — readpst | — | 0.3 |
+| `video.live.record` | Прямая трансляция | streamlink, yt-dlp | Опционально cookies | 0.3 |
+| `app.android.apk` | Android-приложение | apkeep | Google Play — аккаунт | 0.3 |
+| `feed.ical`, `import.folder` | Календарь iCalendar, локальная папка | Встроенная, определение форматов — Siegfried | — | C |
+| Остальные платформы каталога: BookStack, Outline, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit, SPARQL, NextGIS Web, STAC, тайлы OGC, Google My Maps, uMap, OPDS, IPFS, Matrix, публичные каналы Max, интернет-радио, Gitea и Forgejo, образы OCI, PyPI и npm, Moodle | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
 
 ### 7.5. Веб-обход
 
@@ -840,7 +848,7 @@ stateDiagram-v2
 | FR-NET-12 | Подмена адресов `network.host_overrides: {хост: IP}` — сохранить сайт, у которого домен отобран, а сервер жив. Меняется только адрес TCP-соединения: URL, `Host`, имя сервера TLS и проверка сертификата, cookie остаются с именем хоста. Вместе с прокси не используется. Подмена фиксируется в `warcinfo` и в `maruvan.json` | S | 0.2 |
 | FR-NET-13 | Локальный адрес соединений `network.bind_address` и семейство адресов `network.ip_family` (`auto`, `ipv4`, `ipv6`) для машин с несколькими адресами и сетей, где IPv6 работает плохо. Через прокси не действуют. Клиентский сертификат как вид учётных данных — вместе с хранилищем учётных данных | C | 0.3 |
 | FR-NET-14 | Случайное отклонение интервала между запросами к хосту `network.jitter` (доля от 0 до 1): запросы не идут с часовой точностью, это снижает риск блокировки при осторожном обходе | C | 0.2 |
-| FR-NET-15 | FTP: `ftp://` в `file.http` и в обходе по ссылкам. Вход анонимный или с именем пользователя из URL; пароль в URL запрещён. Файл пишется записью `resource`, разговор управляющего канала — записью `metadata`. Каталог (URL с `/` на конце) сохраняется как листинг, его файлы и подкаталоги обходятся; по умолчанию область — каталог и всё ниже него. `robots.txt` и карты сайта к FTP не применяются | C | 0.3 |
+| FR-NET-15 | FTP: `ftp://` в `file.http` и в обходе по ссылкам. Вход анонимный или с именем пользователя из URL; вход с паролем пока не поддерживается, пароль в файле проекта запрещён (подстановка `${ПЕРЕМЕННАЯ}` допускается). Файл пишется записью `resource`, разговор управляющего канала — записью `metadata`. Каталог (URL с `/` на конце) сохраняется как листинг, его файлы и подкаталоги обходятся; по умолчанию область — каталог и всё ниже него. `robots.txt` и карты сайта к FTP не применяются | C | 0.3 |
 
 ## 14. Пользовательский интерфейс
 

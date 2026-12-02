@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import IO, Any
@@ -21,6 +22,9 @@ DROPPED_RESPONSE_HEADERS = frozenset({"transfer-encoding"})
 URL_HEADERS = frozenset({"referer", "location", "content-location"})
 """Headers that carry a URL: a secret parameter in it is masked as in the target URI."""
 DEFAULT_MAX_FILE_SIZE = 1024**3
+_PLACEHOLDER = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}$")
+"""``${VAR}`` of a project file names where a secret comes from and is kept as it is."""
+_URL_IN_TEXT = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://(?:\$\{[^}\s]*\}|[^\s'\"<>\[\]{}])+")
 
 
 def has_secret_param(url: str) -> bool:
@@ -59,19 +63,48 @@ def mask_headers(
 
 
 def mask_url(url: str) -> str:
+    """Secret query parameters and the password of ``user:password@`` become ``<masked>``."""
     parts = urlsplit(url)
-    if parts.password is not None:
-        # a password in the URL (ftp://user:secret@host/) never reaches WARC
-        host = parts.netloc.rsplit("@", 1)[1]
-        parts = parts._replace(netloc=f"{parts.username}@{host}" if parts.username else host)
+    if parts.password and not _PLACEHOLDER.match(parts.password):
+        userinfo, _, hostport = parts.netloc.rpartition("@")
+        parts = parts._replace(netloc=f"{userinfo.split(':', 1)[0]}:{MASK}@{hostport}")
         url = urlunsplit(parts)
     if not parts.query:
         return url
     query = parse_qsl(parts.query, keep_blank_values=True)
-    if not any(name.lower() in SECRET_PARAMS for name, _ in query):
+    secret = [
+        name.lower() in SECRET_PARAMS and not _PLACEHOLDER.match(value) for name, value in query
+    ]
+    if not any(secret):
         return url
-    masked = [(name, MASK if name.lower() in SECRET_PARAMS else value) for name, value in query]
+    pairs = zip(query, secret, strict=True)
+    masked = [(name, MASK if hidden else value) for (name, value), hidden in pairs]
     return urlunsplit(parts._replace(query=urlencode(masked, safe="<>")))
+
+
+def mask_urls_in_text(text: str) -> str:
+    """Every URL in a text through :func:`mask_url`: project files, README, titles.
+
+    A comma that ends a URL belongs to a YAML flow list, not to the URL.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        url = match.group(0)
+        stripped = url.rstrip(",")
+        return mask_url(stripped) + url[len(stripped) :]
+
+    return _URL_IN_TEXT.sub(replace, text)
+
+
+def mask_urls(value: Any) -> Any:
+    """URLs in all strings of a JSON-like value, such as a manifest (FR-REC-02, FR-AUTH-04)."""
+    if isinstance(value, str):
+        return mask_urls_in_text(value)
+    if isinstance(value, dict):
+        return {key: mask_urls(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [mask_urls(item) for item in value]
+    return value
 
 
 class WarcRecorder:
