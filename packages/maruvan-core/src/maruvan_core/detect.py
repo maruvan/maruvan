@@ -221,7 +221,7 @@ async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None]:
         return "not_found", response.url
     if response.status == 410:
         return "gone", response.url
-    if response.status in (401, 403, 451):
+    if response.status in (401, 402, 403, 451):  # 402: some bot checks answer so
         return "blocked", response.url
     if response.redirects:
         return "redirected", response.url

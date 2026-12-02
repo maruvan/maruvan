@@ -132,7 +132,7 @@ class FileHttp:
             file_sha256 = exchange.sha256
             file_size = exchange.size
             if policy in ("both", "files-only"):
-                file_sha256, file_size = _store_body(exchange, package.path(relpath))
+                file_sha256, file_size = store_body(exchange, package.path(relpath))
                 package.register(relpath, "file", _mime(exchange))
 
             if fetched is not None and policy in ("both", "warc-only"):
@@ -230,7 +230,7 @@ def _ftp_exchange(result: ftp.FtpResult) -> Exchange:
     )
 
 
-def _store_body(exchange: Exchange, target: Path) -> tuple[str, int]:
+def store_body(exchange: Exchange, target: Path) -> tuple[str, int]:
     """Copy the body into files/, decoding gzip or deflate transfer coding of the content."""
     encoding = (exchange.header("content-encoding") or "identity").lower()
     if encoding in ("gzip", "x-gzip"):
@@ -346,4 +346,4 @@ def _last_modified(value: str | None) -> str | None:
     return parsed.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-__all__ = ["FileHttp", "FileHttpOptions", "safe_filename"]
+__all__ = ["FileHttp", "FileHttpOptions", "safe_filename", "store_body"]
