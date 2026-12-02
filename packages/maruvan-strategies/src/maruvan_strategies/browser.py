@@ -165,7 +165,7 @@ async def open_profile(
 
     choice = profile_channel(profile, choice)
     problems = []
-    with tempfile.TemporaryDirectory(prefix="maruvan-cache-") as cache:
+    with profile.lock(), tempfile.TemporaryDirectory(prefix="maruvan-cache-") as cache:
         for channel in CHANNELS[choice]:
             try:
                 context = await playwright.chromium.launch_persistent_context(
@@ -178,6 +178,7 @@ async def open_profile(
                 )
             except Error as exc:
                 text = str(exc).strip().splitlines()[0]
+                # a browser outside Maruvan holds the profile (the lock covers Maruvan)
                 if "ProcessSingleton" in text or "already in use" in text:
                     raise ConflictError(
                         f"{profile.ref} is open in another browser window; close it and retry"

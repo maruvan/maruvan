@@ -13,13 +13,16 @@ import json
 import os
 import re
 import shutil
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import platformdirs
 
-from .errors import AccessDenied, UsageError
+from .errors import AccessDenied, ConflictError, UsageError
 from .events import utc_now
 
 CREDENTIALS_ENV = "MARUVAN_CREDENTIALS_DIR"
@@ -32,8 +35,40 @@ PROFILE_INFO = "maruvan-profile.json"
 """Non-secret metadata of a profile: name, browser, dates, hosts (FR-AUTH-02)."""
 SESSION_COOKIES = "maruvan-session-cookies.json"
 """Session cookies (no expiry date): a browser drops them on restart, Maruvan keeps them."""
+PROFILE_LOCK = "maruvan-profile.lock"
+"""Locked by the Maruvan process that has the profile open; the OS frees it with the process."""
+CHROME_WINDOWS_LOCK = "lockfile"
+"""Chrome on Windows keeps this file open while it runs with the profile."""
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _try_lock(fd: int) -> bool:
+        os.lseek(fd, 0, os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+
+    def _unlock(fd: int) -> None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _try_lock(fd: int) -> bool:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        return True
+
+    def _unlock(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 def default_credentials_root() -> Path:
@@ -93,6 +128,32 @@ class BrowserProfile:
 
     def exists(self) -> bool:
         return self.path.is_dir()
+
+    @contextmanager
+    def lock(self) -> Iterator[None]:
+        """Hold the profile: a second user, in this process or another, gets ConflictError.
+
+        A browser started with a profile that is already open does not always say so:
+        on Windows the second Chrome hands over to the running one and quits, and only
+        "browser has been closed" is reported. The lock settles it before the browser
+        starts, the same way on every OS.
+        """
+        busy = ConflictError(f"{self.ref} is open in another browser window; close it and retry")
+        if sys.platform == "win32":
+            try:  # a stale lockfile of a crashed Chrome can be removed, a held one cannot
+                (self.path / CHROME_WINDOWS_LOCK).unlink(missing_ok=True)
+            except PermissionError:
+                raise busy from None
+        fd = os.open(self.path / PROFILE_LOCK, os.O_RDWR | os.O_CREAT, PRIVATE_FILE)
+        try:
+            if not _try_lock(fd):
+                raise busy
+            try:
+                yield
+            finally:
+                _unlock(fd)
+        finally:
+            os.close(fd)
 
     def info(self) -> dict[str, Any]:
         try:
@@ -169,6 +230,8 @@ class CredentialStore:
         profile = self.browser_profile(name)
         if not profile.exists():
             return False
+        with profile.lock():  # not while a capture or a login uses it
+            pass
         shutil.rmtree(profile.path)
         return True
 
