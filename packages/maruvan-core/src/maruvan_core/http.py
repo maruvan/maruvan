@@ -14,8 +14,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.cookiejar import LWPCookieJar
 from pathlib import Path
+from typing import Any
 from urllib.parse import urljoin
 
+import httpcore
 import httpx
 
 from .errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
@@ -140,6 +142,7 @@ class HttpSession:
         backoff: float = 1.0,
         temp_dir: Path | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        host_overrides: dict[str, str] | None = None,
     ) -> None:
         self.recorder = recorder
         self.events = events or Emitter()
@@ -150,6 +153,11 @@ class HttpSession:
         self.response_timeout = response_timeout
         """Limit of a whole crawl response in seconds (FR-NET-09); ``None``: no limit."""
         self.proxy = proxy or None
+        self.host_overrides = {k.lower(): v for k, v in (host_overrides or {}).items()}
+        if self.host_overrides and transport is None:
+            if self.proxy:
+                raise UsageError("network.host_overrides cannot be used with a proxy")
+            transport = _override_transport(verify, self.host_overrides)
         self._client = httpx.AsyncClient(
             headers={"User-Agent": user_agent, **(headers or {})},
             proxy=self.proxy,
@@ -157,6 +165,8 @@ class HttpSession:
             timeout=timeout,
             follow_redirects=False,
             transport=transport,
+            # with fixed addresses the environment's proxy would get the request instead
+            trust_env=not self.host_overrides,
         )
 
     @property
@@ -196,6 +206,8 @@ class HttpSession:
     def _proxied(self, host: str, scheme: str) -> bool:
         if self.proxy:
             return True
+        if self.host_overrides:
+            return False  # trust_env is off: the connection goes to the fixed address
         proxies = urllib.request.getproxies()
         return bool(proxies.get(scheme) or proxies.get("all")) and not urllib.request.proxy_bypass(
             host
@@ -446,6 +458,51 @@ class HttpSession:
             payload_length=len(body),
             ip_address=self._server_ip(request, response),
         )
+
+
+class _FixedAddresses(httpcore.AsyncNetworkBackend):
+    """Connects to a fixed address for some hosts (FR-NET-12).
+
+    Only the TCP connection changes: the URL, ``Host``, TLS server name and certificate
+    check, and cookies keep the host name, so the WARC looks as if DNS still answered.
+    """
+
+    def __init__(self, inner: httpcore.AsyncNetworkBackend, addresses: dict[str, str]) -> None:
+        self._inner = inner
+        self._addresses = addresses
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.AsyncNetworkStream:
+        return await self._inner.connect_tcp(
+            self._addresses.get(host.lower(), host),
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+    async def connect_unix_socket(
+        self, path: str, timeout: float | None = None, socket_options: Any = None
+    ) -> httpcore.AsyncNetworkStream:
+        return await self._inner.connect_unix_socket(
+            path, timeout=timeout, socket_options=socket_options
+        )
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+def _override_transport(verify: bool | str, addresses: dict[str, str]) -> httpx.AsyncHTTPTransport:
+    transport = httpx.AsyncHTTPTransport(verify=verify, trust_env=False)
+    pool = transport._pool  # httpx has no option for the network backend of its pool
+    pool._network_backend = _FixedAddresses(pool._network_backend, addresses)
+    return transport
 
 
 def raw_headers(headers: httpx.Headers) -> list[tuple[str, str]]:

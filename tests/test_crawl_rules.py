@@ -161,3 +161,107 @@ def test_fr_crw_11_ranges() -> None:
     ]
     with pytest.raises(UsageError):
         expand_all(["http://a/{1..1000000000}"], 10_000)  # refused before expanding
+
+
+# --- FR-CRW-13, FR-CRW-14, FR-CRW-04 (plugins), FR-CRW-15 --------------------------------
+
+
+def test_fr_crw_13_fingerprint() -> None:
+    from maruvan_strategies.dupes import fingerprint
+
+    def day(n: int, token: str) -> str:
+        return (
+            f"<html><!-- built {n} --><script>var t={n}</script><body>"
+            f"<a href='/cal?d={n}'>me</a><input type=hidden name=csrf value={token}>"
+            f"<p>No events on 2024-05-{n:02d}, session {token}</p></body></html>"
+        )
+
+    first = fingerprint(day(1, "a" * 32), "http://s/cal?d=1")
+    assert first == fingerprint(day(2, "b" * 32), "http://s/cal?d=2")
+    assert first != fingerprint(day(1, "a" * 32).replace("No events", "A concert"), "http://s/")
+    assert fingerprint("<title>Index of /files</title>", "http://s/files/") is None
+
+
+def test_fr_crw_14_js_urls() -> None:
+    from maruvan_strategies.htmlparse import js_urls, parse_html
+
+    script = (
+        'a="/img/logo.png"; b=\'/news/item.html?id=1\'; c="/api/items"; d=`${x}/a.png`;'
+        'e="https://site.org/page"; f="\\/static\\/app.css"; g=\'/re/g(x).js\'; h="/";'
+        'i="//cdn.org/f.woff2"; j=/ab/g;'
+    )
+    assert js_urls(script) == [
+        ("/img/logo.png", "requisite"),
+        ("/news/item.html?id=1", "page"),
+        ("https://site.org/page", "page"),
+        ("/static/app.css", "requisite"),
+        ("//cdn.org/f.woff2", "requisite"),
+    ]
+    page = parse_html(
+        "<script>x='/a.png'</script><script src='b.js'></script>"
+        '<script type=\'application/ld+json\'>{"u": "/c.png"}</script>',
+        "http://s/",
+    )
+    assert page.scripts == ["x='/a.png'"]
+
+
+def test_fr_crw_04_russian_mediawiki_and_all_sets() -> None:
+    from urllib.parse import quote
+
+    rules = ignoresets.IgnoreRules(["mediawiki"])
+    rules.compile(["ru.wiki.org"])
+    login = "http://ru.wiki.org/index.php?title=" + quote("Служебная:Вход")
+    assert rules.match(login) == "mediawiki"
+    assert rules.match("http://ru.wiki.org/wiki/Special:UserLogin?x=1") == "mediawiki"
+    assert rules.match("http://ru.wiki.org/wiki/" + quote("Заглавная_страница")) is None
+    expected = {"forums", "reddit", "imdb", "coppermine", "noonion", "meetupeverywhere"}
+    assert expected <= set(ignoresets.available())
+
+
+def test_fr_crw_04_sets_from_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
+    class EntryPoint:
+        name = "acme"
+
+        def load(self) -> object:
+            return lambda: [{"id": "acme", "source": "acme plugin", "patterns": ["/acme-trap/"]}]
+
+    class Broken:
+        name = "broken"
+
+        def load(self) -> object:
+            raise ImportError("missing module")
+
+    monkeypatch.setattr(ignoresets, "entry_points", lambda group: [EntryPoint(), Broken()])
+    ignoresets._plugins.cache_clear()
+    ignoresets.load.cache_clear()
+    try:
+        assert "acme" in ignoresets.available()
+        rules = ignoresets.IgnoreRules(["acme"])
+        rules.compile(["a.org"])
+        assert rules.match("http://a.org/acme-trap/1") == "acme"
+    finally:
+        ignoresets._plugins.cache_clear()
+        ignoresets.load.cache_clear()
+
+
+def test_fr_crw_15_hook_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    from maruvan_core import registry
+    from maruvan_core.plugin_api import CrawlHook
+
+    class Good(CrawlHook):
+        pass
+
+    class EntryPoint:
+        def __init__(self, name: str, obj: object) -> None:
+            self.name, self.obj = name, obj
+
+        def load(self) -> object:
+            return self.obj
+
+    monkeypatch.setattr(
+        registry,
+        "entry_points",
+        lambda group: [EntryPoint("good", Good), EntryPoint("bad", object)],
+    )
+    with pytest.warns(UserWarning, match="not a CrawlHook"):
+        assert registry.discover_crawl_hooks() == {"good": Good}

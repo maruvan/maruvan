@@ -31,6 +31,70 @@ _REQUISITE_RELS = frozenset(
 )
 _PAGE_RELS = frozenset({"next", "prev", "alternate", "canonical"})
 _TEXT_SKIP = frozenset({"script", "style", "noscript", "template", "svg"})
+_JS_TYPES = frozenset(
+    {
+        "",
+        "text/javascript",
+        "application/javascript",
+        "module",
+        "text/ecmascript",
+        "application/ecmascript",
+    }
+)
+_JS_STRING = re.compile(
+    r"""(["'`])((?:https?:)?//[^"'`\s<>\\]{3,2000}|/[^"'`\s<>\\/*][^"'`\s<>\\]{0,2000})\1"""
+)
+_JS_TEMPLATE_MARKS = ("${", "{{", "}}", "*", "|", "^", "(", ")", "[", "]", "$")
+_JS_PAGE_EXTS = frozenset(
+    {
+        "html",
+        "htm",
+        "shtml",
+        "php",
+        "asp",
+        "aspx",
+        "jsp",
+        "do",
+        "cfm",
+        "xml",
+        "json",
+        "pdf",
+        "doc",
+        "docx",
+        "xls",
+        "xlsx",
+        "csv",
+        "txt",
+        "rss",
+    }
+)
+_JS_REQUISITE_EXTS = frozenset(
+    {
+        "jpg",
+        "jpeg",
+        "png",
+        "gif",
+        "webp",
+        "svg",
+        "ico",
+        "bmp",
+        "avif",
+        "css",
+        "js",
+        "mjs",
+        "woff",
+        "woff2",
+        "ttf",
+        "otf",
+        "eot",
+        "mp3",
+        "mp4",
+        "webm",
+        "ogg",
+        "wav",
+        "m4a",
+    }
+)
 # attributes of lazy-loading scripts that hold the real URL of an image or a frame
 _LAZY_ATTRS = ("data-src", "data-original", "data-lazy-src")
 MAX_TEXT = 200_000
@@ -42,6 +106,8 @@ class ParsedPage:
     title: str | None = None
     lang: str | None = None
     text: str = ""
+    scripts: list[str] = field(default_factory=list)
+    """Inline JavaScript, for URL candidates (FR-CRW-14)."""
 
 
 class _Extractor(HTMLParser):
@@ -57,6 +123,7 @@ class _Extractor(HTMLParser):
         self._text_len = 0
         self._style: list[str] = []
         self._in_style = False
+        self._script: list[str] | None = None
 
     def _add(self, value: str | None, kind: LinkKind, encoding: str | None = None) -> None:
         if not value:
@@ -78,6 +145,8 @@ class _Extractor(HTMLParser):
             self._skip_depth += 1
         if tag == "style":
             self._in_style = True
+        if tag == "script" and not a.get("src") and a.get("type", "").lower() in _JS_TYPES:
+            self._script = []
         if tag == "title":
             self._in_title = True
         if tag == "html" and a.get("lang"):
@@ -124,6 +193,9 @@ class _Extractor(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag in _TEXT_SKIP and self._skip_depth:
             self._skip_depth -= 1
+        if tag == "script" and self._script is not None:
+            self.page.scripts.append("".join(self._script))
+            self._script = None
         if tag == "style" and self._in_style:
             self._in_style = False
             self._add_css("".join(self._style))
@@ -138,6 +210,9 @@ class _Extractor(HTMLParser):
             return
         if self._in_style:
             self._style.append(data)
+            return
+        if self._script is not None:
+            self._script.append(data)
             return
         if self._skip_depth or self._text_len >= MAX_TEXT:
             return
@@ -176,6 +251,26 @@ def css_links(text: str) -> list[str]:
 
 def parse_css(text: str, base_url: str) -> list[str]:
     return [urljoin(base_url, u) for u in css_links(text)]
+
+
+def js_urls(text: str) -> list[tuple[str, LinkKind]]:
+    """URL-like string literals of JavaScript (FR-CRW-14).
+
+    Only absolute URLs and root-relative paths with a known extension count: strings such
+    as API routes or templates are left alone. The crawler keeps those inside the scope.
+    """
+    found: list[tuple[str, LinkKind]] = []
+    for match in _JS_STRING.finditer(text.replace("\\/", "/")):
+        value = match.group(2)
+        if any(mark in value for mark in _JS_TEMPLATE_MARKS):
+            continue
+        absolute = value.startswith(("http://", "https://", "//"))
+        name = value.split("?", 1)[0].split("#", 1)[0].rsplit("/", 1)[-1]
+        ext = name.rsplit(".", 1)[1].lower() if "." in name else ""
+        if not absolute and ext not in _JS_PAGE_EXTS and ext not in _JS_REQUISITE_EXTS:
+            continue
+        found.append((value, "requisite" if ext in _JS_REQUISITE_EXTS else "page"))
+    return found
 
 
 def parse_srcset(value: str) -> list[str]:

@@ -132,6 +132,11 @@
           "type": "object",
           "additionalProperties": { "type": "string" }
         },
+        "host_overrides": {
+          "description": "Host name to IP address: connect there instead of asking DNS, e.g. for a site whose domain has lapsed while the server lives (FR-NET-12).",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
         "mask_cookies": {
           "description": "auto: mask Cookie and Set-Cookie only when the capture uses credentials or a URL with a secret; always: mask them in every capture (ADR-0016).",
           "type": "string",
