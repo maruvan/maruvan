@@ -25,6 +25,7 @@ from maruvan_strategies.s3.bucket import (
     candidates,
     iso_time,
     known_style,
+    looks_like_listing,
     md5_etag,
     parse_error,
     parse_listing,
@@ -172,6 +173,8 @@ def test_parse_listing_v2_and_v1() -> None:
     assert obj.last_modified == "2024-05-01T10:00:00Z"
     v1 = b"<ListBucketResult><Name>b</Name><IsTruncated>false</IsTruncated></ListBucketResult>"
     assert parse_listing(v1).version == 1
+    assert looks_like_listing(v2) and looks_like_listing(v1)
+    assert not looks_like_listing(b"<?xml version='1.0'?><rss/>")
     with pytest.raises(NotAListing):
         parse_listing(b"<html><body>hello</body></html>")
     with pytest.raises(NotAListing):
@@ -415,6 +418,12 @@ def test_detect_bucket(server: str) -> None:
     assert first["attributes"]["prefix"] == "data/2024/"
     recommended = [s["strategy_id"] for s in first["strategies"] if s["recommended"]]
     assert recommended == ["storage.s3.public"]
+
+
+def test_detect_bucket_root_is_not_a_file(server: str) -> None:
+    """The root answers with the listing XML: one candidate, the bucket, not a file."""
+    result = detect_sync(f"{server}/public/")
+    assert [c["resource_type"] for c in result["candidates"]] == ["storage.s3"]
 
 
 def test_detect_folder_marker(server: str) -> None:

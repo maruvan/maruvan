@@ -172,6 +172,14 @@ def parse_listing(body: bytes) -> ListPage:
     return page
 
 
+def looks_like_listing(body: bytes) -> bool:
+    """A cheap check before parsing: the answer starts as ``ListBucketResult`` XML."""
+    head = body[:2048].lstrip()
+    if head.startswith(b"<?xml"):
+        head = head[head.find(b"?>") + 2 :].lstrip()
+    return head.startswith(b"<ListBucketResult")
+
+
 def parse_error(body: bytes) -> S3Error | None:
     if not body or len(body) > 100_000:
         return None
@@ -240,6 +248,7 @@ __all__ = [
     "candidates",
     "iso_time",
     "known_style",
+    "looks_like_listing",
     "md5_etag",
     "parse_error",
     "parse_listing",
