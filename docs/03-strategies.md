@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Документ | Каталог стратегий (приложение к техническому заданию) |
-| Версия | 0.5 (черновик; приняты ADR-0001…0013) |
-| Дата | 2026-11-27 |
+| Версия | 0.6 (черновик; приняты ADR-0001…0019) |
+| Дата | 2026-12-02 |
 | Связанные документы | [Концепция](01-concept.md) · [Техническое задание](02-technical-specification.md) |
 
 Документ описывает каждую стратегию: назначение, применимость, реализацию, параметры,
@@ -27,6 +27,8 @@
   - [1.7. `cloud.yandex_disk.public` — публичный Яндекс.Диск](#17-cloudyandex_diskpublic--публичный-яндексдиск)
   - [1.8. `cloud.gdrive.public` — Google Drive](#18-cloudgdrivepublic--google-drive)
   - [1.9. `file.http` — файл по ссылке](#19-filehttp--файл-по-ссылке)
+  - [1.10. Вики через API](#110-вики-через-api): `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
+    `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`
 - [2. Стратегии релиза 0.2](#2-стратегии-релиза-02)
 - [3. Стратегии релиза 0.3 и позже](#3-стратегии-релиза-03-и-позже)
 - [4. Профили обхода для CMS](#4-профили-обхода-для-cms)
@@ -680,6 +682,192 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 
 ---
 
+### 1.10. Вики через API
+
+**Назначение.** Сохранить вики целиком: исходный текст страниц, историю правок с авторами
+и комментариями, загруженные файлы. WARC-обход даёт только текущий вид страниц и
+попадает в ловушки ссылок «история», «правка», «различия»
+([ADR-0019](adr/0019-wiki-strategies.md)).
+
+**Применимость.** `website.mediawiki`, `website.dokuwiki`, `website.confluence`,
+`website.xwiki`, `website.wikijs`, если API отвечает без входа. Распознавание (детектор `wiki`) читает
+страницу один раз, находит движок по признакам и проверяет API одним-двумя запросами.
+Если API закрыт, стратегия неприменима и остаётся `web.site.http`.
+
+**Реализация.** Встроенная, общий каркас `maruvan_strategies.wiki` и адаптер на движок.
+
+1. Найти API по стартовой странице (`EditURI`, метатеги, атрибуты `data-*`)
+   или по типовым путям. Адрес можно задать параметром.
+2. Перечислить страницы и записать их в очередь `.tmp/wiki.sqlite`. Перечисление
+   останавливается на `max_pages`: большую вики не нужно перечислять целиком ради
+   нескольких страниц. Тогда в покрытии снимка — `listing_truncated: true`, а общий
+   список файлов вики (MediaWiki, медиаменеджер DokuWiki) не запрашивается: загружаются
+   только файлы, найденные вместе с сохранёнными страницами.
+3. Для каждой страницы получить текущую правку и, при `history: true`, старые.
+   Страница фиксируется в состоянии целиком, вместе со всеми правками.
+4. Перечислить и загрузить файлы с проверкой контрольной суммы, если API её даёт.
+5. Записать выход и сущности.
+
+Запросы идут по одному с частотой `network.per_host_rps` (по умолчанию 2 в секунду).
+`robots.txt` не применяется: это API-стратегии ([ADR-0006](adr/0006-robots-policy.md), п. 5).
+Пять неудачных запросов подряд останавливают снимок как частичный. Журнал MediaWiki
+обрезается по `max_bytes` и `max_duration`. Подписанные ссылки на файлы (например, `token=`
+в редиректе Confluence Cloud) маскируются в `files.jsonl` и в заголовке `Location` WARC. Прерванный снимок
+продолжается с несохранённых страниц и файлов (FR-JOB-06).
+
+**Общие параметры**
+
+| Параметр | По умолчанию | Описание |
+|---|---|---|
+| `history` | `true` | Все правки страницы; `false` — только текущая |
+| `max_revisions` | `0` | Сколько последних правок сохранять на страницу; `0` — все |
+| `files` | `true` | Загружать файлы, медиа и вложения |
+| `max_file_bytes` | 500 МБ | Файлы крупнее только описываются в `files.jsonl` |
+| `payload_policy`, `payload_threshold` | `auto`, 100 МБ | Политика полезной нагрузки FR-REC-04 |
+| `max_pages` | 10 000 | Предел страниц снимка |
+| `max_bytes` | 5 ГБ | Предел байтов, полученных от API и файлов |
+| `max_duration` | `12h` | Предел длительности |
+
+**Выход**
+
+| Путь | Содержание |
+|---|---|
+| `api/api-*.warc.gz` | Все запросы к API и загрузки файлов, включая тела POST-запросов |
+| `wiki/site.json` | Описание вики от API: название, версия движка, пространства имён или пространства |
+| `wiki/pages.jsonl` | Строка на страницу: ключ, заголовок, URL, число правок, полнота истории (`full`, `truncated`, `latest`), даты |
+| `wiki/revisions.jsonl.gz` | Строка на правку: страница, номер, родитель, время, автор, комментарий, признак малой правки, формат и исходный текст |
+| `wiki/files.jsonl` | Строка на файл: имя, URL, путь в пакете, sha256, контрольная сумма источника и её сверка, статус |
+| `files/…` | Файлы; имена приводятся к безопасному виду (FR-STO-12) и уникальны без учёта регистра |
+
+**Нормализация.** Сущность `page` на страницу: заголовок, URL, автор и время последней
+правки, текст последней правки для поиска (у Confluence — без разметки), поля страницы
+в `extra`. Сущность `file` на сохранённый файл; вложение Confluence и XWiki ссылается
+на страницу через `parent_id`. `raw_ref` — строка `pages.jsonl` или `files.jsonl`.
+
+**Инкрементальность (0.2).** MediaWiki — `list=recentchanges` с момента прошлого снимка,
+XWiki — `/wikis/{wiki}/modifications`, Confluence — CQL `lastmodified`, DokuWiki —
+`feed.php` или `do=recent`. Новые правки догружаются к сохранённой истории.
+
+**Ограничения.**
+
+- Только публичные данные. Закрытая вики даёт код выхода 4.
+- Оформление страниц не сохраняется: для вида страниц есть `web.site.http`.
+- Удалённые и скрытые администратором правки сохраняются без текста или не видны.
+
+#### `wiki.mediawiki.api` — MediaWiki
+
+MediaWiki 1.16 и новее, в том числе Fandom, Miraheze, wiki.gg. Action API (`api.php`)
+находится по ссылке `EditURI` или `wgScriptPath`, затем по путям `/w/api.php`,
+`/api.php`, `/wiki/api.php`.
+
+- `meta=siteinfo`: название, версия, пространства имён, статистика для оценки.
+- `list=allpages` по каждому пространству имён с номером 0 и выше.
+- `prop=info|revisions` с `rvprop=ids|timestamp|user|userid|comment|content|sha1|size|flags|contentmodel|tags`
+  и `rvslots=main`. Полная история — по одной странице, по 50 правок за запрос (предел
+  для анонимного клиента). Только текущие правки — по 50 страниц за запрос.
+- `list=allimages` с `sha1`: файлы загружаются по `url`, sha1 сверяется.
+- По параметру — `list=logevents` в `wiki/logs.jsonl.gz`.
+- Каждый запрос несёт `maxlag=5`. На ошибку `maxlag` стратегия ждёт `Retry-After`.
+- Разбираются ответы старых версий: `formatversion=1`, `query-continue`, текст без слотов.
+
+| Параметр | По умолчанию | Описание |
+|---|---|---|
+| `api_url` | — | Адрес `api.php`, если не найден сам |
+| `namespaces` | все | Номера пространств имён |
+| `xml_dump` | `true` | Также `wiki/dump.xml.gz` в формате export-0.11: его загружает `importDump.php` |
+| `logs` | `false` | Сохранить публичный журнал |
+
+Для проектов Викимедиа карточка предупреждает: есть официальные дампы
+`dumps.wikimedia.org` (стратегия `wiki.wikimedia.dumps`, раздел 5.4).
+
+#### `wiki.dokuwiki.api` — DokuWiki
+
+Удалённый API DokuWiki (XML-RPC, JSON-RPC с релиза 2024-02-06) по умолчанию выключен
+(`remote = 0`) и закрыт для гостей. Стратегия использует действия, доступные читателю:
+
+- `doku.php?do=index&idx=<ns>` — дерево страниц, по одному пространству имён;
+- `doku.php?id=<page>&do=revisions&first=<n>` — список старых правок, страницы списка
+  берутся по ссылкам навигации;
+- `doku.php?id=<page>&do=export_raw[&rev=<ts>]` — исходный текст правки;
+- `lib/exe/ajax.php` (POST `call=medialist&ns=<ns>`) и медиа из текста страниц
+  (`{{…}}`) — список файлов; загрузка через `lib/exe/fetch.php?media=<id>`.
+
+Параметры: `base_url` (папка `doku.php`), `namespaces` (например `wiki` или
+`projects:2024`). Ограничения: скрытые настройкой `hidepages` и закрытые ACL страницы
+не видны; у текущей правки нет времени, если движок его не показывает в списке правок.
+
+#### `wiki.confluence.api` — Confluence
+
+Публичные пространства Confluence Server, Data Center и Cloud. Базовый адрес берётся
+из метатегов `confluence-base-url` или `ajs-base-url`, для Cloud — по хосту:
+`https://<site>.atlassian.net/wiki`, без загрузки тяжёлой стартовой страницы.
+
+- Server и Data Center — REST v1: `space`, `content?spaceKey=&type=page|blogpost`,
+  `content/{id}?expand=body.storage,version,history,ancestors,metadata.labels`, старые
+  версии — `content/{id}?status=historical&version=N`, вложения
+  `content/{id}/child/attachment`, комментарии `content/{id}/child/comment?depth=all`.
+  Не больше 100 элементов за запрос: Data Center так ограничивает ответы с телом.
+- Cloud — REST v2 (`/wiki/api/v2/`): `spaces`, `spaces/{id}/pages`, `pages/{id}?body-format=storage`
+  и `&version=N`, `attachments`, `footer-comments`; курсоры `_links.next`, по 250
+  элементов. Эндпоинты v1 в Cloud объявлены устаревшими. v2 даёт только идентификаторы
+  авторов, без имён.
+
+Параметры: `base_url`, `spaces` (ключи; по умолчанию пространство из стартового URL,
+иначе все видимые), `blog_posts` (`true`), `comments` (`true`), `api_version`
+(`auto`, `v1`, `v2`). Каждая старая версия — отдельный запрос.
+
+#### `wiki.xwiki.api` — XWiki
+
+REST API (`/xwiki/rest` или `/rest`) находится по атрибуту `data-xwiki-rest-url` страницы.
+
+- `/wikis/{wiki}/pages?start&number` — все страницы вики, включая вложенные пространства.
+  Права проверяются после лимита, поэтому список заканчивается двумя пустыми ответами подряд.
+- `…/pages/{page}` — исходный текст (`content`) и синтаксис (`xwiki/2.1`).
+- `…/history` и `…/history/{version}` — старые версии; малая правка — номер вида `x.y`
+  с `y > 1`.
+- `…/attachments` — вложения, загрузка по `xwikiAbsoluteUrl`.
+
+Параметры: `rest_url`, `wiki` (подвики), `spaces` (с вложенными пространствами),
+`objects` (`true`: объекты текущей версии страницы — записи блога, комментарии, теги, данные
+приложений; сохраняются без описаний классов, которые REST повторяет у каждого свойства).
+Многие приложения XWiki, например блог, хранят текст в объектах, а не в теле страницы: тогда
+текст сущности берётся из свойств объектов. Старые версии REST отдаёт без объектов. Служебные страницы
+(`XWiki.*`) тоже попадают в выгрузку: `spaces` её сужает.
+
+#### `wiki.wikijs.graphql` — Wiki.js
+
+Wiki.js 2.x (GraphQL `/graphql`, запросы POST). Что доступно без входа, решают права
+группы Guests. По умолчанию это `read:pages`, `read:assets`, `read:comments`, но не
+`read:source` и не `read:history`; `pages.single` требует `manage:pages`.
+
+- `pages.list` — все страницы одним запросом: путь, язык, заголовок, описание, метки,
+  тип содержимого, даты.
+- Исходный текст — `/s/{locale}/{path}` (страница исходника, текст внутри
+  `<code v-pre>`), если гостям разрешён `read:source`. Иначе сохраняется отрисованный
+  HTML из `/{locale}/{path}` (формат `html-rendered`); текст сущности очищается от разметки.
+- История — `pages.history` и `pages.version`, если разрешён `read:history`. Версия
+  Wiki.js — состояние страницы до очередной правки; текущее состояние — правка `current`.
+- `comments.list` — комментарии (отрисованный HTML; исходник требует `write:comments`).
+- `assets.folders` и `assets.list` — файлы, загрузка по пути `/<папки>/<имя>`. Файлы
+  `.md`, `.html`, `.txt` Wiki.js отдаёт как страницы, поэтому они только описываются.
+
+Отказ в праве замечается один раз: стратегия предупреждает, записывает его в
+`site.json` (`rights`) и больше его не запрашивает. Параметры: `base_url`, `comments`
+(`true`), `rendered` (`false`: сохранять ли отрисованный HTML и при наличии исходника).
+Wiki.js 3 с другим API не поддерживается. Полная выгрузка с API-ключом — после хранилища
+учётных данных.
+
+**Приёмка:** тесты на эталонных ответах каждого движка (`tests/test_wiki_*.py`), в том
+числе старой MediaWiki 1.19, Confluence Cloud v2 и продолжения прерванного снимка.
+Проверено 2026-12-02 на mediawiki.org, harrypotter.fandom.com, openwrt.org (DokuWiki),
+cwiki.apache.org (Confluence Data Center 9.2), lf-hyperledger.atlassian.net
+(Confluence Cloud), xwiki.org (XWiki 18.4) и docs.requarks.io (Wiki.js 2: гостям
+разрешён `read:source`, но не `read:history` и `read:comments`) с малыми лимитами. Страницы Fandom закрыты
+проверкой Cloudflare, а `api.php` отвечает открыто: распознавание проверяет API напрямую.
+dokuwiki.org отвечает ботам страницей проверки (HTTP 402); такие проверки не обходятся.
+
+---
+
 ## 2. Стратегии релиза 0.2
 
 | ID | Назначение | Реализация и ключевые параметры | Ограничения |
@@ -707,7 +895,7 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 | `cloud.dropbox.shared` | Общая папка или файл Dropbox | Dropbox API `sharing/get_shared_link_metadata`, `files/list_folder` с `shared_link`, либо `?dl=1` | Нет или OAuth | — |
 | `cloud.mailru.public` | Облако Mail.ru | Веб-API публичных ссылок | Нет | Неофициальный API |
 | `cloud.rclone` | Свои авторизованные облака: Drive, OneDrive, Яндекс, Dropbox, Mail.ru, MEGA и др. | rclone `copy` с `--metadata`, конфигурация создаётся из учётных данных Maruvan | OAuth | Только ресурсы самого пользователя |
-| `cms.mediawiki.api` | Вики на MediaWiki | WikiTeam (wikiteam3): XML-дамп с историей правок и файлы. Распознавание через `api.php?action=query&meta=siteinfo` | Нет | Большие вики — долго |
+| `wiki.mediawiki.wikiteam` | Вики на MediaWiki без API или очень старых версий | WikiTeam (wikiteam3): XML-дамп с историей правок и файлы. Запасной вариант к `wiki.mediawiki.api` (1.10) | Нет | Большие вики — долго |
 | `data.api.apibackuper` | Произвольные REST API и API-профили платформ (5.2) | apibackuper: `init`, `run full`, `getfiles`, `export … WARC`. CKAN выгружается через ckanapi (`data.ckan.ckanapi`, 5.6) | Опционально | Для произвольных API нужна настройка. Мастер настройки на базе `apibackuper detect` |
 | `portal.sharepoint.public` | Публичные инсталляции SharePoint | spcrawler | Нет | — |
 | `code.git.mirror` | Репозиторий GitHub или GitLab | `git clone --mirror`, плюс API: issues, pull requests, релизы, wiki. Можно использовать готовые инструменты резервного копирования GitHub | Опционально токен | Лимиты API без токена |
@@ -889,10 +1077,16 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 
 | Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
 |---|---|---|---|---|---|---|
-| MediaWiki, Fandom | `api.php?action=query&meta=siteinfo`, `generator` MediaWiki | XML-дамп с историей правок (`--xml`, `--xmlrevisions`) и файлы (`--images`) | wikiteam3 (GPL-3.0): `wikiteam3dumpgenerator URL --xml --images` | Обёртка | `cms.mediawiki.api` | 0.3 |
+| MediaWiki, Fandom, Miraheze, wiki.gg | `generator` MediaWiki, ссылка `EditURI`, `api.php?action=query&meta=siteinfo` | Action API: история правок, файлы, XML-дамп export-0.11 (1.10). Для вики без API — XML-дамп wikiteam3 | wikiteam3 (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.mediawiki.api`; `wiki.mediawiki.wikiteam` | 0.1; 0.3 |
 | Проекты Викимедиа | `*.wikipedia.org`, `*.wikimedia.org` и др. | Официальные дампы `dumps.wikimedia.org` вместо обхода | — | Встроенная: выбор дампа и загрузка через `file.http` | `wiki.wikimedia.dumps` | C |
-| DokuWiki | `generator` DokuWiki, `doku.php` | Текущие страницы, история (`attic/`), медиа, HTML | dokuwiki-dumper (GPL-3.0): `dokuWikiDumper URL --auto` | Обёртка | `cms.dokuwiki.dump` | 0.3 |
-| Confluence, публичные пространства | Пути `/wiki/rest/api/`, метатеги `ajs-*` | REST API: пространства, страницы с `body.storage`, вложения | apibackuper | API-профиль | `wiki.confluence.api` | C |
+| DokuWiki | `generator` DokuWiki, `doku.php`, `lib/exe/` | Действия читателя: `do=index`, `do=revisions`, `do=export_raw`, медиа (1.10). Удалённый API (JSON-RPC с 2024-02-06) по умолчанию закрыт | dokuwiki-dumper (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.dokuwiki.api`; `wiki.dokuwiki.dumper` | 0.1; 0.3 |
+| Confluence, публичные пространства | Метатеги `ajs-*`, `confluence-base-url`, заголовок `X-Confluence-Request-Time`, `*.atlassian.net/wiki` | REST v1 (Server, Data Center), REST v2 (Cloud): страницы и блоги с версиями, комментарии, вложения (1.10) | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)) | `wiki.confluence.api` | 0.1 |
+| XWiki | Атрибуты `data-xwiki-*`, заголовок `XWiki-Version` | REST API: страницы с исходным текстом и версиями, вложения, объекты (1.10) | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)) | `wiki.xwiki.api` | 0.1 |
+| Wiki.js 2.x | `var siteConfig`, ресурсы `/_assets/`, `/healthz` | GraphQL `/graphql`: список страниц, комментарии, ассеты; исходный текст из `/s/` и история — если гостям выданы `read:source` и `read:history`, иначе отрисованный HTML (1.10). С API-ключом — полная выгрузка | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); с ключом — после хранилища учётных данных | `wiki.wikijs.graphql` | 0.1 |
+| BookStack | Признаки — исследовать | REST API `/api/` только с токеном (`Authorization: Token <id>:<secret>`), `count`/`offset` | — | Встроенная с токеном; без токена — WARC | `wiki.bookstack.api` | C |
+| Outline | `*.getoutline.com`, свой хост | `POST /api/:method` с токеном; без входа — только публичные ссылки (`shares.info`, `documents.info` с `shareId`) | — | Встроенная: публичная ссылка без входа, пространство с токеном | `wiki.outline.api` | C |
+| TiddlyWiki | Один HTML-файл | Вся вики — один файл | — | `file.http` | `file.http` | 0.1 |
+| Вики GitHub, GitLab, Gitea | `/<owner>/<repo>/wiki` | Git-репозиторий `<repo>.wiki.git` с историей | git | В составе `code.git.mirror` | `code.git.mirror` | 0.3 |
 | Notion, публичные страницы | `*.notion.site` | Внутренний API не документирован. Своё пространство — официальный API с токеном | — | Браузерная запись. Официальный API — позже | `web.page.browser` | C |
 | ReadTheDocs | `*.readthedocs.io` | API `/api/v3/` с ссылками на выгрузки HTML, PDF, EPUB | — | Встроенная | `docs.readthedocs` | C |
 | Sphinx, MkDocs, Docusaurus, GitBook | `generator`, характерные пути | Статические сайты документации | — | WARC-профиль: исключить лишние версии и языки по выбору | профиль `docs` | 0.2 |

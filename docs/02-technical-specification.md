@@ -480,6 +480,11 @@ flowchart LR
 | `cloud.yandex_disk.public` | Публичный файл или папка | ydiskarc | Нет | 0.1 |
 | `cloud.gdrive.public` | Публичный файл или папка | Drive API v3 или веб | Нет, API-ключ или OAuth | 0.1 |
 | `file.http` | Файл по ссылке | Встроенный загрузчик | Нет | 0.1 |
+| `wiki.mediawiki.api` | Вики на MediaWiki, Fandom, Miraheze, wiki.gg | Встроенная: Action API, история правок, файлы, XML-дамп ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.dokuwiki.api` | Вики на DokuWiki | Встроенная: действия экспорта `export_raw`, `index`, `revisions`, медиа ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.confluence.api` | Публичные пространства Confluence | Встроенная: REST v1 (Server, Data Center), REST v2 (Cloud) ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.xwiki.api` | Вики на XWiki | Встроенная: REST API ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
+| `wiki.wikijs.graphql` | Вики на Wiki.js 2.x | Встроенная: GraphQL, исходный текст и история — при правах гостя `read:source` и `read:history`, иначе отрисованный HTML ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
 | `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp | Опционально cookies | 0.2 |
@@ -496,7 +501,7 @@ flowchart LR
 | `cloud.dropbox.shared` | Dropbox | Dropbox API | Нет или OAuth | 0.3 |
 | `cloud.mailru.public` | Облако Mail.ru | Веб-API публичных ссылок | Нет | 0.3 |
 | `cloud.rclone` | Авторизованные облака | rclone | OAuth | 0.3 |
-| `cms.mediawiki.api` | MediaWiki | WikiTeam (wikiteam3) | Нет | 0.3 |
+| `wiki.mediawiki.wikiteam` | MediaWiki без API или очень старых версий | WikiTeam (wikiteam3), запасной вариант к `wiki.mediawiki.api` | Нет | 0.3 |
 | `data.api.apibackuper` | Произвольный REST API, API-профили платформ | apibackuper | Опционально | 0.3 |
 | `portal.sharepoint.public` | Публичный SharePoint | spcrawler | Нет | 0.3 |
 | `code.git.mirror` | Репозиторий GitHub или GitLab | git + API | Опционально токен | 0.3 |
@@ -505,7 +510,7 @@ flowchart LR
 | `blog.livejournal.own`, `blog.livejournal.public` | LiveJournal, Dreamwidth | ljdump (свой журнал); WARC-профиль, затем `ljarc` ([ТЗ](tools/ljarc.md)) | Свой журнал — вход | 0.3 |
 | `blog.tumblr.backup` | Tumblr | tumblr-utils | Ключ API | 0.3 |
 | `blog.telegraph.page` | Статьи Telegra.ph | Встроенная | Нет | 0.3 |
-| `cms.dokuwiki.dump` | DokuWiki | dokuwiki-dumper | Опционально | 0.3 |
+| `wiki.dokuwiki.dumper` | DokuWiki, запасной вариант к `wiki.dokuwiki.api` | dokuwiki-dumper | Опционально | 0.3 |
 | `list.mailman` | Архивы рассылок Mailman 2 и 3 | Встроенная | Нет | 0.3 |
 | `data.ckan.ckanapi` | Порталы данных на CKAN | ckanapi | Нет | 0.3 |
 | `geo.arcgis.rest` | Геосервисы ArcGIS REST | pyesridump | Нет | 0.3 |
@@ -519,7 +524,7 @@ flowchart LR
 | `video.live.record` | Прямая трансляция | streamlink, yt-dlp | Опционально cookies | 0.3 |
 | `app.android.apk` | Android-приложение | apkeep | Google Play — аккаунт | 0.3 |
 | `feed.ical`, `import.folder` | Календарь iCalendar, локальная папка | Встроенная, определение форматов — Siegfried | — | C |
-| Остальные платформы каталога: Confluence, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit, SPARQL, NextGIS Web, STAC, тайлы OGC, Google My Maps, uMap, OPDS, IPFS, Matrix, публичные каналы Max, интернет-радио, Gitea и Forgejo, образы OCI, PyPI и npm, Moodle | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
+| Остальные платформы каталога: BookStack, Outline, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit, SPARQL, NextGIS Web, STAC, тайлы OGC, Google My Maps, uMap, OPDS, IPFS, Matrix, публичные каналы Max, интернет-радио, Gitea и Forgejo, образы OCI, PyPI и npm, Moodle | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
 
 ### 7.5. Веб-обход
 

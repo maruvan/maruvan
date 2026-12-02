@@ -11,8 +11,22 @@ plugins (FR-STR-14).
 
 | `web.page.browser` | Pages recorded in a browser (ADR-0017): an installed Chrome or Edge through Playwright (the `browser` extra), every response written to WARC as received, ranges and large bodies fetched again whole over HTTP, POST bodies and their CDXJ keys, autoscroll, lazy images, `<details>`, "show more" selectors, media, full-page screenshot with a WebP thumbnail, optional PDF and DOM snapshot, robots policy for navigation, bot checks reported and not bypassed, WACZ layout in `data/web/`. Browser profiles with a login are not implemented yet |
 
-Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `telegram`, `yandex_disk`,
-`google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
+Wiki strategies share the framework in `src/maruvan_strategies/wiki/` (ADR-0019): pages,
+revisions with their source text and files through the API of the engine, every API
+exchange in `data/api/api-*.warc.gz`, results in `data/wiki/` (`site.json`, `pages.jsonl`,
+`revisions.jsonl.gz`, `files.jsonl`) and files in `data/files/`. Limits `max_pages`,
+`max_bytes`, `max_duration`; requests go one at a time; resumable through `.tmp/wiki.sqlite`.
+
+| Strategy | Status |
+|---|---|
+| `wiki.mediawiki.api` | MediaWiki 1.16+ (Fandom, Miraheze, wiki.gg) through the Action API: all namespaces, full history or current revisions, `maxlag`, uploaded files with sha1 checks, optional log, XML dump in the export-0.11 format for `importDump.php` |
+| `wiki.dokuwiki.api` | DokuWiki through the reader actions: page tree from `do=index`, old revisions from `do=revisions`, sources from `do=export_raw`, media from the media manager and page sources |
+| `wiki.confluence.api` | Public spaces of Confluence Server, Data Center and Cloud through REST v1: pages and blog posts in the storage format with versions, comments, labels and attachments |
+| `wiki.xwiki.api` | XWiki through REST: all pages including nested spaces, versions, attachments, objects of pages (blog posts keep their text there) |
+| `wiki.wikijs.graphql` | Wiki.js 2.x through GraphQL: the page list, comments and assets; the source from `/s/` and the history when guests have `read:source` and `read:history`, else the rendered HTML |
+
+Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
+Confluence, XWiki, Wiki.js), `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
 not implemented yet, so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from

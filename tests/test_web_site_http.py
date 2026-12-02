@@ -401,8 +401,12 @@ def test_fr_rec_02_secret_url_parameters_are_masked(tmp_path: Path, base_url: st
     """FR-REC-02, FR-AUTH-04: a secret URL parameter is in no file of the capture, no event."""
     secret = "SECRET4242"
     events: list[dict[str, Any]] = []
+    # without sitemaps /site/ is found only through links of the start page, so the start
+    # page is parsed first and is the "via" of the links it shares with /site/: the
+    # skipped log keeps the first discovery, and /site/ from the sitemap used to race it
+    options = "    max_query_variants: 3\n    use_sitemaps: false\n"
     result = run(
-        project(tmp_path, f"{base_url}/site/?token={secret}", "    max_query_variants: 3\n"),
+        project(tmp_path, f"{base_url}/site/?token={secret}", options),
         tmp_path,
         events=Emitter(events.append),
     )
