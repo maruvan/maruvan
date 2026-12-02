@@ -495,7 +495,7 @@ class Frontier:
             " ORDER BY r.id"
         ).fetchall()
         failed = self.db.execute(
-            "SELECT ts, '-', 0, '', '', url, via, depth, kind, '', reason FROM urls"
+            "SELECT ts, NULL, 0, '', '', url, via, depth, kind, '', reason FROM urls"
             " WHERE state = 'failed' ORDER BY ts, id"
         ).fetchall()
         return [*fetched, *failed]
