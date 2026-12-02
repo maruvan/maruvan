@@ -21,7 +21,7 @@ from maruvan_core.http import Exchange
 from maruvan_core.ids import new_id
 from maruvan_core.package import sha256_file
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
-from maruvan_core.warc import mask_headers, mask_url
+from maruvan_core.warc import mask_url, response_header_fields
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
 _UNSAFE_CHARS = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
@@ -129,19 +129,14 @@ class FileHttp:
                     method="GET",
                     url=exchange.url,
                     request_headers=exchange.request_headers,
-                    fields={
-                        "response-status": f"{exchange.status} {exchange.reason}",
-                        **{
-                            f"response-header-{k.lower()}": v
-                            for k, v in mask_headers(
-                                exchange.response_headers, recorder.masked_headers
-                            )
-                        },
-                        "payload-sha256": exchange.sha256,
-                        **({"server-ip-address": exchange.ip} if exchange.ip else {}),
-                        "payload-length": exchange.size,
-                        "payload-stored-at": f"data/{relpath}",
-                    },
+                    fields=[
+                        ("response-status", f"{exchange.status} {exchange.reason}"),
+                        *response_header_fields(exchange.response_headers, recorder.masked_headers),
+                        ("payload-sha256", exchange.sha256),
+                        *([("server-ip-address", exchange.ip)] if exchange.ip else []),
+                        ("payload-length", exchange.size),
+                        ("payload-stored-at", f"data/{relpath}"),
+                    ],
                 )
                 record_id = ids["metadata"]
         finally:

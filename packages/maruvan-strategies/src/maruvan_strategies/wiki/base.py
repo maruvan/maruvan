@@ -37,7 +37,7 @@ from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import ResourceCandidate, RunOutput
 from maruvan_core.units import parse_duration
-from maruvan_core.warc import mask_headers, mask_url
+from maruvan_core.warc import mask_url, response_header_fields
 
 from ..file_http import safe_filename, store_body
 from ..htmlparse import parse_html
@@ -299,19 +299,14 @@ class WikiApi:
                     method="GET",
                     url=captured.url,
                     request_headers=captured.request_headers,
-                    fields={
-                        "response-status": f"{captured.status} {captured.reason}",
-                        **{
-                            f"response-header-{k.lower()}": v
-                            for k, v in mask_headers(
-                                captured.response_headers, recorder.masked_headers
-                            )
-                        },
-                        "payload-sha256": captured.sha256,
-                        **({"server-ip-address": captured.ip} if captured.ip else {}),
-                        "payload-length": captured.size,
-                        "payload-stored-at": f"data/{relpath}",
-                    },
+                    fields=[
+                        ("response-status", f"{captured.status} {captured.reason}"),
+                        *response_header_fields(captured.response_headers, recorder.masked_headers),
+                        ("payload-sha256", captured.sha256),
+                        *([("server-ip-address", captured.ip)] if captured.ip else []),
+                        ("payload-length", captured.size),
+                        ("payload-stored-at", f"data/{relpath}"),
+                    ],
                 )
             return result
         finally:

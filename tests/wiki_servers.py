@@ -11,7 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-Reply = tuple[int, dict[str, str], bytes]
+Reply = tuple[int, dict[str, str] | list[tuple[str, str]], bytes]
+"""Status, headers (a list of pairs may repeat a name) and body."""
 App = Callable[[str, str, dict[str, str], bytes], Reply]
 
 
@@ -39,7 +40,7 @@ class _Handler(BaseHTTPRequestHandler):
         server.log.append((self.command, self.path, body))
         status, headers, payload = server.app(self.command, parts.path, query, body)
         self.send_response(status)
-        for name, value in headers.items():
+        for name, value in headers.items() if isinstance(headers, dict) else headers:
             self.send_header(name, value)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -175,7 +176,7 @@ class FakeMediaWiki:
         self.private = private
         self.base = ""
         self.lag_once = True
-        self.file_headers: dict[str, str] = {}
+        self.file_headers: list[tuple[str, str]] = []
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path in ("/", "/wiki/Main_Page"):
@@ -187,7 +188,7 @@ class FakeMediaWiki:
                 "<body>wiki</body></html>"
             )
         if path == "/images/Logo.png":
-            return 200, {"Content-Type": "image/png", **self.file_headers}, LOGO
+            return 200, [("Content-Type", "image/png"), *self.file_headers], LOGO
         if path != "/w/api.php":
             return 404, {}, b""
         if self.private:
