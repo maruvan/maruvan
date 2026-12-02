@@ -27,6 +27,7 @@ DEFAULTS: dict[str, Any] = {
     "robots_policy": "pages",
     "per_host_rps": 2.0,
     "per_host_connections": 2,
+    "mask_cookies": "auto",
     "batch_confirm_projects": 20,
     "batch_confirm_bytes": 50 * 1024**3,
 }

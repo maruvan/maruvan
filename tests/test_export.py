@@ -66,6 +66,10 @@ def test_export_wacz_passes_py_wacz_validate(crawled: tuple[Path, Path], tmp_pat
     assert "datapackage.json" in infos and "pages/pages.jsonl" in infos
     stored = [i for name, i in infos.items() if name.startswith(("archive/", "indexes/"))]
     assert stored and all(i.compress_type == zipfile.ZIP_STORED for i in stored)
+    if sys.platform == "win32":
+        # py-wacz 0.6 check_file_paths splits extracted paths on "/" and so reports every
+        # file of any WACZ as "not listed in the datapackage" on Windows
+        pytest.skip("py-wacz validate does not work on Windows")
     check = subprocess.run(
         [WACZ, "validate", "-f", str(out)],
         capture_output=True,

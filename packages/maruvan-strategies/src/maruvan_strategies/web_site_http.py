@@ -14,11 +14,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
-from urllib.parse import parse_qsl, urldefrag, urlencode, urlsplit, urlunsplit
+from urllib.parse import unquote, urldefrag, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
-from pydantic import BaseModel, ByteSize, ConfigDict, Field
+from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
 from maruvan_core.errors import UsageError
@@ -27,7 +27,9 @@ from maruvan_core.ids import new_id
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 from maruvan_core.web import WebIndex, index_entry, page_entry
 
+from .encoding import css_encoding, decode, encode_url, html_encoding, normalize
 from .htmlparse import parse_css, parse_html, parse_sitemap, robots_sitemaps
+from .ignoresets import DEFAULT_SETS, IgnoreRules, available
 
 log = logging.getLogger(__name__)
 
@@ -68,11 +70,43 @@ class WebSiteHttpOptions(BaseModel):
     )
     use_sitemaps: bool = True
     external_requisites: bool = True
+    requisites_depth: int = Field(
+        default=5,
+        ge=0,
+        le=20,
+        description="Hops from a page to its requisites: CSS imports, fonts, frames (FR-CRW-02).",
+    )
+    max_redirects: int = Field(
+        default=20, ge=0, le=100, description="Longest redirect chain (FR-CRW-01)."
+    )
+    remote_encoding: str = Field(
+        default="auto",
+        description="Encoding of HTML pages: auto, or a label such as windows-1251 (FR-CRW-03).",
+    )
+    ignore_sets: list[str] = Field(
+        default=list(DEFAULT_SETS),
+        description="Named sets of URL patterns to skip (FR-CRW-04); [] turns them off.",
+    )
     strip_params: list[str] = Field(default_factory=lambda: list(DEFAULT_STRIP))
     save_disallowed_seeds: bool = Field(
         default=False, description="Save start URLs that robots.txt disallows (ADR-0006)."
     )
     concurrency: int = Field(default=4, ge=1, le=16)
+
+    @field_validator("remote_encoding")
+    @classmethod
+    def _known_encoding(cls, value: str) -> str:
+        if value != "auto" and normalize(value) is None:
+            raise ValueError(f"unknown encoding {value!r}")
+        return value
+
+    @field_validator("ignore_sets")
+    @classmethod
+    def _known_sets(cls, value: list[str]) -> list[str]:
+        unknown = sorted(set(value) - set(available()))
+        if unknown:
+            raise ValueError(f"unknown ignore sets {unknown}; available: {available()}")
+        return value
 
 
 class WebSiteHttp:
@@ -192,7 +226,9 @@ class Frontier:
 
     SCHEMA = (
         "CREATE TABLE IF NOT EXISTS urls (id INTEGER PRIMARY KEY, url TEXT UNIQUE, kind TEXT,"
-        " depth INTEGER, via TEXT, state TEXT DEFAULT 'queued', reason TEXT)",
+        " depth INTEGER, via TEXT, state TEXT DEFAULT 'queued', reason TEXT,"
+        " hops INTEGER DEFAULT 0, redirects INTEGER DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS seeds (url TEXT PRIMARY KEY)",
         "CREATE TABLE IF NOT EXISTS cdx (id INTEGER PRIMARY KEY, surt TEXT, ts TEXT, data TEXT)",
         "CREATE TABLE IF NOT EXISTS pages (id INTEGER PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, data TEXT)",
@@ -207,6 +243,10 @@ class Frontier:
         self.db.execute("PRAGMA synchronous=NORMAL")
         for statement in self.SCHEMA:
             self.db.execute(statement)
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(urls)")}
+        for column in ("hops", "redirects"):
+            if column not in columns:  # a frontier written by an earlier version
+                self.db.execute(f"ALTER TABLE urls ADD COLUMN {column} INTEGER DEFAULT 0")
         self.resumed = bool(self.db.execute("SELECT COUNT(*) FROM urls").fetchone()[0])
         # URLs in flight when the previous run stopped are fetched again
         self.db.execute("UPDATE urls SET state = 'queued' WHERE state = 'active'")
@@ -280,12 +320,27 @@ class Frontier:
             stats.statuses[int(status)] = int(count)
         return stats
 
-    def add(self, url: str, kind: str, depth: int, via: str | None) -> bool:
+    def add(
+        self,
+        url: str,
+        kind: str,
+        depth: int,
+        via: str | None,
+        hops: int = 0,
+        redirects: int = 0,
+    ) -> bool:
         cursor = self.db.execute(
-            "INSERT OR IGNORE INTO urls (url, kind, depth, via) VALUES (?, ?, ?, ?)",
-            (url, kind, depth, via),
+            "INSERT OR IGNORE INTO urls (url, kind, depth, via, hops, redirects)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (url, kind, depth, via, hops, redirects),
         )
         return cursor.rowcount > 0
+
+    def add_seed(self, url: str) -> None:
+        self.db.execute("INSERT OR IGNORE INTO seeds (url) VALUES (?)", (url,))
+
+    def seed_rows(self) -> list[str]:
+        return [str(row[0]) for row in self.db.execute("SELECT url FROM seeds")]
 
     def skip(self, url: str, kind: str, depth: int, via: str | None, reason: str) -> None:
         self.db.execute(
@@ -294,15 +349,15 @@ class Frontier:
             (url, kind, depth, via, reason),
         )
 
-    def take(self) -> tuple[str, str, int] | None:
+    def take(self) -> Item | None:
         row = self.db.execute(
-            "SELECT id, url, kind, depth FROM urls WHERE state = 'queued'"
+            "SELECT id, url, kind, depth, hops, redirects FROM urls WHERE state = 'queued'"
             " ORDER BY kind = 'page', id LIMIT 1"
         ).fetchone()
         if row is None:
             return None
         self.db.execute("UPDATE urls SET state = 'active' WHERE id = ?", (row[0],))
-        return row[1], row[2], row[3]
+        return Item(row[1], row[2], int(row[3]), int(row[4] or 0), int(row[5] or 0))
 
     def done(self, url: str, state: str = "done", reason: str | None = None) -> None:
         self.db.execute("UPDATE urls SET state = ?, reason = ? WHERE url = ?", (state, reason, url))
@@ -320,6 +375,17 @@ class Frontier:
 
     def close(self) -> None:
         self.db.close()
+
+
+@dataclass(frozen=True)
+class Item:
+    """A queued URL: ``depth`` counts links from a seed, ``hops`` requisite steps from a page."""
+
+    url: str
+    kind: str
+    depth: int
+    hops: int = 0
+    redirects: int = 0
 
 
 @dataclass
@@ -358,10 +424,16 @@ class Crawl:
             if opts.scope != "auto"
             else ("page" if candidate.scope == "page" else "host")
         )
-        first = urlsplit(self.seeds[0])
-        self.seed_host = (first.hostname or "").lower()
-        self.seed_netloc = first.netloc.lower()
-        self.prefix = first.path if first.path.endswith("/") else first.path.rsplit("/", 1)[0] + "/"
+        # start URLs, including targets of their redirects, define the scope (FR-CRW-01)
+        self.seed_urls: set[str] = set()
+        self.scope_netlocs: set[str] = set()
+        self.prefixes: set[tuple[str, str]] = set()
+        self.domains: set[str] = set()
+        for seed in self.seeds:
+            self._extend_scope(seed)
+        self.ignore = IgnoreRules(opts.ignore_sets)
+        self.ignore.compile(self.scope_netlocs)
+        self.encoding = None if opts.remote_encoding == "auto" else opts.remote_encoding
         self.include = [re.compile(p) for p in opts.include]
         self.exclude = [re.compile(p) for p in opts.exclude]
         self._robots: dict[str, RobotFileParser | None] = {}
@@ -376,38 +448,66 @@ class Crawl:
     # --- URL rules ---------------------------------------------------------------------
 
     def canonical(self, url: str) -> str | None:
-        url, _ = urldefrag(url.strip())
+        # percent escapes of the query are kept as they are: they may be in the
+        # encoding of the page the link comes from (FR-CRW-03)
+        url, _ = urldefrag(encode_url(url.strip()))
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return None
-        query = [
-            (k, v)
-            for k, v in parse_qsl(parts.query, keep_blank_values=True)
-            if not any(fnmatch.fnmatch(k.lower(), pattern) for pattern in self.opts.strip_params)
-        ]
+        query = "&".join(
+            pair
+            for pair in parts.query.split("&")
+            if pair
+            and not any(
+                fnmatch.fnmatch(unquote(pair.split("=", 1)[0]).lower(), pattern)
+                for pattern in self.opts.strip_params
+            )
+        )
         netloc = parts.hostname.lower()
         if parts.port and not (
             (parts.scheme == "http" and parts.port == 80)
             or (parts.scheme == "https" and parts.port == 443)
         ):
             netloc += f":{parts.port}"
-        return urlunsplit(
-            (parts.scheme, netloc, parts.path or "/", urlencode(query, doseq=True), "")
-        )
+        return urlunsplit((parts.scheme, netloc, parts.path or "/", query, ""))
+
+    def _extend_scope(self, url: str) -> None:
+        parts = urlsplit(url)
+        netloc = parts.netloc.lower()
+        path = parts.path if parts.path.endswith("/") else parts.path.rsplit("/", 1)[0] + "/"
+        self.seed_urls.add(url)
+        self.scope_netlocs.add(netloc)
+        self.prefixes.add((netloc, path))
+        self.domains.add((parts.hostname or "").lower().removeprefix("www."))
+
+    def add_seed(self, url: str) -> None:
+        """A start URL redirects to ``url``: the crawl scope grows from it (FR-CRW-01)."""
+        if url in self.seed_urls:
+            return
+        netlocs = set(self.scope_netlocs)
+        self._extend_scope(url)
+        self.frontier.add_seed(url)
+        if self.scope_netlocs != netlocs:
+            self.ignore.compile(self.scope_netlocs)
+            self.ctx.events.emit(
+                "log", level="info", message=f"start URL redirects to {url}: host added to scope"
+            )
+
+    def in_area(self, url: str) -> bool:
+        """The URL is inside the scope before include and exclude rules."""
+        parts = urlsplit(url)
+        if self.scope == "page":
+            return url in self.seed_urls
+        if self.scope == "domain":
+            host = (parts.hostname or "").lower()
+            return any(host == base or host.endswith("." + base) for base in self.domains)
+        netloc = parts.netloc.lower()
+        if self.scope == "prefix":
+            return any(netloc == n and parts.path.startswith(p) for n, p in self.prefixes)
+        return netloc in self.scope_netlocs
 
     def in_scope(self, url: str) -> bool:
-        parts = urlsplit(url)
-        host = (parts.hostname or "").lower()
-        if self.scope == "page":
-            return url in self.seeds
-        if self.scope == "domain":
-            base = self.seed_host.removeprefix("www.")
-            ok = host == base or host.endswith("." + base)
-        else:
-            ok = parts.netloc.lower() == self.seed_netloc
-            if ok and self.scope == "prefix":
-                ok = parts.path.startswith(self.prefix)
-        if not ok:
+        if not self.in_area(url):
             return False
         if self.include and not any(p.search(url) for p in self.include):
             return False
@@ -625,7 +725,11 @@ class Crawl:
             deadline=time.monotonic() + _seconds(self.opts.max_duration),
         )
         try:
+            for url in frontier.seed_rows():  # targets of seed redirects of an earlier run
+                self._extend_scope(url)
+            self.ignore.compile(self.scope_netlocs)
             for seed in [] if resuming else self.seeds:
+                frontier.add_seed(seed)
                 await self.robots_for(seed)
                 if not self.allowed(seed, "page") and not self.opts.save_disallowed_seeds:
                     raise UsageError(
@@ -732,22 +836,28 @@ class Crawl:
                 await asyncio.sleep(0.05)
                 continue
             idle_rounds = 0
-            url, kind, depth = item
             self._active += 1
             try:
-                await self._process(frontier, url, kind, depth)
+                await self._process(frontier, item)
             except Exception as exc:
                 # a page the parser or the recorder cannot handle: note it and go on
                 self.stats.errors += 1
-                frontier.done(url, "failed", "error")
-                self.ctx.events.warning(f"{url}: {describe_error(exc)}")
-                log.debug("failed to process %s", url, exc_info=exc)
+                frontier.done(item.url, "failed", "error")
+                self.ctx.events.warning(f"{item.url}: {describe_error(exc)}")
+                log.debug("failed to process %s", item.url, exc_info=exc)
             finally:
                 self._active -= 1
 
-    async def _process(self, frontier: Frontier, url: str, kind: str, depth: int) -> None:
+    async def _process(self, frontier: Frontier, item: Item) -> None:
+        url, kind = item.url, item.kind
         if kind == "page" or self.robots_policy == "all":
             await self.robots_for(url)
+            # a redirect may lead to a host whose robots.txt was unknown when it was queued
+            if not self.allowed(url, kind) and not (
+                url in self.seed_urls and self.opts.save_disallowed_seeds
+            ):
+                frontier.done(url, "skipped", "robots.txt")
+                return
         result = await self._capture_and_record(url, kind)
         if result is None:
             host = urlsplit(url).netloc.lower()
@@ -775,47 +885,95 @@ class Crawl:
             )
             location = captured.location if 300 <= captured.status < 400 else None
             if location:
-                self._enqueue(frontier, location, kind, depth, url)
-            elif captured.status == 200 and captured.mime in HTML_TYPES and kind == "page":
-                text = captured.body_path.read_bytes().decode(_charset(captured), errors="replace")
-                parsed = parse_html(text, captured.url)
-                frontier.add_page(
-                    page_entry(
-                        url=captured.url, warc_date=ids["date"], title=parsed.title, status=200
-                    )
-                )
-                frontier.add_entity(
-                    self._page_entity(captured, ids, parsed.title, parsed.text, parsed.lang)
-                )
-                for link, link_kind in parsed.links:
-                    next_depth = depth + 1 if link_kind == "page" else depth
-                    self._enqueue(frontier, link, link_kind, next_depth, url)
+                self._redirect(frontier, item, location)
+            elif captured.status == 200 and captured.mime in HTML_TYPES:
+                self._html(frontier, item, captured, ids)
             elif captured.status == 200 and captured.mime == "text/css":
-                css = captured.body_path.read_bytes().decode(_charset(captured), errors="replace")
+                data = captured.body_path.read_bytes()
+                css = decode(data, css_encoding(data, captured.header("content-type")))
                 for link in parse_css(css, captured.url):
-                    self._enqueue(frontier, link, "requisite", depth, url)
+                    self._enqueue(frontier, link, "requisite", item.depth, url, hops=item.hops + 1)
             frontier.done(url)
         finally:
             captured.body_path.unlink(missing_ok=True)
 
+    def _html(
+        self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
+    ) -> None:
+        data = captured.body_path.read_bytes()
+        encoding = html_encoding(data, captured.header("content-type"), self.encoding)
+        parsed = parse_html(decode(data, encoding), captured.url, encoding)
+        if item.kind == "page":
+            frontier.add_page(
+                page_entry(url=captured.url, warc_date=ids["date"], title=parsed.title, status=200)
+            )
+            frontier.add_entity(
+                self._page_entity(captured, ids, parsed.title, parsed.text, parsed.lang)
+            )
+        # outside the scope (redirect targets, requisites such as frames) only requisites
+        # are taken, links to pages are not followed (FR-CRW-01, FR-CRW-02)
+        follow = self.in_area(item.url)
+        for link, link_kind in parsed.links:
+            if link_kind == "page":
+                if follow:
+                    self._enqueue(frontier, link, "page", item.depth + 1, item.url)
+            else:
+                self._enqueue(frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1)
+
+    def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:
+        target = self.canonical(location)
+        if target is None:
+            return
+        if item.redirects >= self.opts.max_redirects:
+            frontier.skip(target, item.kind, item.depth, item.url, "max_redirects")
+            return
+        if item.kind == "page" and item.url in self.seed_urls:
+            self.add_seed(target)
+        self._enqueue(
+            frontier,
+            target,
+            item.kind,
+            item.depth,
+            item.url,
+            hops=item.hops,
+            redirects=item.redirects + 1,
+            redirect=True,
+        )
+
     def _enqueue(
-        self, frontier: Frontier, raw: str, kind: str, depth: int, via: str | None
+        self,
+        frontier: Frontier,
+        raw: str,
+        kind: str,
+        depth: int,
+        via: str | None,
+        *,
+        hops: int = 0,
+        redirects: int = 0,
+        redirect: bool = False,
     ) -> None:
         url = self.canonical(raw)
         if url is None:
             return
+        excluded = bool(self.exclude) and any(p.search(url) for p in self.exclude)
         if kind == "page":
-            if not self.in_scope(url):
+            # the target of a redirect is fetched even outside the scope (FR-CRW-01)
+            if not (self.in_scope(url) or (redirect and not excluded)):
                 return
             if self.opts.max_depth and depth > self.opts.max_depth:
                 frontier.skip(url, kind, depth, via, "max_depth")
                 return
         else:
-            external = urlsplit(url).netloc.lower() != self.seed_netloc
-            if external and not self.opts.external_requisites:
+            external = urlsplit(url).netloc.lower() not in self.scope_netlocs
+            if (external and not self.opts.external_requisites) or excluded:
                 return
-            if self.exclude and any(p.search(url) for p in self.exclude):
+            if hops > self.opts.requisites_depth:
+                frontier.skip(url, kind, depth, via, "requisites_depth")
                 return
+        ignored = self.ignore.match(url)
+        if ignored:
+            frontier.skip(url, kind, depth, via, f"ignore:{ignored}")
+            return
         if urlsplit(url).netloc.lower() in self.dead_hosts:
             frontier.skip(url, kind, depth, via, "host_unreachable")
             return
@@ -826,7 +984,7 @@ class Crawl:
         if not self.allowed(url, kind):
             frontier.skip(url, kind, depth, via, "robots.txt")
             return
-        frontier.add(url, kind, depth, via)
+        frontier.add(url, kind, depth, via, hops, redirects)
 
     def _page_entity(
         self,
@@ -857,19 +1015,6 @@ class Crawl:
             "deleted_detected_at": None,
             "content_hash": f"sha256:{captured.sha256}",
         }
-
-
-def _charset(captured: Captured) -> str:
-    content_type = captured.header("content-type") or ""
-    if "charset=" in content_type:
-        value = content_type.split("charset=", 1)[1].split(";", 1)[0].strip().strip('"')
-        if value:
-            try:
-                "".encode(value)
-                return value
-            except LookupError:
-                pass
-    return "utf-8"
 
 
 def _seconds(duration: str) -> float:

@@ -9,6 +9,8 @@ from html.parser import HTMLParser
 from typing import Literal
 from urllib.parse import urljoin
 
+from .encoding import encode_url
+
 LinkKind = Literal["page", "requisite"]
 
 _SKIP_SCHEMES = ("mailto:", "javascript:", "data:", "tel:", "about:", "blob:", "#")
@@ -29,6 +31,8 @@ _REQUISITE_RELS = frozenset(
 )
 _PAGE_RELS = frozenset({"next", "prev", "alternate", "canonical"})
 _TEXT_SKIP = frozenset({"script", "style", "noscript", "template", "svg"})
+# attributes of lazy-loading scripts that hold the real URL of an image or a frame
+_LAZY_ATTRS = ("data-src", "data-original", "data-lazy-src")
 MAX_TEXT = 200_000
 
 
@@ -41,9 +45,10 @@ class ParsedPage:
 
 
 class _Extractor(HTMLParser):
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, encoding: str) -> None:
         super().__init__(convert_charrefs=True)
         self.base = base_url
+        self.encoding = encoding
         self.page = ParsedPage()
         self._skip_depth = 0
         self._in_title = False
@@ -53,13 +58,19 @@ class _Extractor(HTMLParser):
         self._style: list[str] = []
         self._in_style = False
 
-    def _add(self, value: str | None, kind: LinkKind) -> None:
+    def _add(self, value: str | None, kind: LinkKind, encoding: str | None = None) -> None:
         if not value:
             return
         value = value.strip()
         if not value or value.lower().startswith(_SKIP_SCHEMES):
             return
-        self.page.links.append((urljoin(self.base, value), kind))
+        url = urljoin(self.base, value)
+        self.page.links.append((encode_url(url, encoding or self.encoding), kind))
+
+    def _add_css(self, text: str) -> None:
+        # URLs in CSS are always UTF-8, whatever the encoding of the document
+        for url in css_links(text):
+            self._add(url, "requisite", "utf-8")
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k.lower(): (v or "") for k, v in attrs}
@@ -99,16 +110,23 @@ class _Extractor(HTMLParser):
             if match:
                 self._add(match.group(1), "page")
         if "style" in a:
-            for url in css_links(a["style"]):
-                self._add(url, "requisite")
+            self._add_css(a["style"])
+        for name in _LAZY_ATTRS:
+            self._add(a.get(name), "requisite")
+        for url in parse_srcset(a.get("data-srcset", "")):
+            self._add(url, "requisite")
+        background = a.get("data-bg", "")
+        if "url(" in background:
+            self._add_css(background)
+        else:
+            self._add(background, "requisite")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _TEXT_SKIP and self._skip_depth:
             self._skip_depth -= 1
         if tag == "style" and self._in_style:
             self._in_style = False
-            for url in css_links("".join(self._style)):
-                self._add(url, "requisite")
+            self._add_css("".join(self._style))
             self._style = []
         if tag == "title" and self._in_title:
             self._in_title = False
@@ -135,8 +153,13 @@ class _Extractor(HTMLParser):
         return self.page
 
 
-def parse_html(text: str, base_url: str) -> ParsedPage:
-    extractor = _Extractor(base_url)
+def parse_html(text: str, base_url: str, encoding: str = "utf-8") -> ParsedPage:
+    """Links, title, language and text of a page.
+
+    ``encoding`` is the encoding of the document: query strings of its links are
+    percent-encoded in it (FR-CRW-03).
+    """
+    extractor = _Extractor(base_url, encoding)
     try:
         extractor.feed(text)
         extractor.close()

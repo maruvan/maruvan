@@ -39,7 +39,7 @@ from .project import (
 )
 from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
-from .warc import MASKED_HEADERS
+from .warc import headers_to_mask
 
 
 @dataclass
@@ -147,6 +147,11 @@ async def _run(request: RunRequest) -> RunResult:
         confidence=1.0,
     )
     network = resolved.get("network") or {}
+    masked_headers = headers_to_mask(
+        mask_cookies=str(network.get("mask_cookies") or "auto"),
+        credentials=bool(resolved.get("credentials")),
+        urls=[str(target["url"]), *_strings(options.model_dump(mode="json"))],
+    )
     user_agent = network.get("user_agent") or f"Maruvan/{__version__}"
     verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
     request.events.project = project.data["name"]
@@ -214,6 +219,11 @@ async def _run(request: RunRequest) -> RunResult:
                     "maruvan-strategy": f"{cls.id} {cls.version}",
                 },
                 resume=resume,
+                masked_headers=masked_headers,
+            )
+            cookies = "masked" if "set-cookie" in masked_headers else "recorded as they are"
+            request.events.emit(
+                "log", level="debug", message=f"WARC: cookies are {cookies} (ADR-0016)"
             )
             try:
                 output = await strategy.run(ctx, candidate, options)
@@ -260,6 +270,7 @@ async def _run(request: RunRequest) -> RunResult:
                 requests=requests,
                 network=network,
                 user_agent=user_agent,
+                masked_headers=masked_headers,
                 artifacts=artifacts,
             )
             manifest_holder["manifest"] = manifest
@@ -344,6 +355,7 @@ def _manifest(
     requests: int,
     network: dict[str, Any],
     user_agent: str,
+    masked_headers: frozenset[str],
     artifacts: list[Artifact],
 ) -> dict[str, Any]:
     manifest: dict[str, Any] = {
@@ -375,7 +387,7 @@ def _manifest(
             "user_agent": user_agent,
             "robots_policy": output.robots_policy or "n/a",
             "tls_verify": network.get("tls_verify", True) is not False,
-            "masked_headers": sorted(MASKED_HEADERS),
+            "masked_headers": sorted(masked_headers),
         },
         "artifacts": [artifact.to_dict() for artifact in artifacts],
         "notes": "",
@@ -384,6 +396,17 @@ def _manifest(
     if data.get("operator"):
         manifest["operator"] = {"label": data["operator"]}
     return manifest
+
+
+def _strings(value: Any) -> list[str]:
+    """All strings in a JSON-like value: URLs among strategy options."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for item in value.values() for s in _strings(item)]
+    if isinstance(value, list):
+        return [s for item in value for s in _strings(item)]
+    return []
 
 
 def _software() -> list[dict[str, str]]:

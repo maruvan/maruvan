@@ -1,0 +1,10 @@
+# Ignore set 'nosortedindex' from grab-site, Copyright (c) 2015 Ivan Kozik,
+# MIT license: see LICENSE-grab-site next to this file.
+# Change: the placeholder {any_start_netloc} is renamed to {seed_host}.
+id: nosortedindex
+description: 'Sort links of "Index of" directory listings (?C=N;O=D)'
+source: https://github.com/ArchiveTeam/grab-site/blob/059f93073ab8051450dde1752311307e58d4ef0e/src/libgrabsite/ignore_sets/nosortedindex
+license: MIT
+patterns:
+  # These are the "sort by" links on "index of" directory listings
+  - '\?C=[NMSD];O=[AD]$'
