@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit, urluns
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, MaruvanError, UsageError
+from maruvan_core.errors import AccessDenied, MaruvanError, Unreachable, UsageError
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 
 from .base import (
@@ -242,6 +242,8 @@ class DokuWikiCapture(WikiCapture):
         if not self.base:
             try:
                 page = await self.get(url)
+            except Unreachable:
+                raise  # the server does not answer: not a question of the wiki address
             except MaruvanError:
                 self.base = base_from_url(url)
             else:

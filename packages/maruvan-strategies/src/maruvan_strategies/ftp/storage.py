@@ -32,7 +32,7 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, Unavailable, UsageError
+from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
 from maruvan_core.http import DEFAULT_TIMEOUTS
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
@@ -367,7 +367,10 @@ class StorageFtp:
     ) -> dict[str, Any]:
         opts = StorageFtpOptions.model_validate(options.model_dump())
         session = FtpSession(ctx, opts, FtpTarget.from_url(candidate.canonical_url, opts.encoding))
-        await session.open()
+        try:
+            await session.open()
+        except NETWORK_ERRORS as exc:
+            raise connect_failure(session.target, exc) from exc
         try:
             kind = await session.probe(session.target.path)
             if kind == "file":
@@ -595,7 +598,15 @@ class FtpCrawl:
         self.tally[(kind, to)] += 1
 
     async def run(self) -> RunOutput:
-        await self.session.open()
+        try:
+            await self.session.open()
+        except NETWORK_ERRORS as exc:
+            if self.state.meta("start") is not None:
+                # keep the partial capture: the next run continues it (FR-JOB-06)
+                raise ConnectionError(
+                    f"cannot connect to {self.target.host}: {describe(exc)}"
+                ) from exc
+            raise connect_failure(self.target, exc) from exc
         if self.state.meta("start") is None:
             kind = await self.session.probe(self.target.path)
             start = self.target.path
@@ -991,8 +1002,13 @@ class FtpCrawl:
             {"reason": f"failed:{reason}", "count": count}
             for reason, count in sorted(self.state.reasons("failed").items())
         ]
+        if failed and not entities:
+            # the start folder or file itself failed: there is no capture of it (exit code 8)
+            reasons = ", ".join(str(item["reason"]) for item in failed)
+            raise Unavailable(f"{self.target.url(self.target.path)}: nothing was saved ({reasons})")
+        partial = stop is not None or bool(failed)
         coverage: dict[str, Any] = {
-            "complete": stop is None and not failed,
+            "complete": not partial,
             "start": self.state.meta("start"),
             "listing_format": self.session.listing_format,
             "skipped": skipped + failed,
@@ -1013,17 +1029,23 @@ class FtpCrawl:
                 "requests": self.session.commands,
             },
             coverage=coverage,
-            status="partial" if stop else "complete",
+            status="partial" if partial else "complete",
         )
+        messages = []
         if stop:
-            output.message = (
+            messages.append(
                 f"stopped: {stop}; {coverage['files_left']} files and "
                 f"{coverage['folders_left']} folders left; raise the limit in the strategy "
                 "options to save more"
             )
-        elif failed:
+        if failed:
             total = sum(int(item["count"]) for item in failed)
-            output.message = f"{total} folders or files could not be saved: see logs/skipped.tsv"
+            none = ", no file was saved" if not counts[("file", "done")] else ""
+            messages.append(
+                f"{total} folders or files could not be saved{none}: see logs/skipped.tsv"
+            )
+        if messages:
+            output.message = "; ".join(messages)
         return output
 
 
@@ -1041,6 +1063,16 @@ def printable(text: str, encoding: str, errors: str = "backslashreplace") -> str
 def first_line(text: str | None) -> str:
     lines = (text or "").splitlines()
     return lines[0] if lines else ""
+
+
+def connect_failure(target: FtpTarget, exc: BaseException) -> MaruvanError:
+    """The error of a first connection that failed, before anything was saved."""
+    where = target.url("/")
+    if isinstance(exc, OSError) and not isinstance(exc, TimeoutError):
+        # DNS, refused, unreachable network: the server cannot be reached (exit code 8)
+        return Unreachable(f"cannot connect to {where}: {describe(exc)}")
+    # a timeout or a server that hangs up stays a temporary network error (FR-JOB-07)
+    return MaruvanError(f"network error for {where}: {describe(exc)}")
 
 
 def describe(exc: BaseException) -> str:

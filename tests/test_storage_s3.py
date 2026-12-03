@@ -300,6 +300,32 @@ def test_missing_bucket(tmp_path: Path, server: str) -> None:
     assert not captures.exists() or not any(captures.iterdir())
 
 
+def test_refused_connection_is_unavailable(tmp_path: Path, refused_port: int) -> None:
+    """FR-JOB-07: a server that refuses the connection is exit code 8."""
+    storage = tmp_path / "storage"
+    result = run(write_project(tmp_path, f"http://127.0.0.1:{refused_port}/public/"), storage)
+    assert result.exit_code == 8
+    assert result.message and "connection refused" in result.message
+    captures = Storage(storage).project_dir("default", "bucket") / "captures"
+    assert not captures.exists() or not any(captures.iterdir())
+
+
+def test_private_objects_make_the_capture_partial(tmp_path: Path, config: S3Config) -> None:
+    """A public listing of private objects: the listing is kept, the run is partial."""
+    config.private = {"public"}
+    with serve_s3(config) as server:
+        result = run(write_project(tmp_path, f"{server}/public/"), tmp_path / "storage")
+    assert result.exit_code == 3, result.message
+    assert result.message and "no object was saved" in result.message
+    assert result.capture_dir and result.manifest
+    assert result.manifest["status"] == "partial"
+    coverage = result.manifest["coverage"]
+    assert coverage["complete"] is False
+    assert {"reason": "failed:http_403_AccessDenied", "count": 6} in coverage["skipped"]
+    assert files_of(result.capture_dir) == {}
+    assert {e["kind"] for e in entities(result.capture_dir)} == {"folder"}
+
+
 def test_checksum_mismatch(tmp_path: Path, config: S3Config) -> None:
     config.buckets["public"]["readme.txt"].etag = "ffffffffffffffffffffffffffffffff"
     with serve_s3(config) as server:
