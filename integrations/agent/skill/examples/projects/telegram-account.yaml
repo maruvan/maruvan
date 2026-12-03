@@ -1,0 +1,19 @@
+# A Telegram channel through the user's own account, with comments, 2026 only.
+# The user created the login `telegram:main` in their own terminal with
+# `maruvan auth login telegram --label main`; the project names it and holds no secret.
+maruvan: "1.0"
+kind: project
+name: example-channel-comments-2026
+title: "Example Channel with comments, 2026"
+description: "Messages and comments of @example_channel for 2026, media up to 50 MB a file."
+target:
+  url: https://t.me/example_channel
+  type: telegram.channel
+  scope: channel
+credentials: [telegram:main]
+strategy:
+  id: telegram.channel.mtproto
+  options:
+    date_from: "2026-01-01"
+    comments: true
+    max_media_bytes: 50MB

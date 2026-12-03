@@ -28,7 +28,7 @@ from .context import JobContext
 from .credentials import Credentials, CredentialStore
 from .detect import detect
 from .drafts import Policy, choose
-from .errors import MaruvanError, Unavailable, UsageError
+from .errors import Blocked, MaruvanError, Unavailable, UsageError
 from .events import Emitter, utc_now
 from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
@@ -336,6 +336,7 @@ async def _run(request: RunRequest) -> RunResult:
                 masked_headers=masked_headers,
                 project_dir=source_dir,
                 credentials=credentials,
+                captures_dir=captures_dir,
             )
             cookies = "masked" if "set-cookie" in masked_headers else "recorded as they are"
             request.events.emit(
@@ -346,10 +347,12 @@ async def _run(request: RunRequest) -> RunResult:
             except BaseException as exc:
                 if ctx.recorder is not None:
                     ctx.recorder.close()
-                # an interruption or an unforeseen error keeps the partial capture of a
-                # resumable strategy: the next run continues it (FR-JOB-06); expected
+                # an interruption, an unforeseen error or a block (a rate limit longer
+                # than the strategy waits, exit code 7) keeps the partial capture of a
+                # resumable strategy: the next run continues it (FR-JOB-06); other expected
                 # failures (MaruvanError) leave nothing worth continuing
-                if "resumable" in cls.capabilities and not isinstance(exc, MaruvanError):
+                keep = not isinstance(exc, MaruvanError) or isinstance(exc, Blocked)
+                if "resumable" in cls.capabilities and keep:
                     request.events.emit(
                         "log",
                         level="info",
@@ -509,7 +512,7 @@ def _manifest(
         "started_at": started,
         "finished_at": utc_now(),
         "status": output.status,
-        "parent_capture_id": None,
+        "parent_capture_id": output.parent_capture_id,
         # HTTP requests of the session plus requests over other protocols (FTP commands)
         # that the strategy counts itself
         "stats": {**output.stats, "requests": requests + int(output.stats.get("requests", 0))},

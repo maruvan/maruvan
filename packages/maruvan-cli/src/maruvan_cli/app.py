@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import platform
+import re
 import signal
 import sys
 import traceback
@@ -24,7 +25,9 @@ from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.credentials import (
     BROWSER_PROFILE,
     CLIENT_CERT,
+    TELEGRAM,
     CredentialStore,
+    TelegramSession,
     check_name,
     parse_ref,
 )
@@ -33,7 +36,7 @@ from maruvan_core.describe import tools_info
 from maruvan_core.detect import detect_sync
 from maruvan_core.drafts import choose, draft_project, parse_set_options
 from maruvan_core.errors import MaruvanError, Unavailable, UsageError
-from maruvan_core.events import Emitter, json_lines_sink
+from maruvan_core.events import Emitter, json_lines_sink, utc_now
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import (
     EXPORT_FORMATS,
@@ -60,6 +63,7 @@ from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
 from maruvan_strategies import browser as browsers
+from maruvan_strategies.telegram import client as telegram
 
 from .console import (
     DEBUG,
@@ -84,7 +88,10 @@ app.add_typer(project_app, name="project")
 captures_app = typer.Typer(help="Captures of a project.", no_args_is_help=True)
 app.add_typer(captures_app, name="captures")
 auth_app = typer.Typer(
-    help="Credentials of this computer: browser profiles with a login, client certificates.",
+    help=(
+        "Credentials of this computer: browser profiles with a login, client certificates, "
+        "Telegram sessions."
+    ),
     no_args_is_help=True,
 )
 app.add_typer(auth_app, name="auth")
@@ -673,7 +680,19 @@ def _format_problem(path: str, problem: dict[str, Any]) -> str:
     return f"{location}: {problem['severity']}: {problem['message']}{where}"
 
 
-LOGIN_KINDS_LATER = ("telegram", "google", "microsoft")
+LOGIN_KINDS_LATER = ("google", "microsoft")
+TELEGRAM_API_ENV = ("MARUVAN_TG_API_ID", "MARUVAN_TG_API_HASH")
+"""Own api_id and api_hash for builds from source and forks (ADR-0003)."""
+TELEGRAM_NOTICE = (
+    "Maruvan uses the Telegram API: it logs in to Telegram and reads channels, groups and "
+    "chats as this account (ADR-0003).\n"
+    "Heavy use can get the account limited or banned by Telegram. Use a separate account "
+    "made for archiving, not your personal one (FR-AUTH-08, FR-STR-12). The Telegram API "
+    "Terms of Service and Telegram's terms on content licensing and AI scraping apply.\n"
+    "Type the phone number, the login code and the 2FA password here, in this terminal. "
+    "Never send the code to anyone, an AI assistant included: Maruvan never asks for it "
+    "anywhere else."
+)
 
 
 def _fail(exc: MaruvanError, json_output: bool) -> typer.Exit:
@@ -686,11 +705,12 @@ def _fail(exc: MaruvanError, json_output: bool) -> typer.Exit:
 
 @auth_app.command("login")
 def auth_login(
-    kind: Annotated[str, typer.Argument(help="What to log in to: browser.")],
+    kind: Annotated[str, typer.Argument(help="What to log in to: browser or telegram.")],
     label: Annotated[
         str,
         typer.Option(
-            "--label", help="Profile name: the project refers to it as browser_profile:NAME."
+            "--label",
+            help="Name: the project refers to it as browser_profile:NAME or telegram:NAME.",
         ),
     ] = "main",
     url: Annotated[
@@ -707,13 +727,21 @@ def auth_login(
     ] = 1800,
     json_output: JsonOption = False,
 ) -> None:
-    """Log in to a site in a visible browser with a separate profile (FR-AUTH-05).
+    """Log in to a site in a visible browser with a separate profile (FR-AUTH-05), or to
+    Telegram in this terminal (FR-AUTH-06).
 
-    You type the password yourself: Maruvan never sees it. The command waits until you
-    close the browser window. The profile stays on this computer, in a folder only your
-    OS user can open; projects refer to it as browser_profile:NAME in `credentials` and in
-    the strategy option `profile`, and their captures mask cookies in WARC.
+    browser: you type the password yourself, Maruvan never sees it. The command waits until
+    you close the browser window. Projects refer to the profile as browser_profile:NAME in
+    `credentials` and in the strategy option `profile`.
+
+    telegram: you type the phone number, the login code and the 2FA password at the prompts
+    of this command; they are never passed as arguments. The session stays on this
+    computer, in a folder only your OS user can open; projects refer to it as telegram:NAME.
+    Captures with a login mask cookies in WARC.
     """
+    if kind == TELEGRAM:
+        _telegram_login(label, json_output)
+        return
     try:
         if kind != "browser":
             if kind in (CLIENT_CERT, "client-cert"):
@@ -722,8 +750,10 @@ def auth_login(
                     "`maruvan auth add client_cert --label NAME --cert FILE --key FILE --host HOST`"
                 )
             if kind in LOGIN_KINDS_LATER:
-                raise UsageError(f"logging in to {kind} is not available yet; use: browser")
-            raise UsageError(f"unknown kind {kind!r}: use browser")
+                raise UsageError(
+                    f"logging in to {kind} is not available yet; use: browser or telegram"
+                )
+            raise UsageError(f"unknown kind {kind!r}: use browser or telegram")
         name = check_name(label)
         if url is not None and not url.startswith(("http://", "https://")):
             raise UsageError("--url must be an http or https address")
@@ -779,6 +809,104 @@ def auth_login(
         err=True,
     )
     typer.echo(f"saved: {profile.ref}")
+
+
+def _interactive() -> bool:
+    """A person at a terminal: the secrets of a login are typed there, never passed in."""
+    return sys.stdin.isatty() and sys.stderr.isatty()
+
+
+def _telegram_api() -> tuple[int, str]:
+    """api_id and api_hash: from MARUVAN_TG_API_ID/MARUVAN_TG_API_HASH or typed in."""
+    env_id, env_hash = (os.environ.get(name) for name in TELEGRAM_API_ENV)
+    if env_id and env_hash:
+        api_id, api_hash = env_id, env_hash
+    else:
+        typer.echo(
+            "Telegram needs the api_id and api_hash of an application: create one at "
+            "https://my.telegram.org (API development tools) with the account you log in "
+            f"with, or set {' and '.join(TELEGRAM_API_ENV)}.",
+            err=True,
+        )
+        api_id = str(typer.prompt("api_id", err=True))
+        api_hash = str(typer.prompt("api_hash", hide_input=True, err=True))
+    if not api_id.strip().isdigit():
+        raise UsageError("api_id is a number, as shown on my.telegram.org")
+    if not re.fullmatch(r"[0-9a-f]{32}", api_hash.strip().lower()):
+        raise UsageError("api_hash is 32 hexadecimal characters, as shown on my.telegram.org")
+    return int(api_id.strip()), api_hash.strip().lower()
+
+
+def _telegram_login(label: str, json_output: bool) -> None:
+    """``maruvan auth login telegram`` (FR-AUTH-06, AC-08)."""
+    store = CredentialStore()
+    try:
+        name = check_name(label)
+        if not _interactive():
+            raise UsageError(
+                "logging in to Telegram needs a person at a terminal: run "
+                f"`maruvan auth login telegram --label {name}` in your own terminal and type "
+                "the phone number, the code and the password there"
+            )
+        telegram.require_client()
+        session = store.create_telegram_session(name)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    typer.echo(TELEGRAM_NOTICE, err=True)
+
+    async def ask(kind: str) -> str:
+        prompt = "Login code (sent to your Telegram app)" if kind == "code" else "2FA password"
+        return str(await asyncio.to_thread(typer.prompt, prompt, hide_input=True, err=True))
+
+    try:
+        api_id, api_hash = _telegram_api()
+        session.save_api(api_id, api_hash)
+        phone = str(typer.prompt("Phone number, international format", err=True)).strip()
+        client = telegram.open_client(session)
+
+        async def login() -> None:
+            try:
+                await client.login(phone, ask)
+            finally:
+                await client.disconnect()
+
+        asyncio.run(login())
+        info = client.info
+    except (KeyboardInterrupt, typer.Abort):
+        _drop_telegram_session(store, session)
+        typer.echo("interrupted; nothing was saved", err=True)
+        raise typer.Exit(130) from None
+    except MaruvanError as exc:
+        _drop_telegram_session(store, session)
+        raise _fail(exc, json_output) from None
+    now = utc_now()
+    session.protect()
+    session.update_info(client=info.name, dc=info.dc, created_at=now, last_login_at=now)
+    document = {
+        **session.describe(),
+        "created": True,
+        "project": {
+            "credentials": [session.ref],
+            "strategy_options": {"credential": session.ref},
+        },
+    }
+    if json_output:
+        _print_json(document)
+        return
+    typer.echo(
+        "add to the project file:\n"
+        f"  credentials: [{session.ref}]\n"
+        "  strategy:\n    id: telegram.channel.mtproto\n"
+        f"    options:\n      credential: {session.ref}",
+        err=True,
+    )
+    typer.echo(f"saved: {session.ref}")
+
+
+def _drop_telegram_session(store: CredentialStore, session: TelegramSession) -> None:
+    """Remove the folder of a failed login: it holds nothing usable."""
+    if session.path.exists():
+        store.remove_telegram_session(session.name)
 
 
 @auth_app.command("add")
@@ -854,18 +982,26 @@ def auth_add(
 
 @auth_app.command("list")
 def auth_list(json_output: JsonOption = False) -> None:
-    """List credentials of this computer: browser profiles and client certificates, never
-    their secrets."""
+    """List credentials of this computer: browser profiles, client certificates and Telegram
+    sessions, never their secrets."""
     store = CredentialStore()
-    items = [p.describe() for p in store.browser_profiles()] + [
-        c.describe() for c in store.client_certs()
-    ]
+    items = (
+        [p.describe() for p in store.browser_profiles()]
+        + [c.describe() for c in store.client_certs()]
+        + [s.describe() for s in store.telegram_sessions()]
+    )
     if json_output:
         _print_json(items)
         return
     if not items:
         typer.echo("no credentials yet; log in with: maruvan auth login browser --url URL")
     for item in items:
+        if item["kind"] == TELEGRAM:
+            typer.echo(
+                f"{item['credential']}  {item['client'] or '':<8} "
+                f"last login {item['last_login_at'] or 'never'}"
+            )
+            continue
         hosts = ", ".join(item["hosts"])
         if item["kind"] == CLIENT_CERT:
             typer.echo(
@@ -882,17 +1018,40 @@ def auth_list(json_output: JsonOption = False) -> None:
 @auth_app.command("logout")
 def auth_logout(
     name: Annotated[
-        str, typer.Argument(help="browser_profile:NAME, client_cert:NAME or a profile NAME.")
+        str,
+        typer.Argument(
+            help="browser_profile:NAME, client_cert:NAME, telegram:NAME or a profile NAME."
+        ),
     ],
+    local_only: Annotated[
+        bool,
+        typer.Option(
+            "--local-only",
+            help="Telegram: only delete the session here, when it was already ended in the app.",
+        ),
+    ] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Delete a browser profile with its login, or a client certificate, from this computer.
+    """Delete a browser profile with its login, a client certificate or a Telegram session
+    from this computer.
 
-    The session on the site is not ended: log out on the site first if it matters.
+    A Telegram session is ended on Telegram's side first (FR-AUTH-06). The session of a
+    browser profile on the site is not ended: log out on the site first if it matters.
     """
     try:
         if ":" in name:
             kind, name = parse_ref(name)
+            if kind == TELEGRAM:
+                ended = _telegram_logout(name, local_only)
+                if json_output:
+                    _print_json(
+                        {"credential": f"{TELEGRAM}:{name}", "removed": True, "ended": ended}
+                    )
+                else:
+                    if ended:
+                        typer.echo("the session is ended on Telegram", err=True)
+                    typer.echo(f"removed: {TELEGRAM}:{name}")
+                return
             if kind == CLIENT_CERT:
                 if not CredentialStore().remove_client_cert(name):
                     raise Unavailable(f"no client certificate {name!r} on this computer")
@@ -903,7 +1062,8 @@ def auth_logout(
                 return
             if kind != BROWSER_PROFILE:
                 raise UsageError(
-                    f"only {BROWSER_PROFILE} and {CLIENT_CERT} credentials can be removed"
+                    f"only {BROWSER_PROFILE}, {CLIENT_CERT} and {TELEGRAM} credentials "
+                    "can be removed"
                 )
         store = CredentialStore()
         profile = store.browser_profile(name)
@@ -915,6 +1075,40 @@ def auth_logout(
         _print_json({"credential": profile.ref, "removed": True})
     else:
         typer.echo(f"removed: {profile.ref}")
+
+
+def _telegram_logout(name: str, local_only: bool) -> bool:
+    """End a Telegram session on Telegram's side and delete it here; True if it was ended."""
+    store = CredentialStore()
+    session = store.telegram_session(name)
+    if not session.path.exists():
+        raise Unavailable(f"no Telegram session {name!r} on this computer")
+    ended = False
+    if not local_only and session.exists():
+        telegram.require_client()
+        with session.lock():
+            client = telegram.open_client(session)
+
+            async def end() -> None:
+                try:
+                    await client.logout()
+                except telegram.SessionInvalid:
+                    pass  # already ended or revoked: nothing is left on Telegram's side
+                finally:
+                    await client.disconnect()
+
+            try:
+                asyncio.run(end())
+            except MaruvanError as exc:
+                exc.args = (
+                    f"{exc}; the session is kept: retry, or end it in the Telegram app "
+                    "(Settings, Devices) and run `maruvan auth logout "
+                    f"{session.ref} --local-only`",
+                )
+                raise
+        ended = True
+    store.remove_telegram_session(name)
+    return ended
 
 
 @tools_app.command("status")

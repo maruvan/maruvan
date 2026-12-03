@@ -10,6 +10,10 @@ A login with an application password (``app_password:NAME``), such as a WordPres
 application password, is not stored at all: it comes from the environment of the run
 (FR-CLI-07) and only the reference stays in the project. An API key (``api_key:NAME``),
 such as a Google API key for public Drive files, comes from the environment the same way.
+A Telegram session (``telegram:NAME``) is a folder of the same kind with the session file
+of the MTProto client and the api_id/api_hash it was created with; the user logs in with
+``maruvan auth login telegram`` and types the phone, code and password in the terminal
+(FR-AUTH-06, ADR-0003).
 A reference in ``credentials`` also makes the capture mask cookies in WARC (ADR-0016).
 """
 
@@ -43,6 +47,13 @@ CERT_FILE = "cert.pem"
 KEY_FILE = "key.pem"
 CERT_INFO = "maruvan-credential.json"
 """Non-secret metadata of a client certificate: hosts, subject, issuer, expiry, dates."""
+TELEGRAM = "telegram"
+TELEGRAM_API_FILE = "api.json"
+"""api_id and api_hash of the Telegram application the session was created with (secret)."""
+TELEGRAM_INFO = "maruvan-credential.json"
+"""Non-secret metadata of a Telegram session: client, data center, dates; never the phone."""
+TELEGRAM_LOCK = "maruvan-session.lock"
+"""Locked by the Maruvan process that uses the session: a session file has one user."""
 PASSWORD_ENV_PREFIX = "MARUVAN_CRED_"
 """Secrets of credentials come from ``MARUVAN_CRED_<NAME>`` (FR-CLI-07): the passphrase of
 an encrypted key, ``LOGIN:PASSWORD`` of an application password, an API key."""
@@ -337,6 +348,100 @@ class ClientCertificate:
         }
 
 
+@dataclass(frozen=True)
+class TelegramSession:
+    """A Telegram user session of the MTProto client (FR-AUTH-06, ADR-0003).
+
+    The folder holds the session file of the client (its auth key: a secret), the api_id
+    and api_hash of the application in ``api.json`` and non-secret metadata. Neither the
+    phone number nor the code or the 2FA password is ever stored (NFR-PRIV-04).
+    """
+
+    name: str
+    path: Path
+
+    @property
+    def ref(self) -> str:
+        return f"{TELEGRAM}:{self.name}"
+
+    def exists(self) -> bool:
+        return (self.path / TELEGRAM_API_FILE).is_file()
+
+    def client_file(self, name: str) -> Path:
+        """Where the client keeps its session file, such as ``telethon.session``."""
+        return self.path / name
+
+    def api(self) -> tuple[int, str]:
+        """``(api_id, api_hash)`` saved at login."""
+        try:
+            data = json.loads((self.path / TELEGRAM_API_FILE).read_text(encoding="utf-8"))
+            return int(data["api_id"]), str(data["api_hash"])
+        except (OSError, ValueError, KeyError, TypeError):
+            raise AccessDenied(
+                f"{self.ref} has no saved api_id/api_hash: log in again with "
+                f"`maruvan auth login telegram --label {self.name}`"
+            ) from None
+
+    def save_api(self, api_id: int, api_hash: str) -> None:
+        make_private(self.path)
+        write_private(
+            self.path / TELEGRAM_API_FILE, json.dumps({"api_id": api_id, "api_hash": api_hash})
+        )
+
+    def protect(self) -> None:
+        """Tighten the files the client wrote: only the OS user may read them."""
+        make_private(self.path)
+        if os.name != "posix":
+            return
+        for item in self.path.iterdir():
+            if item.is_file() and item.stat().st_mode & 0o777 != PRIVATE_FILE:
+                item.chmod(PRIVATE_FILE)
+
+    @contextmanager
+    def lock(self) -> Iterator[None]:
+        """Hold the session: two clients on one session file break each other."""
+        make_private(self.path)
+        fd = os.open(self.path / TELEGRAM_LOCK, os.O_RDWR | os.O_CREAT, PRIVATE_FILE)
+        try:
+            if not _try_lock(fd):
+                raise ConflictError(
+                    f"{self.ref} is used by another Maruvan process; wait for it to finish"
+                )
+            try:
+                yield
+            finally:
+                _unlock(fd)
+        finally:
+            os.close(fd)
+
+    def info(self) -> dict[str, Any]:
+        try:
+            data = json.loads((self.path / TELEGRAM_INFO).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def update_info(self, **changes: Any) -> dict[str, Any]:
+        info = {"kind": TELEGRAM, "name": self.name, **self.info(), **changes}
+        write_private(self.path / TELEGRAM_INFO, json.dumps(info, ensure_ascii=False, indent=2))
+        return info
+
+    def describe(self) -> dict[str, Any]:
+        """Metadata for ``maruvan auth list``: never the session, the keys or the phone."""
+        info = self.info()
+        return {
+            "credential": self.ref,
+            "kind": TELEGRAM,
+            "name": self.name,
+            "path": str(self.path),
+            "client": info.get("client"),
+            "dc": info.get("dc"),
+            "created_at": info.get("created_at"),
+            "last_login_at": info.get("last_login_at"),
+            "last_used_at": info.get("last_used_at"),
+        }
+
+
 class CredentialStore:
     """Credentials of this OS user: ``<user data>/maruvan/credentials`` (FR-AUTH-05)."""
 
@@ -452,6 +557,44 @@ class CredentialStore:
         shutil.rmtree(profile.path)
         return True
 
+    @property
+    def telegram_dir(self) -> Path:
+        return self.root / "telegram"
+
+    def telegram_session(self, name: str) -> TelegramSession:
+        return TelegramSession(check_name(name), self.telegram_dir / name)
+
+    def create_telegram_session(self, name: str) -> TelegramSession:
+        """An empty session folder for a new login; an existing login is a conflict."""
+        session = self.telegram_session(name)
+        if session.exists():
+            raise ConflictError(
+                f"{session.ref} exists; log out first with `maruvan auth logout {session.ref}`"
+            )
+        make_private(self.root)
+        make_private(self.telegram_dir)
+        make_private(session.path)
+        return session
+
+    def telegram_sessions(self) -> list[TelegramSession]:
+        if not self.telegram_dir.is_dir():
+            return []
+        found = [
+            TelegramSession(path.name, path)
+            for path in sorted(self.telegram_dir.iterdir())
+            if path.is_dir() and NAME_RE.match(path.name)
+        ]
+        return [session for session in found if session.exists()]
+
+    def remove_telegram_session(self, name: str) -> bool:
+        session = self.telegram_session(name)
+        if not session.path.exists():
+            return False
+        with session.lock():  # not while a capture uses it
+            pass
+        shutil.rmtree(session.path)
+        return True
+
 
 @dataclass(frozen=True)
 class AppPassword:
@@ -552,6 +695,17 @@ class Credentials:
             raise UsageError(f"{variable} of {ref} must hold one key without spaces")
         return value
 
+    def telegram_session(self, ref: str) -> TelegramSession:
+        """A listed Telegram session that exists on this machine (FR-AUTH-06)."""
+        session = self.store.telegram_session(self.require(ref, TELEGRAM))
+        if not session.exists():
+            raise AccessDenied(
+                f"no Telegram login {session.name!r} on this machine: the user logs in first, "
+                f"in their own terminal, with `maruvan auth login telegram --label {session.name}`"
+            )
+        session.protect()
+        return session
+
 
 def _env_secret(ref: str, variable: str) -> str | None:
     """The secret in ``variable``, else in the file named by ``variable_FILE``."""
@@ -574,11 +728,13 @@ __all__ = [
     "BROWSER_PROFILE",
     "CLIENT_CERT",
     "CREDENTIALS_ENV",
+    "TELEGRAM",
     "AppPassword",
     "BrowserProfile",
     "ClientCertificate",
     "CredentialStore",
     "Credentials",
+    "TelegramSession",
     "check_host",
     "check_name",
     "default_credentials_root",

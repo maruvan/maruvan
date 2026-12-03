@@ -13,6 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 browser = ["maruvan-strategies[browser]"]
+telegram = ["maruvan-strategies[telegram]"]
 
 [project.scripts]
 maruvan = "maruvan_cli.app:main"

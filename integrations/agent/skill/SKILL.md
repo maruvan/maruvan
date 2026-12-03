@@ -10,7 +10,8 @@ description: >-
 license: Apache-2.0 OR MIT
 compatibility: >-
   Needs shell access and the maruvan CLI 0.1 on PATH. Browser recording also needs the browser
-  extra and an installed Chrome or Edge; WordPress through its REST API needs the wparc tool.
+  extra and an installed Chrome or Edge; WordPress through its REST API needs the wparc tool;
+  Telegram through an account needs the telegram extra.
 metadata:
   version: "0.1.0.dev0"
   describe-schema: "maruvan.describe/1"
@@ -169,7 +170,8 @@ Load the one that matches the resource, when you need it:
   settings, limits, editing and validation.
 - [references/web.md](references/web.md): sites and pages, HTTP crawl or browser recording,
   WordPress through its REST API, scope, limits, robots.txt, crawl traps.
-- [references/telegram.md](references/telegram.md): public Telegram channels.
+- [references/telegram.md](references/telegram.md): Telegram channels, groups and chats,
+  from the web preview or through the user's own account.
 - [references/wikis.md](references/wikis.md): MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js.
 - [references/files-and-storage.md](references/files-and-storage.md): files by URL, FTP,
   public S3 buckets, Nextcloud and ownCloud shares, public Yandex.Disk files and folders,
@@ -177,5 +179,6 @@ Load the one that matches the resource, when you need it:
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports and
   mailboxes from local files.
 - [references/credentials.md](references/credentials.md): logins through browser profiles,
-  client certificates, WordPress application passwords, API keys, what to tell the user.
+  Telegram accounts, client certificates, WordPress application passwords, API keys, what
+  to tell the user.
 - [examples/](examples/): sample sessions and project files.

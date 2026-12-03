@@ -158,16 +158,24 @@ def test_telegram_channel_and_post() -> None:
     assert channel["title"] == "Example Channel"
     assert channel["estimate"] == {"subscribers": 12345, "last_message_id": 121}
     assert channel["attributes"]["preview"] is True
-    [strategy] = channel["strategies"]
-    assert strategy["strategy_id"] == "telegram.channel.preview" and strategy["recommended"]
-    assert strategy["estimate"]["last_message_id"] == 121
+    strategies = {s["strategy_id"]: s for s in channel["strategies"]}
+    assert set(strategies) == {"telegram.channel.preview", "telegram.channel.mtproto"}
+    preview = strategies["telegram.channel.preview"]
+    assert preview["recommended"] and preview["estimate"]["last_message_id"] == 121
+    # a public channel needs no account: the account strategy is offered, not recommended
+    account = strategies["telegram.channel.mtproto"]
+    assert not account["recommended"] and account["score"] < preview["score"]
+    assert account["requires"] == ["credential:telegram"]
+    assert any("заблокировать аккаунт" in w for w in account["warnings"])  # FR-STR-12
 
 
 def test_telegram_invite_needs_auth() -> None:
     result = run_detect("https://t.me/+AbCdEf123", lambda r: html("<html></html>"))
     channel = result["candidates"][0]
     assert channel["access"]["level"] == "needs_auth"
-    assert channel["strategies"] == []  # the web preview cannot open it
+    # the web preview cannot open it; only a Telegram account can (catalog 1.6)
+    [strategy] = channel["strategies"]
+    assert strategy["strategy_id"] == "telegram.channel.mtproto" and strategy["recommended"]
 
 
 def test_yandex_disk_public_folder() -> None:

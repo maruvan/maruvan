@@ -116,7 +116,7 @@ def credentials_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        (["telegram"], "not available yet"),
+        (["google"], "not available yet"),
         (["vk"], "unknown kind"),
         (["browser", "--label", "my profile"], "not a valid credentials name"),
         (["browser", "--url", "ftp://example.org/"], "http or https"),
