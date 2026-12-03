@@ -75,7 +75,7 @@ may be added; ignore the ones you do not know.
 | 5 | `invalid` | Validation failed: a project file or a check | Fix the file |
 | 6 | `conflict` | The project is already running, the stored copy differs from the external file, or an output file exists | Wait, or use `--force` |
 | 7 | `blocked` | The source blocks requests or rate-limits hard. The capture is discarded, although `describe` still says "state is saved" | Wait and run the same command again |
-| 8 | `unavailable` | The resource is unavailable: deleted, not found or closed | — |
+| 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable | — |
 | 130 | — | Interrupted with Ctrl+C | Run the same command again to resume |
 
 The list (without 130) is also in `maruvan describe --json` under `exit_codes`. Code

@@ -72,8 +72,8 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | Folder | Contents | Written by |
 |---|---|---|
 | `web/` | Web capture in WACZ layout (see below) | `web.site.http`, `web.page.browser`, `telegram.channel.preview` |
-| `api/` | WARC files with the exchanges of API and protocol strategies | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `wiki.*` |
-| `files/` | Downloaded or imported files in the source folder structure | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cms.wordpress.api` (media), `wiki.*` (uploads), `import.google.takeout` (by service), `web.page.browser` (PDF and DOM snapshot) |
+| `api/` | WARC files with the exchanges of API and protocol strategies | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
+| `files/` | Downloaded or imported files in the source folder structure | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (media), `wiki.*` (uploads), `import.google.takeout` (by service), `web.page.browser` (PDF and DOM snapshot) |
 | `screenshots/` | Full-page PNG and a WebP thumbnail of each page | `web.page.browser` |
 | `media/<message id>/` | Photos, videos, voice messages and stickers | `telegram.channel.preview` |
 | `raw/telegram_preview/` | Channel info and messages as JSON | `telegram.channel.preview` |
@@ -81,8 +81,8 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `mail/<folder>/` | One EML file per message, in the mail folder structure | `import.mail` |
 | `source/` | mbox and PST files kept whole | `import.mail` (with `keep_source`) |
 | `raw/<tool>/` | Native output of an external tool | strategies that run external tools |
-| `raw/yadisk/` | `inventory.jsonl`: every listed file with the result of its checksum check | `cloud.yandex_disk.public` |
-| `logs/` | Strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `import.mail`, `import.google.takeout`, strategies that run external tools |
+| `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: every listed file with the result of its checksum check | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
+| `logs/` | Strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, strategies that run external tools |
 | `normalized/` | `entities.jsonl.gz`: normalized entities | all strategies that produce entities |
 
 What each strategy saves, in detail: [guides](../guides/README.md).

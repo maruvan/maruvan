@@ -209,6 +209,11 @@ See [the capture package](../concepts/capture-package.md) and [export](export.md
   [client certificates](logins-and-certificates.md#client-certificates).
 - Defaults stop a crawl at 10,000 pages, 5 GB or 12 hours (`max_pages`, `max_bytes`,
   `max_duration`). A crawl stopped by a limit is finished as `partial`, exit code 3.
+- A site that cannot be reached (refused connection, DNS failure, an untrusted
+  certificate) ends the run with exit code 8 and nothing is saved. If some pages were saved
+  before its host gave up, the capture is `partial` (exit code 3) and
+  `coverage.unreachable_hosts` names the host. For a certificate of a private CA, set
+  `network.ca_bundle`.
 
 ## Record pages in a browser: `web.page.browser`
 

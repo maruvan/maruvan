@@ -30,10 +30,10 @@ Release 0.1 is in progress. Working today:
   `telegram.channel.preview`, `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
   `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`, `storage.ftp`,
   `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`,
-  `import.google.takeout`, `import.mail`.
+  `cloud.gdrive.public`, `import.google.takeout`, `import.mail`.
   See [Strategies](reference/strategies.md).
-- **Credentials**: browser profiles with a login, TLS client certificates and WordPress
-  application passwords from the environment.
+- **Credentials**: browser profiles with a login, TLS client certificates, and WordPress
+  application passwords and API keys from the environment.
 - **Network**: rate limits, `robots.txt` policy, proxy, TLS settings, timeouts, extra
   headers, host overrides, bind address, jitter, cookie masking.
 - **Export**: WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view that opens without
@@ -48,7 +48,6 @@ Still to come in 0.1:
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - **Telegram with an account** over MTProto (`telegram.channel.mtproto`,
   [ADR-0003](adr/0003-telegram-client.md)).
-- **Google Drive** public links (`cloud.gdrive.public`).
 - **Batch mode**: one project per link from a list.
 - `project export` and `project import`, integrity checks (`verify`), rebuilding the
   catalog (`reindex`).

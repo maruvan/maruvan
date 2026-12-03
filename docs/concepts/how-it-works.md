@@ -74,7 +74,7 @@ Maruvan never switches strategies silently. When several strategies apply and th
 not choose one, `maruvan project new` and `maruvan run` stop with exit code 2 (`usage`)
 and list the options. Pass `--strategy ID` to choose, or `--policy recommended` to accept
 the recommendation. When a resource is recognized but no installed strategy can save it
-(for example a Google Drive link today), Maruvan says so instead of falling back
+(for example a Telegram user account today), Maruvan says so instead of falling back
 to something else.
 
 All strategies and their options: [strategy reference](../reference/strategies.md). Which

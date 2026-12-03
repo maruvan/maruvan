@@ -1,6 +1,6 @@
-# Files, FTP, S3, Nextcloud and Yandex Disk
+# Files, FTP, S3 and cloud drives
 
-Five strategies save files and folders that a server hands out without a login:
+Six strategies save files and folders that a server hands out without a login:
 
 | Source | Strategy | Link |
 |---|---|---|
@@ -9,13 +9,11 @@ Five strategies save files and folders that a server hands out without a login:
 | A public bucket of S3, MinIO or Yandex Object Storage | `storage.s3.public` | `https://example-bucket.s3.amazonaws.com/data/` |
 | A public share of Nextcloud or ownCloud | `cloud.nextcloud.public` | `https://cloud.example.org/s/AbCdEf123` |
 | A public file or folder of Yandex Disk | `cloud.yandex_disk.public` | `https://disk.yandex.ru/d/AbCdEf123` |
+| A Google Drive folder, file or document shared by link | `cloud.gdrive.public` | `https://drive.google.com/drive/folders/AbCdEf123` |
 
 Each one records the exchanges with the server in WARC (`data/api/*.warc.gz`) and puts the
 files under `data/files/` with the folder structure of the source. Checksums are computed
 for every file and checked against what the server reports where it reports one.
-
-Google Drive links are detected, but their strategy (`cloud.gdrive.public`) is
-**Planned (0.1)**, see the [roadmap](../roadmap.md).
 
 ## Quick example
 
@@ -36,8 +34,9 @@ recognizes the source and offers its strategy.
 
 ## Where file bodies go
 
-`file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` and
-`cloud.yandex_disk.public` (and the wiki strategies for uploaded files) share two options:
+`file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+`cloud.yandex_disk.public` and `cloud.gdrive.public` (and the wiki strategies for uploaded
+files) share two options:
 
 | `payload_policy` | File body |
 |---|---|
@@ -244,12 +243,57 @@ not save are listed in `data/logs/skipped.tsv`, and the capture is partial (exit
 
 Options: [reference](../reference/strategies.md#cloudyandex_diskpublic).
 
+## A Google Drive folder, file or document: `cloud.gdrive.public`
+
+Saves a Google Drive folder with its subfolders, a file, or a Google document shared with
+anyone who has the link. Nothing asks you to sign in, and access checks are never bypassed.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-drive
+title: Example shared folder
+description: The Google Drive folder with the public materials of the Example project.
+target:
+  url: https://drive.google.com/drive/folders/AbCdEf123
+  type: cloud.gdrive
+  scope: folder
+strategy:
+  id: cloud.gdrive.public
+```
+
+It works in one of two ways, chosen by `mode`:
+
+- **`web`, without a key** (the default when no key is listed). The folder list comes from
+  a Drive web page, files from the download links a browser uses. Sizes are not known
+  before the run and there are no checksums to check. These pages are not an API, so
+  Google may change them.
+- **`api_key`, with a Google API key.** Drive API v3 gives complete listings with sizes,
+  and Maruvan checks the MD5, SHA-1 and SHA-256 that Drive reports. Create the key in Google
+  Cloud, list `api_key:NAME` in `credentials` and set `MARUVAN_CRED_<NAME>` before the run;
+  see [logins](logins-and-certificates.md#api-keys). The key is masked in WARC.
+
+Google documents are exported: Docs to DOCX and PDF, Sheets to XLSX and PDF, Slides to PPTX
+and PDF, Drawings to SVG and PNG. `export_formats` replaces the formats of one kind, and
+`odf: true` adds ODT, ODS and ODP. Google Forms and Sites have no file to export.
+
+- `include`, `exclude`, `skip_types`, `accept_types`, `max_depth` and the limits work as
+  for FTP; `metadata_only` lists the folders and downloads nothing.
+- Google limits the downloads of a popular file for a day. Such a file is tried again at
+  the end of the run (`quota_retries`); if it still fails, the capture is partial (exit
+  code 3). Run the same command later: saved files are not fetched again.
+- Items that ask to sign in, files whose owner disabled downloads and items that cannot be
+  exported are not saved. `logs/skipped.tsv` lists them with the reason. A start link that
+  asks to sign in ends the run with exit code 4.
+
+Options: [reference](../reference/strategies.md#cloudgdrivepublic).
+
 ## What you get
 
 ```
 data/
 ├── api/<prefix>-*.warc.gz       every exchange: listings, PROPFIND, downloads; the prefix is
-│                                file, ftp, s3, nextcloud or yadisk-api
+│                                file, ftp, s3, nextcloud, yadisk-api or gdrive
 ├── files/…                      the files in the folder structure of the source
 ├── logs/skipped.tsv             files that were not saved and why (when there are any)
 └── normalized/entities.jsonl.gz folder and file entities with sizes and checksums
@@ -257,8 +301,8 @@ data/
 
 ## Limits
 
-- No logins: only public files, anonymous FTP, unsigned S3 requests and shares without a
-  password.
+- No logins: only public files, anonymous FTP, unsigned S3 requests, shares without a
+  password and Drive items shared with anyone who has the link.
 - `file.http` saves one file. For many files behind links on a page, crawl the page with
   `web.site.http` and `accept_types`; see [websites](websites.md#content-options).
 
@@ -266,4 +310,4 @@ data/
 
 - [Interrupted and large captures](large-captures.md)
 - [Export](export.md)
-- [Strategy catalog, sections 1.7, 1.9, 1.11–1.13](../03-strategies.md) (in Russian)
+- [Strategy catalog, sections 1.7–1.9, 1.11–1.13](../03-strategies.md) (in Russian)

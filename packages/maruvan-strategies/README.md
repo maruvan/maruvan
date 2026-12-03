@@ -60,6 +60,13 @@ REST API with the external tool wparc: native JSONL in `data/raw/wparc/`, media 
 `data/files/`, entities with sanitized HTML. A WordPress application password
 (`app_password:NAME`) reaches wparc through a temporary netrc file. Resumable.
 
+`cloud.gdrive.public` (`src/maruvan_strategies/gdrive/`) saves a Google Drive folder, file or
+document shared by link: the web endpoints of Drive without a key, or Drive API v3 with an
+`api_key:NAME` credential (complete listings, checked MD5, SHA-1 and SHA-256, the key masked
+in WARC). Exchanges in `data/api/gdrive-*.warc.gz`, files in `data/files/`, Google documents
+exported to DOCX/XLSX/PPTX and PDF (ODF on request), download quota errors retried at the end.
+Resumable through `.tmp/gdrive.sqlite`.
+
 `import.google.takeout` (`src/maruvan_strategies/takeout/`) imports an export of a Google
 account from `target.path` (project format 1.1, ADR-0020): one archive, the parts of a
 multi-part export, a folder of parts or an unpacked folder, ZIP or TGZ. Files are copied to
@@ -92,7 +99,7 @@ partial. HTML is read with the small DOM of `htmltree.py`. Resumable through
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
 Confluence, XWiki, Wiki.js), `ftp`, `s3`, `nextcloud`, `telegram`, `yandex_disk`,
 `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
-not implemented yet (Google Drive), so `maruvan detect` already reports them.
+not implemented yet (Telegram user accounts), so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from
 [grab-site](https://github.com/ArchiveTeam/grab-site) under the MIT license; the license

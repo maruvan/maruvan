@@ -1,17 +1,18 @@
 # Logins and client certificates
 
-Most strategies save what anyone can see without a login. Three kinds of credentials let
+Most strategies save what anyone can see without a login. Four kinds of credentials let
 Maruvan go further:
 
 - a **browser profile** with your login to a site, for `web.page.browser`
   ([ADR-0018](../adr/0018-browser-profiles.md));
 - a **TLS client certificate** for sites that ask for one
   ([ADR-0021](../adr/0021-client-certificates.md));
-- a **WordPress application password** for `cms.wordpress.api`.
+- a **WordPress application password** for `cms.wordpress.api`;
+- an **API key**, such as a Google API key for `cloud.gdrive.public`.
 
 Profiles and certificates live on this computer, in folders that only your OS user can open
-(mode 0700). An application password is not stored at all: it comes from an environment
-variable at run time. Project files refer to credentials by name, as `kind:name`; secrets
+(mode 0700). Application passwords and API keys are not stored at all: they come from an
+environment variable at run time. Project files refer to credentials by name, as `kind:name`; secrets
 never go into project files, logs, WARC or packages.
 
 ## The rules
@@ -153,6 +154,32 @@ The password is sent only over HTTPS. When the variable is not set, `maruvan run
 code 4 and names the variable. wparc gets the login through a temporary netrc file, never
 in its command line.
 
+## API keys
+
+`cloud.gdrive.public` works without a key, but a Google API key gives complete folder
+listings, sizes before the run and checked checksums. Maruvan does not store the key.
+
+1. Create an API key in a Google Cloud project with the Drive API enabled.
+2. Before the run, put the key into `MARUVAN_CRED_<NAME>`, read without echo:
+
+   ```bash
+   read -rs MARUVAN_CRED_DRIVE && export MARUVAN_CRED_DRIVE
+   ```
+
+   Or set `MARUVAN_CRED_DRIVE_FILE` to a file with the key.
+3. List it in the project:
+
+   ```yaml
+   credentials:
+     - api_key:drive
+   ```
+
+   In `mode: auto` (the default) the strategy takes the only `api_key` reference of
+   `credentials`; the option `api_key: api_key:drive` names it explicitly.
+
+The key goes to Google as the `key=` query parameter and is masked in WARC and messages.
+When the variable is not set, `maruvan run` exits with code 4 and names the variable.
+
 ## List and remove
 
 ```bash
@@ -160,8 +187,8 @@ maruvan auth list
 ```
 
 `maruvan auth list` shows browser profiles and client certificates with their non-secret
-details (hosts, expiry, dates), never the secrets. Application passwords live in the
-environment, so it does not show them.
+details (hosts, expiry, dates), never the secrets. Application passwords and API keys live
+in the environment, so it does not show them.
 
 ```bash
 maruvan auth logout browser_profile:work
@@ -179,10 +206,10 @@ By default, in the `credentials` folder of the Maruvan user data folder; the var
 
 ## Not supported yet
 
-Telegram sessions, OAuth tokens, API keys, `cookies.txt` import and logins for other
-strategies (FTP accounts, password-protected Nextcloud shares) are described in the
-[technical specification](../02-technical-specification.md) (in Russian). They are not
-built yet, see the [roadmap](../roadmap.md).
+Telegram sessions, OAuth tokens, API keys of other services, `cookies.txt` import and
+logins for other strategies (FTP accounts, password-protected Nextcloud shares) are
+described in the [technical specification](../02-technical-specification.md) (in Russian).
+They are not built yet, see the [roadmap](../roadmap.md).
 
 ## Related
 

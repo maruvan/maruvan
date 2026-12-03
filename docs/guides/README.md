@@ -15,19 +15,20 @@ New to Maruvan? Start with the [quickstart](../getting-started/quickstart.md).
 | The posts, pages, comments and media of a WordPress site as data | [Websites and web pages](websites.md#a-wordpress-site-as-data-cmswordpressapi) | `cms.wordpress.api` |
 | A public Telegram channel | [Telegram channels](telegram.md) | `telegram.channel.preview` |
 | A MediaWiki, DokuWiki, Confluence, XWiki or Wiki.js wiki | [Wikis](wikis.md) | `wiki.mediawiki.api`, `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql` |
-| A file behind a direct link | [Files, FTP, S3, Nextcloud and Yandex Disk](files-and-storage.md) | `file.http` |
-| A folder on an anonymous FTP server | [Files, FTP, S3, Nextcloud and Yandex Disk](files-and-storage.md) | `storage.ftp` |
-| A public S3, MinIO or Yandex Object Storage bucket | [Files, FTP, S3, Nextcloud and Yandex Disk](files-and-storage.md) | `storage.s3.public` |
-| A public Nextcloud or ownCloud share | [Files, FTP, S3, Nextcloud and Yandex Disk](files-and-storage.md) | `cloud.nextcloud.public` |
-| A public Yandex Disk file or folder | [Files, FTP, S3, Nextcloud and Yandex Disk](files-and-storage.md) | `cloud.yandex_disk.public` |
+| A file behind a direct link | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `file.http` |
+| A folder on an anonymous FTP server | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `storage.ftp` |
+| A public S3, MinIO or Yandex Object Storage bucket | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `storage.s3.public` |
+| A public Nextcloud or ownCloud share | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `cloud.nextcloud.public` |
+| A public Yandex Disk file or folder | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `cloud.yandex_disk.public` |
+| A Google Drive folder, file or document shared by link | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `cloud.gdrive.public` |
 | A Google Takeout export | [Local imports](local-imports.md) | `import.google.takeout` |
 | Mailboxes: mbox, EML, EMLX, Maildir, PST | [Local imports](local-imports.md) | `import.mail` |
 
 Pages for every kind of source:
 
 - [Logins and client certificates](logins-and-certificates.md) — browser profiles with a
-  login, TLS client certificates, WordPress application passwords, how secrets stay out of
-  archives.
+  login, TLS client certificates, WordPress application passwords, API keys, how secrets stay out
+  of archives.
 - [Interrupted and large captures](large-captures.md) — resume, limits, the crawl queue,
   where big files go.
 - [Export](export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view.
@@ -54,9 +55,9 @@ maruvan detect https://example.org/
 `recommended`. It accepts several links at once, bare domains and `@telegram_names`.
 Add `--json` for the machine-readable result. See [`maruvan detect`](../reference/cli.md#maruvan-detect).
 
-Some resources are recognized before Maruvan can save them: Google Drive links are
-detected, but no installed strategy saves them yet. Their strategy is **Planned (0.1)**, see
-the [roadmap](../roadmap.md).
+Some resources are recognized before Maruvan can save them: a Telegram user account is
+detected, but no installed strategy saves it. Telegram with an account is **Planned (0.1)**,
+see the [roadmap](../roadmap.md).
 
 ### 2. Draft a project file
 

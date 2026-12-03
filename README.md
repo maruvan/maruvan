@@ -26,7 +26,7 @@ maruvan run project.yaml
 ```
 
 > **Status: early development.** The `maruvan` command line tool works today with
-> 16 built-in strategies, and so does the agent skill. The MCP server and the graphical
+> 17 built-in strategies, and so does the agent skill. The MCP server and the graphical
 > interface are planned; see the [roadmap](docs/roadmap.md). Formats and options may still
 > change before 1.0.
 
@@ -86,6 +86,7 @@ over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
 | Public S3 bucket | `storage.s3.public` | Objects of S3, MinIO or Yandex Object Storage, MD5 checked against the ETag |
 | Nextcloud or ownCloud share | `cloud.nextcloud.public` | Files of a public share over WebDAV, server checksums verified |
 | Public Yandex Disk file or folder | `cloud.yandex_disk.public` | Files in their folder structure, with the ydiskarc tool; size, MD5 and SHA-256 checked against the API |
+| Google Drive shared by link | `cloud.gdrive.public` | Folders, files and Google documents exported to DOCX, XLSX, PPTX and PDF; with an API key, complete listings and checked checksums |
 | Google Takeout export | `import.google.takeout` | Files by service with checksums, Google Photos metadata |
 | Mail archives | `import.mail` | mbox, EML, EMLX, Maildir and PST: each message as EML, threads and attachments as entities |
 
@@ -105,9 +106,10 @@ such as windows-1251, file type filters, cut-off for endless streams, deferred r
 `maruvan auth login browser` opens a visible browser with a separate profile; you log in
 yourself and Maruvan never sees the password. TLS client certificates are added with
 `maruvan auth add client_cert` and sent only to the hosts they are bound to. A WordPress
-application password comes from an environment variable at run time and is never stored.
-Projects refer to credentials by name (`browser_profile:main`, `client_cert:portal`,
-`app_password:blog`), and captures that use them mask cookies in WARC.
+application password or a Google API key comes from an environment variable at run time
+and is never stored. Projects refer to credentials by name (`browser_profile:main`,
+`client_cert:portal`, `app_password:blog`, `api_key:drive`), and captures that use them
+mask cookies in WARC.
 
 ### Polite and safe by default
 

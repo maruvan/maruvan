@@ -31,6 +31,7 @@ Requirements:
 
 | Strategy | What it saves | Resource types | Capabilities | Requires |
 |---|---|---|---|---|
+| [`cloud.gdrive.public`](#cloudgdrivepublic) | Public Google Drive file or folder | `cloud.gdrive` | `resumable`, `warc_output` | — |
 | [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `resumable`, `warc_output` | — |
 | [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Public file or folder of Yandex Disk | `cloud.yandex_disk` | `resumable`, `warc_output` | `tool:ydiskarc` |
 | [`cms.wordpress.api`](#cmswordpressapi) | WordPress through the REST API | `website.wordpress` | `resumable` | `tool:wparc` |
@@ -47,6 +48,34 @@ Requirements:
 | [`wiki.mediawiki.api`](#wikimediawikiapi) | MediaWiki wiki (API) | `website.mediawiki` | `resumable`, `warc_output` | — |
 | [`wiki.wikijs.graphql`](#wikiwikijsgraphql) | Wiki.js wiki (GraphQL) | `website.wikijs` | `resumable`, `warc_output` | — |
 | [`wiki.xwiki.api`](#wikixwikiapi) | XWiki wiki (REST API) | `website.xwiki` | `resumable`, `warc_output` | — |
+
+## cloud.gdrive.public
+
+**Public Google Drive file or folder.** Google Drive files and folders shared by link, without signing in: the web pages of Drive without a key, or Drive API v3 with an API key and checked checksums. Google documents are exported to DOCX/XLSX/PPTX and PDF (ODF on request), exchanges in WARC, resume after a stop.
+
+- Version: `0.1.0`
+- Resource types: `cloud.gdrive`
+- Capabilities: `resumable`, `warc_output`
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `mode` | `auto` \| `api_key` \| `web` | `"auto"` | web: public web endpoints, no key; api_key: Drive API v3 with an API key (api_key:NAME in credentials); auto: api_key when a key is given, else web. |
+| `api_key` | string \| null | `null` | Credential reference api_key:NAME, also listed in credentials; the key itself comes from MARUVAN_CRED_<NAME>. Without it, auto mode takes the only api_key reference of credentials, if there is one. |
+| `export_formats` | object | — | Formats of Google documents by kind, replacing the defaults of that kind: document docx+pdf, spreadsheet xlsx+pdf, presentation pptx+pdf, drawing svg+png. An empty list skips that kind. |
+| `odf` | boolean | `false` | Also export documents, sheets and slides to ODT, ODS, ODP. |
+| `follow_shortcuts` | boolean | `true` | Save what a shortcut points to (api_key mode lists them). |
+| `metadata_only` | boolean | `false` | List folders and keep metadata, download nothing. |
+| `max_depth` | integer | `30` | Folder levels below the start folder; 0 saves only the start folder. |
+| `include` | list of string | — | Glob patterns (fnmatch) for file paths relative to the start folder: when set, only matching files are saved. Folders are still listed. |
+| `exclude` | list of string | — | Glob patterns for paths relative to the start folder: matching files are skipped, matching folders are not entered. |
+| `skip_types` | list of string | — | Categories, MIME types or extensions of files to skip (FR-CRW-07). |
+| `accept_types` | list of string | — | When set, only files of these types are saved (FR-CRW-07). |
+| `max_file_bytes` | size \| integer \| null | `null` | Skip files larger than this. |
+| `max_files` | integer \| null | `null` | Stop after this many files. |
+| `max_total_bytes` | size \| integer \| null | `null` | Stop after saving this many bytes of files. |
+| `quota_retries` | integer | `1` | Times a file whose download quota is exceeded is tried again at the end of the run. |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_threshold` | size \| integer | `100000000` | — |
 
 ## cloud.nextcloud.public
 

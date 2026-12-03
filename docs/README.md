@@ -37,12 +37,13 @@ project file, the options that matter and what ends up in the package.
   `cms.wordpress.api`
 - [Telegram channels](guides/telegram.md) — `telegram.channel.preview`
 - [Wikis](guides/wikis.md) — MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js
-- [Files, FTP, S3, Nextcloud and Yandex Disk](guides/files-and-storage.md) — `file.http`,
-  `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`
+- [Files, FTP, S3 and cloud drives](guides/files-and-storage.md) — `file.http`, `storage.ftp`,
+  `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`,
+  `cloud.gdrive.public`
 - [Local imports: Google Takeout and mail](guides/local-imports.md) —
   `import.google.takeout`, `import.mail`
 - [Logins and client certificates](guides/logins-and-certificates.md) — browser profiles,
-  TLS client certificates, WordPress application passwords
+  TLS client certificates, WordPress application passwords, API keys
 - [Interrupted and large captures](guides/large-captures.md) — resume, limits, the crawl
   queue, where big files go
 - [Export](guides/export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view

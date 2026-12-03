@@ -22,7 +22,7 @@ The full contract is in the [machine interface reference](../reference/machine-i
 | 5 | `invalid` | Validation failed: a project file, or a checksum such as `expected_sha256` |
 | 6 | `conflict` | The project is already running, or its stored copy was changed and differs |
 | 7 | `blocked` | The source blocks requests or rate limits hard; the capture is discarded, try again later |
-| 8 | `unavailable` | The resource is unavailable: deleted, not found or closed |
+| 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable |
 
 A run stopped by Ctrl+C or `SIGTERM` exits with 130. A resumable strategy continues on the
 next run; the others start over. See

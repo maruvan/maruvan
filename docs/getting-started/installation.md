@@ -40,7 +40,7 @@ maruvan version
 maruvan describe
 ```
 
-`maruvan describe` lists the installed strategies. All 16 built-in strategies are part of
+`maruvan describe` lists the installed strategies. All 17 built-in strategies are part of
 the base install. `web.page.browser` needs the optional browser support below;
 `import.mail` for PST files, `cms.wordpress.api` and `cloud.yandex_disk.public` need
 [external tools](#external-tools).

@@ -66,9 +66,9 @@ fixtures (FR-AUTH-04).
   folders that only the OS user can open (mode 0700). See
   [logins and client certificates](../guides/logins-and-certificates.md).
 - **You type passwords yourself.** `maruvan auth login browser` opens a visible browser;
-  Maruvan never sees the password. The passphrase of an encrypted client key and a
-  WordPress application password are not stored: they come from `MARUVAN_CRED_<NAME>` at
-  run time.
+  Maruvan never sees the password. The passphrase of an encrypted client key, a
+  WordPress application password and an API key are not stored: they come from
+  `MARUVAN_CRED_<NAME>` at run time.
 - **URL masking.** Secret query parameters (`access_token`, `key`, `token`, `api_key`,
   `apikey`) and URL passwords become `<masked>` in WARC target URIs, URL headers
   (`Referer`, `Location`, `Content-Location`), the manifest, the project copy, the README,
