@@ -1,22 +1,34 @@
-# Telegram channels
+# Telegram
 
-`telegram.channel.preview` saves a public Telegram channel without a Telegram account. It
-reads the web preview `https://t.me/s/<name>`: the feed of messages, their photos, videos,
-voice messages and stickers, and records every page in WARC, so the capture also opens as a
-web copy of the feed.
+Two strategies save Telegram:
 
-## When to choose it
+- `telegram.channel.preview` saves a public channel **without a Telegram account**. It
+  reads the web preview `https://t.me/s/<name>`: the feed of messages, their photos,
+  videos, voice messages and stickers, and records every page in WARC, so the capture also
+  opens as a web copy of the feed.
+- `telegram.channel.mtproto` saves a channel, group or chat **through your own Telegram
+  account** over the Telegram API: the full history, documents and media of any size,
+  edits, reactions and, if you want, the comments under posts. See
+  [With your account](#with-your-account-telegramchannelmtproto).
 
-- The channel is public: it has a `@name` and its feed opens at `t.me/s/<name>` in a
-  browser.
-- You do not want to use a Telegram account for archiving.
+Both write messages of the same shape, so the [HTML view](export.md) shows them alike.
 
-Private channels, invite links (`t.me/+…`, `t.me/joinchat/…`) and links such as
-`t.me/c/…` are recognized, but they need an account. Archiving with an account through
-the Telegram API (`telegram.channel.mtproto`) is **Planned (0.1)**, see the
-[roadmap](../roadmap.md).
+## When to choose which
 
-## Quick example
+| | `telegram.channel.preview` | `telegram.channel.mtproto` |
+|---|---|---|
+| Account | not needed | your own, logged in once |
+| What | public channels with a web preview | public and private channels, groups and chats you are a member of |
+| Comments, documents, large files | no | yes |
+| Web copy (WARC) | yes | no: the Telegram API is not HTTP |
+| Risk | none for an account | Telegram can limit or ban accounts that read a lot |
+
+For a public channel `maruvan detect` lists both and recommends the preview. Invite links
+(`t.me/+…`, `t.me/joinchat/…`) and links such as `t.me/c/…` get only the account strategy.
+
+## Without an account: `telegram.channel.preview`
+
+### Quick example
 
 ```bash
 maruvan detect @example_channel
@@ -34,7 +46,7 @@ maruvan run project.yaml
 a post such as `https://t.me/example_channel/123` is detected as a post and as its channel.
 Only the channel has a strategy, so `maruvan project new` drafts a project for the channel.
 
-## A project file
+### A project file
 
 ```yaml
 maruvan: "1.0"
@@ -55,7 +67,7 @@ strategy:
     download_media: true
 ```
 
-## Options that matter
+### Options that matter
 
 - `date_from` and `date_to`: the oldest and the newest day to save, as `YYYY-MM-DD`. The
   feed is read from the newest message back; reading stops once a page goes past
@@ -75,7 +87,7 @@ disallows the feed, the run stops and says so; `robots_policy: ignore` saves it 
 The capture is resumable: an interrupted run continues from the page it stopped at. See
 [interrupted and large captures](large-captures.md).
 
-## What you get
+### What you get
 
 ```
 data/
@@ -93,16 +105,120 @@ media; media the preview does not give is listed as unavailable.
 
 The web part exports to WACZ and opens in a web archive player: see [export](export.md).
 
-## Limits
+### Limits
 
 - Only what the web preview shows: no comments, no detailed reactions.
 - The preview does not give large files and documents, so they are not saved.
-- Channels without a web preview, private channels and groups need the account-based
-  strategy, which is **Planned (0.1)**.
+- Channels without a web preview, private channels and groups need the account strategy.
+
+## With your account: `telegram.channel.mtproto`
+
+It needs the Telegram library: `pip install "maruvan[telegram]"` (see
+[installation](../getting-started/installation.md#optional-telegram-with-an-account)).
+
+**Before you start.** The work goes through your account. Telegram can limit or ban
+accounts that read a lot, so an account made for archiving is safer. Maruvan uses the
+Telegram API; the [Telegram API terms](https://core.telegram.org/api/terms) apply, and so do
+Telegram's terms on content licensing and AI scraping. Save only chats you may keep: a
+capture holds what your account sees, including other people's messages.
+
+### Log in once
+
+```bash
+maruvan auth login telegram --label main
+```
+
+Run it in your own terminal. It asks, at its own prompts:
+
+1. `api_id` and `api_hash` of your Telegram application from
+   [my.telegram.org](https://my.telegram.org) (or set `MARUVAN_TG_API_ID` and
+   `MARUVAN_TG_API_HASH`);
+2. your phone number;
+3. the login code Telegram sends to your app;
+4. your two-step verification password, if you have one.
+
+The code and the password are typed without echo. Never send the code to anyone, an AI
+assistant included: whoever has it has your account. The command refuses to run without a
+terminal and never takes these values as arguments or from files.
+
+The session stays on this computer in a folder only your OS user can open; the phone
+number is not kept. Projects refer to it as `telegram:main`. `maruvan auth list` shows it;
+`maruvan auth logout telegram:main` ends the session on Telegram and deletes it. See
+[logins](logins-and-certificates.md#telegram-sessions).
+
+### A project file
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-channel-comments
+title: "Example channel with comments: 2026"
+description: Messages and comments of @example_channel for 2026.
+target:
+  url: https://t.me/example_channel
+  type: telegram.channel
+  scope: channel
+credentials: [telegram:main]
+strategy:
+  id: telegram.channel.mtproto
+  options:
+    date_from: 2026-01-01
+    comments: true
+    max_media_bytes: 50MB
+```
+
+`maruvan project new … --strategy telegram.channel.mtproto` drafts it; add `credentials`
+yourself.
+
+### Options that matter
+
+- `date_from`, `date_to`, `max_messages`: history is read from the newest message back.
+- `comments`: also save the comments under channel posts (one request per post with
+  comments, so slower).
+- `media_types` (photo, video, document, audio, voice, round by default; an empty list
+  saves text only) and `max_media_bytes` (default 100 MB).
+- `join_invite`: for an invite link to a chat you are not in. The account joins the chat,
+  and its members can see that. Without it, the run stops with exit code 4; the dry run
+  shows the chat title without joining.
+- `incremental`: the next run saves only messages newer than the last capture.
+- `batch_delay` (default 1 s) and `max_flood_wait` (default 3600 s), see below.
+
+All options: [strategy reference](../reference/strategies.md#telegramchannelmtproto).
+
+### Rate limits (FloodWait)
+
+Telegram answers fast readers with "wait N seconds". Maruvan waits exactly that long and
+shows it in the progress line, then goes on; requests for history never run in parallel.
+A wait longer than `max_flood_wait` stops the run with exit code 7. The partial capture
+is kept: run the same command after the given time and it continues.
+
+### What you get
+
+```
+data/
+├── raw/telegram/channel.json      the chat: title, description, members, linked group
+├── raw/telegram/messages.jsonl    one line per message, with the full API object
+├── raw/telegram/comments.jsonl    comments, with the post they belong to
+├── raw/telegram/accounts.jsonl    authors of group messages and comments
+├── media/<message id>/            media of each message
+├── media/comments/<comment id>/   media of comments
+├── logs/skipped.tsv               media skipped by type or size, or not downloaded
+└── normalized/entities.jsonl.gz   channel, message, comment, media and account entities
+```
+
+The manifest names the client, its version, the API layer and the account as
+`telegram:main`, never the phone number.
+
+### Limits
+
+- Checked so far against a simulated Telegram only; a check on a real test account is
+  still to come.
+- Edits and deletions of old messages are not tracked between incremental runs yet.
+- Channels that forbid saving content may refuse to give media.
 
 ## Related
 
 - [Automation and AI agents](automation-and-agents.md): saving a channel on a schedule with
   cron today; built-in schedules are **Planned (0.2)**
-- [Strategy catalog, section 1.5](../03-strategies.md) (in Russian)
+- [Strategy catalog, sections 1.5 and 1.6](../03-strategies.md) (in Russian)
 - [ADR-0003: Telegram client](../adr/0003-telegram-client.md) (in Russian)

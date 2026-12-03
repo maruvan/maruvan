@@ -23,7 +23,7 @@ import httpcore
 import httpx
 
 from .credentials import ClientCertificate
-from .errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
+from .errors import AccessDenied, Blocked, MaruvanError, Unavailable, Unreachable, UsageError
 from .events import Emitter
 from .warc import WarcRecorder, mask_url
 
@@ -432,9 +432,7 @@ class HttpSession:
                 response = await self._client.send(request, stream=stream)
             except httpx.TransportError as exc:
                 if attempt > max_retries:
-                    raise MaruvanError(
-                        f"network error for {mask_url(str(request.url))}: {describe_error(exc)}"
-                    ) from exc
+                    raise transport_failure(str(request.url), exc) from exc
                 await self._pause(
                     self.backoff * 2 ** (attempt - 1),
                     f"network error for {mask_url(str(request.url))}: {describe_error(exc)}",
@@ -634,6 +632,46 @@ def error_class(exc: BaseException) -> str:
         if name in found:
             return name
     return "network"
+
+
+CONNECT_CAUSES = {"dns": " (the name does not resolve)", "refused": " (connection refused)"}
+
+
+def transport_failure(url: str, exc: httpx.TransportError) -> MaruvanError:
+    """The error of a request that failed after its retries.
+
+    No connection at all (DNS, refused, unreachable network, TLS handshake) means the
+    server cannot be reached: :class:`Unreachable`, exit code 8. A timeout or a connection
+    that broke during the exchange stays a temporary network error (FR-JOB-07).
+    """
+    shown = mask_url(url)  # messages reach events and logs (FR-REC-02)
+    if isinstance(exc, httpx.ConnectError):
+        hint = (
+            "; the server certificate is not trusted: set network.ca_bundle to the CA file "
+            "of the site"
+            if untrusted_certificate(exc)
+            else ""
+        )
+        cause = CONNECT_CAUSES.get(error_class(exc), "")
+        return Unreachable(f"cannot connect to {shown}{cause}: {describe_error(exc)}{hint}")
+    return MaruvanError(f"network error for {shown}: {describe_error(exc)}")
+
+
+def untrusted_certificate(exc: BaseException) -> bool:
+    """The request failed because the server certificate did not verify."""
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, ssl.SSLCertVerificationError):
+            return True
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        pending.extend(e for e in (current.__cause__, current.__context__) if e is not None)
+    return False
 
 
 def describe_error(exc: BaseException) -> str:

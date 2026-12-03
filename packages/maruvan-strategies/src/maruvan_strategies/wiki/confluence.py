@@ -17,7 +17,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, UsageError
+from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 
 from .base import (
@@ -178,6 +178,8 @@ class ConfluenceCapture(WikiCapture):
                 page = await self.api.request(url)
                 if page.status < 400:
                     meta = confluence_meta(page.text)
+            except Unreachable:
+                raise  # the server does not answer: not a question of the API address
             except MaruvanError:
                 pass
         found = meta.get("confluence-base-url") or meta.get("ajs-base-url")
@@ -189,7 +191,7 @@ class ConfluenceCapture(WikiCapture):
             probe = f"{base}/api/v2/spaces" if v2 else f"{base}/rest/api/space"
             try:
                 data = await self.api.get_json(probe, {"limit": 1})
-            except AccessDenied:
+            except (AccessDenied, Unreachable):
                 raise
             except MaruvanError:
                 continue

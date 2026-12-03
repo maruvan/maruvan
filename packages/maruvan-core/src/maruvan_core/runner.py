@@ -336,6 +336,7 @@ async def _run(request: RunRequest) -> RunResult:
                 masked_headers=masked_headers,
                 project_dir=source_dir,
                 credentials=credentials,
+                captures_dir=captures_dir,
             )
             cookies = "masked" if "set-cookie" in masked_headers else "recorded as they are"
             request.events.emit(
@@ -346,10 +347,10 @@ async def _run(request: RunRequest) -> RunResult:
             except BaseException as exc:
                 if ctx.recorder is not None:
                     ctx.recorder.close()
-                # an interruption, an unforeseen error or a block keeps the partial capture
-                # of a resumable strategy: the next run continues it (FR-JOB-06). A block
-                # is temporary, so exit code 7 saves the state (FR-JOB-07); other expected
-                # failures (MaruvanError) leave nothing worth continuing
+                # an interruption, an unforeseen error or a block (a rate limit longer
+                # than the strategy waits, exit code 7) keeps the partial capture of a
+                # resumable strategy: the next run continues it (FR-JOB-06, FR-JOB-07);
+                # other expected failures (MaruvanError) leave nothing worth continuing
                 keep = not isinstance(exc, MaruvanError) or isinstance(exc, Blocked)
                 if "resumable" in cls.capabilities and keep:
                     later = " later" if isinstance(exc, Blocked) else ""
@@ -512,7 +513,7 @@ def _manifest(
         "started_at": started,
         "finished_at": utc_now(),
         "status": output.status,
-        "parent_capture_id": None,
+        "parent_capture_id": output.parent_capture_id,
         # HTTP requests of the session plus requests over other protocols (FTP commands)
         # that the strategy counts itself
         "stats": {**output.stats, "requests": requests + int(output.stats.get("requests", 0))},

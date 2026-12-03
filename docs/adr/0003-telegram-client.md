@@ -78,6 +78,22 @@ class TelegramClientPort(Protocol):
 `RawMessage` хранит сериализованный без потерь объект TL (для `raw/telegram/messages.jsonl`)
 и общие поля, которые нормализатору нужны независимо от реализации.
 
+## Реализация в 0.1
+
+- Интерфейс — `TelegramClientPort` в `maruvan_strategies/telegram/client.py`, адаптер
+  Telethon — `telegram/telethon_client.py`; только он импортирует Telethon. Эскиз выше
+  уточнён: сессию получает фабрика `open_client(session)`, а методы истории, комментариев,
+  приглашений и загрузки возвращают типы порта (`RawMessage`, `ChatInfo`, `MediaInfo`).
+- Telethon ставится дополнением `maruvan[telegram]` (`telethon>=1.40,<2`); его зависимости
+  `pyaes` (MIT), `rsa` (Apache-2.0) и `pyasn1` (BSD) входят в список ADR-0001.
+- Встроенных ключей проекта пока нет: приложение не зарегистрировано, секретов CI нет.
+  `maruvan auth login telegram` спрашивает `api_id` и `api_hash` пользователя в терминале
+  или берёт их из `MARUVAN_TG_API_ID` и `MARUVAN_TG_API_HASH`. Ключи хранятся в папке
+  сессии с правами 0700 и в снимки не попадают.
+- Telethon создаётся с `flood_sleep_threshold=0`: любой FloodWait приходит к стратегии
+  как `RateLimited(seconds)`, ожидание и паузу решает она.
+- Живая проверка на настоящих серверах Telegram не проводилась: нужен тестовый аккаунт.
+
 ## Последствия
 
 - MVP быстро собирается на зрелой Python-библиотеке без нативной сборки.

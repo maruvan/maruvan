@@ -86,6 +86,8 @@ class RunOutput:
     """Tools the strategy used besides Maruvan, such as a browser: name and version (FR-TOOL-05)."""
     environment: dict[str, Any] = field(default_factory=dict)
     """Additions to ``environment`` of the manifest, such as the browser's User-Agent."""
+    parent_capture_id: str | None = None
+    """The capture an incremental capture continues; ``parent_capture_id`` of the manifest."""
 
 
 @runtime_checkable
@@ -100,7 +102,8 @@ class Strategy(Protocol):
     capabilities: ClassVar[frozenset[Capability]]
     experimental: ClassVar[bool]
     requires: ClassVar[tuple[str, ...]]
-    """Hard dependencies: ``tool:<name>`` (an external tool, FR-STR-11), ``browser``.
+    """Hard dependencies: ``tool:<name>`` (an external tool, FR-STR-11), ``browser``,
+    ``telethon`` (a Python extra), ``credential:<kind>`` (a login of this machine).
 
     A strategy may also define ``optional_requires``: tools it uses when they are
     installed, such as readpst for PST files of ``import.mail``. Without a required tool

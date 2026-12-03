@@ -38,6 +38,7 @@ REQUIRED_STRATEGIES = {
     "web.page.browser",
     "cms.wordpress.api",
     "telegram.channel.preview",
+    "telegram.channel.mtproto",
     "storage.ftp",
     "storage.s3.public",
     "cloud.nextcloud.public",

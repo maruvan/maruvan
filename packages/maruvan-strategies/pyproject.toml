@@ -10,6 +10,8 @@ dependencies = ["maruvan-core"]
 [project.optional-dependencies]
 # browser strategies (web.page.browser): Playwright drives an installed Chrome or Edge
 browser = ["playwright>=1.49"]
+# telegram.channel.mtproto: Telethon v1 behind TelegramClientPort (ADR-0003)
+telegram = ["telethon>=1.40,<2"]
 
 [project.entry-points."maruvan.strategies"]
 "file.http" = "maruvan_strategies.file_http:FileHttp"
@@ -29,6 +31,7 @@ browser = ["playwright>=1.49"]
 "cloud.gdrive.public" = "maruvan_strategies.gdrive.storage:CloudGdrivePublic"
 "import.google.takeout" = "maruvan_strategies.takeout.storage:ImportGoogleTakeout"
 "import.mail" = "maruvan_strategies.mail.storage:ImportMail"
+"telegram.channel.mtproto" = "maruvan_strategies.telegram.mtproto:TelegramChannelMtproto"
 
 [project.entry-points."maruvan.detectors"]
 file = "maruvan_strategies.detectors:FileDetector"

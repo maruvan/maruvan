@@ -98,6 +98,7 @@ nothing is saved.
 | Wiki strategies | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_revisions` (0, all) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (no limit by default), `max_depth` (30, not for S3) |
 | `telegram.channel.preview` | `max_messages`, `date_from`, `date_to` |
+| `telegram.channel.mtproto` | `max_messages`, `date_from`, `date_to`, `media_types`, `max_media_bytes` (100 MB) |
 | `file.http` | `max_bytes` |
 
 Sizes accept bytes or strings such as `500MB` and `5 GB`; durations accept `30s`, `90m`,

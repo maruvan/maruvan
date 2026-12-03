@@ -19,6 +19,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "playwright>=1.49",
+    "telethon>=1.40,<2",
     "types-jsonschema",
     "wacz>=0.5",
     "trustme>=1.1",
@@ -69,7 +70,7 @@ strict = true
 files = ["schemas/src", "packages/maruvan-core/src", "packages/maruvan-strategies/src", "packages/maruvan-cli/src"]
 
 [[tool.mypy.overrides]]
-module = ["ruamel.*", "warcio.*", "bagit"]
+module = ["ruamel.*", "warcio.*", "bagit", "telethon", "telethon.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

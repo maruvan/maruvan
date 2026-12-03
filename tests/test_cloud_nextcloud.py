@@ -317,9 +317,38 @@ def test_downloads_disabled_are_not_bypassed(tmp_path: Path, server: str) -> Non
     assert files_of(result.capture_dir) == {}
     assert {"reason": "failed:http_403", "count": 5} in result.manifest["coverage"]["skipped"]
     assert result.manifest["coverage"]["complete"] is False
-    assert result.message and "skipped.tsv" in result.message
+    # the listing is kept, but the run says what is missing (exit code 3)
+    assert result.exit_code == 3
+    assert result.manifest["status"] == "partial"
+    assert result.message and "no file was saved" in result.message
+    assert "skipped.tsv" in result.message
     log = (result.capture_dir / "data" / "logs" / "skipped.tsv").read_text(encoding="utf-8")
     assert "downloads may be disabled" in log
+
+
+def test_refused_connection_is_unavailable(tmp_path: Path, refused_port: int) -> None:
+    """FR-JOB-07: a server that refuses the connection is exit code 8."""
+    storage = tmp_path / "storage"
+    url = f"http://127.0.0.1:{refused_port}/s/{TOKEN}"
+    result = run(write_project(tmp_path, url), storage)
+    assert result.exit_code == 8
+    assert result.message and "connection refused" in result.message
+    captures = Storage(storage).project_dir("default", "share") / "captures"
+    assert not captures.exists() or not any(captures.iterdir())
+
+
+def test_single_file_share_without_download_is_unavailable(
+    tmp_path: Path, config: NextcloudConfig
+) -> None:
+    """The shared file itself failed: nothing was saved, so there is no capture."""
+    config.shares["OneFile12345"].hide_download = True
+    storage = tmp_path / "storage"
+    with serve_nextcloud(config) as server:
+        result = run(write_project(tmp_path, f"{server}/s/OneFile12345"), storage)
+    assert result.exit_code == 8, result.message
+    assert result.message and "nothing was saved" in result.message
+    captures = Storage(storage).project_dir("default", "share") / "captures"
+    assert not captures.exists() or not any(captures.iterdir())
 
 
 def test_checksum_mismatch(tmp_path: Path, config: NextcloudConfig) -> None:

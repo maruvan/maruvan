@@ -35,6 +35,30 @@ maruvan auth login browser --label NAME --url LOGIN_URL
 Exit code 4 with "no browser profile" means the login was not done yet: give the user the
 command above.
 
+## Telegram login (channels, groups and chats through the user's account)
+
+For `telegram.channel.mtproto`, the user logs in once with their Telegram account:
+
+```bash
+maruvan auth login telegram --label NAME
+```
+
+- Give the user this command to run **in their own terminal**. It asks for the API keys from
+  my.telegram.org, then for the phone number, the login code and the 2FA password at its own
+  prompts. It does not take them as arguments and refuses to run without a terminal. Do not
+  start it for the user.
+- **Never ask for the login code, the phone number or the 2FA password, and never type them
+  anywhere.** Whoever has the code has the account. If the user sends one in the chat, do
+  not use or repeat it; tell them to type it only into the command in their terminal.
+- The session stays in a folder only the user's OS account can open. The project lists
+  `telegram:NAME` in `credentials`; detection and `project new` do not add it.
+- Say before the first run that the work goes through their account, that Telegram can limit
+  or ban accounts that read a lot (a separate account is safer), and that the Telegram API
+  terms apply.
+
+Exit code 4 with "no Telegram login" or "no longer valid" means the user has to log in (again)
+with the command above.
+
 ## Client certificates (sites that ask for a TLS certificate)
 
 ```bash
@@ -79,11 +103,12 @@ maruvan auth list --json
 maruvan auth logout NAME
 ```
 
-`auth list` shows profiles and certificates without secrets: use it to check that a login
-exists. `auth logout` deletes a profile or certificate: only when the user asks for it.
+`auth list` shows profiles, certificates and Telegram logins without secrets: use it to
+check that a login exists. `auth logout` deletes a profile or certificate, or ends a Telegram
+session (`maruvan auth logout telegram:NAME`): only when the user asks for it.
 
 ## What is not supported
 
-Telegram accounts, Google or Microsoft logins, other API tokens and share passwords have no
-login command in this version unless `maruvan auth --help` lists one. When a resource needs them,
+Google or Microsoft logins, other API tokens and share passwords have no login command
+in this version unless `maruvan auth --help` lists one. When a resource needs them,
 say that it cannot be saved with a login yet and offer what is possible without one.

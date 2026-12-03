@@ -30,7 +30,14 @@ from urllib.robotparser import RobotFileParser
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, model_validator
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
+from maruvan_core.errors import (
+    AccessDenied,
+    Blocked,
+    MaruvanError,
+    Unavailable,
+    Unreachable,
+    UsageError,
+)
 from maruvan_core.events import utc_now
 from maruvan_core.http import REDIRECT_STATUSES, Captured, describe_error
 from maruvan_core.ids import new_id
@@ -236,6 +243,8 @@ class PreviewCapture:
         self._last_page = 0.0
         self.bytes = 0
         self.errors = 0
+        self.failure: MaruvanError | None = None
+        """Why the last :meth:`fetch` returned ``None``, if a request failed."""
 
     # --- recording ------------------------------------------------------------------------
 
@@ -329,10 +338,12 @@ class PreviewCapture:
     ) -> tuple[Captured, dict[str, str]] | None:
         """GET with redirects, every hop recorded. The caller removes the body file."""
         current = url
+        self.failure = None
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 captured = await self._capture(current, max_bytes)
             except MaruvanError as exc:
+                self.failure = exc
                 self.errors += 1
                 self.skip(current, f"failed:{describe_error(exc)}", via)
                 return None
@@ -402,7 +413,7 @@ class PreviewCapture:
                     )
         page = await self.fetch_text(ref.page_url, "page")
         if page is None:
-            raise MaruvanError(f"{ref.page_url} does not answer")
+            raise self._no_answer(ref.page_url)
         if page.status == 404:
             raise Unavailable(f"no channel {ref.name!r}: {ref.page_url} is not found")
         channel = {"username": ref.name, "url": ref.public_url, "captured_at": utc_now()}
@@ -417,6 +428,14 @@ class PreviewCapture:
             message=f"channel @{ref.name}: {channel.get('title') or '?'}"
             + (f", {channel['subscribers']} subscribers" if channel.get("subscribers") else ""),
         )
+
+    def _no_answer(self, url: str) -> MaruvanError:
+        """The error of a page that did not come before any message was saved."""
+        if isinstance(self.failure, Unreachable):
+            # the server does not answer at all: nothing to save (exit code 8)
+            return Unreachable(f"{self.failure}; nothing was saved")
+        reason = f": {describe_error(self.failure)}" if self.failure else ""
+        return MaruvanError(f"{url} does not answer{reason}")
 
     def _add_page(self, page: Fetched, title: str | None) -> None:
         entry = page_entry(
@@ -438,6 +457,8 @@ class PreviewCapture:
             if status == 429:
                 raise Blocked(f"Telegram limits requests (HTTP 429 for {cursor}); retry later")
             if not self.state.count("messages"):
+                if page is None:
+                    raise self._no_answer(cursor)
                 raise MaruvanError(f"the web preview {cursor} does not answer (HTTP {status})")
             self.state.put("stopped_by", f"http_{status}")
             return

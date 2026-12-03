@@ -33,7 +33,11 @@ unless asked.
   `tests/mail_fixture.py` and a fake readpst; readpst runs through the tool adapter),
   `telegram.channel.preview` in `telegram/` (HTML of t.me/s/ through the small DOM of
   `htmltree.py`, no parser dependency; tests use the fake preview of
-  `tests/telegram_fixture.py`),
+  `tests/telegram_fixture.py`), `telegram.channel.mtproto` in `telegram/` (user account,
+  ADR-0003: the port `TelegramClientPort` in `client.py`, the only Telethon import in
+  `telethon_client.py`, optional `telegram` extra; login `maruvan auth login telegram` with
+  prompts in the user's terminal, sessions `telegram:NAME`; tests use the fake client of
+  `tests/telegram_fake.py`, never Telegram),
   `cms.wordpress.api` in `wordpress/` (wparc through the tool adapter: `ping`, `dump` into
   `data/raw/wparc/`, `getfiles` in `.tmp/wparc-files/` with a filtered, path-safe media
   list; flags of wparc 1.0.9 only for that version; a login goes as a netrc file via
@@ -85,6 +89,10 @@ Application passwords (`app_password:NAME`) hold `LOGIN:PASSWORD` in `MARUVAN_CR
 file named by `MARUVAN_CRED_<NAME>_FILE`), set by the user, never by an agent or a project.
 API keys (`api_key:NAME`) are not stored: `Credentials.api_key` reads `MARUVAN_CRED_<NAME>` or
 the file named by `MARUVAN_CRED_<NAME>_FILE`; `key=` is masked in WARC (FR-REC-02).
+Telegram sessions (`telegram:NAME`, ADR-0003) are 0700 folders with the client session and the
+user's API keys, made by `maruvan auth login telegram` (phone, code and 2FA only at its prompts,
+never arguments); a lock file lets one job use a session at a time. The runner keeps the
+partial capture of a resumable strategy on `Blocked` (exit 7) so the same command continues.
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder

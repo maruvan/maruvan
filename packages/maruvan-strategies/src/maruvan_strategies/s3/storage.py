@@ -889,8 +889,9 @@ class S3Crawl:
             for e in entities
             if e["kind"] == "file" and e["file"] and e["file"]["checksum_match"] is False
         )
+        partial = stop is not None or bool(failed)
         coverage: dict[str, Any] = {
-            "complete": stop is None and not failed,
+            "complete": not partial,
             "bucket": self.ref.name,
             "prefix": self.ref.prefix,
             "style": self.ref.style,
@@ -914,17 +915,22 @@ class S3Crawl:
                 "errors": self.errors,
             },
             coverage=coverage,
-            status="partial" if stop else "complete",
+            status="partial" if partial else "complete",
         )
+        messages = []
         if stop:
             left = "" if coverage["listing_finished"] else ", the listing is not finished"
-            output.message = (
+            messages.append(
                 f"stopped: {stop}; {coverage['files_left']} objects left{left}; raise the "
                 "limit in the strategy options to save more"
             )
-        elif failed:
+        if failed:
+            # the listing is kept even when no object could be read: it is the inventory
             total = sum(int(item["count"]) for item in failed)
-            output.message = f"{total} objects could not be saved: see logs/skipped.tsv"
+            none = ", no object was saved" if not counts["done"] else ""
+            messages.append(f"{total} objects could not be saved{none}: see logs/skipped.tsv")
+        if messages:
+            output.message = "; ".join(messages)
         if mismatches:
             output.exit_code = int(ExitCode.INVALID)
             output.message = (
