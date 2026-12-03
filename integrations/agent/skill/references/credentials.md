@@ -88,6 +88,9 @@ never in the project and never passes through you:
   `app_password:NAME` in `credentials`.
 - HTTPS only. Exit code 4 that names the variable means it is not set in the shell where
   `maruvan run` runs.
+- When the user says the variable is set, go on with the dry run and the run as usual. If
+  the run still exits with code 4 naming it, the variable is only in the user's terminal:
+  give them the `maruvan run` command to run there.
 
 `maruvan auth list` does not show application passwords: they live in the environment.
 

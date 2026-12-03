@@ -127,3 +127,48 @@ def test_parsers() -> None:
     assert [r["timestamp"] for r in old_style] == [5]
     assert next_first('<a href="?do=revisions&amp;first=19">', -1) == 19
     assert next_first('<a href="?do=revisions&amp;first=19">', 19) is None
+
+
+class ClosedSources:
+    """FakeDokuWiki that refuses page sources (``export_raw``, ``revisions``) of some pages."""
+
+    def __init__(self, closed: set[str] | None = None) -> None:
+        self.wiki = FakeDokuWiki()
+        self.closed = closed
+
+    def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Any:
+        action = query.get("do")
+        if action in ("export_raw", "revisions") and (
+            self.closed is None or query.get("id") in self.closed
+        ):
+            return 403, {"Content-Type": "text/html"}, b"<p>You are not allowed to do this.</p>"
+        return self.wiki(method, path, query, body)
+
+
+def test_every_page_refused_needs_access(tmp_path: Path) -> None:
+    """A wiki that closes every page source to anonymous readers: exit 4, not "complete"."""
+    with serve_app(ClosedSources()) as (url, _log):
+        project = write_project(tmp_path, f"{url}/dokuwiki/doku.php?id=start")
+        result = run_project(RunRequest(path=project, storage_root=tmp_path / "s", http_backoff=0))
+    assert result.exit_code == 4, result.message
+    assert result.message is not None and "login" in result.message
+    assert result.manifest is not None
+    assert result.manifest["status"] == "partial"
+    coverage = result.manifest["coverage"]
+    assert coverage["complete"] is False
+    assert len(coverage["failed_pages"]) == 4
+
+
+def test_failed_pages_make_the_capture_partial(tmp_path: Path) -> None:
+    """One refused page: the others are saved and the run exits 3 (partial)."""
+    with serve_app(ClosedSources({"wiki:syntax"})) as (url, _log):
+        project = write_project(tmp_path, f"{url}/dokuwiki/doku.php?id=start")
+        result = run_project(RunRequest(path=project, storage_root=tmp_path / "s", http_backoff=0))
+    assert result.exit_code == 3, result.message
+    assert result.message is not None and "failed pages are not saved: 1" in result.message
+    assert result.capture_dir is not None
+    pages = jsonl(result.capture_dir / "data" / "wiki" / "pages.jsonl")
+    assert "wiki:syntax" not in {p["key"] for p in pages}
+    assert {"start", "wiki:welcome", "wiki:sub:deep"} <= {p["key"] for p in pages}
+    assert result.manifest is not None
+    assert [f["page"] for f in result.manifest["coverage"]["failed_pages"]] == ["wiki:syntax"]

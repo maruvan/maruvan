@@ -28,12 +28,13 @@ spaces. Each platform adds its own: an API endpoint when detection did not find 
 logs, objects. Read the exact names, types and defaults in `options_schema` of the chosen
 strategy; set them with `--set` or under `strategy.options`.
 
-Full history of a large wiki is big. When the estimate is large or unknown, propose latest
-revisions only, or a namespace filter, before asking for confirmation.
+Full history of a large wiki is big. When the estimate is large or unknown, write latest
+revisions only, or a namespace filter, into the project and name it in the plan.
 
 ## Access
 
 These strategies read what an anonymous reader may read. If the API needs a login or the
-wiki is private, the run exits with code 4. Tell the user what is closed; there is no login
+wiki is private, the run exits with code 4; when only some pages are refused, it exits
+with code 3 and `coverage` of the manifest lists them. Tell the user what is closed; there is no login
 for wiki APIs in this version, unless `describe` shows an option for it. Never ask the user
 for an API token or password to put into the project.

@@ -72,8 +72,11 @@ See [../examples/projects/telegram-account.yaml](../examples/projects/telegram-a
   post with comments): say that it makes the capture slower.
 - **Scope and size.** History goes from the newest message back. `max_messages`,
   `date_from` and `date_to` limit it; `media_types` (an empty list for text only) and
-  `max_media_bytes` limit media. A large chat with video can be many gigabytes: show the
-  estimate and propose limits when the user has not said what they need.
+  `max_media_bytes` limit media. A large chat with video can be many gigabytes. For a chat
+  of tens of thousands of messages or more, show the estimate and write a period
+  (`date_from`) or `max_messages` into the project as the proposed limit, even when the user
+  asked for the whole history; name it in the plan, and drop it if the user keeps the whole
+  history.
 - **Updates.** With `incremental` true, the next run of the same project saves only
   messages newer than the last capture.
 

@@ -134,7 +134,10 @@ not saved yet. See [interrupted and large captures](large-captures.md).
 
 ## Limits
 
-- Anonymous access only: content behind a login is not saved.
+- Anonymous access only: content behind a login is not saved. Pages whose source the wiki
+  refuses (HTTP 401 or 403) are listed in `coverage.failed_pages` of the manifest, and the
+  capture ends as `partial` with exit code 3; when the wiki refuses every page, the run
+  exits with code 4.
 - The look of pages (skins, rendered HTML) is not saved, except the rendered HTML of
   Wiki.js. Crawl the wiki with `web.site.http` for it.
 - Other wiki engines and documentation platforms are described in the
