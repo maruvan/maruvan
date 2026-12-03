@@ -56,6 +56,8 @@ REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 ARCHIVED_CLASSES = frozenset({"GLACIER", "DEEP_ARCHIVE"})
 """Storage classes whose objects must be restored before a GET: not readable anonymously."""
 SKIPPED_LOG_HEADER = ("key", "url", "reason")
+ESTIMATE_PAGES = 3
+"""Listing pages a dry run reads: the estimate of a larger bucket is a lower bound."""
 
 
 class StorageS3PublicOptions(BaseModel):
@@ -304,20 +306,29 @@ class StorageS3Public:
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> dict[str, Any]:
         opts = StorageS3PublicOptions.model_validate(options.model_dump())
+        types = TypeFilter(opts.skip_types, opts.accept_types)
         client = S3Client(ctx, record=False)
         ref, _ = await client.resolve(candidate.canonical_url, opts)
-        objects = size = 0
+        keys = objects = size = 0
+        skipped: Counter[str] = Counter()
         token: str | None = None
         after: str | None = None
         truncated = True
         pages = 0
         version = 2
-        while truncated and pages < 3:
+        while truncated and pages < ESTIMATE_PAGES:
             page = await client.list_page(ref, opts.page_size, token, after, version=version)
             version = page.version
             pages += 1
-            objects += len(page.objects)
-            size += sum(o.size or 0 for o in page.objects)
+            keys += len(page.objects)
+            # the same rules as the run: only keys it would download are counted
+            for info in page.objects:
+                reason = skip_reason(info, relative_key(info.key, ref.prefix), opts, types)
+                if reason:
+                    skipped[reason] += 1
+                else:
+                    objects += 1
+                    size += info.size or 0
             truncated = page.truncated
             token = page.next_token
             after = page.objects[-1].key if page.objects else None
@@ -326,12 +337,18 @@ class StorageS3Public:
         warnings = []
         if truncated:
             warnings.append(
-                f"the bucket has more than {objects} keys: only {pages} listing pages were read"
+                f"the bucket has more than {keys} keys: the estimate covers only the {pages} "
+                f"listing pages read, where {objects} of {keys} keys pass the filters"
             )
+        if opts.max_files is not None and objects > opts.max_files:
+            warnings.append(f"the run stops after max_files ({opts.max_files} objects)")
+        if opts.max_total_bytes is not None and size > opts.max_total_bytes:
+            warnings.append(f"the run stops after max_total_bytes ({opts.max_total_bytes} bytes)")
         return {
             "bucket": ref.name,
             "prefix": ref.prefix,
             "style": ref.style,
+            "listing": {"pages_read": pages, "keys_listed": keys, "complete": not truncated},
             "estimate": {
                 "files": None if truncated else objects,
                 "bytes": None if truncated else size,
@@ -339,6 +356,9 @@ class StorageS3Public:
                 "bytes_at_least": size,
                 "requests": None if truncated else objects + pages + 1,
             },
+            "skipped": [
+                {"reason": reason, "count": count} for reason, count in sorted(skipped.items())
+            ],
             "warnings": warnings,
         }
 
@@ -629,9 +649,8 @@ class S3Crawl:
         return parent
 
     def _queue(self, info: ObjectInfo, root: str, record: str, warc_file: str) -> int:
-        prefix = self.ref.prefix
-        rel = info.key[len(prefix) :] if info.key.startswith(prefix) else info.key
-        reason = self._reason(info, rel)
+        rel = relative_key(info.key, self.ref.prefix)
+        reason = skip_reason(info, rel, self.opts, self.types)
         # skipped keys get no folders: a folder of nothing saved would only be noise
         parent = None if reason else self._folder_for(rel, root, record, warc_file)
         state = "skipped" if reason else "queued"
@@ -639,25 +658,6 @@ class S3Crawl:
             return 0
         self.tally[state] += 1
         return 0 if reason else 1
-
-    def _reason(self, info: ObjectInfo, rel: str) -> str | None:
-        if info.key.endswith("/"):
-            return "folder_marker"
-        if (info.storage_class or "").upper() in ARCHIVED_CLASSES:
-            return "archived_storage_class"
-        if any(fnmatch.fnmatchcase(rel, pattern) for pattern in self.opts.exclude):
-            return "exclude"
-        if self.opts.include and not any(
-            fnmatch.fnmatchcase(rel, pattern) for pattern in self.opts.include
-        ):
-            return "include"
-        type_reason = self.types.by_url("https://host/" + posixpath.basename(info.key))
-        if type_reason:
-            return type_reason
-        limit = self.opts.max_file_bytes
-        if info.size is not None and limit is not None and info.size > limit:
-            return "max_file_bytes"
-        return None
 
     def _move(self, to: str) -> None:
         self.tally["queued"] -= 1
@@ -932,6 +932,35 @@ class S3Crawl:
                 "check the source"
             )
         return output
+
+
+def relative_key(key: str, prefix: str) -> str:
+    """The key relative to the prefix of the link, as ``include``/``exclude`` see it."""
+    return key[len(prefix) :] if key.startswith(prefix) else key
+
+
+def skip_reason(
+    info: ObjectInfo, rel: str, opts: StorageS3PublicOptions, types: TypeFilter
+) -> str | None:
+    """Why a listed object is not downloaded, judged from the listing alone.
+
+    The run and the dry-run estimate both use it, so the plan counts what the run saves.
+    """
+    if info.key.endswith("/"):
+        return "folder_marker"
+    if (info.storage_class or "").upper() in ARCHIVED_CLASSES:
+        return "archived_storage_class"
+    if any(fnmatch.fnmatchcase(rel, pattern) for pattern in opts.exclude):
+        return "exclude"
+    if opts.include and not any(fnmatch.fnmatchcase(rel, pattern) for pattern in opts.include):
+        return "include"
+    type_reason = types.by_url("https://host/" + posixpath.basename(info.key))
+    if type_reason:
+        return type_reason
+    limit = opts.max_file_bytes
+    if info.size is not None and limit is not None and info.size > limit:
+        return "max_file_bytes"
+    return None
 
 
 def _md5(path: Path) -> str:
