@@ -51,6 +51,7 @@ Some pages are built from the code, so they cannot drift from it.
 | Page | Generator | Source |
 |---|---|---|
 | [`reference/strategies.md`](../reference/strategies.md) | `scripts/gen_strategy_reference.py` | `maruvan describe --json`: strategy classes and their options models |
+| [`THIRD_PARTY_LICENSES`](../../packages/maruvan-cli/THIRD_PARTY_LICENSES) of the `maruvan` package | `scripts/check_licenses.py --write` | metadata of the installed runtime dependencies |
 
 Never edit a generated page by hand. Change the code (for example the `description` of an
 option in the strategy's pydantic model) and run the generator:
@@ -102,9 +103,9 @@ Update the documentation in the same change.
 | The capture package layout or the manifest | [the capture package](../concepts/capture-package.md) and the `manifest` schema |
 | Defaults of politeness, masking or credentials | [safety and ethics](../concepts/safety-and-ethics.md), [logins and client certificates](../guides/logins-and-certificates.md) |
 | Storage folders or environment variables | [`reference/storage-and-environment.md`](../reference/storage-and-environment.md) |
-| Installation or dependencies | [installation](../getting-started/installation.md) |
+| Installation or dependencies | [installation](../getting-started/installation.md); for a runtime dependency, run `scripts/check_licenses.py --write` (its license must be on the allow-list of [ADR-0001](../adr/0001-license.md)) |
 | The package structure or the run flow | [architecture](architecture.md), and `CLAUDE.md` for coding agents |
-| A release | The [roadmap](../roadmap.md) (move items from planned to built), the version line at the top of [`docs/README.md`](../README.md), **Planned** markers that are now done |
+| A release | The [changelog](../../CHANGELOG.md), the [roadmap](../roadmap.md) (move items from planned to built), the version line at the top of [`docs/README.md`](../README.md), **Planned** markers that are now done; the steps are in [releasing](releasing.md) |
 
 ## Adding a page
 
