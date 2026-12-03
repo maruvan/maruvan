@@ -6,6 +6,7 @@ points (FR-PLG-01). This module defines what the core expects from them.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
 
@@ -69,7 +70,8 @@ class Assessment(BaseModel):
 class RunOutput:
     """What a strategy returns after writing its artifacts."""
 
-    entities: list[dict[str, Any]] = field(default_factory=list)
+    entities: Iterable[dict[str, Any]] = field(default_factory=list)
+    """Normalized entities: a list, or a generator when there are too many to keep in memory."""
     stats: dict[str, Any] = field(default_factory=dict)
     coverage: dict[str, Any] = field(default_factory=lambda: {"complete": True})
     status: Literal["complete", "partial"] = "complete"
