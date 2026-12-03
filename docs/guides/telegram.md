@@ -211,8 +211,10 @@ The manifest names the client, its version, the API layer and the account as
 
 ### Limits
 
-- Checked so far against a simulated Telegram only; a check on a real test account is
-  still to come.
+- Checked so far against a simulated Telegram only. The check on a real test account is
+  deferred until my.telegram.org issues API keys again
+  ([ADR-0025](../adr/0025-telegram-live-check-after-0-1-0.md), in Russian); its steps are in
+  [Telegram check on a real account](../development/telegram-live-check.md).
 - Edits and deletions of old messages are not tracked between incremental runs yet.
 - Channels that forbid saving content may refuse to give media.
 

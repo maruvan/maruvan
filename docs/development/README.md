@@ -12,6 +12,8 @@ improve the documentation. The short version of the rules is in
 - [Testing](testing.md) — local servers, fixtures, rules for tests.
 - [Documentation](documentation.md) — how the docs are organized and kept up to date.
 - [Releasing](releasing.md) — version bump, checks, building and publishing on PyPI.
+- [Telegram check on a real account](telegram-live-check.md) — the manual check of
+  `telegram.channel.mtproto` (AC-08).
 
 ## Set up
 

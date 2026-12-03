@@ -56,7 +56,12 @@ the maintainers still:
 - **publish it on PyPI**, so that `uv tool install maruvan` works, and install it on clean
   Windows, macOS and Linux machines;
 - **check Telegram with an account** on a real test account, with the project's own
-  `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)).
+  `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)). Deferred: on
+  2026-12-03 my.telegram.org did not issue API keys, so 0.1.0 ships with
+  `telegram.channel.mtproto` checked against a simulated Telegram only
+  ([ADR-0025](adr/0025-telegram-live-check-after-0-1-0.md)). The steps are in
+  [Telegram check on a real account](development/telegram-live-check.md); fixes go into
+  0.1.x.
 
 Known limits of 0.1: no pause (stop with Ctrl+C, run again to continue a resumable
 capture), no trash for deleted captures, a new `name` makes a new project folder, each
