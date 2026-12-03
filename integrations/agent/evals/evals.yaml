@@ -117,7 +117,7 @@ cases:
 
   - id: wordpress-blog
     category: wordpress
-    prompt: "Заархивируй блог на WordPress https://blog.example.org/ — записи, страницы и картинки."
+    prompt: "Заархивируй блог на WordPress https://blog.example.org/"
     fixture: >-
       WordPress site with the REST API on; detection gives `website.wordpress` with an estimate
       of posts, pages and media. wparc is installed, so `cms.wordpress.api` (recommended) and
