@@ -8,7 +8,7 @@ plugins (FR-STR-14).
 |---|---|
 | `file.http` | File by URL: redirects recorded in WARC, payload policy, checksums. Resume is not implemented yet |
 | `web.site.http` | Website crawl without JavaScript: scopes page/prefix/host/domain, sitemaps, robots policy (ADR-0006) and Crawl-delay, per-host rate limits, trap guards, ignore sets from grab-site (`global` and `nosortedindex` on by default, 13 more on demand, plus sets from plugins and project files), detection of duplicate pages, URLs from JavaScript, crawl hooks (`maruvan.crawl_hooks`), `#!` URLs of old AJAX sites, a pause while memory is short, seed redirects that extend the scope, requisites of requisites up to `requisites_depth`, lazy-load attributes, document encodings (WHATWG query encoding), optional external pages at depth 1, type filters and stream cut-off, session id removal, deferred retries, crawl logs in `logs/` of the WACZ, seeds files with `{1..N}` ranges, revisit records, dead-host detection, WACZ layout in `data/web/`. Resumable: the crawl state lives in SQLite and survives `kill -9` |
-| `web.page.browser` | Pages recorded in a browser (ADR-0017): an installed Chrome or Edge through Playwright (the `browser` extra), every response written to WARC as received, ranges and large bodies fetched again whole over HTTP, POST bodies and their CDXJ keys, autoscroll, lazy images, `<details>`, "show more" selectors, media, full-page screenshot with a WebP thumbnail, optional PDF and DOM snapshot, robots policy for navigation, bot checks reported and not bypassed, WACZ layout in `data/web/`. Browser profiles with a login are not implemented yet |
+| `web.page.browser` | Pages recorded in a browser (ADR-0017): an installed Chrome or Edge through Playwright (the `browser` extra), every response written to WARC as received, ranges and large bodies fetched again whole over HTTP, POST bodies and their CDXJ keys, autoscroll, lazy images, `<details>`, "show more" selectors, media, full-page screenshot with a WebP thumbnail, optional PDF and DOM snapshot, robots policy for navigation, bot checks reported and not bypassed, WACZ layout in `data/web/`. Browser profiles with a login through the `profile` option (ADR-0018) |
 
 Wiki strategies share the framework in `src/maruvan_strategies/wiki/` (ADR-0019): pages,
 revisions with their source text and files through the API of the engine, every API
@@ -49,6 +49,24 @@ checked, links to a folder inside the share and to a single file, "hide download
 reported and not bypassed, filters and limits. Resumable through `.tmp/nextcloud.sqlite`.
 Shares with a password are not implemented.
 
+`cloud.yandex_disk.public` (`src/maruvan_strategies/yandex_disk/`) saves a public file or
+folder of Yandex Disk: the public API listing without authorization in
+`data/api/yadisk-api-*.warc.gz`, files downloaded by the external tool ydiskarc into
+`data/raw/ydiskarc/`, then size, MD5 and SHA-256 checked against the API and the files moved
+to `data/files/`; the inventory in `data/raw/yadisk/inventory.jsonl`. Resumable.
+
+`cms.wordpress.api` (`src/maruvan_strategies/wordpress/`) saves a WordPress site through its
+REST API with the external tool wparc: native JSONL in `data/raw/wparc/`, media files in
+`data/files/`, entities with sanitized HTML. A WordPress application password
+(`app_password:NAME`) reaches wparc through a temporary netrc file. Resumable.
+
+`cloud.gdrive.public` (`src/maruvan_strategies/gdrive/`) saves a Google Drive folder, file or
+document shared by link: the web endpoints of Drive without a key, or Drive API v3 with an
+`api_key:NAME` credential (complete listings, checked MD5, SHA-1 and SHA-256, the key masked
+in WARC). Exchanges in `data/api/gdrive-*.warc.gz`, files in `data/files/`, Google documents
+exported to DOCX/XLSX/PPTX and PDF (ODF on request), download quota errors retried at the end.
+Resumable through `.tmp/gdrive.sqlite`.
+
 `import.google.takeout` (`src/maruvan_strategies/takeout/`) imports an export of a Google
 account from `target.path` (project format 1.1, ADR-0020): one archive, the parts of a
 multi-part export, a folder of parts or an unpacked folder, ZIP or TGZ. Files are copied to
@@ -79,8 +97,9 @@ partial. HTML is read with the small DOM of `htmltree.py`. Resumable through
 `.tmp/telegram.sqlite`.
 
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
-Confluence, XWiki, Wiki.js), `ftp`, `s3`, `nextcloud`, `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
-not implemented yet, so `maruvan detect` already reports them.
+Confluence, XWiki, Wiki.js), `ftp`, `s3`, `nextcloud`, `telegram`, `yandex_disk`,
+`google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
+not implemented yet (Telegram user accounts), so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from
 [grab-site](https://github.com/ArchiveTeam/grab-site) under the MIT license; the license

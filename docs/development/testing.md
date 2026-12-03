@@ -1,0 +1,121 @@
+# Testing
+
+Maruvan is tested with [pytest](https://docs.pytest.org/). All tests live in `tests/` at the
+root of the repository and run offline: they start local servers or use fake transports
+and never touch real sites.
+
+## Running the tests
+
+```bash
+uv run pytest
+```
+
+Run one file or one test while you work:
+
+```bash
+uv run pytest tests/test_run_file_http.py
+```
+
+```bash
+uv run pytest -k resume
+```
+
+The full set of checks that CI runs, including lint and types, is in the
+[contributor guide](README.md#checks).
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `tests/test_*.py` | Tests, mostly one file per area: `test_cli.py`, `test_project.py`, `test_detect.py`, `test_resume.py`, one file per strategy (`test_web_site_http.py`, `test_storage_s3.py`, `test_wiki_mediawiki.py`, …) |
+| `tests/conftest.py` | Shared fixtures, including `DummyStrategy`, a minimal strategy for plugin API tests |
+| `tests/fixtures/` | Example documents of the public formats: `project-example.yaml`, `manifest-example.json`, `entity-example.json`, `detection-example.json`, `event-examples.jsonl` |
+| `tests/*_server.py`, `tests/*_fixture.py` | Local servers and builders of test data (below) |
+| `tests/test_docs.py` | Checks of the documentation (below) |
+
+## Local servers and fixtures
+
+Tests of strategies run real requests against small servers on `127.0.0.1`. Each server is
+a context manager that yields its base URL.
+
+| Module | What it imitates |
+|---|---|
+| `tests/http_server.py` | A website for `file.http`, `web.site.http` and `web.page.browser`: files, redirects, crawl traps, a login cookie that must never reach WARC, JavaScript pages, a Telegram preview. `serve()` |
+| `tests/ftp_server.py` | An FTP server with an in-memory tree that can act like old or difficult servers: no `MLSD`, DOS-style `LIST`, cp1251 names, no `REST`, dropped connections. `serve_ftp(config)` |
+| `tests/s3_server.py` | An S3-compatible bucket: path and virtual-host addressing, `ListObjectsV2` or V1 only, MD5 ETags, refused listing, a 503 once, Glacier objects. `serve_s3(config)` |
+| `tests/yandex_disk_server.py` | A fake public Yandex Disk API and a fake `ydiskarc` |
+| `tests/wordpress_fixture.py` | A local WordPress REST API site and a fake `wparc` |
+| `tests/nextcloud_server.py` | Nextcloud and ownCloud public shares over both WebDAV forms, with passwords, download bans, server checksums and prefixes. `serve_nextcloud(config)` |
+| `tests/wiki_servers.py` | Fake MediaWiki, DokuWiki, Confluence, XWiki and Wiki.js that answer like their APIs. `serve_app(app)` |
+| `tests/telegram_fixture.py` | The markup of a Telegram web preview (`t.me/s/`) with a test channel; served by `http_server.py` |
+| `tests/takeout_fixture.py` | Small Google Takeout exports: ZIP, multi-part ZIP, TGZ and unpacked folders |
+| `tests/mail_fixture.py` | Small mailboxes: mbox, Maildir, a Thunderbird profile, EML, EMLX and a fake PST with a fake `readpst` put first on `PATH` |
+
+For code that only needs HTTP responses, such as detectors, tests pass
+`httpx.MockTransport` to `HttpSession`:
+
+```python
+session = HttpSession(user_agent="test", transport=httpx.MockTransport(handler), retries=0)
+```
+
+`tests/test_detect.py` and `tests/test_wiki_detect.py` use this pattern.
+
+## End-to-end strategy tests
+
+A strategy test usually:
+
+1. starts a local server;
+2. writes a `project.yaml` into `tmp_path`;
+3. calls `maruvan_core.runner.run_project(RunRequest(...))` with `storage_root` in
+   `tmp_path`, an `Emitter` that collects events, and `http_backoff=0.0` so retries do not
+   sleep;
+4. checks the exit code, the BagIt bag (with the `bagit` library), `maruvan.json` against
+   the `manifest` schema, entities against the `entity` schema, WARC records (with
+   `warcio`), and that no secret reached the package.
+
+`tests/test_run_file_http.py` is a short complete example. CLI behavior is tested through
+`typer.testing.CliRunner` and `maruvan_cli.app.app`.
+
+Resumable strategies need a test that interrupts a capture and runs it again; see
+`tests/test_resume.py`.
+
+## Rules
+
+- **Never hit real sites.** Use a local server or `httpx.MockTransport`. A test that needs
+  the network is a bug.
+- **Never use real credentials.** Tests set `MARUVAN_CREDENTIALS_DIR` to a folder in
+  `tmp_path` (with `monkeypatch.setenv`), so the user's own browser profiles and
+  certificates are never read or changed. Client certificates are made on the fly with
+  [trustme](https://github.com/python-trio/trustme) (`tests/test_client_cert.py`).
+- **No secrets in fixtures.** Test secrets are obvious markers, such as
+  `SESSION_SECRET` in `tests/http_server.py`, and tests assert that they never appear in
+  WARC files, manifests or logs.
+- **Keep fixtures valid.** The examples in `tests/fixtures/` are validated against the
+  schemas in `tests/test_schemas.py`. When a schema changes, update the examples.
+- **Browser tests skip themselves** when Playwright cannot launch an installed Chrome, Edge
+  or Chromium (`pytest.mark.skipif` in `tests/test_web_page_browser.py`). They do not
+  download a browser.
+- **External tools are faked.** Tests never run real `readpst`, `wparc` or `ydiskarc`: they
+  use fake tools (`tests/tool_fixture.py`, `tests/mail_fixture.py`,
+  `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`).
+- **Name tests after requirements** where it helps: `test_fr_cli_11_queue_errors`,
+  `test_fr_net_11_cookies_survive_a_resume`, `test_ac_05_content_from_javascript_and_lazy_loading`.
+  The IDs come from the [technical specification](../02-technical-specification.md).
+- **Tests are linted** like the code: ruff checks `tests/`. mypy checks only the
+  packages, but tests use type hints too.
+
+## Documentation checks
+
+`tests/test_docs.py` keeps the documentation honest:
+
+- the generated [strategy reference](../reference/strategies.md) must match the installed
+  strategies; when it fails, run
+
+  ```bash
+  uv run python scripts/gen_strategy_reference.py
+  ```
+
+- relative links in `README.md`, `CONTRIBUTING.md`, `CLAUDE.md` and `docs/` must point to
+  files and headings that exist.
+
+See [documentation](documentation.md).

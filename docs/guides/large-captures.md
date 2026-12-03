@@ -1,0 +1,163 @@
+# Interrupted and large captures
+
+A big site, a bucket with millions of keys or a channel with years of messages takes hours
+or days. This page covers how to estimate a capture, stop and resume it, limit it, look
+inside a running crawl and keep big files manageable.
+
+## Estimate before you start
+
+```bash
+maruvan run project.yaml --dry-run
+```
+
+`--dry-run` downloads nothing and prints the plan as JSON: the project, the strategy, an
+estimate where the strategy can make one (pages from sitemaps, files and bytes of an
+export) and warnings. For `web.site.http` the plan includes the crawl rules after expansion:
+scope, hosts, ignore sets, robots policy and limits.
+
+## Stop and resume
+
+Stop a run with Ctrl+C or `SIGTERM`. Maruvan closes the WARC file and saves the state, then
+exits with code 130:
+
+```
+interrupted; run the same command again to resume
+```
+
+Run the same command again to continue:
+
+```bash
+maruvan run project.yaml
+```
+
+This works even after `kill -9` or a power cut. How it works:
+
+- A capture is written to `<capture>.partial/` in the storage, with `maruvan-resume.json`
+  and the strategy state under `.tmp/`. Only a finished capture is renamed to its final
+  folder.
+- A strategy with the `resumable` capability continues from its state: the crawl queue,
+  the last listed key, the page of a feed, the files already copied. Most strategies are
+  resumable; `file.http` and `web.page.browser` are not and start again. The
+  [strategy reference](../reference/strategies.md) lists the capabilities.
+- WARC files are never appended to after a restart. A resumed capture starts a new WARC
+  segment, and a segment with a broken tail is cut back to its last complete record.
+- A capture resumes only with the same strategy and the same options. If you changed the
+  options, the interrupted capture is kept as `<capture>.abandoned/` and a new one starts.
+
+To start over instead of resuming:
+
+```bash
+maruvan run project.yaml --fresh
+```
+
+`--fresh` keeps the interrupted capture as `.abandoned` and starts a new one.
+
+Only one run of a project at a time: a second `maruvan run` of the same project stops with
+exit code 6 (conflict).
+
+## See the captures of a project
+
+```bash
+maruvan captures list example-news
+```
+
+The status of each capture:
+
+| Status | Meaning |
+|---|---|
+| `complete` | Finished; items that failed, if any, are listed in `data/logs/` or `data/web/logs/` |
+| `partial` | Finished, but stopped early, for example by a limit; see `coverage` in the manifest |
+| `interrupted` | Stopped before it finished; the next `maruvan run` resumes it |
+| `abandoned` | An interrupted capture that will not be resumed |
+
+```bash
+maruvan captures show example-news
+```
+
+`maruvan captures show` prints a summary of the latest capture, or of a capture given by
+id or path: status, strategy, times, size, entities. With `--json` it prints the provenance
+manifest (`maruvan.json`). Add `--json` to either command for scripts.
+
+## Limits
+
+Limits are options of each strategy, not a common section. Two kinds work differently:
+
+- **Stopping limits** end the capture early: `max_pages`, `max_bytes`, `max_duration`,
+  `max_files`, `max_total_bytes` and `max_messages`. The capture is finished, not thrown
+  away: its status is `partial` and `maruvan run` exits with code 3.
+- **Filters** leave some items out and the status stays `complete`: `max_depth`,
+  `max_file_bytes`, `max_revisions`, `date_from` and `date_to`.
+
+`max_bytes` of `file.http` is different: a larger file stops the run with exit code 2 and
+nothing is saved.
+
+| Strategy | Limits (defaults) |
+|---|---|
+| `web.site.http` | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_depth` (0, unlimited), `max_file_bytes` (500 MB) |
+| Wiki strategies | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_revisions` (0, all) |
+| `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (no limit by default), `max_depth` (30, not for S3) |
+| `telegram.channel.preview` | `max_messages`, `date_from`, `date_to` |
+| `file.http` | `max_bytes` |
+
+Sizes accept bytes or strings such as `500MB` and `5 GB`; durations accept `30s`, `90m`,
+`12h`. The `limits` section of `project.yaml` is accepted by the format but not applied
+yet: set limits in `strategy.options`. See the
+[project file reference](../reference/project-file.md).
+
+`web.site.http` also pauses while free memory is below `min_free_memory` (default 200 MB;
+`0` turns the check off), and the import strategies check free disk space before they copy.
+
+## Look inside the crawl queue
+
+A `web.site.http` crawl keeps its queue while it runs and while it is interrupted. If the
+page count grows and grows, look for a trap:
+
+```bash
+maruvan captures queue example-news --group-by prefix
+```
+
+```bash
+maruvan captures queue example-news --status queued --host example.org --limit 100
+```
+
+- `--status`: `queued`, `active`, `done`, `failed` or `skipped`.
+- `--host`: only URLs of this `host[:port]`.
+- `--group-by`: a summary by `host` or by path `prefix`.
+- `--limit` (default 50): URLs or groups to show.
+
+Reading the queue never changes it. When you find a trap, stop the run, add an `exclude`
+pattern or an [ignore set](websites.md#traps-and-noise), and start again with `--fresh`
+(changed options do not resume). The queue is gone once the capture finishes; its record
+stays in `data/web/logs/crawl.log.tsv` and `skipped.tsv`.
+
+## Where big files go
+
+Strategies that save files share two options:
+
+| `payload_policy` | File body |
+|---|---|
+| `auto` (default) | In `data/files/` and in WARC up to `payload_threshold` (default 100 MB); larger files only in `data/files/` |
+| `both` | In `data/files/` and in WARC |
+| `files-only` | Only in `data/files/`; WARC keeps the request and a `metadata` record with the response headers, size, sha256 and the file's place in the package |
+| `warc-only` | Only in WARC |
+
+They apply to `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+`cloud.yandex_disk.public` and the uploaded files of the wiki strategies. With `auto`, a 2 GB video is stored once, as a
+file, instead of twice.
+
+Web strategies keep everything in WARC; `max_file_bytes` cuts larger bodies and marks the
+record truncated, and `skip_types` leaves out video, archives or disk images entirely. Inside
+one capture, a body that repeats an earlier one is stored once as a WARC `revisit` record.
+
+## Run it in the background
+
+A long capture can run under `nohup`, `tmux` or a service manager. `SIGTERM` stops it the
+same way as Ctrl+C, so the next run resumes. For machine-readable progress, see
+[automation](automation-and-agents.md).
+
+## Related
+
+- [`maruvan run`](../reference/cli.md#maruvan-run)
+- [`maruvan captures queue`](../reference/cli.md#maruvan-captures-queue)
+- [Exit codes](../reference/machine-interface.md#exit-codes)
+- [The capture package](../concepts/capture-package.md)

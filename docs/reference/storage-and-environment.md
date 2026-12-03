@@ -1,0 +1,113 @@
+# Storage and environment
+
+Where Maruvan keeps projects, captures and credentials, and the environment variables it
+reads.
+
+## Storage root
+
+Every registered project and its captures live under one storage root:
+
+| OS | Default storage root |
+|---|---|
+| macOS | `~/Library/Application Support/maruvan/storage` |
+| Linux | `~/.local/share/maruvan/storage` (or `$XDG_DATA_HOME/maruvan/storage`) |
+| Windows | `%LOCALAPPDATA%\maruvan\storage` |
+
+To use another folder, for example an external disk, pass `--storage DIR` to `run`,
+`export` and `captures`, or set `MARUVAN_STORAGE`. `maruvan run` prints the project folder
+and the capture folder when it starts.
+
+## Layout
+
+```text
+<storage-root>/
+└── collections/
+    └── <collection>/                      default: "default"
+        └── projects/
+            └── <project-name>/
+                ├── project.yaml           stored copy of the project file, with its id
+                ├── .maruvan-sync.json     checksum of the external file at the last run
+                ├── .lock                  present while a run is active
+                └── captures/
+                    ├── 20261203T073108Z-cap_01M8XD0VM8EYA7FJSX008WZ8Q4/            finished
+                    └── 20261204T090000Z-cap_01M8YA2B3C4D5E6F7G8H9J0KMN.partial/    running or interrupted
+```
+
+- A **collection** groups projects; it comes from the `collection` field of the project
+  file.
+- A **project folder** is named after the project's `name`.
+- A **capture folder** is named `<UTC start time>-<capture id>`. While the capture runs or
+  after it was interrupted, the name ends with `.partial`; the folder holds
+  `maruvan-resume.json` and the strategy's working state in `.tmp/`. When the capture ends,
+  the folder is finalized and renamed atomically. An interrupted capture that cannot be
+  resumed (other options, or `--fresh`) is renamed to `.abandoned` and kept.
+- Only one run of a project can be active at a time. A second run exits with code 6. If a
+  run died and left `.lock` behind, Maruvan removes the stale lock when the process that
+  held it is gone.
+
+The content of a finished capture is described in
+[The capture package](../concepts/capture-package.md).
+
+**Planned:** the full layout of the [specification](../02-technical-specification.md)
+(section 9.1, in Russian) adds a catalog database `maruvan.db`, a search index, shared
+`blobs/` for deduplication across captures, `exports/` and `trash/`. See the
+[roadmap](../roadmap.md).
+
+## Writing outside the storage
+
+`maruvan run project.yaml --no-register --output DIR` writes the package into `DIR` and does
+not touch the storage. Use it for one-off captures or when another system manages the
+files.
+
+## Credentials folder
+
+Browser profiles and client certificates are kept next to the storage, in folders only
+your OS user can open (mode `0700`):
+
+| OS | Default credentials folder |
+|---|---|
+| macOS | `~/Library/Application Support/maruvan/credentials` |
+| Linux | `~/.local/share/maruvan/credentials` |
+| Windows | `%LOCALAPPDATA%\maruvan\credentials` |
+
+```text
+credentials/
+├── browser_profiles/<name>/     browser profile with a login (browser_profile:<name>)
+└── client_certs/<name>/         PEM certificate and key (client_cert:<name>)
+```
+
+Manage them only with `maruvan auth`: see [Logins and client certificates](../guides/logins-and-certificates.md).
+
+## Tools folder
+
+External tools that strategies run as separate programs are looked up first in a managed
+tools folder, then on `PATH`:
+
+| OS | Default tools folder |
+|---|---|
+| macOS | `~/Library/Application Support/maruvan/tools` |
+| Linux | `~/.local/share/maruvan/tools` |
+| Windows | `%LOCALAPPDATA%\maruvan\tools` |
+
+```text
+tools/
+└── <tool>/
+    └── <version>/          a uv or venv environment (bin/ or Scripts\) or the binary itself
+```
+
+The newest supported version wins. Maruvan does not install tools into it by itself; put a
+tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
+
+## Environment variables
+
+| Variable | Meaning |
+|---|---|
+| `MARUVAN_STORAGE` | Storage root; same as `--storage` |
+| `MARUVAN_CREDENTIALS_DIR` | Credentials folder. Meant for tests and isolated setups; tests never use the real one |
+| `MARUVAN_TOOLS_DIR` | Managed tools folder, for tests and portable installations |
+| `MARUVAN_CRED_<NAME>` | The secret of a credential: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
+| `MARUVAN_CRED_<NAME>_FILE` | Path to a file with the secret of `app_password:<name>` or `api_key:<name>`, used when `MARUVAN_CRED_<NAME>` is not set |
+| Any `VAR` in `${VAR}` | Substituted into string values of the project file at run time; see [Project file](project-file.md#environment-variables) |
+
+The standard proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) apply to HTTP
+requests unless the project sets `network.proxy` or `network.host_overrides`.
