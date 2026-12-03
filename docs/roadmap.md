@@ -13,8 +13,12 @@ Last updated: 2026-12-03, development version `0.1.0.dev0`.
 Release 0.1 is in progress. Working today:
 
 - **CLI**: `version`, `describe`, `detect`, `project new`, `project validate`, `run`,
-  `captures list|show|queue`, `export`, `auth login|add|list|logout`; `--json` everywhere,
-  stable exit codes, a JSON event stream. See [Command line](reference/cli.md).
+  `captures list|show|queue`, `export`, `auth login|add|list|logout`, `tools status`;
+  `--json` everywhere, stable exit codes, a JSON event stream. See
+  [Command line](reference/cli.md).
+- **Agent skill** for Claude and other agents in `integrations/agent/skill/`, with test
+  requests for its acceptance ([ADR-0014](adr/0014-agent-integration.md)). See
+  [Automation and AI agents](guides/automation-and-agents.md#the-agent-skill).
 - **Detection** of files, websites and pages, WordPress (with a size estimate), MediaWiki,
   DokuWiki, Confluence, XWiki, Wiki.js, Telegram channels, posts and accounts, FTP, S3
   buckets, Nextcloud and ownCloud shares, Yandex Disk and Google Drive links.
@@ -30,29 +34,32 @@ Release 0.1 is in progress. Working today:
 - **Credentials**: browser profiles with a login and TLS client certificates.
 - **Network**: rate limits, `robots.txt` policy, proxy, TLS settings, timeouts, extra
   headers, host overrides, bind address, jitter, cookie masking.
-- **Export**: WACZ, BagIt ZIP, JSON Lines.
+- **Export**: WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view that opens without
+  Maruvan; a warning about personal data before exports that may hold it.
+- **External tools**: an adapter that runs tools such as `readpst` as separate programs,
+  checks their versions and reports them in `maruvan tools status` and `describe`.
 
 ## 0.1 — CLI and agent skill
 
 Still to come in 0.1:
 
-- An **agent skill** for Claude and other AI agents: ask in plain words, review the options
-  and the estimate, confirm, get the capture ([ADR-0014](adr/0014-agent-integration.md)).
 - **WordPress** through the REST API and as a hybrid of API and web copy
-  (`cms.wordpress.api`, `cms.wordpress.hybrid`; wparc).
+  (`cms.wordpress.api`, `cms.wordpress.hybrid`; wparc, already known to
+  `maruvan tools status`).
 - **Telegram with an account** over MTProto (`telegram.channel.mtproto`,
   [ADR-0003](adr/0003-telegram-client.md)).
-- **Yandex Disk** and **Google Drive** public links (`cloud.yandex_disk.public`,
-  `cloud.gdrive.public`).
+- **Yandex Disk** and **Google Drive** public links (`cloud.yandex_disk.public` with
+  ydiskarc, `cloud.gdrive.public`).
 - **Batch mode**: one project per link from a list.
 - `project export` and `project import`, integrity checks (`verify`), rebuilding the
   catalog (`reindex`).
-- A **static HTML viewer** inside each package.
 - Publishing on PyPI: `uv tool install maruvan`.
 
 ## 0.2 — agents and monitoring
 
-- **MCP server** and a **Claude Code plugin** with an `/archive` command.
+- **MCP server** and a **Claude Code plugin** with an `/archive` command; a skill archive
+  for Claude.ai.
+- Installing and updating external tools: `maruvan tools install|update`.
 - A local viewer: `maruvan view`, citation lines for captures.
 - A headless **server**: API and scheduler.
 - **Schedules and incremental captures**, comparison of captures, tracking of deletions.

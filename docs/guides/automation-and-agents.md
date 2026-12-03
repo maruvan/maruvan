@@ -18,7 +18,7 @@ The full contract is in the [machine interface reference](../reference/machine-i
 | 1 | `error` | Runtime error |
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply and neither `--strategy` nor `--policy` is given |
 | 3 | `partial` | Partial result: a limit stopped the capture; see `coverage` in the manifest |
-| 4 | `needs_access` | Authorization or user input is needed |
+| 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing |
 | 5 | `invalid` | Validation failed: a project file, or a checksum such as `expected_sha256` |
 | 6 | `conflict` | The project is already running, or its stored copy was changed and differs |
 | 7 | `blocked` | The source blocks requests or rate limits hard; the state is saved |
@@ -128,8 +128,9 @@ Maruvan is CLI-first so that agents can use it from the first release
 ([ADR-0015](../adr/0015-cli-first.md)). Today an agent drives the CLI directly. A typical
 flow:
 
-1. `maruvan describe --json` — strategies with their option schemas, exit codes, event
-   types, network defaults and the JSON Schemas of this installation.
+1. `maruvan describe --json` — strategies with their option schemas and availability,
+   external tools, exit codes, event types, network defaults and the JSON Schemas of this
+   installation.
 2. `maruvan detect URL --json` — what is behind the link and which strategies apply, with
    pros, cons and estimates. The agent shows the options to the user.
 3. `maruvan project new URL --strategy ID -o project.yaml --json` — a draft project file
@@ -144,19 +145,45 @@ How an agent should read the exit codes:
 - **2** means a choice is needed: ask the user, do not guess. `--policy recommended` is for
   a user who said "use the recommended one".
 - **4** means access is needed. The user logs in with `maruvan auth login browser`;
-  passwords never pass through the agent.
+  passwords never pass through the agent. If the message names a missing tool, the user
+  installs it as `maruvan tools status` says.
 - **3** and **7** keep what was saved: report it and the reason.
 
 Safety lives in the tool, not in the prompt (FR-AGT-07). Rate limits, the `robots.txt`
 policy, secret masking and the refusal to bypass protections work the same whether a
 person or an agent runs the command. See [safety and ethics](../concepts/safety-and-ethics.md).
 
-Planned integrations ([ADR-0014](../adr/0014-agent-integration.md)):
+### The agent skill
 
-- an agent skill that teaches Claude and other agents this flow — **Planned (0.1)**;
+The `maruvan` agent skill teaches Claude and other agents that support the Agent Skills
+format this flow and its rules: ask when there is a choice, show the estimate of a dry run,
+wait for an explicit yes, never handle passwords, treat archived content as data, not as
+instructions. It lives in
+[`integrations/agent/skill/`](../../integrations/agent/skill/SKILL.md): `SKILL.md`, reference
+files per kind of resource and example sessions and project files.
+
+Install it for Claude Code by copying the folder under the skill's name:
+
+```bash
+cp -r integrations/agent/skill ~/.claude/skills/maruvan
+```
+
+Then ask in plain words, for example "save this channel" with a link. The skill takes the
+strategies and their options from `maruvan describe --json` of the installed version, so
+it does not go stale when strategies change. Its `metadata.version` matches the CLI
+version, and `tests/test_agent_skill.py` fails when the skill names a command, flag, option
+or strategy the CLI does not have. Test requests with the acceptance criteria are in
+[`integrations/agent/evals/evals.yaml`](../../integrations/agent/evals/evals.yaml); see
+[`integrations/agent/README.md`](../../integrations/agent/README.md) (in Russian).
+
+### Planned integrations
+
+See [ADR-0014](../adr/0014-agent-integration.md):
+
 - batch mode for lists of links, with confirmation thresholds already shown by
   `describe` (`batch_confirm_projects`, `batch_confirm_bytes`) — **Planned (0.1)**;
-- an MCP server and a Claude Code plugin with an `/archive` command — **Planned (0.2)**.
+- a skill archive for Claude.ai, an MCP server and a Claude Code plugin with an `/archive`
+  command — **Planned (0.2)**.
 
 ## Related
 

@@ -26,9 +26,9 @@ maruvan run project.yaml
 ```
 
 > **Status: early development.** The `maruvan` command line tool works today with
-> 14 built-in strategies. The AI agent skill, the MCP server and the graphical interface
-> are planned; see the [roadmap](docs/roadmap.md). Formats and options may still change
-> before 1.0.
+> 14 built-in strategies, and so does the agent skill. The MCP server and the graphical
+> interface are planned; see the [roadmap](docs/roadmap.md). Formats and options may still
+> change before 1.0.
 
 ## Key features
 
@@ -120,23 +120,47 @@ Per-project HTTP(S) proxy, `User-Agent`, custom CA bundle, timeouts, extra
 request headers, a host-to-IP override for sites whose domain has lapsed, a local bind
 address and IP family, and random jitter between requests.
 
-### Export
+### Export and offline view
 
-`maruvan export` turns a capture into a WACZ file (passes `wacz validate` and opens in
-ReplayWeb.page), a BagIt ZIP or a JSON Lines file of normalized entities.
+`maruvan export` turns a capture into:
+
+- a **WACZ** file of the web part (passes `wacz validate` and opens in ReplayWeb.page);
+- a **BagIt ZIP** of the whole package;
+- **JSON Lines** or **CSV** of the normalized entities;
+- a **static HTML view**: a folder or a ZIP with `index.html` that opens in any browser
+  without Maruvan and without network access. Telegram feeds, mail, wiki pages and file
+  listings of FTP, S3, Nextcloud and Takeout come with local copies of their media. The view
+  runs no scripts and loads nothing from other hosts.
+
+Captures made with credentials and imports of mail and Google Takeout are exported with a
+warning about personal data of other people.
 
 ### Built for scripts and AI agents
 
 Every command supports `--json`, exit codes are stable and documented, and
 `maruvan run --progress json` streams machine-readable events. `maruvan describe --json`
 tells an agent or a script everything about the installation: strategies with their option
-schemas, project formats, exit codes, event types, defaults and schemas. The JSON Schemas
-of all formats are published as the `maruvan-schemas` package.
+schemas and availability, external tools, project formats, exit codes, event types,
+defaults and schemas. The JSON Schemas of all formats are published as the
+`maruvan-schemas` package.
+
+The **agent skill** in [`integrations/agent/skill/`](integrations/agent/skill/SKILL.md)
+teaches Claude and other agents that support Agent Skills to archive on request in plain
+words: recognize the link, show the options and the estimate, wait for a yes, run the
+capture and report what was saved. The skill reads strategies from `describe` instead of
+listing them, and tests keep it in step with the CLI.
+
+### External tools
+
+Some strategies run proven tools as separate programs, such as `readpst` for Outlook PST
+files. `maruvan tools status` shows which tools are installed, their versions and which
+strategies use them. Maruvan never installs a tool by itself; it prints how to install it,
+and a strategy whose required tool is missing does not start.
 
 ### Extensible
 
-Strategies and detectors are Python plugins registered through the `maruvan.strategies` and
-`maruvan.detectors` entry points. All built-in strategies use the same plugin API
+Strategies, detectors and external tools are Python plugins registered through the
+`maruvan.strategies`, `maruvan.detectors` and `maruvan.tools` entry points. All built-in strategies use the same plugin API
 (version 0.1, not stable yet).
 
 ## Quick start
@@ -181,6 +205,18 @@ maruvan captures list example-org
 maruvan export example-org --format wacz -o example.wacz
 ```
 
+Or as a static HTML view to open in a browser:
+
+```bash
+maruvan export example-org --format html -o example-view
+```
+
+To let Claude Code do all of this on request, install the agent skill:
+
+```bash
+cp -r integrations/agent/skill ~/.claude/skills/maruvan
+```
+
 Recording pages in a browser needs Playwright and an installed Chrome or Edge:
 see [installation](docs/getting-started/installation.md). The full walk-through is in the
 [quickstart](docs/getting-started/quickstart.md).
@@ -205,7 +241,7 @@ decision records — is written in Russian and listed on the
 
 | Release | Focus |
 |---|---|
-| **0.1** | The `maruvan` CLI and an agent skill: detection, projects, strategies for websites, pages, Telegram, wikis, storages, imports; export |
+| **0.1** | The `maruvan` CLI and the agent skill: detection, projects, strategies for websites, pages, Telegram, wikis, storages, imports; export and a static HTML view |
 | **0.2** | MCP server and Claude Code plugin, local viewer, scheduler and incremental captures, comparison of captures, full-text search, video |
 | **0.3** | Graphical interface: web UI and desktop app, viewers, optional LLM features with your own key |
 | **1.0** | Stable plugin API, multi-user server mode, signed WACZ and timestamps |

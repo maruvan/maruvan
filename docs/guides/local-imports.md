@@ -117,9 +117,10 @@ Options that matter:
 
 ### PST and OST files
 
-PST and OST files are converted by `readpst` from libpst, which must be on `PATH`.
-`readpst` is GPL software, so Maruvan runs it as a separate program and never bundles it.
-Install it with one of:
+PST and OST files are converted by `readpst` from libpst. Maruvan looks for it in the
+[managed tools folder](../reference/storage-and-environment.md#tools-folder), then on `PATH`.
+`readpst` is GPL software, so Maruvan runs it as a separate program and never bundles or
+installs it. Install it with one of:
 
 ```bash
 brew install libpst
@@ -133,8 +134,14 @@ apt install pst-utils
 dnf install libpst
 ```
 
-Or convert the file to mbox yourself. Without `readpst`, a PST source stops the run with
-these instructions.
+Or convert the file to mbox yourself. Check that Maruvan finds it:
+
+```bash
+maruvan tools status readpst
+```
+
+`readpst` is an optional tool of `import.mail`: mbox, EML, EMLX and Maildir need nothing
+else. Without `readpst`, a PST source stops the run with these instructions.
 
 What you get:
 

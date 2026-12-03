@@ -18,14 +18,23 @@ Capabilities:
 - `warc_output` — the HTTP exchanges are recorded in WARC files.
 - `needs_browser` — the strategy drives an installed Chrome, Edge or Chromium.
 
+Requirements:
+
+- `browser` — Playwright and an installed browser
+  (see [installation](../getting-started/installation.md#optional-browser-recording)).
+- `tool:NAME` — an external program that the strategy runs as a separate process.
+  `maruvan tools status` shows whether it is installed; Maruvan never installs it.
+  A required tool must be present for the strategy to start; an optional one is used
+  only when it is installed.
+
 ## Overview
 
-| Strategy | What it saves | Resource types | Capabilities | Extra |
+| Strategy | What it saves | Resource types | Capabilities | Requires |
 |---|---|---|---|---|
 | [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `resumable`, `warc_output` | — |
 | [`file.http`](#filehttp) | File by URL | `file` | `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
-| [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | — |
+| [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
 | [`storage.ftp`](#storageftp) | FTP: folder or file | `ftp` | `resumable`, `warc_output` | — |
 | [`storage.s3.public`](#storages3public) | Public S3 bucket | `storage.s3` | `resumable`, `warc_output` | — |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram channel without an account (web preview) | `telegram.channel` | `resumable`, `warc_output` | — |
@@ -96,6 +105,7 @@ Capabilities:
 - Version: `0.1.0`
 - Resource types: `export.mail`
 - Capabilities: `resumable`
+- Uses when installed: `tool:readpst`
 
 | Option | Type | Default | Description |
 |---|---|---|---|
@@ -173,7 +183,7 @@ Capabilities:
 - Version: `0.1.0`
 - Resource types: `web.page`
 - Capabilities: `needs_browser`, `warc_output`
-- Needs the optional extras: `browser`
+- Requires: `browser`
 
 | Option | Type | Default | Description |
 |---|---|---|---|

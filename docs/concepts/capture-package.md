@@ -44,8 +44,8 @@ records:
 - the project: id, name, title, collection, the sha256 of the project copy, the input URL
   or path, the canonical URL, resource type and scope;
 - the strategy: id, version and the options as they were applied;
-- software: Maruvan, Python, the strategy package and libraries, and tools such as the
-  browser;
+- software: Maruvan, Python, the strategy package and libraries, the browser and the
+  external tools that ran, with their versions;
 - `started_at`, `finished_at` and `status`;
 - `stats` (requests, bytes, entities) and `coverage` (what was saved completely and why a
   capture stopped early);
@@ -80,7 +80,8 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `wiki/` | `site.json`, `pages.jsonl`, `revisions.jsonl.gz`, `files.jsonl`; MediaWiki also `dump.xml.gz` and `logs.jsonl.gz` | `wiki.*` |
 | `mail/<folder>/` | One EML file per message, in the mail folder structure | `import.mail` |
 | `source/` | mbox and PST files kept whole | `import.mail` (with `keep_source`) |
-| `logs/` | Strategy logs, such as `skipped.tsv` and `readpst.log` | `import.mail`, `import.google.takeout` |
+| `raw/<tool>/` | Native output of an external tool | strategies that run external tools |
+| `logs/` | Strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | `import.mail`, `import.google.takeout`, strategies that run external tools |
 | `normalized/` | `entities.jsonl.gz`: normalized entities | all strategies that produce entities |
 
 What each strategy saves, in detail: [guides](../guides/README.md).

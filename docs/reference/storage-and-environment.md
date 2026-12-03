@@ -78,12 +78,33 @@ credentials/
 
 Manage them only with `maruvan auth`: see [Logins and client certificates](../guides/logins-and-certificates.md).
 
+## Tools folder
+
+External tools that strategies run as separate programs are looked up first in a managed
+tools folder, then on `PATH`:
+
+| OS | Default tools folder |
+|---|---|
+| macOS | `~/Library/Application Support/maruvan/tools` |
+| Linux | `~/.local/share/maruvan/tools` |
+| Windows | `%LOCALAPPDATA%\maruvan\tools` |
+
+```text
+tools/
+└── <tool>/
+    └── <version>/          a uv or venv environment (bin/ or Scripts\) or the binary itself
+```
+
+The newest supported version wins. Maruvan does not install tools into it by itself; put a
+tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
+
 ## Environment variables
 
 | Variable | Meaning |
 |---|---|
 | `MARUVAN_STORAGE` | Storage root; same as `--storage` |
 | `MARUVAN_CREDENTIALS_DIR` | Credentials folder. Meant for tests and isolated setups; tests never use the real one |
+| `MARUVAN_TOOLS_DIR` | Managed tools folder, for tests and portable installations |
 | `MARUVAN_CRED_<NAME>` | Passphrase of the encrypted key of `client_cert:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
 | Any `VAR` in `${VAR}` | Substituted into string values of the project file at run time; see [Project file](project-file.md#environment-variables) |
 

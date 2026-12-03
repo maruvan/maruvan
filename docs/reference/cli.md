@@ -146,10 +146,10 @@ What `run` does:
 4. Resumes an interrupted capture of the project if there is one, or starts a new one.
 5. Writes the package to a `.partial` folder and renames it when done.
 
-Exit codes: 0 complete, 3 partial (the capture stopped early, for example at a limit; see
-`coverage` in the manifest), 5 invalid
-project, 6 conflict or the project is already running, 7 blocked by the source, 130
-interrupted with Ctrl+C. Run the same command again to resume after 7 or 130.
+Exit codes: 0 complete; 3 partial (the capture stopped early, for example at a limit; see
+`coverage` in the manifest); 4 a required external tool is missing; 5 invalid project;
+6 conflict or the project is already running; 7 blocked by the source; 130 interrupted
+with Ctrl+C. Run the same command again to resume after 7 or 130.
 
 ## maruvan captures list
 
@@ -203,7 +203,7 @@ maruvan captures queue example-org --group-by prefix
 
 ## maruvan export
 
-Export a capture to a single file.
+Export a capture: to a single file, or to a static HTML view.
 
 ```bash
 maruvan export example-org --format wacz -o example-org.wacz
@@ -212,13 +212,40 @@ maruvan export example-org --format wacz -o example-org.wacz
 | Argument or option | Meaning |
 |---|---|
 | `TARGET` | Capture id, project name (its latest capture) or a path |
-| `--format wacz\|bagit\|jsonl` | `wacz` for web captures, `bagit` (a ZIP of the whole package, the default) for any capture, `jsonl` for normalized entities |
-| `-o`, `--output FILE` | Output file; by default `<project>-<timestamp>.<wacz\|zip\|jsonl>` in the current folder |
+| `--format FORMAT` | `wacz` for web captures; `bagit` (a ZIP of the whole package, the default) for any capture; `jsonl` or `csv` for normalized entities; `html` for a static HTML view |
+| `-o`, `--output PATH` | Output file. For `html`, a folder, or a ZIP if the path ends in `.zip`. By default `<project>-<timestamp>.<wacz\|zip\|jsonl\|csv>`, or a folder `<project>-<timestamp>-view`, in the current folder. Never inside the capture |
+| `--files` / `--no-files` | `html` only: copy the media and files the entities point to into the view (the default) or leave them out |
 | `--storage DIR`, `--collection NAME` | Where to look |
-| `--json` | Machine-readable output |
+| `--json` | `path`, `format`, `bytes`, `capture`, `warnings` |
 
-A capture made with credentials prints a warning: it may contain personal data of other
-people, so check it before sharing.
+Before exporting a capture made with credentials, or an import of a personal archive
+(`import.mail`, `import.google.takeout`), the command warns that it may contain personal
+data of other people. What each format holds: [Export](../guides/export.md).
+
+## maruvan tools status
+
+Show the external tools that strategies run as separate programs (such as `readpst`,
+`wparc`, `ydiskarc`): whether each one is installed, its version and source, its license,
+how to install it and which strategies use it.
+
+```bash
+maruvan tools status
+```
+
+```bash
+maruvan tools status readpst --json
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | One tool; all tools by default |
+| `--json` | Machine-readable output, with the managed tools folder in `tools_dir` |
+
+Tools are looked up in the managed tools folder (see
+[Storage and environment](storage-and-environment.md#tools-folder)), then on `PATH`.
+Maruvan never installs a tool by itself. With `NAME` of a tool that is not usable, the exit
+code is 4. A strategy whose required tool is missing does not start: `maruvan run` exits
+with code 4 and the install hint.
 
 ## maruvan auth login
 
@@ -294,4 +321,4 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 batch creation of projects from a list of links, `project export` and `project import`,
-`verify`, `reindex`, `view`, a scheduler and the server.
+`verify`, `reindex`, `view`, `tools install` and `tools update`, a scheduler and the server.

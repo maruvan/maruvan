@@ -27,9 +27,14 @@ flowchart TB
 The workspace root (`pyproject.toml`) is not published. `pip install .` from a checkout
 installs all four packages.
 
+Outside the packages, `integrations/agent/` holds the agent skill (`skill/`: `SKILL.md`,
+references per kind of resource, examples) and its test requests (`evals/evals.yaml`). The
+skill drives the CLI and reads strategies from `maruvan describe --json`;
+`tests/test_agent_skill.py` keeps it in step with the CLI.
+
 **Planned:** `packages/maruvan-server` (REST API and scheduler, 0.2),
-`integrations/agent/` (agent skill in 0.1, MCP server and Claude Code plugin in 0.2),
-`ui/` and `desktop/` (0.3). See the [roadmap](../roadmap.md).
+`integrations/agent/plugin/` (Claude Code plugin, 0.2), `ui/` and `desktop/` (0.3). See the
+[roadmap](../roadmap.md).
 
 ## Modules of the core
 
@@ -52,7 +57,9 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `describe.py` | The `maruvan describe --json` document |
 | `registry.py` | Discovery of strategies, detectors and crawl hooks from entry points |
 | `plugin_api.py` | The plugin API: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `CrawlHook` |
-| `export.py` | Finding captures and exporting them as WACZ, BagIt ZIP or JSON Lines |
+| `export.py` | Finding captures and exporting them as WACZ, BagIt ZIP, JSON Lines or CSV; personal data warnings |
+| `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
+| `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
 | `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |
 | `exitcodes.py`, `errors.py` | `ExitCode` and the exceptions that map to it (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`) |
 | `ids.py`, `units.py`, `system.py` | Prefixed ULIDs, sizes and durations, free memory of the machine |
@@ -116,6 +123,7 @@ break the CLI.
 | `maruvan.detectors` | Detector classes | `file`, `wordpress`, `wiki`, `telegram`, `web`, … |
 | `maruvan.ignore_sets` | Named URL pattern sets for `web.site.http` (`ignore_sets` option) | Built in as YAML files in `maruvan_strategies/ignore_sets/` |
 | `maruvan.crawl_hooks` | `CrawlHook` subclasses for `web.site.http` (`hooks` option) | — |
+| `maruvan.tools` | `ToolSpec` objects of external tools that strategies run as separate programs | `readpst`, `wparc`, `ydiskarc` in `maruvan_strategies/external_tools.py` |
 
 The plugin API version is `0.1` (`PLUGIN_API_VERSION`). It is not stable until 1.0.
 How to write a strategy: [writing a strategy](writing-a-strategy.md).

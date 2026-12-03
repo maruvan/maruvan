@@ -30,6 +30,8 @@ Every command accepts `--json`. The main documents:
 | `maruvan project validate PATH --json` | Problems per file: message, field path, line, column, severity |
 | `maruvan run PATH --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `plan` (with `--dry-run`), `problems` |
 | `maruvan captures show CAPTURE --json` | The capture manifest, schema `manifest` |
+| `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (personal data warnings) |
+| `maruvan tools status --json` | External tools with their status, version and the strategies that use them |
 
 With `--json`, `maruvan run` keeps stderr quiet unless `--progress` or `--debug` is given.
 
@@ -69,7 +71,7 @@ may be added; ignore the ones you do not know.
 | 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback |
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
 | 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest | Inspect; raise limits; run again to resume if the capture is resumable |
-| 4 | `needs_access` | Authorization or user input is needed | Add credentials, then run again |
+| 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
 | 5 | `invalid` | Validation failed: a project file or a check | Fix the file |
 | 6 | `conflict` | The project is already running, the stored copy differs from the external file, or an output file exists | Wait, or use `--force` |
 | 7 | `blocked` | The source blocks requests or rate-limits hard; state is saved | Wait and run the same command again |
@@ -90,7 +92,8 @@ does not have to guess:
 | `maruvan_version` | Version of Maruvan |
 | `project_formats` | Project file versions this release reads: `["1.0", "1.1"]` |
 | `plugin_api` | Plugin API version |
-| `strategies` | Each installed strategy: `id`, `version`, `title` and `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires`, `options_schema` (JSON Schema of `strategy.options`), `plugin` (distribution) |
+| `strategies` | Each installed strategy: `id`, `version`, `title` and `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires` and `optional_requires` (`browser`, `tool:NAME`), `options_schema` (JSON Schema of `strategy.options`), `available` with `unavailable_reason` when a required tool is missing on this computer, `plugin` (distribution) |
+| `tools` | External tools: status on this computer, version, license, install hint and `used_by` (strategy, required or not); the same data as `maruvan tools status --json` |
 | `exit_codes` | `code`, `name`, `meaning` |
 | `events` | Event types |
 | `defaults` | Network defaults: `robots_policy`, `per_host_rps`, `per_host_connections`, `mask_cookies`, `timeouts`; batch confirmation thresholds |

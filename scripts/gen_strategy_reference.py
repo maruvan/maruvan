@@ -45,13 +45,22 @@ Capabilities:
   `maruvan run` (see [interrupted and large captures](../guides/large-captures.md)).
 - `warc_output` — the HTTP exchanges are recorded in WARC files.
 - `needs_browser` — the strategy drives an installed Chrome, Edge or Chromium.
+
+Requirements:
+
+- `browser` — Playwright and an installed browser
+  (see [installation](../getting-started/installation.md#optional-browser-recording)).
+- `tool:NAME` — an external program that the strategy runs as a separate process.
+  `maruvan tools status` shows whether it is installed; Maruvan never installs it.
+  A required tool must be present for the strategy to start; an optional one is used
+  only when it is installed.
 """
 
 
 def render(doc: dict[str, Any]) -> str:
     strategies = sorted(doc["strategies"], key=lambda s: s["id"])
     lines = [HEADER, "## Overview", ""]
-    lines.append("| Strategy | What it saves | Resource types | Capabilities | Extra |")
+    lines.append("| Strategy | What it saves | Resource types | Capabilities | Requires |")
     lines.append("|---|---|---|---|---|")
     for s in strategies:
         lines.append(
@@ -62,7 +71,7 @@ def render(doc: dict[str, Any]) -> str:
                     _cell(_en(s["title"])),
                     ", ".join(f"`{t}`" for t in s["resource_types"]),
                     ", ".join(f"`{c}`" for c in s["capabilities"]) or "—",
-                    ", ".join(f"`{r}`" for r in s["requires"]) or "—",
+                    _requirements(s) or "—",
                 ]
             )
             + " |"
@@ -81,8 +90,10 @@ def _strategy(s: dict[str, Any]) -> list[str]:
         f"- Capabilities: {', '.join(f'`{c}`' for c in s['capabilities']) or '—'}",
     ]
     if s["requires"]:
-        extras = ", ".join(f"`{r}`" for r in s["requires"])
-        facts.append(f"- Needs the optional extras: {extras}")
+        facts.append(f"- Requires: {', '.join(f'`{r}`' for r in s['requires'])}")
+    if s.get("optional_requires"):
+        optional = ", ".join(f"`{r}`" for r in s["optional_requires"])
+        facts.append(f"- Uses when installed: {optional}")
     if s.get("experimental"):
         facts.append("- Experimental: the options and the output may change")
     lines.extend([*facts, ""])
@@ -96,6 +107,12 @@ def _strategy(s: dict[str, Any]) -> list[str]:
         lines.append(f"| `{name}` | {_type(prop)} | {_default(prop)} | {description} |")
     lines.append("")
     return lines
+
+
+def _requirements(s: dict[str, Any]) -> str:
+    items = [f"`{r}`" for r in s["requires"]]
+    items += [f"`{r}` (optional)" for r in s.get("optional_requires") or ()]
+    return ", ".join(items)
 
 
 def _type(prop: dict[str, Any]) -> str:

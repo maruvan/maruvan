@@ -2,13 +2,16 @@
 
 Every capture is already a BagIt bag in open formats: you can copy its folder from the
 storage as it is. `maruvan export` packs a capture into one file for sharing, for a web
-archive player or for data analysis.
+archive player or for data analysis, or builds a static HTML view that opens in any
+browser.
 
 | Format | File | What it holds | For |
 |---|---|---|---|
 | `bagit` (default) | `.zip` | The whole BagIt bag of the capture, in one top-level folder | Long-term storage, handing over to an archive |
 | `wacz` | `.wacz` | The web part, `data/web/`, as WACZ 1.1.1 | Web archive players such as ReplayWeb.page |
 | `jsonl` | `.jsonl` | The normalized entities, one JSON object per line | Analysis, search, import into other tools |
+| `csv` | `.csv` | The normalized entities, one row per entity | Spreadsheets, quick analysis |
+| `html` | a folder, or `.zip` | A static HTML view of the entities with local copies of media and files | Reading the archive in a browser, without Maruvan and without network |
 
 ## Choose the capture
 
@@ -28,7 +31,9 @@ points at another storage. Interrupted captures cannot be exported until they fi
 ## Choose the file
 
 Without `-o`, the file goes to the current folder as `<project name>-<capture time>.zip`,
-`.wacz` or `.jsonl`. With `-o`, it goes where you say:
+`.wacz`, `.jsonl` or `.csv`; the HTML view becomes a folder
+`<project name>-<capture time>-view`. With `-o`, it goes where you say (but never inside
+the capture itself: a finished package is not changed):
 
 ```bash
 maruvan export example-news --format bagit -o exports/example-news.zip
@@ -50,8 +55,7 @@ only zips it; WARC files and indexes are stored uncompressed inside the ZIP, as 
 requires. For other captures the command stops: they have no web part.
 
 To view it, open the file in [ReplayWeb.page](https://replayweb.page): the site opens as it
-was, offline, in your browser. A static HTML view inside each package is
-**Planned (0.1)**, and a local viewer, `maruvan view`, is **Planned (0.2)**; see the
+was, offline, in your browser. A local viewer, `maruvan view`, is **Planned (0.2)**; see the
 [roadmap](../roadmap.md).
 
 To check the file, use py-wacz, the reference validator:
@@ -95,23 +99,65 @@ folders, messages, media, depending on the strategy. Entities follow the `entity
 Schema; see the [machine interface](../reference/machine-interface.md) and
 [the capture package](../concepts/capture-package.md).
 
-## Captures made with credentials
+## CSV
 
-If the project of a capture lists credentials, `maruvan export` warns that the capture may
-contain personal data of other people. Check it before you share the file. See
-[logins](logins-and-certificates.md).
+```bash
+maruvan export example-news --format csv -o example-news.csv
+```
+
+One row per entity, UTF-8 without BOM, quoting by RFC 4180. Nested objects are spread into
+columns such as `author_name`, `file_path` and `raw_ref_artifact`. Lists and free-form
+fields (`attachments`, `metrics`, `extra`) stay JSON strings; `null` is an empty cell.
+
+## Static HTML view
+
+```bash
+maruvan export example-channel --format html -o example-channel-view
+```
+
+```bash
+maruvan export example-channel --format html -o example-channel-view.zip
+```
+
+The view is a folder, or a ZIP with one top-level folder when `-o` ends in `.zip`. Open
+its `index.html` in any browser. It holds:
+
+- `index.html` — the project, the source, the strategy, the capture, dates, status, counts
+  of entities by kind and a table of contents;
+- feeds by kind (`messages-N.html`, `posts-N.html`, `comments-N.html`, `videos-N.html`) in
+  date order and pages (`pages-N.html`) by title, 100 items per page, with authors, dates,
+  links to the original, attachments, replies and threads;
+- `files-N.html` — every file and media item with size, type, date and sha256;
+- `other-N.html` — channels, folders, accounts and other entities;
+- `data/…` — copies of the files the entities point to, at the same paths as in the
+  package. `--no-files` leaves them out, for large file storages;
+- `maruvan-view.json` — what the view contains.
+
+The view runs no scripts and loads nothing from other hosts: styles are inline and a
+Content Security Policy forbids scripts and remote loads. Secrets in URLs are masked. An
+existing folder is replaced only if it is an earlier view.
+
+The view works best for feeds, mail, wikis and file storages. For a web capture it lists
+the saved pages; the site itself opens from the WACZ export.
+
+## Personal data warning
+
+`maruvan export` warns that a capture may contain personal data of other people when its
+project lists credentials, or when the capture is an import of a personal archive
+(`import.mail`, `import.google.takeout`). The warning goes to stderr before every export,
+into `warnings` of the `--json` result and onto the first page of the HTML view. Check the
+data before you share the file. See [logins](logins-and-certificates.md).
 
 ## For scripts
 
-With `--json`, the command prints the path, the format, the size in bytes and the capture
-folder:
+With `--json`, the command prints the path, the format, the size in bytes, the capture
+folder and the warnings:
 
 ```bash
 maruvan export example-news --format wacz --json
 ```
 
-Other export formats from the specification — CSV, a static HTML site, the Ruarxive
-profile of BagIt — are not built yet.
+The Ruarxive profile of BagIt from the specification is not built yet.
 
 ## Related
 

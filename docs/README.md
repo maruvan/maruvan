@@ -24,7 +24,7 @@ not released yet are marked **Planned** with the release they belong to; the
 ### Getting started
 
 - [Installation](getting-started/installation.md) — Python, `pip`, `uv`, optional browser
-  support, external tools.
+  support, external tools, the agent skill.
 - [Quickstart](getting-started/quickstart.md) — from a link to an archive package and a WACZ
   file in five steps.
 
@@ -44,9 +44,9 @@ project file, the options that matter and what ends up in the package.
   TLS client certificates
 - [Interrupted and large captures](guides/large-captures.md) — resume, limits, the crawl
   queue, where big files go
-- [Export](guides/export.md) — WACZ, BagIt ZIP, JSON Lines
+- [Export](guides/export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view
 - [Automation and AI agents](guides/automation-and-agents.md) — cron, CI, JSON output,
-  exit codes, agents
+  exit codes, the agent skill
 
 ### Concepts
 

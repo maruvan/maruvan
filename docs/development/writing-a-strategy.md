@@ -73,7 +73,8 @@ class FileHttp:
 | `resource_types` | Resource types the strategy can save. A type also covers its subtypes: `website` applies to `website.wordpress` |
 | `capabilities` | A subset of `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Declare only what the strategy really does: `resumable` changes how the runner treats an interrupted capture |
 | `experimental` | `True` when options or output may still change |
-| `requires` | Optional extras or tools the strategy needs, such as `("browser",)` for `web.page.browser` |
+| `requires` | Hard dependencies: `browser` (Playwright and a browser, as in `web.page.browser`) or `tool:NAME` (an external tool). Without a required tool the strategy is shown as unavailable in `describe` and `maruvan run` refuses it with exit code 4 |
+| `optional_requires` | Optional, not part of the `Strategy` protocol: tools used when they are installed, such as `("tool:readpst",)` of `import.mail` |
 | `Options` | A pydantic model of the options (below) |
 
 ### Options
@@ -265,6 +266,29 @@ class FileDetector:
 
 The real detectors are in `maruvan_strategies/detectors.py` and the subpackages
 (`wiki/detectors.py`, `ftp/detectors.py`, `s3/detectors.py`, `nextcloud/detectors.py`).
+
+## External tools
+
+A strategy may run a proven tool as a separate program instead of reimplementing it
+([ADR-0009](../adr/0009-external-tools.md), in Russian). Copyleft tools are always run this
+way ([ADR-0001](../adr/0001-license.md)). The adapter is `maruvan_core.tools`:
+
+1. Describe the tool with a `ToolSpec`: name, supported versions (`">=1.0.8,<2"`), how to
+   read its version, license, homepage, an install hint and a map of its exit codes.
+   Register it in the `maruvan.tools` entry point group; the built-in specs are in
+   `maruvan_strategies/external_tools.py`.
+2. Name it in the strategy: `requires = ("tool:wparc",)` for a tool the strategy cannot
+   work without, or `optional_requires = ("tool:readpst",)` for one it uses when present.
+3. At run time, `find_tool(spec)` looks in the managed tools folder, then on `PATH`, and
+   checks the version; `status.tool()` gives a `Tool`. `Tool.run` (async) or `run_sync`
+   runs it without a shell, writes its output to `data/logs/<tool>.log` with secrets
+   masked, maps exit codes to errors, stops it on cancel and adds it to `software` in the
+   manifest. `Tool.raw_dir(ctx)` is `data/raw/<tool>/` for the tool's native output.
+
+Maruvan never installs a tool. A missing required tool makes the strategy unavailable in
+`describe` and `maruvan run` exits with code 4 and the install hint. The real example is
+`maruvan_strategies/mail/readpst.py`. Tests use the fake tool of `tests/tool_fixture.py`,
+never a real one.
 
 ## Registering
 

@@ -95,7 +95,8 @@ Update the documentation in the same change.
 |---|---|
 | A strategy: new strategy, new or changed option, new output | Run `scripts/gen_strategy_reference.py`; the guide for that kind of source in `guides/`; the list of sources in `README.md`; the [roadmap](../roadmap.md); the catalog section in `03-strategies.md` if the result differs from its design |
 | A detector | The guide that covers the resource; [how Maruvan works](../concepts/how-it-works.md) if detection behaves differently |
-| A CLI command or option | [`reference/cli.md`](../reference/cli.md); the guides that use it; the quickstart if the first steps change |
+| A CLI command or option | [`reference/cli.md`](../reference/cli.md); the guides that use it; the quickstart if the first steps change; the agent skill in `integrations/agent/skill/` (`tests/test_agent_skill.py` checks it) |
+| An external tool | Its `ToolSpec`; [installation](../getting-started/installation.md) if users must install it; the guide of the strategy that uses it |
 | JSON output, events or exit codes | [`reference/machine-interface.md`](../reference/machine-interface.md), the schemas in `schemas/` and their examples in `tests/fixtures/`, [automation and AI agents](../guides/automation-and-agents.md) |
 | A field of `project.yaml` | [`reference/project-file.md`](../reference/project-file.md) and the `project` schema; bump the format version if the change is not only an added optional field |
 | The capture package layout or the manifest | [the capture package](../concepts/capture-package.md) and the `manifest` schema |

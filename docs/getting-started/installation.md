@@ -95,6 +95,30 @@ sudo apt install pst-utils
 sudo dnf install libpst
 ```
 
+## External tools
+
+Some strategies run other programs, such as `readpst` above. Check which tools are
+installed, their versions and which strategies use them:
+
+```bash
+maruvan tools status
+```
+
+Maruvan never installs a tool by itself: the output says how to install a missing one. It
+looks in its managed tools folder first, then on `PATH`; see
+[Storage and environment](../reference/storage-and-environment.md#tools-folder).
+
+## Optional: the agent skill
+
+To let Claude Code archive on request in plain words, copy the agent skill from the
+checkout into your skills folder:
+
+```bash
+cp -r integrations/agent/skill ~/.claude/skills/maruvan
+```
+
+See [Automation and AI agents](../guides/automation-and-agents.md#the-agent-skill).
+
 ## Where Maruvan keeps data
 
 Captures go to the storage folder:

@@ -4,7 +4,8 @@ Command line tool of Maruvan: save websites, Telegram channels, wikis, FTP serve
 buckets, Nextcloud shares, mail and Google Takeout exports into open formats (WARC/WACZ,
 BagIt, JSON Lines). Early development: `version`, `describe`, `detect`, `project new`,
 `project validate`, `run` with 14 built-in strategies, `captures list|show|queue`, `export`
-(WACZ, BagIt ZIP, JSON Lines) and `auth login|add|list|logout` work so far.
+(WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view), `auth login|add|list|logout` and
+`tools status` work so far.
 
 Documentation: [docs/README.md](https://github.com/maruvan/maruvan/blob/main/docs/README.md).
 
