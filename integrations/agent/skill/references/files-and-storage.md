@@ -75,6 +75,16 @@ ODT, ODS and ODP. Google Forms and Sites have no file to export: they are listed
   `logs/skipped.tsv` in the capture lists them with the reason. A start link that asks to
   sign in ends with exit code 4.
 
+## Outcome of FTP, S3 and Nextcloud runs
+
+- Exit code 3: some files could not be downloaded (denied, missing, network). The listing and
+  the other files are kept; `coverage.skipped` counts the `failed:*` reasons and
+  `logs/skipped.tsv` in the capture lists the files. "no file was saved" means only the
+  listing was kept, as with a bucket that lists its keys but denies every object: say so.
+- Exit code 8: the server does not answer (DNS, refused connection, TLS certificate), or the
+  start file or folder itself could not be saved. Nothing was kept; report the message. For an
+  untrusted certificate the message names the project option to set.
+
 ## Access
 
 - Only anonymous FTP, unsigned S3 listing and public shares are supported. A bucket that

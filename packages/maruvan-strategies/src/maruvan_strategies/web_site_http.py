@@ -11,7 +11,6 @@ import logging
 import random
 import re
 import sqlite3
-import ssl
 import time
 import zlib
 from collections import Counter
@@ -26,7 +25,13 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 from maruvan_core.context import JobContext
 from maruvan_core.errors import Unavailable, UsageError
 from maruvan_core.events import utc_now
-from maruvan_core.http import DEFAULT_TIMEOUTS, Captured, describe_error, error_class
+from maruvan_core.http import (
+    DEFAULT_TIMEOUTS,
+    Captured,
+    describe_error,
+    error_class,
+    untrusted_certificate,
+)
 from maruvan_core.ids import new_id
 from maruvan_core.plugin_api import (
     Assessment,
@@ -1549,23 +1554,6 @@ class Crawl:
             "deleted_detected_at": None,
             "content_hash": f"sha256:{captured.sha256}",
         }
-
-
-def untrusted_certificate(exc: BaseException) -> bool:
-    """The request failed because the server certificate did not verify."""
-    seen: set[int] = set()
-    pending: list[BaseException] = [exc]
-    while pending:
-        current = pending.pop()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        if isinstance(current, ssl.SSLCertVerificationError):
-            return True
-        if isinstance(current, BaseExceptionGroup):
-            pending.extend(current.exceptions)
-        pending.extend(e for e in (current.__cause__, current.__context__) if e is not None)
-    return False
 
 
 def _decoded(captured: Captured) -> bytes:

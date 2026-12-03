@@ -39,6 +39,8 @@ class S3Config:
     v1_only: bool = False
     closed: set[str] = field(default_factory=set)
     """Buckets whose listing is denied while objects stay readable."""
+    private: set[str] = field(default_factory=set)
+    """Buckets whose listing is public while every object is denied."""
     slow_down_once: bool = False
     """Answer the next listing request with 503 SlowDown."""
     requests: list[str] = field(default_factory=list)
@@ -83,6 +85,9 @@ class _Handler(BaseHTTPRequestHandler):
             self.listing(bucket_name, bucket, query)
             return
         obj = bucket.get(key)
+        if obj is not None and bucket_name in config.private:
+            self.error("AccessDenied", "Access Denied")
+            return
         if obj is None:
             self.error("NoSuchKey", "The specified key does not exist.")
             return

@@ -45,6 +45,8 @@ class FtpConfig:
     """Path to a byte count: send that many bytes of the file once, then drop the connection."""
     offline: bool = False
     """Close every new connection at once, as a server that went away."""
+    denied: set[str] = field(default_factory=set)
+    """Paths whose download is refused with 550, as files without read permission."""
     commands: list[str] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -218,6 +220,9 @@ class _Handler(socketserver.StreamRequestHandler):
         rest, self.rest = self.rest, 0
         if not isinstance(node, bytes):
             self.reply("550 No such file")
+            return True
+        if path in self.config.denied:
+            self.reply("550 Permission denied")
             return True
         self.reply(f"150 Opening data connection for {posixpath.basename(path)}")
         conn = self.data_connection()

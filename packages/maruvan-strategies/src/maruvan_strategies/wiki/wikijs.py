@@ -24,7 +24,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, UsageError
+from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 
 from .base import (
@@ -170,12 +170,16 @@ class WikiJsCapture(WikiCapture):
             page = await self.api.request(self.candidate.canonical_url)
             if page.status < 400:
                 config = site_config(page.text)
+        except Unreachable:
+            raise  # the server does not answer: not a question of the API address
         except MaruvanError:
             pass
         try:
             data = await self.gql("query { pages { list(limit: 1) { id } } }")
         except AccessDenied as exc:
             raise AccessDenied(f"{exc}; guests may not read the pages of this wiki") from exc
+        except Unreachable:
+            raise
         except MaruvanError as exc:
             raise UsageError(
                 f"no Wiki.js 2 GraphQL API at {self.base}/graphql ({exc}); set the strategy "
