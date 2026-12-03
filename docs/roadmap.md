@@ -24,7 +24,9 @@ Release 0.1 is in progress. Working today:
   DokuWiki, Confluence, XWiki, Wiki.js, Telegram channels, posts and accounts, FTP, S3
   buckets, Nextcloud and ownCloud shares, Yandex Disk and Google Drive links.
 - **Project files** 1.0 and 1.1 with schema validation, environment variables and
-  registration in the storage.
+  registration in the storage. `maruvan run` takes a file, a folder of project files or
+  the name of a registered project; a folder above the confirmation thresholds needs
+  `--yes`.
 - **Capture packages**: BagIt 1.0 with a WACZ layout for web data, provenance manifest,
   normalized entities, atomic finalization, resume after interruption.
 - **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
@@ -49,7 +51,6 @@ come in 0.1:
 
 - **Publishing on PyPI**: `uv tool install maruvan`.
 - **Batch mode**: one project per link from a list.
-- **Confirmation thresholds**: runs above the project or size limit need `--yes`.
 - **Resuming file downloads** after a broken connection.
 - **Telegram with an account**: a check on a real test account, and the project's own
   `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)).

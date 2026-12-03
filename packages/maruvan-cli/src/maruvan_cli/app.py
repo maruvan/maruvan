@@ -13,14 +13,23 @@ import platform
 import re
 import signal
 import sys
+import time
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 
 from maruvan_core import PROJECT_FORMATS, __version__
+from maruvan_core.batch import (
+    BatchEstimate,
+    aggregate_exit_code,
+    collect_project_files,
+    confirmation_reason,
+    estimate_batch,
+    resolve_run_target,
+)
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.credentials import (
     BROWSER_PROFILE,
@@ -59,7 +68,7 @@ from maruvan_core.project import (
     validate_project,
 )
 from maruvan_core.registry import discover_strategies
-from maruvan_core.runner import RunRequest, run_project
+from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
 from maruvan_core.transfer import export_project, import_project
@@ -115,8 +124,6 @@ QuietOption = Annotated[bool, typer.Option("-q", "--quiet", help="Show only erro
 DebugOption = Annotated[
     bool, typer.Option("--debug", help="Show HTTP requests, debug logs and tracebacks.")
 ]
-
-PROJECT_SUFFIXES = (".yaml", ".yml", ".json")
 
 
 @dataclass
@@ -201,11 +208,17 @@ def describe(json_output: JsonOption = False) -> None:
 
 @app.command()
 def run(
-    path: Annotated[Path, typer.Argument(help="Project file (project.yaml).")],
+    target: Annotated[
+        str,
+        typer.Argument(
+            help="Project file, folder of project files, or the name of a registered project."
+        ),
+    ],
     storage: Annotated[
         Path | None,
         typer.Option("--storage", envvar="MARUVAN_STORAGE", help="Storage root."),
     ] = None,
+    collection: CollectionOption = None,
     output: Annotated[
         Path | None, typer.Option("--output", help="Write the package here (with --no-register).")
     ] = None,
@@ -214,6 +227,12 @@ def run(
     ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show the plan and estimate, download nothing.")
+    ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes", help="Run a folder above the confirmation thresholds without asking."
+        ),
     ] = False,
     force: Annotated[
         bool, typer.Option("--force", help="Replace a stored copy changed since the last run.")
@@ -240,8 +259,12 @@ def run(
 ) -> None:
     """Run a project: save the resource into a new capture package.
 
-    Progress, warnings and the storage path are printed to stderr; -v shows every saved URL,
-    --debug also HTTP requests and tracebacks, -q only errors.
+    TARGET is a project file, a folder (every project file in it, one after another) or
+    the name of a registered project. A folder with more projects or a bigger size
+    estimate than the thresholds of `maruvan describe` asks for confirmation at a
+    terminal and needs --yes otherwise. Progress, warnings and the storage path are
+    printed to stderr; -v shows every saved URL, --debug also HTTP requests and
+    tracebacks, -q only errors.
     """
     if progress not in (None, "text", "json", "none"):
         typer.echo("--progress accepts only: text, json, none", err=True)
@@ -249,6 +272,10 @@ def run(
     if policy not in (None, "recommended"):
         typer.echo("--policy accepts only: recommended", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
+    try:
+        targets = resolve_run_target(target, Storage(storage or default_storage_root()), collection)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
     level = OUTPUT.level(verbose=verbose, quiet=quiet, debug=debug)
     if progress is None:
         # with --json the caller reads stdout; keep stderr quiet unless asked
@@ -260,24 +287,35 @@ def run(
         events = Emitter(json_lines_sink())
     else:
         events = Emitter(console if progress == "text" else None)
+    base = RunRequest(
+        path=targets.files[0],
+        storage_root=storage,
+        output_dir=output,
+        register=not no_register,
+        force=force,
+        dry_run=dry_run,
+        events=events,
+        policy="recommended" if policy else None,
+        fresh=fresh,
+    )
+    runs: list[tuple[Path, RunResult]] = []
     try:
-        result = run_project(
-            RunRequest(
-                path=path,
-                storage_root=storage,
-                output_dir=output,
-                register=not no_register,
-                force=force,
-                dry_run=dry_run,
-                events=events,
-                policy="recommended" if policy else None,
-                fresh=fresh,
-            )
-        )
+        if targets.batch and not dry_run and not yes:
+            _confirm_batch(targets.files, base, level=level, json_output=json_output)
+        for path in targets.files:
+            started = time.monotonic()
+            result = run_project(replace(base, path=path))
+            runs.append((path, result))
+            if not json_output:
+                _print_run(path, result, level, time.monotonic() - started)
     except KeyboardInterrupt:
         console.close()
         typer.echo("interrupted; run the same command again to resume", err=True)
+        if json_output and targets.batch:
+            _print_json(_batch_document(runs, 130))
         raise typer.Exit(130) from None
+    except typer.Exit:
+        raise
     except Exception as exc:
         console.close()
         _report_unexpected(exc, debug=level >= DEBUG, json_output=json_output)
@@ -285,20 +323,75 @@ def run(
     finally:
         console.close()
         reset_logging()
+    results = [result for _, result in runs]
+    exit_code = aggregate_exit_code(results)
     if json_output:
-        _print_json(result.to_dict())
+        _print_json(_batch_document(runs, exit_code) if targets.batch else results[0].to_dict())
+    elif targets.batch and level >= NORMAL:
+        passed = sum(1 for result in results if result.exit_code == 0)
+        typer.echo(f"{passed} of {len(results)} projects passed", err=True)
+    raise typer.Exit(exit_code)
+
+
+def _confirm_batch(files: list[Path], base: RunRequest, *, level: int, json_output: bool) -> None:
+    """FR-AGT-08: above a threshold, ask at a terminal; otherwise stop with exit code 2."""
+    estimate: BatchEstimate | None = None
+    reason = confirmation_reason(len(files), None)
+    if reason is None:
+        if level >= NORMAL and not json_output:
+            typer.echo(f"estimating {len(files)} projects", err=True)
+        estimate = estimate_batch(files, base)
+        reason = confirmation_reason(len(files), estimate)
+    if reason is None:
+        return
+    unknown = len(estimate.unknown) if estimate else len(files)
+    size = human_bytes(estimate.bytes) if estimate else "not estimated"
+    if _interactive() and not json_output:
+        typer.echo(f"{reason}: {len(files)} projects, {size}", err=True)
+        if unknown:
+            typer.echo(f"{unknown} of them have no size estimate", err=True)
+        if typer.confirm("Run them all?", default=False, err=True):
+            return
+        typer.echo("not confirmed; nothing was run", err=True)
+        raise typer.Exit(int(ExitCode.USAGE))
+    message = f"{reason}; nothing was run. Check the estimate, then run again with --yes"
+    if json_output:
+        _print_json(
+            {
+                "exit_code": int(ExitCode.USAGE),
+                "message": message,
+                "projects": [str(path) for path in files],
+                "estimate": estimate.to_dict() if estimate else None,
+                "plans": estimate.plans if estimate else [],
+                "runs": [],
+            }
+        )
     else:
-        for problem in result.problems:
-            typer.echo(_format_problem(str(path), problem.to_dict()), err=True)
-        if result.plan is not None:
-            _print_json(result.plan)
-        if result.message:
-            typer.echo(result.message, err=True)
-        if result.manifest is not None and level >= NORMAL:
-            typer.echo(_summary(result.manifest, console.elapsed()), err=True)
-        if result.capture_dir is not None:
-            typer.echo(f"saved: {result.capture_dir}")
-    raise typer.Exit(result.exit_code)
+        for path in files:
+            typer.echo(str(path), err=True)
+        typer.echo(f"{len(files)} projects, {size}", err=True)
+        typer.echo(message, err=True)
+    raise typer.Exit(int(ExitCode.USAGE))
+
+
+def _batch_document(runs: list[tuple[Path, RunResult]], exit_code: int) -> dict[str, Any]:
+    return {
+        "exit_code": exit_code,
+        "runs": [{"path": str(path), **result.to_dict()} for path, result in runs],
+    }
+
+
+def _print_run(path: Path, result: RunResult, level: int, seconds: float) -> None:
+    for problem in result.problems:
+        typer.echo(_format_problem(str(path), problem.to_dict()), err=True)
+    if result.plan is not None:
+        _print_json(result.plan)
+    if result.message:
+        typer.echo(result.message, err=True)
+    if result.manifest is not None and level >= NORMAL:
+        typer.echo(_summary(result.manifest, seconds), err=True)
+    if result.capture_dir is not None:
+        typer.echo(f"saved: {result.capture_dir}")
 
 
 def _summary(manifest: dict[str, Any], seconds: float) -> str:
@@ -612,7 +705,7 @@ def project_validate(
     json_output: JsonOption = False,
 ) -> None:
     """Check project files against the format and the options of their strategies."""
-    files, missing = _collect_project_files(paths)
+    files, missing = collect_project_files(paths)
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     results: list[dict[str, Any]] = []
     for path in files:
@@ -714,7 +807,7 @@ def project_import(
     Every file is validated first; an invalid file is not added. A project with another
     id under the same name, or a stored copy changed since its last run, is a conflict.
     """
-    files, missing = _collect_project_files(paths)
+    files, missing = collect_project_files(paths)
     target = Storage(storage or default_storage_root())
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     results = [import_project(target, path, strategies, force=force) for path in files]
@@ -799,27 +892,6 @@ def verify_command(
             typer.echo("no finished captures to verify")
     if not valid:
         raise typer.Exit(int(ExitCode.INVALID))
-
-
-def _collect_project_files(paths: list[Path]) -> tuple[list[Path], list[Path]]:
-    files: list[Path] = []
-    missing: list[Path] = []
-    for path in paths:
-        if path.is_dir():
-            files.extend(
-                sorted(
-                    p
-                    for p in path.rglob("*")
-                    if p.is_file()
-                    and p.suffix in PROJECT_SUFFIXES
-                    and not any(part.startswith(".") for part in p.relative_to(path).parts)
-                )
-            )
-        elif path.is_file():
-            files.append(path)
-        else:
-            missing.append(path)
-    return files, missing
 
 
 def _format_problem(path: str, problem: dict[str, Any]) -> str:

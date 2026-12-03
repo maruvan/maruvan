@@ -125,6 +125,15 @@ NAME. To move a project to another storage or machine, write its file with
 `maruvan project import FILE --json`; the project keeps its id, and the next run there adds
 a capture to the same project.
 
+**Several resources.** Write one project file per resource into one folder and validate
+the folder. `maruvan run DIR --dry-run --json` returns one plan per project in `runs`.
+Show the user the list with the summed estimate and ask once for the whole list. Then run
+`maruvan run DIR --yes --json --progress json` in the background: `runs` holds one result
+per project. Without `--yes`, a folder above the thresholds in `defaults`
+(`batch_confirm_projects`, `batch_confirm_bytes`) stops with exit code 2 and the estimate.
+Add `--yes` only after the user said yes to that list. A registered project also runs by
+name: `maruvan run NAME`.
+
 ## 3. Rules
 
 - **Ask when there is a choice.** Exit code 2 from `project new` or `run` means a choice is
