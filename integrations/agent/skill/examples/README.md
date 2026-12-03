@@ -12,6 +12,7 @@ Project files in [projects/](projects/), all valid for `maruvan project validate
 |---|---|---|
 | `website.yaml` | A whole site with caps and an exclusion | `web.site.http` |
 | `section.yaml` | One section of a site | `web.site.http` |
+| `wordpress.yaml` | A WordPress site as data, images only | `cms.wordpress.api` |
 | `page-browser-login.yaml` | A page behind the user's own login | `web.page.browser` |
 | `telegram.yaml` | A public channel, one year, text only | `telegram.channel.preview` |
 | `mediawiki.yaml` | A MediaWiki, current revisions | `wiki.mediawiki.api` |

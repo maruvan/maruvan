@@ -293,49 +293,92 @@ maruvan auth login browser --label work --url https://example.org/login
 ### 1.3. `cms.wordpress.api` — WordPress через REST API
 
 **Назначение.** Полная и структурированная выгрузка публичных данных WordPress:
-записей, страниц, комментариев, медиафайлов, пользователей и таксономий.
+записей, страниц, комментариев, медиафайлов, авторов и таксономий.
 
-**Применимость.** `website.wordpress` с доступным REST API.
-Если распознавание показало, что API отключён или закрыт плагином безопасности,
-стратегия неприменима и объясняет причину.
+**Применимость.** `website.wordpress` с доступным REST API в корне сайта
+(`https://DOMAIN/wp-json/`). Если распознавание показало, что API отключён или закрыт
+плагином безопасности, стратегия неприменима и объясняет причину. Неприменима и к сайту на
+нестандартном порту или WordPress в подпапке (`https://example.org/blog/`): wparc 1.0.x
+читает только `DOMAIN/wp-json/` на порту по умолчанию. Если API не подтверждён
+распознаванием, оценка ниже (0,6 вместо 0,9), а запуск сначала проверяет `/wp-json/`.
 
-**Реализация.** Адаптер к wparc (Apache-2.0).
+**Реализация.** Реализовано в 0.1, `maruvan_strategies.wordpress`. wparc (Ruarxive,
+Apache-2.0) запускается отдельным процессом через адаптер внешних инструментов (FR-STR-11,
+[ADR-0009](adr/0009-external-tools.md)): `requires: [tool:wparc]`. Maruvan не ставит wparc
+сам; без него запуск завершается с кодом 4 и подсказкой `uv tool install wparc==1.0.8`.
+Версия wparc записывается в `software` манифеста, вывод — в `logs/wparc.log` с маскированием
+секретов.
 
 | Шаг | Команда | Назначение |
 |---|---|---|
-| 1 | `wparc ping <domain>` | Проверка `/wp-json/` |
-| 2 | `wparc analyze <domain>` | Классификация маршрутов. Шаг опционален, показывается в «Подробнее» |
-| 3 | `wparc dump <domain> --index` | JSONL по всем публичным маршрутам и SQLite-индекс |
-| 4 | `wparc getfiles <domain>` | Медиафайлы из `wp_v2_media.jsonl` |
-| 5 | `wparc warc <domain> --output <path>` | WARC с записями API |
+| 1 | `wparc ping <domain>` | Проверка `/wp-json/`: 401/403 — код 4, 404/410 — код 8, 429 — код 7 |
+| 2 | `wparc dump <domain>` | JSONL по всем публичным маршрутам в `raw/wparc/<domain>/data/` |
+| 3 | `wparc getfiles <domain>` | Медиафайлы из отфильтрованного списка `wp_v2_media.jsonl` |
 
-Сопоставление параметров Maruvan и флагов wparc:
+`wparc analyze` не вызывается: классификация маршрутов не нужна для снимка. `wparc warc` не
+вызывается: он собирает WARC из уже сохранённых JSON, а не из ответов сервера, поэтому
+такой WARC не был бы записью обмена. Запись ответов API в WARC требует прокси-записи
+(FR-REC-03, 0.2). Без WARC снимок опирается на родной JSONL wparc с контрольными суммами
+BagIt.
+
+Возможности версий wparc различаются. В 1.0.8 (выпуск на PyPI) нет флагов частоты запросов,
+параллельности, входа и индекса; 1.0.9 добавляет `--rate-limit`, `-w/--workers`, `--index`
+и `getfiles -w`. Стратегия передаёт эти флаги только версии, которая их знает; версия, которую
+не удалось определить, считается 1.0.8.
 
 | Параметр Maruvan | Флаг wparc | По умолчанию |
 |---|---|---|
-| `all_routes` | `--all` / `--no-all` | `true` |
-| `workers` | `-w/--workers` | 1 для dump, 5 для getfiles |
-| `rate_limit` | `--rate-limit` | По FR-NET-05 |
+| `network.per_host_rps` | `--rate-limit 1/rps` (1.0.9+) | 2 запроса в секунду |
+| `network.per_host_connections` | `getfiles -w` (1.0.9+), верхняя граница `workers` | 2; в 1.0.8 `getfiles` всегда качает в 5 потоков |
+| `network.tls_verify` | `--no-verify-ssl` при `false` | `true` |
+| `network.proxy`, `network.ca_bundle` | переменные окружения `HTTPS_PROXY`, `REQUESTS_CA_BUNDLE` (адаптер) | из настроек сети |
+| `workers` | `dump -w` и `--index` (1.0.9+) | 1 (1–8); в 1.0.8 игнорируется с предупреждением |
 | `timeout` | `--timeout` | 360 |
-| `page_size` | `--page-size` | 100 |
-| `retry_count` | `--retry-count` | 5 |
-| `proxy` | `--proxy` | Из настроек сети |
-| `verify_tls` | `--no-verify-ssl` | `true` |
-| `app_password` | `--user`, `--password` | — (пароль приложения WordPress для закрытых данных) |
+| `page_size` | `--page-size` | 100 (1–100) |
+| `retry_count` | `--retry-count` | 5 (1–20) |
 | `download_media` | выполнять ли `getfiles` | `true` |
-| `max_media_bytes`, `media_types` | нет, нужна доработка (ТЗ, раздел 21) | 500 МБ, все типы |
+| `media_types` | список для `getfiles` фильтруется заранее | все типы; шаблоны вида `image/*`, `application/pdf` |
+| `app_password` | файл netrc (переменная `NETRC`) | — |
 
-Прогресс до доработки wparc (машиночитаемый вывод) оценивается по росту JSONL-файлов
-относительно `X-WP-Total` из распознавания.
+wparc 1.0.x всегда выгружает все маршруты (`--all`), параметра `all_routes` нет. Для wparc
+1.0.8 оценка и запуск предупреждают, что `per_host_rps` не соблюдается: API читается одним
+потоком без пауз, файлы — в пять потоков. User-Agent задаёт wparc
+(`Mozilla/5.0 … Nexus 5 …`), он записывается в `environment.user_agent` манифеста
+(FR-TOOL-05). robots.txt к API не применяется ([ADR-0006](adr/0006-robots-policy.md)).
+
+**Вход с паролем приложения.** Для данных, закрытых от анонимных читателей, в проекте
+указывается ссылка `app_password: app_password:NAME`, и та же ссылка — в `credentials`
+(ADR-0018). Секрет `LOGIN:PASSWORD` пользователь кладёт в переменную окружения
+`MARUVAN_CRED_NAME` (или путь к файлу с ним — в `MARUVAN_CRED_NAME_FILE`); в проекте,
+аргументах, журналах и пакете его нет. Пробелы пароля приложения убираются: WordPress
+показывает его группами по четыре символа. wparc 1.0.x не принимает логин в аргументах,
+поэтому вход передаётся файлом netrc во временной папке с правами 0700 вне снимка; файл
+удаляется после работы wparc. Без входа `NETRC` указывает на пустой файл, и `~/.netrc`
+пользователя не используется. Вход разрешён только по HTTPS. Оценка и запуск предупреждают,
+что wparc получает права учётной записи: нужна отдельная учётная запись с наименьшей ролью
+(FR-AUTH-08). С `credentials` снимок маскирует cookie (ADR-0016).
+
+**Медиафайлы.** Список `wp_v2_media.jsonl` фильтруется до `getfiles`: остаются нужные
+`media_types` и только адреса http(s), путь которых не выходит из папки (нет `..`, `\`,
+управляющих символов). Отфильтрованный список кладётся в `.tmp/wparc-files/`, там же
+работает `getfiles`; затем файлы переносятся в `files/<путь URL>`. Так враждебный
+`source_url` не может заставить wparc писать вне снимка. Файлы, которых нет на сервере, и
+отброшенные адреса учитываются в покрытии.
 
 **Выход**
 
 | Путь | Содержание |
 |---|---|
-| `raw/wparc/<domain>/data/*.jsonl` | Родной вывод: `wp-json.json`, `wp_v2_posts.jsonl`, `wp_v2_pages.jsonl`, `wp_v2_media.jsonl`, `wp_v2_comments.jsonl`, `wp_v2_users.jsonl`, `wp_v2_categories.jsonl`, `wp_v2_tags.jsonl` и др. |
-| `raw/wparc/<domain>/index.sqlite3` | Индекс wparc |
-| `files/wp-content/uploads/…` | Медиафайлы в исходной структуре |
-| `api/wp-api.warc.gz` | WARC от `wparc warc` |
+| `raw/wparc/<domain>/data/*.jsonl` | Родной вывод: `wp-json.json`, `wp_v2_posts.jsonl`, `wp_v2_pages.jsonl`, `wp_v2_media.jsonl`, `wp_v2_comments.jsonl`, `wp_v2_users.jsonl`, `wp_v2_categories.jsonl`, `wp_v2_tags.jsonl` и маршруты плагинов |
+| `raw/wparc/<domain>/index.sqlite3` | Индекс wparc (`--index`, только 1.0.9 и новее) |
+| `files/wp-content/uploads/…` | Медиафайлы в структуре путей URL |
+| `logs/wparc.log` | Вывод wparc, секреты замаскированы |
+
+В `maruvan.json`: `coverage.complete`, `coverage.skipped` (причины `not_public` — маршруты
+с ответом 401 или 403, `route_failed`, `media_not_saved`, `media_types`, `unsafe_url`),
+`coverage.media` (`listed`, `selected`, `saved`, `missing`, `bytes`); в `stats` — число
+сущностей по видам, маршрутов, закрытых маршрутов и файлов. Сбой маршрута или несохранённый
+файл делают снимок частичным (код 3).
 
 **Нормализация**
 
@@ -344,10 +387,25 @@ maruvan auth login browser --label work --url https://example.org/login
 | `wp_v2_posts` | `post` | `title.rendered`, `content.rendered`, `excerpt`, `date_gmt`, `modified_gmt`, `author`, `categories`, `tags`, `featured_media`, `link`, `slug` |
 | `wp_v2_pages` | `page` | То же, плюс `parent` |
 | `wp_v2_media` | `media` | `source_url` → локальный файл, `mime_type`, `alt_text`, `caption` |
-| `wp_v2_comments` | `comment` | `post`, `parent`, `author_name`, `date_gmt`, `content.rendered` |
-| `wp_v2_users` | `account` | `name`, `slug`, `description`, `avatar_urls` |
+| `wp_v2_comments` | `comment` | `post` → `parent_id`, `parent` → `reply_to_id`, `author_name`, `date_gmt`, `content.rendered` |
+| `wp_v2_users` | `account` | `name`, `slug`, `description`, `link` |
 | `wp_v2_categories`, `wp_v2_tags` | `taxonomy` | `name`, `slug`, `parent`, `count` |
-| Прочие маршруты | Остаются в `raw/` и в сведениях снимка | — |
+| Прочие маршруты | Остаются в `raw/` | — |
+
+`content_html` очищается по белому списку тегов и атрибутов (FR-ENT-04): скрипты, стили,
+формы, обработчики событий и `javascript:` удаляются, `iframe` и встраивания становятся
+ссылками. Ссылки на медиафайлы, сохранённые в снимке (включая размеры изображений и
+`srcset`), заменяются на локальные пути `data/files/…` (FR-ENT-05); внешние изображения
+становятся ссылками. Каждая сущность хранит `raw_ref` на строку JSONL (FR-ENT-01/02), `id`
+детерминирован (FR-ENT-03). Записи с паролем сохраняются без текста (`extra.protected`).
+Поля с личными данными, которые API может отдать при входе (`author_email`, `author_ip`,
+`email`, `username`, `roles` и подобные), в сущности не переносятся, но остаются в `raw/`.
+Сущности показываются в статическом HTML-представлении `maruvan export --format html`.
+
+**Возобновление.** Стратегия `resumable`: шаги `ping`, `dump`, `files` отмечаются в
+`.tmp/wordpress.json`. Прерванный снимок не повторяет законченные шаги; `getfiles`
+получает только недостающие файлы, а самые новые файлы прерванной загрузки удаляются и
+скачиваются снова.
 
 **Инкрементальность (0.2, требует доработки wparc).**
 
@@ -357,11 +415,20 @@ maruvan auth login browser --label work --url https://example.org/login
 
 **Ограничения.**
 
-- Только публичные данные: маршруты с ответом 401 или 403 пропускаются.
-- Оформление и вид страниц не сохраняются. Для них есть `cms.wordpress.hybrid`.
+- Только публичные данные, если нет пароля приложения: маршруты с ответом 401 или 403
+  пропускаются и указываются в покрытии.
+- WARC записей API нет до прокси-записи (FR-REC-03, 0.2).
+- Сайт на нестандартном порту и WordPress в подпапке не поддерживаются wparc 1.0.x.
+- Оформление и вид страниц не сохраняются. Для них есть `cms.wordpress.hybrid` (не
+  реализована) или отдельный снимок `web.site.http`.
 - Плагины безопасности могут ограничивать API, например закрывать `/wp/v2/users`.
+- `max_media_bytes` пока нет: wparc не умеет ограничивать размер файла (ТЗ, раздел 21).
 
-**Приёмка:** AC-06 ТЗ.
+**Приёмка:** AC-06 ТЗ; `tests/test_cms_wordpress_api.py` с поддельным wparc и локальным
+сервером WordPress (`tests/wordpress_fixture.py`): полная выгрузка с закрытым маршрутом и
+пропавшим файлом, враждебные HTML и путь медиафайла, `media_types`, флаги 1.0.9, вход с
+паролем приложения без утечки секрета, отключённый API, отсутствие wparc, порт и подпапка,
+возобновление, распознавание и пробный запуск, HTML-представление.
 
 ---
 
@@ -682,62 +749,136 @@ ydiskarc и живым Яндекс.Диском не проверено.
 
 ### 1.8. `cloud.gdrive.public` — Google Drive
 
-**Назначение.** Публичный файл, папка или документ Google Drive с деревом,
-метаданными и экспортом документов Google.
+**Назначение.** Публичный файл, папка или документ Google Drive (доступ «всем, у кого есть
+ссылка») с деревом папок, метаданными и экспортом документов Google в открытые форматы.
 
-**Применимость.** `cloud.gdrive`: доступ по ссылке без входа. С OAuth (0.2) —
-также ресурсы, доступные пользователю.
+**Применимость.** `cloud.gdrive`: ссылки `drive.google.com/drive/[u/N/]folders/<id>`,
+`/file/d/<id>`, `/open?id=`, `/uc?id=`, `drive.usercontent.google.com/download?id=`,
+`docs.google.com/{document,spreadsheets,presentation,drawings,forms}/d/<id>`, в том числе
+с `/a/<домен>/` и параметром `resourcekey`. Документы, опубликованные в вебе (`/d/e/<id>`),
+не имеют Drive ID: это задача `web.page.browser`. Детектор `google_drive` открывает ссылку
+(один запрос из бюджета) и сообщает доступ: перенаправление на `accounts.google.com` —
+`needs_auth`, 404 — `unavailable`, иначе `public` с названием. С OAuth (0.2) — также
+ресурсы, доступные пользователю.
 
-**Реализация.** Новая разработка.
+**Реализация.** Встроенная, `maruvan_strategies.gdrive` на сетевом слое Maruvan. Все
+запросы идут через HTTP-сессию снимка и пишутся в `api/gdrive-*.warc.gz`.
 
-1. **Разбор ссылки:** ID папки, файла или документа, параметр `resourcekey`.
-2. **Режим A — Drive API v3 с API-ключом** (рекомендуемый, ключ задаётся в настройках):
-   - листинг: `files.list` с параметрами
-     - `q='<id>' in parents and trashed=false`;
-     - `fields=nextPageToken,files(id,name,mimeType,size,md5Checksum,sha256Checksum,createdTime,modifiedTime,owners,webViewLink,resourceKey,shortcutDetails,capabilities)`;
-     - `pageSize=1000`, `supportsAllDrives=true`, `includeItemsFromAllDrives=true`;
-     - заголовок `X-Goog-Drive-Resource-Keys: <id>/<key>`;
-   - загрузка: `files.get?alt=media`;
-   - документы Google: `files.export` в выбранные форматы. У `files.export` лимит
-     10 МБ на результат. Для более крупных документов используются `exportLinks`.
-3. **Режим B — без ключа** (по умолчанию, если ключа нет). Неофициальный и хрупкий,
-   стратегия честно сообщает об этом:
-   - листинг — публичная страница папки;
-   - загрузка — `https://drive.usercontent.google.com/download?id=<id>&export=download`
-     с обработкой страницы подтверждения для крупных файлов.
-4. **Режим C — OAuth (0.2)**, право `drive.readonly`.
-5. **Ярлыки** (shortcuts) раскрываются по параметру.
-6. Ответы API пишутся в `api/gdrive-api.warc.gz`. Ключ API маскируется (FR-REC-02).
+Прототип (ТЗ, раздел 20, пункт 3) проверен на живых публичных папках Google Drive в
+декабре 2026 года: без ключа работают листинг папок, загрузка файлов со страницей
+подтверждения и экспорт документов. Ключ API нужен только для полного постраничного
+листинга с размерами и контрольными суммами. Режим API построен по документации Drive
+API v3 и на живом ключе не проверялся.
+
+1. **Режим `web` — без ключа** (по умолчанию). Неофициальные веб-адреса Google:
+   - листинг — `drive.google.com/embeddedfolderview?id=<id>`: HTML со списком
+     `div.flip-entry` (ID, вид по ссылке, имя, дата как текст). Размеров и контрольных
+     сумм нет, постраничности нет;
+   - вид одиночной ссылки `open?id=` узнаётся по перенаправлению;
+   - загрузка — `drive.usercontent.google.com/download?id=<id>&export=download`. Крупный
+     файл, который Google не проверил на вирусы, приходит за страницей с формой
+     `#download-form` (GET, скрытые поля): стратегия нажимает «скачать всё равно», как
+     человек. Ошибки (превышена квота) читаются из `.uc-error-subcaption`;
+   - экспорт документов — `docs.google.com/{document,spreadsheets}/d/<id>/export?format=`
+     и `{presentation,drawings}/d/<id>/export/<формат>`; имя файла — из
+     `Content-Disposition` (`filename*`, в простом `filename` Google теряет пробелы и
+     кириллицу);
+   - частота по умолчанию 1 запрос в секунду (`Crawl-delay: 1` в robots.txt Google).
+2. **Режим `api_key` — Drive API v3 с ключом API.** Ключ создаёт пользователь в Google
+   Cloud (включив Drive API). В проекте он не хранится: `credentials` перечисляет ссылку
+   `api_key:NAME`, значение берётся из переменной окружения `MARUVAN_CRED_<NAME>` или из
+   файла, указанного в `MARUVAN_CRED_<NAME>_FILE` (ADR-0018). Пустая переменная — код 4
+   с именем переменной; ключ, который Google отвергает, — код 2. В сообщениях, журналах и
+   WARC ключа нет: параметр `key=` маскируется (FR-REC-02).
+   - метаданные — `files.get`; листинг — `files.list` с `q='<id>' in parents and
+     trashed=false`, `pageSize=1000`, `orderBy=folder,name`, `supportsAllDrives=true`,
+     `includeItemsFromAllDrives=true` и полями
+     `id,name,mimeType,size,md5Checksum,sha1Checksum,sha256Checksum,createdTime,modifiedTime,description,resourceKey,shortcutDetails,capabilities(canDownload),owners(displayName)`;
+   - заголовок `X-Goog-Drive-Resource-Keys: <id>/<key>` для ссылок с `resourcekey`;
+   - загрузка — `files.get?alt=media`, контрольные суммы Drive (MD5, SHA-1, SHA-256)
+     сверяются. При расхождении файл сохраняется, снимок завершается с кодом 5;
+   - экспорт — `files.export?mimeType=`. При `exportSizeLimitExceeded` (лимит 10 МБ)
+     формат берётся веб-экспортом;
+   - `403 rateLimitExceeded`/`userRateLimitExceeded` повторяется до 4 раз с удвоением
+     паузы от 5 секунд; частота по умолчанию 2 запроса в секунду.
+3. `mode: auto` выбирает `api_key`, если ключ указан параметром `api_key` или в
+   `credentials` перечислен ровно один `api_key:`, иначе `web`.
+4. **Режим OAuth (0.2)**, право `drive.readonly`.
+5. **Ярлыки.** В режиме `api_key` ярлык раскрывается в цель (`follow_shortcuts`).
+   Веб-список показывает ярлык как обычный элемент с ID цели.
+6. **Закрытые элементы не обходятся** (FR-STR-09, FR-AGT-07). Ответ, перенаправляющий на
+   вход в Google, не открывается: элемент отмечается `needs_sign_in`. Стартовая ссылка с
+   входом даёт код 4, удалённая — код 8. Формы Google и прочие объекты без файла (сайты,
+   карты, скрипты) не сохраняются: стартовая форма — код 2 с советом `web.page.browser`.
+7. Файл с превышенной квотой скачивания откладывается и пробуется снова в конце снимка
+   (`quota_retries` раз). Если квота не открылась, снимок `partial` (код 3): повторный
+   запуск позже докачает только отложенное. Запрет скачивания владельцем (403,
+   `cannotDownloadFile`) не обходится: элемент отмечается неудачным, метаданные остаются.
+8. **robots.txt.** Google запрещает веб-адреса Drive в robots.txt. По ADR-0006, пункт 5,
+   облачные и API-стратегии robots.txt не проверяют: выгрузка публичной ссылки — действие
+   владельца ссылки, а не обход сайта. Частота ограничена, как сказано выше.
 
 **Параметры**
 
 | Параметр | По умолчанию | Описание |
 |---|---|---|
-| `mode` | `auto` | `api_key`, `web`, `oauth`, `auto` |
-| `export_formats` | Документы → docx + pdf; таблицы → xlsx + pdf; презентации → pptx + pdf; рисунки → svg + png | Форматы экспорта документов Google |
-| `odf` | `false` | Добавить ODF: odt, ods, odp |
-| `follow_shortcuts` | `true` | Раскрывать ярлыки |
-| `max_file_bytes` | не ограничено | Лимит размера |
-| `parallel` | 2 | Параллельные загрузки |
+| `mode` | `auto` | `web`, `api_key` или `auto` |
+| `api_key` | — | Ссылка `api_key:NAME` из `credentials`, не сам ключ |
+| `export_formats` | документы → docx + pdf; таблицы → xlsx + pdf; презентации → pptx + pdf; рисунки → svg + png | Форматы по видам (`document`, `spreadsheet`, `presentation`, `drawing`), заменяют умолчания вида. Доступны docx, odt, pdf, rtf, txt, epub, md; xlsx, ods, pdf, csv, tsv; pptx, odp, pdf, txt; svg, png, jpeg, pdf |
+| `odf` | `false` | Добавить odt, ods, odp |
+| `follow_shortcuts` | `true` | Сохранять цель ярлыка |
+| `metadata_only` | `false` | Только листинг и метаданные |
+| `max_depth` | `30` | Уровней папок ниже стартовой; `0` — только стартовая |
+| `include`, `exclude` | — | Шаблоны fnmatch путей от стартовой папки; `exclude` не пускает и в папки |
+| `skip_types`, `accept_types` | — | Фильтры типов (FR-CRW-07); у документа — по первому формату экспорта |
+| `max_file_bytes` | не ограничен | Пропускать файлы крупнее |
+| `max_files`, `max_total_bytes` | не ограничены | Остановиться, снимок частичный |
+| `quota_retries` | `1` | Повторов файла с превышенной квотой в конце снимка |
+| `payload_policy`, `payload_threshold` | `auto`, `100MB` | Как у `file.http` (FR-REC-04) |
 
-**Выход:** `files/<дерево>`, `raw/gdrive/inventory.jsonl` (метаданные API,
-контрольные суммы, результат сверки), `api/gdrive-api.warc.gz`.
+Параллельных загрузок нет: файлы скачиваются по одному в пределах `per_host_rps`.
+
+**Выход:**
+
+- `files/<дерево от стартовой папки>` — файлы и экспорты документов (`Отчёт.docx`,
+  `Отчёт.pdf`); имена приведены к безопасному виду (FR-STO-12), совпадения получают
+  ` (2)`.
+- `raw/gdrive/inventory.jsonl` — строка на элемент: ID, вид, путь, MIME, размер, даты,
+  контрольные суммы Drive, состояние, причина, сохранённые файлы, результат сверки.
+- `api/gdrive-*.warc.gz` — ответы веб-адресов и API с маскированным `key=`.
+- `logs/skipped.tsv` — пропущенные, неудачные и отложенные элементы с причиной.
+
+Состояние — `.tmp/gdrive.sqlite`: режим, элементы, локальные имена. Прерванный снимок
+продолжается (`resumable`) в том же режиме; сохранённые файлы повторно не запрашиваются.
 
 **Инкрементальность (0.2).** По `modifiedTime` и `md5Checksum`, как в 1.7.
 
-**Нормализация.** Сущности `folder` и `file`. У документов Google сущность `file`
-указывает на все экспортированные варианты.
+**Нормализация.** Сущности `folder` и `file` с `platform: google_drive`, связанные через
+`parent_id`; `native_id` — Drive ID, `url` — страница элемента на хостах Google.
+Документ Google — одна сущность `file`, чей `file` — первый экспорт; в
+`extra.exports` перечислены все форматы, `attachments` с ролью `export:<формат>` ведут на
+отдельные сущности `file` прочих экспортов (`native_id` `<id>#export=<формат>`). Несохранённые
+элементы остаются сущностями с `extra.not_saved` и причиной. `raw_ref` указывает на запись
+WARC, `file.source_checksums` — на суммы Drive.
 
 **Ограничения.**
 
-- Ошибка «превышена квота скачивания» у популярных файлов: файл откладывается
-  и повторяется позже, снимок может завершиться как `partial`.
-- Владелец может запретить скачивание для читателей. Такие файлы помечаются
-  как недоступные для загрузки, их метаданные сохраняются.
-- Режим B может перестать работать при изменениях Google. Он покрывается
-  канареечными тестами.
+- Режим `web` держится на недокументированных страницах Google и может сломаться при их
+  изменении; снимок сообщает об этом в `coverage.note`. Не проверено, отдаёт ли
+  `embeddedfolderview` все элементы очень большой папки: для больших папок рекомендуется
+  ключ API.
+- Закрытые элементы внутри публичной папки на живом Google не проверялись. Стратегия
+  ожидает перенаправление ко входу; другие ответы отмечаются как неудачные с кодом HTTP.
+- Ключ API не открывает закрытые файлы: он только снимает ограничения веб-листинга.
+- OAuth, общие диски по ID диска и история версий — в 0.2.
 
-**Приёмка:** AC-10 ТЗ.
+**Приёмка:** AC-10 ТЗ. `tests/test_cloud_gdrive.py` на локальном поддельном Drive
+(`tests/gdrive_server.py`): разбор ссылок, веб-листинг и форма подтверждения, экспорт
+документов, одиночные файл и документ, закрытая и удалённая стартовая ссылка, форма,
+квота с повтором и частичным итогом, запрет скачивания, фильтры и лимиты, продолжение
+прерванного снимка, режим API с паузой на лимит частоты, переходом к веб-экспорту и
+сверкой сумм, маскировка ключа в WARC и отсутствие его в пакете, `resourcekey`,
+распознавание доступа, статический HTML-вид. На живом Google тесты не ходят.
 
 ---
 

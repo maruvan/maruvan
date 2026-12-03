@@ -1,4 +1,4 @@
-# Files, FTP, S3 buckets, Nextcloud shares, Yandex.Disk
+# Files, FTP, S3 buckets, Nextcloud shares, Yandex.Disk, Google Drive
 
 Strategies for single files and file storages. Each keeps the source structure, records the
 exchanges in WARC where the protocol allows, and checks checksums the server provides. Check
@@ -11,6 +11,7 @@ which are installed in `maruvan describe --json` and read their `options_schema`
 | A public bucket of S3, MinIO or Yandex Object Storage | `storage.s3` | `storage.s3.public` |
 | A public share of Nextcloud or ownCloud (`/s/TOKEN`) | `cloud.nextcloud` | `cloud.nextcloud.public` |
 | A public file or folder of Yandex.Disk (`disk.yandex.ru/d/KEY`, `yadi.sk/...`) | `cloud.yandex_disk` | `cloud.yandex_disk.public` |
+| A Google Drive folder, file or Google document shared with anyone who has the link | `cloud.gdrive` | `cloud.gdrive.public` |
 
 Usually exactly one strategy applies. Say which one and go on with the workflow.
 
@@ -54,6 +55,26 @@ tools yourself unless the user asks for exactly that. Exit code 3 means some fil
 downloaded: `logs/skipped.tsv` in the capture lists them. Exit code 5 means a file differs
 from the checksums of the API: the file is kept, report it.
 
+## Google Drive
+
+`cloud.gdrive.public` saves a folder with its subfolders, a file, or a Google document.
+Documents are exported: Docs to DOCX and PDF, Sheets to XLSX and PDF, Slides to PPTX and PDF,
+Drawings to SVG and PNG. `export_formats` replaces the formats of one kind, `odf: true` adds
+ODT, ODS and ODP. Google Forms and Sites have no file to export: they are listed as skipped.
+
+- Without a key (the default) the folder list comes from a Drive web page: no sizes in the
+  estimate and no checksums. Say so when you report the result.
+- With a Google API key the listing is complete, sizes are known before the run and Drive
+  checksums are checked. The user creates the key in Google Cloud and sets it themselves:
+  the project lists `api_key:NAME` in `credentials`, and the user exports
+  `MARUVAN_CRED_<NAME>` with the key before the run. Never write the key into the project,
+  `--set`, a URL or an environment variable yourself.
+- Exit code 3 with "download quota": Google limits downloads of popular files for a day.
+  Tell the user to run the same command later; saved files are not fetched again.
+- Items that ask to sign in, and files whose owner disabled downloads, are not saved:
+  `logs/skipped.tsv` in the capture lists them with the reason. A start link that asks to
+  sign in ends with exit code 4.
+
 ## Access
 
 - Only anonymous FTP, unsigned S3 listing and public shares are supported. A bucket that
@@ -61,6 +82,6 @@ from the checksums of the API: the file is kept, report it.
   exit code 4. Tell the user what is closed. Do not ask for keys or share passwords to put
   into the project, and never put a password into an `ftp://user:pass@...` URL: the CLI
   rejects it as a secret.
-- Cloud drives that `describe` does not list (Google Drive, Dropbox and others) may be
-  detected but have no installed strategy in this version. Say so; do not try to
+- Cloud drives that `describe` does not list (Dropbox, OneDrive and others)
+  may be detected but have no installed strategy in this version. Say so; do not try to
   save them with a web crawl unless the user asks for a copy of the web page itself.

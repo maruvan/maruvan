@@ -36,11 +36,13 @@ REQUIRED_STRATEGIES = {
     "file.http",
     "web.site.http",
     "web.page.browser",
+    "cms.wordpress.api",
     "telegram.channel.preview",
     "storage.ftp",
     "storage.s3.public",
     "cloud.nextcloud.public",
     "cloud.yandex_disk.public",
+    "cloud.gdrive.public",
     "import.google.takeout",
     "import.mail",
 }

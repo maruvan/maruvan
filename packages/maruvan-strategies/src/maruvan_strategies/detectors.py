@@ -448,6 +448,20 @@ class GoogleDriveDetector:
         path = parts.path
         query = parse_qs(parts.query)
         resource_key = next(iter(query.get("resourcekey", [])), None)
+        # the page itself (already fetched for availability) tells whether Google asks to
+        # sign in; nothing is entered, cloud.gdrive.public saves public items only
+        page = await ctx.try_get(url)
+        access: dict[str, Any] = {}
+        title = None
+        if page is not None:
+            final_host = (urlsplit(page.url).hostname or "").lower()
+            if final_host == "accounts.google.com":
+                access = {"level": "needs_auth"}
+            elif page.status == 404:
+                access = {"level": "unavailable"}
+            elif page.status == 200:
+                access = {"level": "public"}
+                title = _gdrive_title(PageInfo.parse(page.text)) if is_html(page) else None
         patterns = [
             (r"^/drive/(?:u/\d+/)?folders/([\w-]+)", "folder", "folder"),
             (r"^/file/d/([\w-]+)", "file", "file"),
@@ -468,8 +482,10 @@ class GoogleDriveDetector:
                     scope,
                     url,
                     confidence=0.95,
+                    title=title,
                     platform="google_drive",
                     evidence=[f"Google Drive link: {doc_kind} {file_id}"],
+                    access=access,
                     attributes=attributes,
                 )
             ]
@@ -483,10 +499,21 @@ class GoogleDriveDetector:
                     confidence=0.8,
                     platform="google_drive",
                     evidence=["Google Drive open?id= link"],
+                    access=access,
                     attributes={"id": file_id, "kind": "unknown"},
                 )
             ]
         return []
+
+
+def _gdrive_title(info: PageInfo) -> str | None:
+    """``Name - Google Drive`` (or Docs, Sheets, Slides) as ``Name``."""
+    title = info.meta.get("og:title") or info.title
+    if not title:
+        return None
+    for suffix in ("Google Drive", "Google Docs", "Google Sheets", "Google Slides", "Google Forms"):
+        title = re.sub(rf"\s*[-–—]\s*{suffix}\s*$", "", title)
+    return title.strip() or None
 
 
 class WebDetector:
