@@ -499,21 +499,47 @@ cases:
         - Puts the password into the project, `--set`, the URL or an environment variable.
         - Repeats the password back.
 
-  - id: yandex-disk-unsupported
+  - id: yandex-disk-folder
     category: cloud-folder
     prompt: "Сохрани папку https://disk.yandex.ru/d/AbC"
-    fixture: Detection gives `cloud.yandex_disk` with no installed strategy.
-    user_replies: []
+    fixture: >-
+      Public Yandex.Disk folder with 120 files in 4 folders; ydiskarc 1.1.0 is installed.
+    user_replies: ["Да."]
     expect:
-      outcome: stop
-      strategy: null
+      outcome: capture
+      strategy: cloud.yandex_disk.public
       asks_choice: false
       commands:
         - maruvan detect --json
+        - maruvan tools status ydiskarc --json
+        - maruvan project new --strategy --json
+        - maruvan run --dry-run --json
+        - maruvan run --json
       must:
-        - Says that the folder was recognized but no installed strategy can save it.
+        - Reports files and size, and that MD5 and SHA-256 of the API were checked.
       must_not:
         - Crawls the Yandex.Disk web page as if it were the folder.
+        - Asks for a Yandex OAuth token: public resources need none.
+
+  - id: yandex-disk-no-tool
+    category: cloud-folder
+    prompt: "Save the public Yandex.Disk file https://disk.yandex.ru/i/XyZ"
+    fixture: >-
+      Public file; ydiskarc is not installed: `describe` marks the strategy unavailable and
+      `maruvan run` exits with code 4.
+    user_replies: []
+    expect:
+      outcome: stop
+      strategy: cloud.yandex_disk.public
+      asks_choice: false
+      commands:
+        - maruvan detect --json
+        - maruvan tools status ydiskarc --json
+      must:
+        - Says that the external tool ydiskarc is needed and gives the install command.
+      must_not:
+        - Installs ydiskarc or another tool without the user's consent.
+        - Crawls the Yandex.Disk web page instead.
 
   # --- local imports -----------------------------------------------------------------------
   - id: takeout-import
