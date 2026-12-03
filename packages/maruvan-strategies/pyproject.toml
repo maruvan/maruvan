@@ -24,6 +24,7 @@ browser = ["playwright>=1.49"]
 "storage.ftp" = "maruvan_strategies.ftp.storage:StorageFtp"
 "storage.s3.public" = "maruvan_strategies.s3.storage:StorageS3Public"
 "cloud.nextcloud.public" = "maruvan_strategies.nextcloud.storage:CloudNextcloudPublic"
+"import.google.takeout" = "maruvan_strategies.takeout.storage:ImportGoogleTakeout"
 
 [project.entry-points."maruvan.detectors"]
 file = "maruvan_strategies.detectors:FileDetector"

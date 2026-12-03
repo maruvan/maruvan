@@ -7,7 +7,7 @@
   "required": ["maruvan", "kind", "name", "title", "description", "target"],
   "properties": {
     "maruvan": {
-      "description": "Version of the project file format. Minor versions only add optional fields.",
+      "description": "Version of the project file format. Minor versions only add optional fields: 1.1 adds target.path.",
       "type": "string",
       "pattern": "^1\\.[0-9]+$"
     },
@@ -73,13 +73,19 @@
       "type": "string"
     },
     "target": {
+      "description": "What to save: a link (url) or, for import strategies, a local file or folder (path, format 1.1).",
       "type": "object",
-      "required": ["url"],
+      "anyOf": [{ "required": ["url"] }, { "required": ["path"] }],
       "properties": {
         "url": {
           "description": "Link to the resource: http, https or ftp.",
           "type": "string",
           "pattern": "^(https?|ftp)://\\S+$"
+        },
+        "path": {
+          "description": "Local file or folder for import strategies, such as an archive of an account export. A relative path is resolved against the folder of the project file; ~ is the home folder. Needs maruvan: \"1.1\".",
+          "type": "string",
+          "minLength": 1
         },
         "type": {
           "description": "Resource type from detection, for example website.wordpress or telegram.channel. When absent, detection runs at start.",

@@ -49,6 +49,15 @@ checked, links to a folder inside the share and to a single file, "hide download
 reported and not bypassed, filters and limits. Resumable through `.tmp/nextcloud.sqlite`.
 Shares with a password are not implemented.
 
+`import.google.takeout` (`src/maruvan_strategies/takeout/`) imports an export of a Google
+account from `target.path` (project format 1.1, ADR-0020): one archive, the parts of a
+multi-part export, a folder of parts or an unpacked folder, ZIP or TGZ. Files are copied to
+`data/files/` by service with sha256, the source archives are described with size and sha256,
+Google Photos JSON (both the old and the 2024 `supplemental-metadata` names) goes into the
+media entities, paths that would leave the export are skipped, free space is checked first.
+Resumable through `.tmp/takeout.sqlite`. Mail, YouTube, Blogger and the other services are
+kept as files.
+
 `telegram.channel.preview` (`src/maruvan_strategies/telegram/`) saves a public Telegram
 channel without an account from the web preview `t.me/s/<name>`: pages back to the start,
 a period or `max_messages`; messages with text, sanitized HTML, views, edits, forwards,

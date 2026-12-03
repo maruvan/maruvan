@@ -28,7 +28,7 @@ from .context import JobContext
 from .credentials import Credentials, CredentialStore
 from .detect import detect
 from .drafts import Policy, choose
-from .errors import MaruvanError, UsageError
+from .errors import MaruvanError, Unavailable, UsageError
 from .events import Emitter, utc_now
 from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
@@ -128,6 +128,11 @@ async def _run(request: RunRequest) -> RunResult:
     if not strategy_id:
         # FR-STR-03: detect and choose; the choice is written into the stored copy
         target_section = resolved["target"]
+        if "url" not in target_section:
+            raise UsageError(
+                "a project with target.path needs strategy.id: local files are not detected; "
+                "see `maruvan describe` for import strategies"
+            )
         detection = await detect(target_section["url"], strategies=strategies)
         choice = choose(
             detection,
@@ -147,12 +152,19 @@ async def _run(request: RunRequest) -> RunResult:
     options = cls.Options.model_validate(strategy_section.get("options") or {})
     strategy = cls()
     target = resolved["target"]
+    source_dir = request.path.parent.resolve()  # folder of the project file
+    attributes: dict[str, Any] = {}
+    if "path" in target:
+        # import strategies read a local file or folder (format 1.1); a relative path
+        # belongs to the project folder, so the folder can move to another machine
+        attributes["path"] = str(local_source(source_dir, str(target["path"])))
     candidate = ResourceCandidate(
         candidate_id=new_id("cnd"),
         resource_type=target.get("type") or next(iter(sorted(cls.resource_types)), "unknown"),
         scope=target.get("scope") or "file",
-        canonical_url=target["url"],
+        canonical_url=str(target.get("url") or target["path"]),
         confidence=1.0,
+        attributes=attributes,
     )
     network = resolved.get("network") or {}
     # a password written in the project file is a secret; ${VAR} from the environment is not
@@ -170,7 +182,7 @@ async def _run(request: RunRequest) -> RunResult:
     masked_headers = headers_to_mask(
         mask_cookies=str(network.get("mask_cookies") or "auto"),
         credentials=bool(credentials.refs),
-        urls=[str(target["url"]), *_strings(options.model_dump(mode="json"))],
+        urls=[str(target.get("url") or ""), *_strings(options.model_dump(mode="json"))],
     )
     user_agent = network.get("user_agent") or f"Maruvan/{__version__}"
     verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
@@ -178,7 +190,6 @@ async def _run(request: RunRequest) -> RunResult:
     extra_headers = _extra_headers(network)
     overrides = _host_overrides(network)
     local_address = _local_address(network)
-    source_dir = request.path.parent.resolve()  # folder of the project file
     request.events.project = project.data["name"]
 
     def session() -> HttpSession:
@@ -243,7 +254,7 @@ async def _run(request: RunRequest) -> RunResult:
         request.events.emit(
             "log",
             level="info",
-            message=f"strategy {cls.id} {cls.version}: {mask_url(str(target['url']))}",
+            message=f"strategy {cls.id} {cls.version}: {mask_url(candidate.canonical_url)}",
         )
         request.events.state("running")
         async with session() as http:
@@ -443,7 +454,11 @@ def _manifest(
             "collection": data.get("collection") or DEFAULT_COLLECTION,
             "file": "project.yaml",
             "file_sha256": hashlib.sha256(stored_text.encode("utf-8")).hexdigest(),
-            "input_url": data["target"]["url"],
+            **(
+                {"input_url": data["target"]["url"]}
+                if "url" in data["target"]
+                else {"input_path": data["target"]["path"]}
+            ),
             "canonical_url": candidate.canonical_url,
             "resource_type": candidate.resource_type,
             "scope": candidate.scope,
@@ -481,6 +496,17 @@ def _manifest(
     # input and resolved URLs, options and coverage of strategies (FR-REC-02, FR-AUTH-04)
     masked: dict[str, Any] = mask_urls(manifest)
     return masked
+
+
+def local_source(project_dir: Path, value: str) -> Path:
+    """The file or folder of ``target.path``: relative to the project folder, ``~`` expanded."""
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        path = project_dir / path
+    path = path.resolve()
+    if not path.exists():
+        raise Unavailable(f"target.path {value!r} not found ({path})")
+    return path
 
 
 def _extra_headers(network: Mapping[str, Any]) -> dict[str, str]:
@@ -566,7 +592,7 @@ def _readme(data: dict[str, Any], capture_id: str, cls: type[Strategy], started:
     return (
         f"{data['title']}\n\n"
         f"{str(data['description']).strip()}\n\n"
-        f"Source: {data['target']['url']}\n"
+        f"Source: {data['target'].get('url') or data['target'].get('path')}\n"
         f"Capture: {capture_id}, started {started}\n"
         f"Strategy: {cls.id} {cls.version}\n\n"
         "This is a BagIt bag created by Maruvan. Saved data is in data/:\n"

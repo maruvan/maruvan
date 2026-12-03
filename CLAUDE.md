@@ -21,6 +21,8 @@ unless asked.
   bucket listing without a signature; tests use `tests/s3_server.py`),
   `cloud.nextcloud.public` in `nextcloud/` (public shares over WebDAV; tests use
   `tests/nextcloud_server.py`),
+  `import.google.takeout` in `takeout/` (reads `target.path`, project format 1.1, ADR-0020;
+  tests build exports in `tests/takeout_fixture.py`),
   `telegram.channel.preview` in `telegram/` (HTML of t.me/s/ through the small DOM of
   `htmltree.py`, no parser dependency; tests use the fake preview of
   `tests/telegram_fixture.py`). Browser strategies need
