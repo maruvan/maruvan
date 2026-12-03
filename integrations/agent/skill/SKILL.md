@@ -95,8 +95,8 @@ user is in a hurry or says "just do it".
      another format, more folders) are offers in the plan text, not questions to answer
      before starting; the default is what the user asked for.
 
-   If the user changes anything, edit the project, validate and dry-run again before asking
-   again.
+   A yes covers only the plan it answered. If the project changes after it, even as the
+   user asked, validate and dry-run again, show the new plan and ask again before running.
 6. **Run in the background.** Start the run as a background process and keep both streams:
 
    ```bash
