@@ -21,7 +21,7 @@ The full contract is in the [machine interface reference](../reference/machine-i
 | 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing |
 | 5 | `invalid` | Validation failed: a project file, or a checksum such as `expected_sha256` |
 | 6 | `conflict` | The project is already running, or its stored copy was changed and differs |
-| 7 | `blocked` | The source blocks requests or rate limits hard; the capture is discarded, try again later |
+| 7 | `blocked` | The source blocks requests or rate limits hard. A resumable strategy keeps the `.partial` capture: run the same command later to continue. The others keep nothing |
 | 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable |
 
 A run stopped by Ctrl+C or `SIGTERM` exits with 130. A resumable strategy continues on the
@@ -149,7 +149,9 @@ How an agent should read the exit codes:
   passwords never pass through the agent. If the message names a missing tool, the user
   installs it as `maruvan tools status` says.
 - **3** keeps what was saved: report it and the reason.
-- **7** keeps nothing: the source blocks requests. Report it and suggest trying later.
+- **7** means the source blocks requests. Report it and suggest trying later. A resumable
+  strategy kept its partial capture, and the same command continues it; do not change
+  politeness settings or add a proxy to get past the block.
 
 Safety lives in the tool, not in the prompt (FR-AGT-07). Rate limits, the `robots.txt`
 policy, secret masking and the refusal to bypass protections work the same whether a

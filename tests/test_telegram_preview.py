@@ -19,6 +19,7 @@ from http_server import Handler, serve
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.runner import RunRequest, RunResult, run_project
+from maruvan_core.storage import Storage
 from maruvan_strategies.htmltree import parse, sanitize
 from maruvan_strategies.telegram import preview
 from maruvan_strategies.telegram.parse import channel_ref, count
@@ -199,6 +200,30 @@ def test_closed_preview_needs_an_account(tmp_path: Path, base_url: str) -> None:
 def test_rate_limit_is_blocked(tmp_path: Path, base_url: str) -> None:
     result = run(project(tmp_path, f"{base_url}/busychan"), tmp_path)
     assert result.exit_code == ExitCode.BLOCKED
+
+
+def test_fr_job_07_blocked_capture_resumes(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Telegram answers the second page with 429: exit code 7 keeps the partial capture
+    monkeypatch.setattr(Handler, "telegram_busy", {str(tg.BEFORES[0])})
+    path = project(tmp_path, f"{base_url}/{tg.CHANNEL}")
+    result = run(path, tmp_path)
+    assert result.exit_code == ExitCode.BLOCKED
+    assert result.capture_dir is None
+    captures = Storage(tmp_path / "storage").project_dir("default", "archive-test") / "captures"
+    [partial] = captures.glob("*.partial")
+    assert (partial / "maruvan-resume.json").exists()
+
+    # the block is over: the same command continues the same capture
+    monkeypatch.setattr(Handler, "telegram_busy", set())
+    Handler.telegram_requests.clear()
+    result = run(path, tmp_path)
+    assert result.exit_code == ExitCode.PARTIAL, result.message  # as a full run: media
+    assert result.capture_dir and result.capture_dir.name == partial.name.removesuffix(".partial")
+    assert f"/s/{tg.CHANNEL}" not in Handler.telegram_requests  # page 1 was not fetched again
+    assert [m["id"] for m in messages(result.capture_dir)] == tg.IDS
+    bagit.Bag(str(result.capture_dir)).validate()
 
 
 def test_missing_channel(tmp_path: Path, base_url: str) -> None:

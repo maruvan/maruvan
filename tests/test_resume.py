@@ -9,12 +9,18 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any, ClassVar
 
 import bagit
 import pytest
+from pydantic import BaseModel
 from warcio.archiveiterator import ArchiveIterator
 
 from http_server import serve
+from maruvan_core.errors import Blocked
+from maruvan_core.events import Emitter
+from maruvan_core.exitcodes import ExitCode
+from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.storage import Storage
 from maruvan_core.warc import WarcRecorder, repair_warc
@@ -174,3 +180,84 @@ def test_repair_warc_cuts_broken_tail(tmp_path: Path) -> None:
         uris = [r.rec_headers.get_header("WARC-Target-URI") for r in ArchiveIterator(fh)]
     assert uris[-1] == "http://example.org/b" or uris[-1] == "http://example.org/a"
     assert repair_warc(path) == 0
+
+
+class NoOptions(BaseModel):
+    pass
+
+
+class BlockedOnce:
+    """Saves one file, then is blocked; the next run, if it resumes, saves the second one."""
+
+    id: ClassVar[str] = "test.blocked_once"
+    version: ClassVar[str] = "0.1.0"
+    title: ClassVar[dict[str, str]] = {"en": "Blocked once"}
+    description: ClassVar[dict[str, str]] = {"en": "Test strategy"}
+    resource_types: ClassVar[frozenset[str]] = frozenset({"website"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
+    experimental: ClassVar[bool] = False
+    requires: ClassVar[tuple[str, ...]] = ()
+    Options: ClassVar[type[BaseModel]] = NoOptions
+    blocked: ClassVar[bool] = True
+
+    def assess(self, candidate: ResourceCandidate) -> Assessment:
+        return Assessment(applicable=True, score=0.9)
+
+    async def estimate(self, ctx: Any, candidate: ResourceCandidate, options: Any) -> Any:
+        return {}
+
+    async def run(self, ctx: Any, candidate: ResourceCandidate, options: Any) -> RunOutput:
+        package = ctx.require_package()
+        if type(self).blocked:
+            package.path("files/first.txt").write_text("1", encoding="utf-8")
+            raise Blocked("HTTP 429: the source limits requests; try again later")
+        package.path("files/second.txt").write_text("2", encoding="utf-8")
+        return RunOutput()
+
+
+class BlockedOnceOnly(BlockedOnce):
+    id: ClassVar[str] = "test.blocked_once_only"
+    capabilities: ClassVar[frozenset[Capability]] = frozenset()
+
+
+@pytest.mark.parametrize("cls", [BlockedOnce, BlockedOnceOnly])
+def test_fr_job_07_blocked_keeps_state_of_resumable_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cls: type[BlockedOnce]
+) -> None:
+    project = tmp_path / "blocked.yaml"
+    project.write_text(
+        'maruvan: "1.0"\nkind: project\nname: resumable\ntitle: Blocked\n'
+        "description: Test.\ntarget:\n  url: https://example.org/\n"
+        f"strategy:\n  id: {cls.id}\n",
+        encoding="utf-8",
+    )
+    storage = tmp_path / "storage"
+    logs: list[str] = []
+
+    def run() -> Any:
+        return run_project(
+            RunRequest(
+                path=project,
+                storage_root=storage,
+                events=Emitter(lambda event: logs.append(str(event.get("message")))),
+                strategies={cls.id: cls},  # type: ignore[dict-item]
+            )
+        )
+
+    result = run()
+    assert result.exit_code == ExitCode.BLOCKED
+    partials = list(captures(storage).glob("*.partial"))
+    resumable = "resumable" in cls.capabilities
+    # only a resumable strategy can continue: the others keep nothing (FR-JOB-06)
+    assert len(partials) == int(resumable)
+    assert any("again later to resume" in line for line in logs) == resumable
+
+    monkeypatch.setattr(cls, "blocked", False)
+    result = run()
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    assert (result.capture_dir / "data/files/second.txt").exists()
+    # the resumed capture keeps what the blocked run saved; a new one starts afresh
+    assert (result.capture_dir / "data/files/first.txt").exists() == resumable
+    if resumable:
+        assert result.capture_dir.name == partials[0].name.removesuffix(".partial")

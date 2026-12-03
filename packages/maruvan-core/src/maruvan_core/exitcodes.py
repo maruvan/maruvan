@@ -32,6 +32,9 @@ MEANINGS: dict[ExitCode, str] = {
     ExitCode.NEEDS_ACCESS: "Authorization or user input needed",
     ExitCode.INVALID: "Validation failed: project file or verify",
     ExitCode.CONFLICT: "Conflict: the project is already running or the external file differs",
-    ExitCode.BLOCKED: "The source blocks requests or rate limits hard; state is saved",
+    ExitCode.BLOCKED: (
+        "The source blocks requests or rate limits hard; a resumable capture keeps its "
+        "state, run again later to continue"
+    ),
     ExitCode.UNAVAILABLE: "The resource is unavailable: deleted, not found, closed or unreachable",
 }

@@ -149,7 +149,8 @@ What `run` does:
 Exit codes: 0 complete; 3 partial (the capture stopped early, for example at a limit; see
 `coverage` in the manifest); 4 a required external tool is missing; 5 invalid project;
 6 conflict or the project is already running; 7 blocked by the source; 130 interrupted
-with Ctrl+C. Run the same command again to resume after 7 or 130.
+with Ctrl+C. Run the same command again to resume after 7 or 130: a strategy with the
+`resumable` capability continues its capture, the others start over.
 
 ## maruvan captures list
 

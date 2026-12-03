@@ -28,7 +28,7 @@ from .context import JobContext
 from .credentials import Credentials, CredentialStore
 from .detect import detect
 from .drafts import Policy, choose
-from .errors import MaruvanError, Unavailable, UsageError
+from .errors import Blocked, MaruvanError, Unavailable, UsageError
 from .events import Emitter, utc_now
 from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
@@ -346,16 +346,19 @@ async def _run(request: RunRequest) -> RunResult:
             except BaseException as exc:
                 if ctx.recorder is not None:
                     ctx.recorder.close()
-                # an interruption or an unforeseen error keeps the partial capture of a
-                # resumable strategy: the next run continues it (FR-JOB-06); expected
+                # an interruption, an unforeseen error or a block keeps the partial capture
+                # of a resumable strategy: the next run continues it (FR-JOB-06). A block
+                # is temporary, so exit code 7 saves the state (FR-JOB-07); other expected
                 # failures (MaruvanError) leave nothing worth continuing
-                if "resumable" in cls.capabilities and not isinstance(exc, MaruvanError):
+                keep = not isinstance(exc, MaruvanError) or isinstance(exc, Blocked)
+                if "resumable" in cls.capabilities and keep:
+                    later = " later" if isinstance(exc, Blocked) else ""
                     request.events.emit(
                         "log",
                         level="info",
                         message=(
                             f"partial capture kept: {package.root}; run the same command "
-                            "again to resume, or add --fresh to start over"
+                            f"again{later} to resume, or add --fresh to start over"
                         ),
                     )
                 else:
