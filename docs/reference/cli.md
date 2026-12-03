@@ -338,5 +338,8 @@ maruvan auth logout browser_profile:work
 
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
-batch creation of projects from a list of links, `project export` and `project import`,
-`verify`, `reindex`, `view`, `tools install` and `tools update`, a scheduler and the server.
+
+- **Planned (0.1):** batch creation of projects from a list of links, `project export` and
+  `project import`, `verify`, and `--yes` for runs above the confirmation thresholds.
+- **Planned (0.2):** `jobs`, `reindex`, `search`, `view`, `tools install` and
+  `tools update`, a scheduler and the server.

@@ -43,21 +43,29 @@ Release 0.1 is in progress. Working today:
 
 ## 0.1 — CLI and agent skill
 
-Still to come in 0.1:
+The scope of 0.1 is set by [ADR-0022](adr/0022-release-0-1-scope.md) (in Russian). Still to
+come in 0.1:
 
-- **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
+- **Publishing on PyPI**: `uv tool install maruvan`.
+- **Batch mode**: one project per link from a list.
+- **Confirmation thresholds**: runs above the project or size limit need `--yes`.
+- **Resuming file downloads** after a broken connection.
+- `project export` and `project import`, integrity checks (`verify`).
 - **Telegram with an account**: a check on a real test account, and the project's own
   `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)).
-- **Batch mode**: one project per link from a list.
-- `project export` and `project import`, integrity checks (`verify`), rebuilding the
-  catalog (`reindex`).
-- Publishing on PyPI: `uv tool install maruvan`.
 
 ## 0.2 — agents and monitoring
 
 - **MCP server** and a **Claude Code plugin** with an `/archive` command; a skill archive
   for Claude.ai.
+- A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
+  rebuilding the catalog (`reindex`).
+- **Search** within a project.
+- Messages of the CLI and a user guide in **Russian**.
+- Secrets in the **OS keyring**.
 - Installing and updating external tools: `maruvan tools install|update`.
+- **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
+- A **Docker image**.
 - A local viewer: `maruvan view`, citation lines for captures.
 - A headless **server**: API and scheduler.
 - **Schedules and incremental captures**, comparison of captures, tracking of deletions.

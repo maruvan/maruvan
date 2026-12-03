@@ -48,9 +48,10 @@ and the capture folder when it starts.
 The content of a finished capture is described in
 [The capture package](../concepts/capture-package.md).
 
-**Planned:** the full layout of the [specification](../02-technical-specification.md)
-(section 9.1, in Russian) adds a catalog database `maruvan.db`, a search index, shared
-`blobs/` for deduplication across captures, `exports/` and `trash/`. See the
+**Planned (0.2):** the full layout of the
+[specification](../02-technical-specification.md) (section 9.1, in Russian) adds a catalog
+database `maruvan.db` with backups, a search index and shared `blobs/` for deduplication
+across captures. `exports/` and `trash/` are planned too. See the
 [roadmap](../roadmap.md).
 
 ## Writing outside the storage
