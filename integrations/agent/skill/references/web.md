@@ -1,0 +1,74 @@
+# Websites and web pages
+
+Two built-in strategies save web content. Check that they are installed in
+`maruvan describe --json` and read their `options_schema` for the exact options.
+
+| Strategy | What it does | Choose it for |
+|---|---|---|
+| `web.site.http` | HTTP crawl without JavaScript; follows links within a scope; resumable | Sites, blogs, documentation, news sections, anything that renders without scripts |
+| `web.page.browser` | Records pages in a real browser: JavaScript content, lazy loading, scrolling, a screenshot, optionally PDF; does not follow links | Single pages built by scripts, pages behind the user's own login, when the user wants a screenshot |
+
+Both write WARC with a WACZ layout under `data/web/`; export with `--format wacz` to open the
+capture in ReplayWeb.page.
+
+## What detection returns
+
+- A root URL (`https://example.org/`) gives a `website` candidate with scope `site`.
+- A deep link (`https://example.org/news/2024/item`) gives a `web.page` candidate with scope
+  `page` first, then the site. Both strategies may apply to the page. Ask the user two things:
+  the page only or the whole site, and for a page, HTTP copy or browser recording.
+- A recognized platform gives a more specific type, such as `website.wordpress` or
+  `website.mediawiki`. Generic web strategies still apply to it, and a platform strategy may
+  apply too when it is installed: show both and ask (see [wikis.md](wikis.md)). If the
+  candidate lists a strategy that is not installed, say so; offer the web copy instead.
+
+## Scope and size
+
+`web.site.http` has a `scope` option (page, prefix, host, domain, or auto from the target)
+and caps such as `max_pages`, `max_bytes`, `max_duration` and `max_depth`, plus `include` and
+`exclude` URL patterns. Use them to keep a crawl to what the user wants: one section of a
+site is a `prefix` scope with the section URL as the target.
+
+The dry run of a crawl cannot know the final page count. When the site is large or the size
+is unknown, say so and propose caps before asking for confirmation. Typical signs of a big
+site: a news portal, a forum, an online shop, a catalog with filters, a site with archives
+by date.
+
+## robots.txt
+
+The default `robots_policy` is `pages`: pages that robots.txt disallows are not fetched.
+When the start URL itself is disallowed, the dry run warns. Tell the user; the options
+`save_disallowed_seeds: true` or `robots_policy: ignore` are set only if the user explicitly
+asks for them. A `Crawl-delay` in robots.txt slows the crawl and is reported in the dry run.
+
+## Crawl traps
+
+A crawl that keeps growing (calendars, endless filters, session IDs in URLs) is a trap.
+While it runs or after it stops, inspect the queue:
+
+```bash
+maruvan captures queue NAME --group-by prefix --json
+maruvan captures queue NAME --status queued --host HOST --json
+```
+
+Show the user the prefixes that grow, propose `exclude` patterns or a lower cap, and apply
+them only after they agree. Changing the project file after a run makes the stored copy
+differ (exit code 6): the user confirms `--force`.
+
+## Browser recording
+
+- `web.page.browser` needs the optional browser extra (Playwright) and an installed Google
+  Chrome or Microsoft Edge. If `requires` is not met, the strategy warns in detection and
+  the run exits with code 4 and an install hint. Pass the hint to the user; do not install
+  packages or browsers yourself unless the user asks.
+- More pages for the same capture go into the `urls` option.
+- A page behind the user's own login uses a browser profile in the `profile` option and in
+  `credentials`: see [credentials.md](credentials.md).
+- A visible browser window (`headful`) is useful only when the user wants to watch.
+
+## After the run
+
+`run-result.json` and `maruvan captures show NAME --json` give pages, page resources,
+bytes and errors. Errors on single URLs are normal for large sites; report their count and
+offer to look at them. Exit code 3 (`partial`) means a cap or an interruption stopped the
+crawl: say which and offer to resume with the same command.

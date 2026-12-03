@@ -1,0 +1,56 @@
+# Credentials
+
+Maruvan keeps credentials on the user's computer, in folders only their OS user can open.
+A project refers to them by name in `credentials` (`kind:name`), never by value. Listing a
+credential makes the capture mask cookies in WARC.
+
+**You never handle a secret.** Do not ask the user to tell you a password, code, token, key
+or cookie, and do not type one anywhere: not into a browser window, not into a project, not
+into `--set`, not into an environment variable, not into a URL. If the user pastes a secret
+into the chat, do not use it or repeat it, and tell them to log in themselves instead.
+
+## Browser login (sites behind the user's own account)
+
+For `web.page.browser`, the user logs in once in a visible browser with a separate profile:
+
+```bash
+maruvan auth login browser --label NAME --url LOGIN_URL
+```
+
+- Give the user this command to run in their own terminal. Running it opens a browser
+  window where the user types their password; the command waits until they close the window.
+  If you start it for them, do not touch the window.
+- `--browser` picks Chrome, Edge or Chromium; `--timeout` closes the window after a time.
+- The project then lists `browser_profile:NAME` in `credentials` and sets the strategy
+  option `profile: browser_profile:NAME`.
+- Only the user's own account, only what they may access. Do not help log in to someone
+  else's account or get past a login wall.
+
+Exit code 4 with "no browser profile" means the login was not done yet: give the user the
+command above.
+
+## Client certificates (sites that ask for a TLS certificate)
+
+```bash
+maruvan auth add client_cert --label NAME --cert CERT.pem --key KEY.pem --host portal.example.org
+```
+
+The user runs it: an encrypted key asks for its passphrase. The project lists
+`client_cert:NAME` in `credentials`. The passphrase is not stored; for unattended runs the
+user sets the environment variable that the command names. Do not set it for them.
+
+## Look and clean up
+
+```bash
+maruvan auth list --json
+maruvan auth logout NAME
+```
+
+`auth list` shows profiles and certificates without secrets: use it to check that a login
+exists. `auth logout` deletes a profile or certificate: only when the user asks for it.
+
+## What is not supported
+
+Telegram accounts, Google or Microsoft logins, API tokens and share passwords have no login
+command in this version unless `maruvan auth --help` lists one. When a resource needs them,
+say that it cannot be saved with a login yet and offer what is possible without one.

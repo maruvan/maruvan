@@ -1,0 +1,19 @@
+# A page behind the user's own login, recorded in a browser.
+# The user ran `maruvan auth login browser --label work --url https://intranet.example.org/login` first.
+maruvan: "1.0"
+kind: project
+name: intranet-handbook
+title: "Intranet handbook page"
+description: "The staff handbook page of the intranet, with a screenshot."
+target:
+  url: https://intranet.example.org/handbook
+  type: web.page
+  scope: page
+strategy:
+  id: web.page.browser
+  options:
+    profile: browser_profile:work
+    screenshot: true
+    pdf: true
+credentials:
+  - browser_profile:work

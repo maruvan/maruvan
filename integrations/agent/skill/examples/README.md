@@ -1,0 +1,23 @@
+# Examples
+
+Sessions:
+
+- [session-website.md](session-website.md): a whole site, from detection to the report.
+- [session-ambiguous-link.md](session-ambiguous-link.md): a link with several options; the
+  agent asks before going on.
+
+Project files in [projects/](projects/), all valid for `maruvan project validate`:
+
+| File | Resource | Strategy |
+|---|---|---|
+| `website.yaml` | A whole site with caps and an exclusion | `web.site.http` |
+| `section.yaml` | One section of a site | `web.site.http` |
+| `page-browser-login.yaml` | A page behind the user's own login | `web.page.browser` |
+| `telegram.yaml` | A public channel, one year, text only | `telegram.channel.preview` |
+| `mediawiki.yaml` | A MediaWiki, current revisions | `wiki.mediawiki.api` |
+| `s3-bucket.yaml` | A public bucket, filtered and capped | `storage.s3.public` |
+| `takeout.yaml` | A Google Takeout export next to the project | `import.google.takeout` |
+| `mail.yaml` | A Thunderbird mail folder | `import.mail` |
+
+Option names in these files are valid for this version. For another version, check them
+against `options_schema` in `maruvan describe --json`.

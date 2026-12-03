@@ -1,0 +1,15 @@
+# A public Telegram channel through the web preview, last year only, without media.
+maruvan: "1.0"
+kind: project
+name: example-channel-2026
+title: "Example Channel, 2026"
+description: "Messages of the public channel @example_channel for 2026, text only."
+target:
+  url: https://t.me/example_channel
+  type: telegram.channel
+  scope: channel
+strategy:
+  id: telegram.channel.preview
+  options:
+    date_from: "2026-01-01"
+    download_media: false

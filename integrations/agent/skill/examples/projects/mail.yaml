@@ -1,0 +1,15 @@
+# A Thunderbird profile folder: inbox and archive, attachments as separate files.
+maruvan: "1.1"
+kind: project
+name: mail-thunderbird
+title: "Mail from Thunderbird"
+description: "Inbox and archive folders of my Thunderbird profile."
+target:
+  path: ~/mail-export/thunderbird
+  type: export.mail
+  scope: folder
+strategy:
+  id: import.mail
+  options:
+    folders: ["Inbox", "Archive/*"]
+    extract_attachments: true
