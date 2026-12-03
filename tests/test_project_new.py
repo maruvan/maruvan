@@ -116,6 +116,48 @@ def test_cli_project_new_refuses_overwrite(tmp_path: Path, base_url: str) -> Non
     assert result.exit_code == 6
 
 
+def test_cli_project_new_creates_the_output_folder(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    out = Path("work") / "file" / "project.yaml"
+    result = runner.invoke(
+        app, ["project", "new", f"{base_url}/file.bin", "--name", "file", "-o", str(out), "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["path"] == str(out)
+    assert (tmp_path / out).exists()
+
+    (tmp_path / "blocker").write_text("x", encoding="utf-8")
+    result = runner.invoke(
+        app, ["project", "new", f"{base_url}/file.bin", "-o", "blocker/project.yaml", "--json"]
+    )
+    assert result.exit_code == 2, result.output
+    assert json.loads(result.stdout)["error"].startswith("cannot write blocker/project.yaml")
+
+
+def test_cli_project_name_beside_a_project_folder(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``work/file/project.yaml`` in the current folder does not hide project ``file``."""
+    monkeypatch.chdir(tmp_path)
+    storage = str(tmp_path / "storage")
+    out = Path("file") / "project.yaml"
+    new = ["project", "new", f"{base_url}/file.bin", "--name", "file", "-o", str(out)]
+    assert runner.invoke(app, new).exit_code == 0
+    run = runner.invoke(app, ["run", str(out), "--storage", storage, "--json"])
+    assert run.exit_code == 0, run.output
+    show = runner.invoke(app, ["captures", "show", "file", "--storage", storage, "--json"])
+    assert show.exit_code == 0, show.output
+    assert json.loads(show.stdout)["project"]["name"] == "file"
+    export = runner.invoke(
+        app, ["export", "file", "--format", "jsonl", "--storage", storage, "--json"]
+    )
+    assert export.exit_code == 0, export.output
+    queue = runner.invoke(app, ["captures", "queue", "file", "--storage", storage])
+    assert queue.exit_code == 2 and "no running or interrupted crawl" in queue.output
+
+
 def test_cli_detect_json(base_url: str) -> None:
     result = runner.invoke(app, ["detect", f"{base_url}/file.bin", "--json"])
     assert result.exit_code == 0, result.output

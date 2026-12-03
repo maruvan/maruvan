@@ -2,8 +2,8 @@
 name: maruvan
 description: >-
   Archive websites, web pages, Telegram channels, wikis, files by URL, FTP servers, public S3
-  buckets, Nextcloud shares, Google Takeout exports and mailboxes into open formats (WARC/WACZ,
-  BagIt, JSON) with the maruvan CLI. Use when the user asks to archive, save, preserve, back up,
+  buckets, Nextcloud shares, public Yandex.Disk folders, Google Takeout exports and mailboxes
+  into open formats (WARC/WACZ, BagIt, JSON) with the maruvan CLI. Use when the user asks to archive, save, preserve, back up,
   snapshot or make a web copy of a link, site, channel, folder or export, or asks about maruvan
   projects and captures.
 license: Apache-2.0 OR MIT
@@ -60,6 +60,9 @@ user is in a hurry or says "just do it".
    for each strategy whether it is `recommended`, its pros, cons and warnings.
    - **Several strategies, or several scopes with strategies** (a page or the whole site, a
      post or the whole channel): ask the user to choose and wait for the answer.
+   - **The user's words already settle it** ("only the reports section", "with a screenshot",
+     "the whole channel for 2026"): say which option follows from them and why, and do not
+     ask again. If you are not sure, ask.
    - **Exactly one strategy:** say which one will be used and why.
    - **None:** explain why (no installed strategy for the type, `access` needs a login, the
      resource is unavailable) and offer what is possible.
@@ -70,7 +73,8 @@ user is in a hurry or says "just do it".
    maruvan project validate DIR/project.yaml --json
    ```
 
-   Add `--title`, `--description`, `--collection` and `--set KEY=VALUE` (strategy options
+   Create `DIR` first: `project new` does not create folders. Add `--title`,
+   `--description`, `--collection` and `--set KEY=VALUE` (strategy options
    from `options_schema`) as needed, or edit the YAML afterwards. Fix every problem until
    validation reports `valid: true`. Format and fields:
    [references/project-file.md](references/project-file.md).
@@ -151,7 +155,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 4 | `needs_access` | Explain what access is missing; the user logs in or confirms access, never you |
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force` |
-| 7 | `blocked` | The source blocks or rate limits hard; state is saved. Stop, report, suggest trying later |
+| 7 | `blocked` | The source blocks or rate limits hard. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`) |
 | 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong) |
 | 1 | `error` | Report the message; rerun with `--debug` only to diagnose |
 
@@ -166,7 +170,7 @@ Load the one that matches the resource, when you need it:
 - [references/telegram.md](references/telegram.md): public Telegram channels.
 - [references/wikis.md](references/wikis.md): MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js.
 - [references/files-and-storage.md](references/files-and-storage.md): files by URL, FTP,
-  public S3 buckets, Nextcloud and ownCloud shares.
+  public S3 buckets, Nextcloud and ownCloud shares, public Yandex.Disk files and folders.
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports and
   mailboxes from local files.
 - [references/credentials.md](references/credentials.md): logins through browser profiles,

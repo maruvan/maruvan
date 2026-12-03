@@ -443,7 +443,8 @@ def test_fr_tool_07_runner_refuses_without_required_tool(tmp_path: Path, no_tool
     result = run_fake(tmp_path)
     assert result.exit_code == int(ExitCode.NEEDS_ACCESS)
     assert result.message == (
-        "strategy cms.fake.tool needs: faketool is not installed: pip install faketool"
+        "strategy cms.fake.tool needs: faketool is not installed: pip install faketool; "
+        "check with `maruvan tools status`"
     )
     assert not (tmp_path / "storage").exists()  # nothing registered, no capture
 
