@@ -172,15 +172,14 @@ Strategies, detectors and external tools are Python plugins registered through t
 
 ## Quick start
 
-Maruvan needs Python 3.12 or newer. It is not on PyPI yet; install it from a checkout:
+Maruvan needs Python 3.12 or newer. Install it from PyPI:
 
 ```bash
-git clone https://github.com/maruvan/maruvan.git
+uv tool install maruvan
 ```
 
-```bash
-cd maruvan && pip install .
-```
+`pipx install maruvan` and `pip install maruvan` work too. Extras, a checkout and the
+external tools: [Installation](docs/getting-started/installation.md).
 
 Recognize a resource and draft a project:
 

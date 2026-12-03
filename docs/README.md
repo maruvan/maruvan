@@ -3,9 +3,8 @@
 Maruvan saves websites, Telegram channels, wikis, file storages, mail and account exports
 into open formats (WARC/WACZ, BagIt, JSON). This is the home of its documentation.
 
-The documentation follows the current development version (`0.1.0.dev0`). Features that are
-not released yet are marked **Planned** with the release they belong to; the
-[roadmap](roadmap.md) lists them all.
+The documentation follows release `0.1.0`. Features that are not released yet are marked
+**Planned** with the release they belong to; the [roadmap](roadmap.md) lists them all.
 
 ## Where to start
 

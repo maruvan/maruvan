@@ -982,7 +982,7 @@ wheels = [
 
 [[package]]
 name = "maruvan"
-version = "0.1.0.dev0"
+version = "0.1.0"
 source = { editable = "packages/maruvan-cli" }
 dependencies = [
     { name = "maruvan-core" },
@@ -1010,7 +1010,7 @@ provides-extras = ["browser", "telegram"]
 
 [[package]]
 name = "maruvan-core"
-version = "0.1.0.dev0"
+version = "0.1.0"
 source = { editable = "packages/maruvan-core" }
 dependencies = [
     { name = "httpx", extra = ["socks"] },
@@ -1035,12 +1035,12 @@ requires-dist = [
 
 [[package]]
 name = "maruvan-schemas"
-version = "0.1.0.dev0"
+version = "0.1.0"
 source = { editable = "schemas" }
 
 [[package]]
 name = "maruvan-strategies"
-version = "0.1.0.dev0"
+version = "0.1.0"
 source = { editable = "packages/maruvan-strategies" }
 dependencies = [
     { name = "maruvan-core" },
