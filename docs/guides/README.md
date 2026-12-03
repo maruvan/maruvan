@@ -13,7 +13,8 @@ New to Maruvan? Start with the [quickstart](../getting-started/quickstart.md).
 | A whole website, a section of it or a few pages without JavaScript | [Websites and web pages](websites.md) | `web.site.http` |
 | A page that needs JavaScript, scrolling or a login | [Websites and web pages](websites.md) | `web.page.browser` |
 | The posts, pages, comments and media of a WordPress site as data | [Websites and web pages](websites.md#a-wordpress-site-as-data-cmswordpressapi) | `cms.wordpress.api` |
-| A public Telegram channel | [Telegram channels](telegram.md) | `telegram.channel.preview` |
+| A public Telegram channel | [Telegram](telegram.md) | `telegram.channel.preview` |
+| A Telegram channel, group or chat through your account, with comments | [Telegram](telegram.md#with-your-account-telegramchannelmtproto) | `telegram.channel.mtproto` |
 | A MediaWiki, DokuWiki, Confluence, XWiki or Wiki.js wiki | [Wikis](wikis.md) | `wiki.mediawiki.api`, `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql` |
 | A file behind a direct link | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `file.http` |
 | A folder on an anonymous FTP server | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `storage.ftp` |
@@ -55,9 +56,9 @@ maruvan detect https://example.org/
 `recommended`. It accepts several links at once, bare domains and `@telegram_names`.
 Add `--json` for the machine-readable result. See [`maruvan detect`](../reference/cli.md#maruvan-detect).
 
-Some resources are recognized before Maruvan can save them: a Telegram user account is
-detected, but no installed strategy saves it. Telegram with an account is **Planned (0.1)**,
-see the [roadmap](../roadmap.md).
+Some candidates have no strategy: a single Telegram post is detected as a post and as its
+channel, and only the channel can be saved. See the [roadmap](../roadmap.md) for what is
+coming.
 
 ### 2. Draft a project file
 

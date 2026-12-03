@@ -32,6 +32,9 @@ class JobContext:
     """Folder of ``project.yaml``: relative paths in strategy options resolve against it."""
     credentials: Credentials = field(default_factory=Credentials)
     """Credentials the project lists, resolved on this machine (FR-AUTH-01, ADR-0018)."""
+    captures_dir: Path | None = None
+    """Folder with the captures of this project: an incremental strategy reads the manifest
+    of the previous capture there (read only)."""
     software: list[dict[str, str]] = field(default_factory=list)
     """External tools run in this job with their versions; they go to ``software`` of the
     manifest (FR-TOOL-05). :class:`maruvan_core.tools.Tool` adds itself here."""

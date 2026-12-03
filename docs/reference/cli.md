@@ -251,23 +251,36 @@ with code 4 and the install hint.
 
 ## maruvan auth login
 
-Log in to a site in a visible browser with a separate profile. You type the password
-yourself; Maruvan never sees it. The command waits until you close the browser window.
+Log in to a site in a visible browser with a separate profile, or to Telegram. You type the
+password or the code yourself; Maruvan never sees the password of a site. The browser login
+waits until you close the browser window.
 
 ```bash
 maruvan auth login browser --label work --url https://example.org/login
 ```
 
+```bash
+maruvan auth login telegram --label main
+```
+
 | Argument or option | Meaning |
 |---|---|
-| `KIND` | What to log in to: `browser` |
-| `--label NAME` | Profile name; projects refer to it as `browser_profile:NAME` (default `main`) |
+| `KIND` | What to log in to: `browser` or `telegram` |
+| `--label NAME` | Name; projects refer to it as `browser_profile:NAME` or `telegram:NAME` (default `main`) |
 | `--url URL` | Page to open, such as the login page |
 | `--browser auto\|chrome\|msedge\|chromium` | Which browser to use (default `auto`: Chrome, then Edge, then Chromium for Playwright) |
 | `--timeout SECONDS` | Close the browser after this time; `0` means no limit (default 1800) |
 | `--json` | Machine-readable output |
 
-Needs browser support: see [Installation](../getting-started/installation.md#optional-browser-recording).
+The browser login needs browser support: see
+[Installation](../getting-started/installation.md#optional-browser-recording).
+
+`telegram` needs the [Telegram library](../getting-started/installation.md#optional-telegram-with-an-account)
+and a terminal. It prompts for `api_id` and `api_hash` (or reads `MARUVAN_TG_API_ID` and
+`MARUVAN_TG_API_HASH`), the phone number, the login code and the two-step verification
+password; none of them is an argument. Without a terminal it exits with code 2; a wrong code
+or password exits with code 4 and saves nothing. See
+[Telegram](../guides/telegram.md#with-your-account-telegramchannelmtproto).
 
 ## maruvan auth add
 
@@ -293,8 +306,8 @@ The passphrase of an encrypted key is not stored. Give it in the environment var
 
 ## maruvan auth list
 
-List the credentials of this computer — browser profiles and client certificates — without
-their secrets.
+List the credentials of this computer — browser profiles, client certificates and Telegram
+sessions — without their secrets.
 
 ```bash
 maruvan auth list
@@ -307,7 +320,8 @@ maruvan auth list
 ## maruvan auth logout
 
 Delete a browser profile with its login, or a client certificate, from this computer. The
-session on the site itself is not ended: log out on the site first if that matters.
+session on the site itself is not ended: log out on the site first if that matters. A
+Telegram session is ended on Telegram's side, then deleted.
 
 ```bash
 maruvan auth logout browser_profile:work
@@ -315,7 +329,8 @@ maruvan auth logout browser_profile:work
 
 | Argument or option | Meaning |
 |---|---|
-| `NAME` | `browser_profile:NAME`, `client_cert:NAME` or a bare profile name |
+| `NAME` | `browser_profile:NAME`, `client_cert:NAME`, `telegram:NAME` or a bare profile name |
+| `--local-only` | Telegram: only delete the session here, when it was already ended in the app or Telegram cannot be reached |
 | `--json` | Machine-readable output |
 
 ## Planned commands

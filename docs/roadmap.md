@@ -27,13 +27,13 @@ Release 0.1 is in progress. Working today:
 - **Capture packages**: BagIt 1.0 with a WACZ layout for web data, provenance manifest,
   normalized entities, atomic finalization, resume after interruption.
 - **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
-  `telegram.channel.preview`, `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
+  `telegram.channel.preview`, `telegram.channel.mtproto`, `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
   `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`, `storage.ftp`,
   `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`,
   `cloud.gdrive.public`, `import.google.takeout`, `import.mail`.
   See [Strategies](reference/strategies.md).
-- **Credentials**: browser profiles with a login, TLS client certificates, and WordPress
-  application passwords and API keys from the environment.
+- **Credentials**: browser profiles with a login, TLS client certificates, Telegram
+  sessions, and WordPress application passwords and API keys from the environment.
 - **Network**: rate limits, `robots.txt` policy, proxy, TLS settings, timeouts, extra
   headers, host overrides, bind address, jitter, cookie masking.
 - **Export**: WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view that opens without
@@ -46,8 +46,8 @@ Release 0.1 is in progress. Working today:
 Still to come in 0.1:
 
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
-- **Telegram with an account** over MTProto (`telegram.channel.mtproto`,
-  [ADR-0003](adr/0003-telegram-client.md)).
+- **Telegram with an account**: a check on a real test account, and the project's own
+  `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)).
 - **Batch mode**: one project per link from a list.
 - `project export` and `project import`, integrity checks (`verify`), rebuilding the
   catalog (`reindex`).

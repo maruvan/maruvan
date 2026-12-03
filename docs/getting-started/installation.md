@@ -40,8 +40,9 @@ maruvan version
 maruvan describe
 ```
 
-`maruvan describe` lists the installed strategies. All 17 built-in strategies are part of
-the base install. `web.page.browser` needs the optional browser support below;
+`maruvan describe` lists the installed strategies. All 18 built-in strategies are part of
+the base install. `web.page.browser` needs the optional browser support below,
+`telegram.channel.mtproto` the [Telegram library](#optional-telegram-with-an-account);
 `import.mail` for PST files, `cms.wordpress.api` and `cloud.yandex_disk.public` need
 [external tools](#external-tools).
 
@@ -78,6 +79,19 @@ python -m playwright install chromium
 ```
 
 In a `uv sync` checkout Playwright is already installed as a development dependency.
+
+## Optional: Telegram with an account
+
+`telegram.channel.mtproto` and `maruvan auth login telegram` talk to Telegram through
+[Telethon](https://codeberg.org/Lonami/Telethon) (MIT). Install it with the `telegram`
+extra:
+
+```bash
+pip install "maruvan[telegram]"
+```
+
+In a `uv sync` checkout Telethon is already installed as a development dependency. See
+[Telegram](../guides/telegram.md#with-your-account-telegramchannelmtproto) for the login.
 
 ## Optional: PST mail files
 
