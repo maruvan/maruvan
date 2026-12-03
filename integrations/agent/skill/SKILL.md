@@ -74,8 +74,7 @@ user is in a hurry or says "just do it".
    maruvan project validate DIR/project.yaml --json
    ```
 
-   Create `DIR` first: `project new` does not create folders. Add `--title`,
-   `--description`, `--collection` and `--set KEY=VALUE` (strategy options
+   Add `--title`, `--description`, `--collection` and `--set KEY=VALUE` (strategy options
    from `options_schema`) as needed, or edit the YAML afterwards. Fix every problem until
    validation reports `valid: true`. Format and fields:
    [references/project-file.md](references/project-file.md).
@@ -105,9 +104,13 @@ user is in a hurry or says "just do it".
    ```
 
    `captures show` returns the manifest: `status` (`complete`, `partial`, `failed`),
-   `stats`, `coverage`. Export only if the user wants a single file; `maruvan export --help`
-   lists the formats (WACZ is for web captures and opens in ReplayWeb.page). Report the project
-   name, the capture path, the status, counts and size, errors, warnings and the export path.
+   `stats`, `coverage`. Export only if the user asks for a file to open or share. Formats:
+   `wacz` for web captures (opens in ReplayWeb.page), `html` for a static view of any capture
+   that opens in a browser without Maruvan (`-o` is a folder, or a ZIP if it ends in `.zip`),
+   `csv` or `jsonl` for the entities as a table, `bagit` for the whole package as a ZIP. The
+   export result lists `warnings` about personal data of other people: pass them to the user
+   before they share the file. Report the project name, the capture path, the status, counts
+   and size, errors, warnings and the export path.
 
 A project is registered in the storage by default (`--storage PATH` or `MARUVAN_STORAGE`
 choose where; pass the same storage to `captures` and `export`). If the user wants the
@@ -154,7 +157,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 0 | `ok` | Check the capture and report |
 | 2 | `usage` | A choice is needed or an argument is wrong: show the options and ask, or fix the command |
 | 3 | `partial` | Report what is missing (`coverage`, errors); offer to resume with the same command |
-| 4 | `needs_access` | Explain what access is missing; the user logs in or confirms access, never you |
+| 4 | `needs_access` | Explain what is missing: a login or access the user confirms, or an external tool or extra the user installs (`maruvan tools status --json` shows tools and install hints). Never log in or install for them |
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force` |
 | 7 | `blocked` | The source blocks or rate limits hard. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`) |
