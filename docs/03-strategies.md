@@ -124,7 +124,7 @@
 | `seeds` | список URL | `[]` | Дополнительные адреса затравки |
 | `include`, `exclude` | список regex | `[]` | Дополнительные правила области |
 | `max_depth` | int | 0 (не ограничена) | Глубина по ссылкам от затравки |
-| `max_pages` | int | 10 000 | При достижении — запрос на расширение (FR-JOB-08) |
+| `max_pages` | int | 10 000 | При достижении — частичный снимок (FR-JOB-08), с 0.2 — запрос на расширение (FR-JOB-16) |
 | `max_bytes` | int | 5 ГБ | То же |
 | `max_duration` | длительность | 12 ч | То же |
 | `use_sitemaps` | bool | `true` | Добавлять URL из карт сайта |
@@ -135,7 +135,7 @@
 | `robots_policy` | `pages` / `all` / `ignore` | `pages` | Политика `robots.txt` ([ADR-0006](adr/0006-robots-policy.md)) |
 | `per_host_rps`, `per_host_connections` | float, int | 2, 2 | Вежливость |
 | `ignore_sets` | список id наборов | `[global, nosortedindex]` | Наборы исключений (раздел 4.1). `[]` отключает все |
-| `crawl_profile` | `auto` / id профиля / `none` | `auto` | Профиль CMS (раздел 4). Его исключения добавляются к `ignore_sets` |
+| `crawl_profile` | `auto` / id профиля / `none` | `auto` | Профиль CMS (раздел 4), с 0.2. Его исключения добавляются к `ignore_sets` |
 | `strip_params` | список | см. FR-DET-01 | Удаляемые параметры URL |
 | `strip_session_ids` | bool | `true` | Удалять сессионные идентификаторы (FR-CRW-08) |
 | `external_links` | `none` / `depth1` | `none` | Сохранять внешние страницы, на которые ссылается сайт (FR-CRW-06) |
@@ -1607,6 +1607,7 @@ Thunderbird с `.sbd` и `.msf`, папка EML, Apple Mail `.emlx`, mbox в gzi
 
 Профиль применяется к `web.site.http` и `web.site.browser`, если распознана CMS
 (FR-DET-14) и `crawl_profile: auto`. Профили — данные (YAML) и расширяются плагинами.
+Профили появляются в 0.2 вместе с определением CMS ([ADR-0023](adr/0023-release-0-1-known-limits.md)).
 
 | CMS | Дополнительная затравка | Исключения | Удаляемые параметры |
 |---|---|---|---|
