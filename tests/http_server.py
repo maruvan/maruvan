@@ -5,11 +5,14 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+import random
+import re
 import threading
 import time
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 from urllib.parse import parse_qsl
@@ -26,6 +29,44 @@ TELEGRAM_PAGES = frozenset({f"/{tg.CHANNEL}", "/closedchan", "/busychan"})
 PNG_PIXEL = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 )
+RANGE_BODY = random.Random(11).randbytes(3 * 1024 * 1024 + 12_345)
+"""Body of ``/range/<id>/data.bin``, a few MB standing in for the 2 GB file of AC-11."""
+RANGE_BODY_V2 = bytes(reversed(RANGE_BODY))
+"""The same file after a change on the server (another ETag and Last-Modified)."""
+RANGE_ETAGS = ('"range-v1"', '"range-v2"')
+RANGE_MODIFIED = ("Mon, 02 Nov 2026 10:00:00 GMT", "Tue, 01 Dec 2026 10:00:00 GMT")
+
+
+@dataclass
+class RangeRule:
+    """How ``/range/<id>/data.bin`` answers: Range support, validators and dropped
+    connections (AC-11). Tests set one under :attr:`Handler.range_rules`."""
+
+    drop_after: int | None = None
+    """Bytes of each response before the server drops the connection."""
+    drop_at: int | None = None
+    """Byte of the file where every response drops the connection."""
+    drops: int | None = None
+    """How many responses drop the connection; ``None``: all of them."""
+    ranges: bool = True
+    """``Accept-Ranges: bytes`` and ``206`` answers to ``Range``."""
+    etag: bool = True
+    weak_etag: bool = False
+    last_modified: bool = True
+    honor_if_range: bool = True
+    """``False``: a ``206`` even when ``If-Range`` names an older version."""
+    changed_after: int | None = None
+    """From this request on (counted from 0) the file is ``RANGE_BODY_V2``."""
+    delay: float = 0.0
+    """Seconds to wait after each 64 KiB chunk."""
+    seen: list[dict[str, str | None]] = field(default_factory=list)
+    dropped: int = 0
+
+    def version(self) -> int:
+        changed = self.changed_after is not None and len(self.seen) >= self.changed_after
+        return 1 if changed else 0
+
+
 JS_PAGE = """<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><title>JS page</title>
 <link rel="stylesheet" href="/js/style.css"></head>
@@ -88,6 +129,7 @@ class Handler(BaseHTTPRequestHandler):
     main_port = 0
     telegram_requests: ClassVar[list[str]] = []
     telegram_busy: ClassVar[set[str]] = set()  # ``?before=`` pages answered with 429
+    range_rules: ClassVar[dict[str, RangeRule]] = {}  # ``/range/<id>/`` files of AC-11
     external_port = 0  # a second server: another netloc for "external" requisites
 
     def log_message(self, format: str, *args: object) -> None:
@@ -173,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
             self._telegram(path)
         elif path.startswith("/auth/"):
             self._auth(path)
+        elif path.startswith("/range/"):
+            self._range(path)
         else:
             self._send(404, b"", {})
 
@@ -184,6 +228,65 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(found).encode(), {"Content-Type": "application/json"})
         else:
             self._send(404, b"", {})
+
+    def _range(self, path: str) -> None:
+        """A file served with Range and validators that can drop the connection (AC-11)."""
+        rule = Handler.range_rules.get(path.split("/")[2])
+        if rule is None:
+            self._send(404, b"", {})
+            return
+        version = rule.version()
+        body = (RANGE_BODY, RANGE_BODY_V2)[version]
+        etag = ("W/" if rule.weak_etag else "") + RANGE_ETAGS[version]
+        headers = [("Content-Type", "application/octet-stream")]
+        if rule.etag:
+            headers.append(("ETag", etag))
+        if rule.last_modified:
+            headers.append(("Last-Modified", RANGE_MODIFIED[version]))
+        if rule.ranges:
+            headers.append(("Accept-Ranges", "bytes"))
+        requested = self.headers.get("Range")
+        if_range = self.headers.get("If-Range")
+        status, start = 200, 0
+        found = re.fullmatch(r"bytes=(\d+)-", requested or "")
+        current = if_range is None or if_range in (etag, RANGE_MODIFIED[version])
+        if rule.ranges and found and (current or not rule.honor_if_range):
+            start = int(found.group(1))
+            if start >= len(body):
+                rule.seen.append({"range": requested, "if_range": if_range, "status": "416"})
+                self._send(416, b"", [*headers, ("Content-Range", f"bytes */{len(body)}")])
+                return
+            status = 206
+            headers.append(("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}"))
+        rule.seen.append({"range": requested, "if_range": if_range, "status": str(status)})
+        payload = body[start:]
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        limit = len(payload)
+        if rule.drops is None or rule.dropped < rule.drops:
+            if rule.drop_after is not None:
+                limit = min(limit, rule.drop_after)
+            if rule.drop_at is not None:
+                limit = min(limit, max(rule.drop_at - start, 0))
+        dropping = limit < len(payload)
+        if dropping:
+            rule.dropped += 1
+        try:
+            for offset in range(0, limit, 65536):
+                self.wfile.write(payload[offset : min(offset + 65536, limit)])
+                if rule.delay:
+                    time.sleep(rule.delay)
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True  # the client went away (a killed run)
+            return
+        if dropping:
+            self.close_connection = True  # the body stops short of Content-Length
 
     def _telegram(self, path: str) -> None:
         """A fake web preview of Telegram channels (telegram.channel.preview)."""

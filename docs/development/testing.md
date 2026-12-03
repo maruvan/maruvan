@@ -40,7 +40,7 @@ a context manager that yields its base URL.
 
 | Module | What it imitates |
 |---|---|
-| `tests/http_server.py` | A website for `file.http`, `web.site.http` and `web.page.browser`: files, redirects, crawl traps, a login cookie that must never reach WARC, JavaScript pages, a Telegram preview. `serve()` |
+| `tests/http_server.py` | A website for `file.http`, `web.site.http` and `web.page.browser`: files, redirects, crawl traps, a login cookie that must never reach WARC, JavaScript pages, a Telegram preview, and `/range/<id>/data.bin` with `Range`, validators and dropped connections set by a `RangeRule` in `Handler.range_rules` (AC-11). `serve()` |
 | `tests/ftp_server.py` | An FTP server with an in-memory tree that can act like old or difficult servers: no `MLSD`, DOS-style `LIST`, cp1251 names, no `REST`, dropped connections. `serve_ftp(config)` |
 | `tests/s3_server.py` | An S3-compatible bucket: path and virtual-host addressing, `ListObjectsV2` or V1 only, MD5 ETags, refused listing, a 503 once, Glacier objects. `serve_s3(config)` |
 | `tests/yandex_disk_server.py` | A fake public Yandex Disk API and a fake `ydiskarc` |

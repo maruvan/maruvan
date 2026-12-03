@@ -299,12 +299,19 @@ class WarcRecorder:
         url: str,
         request_headers: Iterable[tuple[str, str]],
         fields: dict[str, Any] | Iterable[tuple[str, Any]],
+        date: str | None = None,
     ) -> dict[str, str]:
-        """Write a request record and a metadata record instead of a response (FR-REC-04)."""
+        """Write a request record and a metadata record instead of a response (FR-REC-04).
+
+        ``date`` is the WARC-Date of both records when the request was made earlier than
+        the records are written, as for the parts of a resumed download (AC-11).
+        """
         writer = self._ensure_open()
         target = mask_url(url)
-        metadata_id = self.write_metadata(target, fields)
-        request_id = self._write_request(writer, method, target, request_headers, metadata_id)
+        metadata_id = self.write_metadata(target, fields, date=date)
+        request_id = self._write_request(
+            writer, method, target, request_headers, metadata_id, date=date
+        )
         return {"metadata": metadata_id, "request": request_id, "file": self.files[-1].name}
 
     def write_metadata(
@@ -312,19 +319,23 @@ class WarcRecorder:
         url: str,
         fields: dict[str, Any] | Iterable[tuple[str, Any]],
         concurrent_to: str | None = None,
+        *,
+        date: str | None = None,
     ) -> str:
         """A metadata record in ``application/warc-fields``; a list of pairs may repeat names."""
         writer = self._ensure_open()
         pairs = fields.items() if isinstance(fields, dict) else fields
         body = "".join(f"{key}: {value}\r\n" for key, value in pairs).encode("utf-8")
-        headers = {"WARC-Concurrent-To": concurrent_to} if concurrent_to else None
+        headers = {"WARC-Concurrent-To": concurrent_to} if concurrent_to else {}
+        if date:
+            headers["WARC-Date"] = date
         record = writer.create_warc_record(
             mask_url(url),
             "metadata",
             payload=io.BytesIO(body),
             length=len(body),
             warc_content_type="application/warc-fields",
-            warc_headers_dict=headers,
+            warc_headers_dict=headers or None,
         )
         writer.write_record(record)
         return str(record.rec_headers.get_header("WARC-Record-ID"))
@@ -380,6 +391,7 @@ class WarcRecorder:
         request_headers: Iterable[tuple[str, str]],
         concurrent_to: str,
         body: bytes | None = None,
+        date: str | None = None,
     ) -> str:
         parts = urlsplit(target)
         path = parts.path or "/"
@@ -396,7 +408,10 @@ class WarcRecorder:
             payload=io.BytesIO(body) if body else None,
             length=len(body) if body else None,
             http_headers=http_headers,
-            warc_headers_dict={"WARC-Concurrent-To": concurrent_to},
+            warc_headers_dict={
+                "WARC-Concurrent-To": concurrent_to,
+                **({"WARC-Date": date} if date else {}),
+            },
         )
         writer.write_record(record)
         return str(record.rec_headers.get_header("WARC-Record-ID"))

@@ -130,7 +130,8 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
     opts = FileHttpOptions.model_validate(options.model_dump())
     package = ctx.require_package()
     recorder = ctx.start_warc("api", prefix="file")       # WARC files in data/api/
-    exchange = await ctx.http.download(candidate.canonical_url, max_bytes=...)
+    part = package.tmp / "file.http/body.part"           # kept between runs
+    exchange = await ctx.http.download(candidate.canonical_url, max_bytes=..., part=part)
     ...
     relpath = f"files/{name}"
     store_body(exchange, package.path(relpath))          # data/files/<name>
@@ -150,7 +151,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 
 | Field or method | Use |
 |---|---|
-| `http` | `HttpSession`: requests with retries, `Retry-After`, the project's proxy, timeouts, User-Agent, extra headers and client certificates. `download(url, max_bytes=…)` saves a body to a temporary file and returns an `Exchange` with `sha256`, `size` and `body_path`; `capture(url, …)` is one crawl request where any status is a result; `head(url)` and `fetch(url)` are unrecorded helpers for estimates |
+| `http` | `HttpSession`: requests with retries, `Retry-After`, the project's proxy, timeouts, User-Agent, extra headers and client certificates. `download(url, max_bytes=…, part=…)` saves a body to a temporary file, or to `part` to keep it between runs, continues a broken body with `Range` and returns an `Exchange` with `sha256`, `size`, `body_path` and `parts` (the responses a continued body was joined from, already recorded in WARC; empty for one response); `capture(url, …)` is one crawl request where any status is a result; `head(url)` and `fetch(url)` are unrecorded helpers for estimates |
 | `start_warc(subdir, prefix)` | Opens a `WarcRecorder` in `data/<subdir>/` and attaches it to `http`, so exchanges are recorded. Use `"api"` for API and protocol strategies and `"web/archive"` for web captures in the WACZ layout. On resume it first repairs a broken last record |
 | `recorder` | The open `WarcRecorder`: `write_exchange`, `write_revisit`, `write_metadata`, `write_resource`, `write_request_and_metadata`. Secret headers are masked according to `masked_headers` |
 | `package` / `require_package()` | The `PackageWriter`. `package.path("files/a.pdf")` gives an absolute path inside `data/` and refuses paths that escape it; `package.register(relpath, role, mime)` sets the role and MIME type of an artifact in the manifest; `package.tmp` is a working folder for state, removed at the end |

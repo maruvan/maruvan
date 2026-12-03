@@ -27,6 +27,17 @@ class Blocked(MaruvanError):
     exit_code = ExitCode.BLOCKED
 
 
+class ConnectionLost(MaruvanError):
+    """A download broke off and its retries ran out, but the received part is kept.
+
+    Exit code 1 like other temporary network errors (FR-JOB-07). The runner keeps the
+    partial capture of a resumable strategy, so the same command continues the download
+    from the received size with HTTP ``Range`` (AC-11).
+    """
+
+    exit_code = ExitCode.ERROR
+
+
 class Unavailable(MaruvanError):
     exit_code = ExitCode.UNAVAILABLE
 

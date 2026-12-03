@@ -28,7 +28,7 @@ from .context import JobContext
 from .credentials import Credentials, CredentialStore
 from .detect import detect
 from .drafts import Policy, choose
-from .errors import Blocked, MaruvanError, Unavailable, UsageError
+from .errors import Blocked, ConnectionLost, MaruvanError, Unavailable, UsageError
 from .events import Emitter, utc_now
 from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
@@ -347,11 +347,14 @@ async def _run(request: RunRequest) -> RunResult:
             except BaseException as exc:
                 if ctx.recorder is not None:
                     ctx.recorder.close()
-                # an interruption, an unforeseen error or a block (a rate limit longer
-                # than the strategy waits, exit code 7) keeps the partial capture of a
-                # resumable strategy: the next run continues it (FR-JOB-06, FR-JOB-07);
-                # other expected failures (MaruvanError) leave nothing worth continuing
-                keep = not isinstance(exc, MaruvanError) or isinstance(exc, Blocked)
+                # an interruption, an unforeseen error, a block (a rate limit longer
+                # than the strategy waits, exit code 7) or a download that broke off
+                # with its part kept (AC-11) keeps the partial capture of a resumable
+                # strategy: the next run continues it (FR-JOB-06, FR-JOB-07); other
+                # expected failures (MaruvanError) leave nothing worth continuing
+                keep = not isinstance(exc, MaruvanError) or isinstance(
+                    exc, Blocked | ConnectionLost
+                )
                 if "resumable" in cls.capabilities and keep:
                     later = " later" if isinstance(exc, Blocked) else ""
                     request.events.emit(

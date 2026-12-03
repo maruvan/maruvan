@@ -35,7 +35,7 @@ Requirements:
 | [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `resumable`, `warc_output` | — |
 | [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Public file or folder of Yandex Disk | `cloud.yandex_disk` | `resumable`, `warc_output` | `tool:ydiskarc` |
 | [`cms.wordpress.api`](#cmswordpressapi) | WordPress through the REST API | `website.wordpress` | `resumable` | `tool:wparc` |
-| [`file.http`](#filehttp) | File by URL | `file` | `warc_output` | — |
+| [`file.http`](#filehttp) | File by URL | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
 | [`storage.ftp`](#storageftp) | FTP: folder or file | `ftp` | `resumable`, `warc_output` | — |
@@ -142,7 +142,7 @@ Requirements:
 
 - Version: `0.1.0`
 - Resource types: `file`
-- Capabilities: `warc_output`
+- Capabilities: `resumable`, `warc_output`
 
 | Option | Type | Default | Description |
 |---|---|---|---|

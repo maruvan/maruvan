@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import hashlib
 import io
 import json
+import os
+import re
 import socket
 import ssl
 import tempfile
@@ -15,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from http.cookiejar import LWPCookieJar
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from urllib.parse import urljoin
 
 import certifi
@@ -23,9 +26,17 @@ import httpcore
 import httpx
 
 from .credentials import ClientCertificate
-from .errors import AccessDenied, Blocked, MaruvanError, Unavailable, Unreachable, UsageError
+from .errors import (
+    AccessDenied,
+    Blocked,
+    ConnectionLost,
+    MaruvanError,
+    Unavailable,
+    Unreachable,
+    UsageError,
+)
 from .events import Emitter
-from .warc import WarcRecorder, mask_url
+from .warc import MASKED_HEADERS, WarcRecorder, mask_headers, mask_url, response_header_fields
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -34,6 +45,8 @@ DEFAULT_TIMEOUTS = {"connect": "10s", "read": "30s", "response": "30m"}
 """``network.timeouts`` defaults (FR-NET-09): ``response`` limits one crawl response."""
 MAX_RETRY_AFTER = 600.0
 CHUNK = 64 * 1024
+PART_STATE_VERSION = 1
+_CONTENT_RANGE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
 
 
 @dataclass
@@ -53,6 +66,11 @@ class Exchange:
     redirects: list[str] = field(default_factory=list)
     ip: str | None = None
     """Address of the server; ``None`` behind a proxy (WARC-IP-Address, FR-REC-01)."""
+    parts: list[dict[str, Any]] = field(default_factory=list)
+    """Responses a body continued with ``Range`` was joined from (AC-11), in byte order:
+    ``offset``, ``length``, ``status`` and ``metadata``, the id of the WARC metadata
+    record of that response. Empty when the body came in one response: then the status
+    and headers above are of that response and nothing of it is recorded yet."""
 
     def header(self, name: str) -> str | None:
         lower = name.lower()
@@ -390,29 +408,209 @@ class HttpSession:
         captured.sha1 = sha1.hexdigest()
         return captured
 
-    async def download(self, url: str, *, max_bytes: int | None = None) -> Exchange:
-        """GET ``url`` following redirects. Redirect hops are recorded immediately."""
+    async def download(
+        self, url: str, *, max_bytes: int | None = None, part: Path | None = None
+    ) -> Exchange:
+        """GET ``url`` following redirects. Redirect hops are recorded immediately.
+
+        A body that breaks off is continued with ``Range: bytes=N-`` and ``If-Range`` when
+        its first response allowed it: ``Accept-Ranges: bytes``, a strong ``ETag`` or a
+        ``Last-Modified``, no content coding. Only a ``206`` whose ``Content-Range`` starts
+        at the received size and whose validators match continues the body; a ``200``, a
+        ``416`` or another validator starts it again from byte 0 (AC-11). Retries in a
+        row that bring no new bytes count against ``retries``.
+
+        A body that came in one response is returned with its headers and no WARC record,
+        as before. A body joined from several responses is not one HTTP response: each of
+        its responses is recorded as a request and a metadata record with its byte range
+        as it ends, and listed in :attr:`Exchange.parts`; the caller records the result.
+
+        ``part`` keeps the body between runs (FR-JOB-06): the bytes go there and
+        :func:`part_state_path` keeps its validators and parts. A later call with the same
+        ``part`` continues from its size. When the retries run out on a body that can be
+        continued, :class:`ConnectionLost` is raised and ``part`` is kept.
+        """
+        shown = mask_url(url)  # for messages and events (FR-REC-02)
+        masked = self.recorder.masked_headers if self.recorder is not None else MASKED_HEADERS
+        body = _Body(part, self.temp_dir, masked)
+        try:
+            if body.interrupted is not None:
+                self.events.emit(
+                    "log",
+                    level="info",
+                    message=f"{shown}: {body.size} bytes kept from the interrupted run",
+                )
+                self._record_part(body, body.interrupted, "interrupted: the run stopped")
+            best, failures = body.size, 0
+            while True:
+                offset = body.size if body.can_continue() else 0
+                if offset and body.total is not None and offset >= body.total:
+                    return body.exchange()  # all bytes came before the last run stopped
+                if offset == 0 and body.size:
+                    body.reset()
+                headers = {"Accept-Encoding": "identity"}
+                if offset:
+                    headers |= {"Range": f"bytes={offset}-", "If-Range": body.validator()}
+                    self.events.emit(
+                        "log", level="info", message=f"{shown}: continuing from byte {offset}"
+                    )
+                try:
+                    request, response, redirects = await self._open(url, headers)
+                except MaruvanError as exc:
+                    if offset and type(exc) in (MaruvanError, Unreachable):
+                        raise body.lost(shown, describe_error(exc)) from exc
+                    raise
+                try:
+                    start = self._part_start(response, body, offset, shown)
+                    if start is None:  # not a continuation of this body: start again
+                        body.reset()
+                        continue
+                    if start == 0:
+                        body.reset()
+                        body.begin(request, response, self._server_ip(request, response), redirects)
+                        _check_size(body.total, max_bytes, shown)
+                    body.start_part(request, response, start, self._server_ip(request, response))
+                    error = await self._receive(response, body, max_bytes, shown)
+                finally:
+                    await response.aclose()
+                current = body.close_part()
+                if error is None and start == 0 and response.status_code != 206:
+                    exchange = body.single(request, response, current)
+                    exchange.redirects = redirects
+                    return exchange
+                self._record_part(body, current, error)
+                if error is None and (body.total is None or body.size >= body.total):
+                    return body.exchange()
+                if body.size > best:
+                    best, failures = body.size, 0
+                else:
+                    failures += 1
+                reason = error or f"the response ended at byte {body.size} of {body.total}"
+                if failures > self.retries:
+                    if body.can_continue():
+                        raise body.lost(shown, reason)
+                    raise MaruvanError(f"network error for {shown}: {reason}")
+                again = "continuing" if body.can_continue() else "starting again from byte 0"
+                await self._pause(
+                    self.backoff * 2 ** max(failures - 1, 0),
+                    f"download of {shown} broke off at byte {body.size} ({reason}); {again}",
+                )
+        except BaseException:
+            body.close_part()
+            if not body.keep:
+                body.path.unlink(missing_ok=True)
+            raise
+
+    async def _open(
+        self, url: str, headers: dict[str, str]
+    ) -> tuple[httpx.Request, httpx.Response, list[str]]:
+        """Send a GET following redirects; returns the final request and its open response."""
         redirects: list[str] = []
         current = url
         for _ in range(MAX_REDIRECTS + 1):
-            request = self._client.build_request(
-                "GET", current, headers={"Accept-Encoding": "identity"}
-            )
+            request = self._client.build_request("GET", current, headers=headers)
             response = await self._send_request(request, stream=True)
-            try:
-                if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
+            if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
+                try:
                     body = await response.aread()
                     self._record_small(request, response, body)
-                    redirects.append(current)
-                    current = urljoin(current, response.headers["location"])
-                    continue
-                _raise_for_status(response, current)
-                exchange = await self._save_body(request, response, max_bytes)
-                exchange.redirects = redirects
-                return exchange
-            finally:
-                await response.aclose()
+                finally:
+                    await response.aclose()
+                redirects.append(current)
+                current = urljoin(current, response.headers["location"])
+                continue
+            return request, response, redirects
         raise MaruvanError(f"too many redirects starting at {mask_url(url)}")
+
+    def _part_start(
+        self, response: httpx.Response, body: _Body, offset: int, shown: str
+    ) -> int | None:
+        """Where the body of ``response`` goes: 0, ``offset``, or ``None`` to start again."""
+        status = response.status_code
+        if status == 416 and offset:
+            self.events.warning(
+                f"{shown}: the server cannot send the rest from byte {offset} (HTTP 416); "
+                "starting again from byte 0"
+            )
+            return None
+        try:
+            _raise_for_status(response, str(response.request.url))
+        except MaruvanError as exc:
+            if offset and type(exc) is MaruvanError:  # 5xx after the retries: try later
+                raise body.lost(shown, str(exc)) from exc
+            raise
+        if status != 206:
+            if offset:
+                self.events.warning(
+                    f"{shown}: the server sent the whole file instead of the rest "
+                    f"(HTTP {status}); starting again from byte 0"
+                )
+            return 0
+        found = _CONTENT_RANGE.match(response.headers.get("content-range", "").strip())
+        if found is None:
+            raise MaruvanError(f"HTTP 206 for {shown} without a byte Content-Range")
+        first, total = int(found.group(1)), found.group(3)
+        if not offset:
+            if first:
+                raise MaruvanError(f"HTTP 206 for {shown} starts at byte {first}, not at 0")
+            return 0
+        if first == offset and body.accepts(response, None if total == "*" else int(total)):
+            return offset
+        self.events.warning(
+            f"{shown}: the server sent another part or another version of the file; "
+            "starting again from byte 0"
+        )
+        return None
+
+    async def _receive(
+        self, response: httpx.Response, body: _Body, max_bytes: int | None, shown: str
+    ) -> str | None:
+        """Stream the body of ``response`` into ``body``; the error text if it broke off."""
+        try:
+            # no chunk size: a chunker would drop the bytes it holds when the stream breaks
+            async for chunk in response.aiter_raw():
+                if max_bytes is not None and body.size + len(chunk) > max_bytes:
+                    raise UsageError(
+                        f"{shown} exceeds max_bytes={max_bytes}; "
+                        "raise the limit in the project options"
+                    )
+                body.write(chunk)
+                self.events.progress("download", bytes_=body.size, total=body.total, current=shown)
+        except httpx.TransportError as exc:
+            return describe_error(exc)
+        return None
+
+    def _record_part(self, body: _Body, current: dict[str, Any], error: str | None) -> None:
+        """Record one response of a joined body: a request and a metadata record (AC-11)."""
+        length = body.size - int(current["offset"])
+        metadata = None
+        if self.recorder is not None:
+            ids = self.recorder.write_request_and_metadata(
+                method="GET",
+                url=current["url"],
+                request_headers=_pairs(current["request_headers"]),
+                fields=[
+                    ("response-status", f"{current['status']} {current['reason']}".strip()),
+                    *response_header_fields(
+                        _pairs(current["response_headers"]), self.recorder.masked_headers
+                    ),
+                    *([("server-ip-address", current["ip"])] if current.get("ip") else []),
+                    ("transfer-offset", current["offset"]),
+                    ("transfer-length", length),
+                    *([("transfer-error", error)] if error else []),
+                ],
+                date=current["started_at"],
+            )
+            metadata = ids["metadata"]
+        body.add_part(
+            {
+                "offset": current["offset"],
+                "length": length,
+                "status": current["status"],
+                "metadata": metadata,
+                **({"error": error} if error else {}),
+            }
+        )
 
     async def _send(self, method: str, url: str) -> httpx.Response:
         # identity: sizes and digests must describe the file, not a compressed transfer
@@ -452,56 +650,6 @@ class HttpSession:
         self.events.wait(seconds, message)
         await asyncio.sleep(seconds)
 
-    async def _save_body(
-        self, request: httpx.Request, response: httpx.Response, max_bytes: int | None
-    ) -> Exchange:
-        shown = mask_url(str(request.url))  # for messages and events (FR-REC-02)
-        declared = response.headers.get("content-length")
-        if (
-            max_bytes is not None
-            and declared is not None
-            and declared.isdigit()
-            and int(declared) > max_bytes
-        ):
-            raise UsageError(
-                f"{shown} is {int(declared)} bytes, more than max_bytes={max_bytes}; "
-                "raise the limit in the project options"
-            )
-        sha256 = hashlib.sha256()
-        sha1 = hashlib.sha1()  # WARC-Payload-Digest style checks
-        size = 0
-        fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.temp_dir)
-        path = Path(name)
-        try:
-            with open(fd, "wb") as out:
-                async for chunk in response.aiter_raw(CHUNK):
-                    size += len(chunk)
-                    if max_bytes is not None and size > max_bytes:
-                        raise UsageError(
-                            f"{shown} exceeds max_bytes={max_bytes}; "
-                            "raise the limit in the project options"
-                        )
-                    sha256.update(chunk)
-                    sha1.update(chunk)
-                    out.write(chunk)
-                    self.events.progress("download", bytes_=size, current=shown)
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
-        return Exchange(
-            url=str(request.url),
-            status=response.status_code,
-            reason=response.reason_phrase,
-            http_version=response.http_version,
-            request_headers=raw_headers(request.headers),
-            response_headers=raw_headers(response.headers),
-            body_path=path,
-            size=size,
-            sha256=sha256.hexdigest(),
-            sha1=sha1.hexdigest(),
-            ip=self._server_ip(request, response),
-        )
-
     def _record_small(self, request: httpx.Request, response: httpx.Response, body: bytes) -> None:
         if self.recorder is None:
             return
@@ -517,6 +665,264 @@ class HttpSession:
             payload_length=len(body),
             ip_address=self._server_ip(request, response),
         )
+
+
+def part_state_path(part: Path) -> Path:
+    """The file with the validators and parts of a partial body kept in ``part`` (AC-11)."""
+    return part.with_name(part.name + ".json")
+
+
+class _Body:
+    """A body being received, maybe joined from several responses with ``Range`` (AC-11).
+
+    With a ``part`` of the caller the bytes stay there between runs, and
+    :func:`part_state_path` keeps what a later run needs: the validators of the first
+    response, the parts already recorded and the response that was being received.
+    Header values there are masked as in WARC (FR-REC-02).
+    """
+
+    def __init__(self, part: Path | None, temp_dir: Path | None, masked: frozenset[str]) -> None:
+        self.keep = part is not None
+        if part is None:
+            fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=temp_dir)
+            os.close(fd)
+            part = Path(name)
+        self.path = part
+        self.state_path = part_state_path(part)
+        self.masked = masked
+        self.sha256 = hashlib.sha256()
+        self.sha1 = hashlib.sha1()  # WARC-Payload-Digest style checks
+        self.size = 0
+        self.state: dict[str, Any] = {"version": PART_STATE_VERSION}
+        self.interrupted: dict[str, Any] | None = None
+        """The response a stopped run was receiving: its bytes are in the part."""
+        self._out: IO[bytes] | None = None
+        if self.keep:
+            self._load()
+
+    def _load(self) -> None:
+        state: Any = None
+        if self.path.exists() and self.state_path.exists():
+            try:
+                state = json.loads(self.state_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                state = None
+        if (
+            not isinstance(state, dict)
+            or state.get("version") != PART_STATE_VERSION
+            or not isinstance(state.get("first"), dict)
+        ):
+            self.reset()  # nothing that can be continued
+            return
+        size = self.path.stat().st_size
+        received = sum(int(part["length"]) for part in state.get("parts", []))
+        current = state.get("current")
+        if size < received or (current is not None and size < int(current["offset"])):
+            self.reset()  # bytes were lost: the part does not match its state
+            return
+        if current is None and size > received:
+            with self.path.open("r+b") as fh:
+                fh.truncate(received)
+            size = received
+        with self.path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                self.sha256.update(chunk)
+                self.sha1.update(chunk)
+        self.size = size
+        self.state = state
+        self.interrupted = current
+
+    @property
+    def total(self) -> int | None:
+        value = self.state.get("total")
+        return int(value) if value is not None else None
+
+    def validator(self) -> str:
+        """The ``If-Range`` value: a strong ``ETag``, else ``Last-Modified``."""
+        return str(self.state.get("etag") or self.state.get("last_modified") or "")
+
+    def can_continue(self) -> bool:
+        return bool(self.size and self.state.get("ranges") and self.validator())
+
+    def accepts(self, response: httpx.Response, total: int | None) -> bool:
+        """A ``206`` is a part of this body: same validators and the same full size."""
+        etag = response.headers.get("etag")
+        modified = response.headers.get("last-modified")
+        if self.state.get("etag") and etag is not None and etag != self.state["etag"]:
+            return False
+        known = self.state.get("last_modified")
+        if known and modified is not None and modified != known:
+            return False
+        if total is not None and self.total is not None and total != self.total:
+            return False
+        if total is not None and self.total is None:
+            self.state["total"] = total
+        return True
+
+    def reset(self) -> None:
+        """Start the body again from byte 0."""
+        self.close_part()
+        self.path.write_bytes(b"")
+        self.sha256 = hashlib.sha256()
+        self.sha1 = hashlib.sha1()
+        self.size = 0
+        self.state = {"version": PART_STATE_VERSION}
+        self.interrupted = None
+        self._save()
+
+    def begin(
+        self,
+        request: httpx.Request,
+        response: httpx.Response,
+        ip: str | None,
+        redirects: list[str],
+    ) -> None:
+        """The response the body starts with: its headers and validators."""
+        headers = response.headers
+        etag = headers.get("etag")
+        encoding = (headers.get("content-encoding") or "identity").strip().lower()
+        accept = [value.strip().lower() for value in headers.get("accept-ranges", "").split(",")]
+        self.state.update(
+            first={
+                "url": mask_url(str(request.url)),
+                "status": response.status_code,
+                "reason": response.reason_phrase,
+                "http_version": response.http_version,
+                "request_headers": self._masked(request.headers),
+                "response_headers": self._masked(headers),
+                "ip": ip,
+                "redirects": [mask_url(url) for url in redirects],
+            },
+            # a weak ETag cannot go into If-Range (RFC 9110, 13.1.5)
+            etag=etag if etag and not etag.startswith("W/") else None,
+            last_modified=headers.get("last-modified"),
+            # parts of a coded body would not be parts of the file
+            ranges="bytes" in accept and encoding in ("identity", ""),
+            total=_total_size(response),
+            parts=[],
+        )
+        self._save()
+
+    def start_part(
+        self, request: httpx.Request, response: httpx.Response, offset: int, ip: str | None
+    ) -> None:
+        self.state["current"] = {
+            "offset": offset,
+            "started_at": _warc_date(),
+            "url": mask_url(str(request.url)),
+            "status": response.status_code,
+            "reason": response.reason_phrase,
+            "http_version": response.http_version,
+            "request_headers": self._masked(request.headers),
+            "response_headers": self._masked(response.headers),
+            "ip": ip,
+        }
+        self._save()
+        self._out = self.path.open("ab")
+
+    def write(self, chunk: bytes) -> None:
+        assert self._out is not None
+        self._out.write(chunk)
+        self.sha256.update(chunk)
+        self.sha1.update(chunk)
+        self.size += len(chunk)
+
+    def close_part(self) -> dict[str, Any]:
+        """Flush the bytes of the current response; returns what is known of it."""
+        if self._out is not None:
+            self._out.close()
+            self._out = None
+        current = self.state.get("current")
+        return current if isinstance(current, dict) else {}
+
+    def add_part(self, part: dict[str, Any]) -> None:
+        self.state.setdefault("parts", []).append(part)
+        self.state["current"] = None
+        self.interrupted = None
+        self._save()
+
+    def single(
+        self, request: httpx.Request, response: httpx.Response, current: dict[str, Any]
+    ) -> Exchange:
+        """The body came in one response: an exchange to record as a response."""
+        return Exchange(
+            url=str(request.url),
+            status=response.status_code,
+            reason=response.reason_phrase,
+            http_version=response.http_version,
+            request_headers=raw_headers(request.headers),
+            response_headers=raw_headers(response.headers),
+            body_path=self.path,
+            size=self.size,
+            sha256=self.sha256.hexdigest(),
+            sha1=self.sha1.hexdigest(),
+            ip=current.get("ip"),
+        )
+
+    def exchange(self) -> Exchange:
+        """The joined body with the headers of its first response and its parts."""
+        first = self.state["first"]
+        return Exchange(
+            url=first["url"],
+            status=first["status"],
+            reason=first["reason"],
+            http_version=first["http_version"],
+            request_headers=_pairs(first["request_headers"]),
+            response_headers=_pairs(first["response_headers"]),
+            body_path=self.path,
+            size=self.size,
+            sha256=self.sha256.hexdigest(),
+            sha1=self.sha1.hexdigest(),
+            redirects=list(first.get("redirects", [])),
+            ip=first.get("ip"),
+            parts=[dict(part) for part in self.state.get("parts", [])],
+        )
+
+    def lost(self, shown: str, reason: str) -> MaruvanError:
+        """The error when the retries ran out: :class:`ConnectionLost` with a kept part."""
+        if not self.keep:
+            return MaruvanError(f"network error for {shown}: {reason}")
+        total = f" of {self.total}" if self.total is not None else ""
+        return ConnectionLost(
+            f"the download of {shown} broke off at byte {self.size}{total}: {reason}; "
+            "the received part is kept, run the same command again to continue it"
+        )
+
+    def _masked(self, headers: httpx.Headers) -> list[list[str]]:
+        return [[name, value] for name, value in mask_headers(raw_headers(headers), self.masked)]
+
+    def _save(self) -> None:
+        if not self.keep:
+            return
+        temporary = self.state_path.with_name(self.state_path.name + ".tmp")
+        temporary.write_text(json.dumps(self.state), encoding="utf-8")
+        os.replace(temporary, self.state_path)
+
+
+def _pairs(items: list[list[str]]) -> list[tuple[str, str]]:
+    return [(str(name), str(value)) for name, value in items]
+
+
+def _total_size(response: httpx.Response) -> int | None:
+    """The full size of the file: ``Content-Range`` of a 206, else ``Content-Length``."""
+    if response.status_code == 206:
+        found = _CONTENT_RANGE.match(response.headers.get("content-range", "").strip())
+        return int(found.group(3)) if found and found.group(3) != "*" else None
+    declared = response.headers.get("content-length")
+    return int(declared) if declared and declared.isdigit() else None
+
+
+def _check_size(total: int | None, max_bytes: int | None, shown: str) -> None:
+    if max_bytes is not None and total is not None and total > max_bytes:
+        raise UsageError(
+            f"{shown} is {total} bytes, more than max_bytes={max_bytes}; "
+            "raise the limit in the project options"
+        )
+
+
+def _warc_date() -> str:
+    """Now as a WARC-Date with microseconds, as warcio writes it (WARC 1.1)."""
+    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 class _FixedAddresses(httpcore.AsyncNetworkBackend):

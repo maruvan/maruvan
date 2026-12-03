@@ -68,7 +68,7 @@ may be added; ignore the ones you do not know.
 | Code | Name | Meaning | What to do |
 |---|---|---|---|
 | 0 | `ok` | Success | — |
-| 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback |
+| 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback. A file download that broke off keeps its `.partial` capture: run the same command again to continue it |
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
 | 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest | Inspect; raise limits; run again to resume if the capture is resumable |
 | 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
