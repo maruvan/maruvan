@@ -8,7 +8,8 @@ A client certificate (``client_cert:NAME``) is a PEM certificate and key in a fo
 same kind, bound to the hosts it was issued for (ADR-0021).
 A login with an application password (``app_password:NAME``), such as a WordPress
 application password, is not stored at all: it comes from the environment of the run
-(FR-CLI-07) and only the reference stays in the project.
+(FR-CLI-07) and only the reference stays in the project. An API key (``api_key:NAME``),
+such as a Google API key for public Drive files, comes from the environment the same way.
 A reference in ``credentials`` also makes the capture mask cookies in WARC (ADR-0016).
 """
 
@@ -36,13 +37,15 @@ BROWSER_PROFILE = "browser_profile"
 CLIENT_CERT = "client_cert"
 APP_PASSWORD = "app_password"
 """A login and an application password for HTTP Basic (FR-AUTH-01)."""
+API_KEY = "api_key"
+"""A key of a web API that names the caller, not a user (FR-AUTH-01)."""
 CERT_FILE = "cert.pem"
 KEY_FILE = "key.pem"
 CERT_INFO = "maruvan-credential.json"
 """Non-secret metadata of a client certificate: hosts, subject, issuer, expiry, dates."""
 PASSWORD_ENV_PREFIX = "MARUVAN_CRED_"
 """Secrets of credentials come from ``MARUVAN_CRED_<NAME>`` (FR-CLI-07): the passphrase of
-an encrypted key, ``LOGIN:PASSWORD`` of an application password."""
+an encrypted key, ``LOGIN:PASSWORD`` of an application password, an API key."""
 SECRET_FILE_SUFFIX = "_FILE"
 """``MARUVAN_CRED_<NAME>_FILE`` names a file with the secret instead (FR-CLI-07)."""
 HOST_RE = re.compile(
@@ -520,16 +523,7 @@ class Credentials:
         """
         name = self.require(ref, APP_PASSWORD)
         variable = secret_env(name)
-        value = os.environ.get(variable)
-        secret_file = os.environ.get(variable + SECRET_FILE_SUFFIX)
-        if not value and secret_file:
-            try:
-                value = Path(secret_file).read_text(encoding="utf-8").rstrip("\r\n")
-            except OSError as exc:
-                raise AccessDenied(
-                    f"cannot read {variable}{SECRET_FILE_SUFFIX} of {ref}: "
-                    f"{exc.strerror or type(exc).__name__}"
-                ) from None
+        value = _env_secret(ref, variable)
         if not value:
             raise AccessDenied(
                 f"{ref} needs its secret: set {variable} (or {variable}{SECRET_FILE_SUFFIX}, "
@@ -540,8 +534,42 @@ class Credentials:
             raise UsageError(f"{variable} of {ref} must hold LOGIN:PASSWORD")
         return AppPassword(name, login.strip(), password.strip())
 
+    def api_key(self, ref: str) -> str:
+        """A listed API key (FR-AUTH-01, FR-CLI-07).
+
+        Nothing is stored: the key comes from ``MARUVAN_CRED_<NAME>`` or from the file named
+        by ``MARUVAN_CRED_<NAME>_FILE``. Error messages never repeat it.
+        """
+        name = self.require(ref, API_KEY)
+        variable = secret_env(name)
+        value = (_env_secret(ref, variable) or "").strip()
+        if not value:
+            raise AccessDenied(
+                f"{ref} needs its secret: set {variable} (or {variable}{SECRET_FILE_SUFFIX}, "
+                "a file) to the key before the run; Maruvan does not store it"
+            )
+        if any(c.isspace() for c in value):
+            raise UsageError(f"{variable} of {ref} must hold one key without spaces")
+        return value
+
+
+def _env_secret(ref: str, variable: str) -> str | None:
+    """The secret in ``variable``, else in the file named by ``variable_FILE``."""
+    value = os.environ.get(variable)
+    secret_file = os.environ.get(variable + SECRET_FILE_SUFFIX)
+    if not value and secret_file:
+        try:
+            value = Path(secret_file).read_text(encoding="utf-8").rstrip("\r\n")
+        except OSError as exc:
+            raise AccessDenied(
+                f"cannot read {variable}{SECRET_FILE_SUFFIX} of {ref}: "
+                f"{exc.strerror or type(exc).__name__}"
+            ) from None
+    return value
+
 
 __all__ = [
+    "API_KEY",
     "APP_PASSWORD",
     "BROWSER_PROFILE",
     "CLIENT_CERT",

@@ -64,6 +64,14 @@ never in the project and never passes through you:
 
 `maruvan auth list` does not show application passwords: they live in the environment.
 
+## API keys (Google Drive with a key)
+
+`cloud.gdrive.public` works without a key; a Google API key gives complete folder listings
+and checked checksums. The project lists `api_key:NAME` in `credentials`. The key is not
+stored by Maruvan: the user sets `MARUVAN_CRED_<NAME>` (or `MARUVAN_CRED_<NAME>_FILE`, a file
+with the key) in their own shell before the run. Exit code 4 that names the variable means
+it is not set: tell the user, do not set it for them.
+
 ## Look and clean up
 
 ```bash
