@@ -6,6 +6,9 @@ that only the OS user can open (mode 0700): the user logs in there with
 ``maruvan auth login browser`` and Maruvan never sees the password (ADR-0018).
 A client certificate (``client_cert:NAME``) is a PEM certificate and key in a folder of the
 same kind, bound to the hosts it was issued for (ADR-0021).
+A login with an application password (``app_password:NAME``), such as a WordPress
+application password, is not stored at all: it comes from the environment of the run
+(FR-CLI-07) and only the reference stays in the project.
 A reference in ``credentials`` also makes the capture mask cookies in WARC (ADR-0016).
 """
 
@@ -31,12 +34,17 @@ from .events import utc_now
 CREDENTIALS_ENV = "MARUVAN_CREDENTIALS_DIR"
 BROWSER_PROFILE = "browser_profile"
 CLIENT_CERT = "client_cert"
+APP_PASSWORD = "app_password"
+"""A login and an application password for HTTP Basic (FR-AUTH-01)."""
 CERT_FILE = "cert.pem"
 KEY_FILE = "key.pem"
 CERT_INFO = "maruvan-credential.json"
 """Non-secret metadata of a client certificate: hosts, subject, issuer, expiry, dates."""
 PASSWORD_ENV_PREFIX = "MARUVAN_CRED_"
-"""The passphrase of an encrypted key comes from ``MARUVAN_CRED_<NAME>`` (FR-CLI-07)."""
+"""Secrets of credentials come from ``MARUVAN_CRED_<NAME>`` (FR-CLI-07): the passphrase of
+an encrypted key, ``LOGIN:PASSWORD`` of an application password."""
+SECRET_FILE_SUFFIX = "_FILE"
+"""``MARUVAN_CRED_<NAME>_FILE`` names a file with the secret instead (FR-CLI-07)."""
 HOST_RE = re.compile(
     r"^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
 )
@@ -106,6 +114,11 @@ def check_name(name: str) -> str:
             "and '-', starting with a letter or a digit"
         )
     return name
+
+
+def secret_env(name: str) -> str:
+    """The environment variable with the secret of the credential ``name``."""
+    return PASSWORD_ENV_PREFIX + re.sub(r"[^A-Z0-9]", "_", name.upper())
 
 
 def make_private(path: Path) -> None:
@@ -257,7 +270,7 @@ class ClientCertificate:
 
     @property
     def password_env(self) -> str:
-        return PASSWORD_ENV_PREFIX + re.sub(r"[^A-Z0-9]", "_", self.name.upper())
+        return secret_env(self.name)
 
     def exists(self) -> bool:
         return self.cert_file.is_file()
@@ -438,6 +451,19 @@ class CredentialStore:
 
 
 @dataclass(frozen=True)
+class AppPassword:
+    """A login and an application password for HTTP Basic, read from the environment."""
+
+    name: str
+    login: str
+    password: str = field(repr=False)
+
+    @property
+    def ref(self) -> str:
+        return f"{APP_PASSWORD}:{self.name}"
+
+
+@dataclass(frozen=True)
 class Credentials:
     """Credentials of one job: only the references its project lists (``CredentialAccessor``)."""
 
@@ -485,11 +511,42 @@ class Credentials:
             found.append(cert)
         return found
 
+    def app_password(self, ref: str) -> AppPassword:
+        """A listed login with an application password (FR-AUTH-01, FR-CLI-07).
+
+        Nothing is stored: the secret ``LOGIN:PASSWORD`` comes from ``MARUVAN_CRED_<NAME>``
+        or from the file named by ``MARUVAN_CRED_<NAME>_FILE``. Error messages never
+        repeat it.
+        """
+        name = self.require(ref, APP_PASSWORD)
+        variable = secret_env(name)
+        value = os.environ.get(variable)
+        secret_file = os.environ.get(variable + SECRET_FILE_SUFFIX)
+        if not value and secret_file:
+            try:
+                value = Path(secret_file).read_text(encoding="utf-8").rstrip("\r\n")
+            except OSError as exc:
+                raise AccessDenied(
+                    f"cannot read {variable}{SECRET_FILE_SUFFIX} of {ref}: "
+                    f"{exc.strerror or type(exc).__name__}"
+                ) from None
+        if not value:
+            raise AccessDenied(
+                f"{ref} needs its secret: set {variable} (or {variable}{SECRET_FILE_SUFFIX}, "
+                "a file) to LOGIN:PASSWORD before the run; Maruvan does not store it"
+            )
+        login, colon, password = value.partition(":")
+        if not colon or not login.strip() or not password.strip():
+            raise UsageError(f"{variable} of {ref} must hold LOGIN:PASSWORD")
+        return AppPassword(name, login.strip(), password.strip())
+
 
 __all__ = [
+    "APP_PASSWORD",
     "BROWSER_PROFILE",
     "CLIENT_CERT",
     "CREDENTIALS_ENV",
+    "AppPassword",
     "BrowserProfile",
     "ClientCertificate",
     "CredentialStore",
@@ -499,4 +556,5 @@ __all__ = [
     "default_credentials_root",
     "make_private",
     "parse_ref",
+    "secret_env",
 ]
