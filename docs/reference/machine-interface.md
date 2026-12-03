@@ -25,8 +25,9 @@ Every command accepts `--json`. The main documents:
 |---|---|
 | `maruvan version --json` | `maruvan`, `project_formats`, `plugin_api`, `python` |
 | `maruvan describe --json` | The self-description, schema `describe` (see [describe](#describe)) |
-| `maruvan detect URL --json` | Detection result, schema `detection`; a list for several links |
+| `maruvan detect URL --json` | Detection result, schema `detection`; a list for several links or `--from-file` |
 | `maruvan project new URL --json` | `path`, `text` (the YAML), `strategy`, `candidate`, `problems` |
+| `maruvan project new --from-file FILE -o DIR --json` | `exit_code`, `created`, `ambiguous` (with the candidates to choose from), `failed` |
 | `maruvan project validate PATH --json` | Problems per file: message, field path, line, column, severity |
 | `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `plan` (with `--dry-run`), `problems` |
 | `maruvan run DIR --json` | `exit_code` and `runs`: one result of `run FILE` per project, with its `path`. Above the confirmation thresholds without `--yes`: exit code 2 with `message`, `projects`, `estimate`, `plans` |

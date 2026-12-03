@@ -188,6 +188,62 @@ def detect_sync(value: str, **kwargs: Any) -> dict[str, Any]:
     return asyncio.run(detect(value, **kwargs))
 
 
+DETECT_CONCURRENCY = 8
+DETECT_PER_HOST = 2
+
+
+async def detect_many(
+    values: Sequence[str],
+    *,
+    concurrency: int = DETECT_CONCURRENCY,
+    per_host: int = DETECT_PER_HOST,
+    detectors: Sequence[type[Detector]] | None = None,
+    strategies: Mapping[str, type[Strategy]] | None = None,
+    http: HttpSession | None = None,
+) -> list[dict[str, Any]]:
+    """Recognize a list of links in parallel, at most ``per_host`` at a time per host.
+
+    The result keeps the order of ``values``. A link that cannot be recognized gives
+    ``{"input": ..., "error": ...}`` instead of a detection document (FR-DET-11).
+    """
+    if concurrency < 1 or per_host < 1:
+        raise ValueError("concurrency and per_host must be at least 1")
+    detector_classes = list(detectors) if detectors is not None else discover_detectors()
+    strategy_classes = (
+        dict(strategies)
+        if strategies is not None
+        else {e.strategy.id: e.strategy for e in discover_strategies()}
+    )
+    own_session = http is None
+    session = http or HttpSession(user_agent=f"Maruvan/{__version__}", retries=1, backoff=0.5)
+    limit = asyncio.Semaphore(concurrency)
+    hosts: dict[str, asyncio.Semaphore] = {}
+
+    async def one(value: str) -> dict[str, Any]:
+        try:
+            host = urlsplit(normalize_url(value)).netloc
+        except ValueError as exc:
+            return {"input": value, "error": str(exc)}
+        host_limit = hosts.setdefault(host, asyncio.Semaphore(per_host))
+        async with host_limit, limit:
+            try:
+                return await detect(
+                    value, detectors=detector_classes, strategies=strategy_classes, http=session
+                )
+            except Exception as exc:  # one link must not stop the list
+                return {"input": value, "error": f"{type(exc).__name__}: {exc}"}
+
+    try:
+        return list(await asyncio.gather(*(one(value) for value in values)))
+    finally:
+        if own_session:
+            await session.aclose()
+
+
+def detect_many_sync(values: Sequence[str], **kwargs: Any) -> list[dict[str, Any]]:
+    return asyncio.run(detect_many(values, **kwargs))
+
+
 async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None]:
     try:
         response = await ctx.get(url)

@@ -17,7 +17,7 @@ import time
 import traceback
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 import typer
 
@@ -42,8 +42,20 @@ from maruvan_core.credentials import (
 )
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.describe import tools_info
-from maruvan_core.detect import detect_sync
-from maruvan_core.drafts import choose, draft_project, parse_set_options
+from maruvan_core.detect import (
+    DETECT_CONCURRENCY,
+    DETECT_PER_HOST,
+    detect_many_sync,
+    detect_sync,
+)
+from maruvan_core.drafts import (
+    POLICIES,
+    Policy,
+    choose,
+    draft_project,
+    draft_projects,
+    parse_set_options,
+)
 from maruvan_core.errors import ConflictError, MaruvanError, Unavailable, UsageError
 from maruvan_core.events import Emitter, json_lines_sink, utc_now
 from maruvan_core.exitcodes import ExitCode
@@ -59,6 +71,7 @@ from maruvan_core.export import (
     output_size,
     personal_data_warnings,
 )
+from maruvan_core.linklists import read_links
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.project import (
     Problem,
@@ -414,20 +427,40 @@ def _summary(manifest: dict[str, Any], seconds: float) -> str:
 
 @app.command("detect")
 def detect_command(
-    urls: Annotated[list[str], typer.Argument(help="Links, domains or @telegram_names.")],
+    urls: Annotated[
+        list[str] | None, typer.Argument(help="Links, domains or @telegram_names.")
+    ] = None,
+    from_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--from-file", help="A list of links: TXT (one per line), CSV (url column) or HTML."
+        ),
+    ] = None,
+    concurrency: Annotated[
+        int, typer.Option("--concurrency", min=1, help="Links detected at the same time.")
+    ] = DETECT_CONCURRENCY,
+    per_host: Annotated[
+        int, typer.Option("--per-host", min=1, help="Links of one host detected at a time.")
+    ] = DETECT_PER_HOST,
     json_output: JsonOption = False,
 ) -> None:
-    """Recognize what is behind links: resource candidates and applicable strategies."""
-    results: list[dict[str, Any]] = []
-    failed = False
-    for url in urls:
+    """Recognize what is behind links: resource candidates and applicable strategies.
+
+    Several links, or a list from --from-file, are detected in parallel with a limit per
+    host (FR-DET-11).
+    """
+    values = list(urls or [])
+    if from_file is not None:
         try:
-            results.append(detect_sync(url))
-        except ValueError as exc:
-            failed = True
-            results.append({"input": url, "error": str(exc)})
+            values += [link.url for link in read_links(from_file)]
+        except MaruvanError as exc:
+            raise _fail(exc, json_output) from None
+    if not values:
+        raise _fail(UsageError("give links or --from-file"), json_output)
+    results = detect_many_sync(values, concurrency=concurrency, per_host=per_host)
+    failed = any("error" in result for result in results)
     if json_output:
-        _print_json(results if len(results) != 1 else results[0])
+        _print_json(results if len(results) != 1 or from_file else results[0])
     else:
         for result in results:
             _print_detection(result)
@@ -462,7 +495,14 @@ def _print_detection(result: dict[str, Any]) -> None:
 
 @project_app.command("new")
 def project_new(
-    url: Annotated[str, typer.Argument(help="Link to the resource.")],
+    url: Annotated[str | None, typer.Argument(help="Link to the resource.")] = None,
+    from_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--from-file",
+            help="One project per link of a list (TXT, CSV or HTML bookmarks); -o is a folder.",
+        ),
+    ] = None,
     name: Annotated[str | None, typer.Option("--name", help="Machine name.")] = None,
     title: Annotated[str | None, typer.Option("--title")] = None,
     description: Annotated[str | None, typer.Option("--description")] = None,
@@ -477,23 +517,47 @@ def project_new(
     ] = None,
     policy: Annotated[
         str | None,
-        typer.Option("--policy", help="When several strategies apply: recommended."),
+        typer.Option(
+            "--policy", help="When several strategies apply: recommended, warc-only or ask."
+        ),
     ] = None,
     force: Annotated[bool, typer.Option("--force", help="Overwrite the output file.")] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Create a project file from a link: detect, choose a strategy, write project.yaml."""
-    if policy not in (None, "recommended"):
-        typer.echo("--policy accepts only: recommended", err=True)
+    """Create a project file from a link: detect, choose a strategy, write project.yaml.
+
+    With --from-file, create one project file per link of a list in the folder given by
+    -o (FR-PRJ-09). Links with several strategies get no file unless --policy picks one.
+    """
+    if policy not in (None, *POLICIES):
+        typer.echo(f"--policy accepts only: {', '.join(POLICIES)}", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
+    chosen = cast(Policy, policy)
+    if from_file is not None:
+        single = {
+            "URL": url,
+            "--name": name,
+            "--title": title,
+            "--description": description,
+            "--strategy": strategy,
+            "--scope": scope,
+            "--set": set_options,
+        }
+        used = [flag for flag, value in single.items() if value]
+        if used or output is None:
+            problem = (
+                f"--from-file does not take {', '.join(used)}"
+                if used
+                else "--from-file needs -o DIR, the folder for the project files"
+            )
+            raise _fail(UsageError(problem), json_output)
+        _project_new_batch(from_file, output, chosen, collection, force, json_output)
+        return
+    if url is None:
+        raise _fail(UsageError("give a link or --from-file"), json_output)
     try:
         detection = detect_sync(url)
-        choice = choose(
-            detection,
-            strategy=strategy,
-            scope=scope,
-            policy="recommended" if policy else None,
-        )
+        choice = choose(detection, strategy=strategy, scope=scope, policy=chosen)
         text = draft_project(
             detection,
             choice,
@@ -501,7 +565,7 @@ def project_new(
             title=title,
             description=description,
             collection=collection,
-            options=parse_set_options(set_options or []),
+            options={**choice.options, **parse_set_options(set_options or [])} or None,
         )
     except ValueError as exc:
         typer.echo(str(exc), err=True)
@@ -552,6 +616,61 @@ def project_new(
         typer.echo(f"written: {output} (strategy {choice.strategy_id})")
     if any(p.severity == "error" for p in problems):
         raise typer.Exit(int(ExitCode.INVALID))
+
+
+def _project_new_batch(
+    source: Path,
+    directory: Path,
+    policy: Policy,
+    collection: str | None,
+    force: bool,
+    json_output: bool,
+) -> None:
+    """``project new --from-file``: detect the links, then write one file per link."""
+    try:
+        links = read_links(source)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if not links:
+        raise _fail(UsageError(f"no links in {source}"), json_output)
+    if not json_output:
+        typer.echo(f"detecting {len(links)} links", err=True)
+    detections = detect_many_sync([link.url for link in links])
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    try:
+        batch = draft_projects(
+            links,
+            detections,
+            directory,
+            strategies,
+            policy=policy,
+            collection=collection,
+            force=force,
+        )
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json(batch.to_dict())
+    else:
+        for item in batch.created:
+            for problem in item["problems"]:
+                typer.echo(_format_problem(item["path"], problem), err=True)
+            typer.echo(f"written: {item['path']} ({item['input']}, strategy {item['strategy']})")
+        for item in batch.ambiguous:
+            typer.echo(f"{source}:{item['line']}: choose: {item['message']}", err=True)
+        for item in batch.failed:
+            typer.echo(f"{source}:{item['line']}: {item['input']}: {item['error']}", err=True)
+        typer.echo(
+            f"{len(batch.created)} created, {len(batch.ambiguous)} need a choice, "
+            f"{len(batch.failed)} failed",
+            err=True,
+        )
+        if batch.ambiguous:
+            typer.echo(
+                "pass --policy recommended or warc-only, or create those projects one by one",
+                err=True,
+            )
+    raise typer.Exit(batch.exit_code)
 
 
 @captures_app.command("list")

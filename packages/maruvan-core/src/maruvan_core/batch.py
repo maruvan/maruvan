@@ -16,7 +16,7 @@ from typing import Any
 from .describe import DEFAULTS
 from .errors import UsageError
 from .events import Emitter
-from .exitcodes import ExitCode
+from .exitcodes import combine
 from .export import find_project
 from .runner import RunRequest, RunResult, run_project
 from .storage import Storage
@@ -121,9 +121,4 @@ def confirmation_reason(projects: int, estimate: BatchEstimate | None) -> str | 
 
 def aggregate_exit_code(results: list[RunResult]) -> int:
     """0 when every run passed; the shared code when all failures agree; otherwise 1."""
-    failures = {result.exit_code for result in results if result.exit_code != 0}
-    if not failures:
-        return int(ExitCode.OK)
-    if len(failures) == 1:
-        return failures.pop()
-    return int(ExitCode.ERROR)
+    return combine(result.exit_code for result in results)

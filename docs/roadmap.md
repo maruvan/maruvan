@@ -26,7 +26,8 @@ Release 0.1 is in progress. Working today:
 - **Project files** 1.0 and 1.1 with schema validation, environment variables and
   registration in the storage. `maruvan run` takes a file, a folder of project files or
   the name of a registered project; a folder above the confirmation thresholds needs
-  `--yes`.
+  `--yes`. Batch mode: `project new --from-file` creates one project per link of a TXT,
+  CSV or bookmarks list, with the `recommended`, `warc-only` or `ask` policy.
 - **Capture packages**: BagIt 1.0 with a WACZ layout for web data, provenance manifest,
   normalized entities, atomic finalization, resume after interruption.
 - **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
@@ -50,7 +51,6 @@ The scope of 0.1 is set by [ADR-0022](adr/0022-release-0-1-scope.md) (in Russian
 come in 0.1:
 
 - **Publishing on PyPI**: `uv tool install maruvan`.
-- **Batch mode**: one project per link from a list.
 - **Resuming file downloads** after a broken connection.
 - **Telegram with an account**: a check on a real test account, and the project's own
   `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)).

@@ -6,6 +6,7 @@ and the error classes of jobs (FR-JOB-07).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import IntEnum
 
 
@@ -38,3 +39,14 @@ MEANINGS: dict[ExitCode, str] = {
     ),
     ExitCode.UNAVAILABLE: "The resource is unavailable: deleted, not found, closed or unreachable",
 }
+
+
+def combine(codes: Iterable[int]) -> int:
+    """One code for many results: 0 when all passed, the shared code when every failure
+    has the same code, otherwise 1 (runs of a folder, batch project creation)."""
+    failures = {code for code in codes if code != ExitCode.OK}
+    if not failures:
+        return int(ExitCode.OK)
+    if len(failures) == 1:
+        return int(failures.pop())
+    return int(ExitCode.ERROR)
