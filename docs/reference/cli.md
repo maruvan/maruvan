@@ -168,7 +168,9 @@ maruvan captures list example-org
 
 ## maruvan captures show
 
-Show the provenance manifest (`maruvan.json`) of a capture.
+Show a summary of a capture: id, path, status, strategy, start and end times, bytes,
+entities and whether it has a web part. With `--json`, print its provenance manifest
+(`maruvan.json`).
 
 ```bash
 maruvan captures show example-org

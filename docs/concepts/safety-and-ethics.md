@@ -19,7 +19,8 @@ Maruvan behaves like a careful visitor by default.
   reported as a `wait` event.
 - **Blocking.** When a source keeps answering 429, or a browser page shows only a bot check
   (`cf-mitigated: challenge`), the run stops with exit code 7 (`blocked`) instead of
-  pushing harder.
+  pushing harder. `web.site.http` is the exception for single URLs: it retries them later,
+  records the final answer and goes on with the crawl.
 - **Limits.** Crawling strategies stop at limits of pages, bytes, files and time
   (`max_pages`, `max_bytes`, `max_duration` and others), and `--dry-run` shows the plan and
   estimate before anything is downloaded.
@@ -42,9 +43,9 @@ The `network.robots_policy` field of a project decides how `robots.txt` is appli
 
 Rules for the `Maruvan` user agent are used first, then those for `*`.
 
-When `robots.txt` disallows the start URL, the run does not save it. The strategy option
-`save_disallowed_seeds: true` of `web.site.http` and `web.page.browser` saves it anyway;
-it is an explicit decision of the user.
+When `robots.txt` disallows the start URL, the run stops with exit code 2 and saves
+nothing. The strategy option `save_disallowed_seeds: true` of `web.site.http` and
+`web.page.browser` saves it anyway; it is an explicit decision of the user.
 
 The policy applies to the web strategies: `web.site.http`, `web.page.browser` and
 `telegram.channel.preview`. API and protocol strategies (wikis, FTP, S3, Nextcloud) and
@@ -89,9 +90,11 @@ into `maruvan.json`, so a reader of the archive knows what was hidden.
 ## No bypassing of protections
 
 Maruvan does not bypass access control: no paywall circumvention, no CAPTCHA solving, no
-evasion of bot checks. Logins are the user's own, made by the user in a browser. If a
-source refuses access, the run stops with a clear exit code: 4 (`needs_access`) for 401
-and 403, 7 (`blocked`) for rate limits and bot checks, 8 (`unavailable`) for 404 and 410.
+evasion of bot checks. Logins are the user's own: made by the user in a browser, or an
+application password the user created. If a source refuses access, the run stops with a
+clear exit code: 4 (`needs_access`) for 401 and 403, 7 (`blocked`) for rate limits and bot
+checks, 8 (`unavailable`) for 404 and 410. `web.site.http` records such answers for single
+pages of a crawl and goes on.
 
 Extensions cannot widen this either. Crawl hooks of `web.site.http` can narrow a crawl and
 suggest URLs, but suggested URLs still pass scope, `robots.txt`, ignore sets, trap guards

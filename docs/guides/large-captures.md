@@ -10,7 +10,7 @@ inside a running crawl and keep big files manageable.
 maruvan run project.yaml --dry-run
 ```
 
-`--dry-run` downloads nothing and prints the plan as JSON: the strategy, its options, an
+`--dry-run` downloads nothing and prints the plan as JSON: the project, the strategy, an
 estimate where the strategy can make one (pages from sitemaps, files and bytes of an
 export) and warnings. For `web.site.http` the plan includes the crawl rules after expansion:
 scope, hosts, ignore sets, robots policy and limits.
@@ -74,13 +74,22 @@ The status of each capture:
 maruvan captures show example-news
 ```
 
-`maruvan captures show` prints the provenance manifest (`maruvan.json`) of the latest
-capture, or of a capture given by id or path. Add `--json` to either command for scripts.
+`maruvan captures show` prints a summary of the latest capture, or of a capture given by
+id or path: status, strategy, times, size, entities. With `--json` it prints the provenance
+manifest (`maruvan.json`). Add `--json` to either command for scripts.
 
 ## Limits
 
-Limits are options of each strategy, not a common section. A capture that reaches a limit
-is finished, not thrown away: its status is `partial` and `maruvan run` exits with code 3.
+Limits are options of each strategy, not a common section. Two kinds work differently:
+
+- **Stopping limits** end the capture early: `max_pages`, `max_bytes`, `max_duration`,
+  `max_files`, `max_total_bytes` and `max_messages`. The capture is finished, not thrown
+  away: its status is `partial` and `maruvan run` exits with code 3.
+- **Filters** leave some items out and the status stays `complete`: `max_depth`,
+  `max_file_bytes`, `max_revisions`, `date_from` and `date_to`.
+
+`max_bytes` of `file.http` is different: a larger file stops the run with exit code 2 and
+nothing is saved.
 
 | Strategy | Limits (defaults) |
 |---|---|
@@ -132,8 +141,8 @@ Strategies that save files share two options:
 | `files-only` | Only in `data/files/`; WARC keeps the request and a `metadata` record with the response headers, size, sha256 and the file's place in the package |
 | `warc-only` | Only in WARC |
 
-They apply to `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` and
-the uploaded files of the wiki strategies. With `auto`, a 2 GB video is stored once, as a
+They apply to `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+`cloud.yandex_disk.public` and the uploaded files of the wiki strategies. With `auto`, a 2 GB video is stored once, as a
 file, instead of twice.
 
 Web strategies keep everything in WARC; `max_file_bytes` cuts larger bodies and marks the

@@ -44,7 +44,7 @@ maruvan: "1.1"
 kind: project
 name: my-google-2026
 title: My Google account, December 2026
-description: Takeout export of my Google account: Photos, Drive and Keep.
+description: "Takeout export of my Google account: Photos, Drive and Keep."
 target:
   path: takeout/            # next to project.yaml
 strategy:
@@ -143,7 +143,9 @@ maruvan tools status readpst
 ```
 
 `readpst` is an optional tool of `import.mail`: mbox, EML, EMLX and Maildir need nothing
-else. Without `readpst`, a PST source stops the run with these instructions.
+else. Without `readpst`, a source of only PST files stops the run with exit code 4 and
+these instructions. In a folder with other mail, PST files are skipped with a warning and
+listed in `logs/skipped.tsv`, and the capture is partial (exit code 3).
 
 What you get:
 

@@ -81,8 +81,8 @@ maruvan project new https://wiki.example.org/ --policy recommended -o project.ya
 
 Other useful flags:
 
-- `--scope SCOPE` picks a candidate by scope, for example `--scope channel` for a link to
-  a Telegram post when you want the whole channel.
+- `--scope SCOPE` picks a candidate by scope when several candidates have strategies, for
+  example `--scope page` for one page of a site.
 - `--set KEY=VALUE` sets a strategy option; repeat it for several options. Values are read
   as YAML: `--set max_pages=500`, `--set history=false`.
 - `--name`, `--title`, `--description`, `--collection` fill the project fields.

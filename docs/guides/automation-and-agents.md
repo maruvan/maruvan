@@ -21,10 +21,11 @@ The full contract is in the [machine interface reference](../reference/machine-i
 | 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing |
 | 5 | `invalid` | Validation failed: a project file, or a checksum such as `expected_sha256` |
 | 6 | `conflict` | The project is already running, or its stored copy was changed and differs |
-| 7 | `blocked` | The source blocks requests or rate limits hard; the state is saved |
+| 7 | `blocked` | The source blocks requests or rate limits hard; the capture is discarded, try again later |
 | 8 | `unavailable` | The resource is unavailable: deleted, not found or closed |
 
-A run stopped by Ctrl+C or `SIGTERM` exits with 130 and resumes on the next run. See
+A run stopped by Ctrl+C or `SIGTERM` exits with 130. A resumable strategy continues on the
+next run; the others start over. See
 [exit codes](../reference/machine-interface.md#exit-codes).
 
 ## JSON output and the event stream
@@ -48,9 +49,9 @@ against the `event` JSON Schema. Each has `ts` and `event`; the event types are
 `finished`. For example:
 
 ```json
-{"ts": "2026-11-28T10:00:05Z", "event": "progress", "phase": "files", "done": 340, "total": 1240, "bytes": 52428800, "current": "https://example.org/a.pdf", "level": "info", "message": null}
-{"ts": "2026-11-28T10:00:06Z", "event": "wait", "seconds": 120, "level": "info", "message": "429 Too Many Requests"}
-{"ts": "2026-11-28T11:00:00Z", "event": "finished", "exit_code": 0, "state": "completed"}
+{"ts": "2026-11-28T10:00:05Z", "event": "progress", "project": "example-org", "phase": "files", "done": 340, "total": 1240, "bytes": 52428800, "current": "https://example.org/a.pdf", "level": "info"}
+{"ts": "2026-11-28T10:00:06Z", "event": "wait", "project": "example-org", "level": "info", "seconds": 120, "message": "429 Too Many Requests"}
+{"ts": "2026-11-28T11:00:00Z", "event": "finished", "project": "example-org", "exit_code": 0, "state": "completed"}
 ```
 
 `--progress text` is the default human output, `--progress none` turns events off. See
@@ -147,7 +148,8 @@ How an agent should read the exit codes:
 - **4** means access is needed. The user logs in with `maruvan auth login browser`;
   passwords never pass through the agent. If the message names a missing tool, the user
   installs it as `maruvan tools status` says.
-- **3** and **7** keep what was saved: report it and the reason.
+- **3** keeps what was saved: report it and the reason.
+- **7** keeps nothing: the source blocks requests. Report it and suggest trying later.
 
 Safety lives in the tool, not in the prompt (FR-AGT-07). Rate limits, the `robots.txt`
 policy, secret masking and the refusal to bypass protections work the same whether a

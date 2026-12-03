@@ -85,7 +85,8 @@ effect, the limits and an estimate of the size where the strategy can make one.
 maruvan run project.yaml
 ```
 
-Progress goes to the terminal as the crawl runs:
+Progress goes to the terminal as the crawl runs (shortened; the storage path is the Linux
+default, see [storage and environment](../reference/storage-and-environment.md)):
 
 ```text
 project example-org: ~/.local/share/maruvan/storage/collections/default/projects/example-org
@@ -115,7 +116,7 @@ maruvan captures list example-org
 cap_01M8XD0VM8EYA7FJSX008WZ8Q4  complete    2026-12-03T07:31:08Z web.site.http    0.0 MB
 ```
 
-Show its provenance manifest:
+Show a summary of it (add `--json` for the full provenance manifest):
 
 ```bash
 maruvan captures show example-org

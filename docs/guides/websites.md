@@ -126,8 +126,9 @@ requisites such as CSS imports and frames.
 | `all` | Pages and requisites follow `robots.txt` |
 | `ignore` | `robots.txt` is not applied |
 
-With `pages` and `all`, `Crawl-delay` is honored, capped at 30 seconds. A start URL that
-`robots.txt` disallows is skipped unless `save_disallowed_seeds: true`.
+With `pages` and `all`, `Crawl-delay` is honored, capped at 30 seconds. When `robots.txt`
+disallows a start URL, the run stops with exit code 2 and saves nothing; set
+`save_disallowed_seeds: true` (or `network.robots_policy: ignore`) to save it.
 
 Requests to one host are limited: by default 2 requests per second and 2 connections
 (`network.per_host_rps`, `network.per_host_connections`). Responses with the statuses of

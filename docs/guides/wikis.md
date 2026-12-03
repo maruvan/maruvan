@@ -75,8 +75,9 @@ strategy:
 | `payload_policy`, `payload_threshold` | `auto`, 100 MB | Where file bodies go: see [large captures](large-captures.md#where-big-files-go) |
 | `max_pages`, `max_bytes`, `max_duration` | 10000, 5 GB, `12h` | Limits; a capture that reaches one ends as `partial` |
 
-Each old revision is a separate request. On a big wiki with a long history,
-`history: false` or `max_revisions` makes the capture much faster.
+MediaWiki reads the history in batches; DokuWiki, Confluence and XWiki make a separate
+request for each old revision. On a big wiki with a long history, `history: false` or
+`max_revisions` makes the capture much faster.
 
 ## Engine-specific options
 

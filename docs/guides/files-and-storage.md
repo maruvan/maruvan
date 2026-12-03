@@ -73,10 +73,11 @@ strategy:
 
 - `expected_sha256`: the checksum you expect (64 lowercase hex digits). On a mismatch the
   file is still saved, a warning explains it, and the run ends with exit code 5.
-- `max_bytes`: refuse files larger than this.
+- `max_bytes`: refuse files larger than this. A larger file stops the run with exit code 2
+  and nothing is saved.
 
-Detection treats a link as a file when it has a known file extension or the server sends
-it as an attachment or as something other than HTML.
+Detection treats a link as a file when the server sends it as an attachment or as
+something other than HTML. A known file extension only makes detection more confident.
 
 Options: [reference](../reference/strategies.md#filehttp).
 
@@ -247,7 +248,8 @@ Options: [reference](../reference/strategies.md#cloudyandex_diskpublic).
 
 ```
 data/
-├── api/<strategy>-*.warc.gz     every exchange: listings, PROPFIND, downloads
+├── api/<prefix>-*.warc.gz       every exchange: listings, PROPFIND, downloads; the prefix is
+│                                file, ftp, s3, nextcloud or yadisk-api
 ├── files/…                      the files in the folder structure of the source
 ├── logs/skipped.tsv             files that were not saved and why (when there are any)
 └── normalized/entities.jsonl.gz folder and file entities with sizes and checksums

@@ -31,8 +31,8 @@ maruvan run project.yaml
 ```
 
 `maruvan detect` accepts a `@name`, `t.me/name`, `t.me/s/name` and links to posts. A link to
-a post such as `https://t.me/example_channel/123` is detected as a post and as its channel;
-add `--scope channel` to `maruvan project new` to save the channel.
+a post such as `https://t.me/example_channel/123` is detected as a post and as its channel.
+Only the channel has a strategy, so `maruvan project new` drafts a project for the channel.
 
 ## A project file
 

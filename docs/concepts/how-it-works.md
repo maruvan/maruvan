@@ -30,7 +30,7 @@ flowchart LR
 5. **Capture package** is the result: a self-contained BagIt bag with the source data,
    checksums and a provenance manifest.
 6. **Export** (`maruvan export`) turns a capture into a file to hand over: WACZ, a BagIt
-   ZIP or JSON Lines.
+   ZIP, JSON Lines, CSV or a static HTML view.
 
 ## Detection
 
@@ -155,7 +155,9 @@ A capture is already a valid BagIt bag. `maruvan export` packs it for handing ov
 
 - `wacz` — the web part of a capture as a WACZ file for replay tools;
 - `bagit` — the whole capture as a ZIP;
-- `jsonl` — the normalized entities as plain JSON Lines.
+- `jsonl` — the normalized entities as plain JSON Lines;
+- `csv` — the entities as a table, one row per entity;
+- `html` — a static HTML view that opens in any browser without Maruvan.
 
 See [export](../guides/export.md).
 
