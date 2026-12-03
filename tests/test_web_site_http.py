@@ -5,18 +5,22 @@ import gzip
 import json
 import re
 import socket
+import ssl
+import threading
 from collections.abc import Iterator
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import bagit
 import pytest
+import trustme
 from jsonschema import Draft202012Validator
 from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
-from http_server import serve
+from http_server import Handler, serve
 from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.package import sha256_file
@@ -805,3 +809,60 @@ def test_fr_crw_17_available_memory() -> None:
 
     free = available_memory()
     assert free is None or free > 0
+
+
+@pytest.fixture(scope="module")
+def untrusted_https() -> Iterator[str]:
+    """An HTTPS site whose certificate comes from a CA the client does not trust."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    trustme.CA().issue_cert("127.0.0.1").configure_cert(context)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
+    httpd.handle_error = lambda request, address: None  # type: ignore[method-assign]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        yield f"https://127.0.0.1:{httpd.server_address[1]}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+@pytest.mark.parametrize("site", ["untrusted_https", "closed_port"])
+def test_fr_crw_09_unreachable_site_is_unavailable(
+    tmp_path: Path, request: pytest.FixtureRequest, site: str
+) -> None:
+    """A crawl that reaches no page of the site is not a complete capture (exit code 8)."""
+    base = request.getfixturevalue(site) if site != "closed_port" else "http://127.0.0.1:9"
+    events: list[dict[str, Any]] = []
+    result = run(project(tmp_path, f"{base}/site/"), tmp_path, events=Emitter(events.append))
+    assert result.exit_code == ExitCode.UNAVAILABLE, result.message
+    assert result.message and "nothing was saved" in result.message
+    assert ("network.ca_bundle" in result.message) == (site == "untrusted_https")
+    assert result.capture_dir is None and result.manifest is None
+    storage = tmp_path / "storage"
+    assert not list(storage.rglob("maruvan.json"))
+    assert not list(storage.rglob("*.partial"))  # nothing is left to resume
+    finished = [e for e in events if e["event"] == "finished"]
+    assert [(e["exit_code"], e["state"]) for e in finished] == [(8, "failed")]
+
+
+def test_fr_crw_09_site_that_stops_responding_is_partial(tmp_path: Path, base_url: str) -> None:
+    """Pages saved before the site went away make a partial capture (exit code 3)."""
+    options = "    scope: prefix\n    use_sitemaps: false\n    max_retries: 0\n    concurrency: 1\n"
+    result = run(project(tmp_path, f"{base_url}/crw/gone/", options), tmp_path)
+    assert result.exit_code == ExitCode.PARTIAL, result.message
+    assert result.message and "stopped responding" in result.message
+    capture = result.capture_dir
+    assert capture is not None
+    bagit.Bag(str(capture)).validate()
+    manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
+    Draft202012Validator(maruvan_schemas.load("manifest")).validate(manifest)
+    assert manifest["status"] == "partial"
+    coverage = manifest["coverage"]
+    assert coverage["complete"] is False
+    assert coverage["unreachable_hosts"] == [base_url.split("://", 1)[1]]
+    assert "stopped_by" not in coverage  # no limit was reached
+    assert manifest["stats"]["pages"] == 1
+    skipped = {item["reason"]: item["count"] for item in coverage["skipped"]}
+    assert manifest["stats"]["errors"] + skipped["host_unreachable"] == 5
+    assert "Maruvan-Status: partial" in (capture / "bag-info.txt").read_text(encoding="utf-8")

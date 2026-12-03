@@ -549,6 +549,11 @@ class Handler(BaseHTTPRequestHandler):
             self._html("<html><head><title>From JS</title></head><body>ok</body></html>")
         elif path == "/crw/js/from-file.css":
             self._send(200, b"p{}", {"Content-Type": "text/css"})
+        elif path == "/crw/gone/":
+            links = "".join(f'<a href="/crw/gone/{i}">{i}</a>' for i in range(1, 6))
+            self._html(f"<html><head><title>Going away</title></head><body>{links}</body></html>")
+        elif path.startswith("/crw/gone/"):
+            self.close_connection = True  # the host went away: no answer at all
         elif path.startswith("/crw/n/"):
             self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
         else:

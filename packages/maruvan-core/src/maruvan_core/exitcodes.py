@@ -33,5 +33,5 @@ MEANINGS: dict[ExitCode, str] = {
     ExitCode.INVALID: "Validation failed: project file or verify",
     ExitCode.CONFLICT: "Conflict: the project is already running or the external file differs",
     ExitCode.BLOCKED: "The source blocks requests or rate limits hard; state is saved",
-    ExitCode.UNAVAILABLE: "The resource is unavailable: deleted, not found or closed",
+    ExitCode.UNAVAILABLE: "The resource is unavailable: deleted, not found, closed or unreachable",
 }
