@@ -92,9 +92,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         pass
 
-    def _send(self, status: int, body: bytes, headers: dict[str, str]) -> None:
+    def _send(
+        self, status: int, body: bytes, headers: dict[str, str] | list[tuple[str, str]]
+    ) -> None:
         self.send_response(status)
-        for name, value in headers.items():
+        for name, value in headers.items() if isinstance(headers, dict) else headers:
             self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -118,6 +120,16 @@ class Handler(BaseHTTPRequestHandler):
                     "Last-Modified": "Wed, 01 May 2024 10:00:00 GMT",
                     "Set-Cookie": "session=supersecret",
                 },
+            )
+        elif path == "/cookies.bin":  # a header that repeats
+            self._send(
+                200,
+                FILE_BODY,
+                [
+                    ("Content-Type", "application/octet-stream"),
+                    ("Set-Cookie", "session=supersecret; Path=/"),
+                    ("Set-Cookie", "lang=ru; Path=/"),
+                ],
             )
         elif path == "/redirect":
             self._send(302, b"", {"Location": "/file.bin"})
