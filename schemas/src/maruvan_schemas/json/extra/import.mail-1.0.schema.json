@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:import.mail:1.0",
+  "title": "extra of the entities of import.mail",
+  "description": "Mail import: mbox, EML, EMLX, Maildir, PST. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "folder": {
+      "type": "object",
+      "description": "A mail folder.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Folder path in the mailbox."
+        },
+        "local": {
+          "type": "string",
+          "description": "Folder of the saved messages. Path of a file inside the package, starting with data/."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "An extracted attachment.",
+      "properties": {
+        "inline": {
+          "type": "boolean",
+          "description": "The attachment is shown inside the message."
+        }
+      },
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "description": "A message.",
+      "properties": {
+        "from": {
+          "type": "array",
+          "description": "Addresses of the header.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "E-mail address."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Display name."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "to": {
+          "type": "array",
+          "description": "Addresses of the header.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "E-mail address."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Display name."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "cc": {
+          "type": "array",
+          "description": "Addresses of the header.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "E-mail address."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Display name."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "bcc": {
+          "type": "array",
+          "description": "Addresses of the header.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "E-mail address."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Display name."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "reply_to": {
+          "type": "array",
+          "description": "Addresses of the header.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "E-mail address."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Display name."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "sender": {
+          "type": "array",
+          "description": "Addresses of the header.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "E-mail address."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Display name."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "message_id": {
+          "type": "string",
+          "description": "Message-ID header."
+        },
+        "in_reply_to": {
+          "type": "string",
+          "description": "In-Reply-To header."
+        },
+        "references": {
+          "type": "array",
+          "description": "Message-IDs of the References header.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "labels": {
+          "type": "array",
+          "description": "Gmail labels.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gmail_thread_id": {
+          "type": "string",
+          "description": "Thread id of Gmail."
+        },
+        "defects": {
+          "type": "integer",
+          "description": "Parse defects of the message.",
+          "minimum": 0
+        },
+        "headers_only": {
+          "type": "boolean",
+          "description": "Only the headers were parsed: the message is too large."
+        },
+        "parse_error": {
+          "type": "string",
+          "description": "Why the message could not be parsed."
+        },
+        "folder": {
+          "type": "string",
+          "description": "Mail folder of the message."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the message came from: source file and position."
+        },
+        "flags": {
+          "type": "array",
+          "description": "Flags of the message: seen, answered and the like.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mbox_from": {
+          "type": "string",
+          "description": "From_ line of the mbox envelope."
+        },
+        "attachments": {
+          "type": "array",
+          "description": "Attachments; they also stay inside the EML.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "File name."
+              },
+              "mime": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "MIME type."
+              },
+              "size": {
+                "type": "integer",
+                "description": "Size in bytes.",
+                "minimum": 0
+              },
+              "sha256": {
+                "type": "string",
+                "description": "SHA-256 of the content."
+              },
+              "inline": {
+                "type": "boolean",
+                "description": "Shown inside the message."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "duplicate_of": {
+          "type": "string",
+          "description": "Entity id of an earlier copy with the same Message-ID and content."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

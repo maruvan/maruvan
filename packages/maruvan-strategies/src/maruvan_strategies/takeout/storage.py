@@ -28,9 +28,10 @@ from maruvan_core.context import JobContext
 from maruvan_core.errors import UsageError
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 
 from ..file_http import safe_filename
+from ..formats import extra_schema
 from .archive import ExportReader, Member, find_parts, known_size
 from .services import (
     MEDIA_KINDS,
@@ -209,6 +210,11 @@ class ImportGoogleTakeout:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "folder", "media"}),
+        platform="google_takeout",
+        extra_schema=extra_schema("import.google.takeout"),
+    )
     Options: ClassVar[type[BaseModel]] = ImportGoogleTakeoutOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

@@ -12,6 +12,7 @@ other programs can validate Maruvan files.
 | `detection` | `detection-1.0.schema.json` | Detection result with candidates and strategy assessments (appendix A) |
 | `event` | `event-1.0.schema.json` | Progress and job events: CLI `--progress json`, SSE, MCP |
 | `describe` | `describe-1.0.schema.json` | Output of `maruvan describe --json` (FR-AGT-01) |
+| `extra/<strategy id>` | `extra/<strategy id>-1.0.schema.json` | `extra` of the entities of a built-in strategy, one definition per kind in `$defs` (FR-ENT-09) |
 
 Schema files live in `src/maruvan_schemas/json/`. A breaking change gets a new major
 version and a new file; a minor version only adds optional fields.
@@ -20,4 +21,7 @@ version and a new file; a minor version only adds optional fields.
 import maruvan_schemas
 
 schema = maruvan_schemas.load("project")
+# the schema an artifact of a capture names in maruvan.json
+extra = maruvan_schemas.by_id("urn:maruvan:schema:extra:telegram.channel.preview:1.0")
+entity_extra = extra["$defs"]["message"]
 ```

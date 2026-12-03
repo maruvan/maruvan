@@ -46,11 +46,12 @@ from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import Captured
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.warc import mask_headers, mask_url
 
 from ..file_http import filename_from, safe_filename
 from ..filetypes import TypeFilter, check_rule
+from ..formats import GDRIVE_FORMATS, extra_schema
 from . import links
 from .links import (
     DEFAULT_FORMATS,
@@ -524,6 +525,12 @@ class CloudGdrivePublic:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "folder"}),
+        platform="google_drive",
+        extra_schema=extra_schema("cloud.gdrive.public"),
+        formats=GDRIVE_FORMATS,
+    )
     Options: ClassVar[type[BaseModel]] = CloudGdrivePublicOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

@@ -1,0 +1,308 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:cms.wordpress.api:1.0",
+  "title": "extra of the entities of cms.wordpress.api",
+  "description": "WordPress through the REST API with wparc. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09). WordPress: extra keeps the other fields of the REST API object, without _links, _embedded and the fields of the edit context, so plugins may add fields; the listed ones are those of WordPress itself.",
+  "$defs": {
+    "post": {
+      "type": "object",
+      "description": "A post.",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "Slug."
+        },
+        "status": {
+          "type": "string",
+          "description": "publish, future, draft and the like."
+        },
+        "type": {
+          "type": "string",
+          "description": "Post type."
+        },
+        "author": {
+          "type": "integer",
+          "description": "User id of the author."
+        },
+        "excerpt": {
+          "type": "object",
+          "description": "Excerpt: rendered, protected."
+        },
+        "featured_media": {
+          "type": "integer",
+          "description": "Media id of the featured image."
+        },
+        "comment_status": {
+          "type": "string",
+          "description": "open or closed."
+        },
+        "ping_status": {
+          "type": "string",
+          "description": "open or closed."
+        },
+        "sticky": {
+          "type": "boolean",
+          "description": "The post is sticky."
+        },
+        "template": {
+          "type": "string",
+          "description": "Theme template."
+        },
+        "format": {
+          "type": "string",
+          "description": "Post format."
+        },
+        "meta": {
+          "description": "Registered meta fields."
+        },
+        "categories": {
+          "type": "array",
+          "description": "Category ids.",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "description": "Tag ids.",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "guid": {
+          "type": "object",
+          "description": "GUID: rendered."
+        },
+        "protected": {
+          "type": "boolean",
+          "description": "The content is protected by a password and was not saved."
+        }
+      },
+      "additionalProperties": true
+    },
+    "page": {
+      "type": "object",
+      "description": "A page.",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "Slug."
+        },
+        "status": {
+          "type": "string",
+          "description": "publish, future, draft and the like."
+        },
+        "type": {
+          "type": "string",
+          "description": "Post type."
+        },
+        "author": {
+          "type": "integer",
+          "description": "User id of the author."
+        },
+        "excerpt": {
+          "type": "object",
+          "description": "Excerpt: rendered, protected."
+        },
+        "featured_media": {
+          "type": "integer",
+          "description": "Media id of the featured image."
+        },
+        "comment_status": {
+          "type": "string",
+          "description": "open or closed."
+        },
+        "ping_status": {
+          "type": "string",
+          "description": "open or closed."
+        },
+        "template": {
+          "type": "string",
+          "description": "Theme template."
+        },
+        "meta": {
+          "description": "Registered meta fields."
+        },
+        "guid": {
+          "type": "object",
+          "description": "GUID: rendered."
+        },
+        "protected": {
+          "type": "boolean",
+          "description": "The content is protected by a password and was not saved."
+        },
+        "parent": {
+          "type": "integer",
+          "description": "Page id of the parent."
+        },
+        "menu_order": {
+          "type": "integer",
+          "description": "Order in menus."
+        }
+      },
+      "additionalProperties": true
+    },
+    "comment": {
+      "type": "object",
+      "description": "A comment.",
+      "properties": {
+        "post": {
+          "type": "integer",
+          "description": "Post id."
+        },
+        "parent": {
+          "type": "integer",
+          "description": "Comment id of the parent."
+        },
+        "author": {
+          "type": "integer",
+          "description": "User id of the author, 0 for a guest."
+        },
+        "author_url": {
+          "type": "string",
+          "description": "Web site of the author."
+        },
+        "status": {
+          "type": "string",
+          "description": "approved and the like."
+        },
+        "type": {
+          "type": "string",
+          "description": "comment, pingback, trackback."
+        },
+        "author_avatar_urls": {
+          "type": "object",
+          "description": "Avatar URLs by size."
+        },
+        "meta": {
+          "description": "Registered meta fields."
+        }
+      },
+      "additionalProperties": true
+    },
+    "media": {
+      "type": "object",
+      "description": "A media item of the library.",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "Slug."
+        },
+        "status": {
+          "type": "string",
+          "description": "Status."
+        },
+        "type": {
+          "type": "string",
+          "description": "attachment."
+        },
+        "author": {
+          "type": "integer",
+          "description": "User id of the uploader."
+        },
+        "post": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Post id the item is attached to."
+        },
+        "alt_text": {
+          "type": "string",
+          "description": "Alternative text."
+        },
+        "caption": {
+          "type": "object",
+          "description": "Caption: rendered."
+        },
+        "media_type": {
+          "type": "string",
+          "description": "image or file."
+        },
+        "mime_type": {
+          "type": "string",
+          "description": "MIME type."
+        },
+        "media_details": {
+          "type": "object",
+          "description": "Sizes, dimensions and metadata of the file."
+        },
+        "link": {
+          "type": "string",
+          "description": "Attachment page URL."
+        },
+        "page_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Attachment page URL."
+        },
+        "guid": {
+          "type": "object",
+          "description": "GUID: rendered."
+        },
+        "comment_status": {
+          "type": "string",
+          "description": "open or closed."
+        },
+        "ping_status": {
+          "type": "string",
+          "description": "open or closed."
+        },
+        "template": {
+          "type": "string",
+          "description": "Theme template."
+        },
+        "meta": {
+          "description": "Registered meta fields."
+        }
+      },
+      "additionalProperties": true
+    },
+    "account": {
+      "type": "object",
+      "description": "A user.",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Web site of the user."
+        },
+        "slug": {
+          "type": "string",
+          "description": "Slug."
+        },
+        "avatar_urls": {
+          "type": "object",
+          "description": "Avatar URLs by size."
+        },
+        "meta": {
+          "description": "Registered meta fields."
+        }
+      },
+      "additionalProperties": true
+    },
+    "taxonomy": {
+      "type": "object",
+      "description": "A category or a tag.",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "Slug."
+        },
+        "taxonomy": {
+          "type": "string",
+          "description": "category or post_tag."
+        },
+        "parent": {
+          "type": "integer",
+          "description": "Term id of the parent."
+        },
+        "meta": {
+          "description": "Registered meta fields."
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

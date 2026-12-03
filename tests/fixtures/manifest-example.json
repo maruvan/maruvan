@@ -1,5 +1,5 @@
 {
-  "maruvan_manifest_version": "1.0",
+  "maruvan_manifest_version": "1.1",
   "capture_id": "cap_01JDX0A1B2C3D4E5F6G7H8J9KM",
   "project": {
     "id": "prj_01JDW8Z3K4Q9M2V7N5T6R1Y0XB",
@@ -23,7 +23,9 @@
   "coverage": {"complete": true, "skipped": [{"reason": "max_media_bytes", "count": 9}]},
   "environment": {"os": "macOS 15.1", "proxy": "none", "robots_policy": "pages", "tls_verify": true, "masked_headers": ["Authorization", "Cookie"]},
   "artifacts": [
-    {"path": "data/web/archive/maruvan-20261127100005-00000.warc.gz", "role": "warc", "bytes": 1073741824, "sha256": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"}
+    {"path": "data/web/archive/maruvan-20261127100005-00000.warc.gz", "role": "warc", "bytes": 1073741824, "sha256": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"},
+    {"path": "data/raw/wparc/blog.example.org/data/wp_v2_posts.jsonl", "role": "raw", "bytes": 52428800, "sha256": "1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a", "schema": "urn:maruvan:format:wparc-dump:1.0"},
+    {"path": "data/normalized/entities.jsonl.gz", "role": "normalized", "bytes": 4194304, "sha256": "2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b", "mime": "application/gzip", "schema": "urn:maruvan:schema:entity:1.0", "extra_schema": "urn:maruvan:schema:extra:cms.wordpress.api:1.0"}
   ],
   "operator": {"label": "Проект «Блоги региона»"},
   "notes": "",

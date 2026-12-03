@@ -25,8 +25,9 @@ from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
 from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 
+from ..formats import WIKI_FORMATS, extra_schema
 from .base import (
     FileItem,
     PageItem,
@@ -465,6 +466,12 @@ class WikiJsGraphql:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "page"}),
+        platform="wikijs",
+        extra_schema=extra_schema("wiki.wikijs.graphql"),
+        formats=WIKI_FORMATS,
+    )
     Options: ClassVar[type[BaseModel]] = WikiJsOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

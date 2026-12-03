@@ -10,7 +10,7 @@ import maruvan_schemas
 from . import PROJECT_FORMATS, __version__
 from .exitcodes import MEANINGS, ExitCode
 from .http import DEFAULT_TIMEOUTS
-from .plugin_api import PLUGIN_API_VERSION
+from .plugin_api import PLUGIN_API_VERSION, Produces, produces_of
 from .registry import StrategyEntry, discover_strategies
 from .tools import ToolSpec, ToolStatus, strategy_tools, tool_statuses
 
@@ -85,6 +85,20 @@ def tools_info(
     return result
 
 
+def produces_info(produces: Produces) -> dict[str, Any]:
+    """``produces`` of a strategy in ``describe`` (FR-ENT-09)."""
+    return {
+        "kinds": sorted(produces.kinds),
+        "platform": produces.platform,
+        "entity_schema": maruvan_schemas.load("entity")["$id"],
+        "extra_schema": produces.extra_schema,
+        "formats": [
+            {"pattern": f.pattern, "schema": f.schema, "description": f.description}
+            for f in produces.formats
+        ],
+    }
+
+
 def _strategy_info(entry: StrategyEntry, statuses: Mapping[str, ToolStatus]) -> dict[str, Any]:
     cls = entry.strategy
     info: dict[str, Any] = {
@@ -99,6 +113,9 @@ def _strategy_info(entry: StrategyEntry, statuses: Mapping[str, ToolStatus]) -> 
         "optional_requires": list(getattr(cls, "optional_requires", ()) or ()),
         "options_schema": cls.Options.model_json_schema(),
     }
+    produces = produces_of(cls)
+    if produces is not None:
+        info["produces"] = produces_info(produces)
     missing = [
         statuses[name]
         for name, required in strategy_tools(cls)

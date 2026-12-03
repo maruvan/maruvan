@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:cloud.nextcloud.public:1.0",
+  "title": "extra of the entities of cloud.nextcloud.public",
+  "description": "Public share of Nextcloud or ownCloud over WebDAV. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "folder": {
+      "type": "object",
+      "description": "A folder of the share.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path inside the share."
+        },
+        "entries": {
+          "type": "integer",
+          "description": "Entries in the folder.",
+          "minimum": 0
+        },
+        "size": {
+          "type": "integer",
+          "description": "Size of the folder by the server.",
+          "minimum": 0
+        },
+        "file_id": {
+          "type": "string",
+          "description": "File id of the server."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file of the share.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path inside the share."
+        },
+        "listed_size": {
+          "type": "integer",
+          "description": "Size in the listing.",
+          "minimum": 0
+        },
+        "etag": {
+          "type": "string",
+          "description": "ETag by the server."
+        },
+        "file_id": {
+          "type": "string",
+          "description": "File id of the server."
+        },
+        "server_checksums": {
+          "type": "object",
+          "description": "Checksums by the server, algorithm to value.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

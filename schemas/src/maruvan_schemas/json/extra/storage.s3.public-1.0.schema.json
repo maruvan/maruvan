@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:storage.s3.public:1.0",
+  "title": "extra of the entities of storage.s3.public",
+  "description": "Objects of a public S3 bucket. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "folder": {
+      "type": "object",
+      "description": "A prefix of the bucket.",
+      "properties": {
+        "bucket": {
+          "type": "string",
+          "description": "Bucket name."
+        },
+        "prefix": {
+          "type": "string",
+          "description": "Key prefix."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "An object.",
+      "properties": {
+        "bucket": {
+          "type": "string",
+          "description": "Bucket name."
+        },
+        "key": {
+          "type": "string",
+          "description": "Object key."
+        },
+        "md5": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MD5 of the object when its ETag is one."
+        },
+        "etag": {
+          "type": "string",
+          "description": "ETag of the object."
+        },
+        "changed_since_listing": {
+          "type": "boolean",
+          "description": "The ETag of the download differs from the listing."
+        },
+        "listed_size": {
+          "type": "integer",
+          "description": "Size in the listing.",
+          "minimum": 0
+        },
+        "storage_class": {
+          "type": "string",
+          "description": "Storage class in the listing."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

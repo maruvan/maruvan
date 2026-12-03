@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:import.google.takeout:1.0",
+  "title": "extra of the entities of import.google.takeout",
+  "description": "Google Takeout export. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "folder": {
+      "type": "object",
+      "description": "A folder of the export.",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "Google service of the export: photos, drive, mail and the like."
+        },
+        "path": {
+          "type": "string",
+          "description": "Path inside the export."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file of the export.",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "Google service of the export: photos, drive, mail and the like."
+        },
+        "path": {
+          "type": "string",
+          "description": "Path inside the export."
+        }
+      },
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "description": "A photo or a video of Google Photos.",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "Google service of the export: photos, drive, mail and the like."
+        },
+        "path": {
+          "type": "string",
+          "description": "Path inside the export."
+        },
+        "sidecar": {
+          "type": "string",
+          "description": "JSON file of Google Photos with the metadata. Path of a file inside the package, starting with data/."
+        },
+        "geo": {
+          "type": "object",
+          "description": "Place of the shot: latitude, longitude, altitude."
+        },
+        "people": {
+          "type": "array",
+          "description": "People marked on the photo.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "views": {
+          "type": "integer",
+          "description": "Views of a shared photo.",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

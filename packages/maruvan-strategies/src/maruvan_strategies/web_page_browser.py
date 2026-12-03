@@ -34,11 +34,12 @@ from maruvan_core.events import utc_now
 from maruvan_core.http import Captured, describe_error
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.warc import COOKIE_HEADERS, mask_url
 from maruvan_core.web import WebIndex, index_entry
 
 from . import browser as browsers
+from .formats import extra_schema
 from .web_site_http import (
     CRAWL_LOG_HEADER,
     MAX_CRAWL_DELAY,
@@ -174,6 +175,11 @@ class WebPageBrowser:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "needs_browser"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("browser",)
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"page"}),
+        platform=None,
+        extra_schema=extra_schema("web.page.browser"),
+    )
     Options: ClassVar[type[BaseModel]] = WebPageBrowserOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

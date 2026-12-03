@@ -7,6 +7,8 @@ from typing import Any, ClassVar
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from capture_contract import check_capture
+from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -46,6 +48,20 @@ class DummyStrategy:
 
     async def run(self, ctx: Any, candidate: ResourceCandidate, options: BaseModel) -> RunOutput:
         return RunOutput()
+
+
+@pytest.fixture(autouse=True)
+def _capture_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every capture a test finalizes is checked against what its strategy declares:
+    entity kinds, platform, the schema of ``extra``, raw formats (FR-ENT-08, FR-ENT-09)."""
+    original = PackageWriter.finalize
+
+    def finalize(self: PackageWriter, **kwargs: Any) -> Path:
+        final = original(self, **kwargs)
+        check_capture(final)
+        return final
+
+    monkeypatch.setattr(PackageWriter, "finalize", finalize)
 
 
 @pytest.fixture

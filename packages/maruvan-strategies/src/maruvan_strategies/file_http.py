@@ -21,8 +21,10 @@ from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import Exchange, part_state_path
 from maruvan_core.ids import new_id
 from maruvan_core.package import sha256_file
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.warc import WarcRecorder, mask_url, response_header_fields
+
+from .formats import extra_schema
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
 _UNSAFE_CHARS = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
@@ -58,6 +60,11 @@ class FileHttp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file"}),
+        platform=None,
+        extra_schema=extra_schema("file.http"),
+    )
     Options: ClassVar[type[BaseModel]] = FileHttpOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

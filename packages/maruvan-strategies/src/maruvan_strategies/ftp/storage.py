@@ -36,12 +36,13 @@ from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreach
 from maruvan_core.http import DEFAULT_TIMEOUTS
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.units import parse_duration
 from maruvan_core.warc import WarcRecorder
 
 from ..file_http import safe_filename
 from ..filetypes import TypeFilter, check_rule
+from ..formats import extra_schema
 from .client import FtpTarget, RecordingFtp, reply_code
 from .listing import Entry, mlsd_folder_unique, parse_list, parse_mlsd
 
@@ -343,6 +344,11 @@ class StorageFtp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "folder"}),
+        platform="ftp",
+        extra_schema=extra_schema("storage.ftp"),
+    )
     Options: ClassVar[type[BaseModel]] = StorageFtpOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

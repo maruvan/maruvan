@@ -20,8 +20,9 @@ from pydantic import BaseModel, Field
 from maruvan_core.context import JobContext
 from maruvan_core.errors import AccessDenied, UsageError
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 
+from ..formats import MEDIAWIKI_FORMATS, extra_schema
 from .base import (
     FileItem,
     PageItem,
@@ -665,6 +666,12 @@ class MediaWikiApi:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "page"}),
+        platform="mediawiki",
+        extra_schema=extra_schema("wiki.mediawiki.api"),
+        formats=MEDIAWIKI_FORMATS,
+    )
     Options: ClassVar[type[BaseModel]] = MediaWikiOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

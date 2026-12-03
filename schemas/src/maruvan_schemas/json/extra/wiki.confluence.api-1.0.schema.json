@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:wiki.confluence.api:1.0",
+  "title": "extra of the entities of wiki.confluence.api",
+  "description": "Confluence through its REST API. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A page or a blog post.",
+      "properties": {
+        "space": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Space key."
+        },
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "page or blogpost."
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Page id of the parent."
+        },
+        "ancestors": {
+          "type": "array",
+          "description": "Page ids of the ancestors, root first.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "labels": {
+          "type": "array",
+          "description": "Labels.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "creator": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Account: id, name, anonymous."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Current version number."
+        },
+        "revisions": {
+          "type": "integer",
+          "description": "Revisions saved in data/wiki/revisions.jsonl.gz.",
+          "minimum": 0
+        },
+        "history": {
+          "type": "string",
+          "description": "Saved history: latest, full or truncated."
+        },
+        "comments": {
+          "type": "array",
+          "description": "Comments of the page.",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file or an attachment.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "saved, or why it was not."
+        },
+        "payload_policy": {
+          "type": "string",
+          "description": "How the payload was chosen for the file."
+        },
+        "listed_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Size by the wiki."
+        },
+        "listed_mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type by the wiki."
+        },
+        "extra": {
+          "type": "object",
+          "description": "Fields of Confluence.",
+          "properties": {
+            "comment": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Attachment comment."
+            },
+            "version": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Attachment version."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

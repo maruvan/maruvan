@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:wiki.wikijs.graphql:1.0",
+  "title": "extra of the entities of wiki.wikijs.graphql",
+  "description": "Wiki.js through its GraphQL API. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A page.",
+      "properties": {
+        "id": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "description": "Page id."
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Path of the page."
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Description."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Tags.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "content_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Content type: markdown, html and the like."
+        },
+        "published": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "The page is published."
+        },
+        "source": {
+          "type": "string",
+          "description": "source when the source was saved, rendered when only HTML was.",
+          "enum": [
+            "source",
+            "rendered"
+          ]
+        },
+        "revisions": {
+          "type": "integer",
+          "description": "Revisions saved in data/wiki/revisions.jsonl.gz.",
+          "minimum": 0
+        },
+        "history": {
+          "type": "string",
+          "description": "Saved history: latest, full or truncated."
+        },
+        "comments": {
+          "type": "array",
+          "description": "Comments of the page.",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file or an attachment.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "saved, or why it was not."
+        },
+        "payload_policy": {
+          "type": "string",
+          "description": "How the payload was chosen for the file."
+        },
+        "listed_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Size by the wiki."
+        },
+        "listed_mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type by the wiki."
+        },
+        "extra": {
+          "type": "object",
+          "description": "Fields of Wiki.js.",
+          "properties": {
+            "kind": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Asset kind: image, binary and the like."
+            },
+            "id": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Asset id."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

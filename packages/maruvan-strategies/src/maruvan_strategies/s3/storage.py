@@ -32,11 +32,12 @@ from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import Captured
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.warc import mask_headers
 
 from ..file_http import safe_filename
 from ..filetypes import TypeFilter, check_rule
+from ..formats import extra_schema
 from .bucket import (
     MAX_LISTING_BYTES,
     BucketRef,
@@ -289,6 +290,11 @@ class StorageS3Public:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "folder"}),
+        platform="s3",
+        extra_schema=extra_schema("storage.s3.public"),
+    )
     Options: ClassVar[type[BaseModel]] = StorageS3PublicOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
