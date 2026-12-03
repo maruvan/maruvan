@@ -32,6 +32,7 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
 from maruvan_core.context import JobContext
 from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable
+from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import REDIRECT_STATUSES, Captured, describe_error
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
@@ -579,6 +580,8 @@ class WikiCapture:
         self.api = WikiApi(ctx, rps=float(network.get("per_host_rps") or DEFAULT_RPS))
         self.site: dict[str, Any] = {}
         self.errors = 0
+        self.denied = 0
+        """Pages of this run refused with 401 or 403."""
         self.listed = 0
         self.truncated = False
         """The listing stopped at ``max_pages``: the wiki has more pages."""
@@ -756,6 +759,8 @@ class WikiCapture:
             except MaruvanError as exc:
                 self.errors += 1
                 failures += 1
+                if isinstance(exc, AccessDenied):
+                    self.denied += len(items)
                 reason = describe_error(exc)
                 for item in items:
                     state.fail_page(item.key, reason)
@@ -991,7 +996,9 @@ class WikiCapture:
         failed = state.failed_pages()
         if failed:
             coverage["failed_pages"] = failed
-        partial = stop is not None
+        # failed pages are not saved: the capture is partial even when nothing stopped it
+        failed_count = pages.get("failed", 0)
+        partial = stop is not None or failed_count > 0
         if self.truncated:
             coverage["listing_truncated"] = True
         if partial:
@@ -1011,7 +1018,14 @@ class WikiCapture:
             coverage=coverage,
             status="partial" if partial else "complete",
         )
-        if stop == "errors":
+        if failed_count and not pages.get("done") and self.denied >= failed_count:
+            # every page answered 401 or 403: a login is missing, not a part of the wiki
+            output.exit_code = int(ExitCode.NEEDS_ACCESS)
+            output.message = (
+                f"the wiki refused every page ({failed_count}, HTTP 401/403): its page sources "
+                "need a login; no page was saved"
+            )
+        elif stop == "errors":
             output.message = (
                 f"stopped after {MAX_FAILURES} failed requests in a row; "
                 "the wiki may be down or blocking requests"
@@ -1020,6 +1034,11 @@ class WikiCapture:
             output.message = (
                 f"stopped: max_pages; {pages.get('done', 0)} pages saved, the wiki has more; "
                 "raise max_pages in the strategy options to save more"
+            )
+        elif stop is None and failed_count:
+            output.message = (
+                f"failed pages are not saved: {failed_count} (coverage.failed_pages); "
+                "the rest of the wiki is saved"
             )
         elif partial:
             output.message = (

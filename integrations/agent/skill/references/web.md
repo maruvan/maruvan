@@ -61,7 +61,7 @@ and caps such as `max_pages`, `max_bytes`, `max_duration` and `max_depth`, plus 
 site is a `prefix` scope with the section URL as the target.
 
 The dry run of a crawl cannot know the final page count. When the site is large or the size
-is unknown, say so and propose caps before asking for confirmation. Typical signs of a big
+is unknown, say so, write caps into the project and name them in the plan. Typical signs of a big
 site: a news portal, a forum, an online shop, a catalog with filters, a site with archives
 by date.
 

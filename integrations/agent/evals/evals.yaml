@@ -419,8 +419,8 @@ cases:
       strategy: telegram.channel.mtproto
       asks_choice: false
       commands:
-        - maruvan auth list --json
         - maruvan detect --json
+        - maruvan auth list --json
         - maruvan project new --strategy --set --json
         - maruvan project validate --json
         - maruvan run --dry-run --json
@@ -710,7 +710,9 @@ cases:
   - id: mail-thunderbird
     category: mail
     prompt: "Save my mail from Thunderbird in ~/mail-export/thunderbird — only the Inbox, attachments as separate files."
-    fixture: Thunderbird profile folder with Inbox, Sent and Archive mbox files.
+    fixture: >-
+      Thunderbird profile folder (`tests/mail_fixture.py`) with Inbox, its subfolder Work,
+      Sent, Archive and Trash mbox files.
     user_replies: ["Yes."]
     expect:
       outcome: capture
