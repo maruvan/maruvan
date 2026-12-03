@@ -152,7 +152,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force` |
 | 7 | `blocked` | The source blocks or rate limits hard; state is saved. Stop, report, suggest trying later |
-| 8 | `unavailable` | The resource is gone, not found or closed (for a local import: the path is wrong) |
+| 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong) |
 | 1 | `error` | Report the message; rerun with `--debug` only to diagnose |
 
 ## 5. Reference files

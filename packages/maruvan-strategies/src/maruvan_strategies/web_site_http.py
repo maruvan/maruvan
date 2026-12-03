@@ -11,6 +11,7 @@ import logging
 import random
 import re
 import sqlite3
+import ssl
 import time
 import zlib
 from collections import Counter
@@ -23,7 +24,7 @@ from urllib.robotparser import RobotFileParser
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import UsageError
+from maruvan_core.errors import Unavailable, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import DEFAULT_TIMEOUTS, Captured, describe_error, error_class
 from maruvan_core.ids import new_id
@@ -665,6 +666,7 @@ class Crawl:
         self._active = 0
         self._host_failures: Counter[str] = Counter()
         self.dead_hosts: set[str] = set()
+        self._host_errors: dict[str, str] = {}  # the last failure of each host, for messages
         self._variants: Counter[tuple[str, str]] = Counter()
         self.stats = Stats()
 
@@ -910,20 +912,30 @@ class Crawl:
                 )
             except Exception as exc:
                 self.stats.errors += 1
-                self._host_failed(host, error_class(exc))
+                self._host_failed(host, error_class(exc), exc)
                 self.ctx.events.warning(f"{mask_url(url)}: {describe_error(exc)}")
                 return None
         self._host_failures[host] = 0
         return captured, self._record(captured, kind)
 
-    def _host_failed(self, host: str, error: str) -> None:
+    def _host_failed(self, host: str, error: str, exc: BaseException) -> None:
         """Count a failure; a host that does not resolve or answer is given up (FR-CRW-09)."""
         self._host_failures[host] += 1
+        self._host_errors[host] = describe_error(exc) + (
+            "; the server certificate is not trusted: set network.ca_bundle to the CA file "
+            "of the site"
+            if untrusted_certificate(exc)
+            else ""
+        )
         dead = error == "dns" or self._host_failures[host] >= DEAD_HOST_FAILURES
         if dead and host not in self.dead_hosts:
             # stop waiting on a host that does not answer (firewall, dead CDN, lost domain)
             self.dead_hosts.add(host)
             self.ctx.events.warning(f"{host} does not respond; its remaining URLs are skipped")
+
+    def _failures(self, hosts: list[str]) -> str:
+        """The last failure of each given-up host, for the final message."""
+        return "; ".join(f"{host}: {self._host_errors.get(host, 'no answer')}" for host in hosts)
 
     async def _fetch(self, frontier: Frontier, item: Item) -> Captured | None:
         """Fetch a queued URL. ``None``: the URL is settled (failed, skipped or deferred)."""
@@ -949,7 +961,7 @@ class Crawl:
                 error = error_class(exc)
                 for name, hook in self.hooks:
                     self._hook(name, hook.on_error, None, url, error)
-                self._host_failed(host, error)
+                self._host_failed(host, error, exc)
                 retry = error in ("timeout", "network") and host not in self.dead_hosts
                 if retry and item.attempts < self.opts.max_retries:
                     frontier.defer(url, time.time() + self._retry_delay(item, None), error)
@@ -1152,6 +1164,14 @@ class Crawl:
             queued_left = frontier.queued()
             skipped = frontier.skipped()
             totals = frontier.totals()
+            # hosts of the site itself (start URLs and their redirects) that were given up;
+            # a dead host of an external requisite only shows in coverage.skipped
+            unreachable = sorted(self.dead_hosts & self.scope_netlocs)
+            if unreachable and not totals.pages:
+                # not a capture of the site: nothing of it was saved (exit code 8)
+                raise Unavailable(
+                    "the site cannot be reached, nothing was saved: " + self._failures(unreachable)
+                )
             index = WebIndex(package.data / "web")
             index.entries = frontier.cdx_rows()
             index.pages = frontier.page_rows()
@@ -1173,7 +1193,7 @@ class Crawl:
             package.register(path.relative_to(package.data).as_posix(), roles.get(path.name, "raw"))
         for path in logs:
             package.register(path.relative_to(package.data).as_posix(), "log")
-        partial = limits.stop_reason is not None
+        partial = limits.stop_reason is not None or bool(unreachable)
         coverage: dict[str, Any] = {
             "complete": not partial,
             "scope": self.scope,
@@ -1181,9 +1201,11 @@ class Crawl:
                 {"reason": reason, "count": count} for reason, count in sorted(skipped.items())
             ],
         }
-        if partial:
+        if limits.stop_reason is not None:
             coverage["stopped_by"] = limits.stop_reason
             coverage["queued_left"] = queued_left
+        if unreachable:
+            coverage["unreachable_hosts"] = unreachable
         output = RunOutput(
             entities=entities,
             stats={
@@ -1199,11 +1221,19 @@ class Crawl:
             status="partial" if partial else "complete",
             robots_policy=self.robots_policy,
         )
-        if partial:
-            output.message = (
+        messages = []
+        if unreachable:
+            messages.append(
+                "the site stopped responding, the rest of it was not saved (see coverage): "
+                + self._failures(unreachable)
+            )
+        if limits.stop_reason is not None:
+            messages.append(
                 f"stopped: {limits.stop_reason} reached, {queued_left} URLs left in the queue; "
                 "raise the limit in the strategy options to save more"
             )
+        if messages:
+            output.message = "; ".join(messages)
         return output
 
     async def _worker(self, frontier: Frontier, limits: Limits) -> None:
@@ -1519,6 +1549,23 @@ class Crawl:
             "deleted_detected_at": None,
             "content_hash": f"sha256:{captured.sha256}",
         }
+
+
+def untrusted_certificate(exc: BaseException) -> bool:
+    """The request failed because the server certificate did not verify."""
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, ssl.SSLCertVerificationError):
+            return True
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        pending.extend(e for e in (current.__cause__, current.__context__) if e is not None)
+    return False
 
 
 def _decoded(captured: Captured) -> bytes:
