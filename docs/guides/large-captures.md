@@ -30,15 +30,18 @@ Run the same command again to continue:
 maruvan run project.yaml
 ```
 
-This works even after `kill -9` or a power cut, and after the source blocked the run
-(exit code 7): wait until the block is over and run the same command. How it works:
+This works even after `kill -9` or a power cut, after the source blocked the run
+(exit code 7): wait until the block is over and run the same command, and after a file
+download broke off and its retries ran out (exit code 1 with "run the same command again
+to continue it"). How it works:
 
 - A capture is written to `<capture>.partial/` in the storage, with `maruvan-resume.json`
   and the strategy state under `.tmp/`. Only a finished capture is renamed to its final
   folder.
 - A strategy with the `resumable` capability continues from its state: the crawl queue,
-  the last listed key, the page of a feed, the files already copied. Most strategies are
-  resumable; `file.http` and `web.page.browser` are not and start again. The
+  the last listed key, the page of a feed, the files already copied, the received part of
+  a file that `file.http` continues with HTTP `Range`. Most strategies are resumable;
+  `web.page.browser` is not and starts again. The
   [strategy reference](../reference/strategies.md) lists the capabilities.
 - WARC files are never appended to after a restart. A resumed capture starts a new WARC
   segment, and a segment with a broken tail is cut back to its last complete record.

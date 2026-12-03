@@ -6,6 +6,7 @@ import datetime as dt
 import email.message
 import email.utils
 import gzip
+import os
 import re
 import shutil
 import zlib
@@ -17,15 +18,17 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
 from maruvan_core.context import JobContext
 from maruvan_core.exitcodes import ExitCode
-from maruvan_core.http import Exchange
+from maruvan_core.http import Exchange, part_state_path
 from maruvan_core.ids import new_id
 from maruvan_core.package import sha256_file
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
-from maruvan_core.warc import mask_url, response_header_fields
+from maruvan_core.warc import WarcRecorder, mask_url, response_header_fields
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
 _UNSAFE_CHARS = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
 MAX_NAME_BYTES = 200
+PART_FILE = "file.http/body.part"
+"""The body being received, under ``.tmp/`` of the capture: a later run continues it."""
 
 
 class FileHttpOptions(BaseModel):
@@ -52,7 +55,7 @@ class FileHttp:
         "en": "Download a file by direct URL, record the exchange in WARC and check sha256",
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"file"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     Options: ClassVar[type[BaseModel]] = FileHttpOptions
@@ -90,12 +93,36 @@ class FileHttp:
         opts = FileHttpOptions.model_validate(options.model_dump())
         package = ctx.require_package()
         recorder = ctx.start_warc("api", prefix="file")
+        # AC-11: a body that broke off is continued with Range, in this run or the next
+        part = package.tmp / PART_FILE
+        part.parent.mkdir(parents=True, exist_ok=True)
         exchange = await ctx.http.download(
-            candidate.canonical_url, max_bytes=int(opts.max_bytes) if opts.max_bytes else None
+            candidate.canonical_url,
+            max_bytes=int(opts.max_bytes) if opts.max_bytes else None,
+            part=part,
         )
         try:
             policy = opts.payload_policy
-            if policy == "auto":
+            if exchange.parts:
+                # a body joined from several responses is not one HTTP response: WARC
+                # keeps a request and a metadata record of each part, the file goes to files/
+                pieces = len(exchange.parts)
+                if policy == "warc-only":
+                    ctx.events.warning(
+                        f"the file came in {pieces} parts and WARC cannot hold it as one "
+                        "response: it is saved in data/files/ despite payload_policy: warc-only"
+                    )
+                else:
+                    ctx.events.emit(
+                        "log",
+                        level="info",
+                        message=(
+                            f"the file came in {pieces} parts: it is saved in data/files/, "
+                            "WARC has a request and a metadata record of each part"
+                        ),
+                    )
+                policy = "files-only"
+            elif policy == "auto":
                 policy = "both" if exchange.size <= opts.payload_threshold else "files-only"
 
             name = _unique_name(
@@ -106,7 +133,8 @@ class FileHttp:
             file_sha256 = exchange.sha256
             file_size = exchange.size
             if policy in ("both", "files-only"):
-                file_sha256, file_size = store_body(exchange, package.path(relpath))
+                target = package.path(relpath)
+                file_sha256, file_size = store_body(exchange, target, move=policy == "files-only")
                 package.register(relpath, "file", _mime(exchange))
 
             if policy in ("both", "warc-only"):
@@ -124,6 +152,11 @@ class FileHttp:
                         ip_address=exchange.ip,
                     )
                 record_id = ids["response"]
+            elif exchange.parts:
+                record_id = recorder.write_metadata(
+                    exchange.url, _summary_fields(exchange, recorder, relpath)
+                )
+                ids = {"metadata": record_id, "file": recorder.files[-1].name}
             else:
                 ids = recorder.write_request_and_metadata(
                     method="GET",
@@ -141,6 +174,7 @@ class FileHttp:
                 record_id = ids["metadata"]
         finally:
             exchange.body_path.unlink(missing_ok=True)
+            part_state_path(part).unlink(missing_ok=True)
 
         warc_relpath = f"data/api/{ids['file']}"
         checksum_match = (
@@ -157,10 +191,17 @@ class FileHttp:
             warc_relpath,
             record_id,
         )
+        coverage: dict[str, Any] = {
+            "complete": True,
+            "payload_policy": policy,
+            "redirects": exchange.redirects,
+        }
+        if exchange.parts:
+            coverage["parts"] = len(exchange.parts)
         output = RunOutput(
             entities=[entity],
             stats={"entities": {"file": 1}, "bytes": exchange.size, "errors": 0},
-            coverage={"complete": True, "payload_policy": policy, "redirects": exchange.redirects},
+            coverage=coverage,
         )
         if checksum_match is False:
             output.exit_code = int(ExitCode.INVALID)
@@ -172,19 +213,54 @@ class FileHttp:
         return output
 
 
-def store_body(exchange: Exchange, target: Path) -> tuple[str, int]:
-    """Copy the body into files/, decoding gzip or deflate transfer coding of the content."""
+def store_body(exchange: Exchange, target: Path, *, move: bool = False) -> tuple[str, int]:
+    """Copy the body into files/, decoding gzip or deflate transfer coding of the content.
+
+    ``move`` moves a body without content coding instead of copying it, when the WARC
+    does not need it any more (files-only): a big file is not written twice.
+    """
     encoding = (exchange.header("content-encoding") or "identity").lower()
     if encoding in ("gzip", "x-gzip"):
         with gzip.open(exchange.body_path, "rb") as src, target.open("wb") as dst:
             shutil.copyfileobj(src, dst)
     elif encoding == "deflate":
         target.write_bytes(zlib.decompress(exchange.body_path.read_bytes()))
+    elif move:
+        os.replace(exchange.body_path, target)
     else:
         shutil.copyfile(exchange.body_path, target)
     if encoding in ("identity", ""):
         return exchange.sha256, exchange.size
     return sha256_file(target), target.stat().st_size
+
+
+def _summary_fields(
+    exchange: Exchange, recorder: WarcRecorder, relpath: str
+) -> list[tuple[str, Any]]:
+    """The metadata record of a file joined from several responses (AC-11).
+
+    The headers are of the response the file started with; each ``payload-part`` names
+    a byte range, its HTTP status and the metadata record of that response.
+    """
+    pieces = [part for part in exchange.parts if int(part["length"]) > 0]
+    return [
+        ("response-status", f"{exchange.status} {exchange.reason}".strip()),
+        *response_header_fields(exchange.response_headers, recorder.masked_headers),
+        ("payload-sha256", exchange.sha256),
+        *([("server-ip-address", exchange.ip)] if exchange.ip else []),
+        ("payload-length", exchange.size),
+        ("payload-stored-at", f"data/{relpath}"),
+        ("payload-parts", len(pieces)),
+        *(
+            (
+                "payload-part",
+                f"bytes {part['offset']}-{int(part['offset']) + int(part['length']) - 1}; "
+                f"HTTP {part['status']}"
+                + (f"; record {part['metadata']}" if part.get("metadata") else ""),
+            )
+            for part in pieces
+        ),
+    ]
 
 
 def _entity(

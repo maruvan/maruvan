@@ -75,6 +75,28 @@ strategy:
 - `max_bytes`: refuse files larger than this. A larger file stops the run with exit code 2
   and nothing is saved.
 
+A download that breaks off is continued, not started again, when the server allows it: it
+sent `Accept-Ranges: bytes` and an `ETag` or `Last-Modified` with the file. Maruvan asks for
+the rest with `Range` and `If-Range` and accepts it only if the server answers `206` for the
+same version of the file; if the file changed, or the server cannot send parts, the
+download starts again from byte 0. Retries that bring no new bytes count against the
+network retries.
+
+When the retries run out, the run ends with exit code 1, keeps the received part in the
+`.partial` capture and says so:
+
+```
+the download of https://example.org/files/dump.zip broke off at byte 1073741824 of 2147483648: ...; the received part is kept, run the same command again to continue it
+```
+
+Run the same command again to continue from that byte, also after Ctrl+C or `kill -9`.
+`--fresh` starts over. See [stop and resume](large-captures.md#stop-and-resume).
+
+A file joined from several responses is always saved in `data/files/`: it is not one HTTP
+response, so WARC keeps a `request` and a `metadata` record for each part, with its byte
+range and status, and one `metadata` record for the file with its sha256 and the list of
+parts. With `payload_policy: warc-only` a warning says the file went to `data/files/`.
+
 Detection treats a link as a file when the server sends it as an attachment or as
 something other than HTML. A known file extension only makes detection more confident.
 
