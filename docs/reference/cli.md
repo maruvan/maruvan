@@ -158,21 +158,25 @@ Run a project: save the resource into a new capture package.
 
 ```bash
 maruvan run project.yaml
+maruvan run projects/ --yes
+maruvan run example-org
 ```
 
 | Argument or option | Meaning |
 |---|---|
-| `PATH` | Project file (`project.yaml`) |
+| `TARGET` | A project file; a folder, to run every project file in it (`.yaml`, `.yml`, `.json`, also in subfolders, hidden ones skipped) one after another; or the name of a registered project, to run its stored copy |
 | `--storage DIR` | Storage root (env `MARUVAN_STORAGE`) |
+| `--collection NAME` | Collection of a project given by name, when the name is not unique |
 | `--output DIR` | Write the package to this folder instead of the storage; needs `--no-register` |
 | `--no-register` | Do not add the project to the storage |
 | `--dry-run` | Print the plan and the estimate as JSON; download nothing |
+| `--yes` | Run a folder above the confirmation thresholds without asking (see below) |
 | `--force` | Replace the stored copy of the project even if it was changed since the last run |
 | `--fresh` | Start a new capture instead of resuming an interrupted one |
 | `--progress text\|json\|none` | Events on stderr: `text` (the default; `none` with `--json`), `json` lines or nothing |
 | `--policy recommended` | When the project has no `strategy.id` and several strategies apply, take the recommended one |
 | `-v`, `-q`, `--debug` | Output detail, as the global options |
-| `--json` | Print the result: exit code, message, capture path, project folder, manifest, plan, problems |
+| `--json` | Print the result: exit code, message, capture path, project folder, manifest, plan, problems. For a folder: `exit_code` and `runs`, one such result per project with its `path` |
 
 What `run` does:
 
@@ -190,6 +194,23 @@ Exit codes: 0 complete; 3 partial (the capture stopped early, for example at a l
 6 conflict or the project is already running; 7 blocked by the source; 130 interrupted
 with Ctrl+C. Run the same command again to resume after 7 or 130: a strategy with the
 `resumable` capability continues its capture, the others start over.
+
+### Running a folder
+
+The projects of a folder run one after another, in name order. The exit code is 0 when
+all of them pass; the code they share when every failed project failed with the same code;
+otherwise 1.
+
+Before a folder runs, the command checks two thresholds from `maruvan describe`
+(`defaults`): `batch_confirm_projects` (20 projects) and `batch_confirm_bytes` (50 GiB).
+With more projects, or when the summed estimate of their dry runs is bigger, the command
+asks for confirmation at a terminal. Without a terminal, or with `--json`, it stops with
+exit code 2 before anything runs (FR-AGT-08) and prints `message`, `projects`, `estimate`
+(`projects`, `bytes`, and `unknown`: files without a size estimate) and `plans`. Check the
+estimate, then run again with `--yes`. `--yes` also skips the dry runs. Projects without a
+size estimate, such as most websites, do not count towards the bytes.
+
+`--dry-run` on a folder prints one plan per project in `runs` and never asks.
 
 ## maruvan captures list
 
@@ -400,7 +421,6 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.1):** batch creation of projects from a list of links, and `--yes` for runs
-  above the confirmation thresholds.
+- **Planned (0.1):** batch creation of projects from a list of links.
 - **Planned (0.2):** `jobs`, `reindex`, `search`, `view`, `tools install` and
   `tools update`, a scheduler and the server.

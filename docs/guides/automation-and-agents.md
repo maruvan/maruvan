@@ -86,6 +86,18 @@ there. On the first run, `maruvan run path/to/project.yaml` registers the projec
 storage; later runs update the stored copy. If the stored copy was changed since the last
 run and differs from your file, the run stops with exit code 6 until you pass `--force`.
 
+Run all project files of a folder, one after another:
+
+```bash
+maruvan run projects/ --json
+```
+
+A folder with more than 20 projects, or with a summed size estimate above 50 GiB, stops
+with exit code 2 and the estimate when no one is at a terminal to confirm it. Check the
+estimate and add `--yes`. The thresholds are `batch_confirm_projects` and
+`batch_confirm_bytes` in `maruvan describe --json`. A registered project also runs by its
+name: `maruvan run example-channel`.
+
 Check all project files of a folder in CI:
 
 ```bash
@@ -202,8 +214,7 @@ or strategy the CLI does not have. Test requests with the acceptance criteria ar
 
 See [ADR-0014](../adr/0014-agent-integration.md):
 
-- batch mode for lists of links, with confirmation thresholds already shown by
-  `describe` (`batch_confirm_projects`, `batch_confirm_bytes`) — **Planned (0.1)**;
+- batch creation of projects from lists of links — **Planned (0.1)**;
 - a skill archive for Claude.ai, an MCP server and a Claude Code plugin with an `/archive`
   command — **Planned (0.2)**.
 
