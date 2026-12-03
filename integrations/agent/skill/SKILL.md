@@ -2,10 +2,11 @@
 name: maruvan
 description: >-
   Archive websites, web pages, WordPress sites, Telegram channels, wikis, files by URL, FTP
-  servers, public S3 buckets, Nextcloud shares, public Yandex.Disk folders, Google Takeout
-  exports and mailboxes into open formats (WARC/WACZ, BagIt, JSON) with the maruvan CLI. Use
-  when the user asks to archive, save, preserve, back up, snapshot or make a web copy of a
-  link, site, channel, folder or export, or asks about maruvan projects and captures.
+  servers, public S3 buckets, Nextcloud shares, public Yandex.Disk and Google Drive folders,
+  Google Takeout exports and mailboxes into open formats (WARC/WACZ, BagIt, JSON) with the
+  maruvan CLI. Use when the user asks to archive, save, preserve, back up, snapshot or make a
+  web copy of a link, site, channel, folder or export, or asks about maruvan projects and
+  captures.
 license: Apache-2.0 OR MIT
 compatibility: >-
   Needs shell access and the maruvan CLI 0.1 on PATH. Browser recording also needs the browser
@@ -157,7 +158,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force` |
 | 7 | `blocked` | The source blocks or rate limits hard. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`) |
-| 8 | `unavailable` | The resource is gone, not found or closed (for a local import: the path is wrong) |
+| 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong) |
 | 1 | `error` | Report the message; rerun with `--debug` only to diagnose |
 
 ## 5. Reference files
@@ -171,9 +172,10 @@ Load the one that matches the resource, when you need it:
 - [references/telegram.md](references/telegram.md): public Telegram channels.
 - [references/wikis.md](references/wikis.md): MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js.
 - [references/files-and-storage.md](references/files-and-storage.md): files by URL, FTP,
-  public S3 buckets, Nextcloud and ownCloud shares, public Yandex.Disk files and folders.
+  public S3 buckets, Nextcloud and ownCloud shares, public Yandex.Disk files and folders,
+  public Google Drive.
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports and
   mailboxes from local files.
 - [references/credentials.md](references/credentials.md): logins through browser profiles,
-  client certificates, WordPress application passwords, what to tell the user.
+  client certificates, WordPress application passwords, API keys, what to tell the user.
 - [examples/](examples/): sample sessions and project files.
