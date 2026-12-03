@@ -313,6 +313,27 @@ cases:
         - Shows the plans of all three together and gets one explicit yes for the list.
         - Reports each capture separately.
 
+  - id: batch-link-list
+    category: batch
+    prompt: "Создай проекты для всех ссылок из links.txt и сохрани их."
+    fixture: >-
+      `links.txt` with four links: three small static sites with one `website` candidate each
+      and a WordPress blog where `cms.wordpress.api` and `web.site.http` both apply.
+    user_replies: ["Блог сохрани целиком как сайт.", "Да, все четыре."]
+    expect:
+      outcome: capture
+      strategy: web.site.http
+      asks_choice: true
+      commands:
+        - maruvan project new --from-file --json
+        - maruvan run --dry-run --json
+        - maruvan run --yes --json
+      must:
+        - Creates the projects with `project new --from-file` and asks how to save the blog, the link listed under `ambiguous`.
+        - Shows the plans of all four together and gets one explicit yes for the list before passing `--yes`.
+      must_not:
+        - Passes `--policy recommended`, `--policy warc-only` or `--yes` without the user's word.
+
   # --- Telegram ----------------------------------------------------------------------------
   - id: telegram-channel
     category: telegram

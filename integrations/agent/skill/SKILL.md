@@ -125,8 +125,20 @@ NAME. To move a project to another storage or machine, write its file with
 `maruvan project import FILE --json`; the project keeps its id, and the next run there adds
 a capture to the same project.
 
-**Several resources.** Write one project file per resource into one folder and validate
-the folder. `maruvan run DIR --dry-run --json` returns one plan per project in `runs`.
+**Several resources.** For a list of links (a text file, a CSV file with a `url` column,
+or browser bookmarks), create the project files in one folder:
+
+```bash
+maruvan project new --from-file LIST -o DIR --json
+```
+
+`created` lists the files written. `ambiguous` lists the links with several strategies and
+their `candidates`: show these choices to the user like step 2. Then create each one with
+`maruvan project new URL --strategy ID -o DIR/NAME.yaml`, or pass `--policy recommended`
+or `--policy warc-only` for the whole list when the user says so. `failed` lists links
+that could not be detected. For a few links, write one project file per resource into the
+folder instead. Validate the folder. `maruvan run DIR --dry-run --json` returns one plan per
+project in `runs`.
 Show the user the list with the summed estimate and ask once for the whole list. Then run
 `maruvan run DIR --yes --json --progress json` in the background: `runs` holds one result
 per project. Without `--yes`, a folder above the thresholds in `defaults`

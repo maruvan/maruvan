@@ -60,15 +60,32 @@ of them, with the recommended one marked.
 
 ```bash
 maruvan detect https://example.org/ @example_channel
+maruvan detect --from-file links.txt --json
 ```
 
 | Argument or option | Meaning |
 |---|---|
-| `URLS…` | Links, plain domains or `@telegram_names`; one or more |
-| `--json` | The detection result (schema `detection`); a list when several links are given |
+| `URLS…` | Links, plain domains or `@telegram_names` |
+| `--from-file FILE` | A list of links: see [Lists of links](#lists-of-links) |
+| `--concurrency N` | Links detected at the same time (default 8) |
+| `--per-host N` | Links of one host detected at the same time (default 2) |
+| `--json` | The detection result (schema `detection`); a list when several links or `--from-file` are given. A link that cannot be checked gives `input` and `error` instead |
 
-Detection makes a small, bounded number of requests per link. It exits with code 2 if a
-link cannot be checked.
+Detection makes a small, bounded number of requests per link. Several links are detected in
+parallel, within both limits. The command exits with code 2 if a link cannot be checked.
+
+### Lists of links
+
+`--from-file` of `detect` and `project new` reads three formats:
+
+| Format | How it is recognized | Content |
+|---|---|---|
+| TXT | Any other file | One link per line. Empty lines and lines starting with `#` are skipped, and so is the rest of a line after ` #` |
+| CSV | `.csv` | A header row with a `url` column, and optional `name` and `title` columns. Commas, semicolons and tabs work as separators |
+| HTML | `.html`, `.htm`, or a file starting with the bookmarks header | Browser bookmarks: every `http`, `https` and `ftp` link; the link text is the title |
+
+A link that appears twice is kept once; links that differ only in tracking parameters such
+as `utm_source` count as the same link.
 
 ## maruvan project new
 
@@ -77,11 +94,13 @@ Create a project file from a link: detect the resource, choose a strategy and dr
 
 ```bash
 maruvan project new https://example.org/ --name example-org -o project.yaml
+maruvan project new --from-file links.csv --policy recommended -o projects/
 ```
 
 | Argument or option | Meaning |
 |---|---|
 | `URL` | Link to the resource |
+| `--from-file FILE` | Create one project file per link of a [list](#lists-of-links) in the folder `-o DIR` (see below) |
 | `--name NAME` | Machine name of the project (lowercase Latin letters, digits, hyphens); by default made from the title or the host |
 | `--title TEXT` | Title; by default from detection |
 | `--description TEXT` | Description; by default a draft to refine |
@@ -89,13 +108,35 @@ maruvan project new https://example.org/ --name example-org -o project.yaml
 | `--strategy ID` | Use this strategy |
 | `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page` |
 | `--set KEY=VALUE` | A strategy option; repeat for several. Values are parsed as YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
-| `--policy recommended` | When several strategies apply, take the recommended one |
-| `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout |
+| `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, stops with the list |
+| `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout. With `--from-file`, the folder for the project files |
 | `--force` | Overwrite the output file |
 | `--json` | Print the path, the text, the strategy, the chosen candidate and problems |
 
 When several strategies apply and neither `--strategy` nor `--policy` is given, the command
 lists them and exits with code 2. An existing output file without `--force` is exit code 6.
+
+### Projects from a list of links
+
+With `--from-file`, the command detects the links of the list in parallel, as
+`detect --from-file` does, and writes `DIR/<name>.yaml` for every link that has one strategy
+to use. Only `--collection`, `--policy`, `--force` and `--json` go with it.
+
+- The name comes from the `name` column of a CSV list, or from the title or the link. A
+  name used twice gets `-2`, `-3`.
+- A link with several strategies gets no file unless `--policy` picks one. The result lists
+  it under `ambiguous` with its candidates, so you can choose and create it with
+  `maruvan project new URL --strategy ID`.
+- A link that cannot be detected, or whose file exists without `--force`, is listed under
+  `failed`.
+
+With `--json`, the result is `exit_code`, `created` (`input`, `line`, `path`, `name`,
+`strategy`, `problems`), `ambiguous` (`input`, `line`, `normalized_url`, `message`,
+`candidates`) and `failed` (`input`, `line`, `error`, `exit_code`). The exit code is 0
+when every link got a valid file. Otherwise it is the code all problems share: 2 for a
+choice or a bad link, 5 for an invalid file, 6 for an existing file, 7 or 8 for a blocked
+or unavailable resource. Problems with different codes give 1. Run the folder with
+`maruvan run DIR`.
 
 ## maruvan project validate
 
@@ -421,6 +462,5 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.1):** batch creation of projects from a list of links.
 - **Planned (0.2):** `jobs`, `reindex`, `search`, `view`, `tools install` and
   `tools update`, a scheduler and the server.

@@ -86,6 +86,17 @@ there. On the first run, `maruvan run path/to/project.yaml` registers the projec
 storage; later runs update the stored copy. If the stored copy was changed since the last
 run and differs from your file, the run stops with exit code 6 until you pass `--force`.
 
+Create the project files from a list of links: a text file with one link per line, a CSV
+file with a `url` column, or bookmarks exported from a browser:
+
+```bash
+maruvan project new --from-file links.csv --policy recommended -o projects/ --json
+```
+
+Links with several strategies get no file without `--policy`; the result lists them under
+`ambiguous` with their candidates. Check the titles and descriptions of the new files
+before the first run.
+
 Run all project files of a folder, one after another:
 
 ```bash
@@ -214,7 +225,6 @@ or strategy the CLI does not have. Test requests with the acceptance criteria ar
 
 See [ADR-0014](../adr/0014-agent-integration.md):
 
-- batch creation of projects from lists of links — **Planned (0.1)**;
 - a skill archive for Claude.ai, an MCP server and a Claude Code plugin with an `/archive`
   command — **Planned (0.2)**.
 

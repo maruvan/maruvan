@@ -7,7 +7,9 @@ import io
 import os
 import re
 import unicodedata
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -16,8 +18,16 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
 from .errors import UsageError
+from .exitcodes import ExitCode, combine
+from .linklists import Link
+from .plugin_api import Strategy
+from .project import ProjectFileError, parse_project_text, validate_project
 
-Policy = Literal["recommended"] | None
+Policy = Literal["recommended", "warc-only", "ask"] | None
+"""How to choose when several strategies apply (FR-RUL-03). ``ask`` and None stop with the
+list of options; ``recommended`` takes the recommended strategy; ``warc-only`` takes a plain
+web capture (a ``web.*`` strategy, or ``file.http`` that keeps the file only in WARC)."""
+POLICIES = ("recommended", "warc-only", "ask")
 
 _TRANSLIT = dict(
     zip(
@@ -83,6 +93,16 @@ _LABELS: dict[str, tuple[str, str]] = {
 class Choice:
     candidate: dict[str, Any]
     strategy_id: str
+    options: dict[str, Any] = field(default_factory=dict)
+    """Strategy options the policy implies, such as ``payload_policy`` for ``warc-only``."""
+
+
+class AmbiguousChoice(UsageError):
+    """Several strategies apply and no policy picks one: the user chooses (FR-CLI-02)."""
+
+    def __init__(self, message: str, candidate: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.candidate = candidate
 
 
 def choose(
@@ -107,6 +127,8 @@ def choose(
             if any(s["strategy_id"] == strategy for s in candidate["strategies"]):
                 return Choice(candidate, strategy)
         raise UsageError(f"strategy {strategy!r} does not apply to {detection['normalized_url']}")
+    if policy == "warc-only":
+        return _warc_only(detection, candidates)
     for candidate in candidates:
         options = candidate["strategies"]
         if not options:
@@ -119,13 +141,31 @@ def choose(
         listed = ", ".join(
             s["strategy_id"] + (" (recommended)" if s["recommended"] else "") for s in options
         )
-        raise UsageError(
+        raise AmbiguousChoice(
             f"several strategies apply to {candidate['canonical_url']}: {listed}; "
-            "choose one with --strategy or pass --policy recommended"
+            "choose one with --strategy or pass --policy recommended",
+            candidate,
         )
     detected = ", ".join(f"{c['resource_type']} ({c['scope']})" for c in candidates)
     raise UsageError(
         f"no installed strategy can save {detection['normalized_url']}; detected: {detected}"
+    )
+
+
+def _warc_only(detection: dict[str, Any], candidates: list[dict[str, Any]]) -> Choice:
+    """A plain web capture: the first candidate with a ``web.*`` strategy or ``file.http``."""
+    for candidate in candidates:
+        options = candidate["strategies"]
+        web = [s for s in options if s["strategy_id"].startswith("web.")]
+        if web:
+            best = next((s for s in web if s["recommended"]), None) or next(
+                (s for s in web if s["strategy_id"] == "web.site.http"), web[0]
+            )
+            return Choice(candidate, best["strategy_id"])
+        if any(s["strategy_id"] == "file.http" for s in options):
+            return Choice(candidate, "file.http", {"payload_policy": "warc-only"})
+    raise UsageError(
+        f"no web capture strategy applies to {detection['normalized_url']} (--policy warc-only)"
     )
 
 
@@ -232,3 +272,132 @@ def _locale_language() -> str:
         if value:
             return "ru" if value.lower().startswith("ru") else "en"
     return "en"
+
+
+_UNAVAILABLE = {
+    "not_found": ExitCode.UNAVAILABLE,
+    "gone": ExitCode.UNAVAILABLE,
+    "unreachable": ExitCode.UNAVAILABLE,
+    "tls_error": ExitCode.UNAVAILABLE,
+    "blocked": ExitCode.BLOCKED,
+}
+
+
+@dataclass
+class DraftBatch:
+    """Result of ``project new --from-file``: one entry per link (FR-PRJ-09)."""
+
+    created: list[dict[str, Any]] = field(default_factory=list)
+    ambiguous: list[dict[str, Any]] = field(default_factory=list)
+    """Links with several strategies and no policy to pick one: the cards to choose from."""
+    failed: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def exit_code(self) -> int:
+        codes = [int(item["exit_code"]) for item in self.failed]
+        codes += [int(ExitCode.USAGE)] * len(self.ambiguous)
+        codes += [
+            int(ExitCode.INVALID)
+            for item in self.created
+            if any(p["severity"] == "error" for p in item["problems"])
+        ]
+        return combine(codes)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "exit_code": self.exit_code,
+            "created": self.created,
+            "ambiguous": self.ambiguous,
+            "failed": self.failed,
+        }
+
+
+def draft_projects(
+    links: Sequence[Link],
+    detections: Sequence[dict[str, Any]],
+    directory: Path,
+    strategies: Mapping[str, type[Strategy]],
+    *,
+    policy: Policy = None,
+    collection: str | None = None,
+    force: bool = False,
+    language: str | None = None,
+) -> DraftBatch:
+    """Write ``DIRECTORY/<name>.yaml`` for every link that has one strategy to use.
+
+    Names come from the ``name`` of the list, the title or the link; a name used twice
+    gets ``-2``, ``-3``. An existing file is kept unless ``force`` is given.
+    """
+    batch = DraftBatch()
+    taken: set[str] = set()
+    for link, detection in zip(links, detections, strict=True):
+        where = {"input": link.url, "line": link.line}
+        if "error" in detection:
+            batch.failed.append(
+                {**where, "error": detection["error"], "exit_code": int(ExitCode.USAGE)}
+            )
+            continue
+        try:
+            choice = choose(detection, policy=policy)
+        except AmbiguousChoice as exc:
+            batch.ambiguous.append(
+                {
+                    **where,
+                    "normalized_url": detection["normalized_url"],
+                    "message": str(exc),
+                    "candidates": detection["candidates"],
+                }
+            )
+            continue
+        except UsageError as exc:
+            code = ExitCode.USAGE
+            if not detection["candidates"]:
+                code = _UNAVAILABLE.get(detection["availability"], ExitCode.USAGE)
+            batch.failed.append({**where, "error": str(exc), "exit_code": int(code)})
+            continue
+        base = (slugify(link.name) if link.name else "") or default_name(
+            choice.candidate, link.title
+        )
+        name, number = base, 1
+        while name in taken:
+            number += 1
+            name = f"{base}-{number}"
+        taken.add(name)
+        path = directory / f"{name}.yaml"
+        if path.exists() and not force:
+            batch.failed.append(
+                {
+                    **where,
+                    "error": f"{path} exists; use --force to overwrite",
+                    "exit_code": int(ExitCode.CONFLICT),
+                }
+            )
+            continue
+        text = draft_project(
+            detection,
+            choice,
+            name=name,
+            title=link.title,
+            collection=collection,
+            options=choice.options or None,
+            language=language,
+        )
+        try:
+            problems = validate_project(parse_project_text(text), strategies)
+        except ProjectFileError as exc:
+            problems = exc.problems
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            raise UsageError(f"cannot write {path}: {exc.strerror or exc}") from exc
+        batch.created.append(
+            {
+                **where,
+                "path": str(path),
+                "name": name,
+                "strategy": choice.strategy_id,
+                "problems": [p.to_dict() for p in problems],
+            }
+        )
+    return batch
