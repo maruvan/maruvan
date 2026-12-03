@@ -16,11 +16,13 @@ from warcio.archiveiterator import ArchiveIterator
 import maruvan_schemas
 from http_server import FILE_BODY, REPORT_NAME, serve
 from maruvan_cli.app import app
+from maruvan_core import __version__
 from maruvan_core.events import Emitter
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.storage import Storage
 from maruvan_core.warc import ALWAYS_MASKED, MASKED_HEADERS, headers_to_mask
 from maruvan_strategies.file_http import safe_filename
+from socks_server import serve_socks5
 
 
 @pytest.fixture(scope="module")
@@ -165,6 +167,56 @@ def test_dry_run_downloads_nothing(tmp_path: Path, base_url: str) -> None:
     assert not (tmp_path / "storage").exists()
 
 
+def test_fr_cli_04_dry_run_estimates_time_from_the_rate(tmp_path: Path, base_url: str) -> None:
+    project = write_project(tmp_path, f"{base_url}/redirect")
+    plan = run(project, tmp_path / "storage", dry_run=True).plan
+    assert plan is not None
+    # three requests (redirect, final URL, file) at the default 2 per second
+    assert plan["estimate"]["requests"] == 3
+    assert plan["estimate"]["seconds"] == 2
+    slow = write_project(
+        tmp_path, f"{base_url}/redirect", name="slow", extra="network:\n  per_host_rps: 0.5\n"
+    )
+    plan = run(slow, tmp_path / "storage", dry_run=True).plan
+    assert plan is not None and plan["estimate"]["seconds"] == 6
+
+
+def test_fr_net_03_warnings_reach_the_plan_and_the_events(tmp_path: Path, base_url: str) -> None:
+    extra = "network:\n  tls_verify: false\nlimits:\n  max_bytes: 1GB\n"
+    project = write_project(tmp_path, f"{base_url}/file.bin", extra=extra)
+    plan = run(project, tmp_path / "storage", dry_run=True).plan
+    assert plan is not None
+    assert any("TLS certificate checks are off" in w for w in plan["warnings"])
+    assert any(w.startswith("limits is not applied") for w in plan["warnings"])
+
+    events: list[dict[str, Any]] = []
+    result = run(project, tmp_path / "storage", events)
+    assert result.exit_code == 0, result.message
+    warnings = [e["message"] for e in events if e["event"] == "warning"]
+    assert any("TLS certificate checks are off" in w for w in warnings)
+    assert any(w.startswith("limits is not applied") for w in warnings)
+    assert result.manifest is not None
+    assert result.manifest["environment"]["tls_verify"] is False
+
+
+def test_fr_net_04_fr_sto_04_user_agent_and_options_in_warcinfo(
+    tmp_path: Path, base_url: str
+) -> None:
+    project = write_project(tmp_path, f"{base_url}/file.bin", "    max_bytes: 10MB\n")
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0 and result.capture_dir, result.message
+    records = warc_records(result.capture_dir)
+    agent = f"Maruvan/{__version__} (+https://github.com/maruvan/maruvan)"
+    request = next(r for r in records if r[0] == "request")
+    assert ("User-Agent", agent) in request[2] or ("user-agent", agent) in request[2]
+    info = records[0][3].decode("utf-8")
+    assert f"http-header-user-agent: {agent}" in info
+    [line] = [x for x in info.splitlines() if x.startswith("maruvan-strategy-options: ")]
+    options = json.loads(line.removeprefix("maruvan-strategy-options: "))
+    assert options["max_bytes"] == 10_000_000
+    assert options["payload_policy"] == "auto"
+
+
 def test_requests_ask_for_identity_encoding(tmp_path: Path, base_url: str) -> None:
     project = write_project(tmp_path, f"{base_url}/file.bin")
     result = run(project, tmp_path / "storage")
@@ -190,6 +242,18 @@ def test_retry_after_503(tmp_path: Path, base_url: str) -> None:
     project = write_project(tmp_path, f"{base_url}/flaky")
     assert run(project, tmp_path / "storage", events).exit_code == 0
     assert any(e["event"] == "wait" for e in events)
+
+
+def test_fr_net_01_download_through_a_socks5_proxy(tmp_path: Path, base_url: str) -> None:
+    with serve_socks5() as (proxy, targets):
+        network = f"network:\n  proxy: {proxy}\n"
+        project = write_project(tmp_path, f"{base_url}/file.bin", extra=network)
+        result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir is not None
+    assert (result.capture_dir / "data" / "files" / REPORT_NAME).read_bytes() == FILE_BODY
+    port = int(base_url.rsplit(":", 1)[1])
+    assert ("127.0.0.1", port) in targets
 
 
 def test_max_bytes(tmp_path: Path, base_url: str) -> None:

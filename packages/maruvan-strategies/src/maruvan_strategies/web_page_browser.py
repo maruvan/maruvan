@@ -83,6 +83,13 @@ WARC_NOTE = (
 )
 
 
+PROFILE_RISK = (
+    "web.page.browser with a browser profile acts as the logged-in account of the user: a "
+    "site may limit or close an account that automation uses, so log in with a separate "
+    "account made for archiving (FR-AUTH-08). The terms of use of the site apply (FR-STR-12)"
+)
+
+
 class WebPageBrowserOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -196,6 +203,7 @@ class WebPageBrowser:
         capture = BrowserCapture(ctx, candidate, opts)
         warnings: list[str] = []
         if capture.profile is not None:
+            warnings.append(PROFILE_RISK)
             warnings.append(
                 f"{capture.profile.ref}: the capture is made with a login and contains "
                 "personal data; cookies are masked in WARC"
@@ -679,6 +687,7 @@ class BrowserCapture:
     ) -> BrowserContext:
         """The user's profile in the browser of the capture (FR-AUTH-05, ADR-0018)."""
         assert self.profile is not None
+        self.ctx.events.warning(PROFILE_RISK)  # before the browser opens (FR-STR-12)
         if not self.ctx.masked_headers >= COOKIE_HEADERS:
             # the runner masks cookies of a capture with credentials (ADR-0016); a profile
             # holds the user's session, which must never reach WARC (FR-AUTH-04)

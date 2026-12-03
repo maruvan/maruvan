@@ -12,6 +12,7 @@ import gzip
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import platform
 from collections.abc import Mapping
@@ -23,9 +24,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__
+from . import USER_AGENT, __version__
 from .context import JobContext
 from .credentials import Credentials, CredentialStore
+from .describe import DEFAULTS
 from .detect import detect
 from .drafts import Policy, choose
 from .errors import Blocked, ConnectionLost, MaruvanError, Unavailable, UsageError
@@ -125,6 +127,10 @@ async def _run(request: RunRequest) -> RunResult:
     problems += env_problems
     if any(p.severity == "error" for p in problems):
         return RunResult(int(ExitCode.INVALID), "invalid project file", problems=problems)
+    # warnings do not stop the run, but they are never silent (FR-NET-03, FR-STR-05)
+    warnings = [p.message for p in problems if p.severity == "warning"]
+    for warning in warnings:
+        request.events.warning(warning)
 
     strategy_section = resolved.get("strategy") or {}
     strategy_id = strategy_section.get("id")
@@ -199,7 +205,7 @@ async def _run(request: RunRequest) -> RunResult:
         credentials=bool(credentials.refs),
         urls=[str(target.get("url") or ""), *_strings(options.model_dump(mode="json"))],
     )
-    user_agent = network.get("user_agent") or f"Maruvan/{__version__}"
+    user_agent = network.get("user_agent") or USER_AGENT
     verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
     timeouts = {**DEFAULT_TIMEOUTS, **(network.get("timeouts") or {})}
     extra_headers = _extra_headers(network)
@@ -237,11 +243,16 @@ async def _run(request: RunRequest) -> RunResult:
                 credentials=credentials,
             )
             plan = await strategy.estimate(ctx, candidate, options)
-        if unusable:
-            plan = {**plan, "warnings": [*plan.get("warnings", []), *(s.message for s in unusable)]}
+        extra = [*warnings, *(s.message for s in unusable)]
+        if extra:
+            plan = {**plan, "warnings": [*plan.get("warnings", []), *extra]}
         return RunResult(
             int(ExitCode.OK),
-            plan={"project": project.data["name"], "strategy": strategy_id, **plan},
+            plan={
+                "project": project.data["name"],
+                "strategy": strategy_id,
+                **_with_time_estimate(plan, network),
+            },
         )
 
     if request.register:
@@ -265,8 +276,9 @@ async def _run(request: RunRequest) -> RunResult:
     package_text = mask_urls_in_text(stored_text)
 
     with Storage.lock(lock_dir):
+        masked_options = mask_urls(options.model_dump(mode="json"))
         package, capture_id, started_iso, resume = _open_capture(
-            captures_dir, cls, mask_urls(options.model_dump(mode="json")), request
+            captures_dir, cls, masked_options, request
         )
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
         request.events.emit(
@@ -300,6 +312,10 @@ async def _run(request: RunRequest) -> RunResult:
                     "http-header-user-agent": user_agent,
                     "maruvan-project": project_id,
                     "maruvan-strategy": f"{cls.id} {cls.version}",
+                    # FR-STO-04: the options the strategy ran with, URL secrets masked
+                    "maruvan-strategy-options": json.dumps(
+                        masked_options, ensure_ascii=False, sort_keys=True
+                    ),
                     # FR-REC-01: how payloads were requested and what the WARC holds
                     "maruvan-http": "HTTP/1.1, Accept-Encoding: identity; payloads as received",
                     **(
@@ -557,6 +573,32 @@ def local_source(project_dir: Path, value: str) -> Path:
     if not path.exists():
         raise Unavailable(f"target.path {value!r} not found ({path})")
     return path
+
+
+# counts of a plan that each take at least one request, most precise first
+_REQUEST_COUNTS = ("requests", "pages", "files")
+
+
+def _with_time_estimate(plan: dict[str, Any], network: Mapping[str, Any]) -> dict[str, Any]:
+    """Add ``estimate.seconds`` when the strategy gave none (FR-CLI-04).
+
+    It is a lower bound: the requests at ``per_host_rps``, without transfer time; ``None``
+    when the plan does not count requests, pages or files.
+    """
+    estimate = plan.get("estimate")
+    if not isinstance(estimate, dict) or "seconds" in estimate:
+        return plan
+    count = next(
+        (
+            estimate[key]
+            for key in _REQUEST_COUNTS
+            if isinstance(estimate.get(key), int) and not isinstance(estimate[key], bool)
+        ),
+        None,
+    )
+    rps = float(network.get("per_host_rps") or DEFAULTS["per_host_rps"])
+    seconds = None if count is None else math.ceil(count / rps)
+    return {**plan, "estimate": {**estimate, "seconds": seconds}}
 
 
 def _extra_headers(network: Mapping[str, Any]) -> dict[str, str]:

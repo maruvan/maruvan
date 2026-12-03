@@ -23,6 +23,9 @@ maruvan auth login browser --label NAME --url LOGIN_URL
 - `--browser` picks Chrome, Edge or Chromium; `--timeout` closes the window after a time.
 - The project then lists `browser_profile:NAME` in `credentials` and sets the strategy
   option `profile: browser_profile:NAME`.
+- Before the login, tell the user that the capture acts as their account: a site may limit
+  or close an account that automation uses, and its terms apply. Suggest a separate account
+  made for archiving. The plan repeats this warning; show it.
 - Detection runs without the login, so a page behind it usually comes back as
   `availability: blocked` with no candidates, and `maruvan project new` exits with code 2.
   Write the project by hand from

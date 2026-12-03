@@ -43,8 +43,10 @@ from maruvan_core.credentials import (
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.describe import tools_info
 from maruvan_core.detect import (
+    AVAILABILITY_HINTS,
     DETECT_CONCURRENCY,
     DETECT_PER_HOST,
+    PROXY_HINT,
     detect_many_sync,
     detect_sync,
 )
@@ -86,6 +88,7 @@ from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
 from maruvan_core.transfer import export_project, import_project
 from maruvan_core.verify import capture_targets, verify_capture
+from maruvan_core.warc import mask_urls_in_text
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.telegram import client as telegram
 
@@ -174,11 +177,12 @@ def _print_json(document: Any) -> None:
 
 def _report_unexpected(exc: BaseException, *, debug: bool, json_output: bool = False) -> None:
     """A bug or an unforeseen condition: a short message, the traceback only with --debug."""
-    message = f"unexpected error: {type(exc).__name__}: {exc}"
+    # the text of an unforeseen error may hold a URL with a key (FR-AUTH-04)
+    message = mask_urls_in_text(f"unexpected error: {type(exc).__name__}: {exc}")
     if json_output:
         _print_json({"exit_code": int(ExitCode.ERROR), "message": message})
     if debug:
-        traceback.print_exception(exc, file=sys.stderr)
+        sys.stderr.write(mask_urls_in_text("".join(traceback.format_exception(exc))))
     typer.echo(f"error: {message}", err=True)
     if not debug:
         typer.echo("run the command again with --debug to see the details", err=True)
@@ -472,6 +476,11 @@ def _print_detection(result: dict[str, Any]) -> None:
         typer.echo(f"{result['input']}: {result['error']}", err=True)
         return
     typer.echo(f"{result['normalized_url']}  [{result['availability']}]")
+    hint = AVAILABILITY_HINTS.get(result["availability"])
+    if hint:
+        typer.echo(f"  {hint}")
+        if result["availability"] in ("blocked", "unreachable", "tls_error"):
+            typer.echo(f"  {PROXY_HINT}")
     if not result["candidates"]:
         typer.echo("  nothing recognized")
     for index, candidate in enumerate(result["candidates"], 1):

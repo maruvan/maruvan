@@ -143,9 +143,9 @@ Options of every strategy: [Strategy reference](strategies.md).
 | `per_host_rps` | `2` | Requests per second to one host |
 | `per_host_connections` | `2` | Parallel connections to one host |
 | `jitter` | `0` | Random share (0 to 1) of the interval between requests to a host |
-| `proxy` | none | HTTP or HTTPS proxy URL, such as `http://proxy.example.org:3128` |
-| `user_agent` | `Maruvan/<version>` | `User-Agent` header. Browser strategies use the browser's own |
-| `tls_verify` | `true` | `false` turns off certificate checks (recorded in the manifest) |
+| `proxy` | none | HTTP, HTTPS or SOCKS5 proxy URL, such as `http://proxy.example.org:3128` or `socks5://127.0.0.1:1080` |
+| `user_agent` | `Maruvan/<version> (+https://github.com/maruvan/maruvan)` | `User-Agent` header. Browser strategies use the browser's own |
+| `tls_verify` | `true` | `false` turns off certificate checks: validation and every run warn, and the manifest records it |
 | `ca_bundle` | none | Path to a CA bundle for corporate networks |
 | `timeouts` | `connect: 10s`, `read: 30s`, `response: 30m` | `connect`; `read` is the longest pause between bytes; `response` limits one whole crawl response |
 | `headers` | none | Extra request headers, such as `Accept-Language`. Headers with secrets (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`) are not allowed |
@@ -184,7 +184,8 @@ and [ADR-0018](../adr/0018-browser-profiles.md), [ADR-0021](../adr/0021-client-c
 ## limits, schedule, export, llm
 
 These sections are part of the format so that project files written today stay valid
-later. The current version validates them but does not act on them:
+later. The current version validates them but does not act on them; `project validate`,
+`run` and the dry-run plan give a warning for each one that is set:
 
 | Section | Purpose | Status |
 |---|---|---|

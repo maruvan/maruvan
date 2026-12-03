@@ -82,6 +82,10 @@ The profile must be both listed in `credentials` and named in the `profile` opti
 profile that is named but not listed is refused, so cookies are always masked when a login
 is used. Only one browser can use a profile at a time.
 
+A capture with a profile acts as your account on the site. A site may limit or close an
+account that automation uses, and its terms of use apply, so log in with a separate account
+made for archiving. The dry-run plan and every run say so in a warning.
+
 Today only `web.page.browser` uses browser profiles.
 
 ## Client certificates

@@ -39,7 +39,20 @@ def test_minimal_project_is_valid() -> None:
 def test_example_is_valid_with_strategy(fixtures: Path) -> None:
     project = load_project(fixtures / "project-example.yaml")
     problems = validate_project(project, {DummyStrategy.id: DummyStrategy})  # type: ignore[dict-item]
-    assert problems == []
+    # the sections of later releases are valid and kept, with a warning each
+    assert all(p.severity == "warning" for p in problems)
+    assert [p.path for p in problems] == ["limits", "schedule", "export", "llm"]
+
+
+def test_fr_str_05_not_applied_sections_and_tls_verify_warn() -> None:
+    text = MINIMAL + "network:\n  tls_verify: false\nlimits:\n  max_bytes: 1GB\n"
+    problems = validate_project(parse_project_text(text))
+    assert [(p.severity, p.path) for p in problems] == [
+        ("warning", "network.tls_verify"),
+        ("warning", "limits"),
+    ]
+    assert "strategy.options" in problems[1].message
+    assert validate_project(parse_project_text(MINIMAL)) == []
 
 
 def test_json_is_accepted() -> None:

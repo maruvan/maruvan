@@ -125,8 +125,9 @@ files, compressed with gzip per record.
   the archive.
 - **Rotation**: a new file starts after 1 GiB.
 - **`warcinfo`** opens every file: software, format, the capture id (`isPartOf`), the
-  project title, `operator` when set, `robots.txt` policy, User-Agent, strategy, extra
-  request headers and host overrides, the list of masked headers and URL parameters.
+  project title, `operator` when set, `robots.txt` policy, User-Agent, strategy and its
+  options as JSON (`maruvan-strategy-options`, URL secrets masked), extra request headers
+  and host overrides, the list of masked headers and URL parameters.
 - **Requests** are sent with `Accept-Encoding: identity`, so sizes and digests describe the
   file itself. `Transfer-Encoding` headers are removed and payloads are stored de-chunked.
 - **Deduplication**: `web.site.http` writes a `revisit` record instead of the body when the

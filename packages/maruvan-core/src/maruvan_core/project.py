@@ -159,6 +159,7 @@ def validate_project(
 
     problems.extend(_check_secrets(project))
     problems.extend(_check_format_version(project))
+    problems.extend(_check_not_applied(project))
     if strategies is not None:
         problems.extend(_check_strategy(project, strategies))
     problems.sort(key=lambda p: (p.severity != "error", p.line or 0, p.column or 0))
@@ -347,6 +348,40 @@ def _check_format_version(project: ProjectFile) -> list[Problem]:
             )
         ]
     return []
+
+
+# Sections of the format that this release validates but does not act on yet: a
+# project keeps them for later releases, and a warning says so (FR-STR-05, FR-JOB-08)
+_NOT_APPLIED = {
+    "limits": "limits is not applied by this release; set the limits in strategy.options "
+    "(such as max_bytes, max_pages, max_duration)",
+    "schedule": "schedule is not applied by this release: runs start only on request",
+    "export": "export is not applied by this release; use `maruvan export` after the run",
+    "llm": "llm is not applied by this release",
+}
+
+
+def _check_not_applied(project: ProjectFile) -> list[Problem]:
+    problems: list[Problem] = []
+    for key, message in _NOT_APPLIED.items():
+        if project.data.get(key):
+            line, column = project.position((key,))
+            problems.append(Problem(message, key, line, column, "warning"))
+    network = project.data.get("network")
+    if isinstance(network, dict) and network.get("tls_verify") is False:
+        # FR-NET-03: allowed, recorded in the manifest, and never silent
+        line, column = project.position(("network", "tls_verify"))
+        problems.append(
+            Problem(
+                "TLS certificate checks are off: the capture cannot prove it came from the "
+                "real site (recorded in the manifest)",
+                "network.tls_verify",
+                line,
+                column,
+                "warning",
+            )
+        )
+    return problems
 
 
 def _check_strategy(

@@ -24,7 +24,8 @@ the [roadmap](docs/roadmap.md).
 - **Project files** 1.0 and 1.1 with schema validation, environment variables and
   registration in the storage.
 - **Capture packages**: BagIt 1.0 with a WACZ layout for web data, a provenance manifest,
-  normalized entities, atomic finalization and resume after an interruption.
+  normalized entities, atomic finalization with every file synced to disk, and resume
+  after an interruption.
 - **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
   `telegram.channel.preview`, `telegram.channel.mtproto`, `wiki.mediawiki.api`,
   `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`,
@@ -33,8 +34,8 @@ the [roadmap](docs/roadmap.md).
   `import.mail`.
 - **Credentials**: browser profiles with a login, TLS client certificates, Telegram
   sessions, WordPress application passwords and API keys from the environment.
-- **Network**: rate limits, `robots.txt` policy, proxy, TLS settings, timeouts, extra
-  headers, host overrides, bind address, jitter, cookie masking.
+- **Network**: rate limits, `robots.txt` policy, HTTP and SOCKS5 proxies, TLS settings,
+  timeouts, extra headers, host overrides, bind address, jitter, cookie masking.
 - **Export**: WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view that opens without
   Maruvan; a warning about personal data before exports that may hold it.
 - **External tools**: an adapter that runs `readpst`, `wparc` and `ydiskarc` as separate
