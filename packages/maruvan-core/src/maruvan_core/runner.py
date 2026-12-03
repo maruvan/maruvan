@@ -44,6 +44,7 @@ from .project import (
 )
 from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
+from .tools import ToolMissing, ToolSpec, unusable_tools
 from .units import parse_duration
 from .warc import MASKED_HEADERS, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
@@ -66,6 +67,8 @@ class RunRequest:
     http_backoff: float = 1.0
     credentials_root: Path | None = None
     """Where credentials of this machine live; by default the user data folder (ADR-0018)."""
+    tools: Mapping[str, ToolSpec] | None = None
+    """Specs of external tools; by default the ``maruvan.tools`` entry points."""
 
 
 @dataclass
@@ -150,6 +153,14 @@ async def _run(request: RunRequest) -> RunResult:
     if cls is None:
         raise UsageError(f"strategy {strategy_id!r} is not installed (see `maruvan describe`)")
     options = cls.Options.model_validate(strategy_section.get("options") or {})
+    # FR-TOOL-07: without a required external tool the strategy does not start; the
+    # message says how to install it, Maruvan never installs it by itself (FR-TOOL-03)
+    unusable = unusable_tools(cls, registry=request.tools)
+    if unusable and not request.dry_run:
+        raise ToolMissing(
+            f"strategy {strategy_id} needs: " + "; ".join(s.message for s in unusable),
+            tool=unusable[0].name,
+        )
     strategy = cls()
     target = resolved["target"]
     source_dir = request.path.parent.resolve()  # folder of the project file
@@ -224,6 +235,8 @@ async def _run(request: RunRequest) -> RunResult:
                 credentials=credentials,
             )
             plan = await strategy.estimate(ctx, candidate, options)
+        if unusable:
+            plan = {**plan, "warnings": [*plan.get("warnings", []), *(s.message for s in unusable)]}
         return RunResult(
             int(ExitCode.OK),
             plan={"project": project.data["name"], "strategy": strategy_id, **plan},
@@ -346,6 +359,10 @@ async def _run(request: RunRequest) -> RunResult:
                 else:
                     package.discard()
                 raise
+            # FR-TOOL-05: tools the job ran, besides those the strategy reported itself
+            for item in ctx.software:
+                if all(known.get("name") != item["name"] for known in output.software):
+                    output.software.append(item)
             if ctx.recorder is not None:
                 ctx.recorder.close()
                 for warc_file in ctx.recorder.files:

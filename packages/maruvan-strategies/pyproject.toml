@@ -39,6 +39,11 @@ yandex_disk = "maruvan_strategies.detectors:YandexDiskDetector"
 google_drive = "maruvan_strategies.detectors:GoogleDriveDetector"
 web = "maruvan_strategies.detectors:WebDetector"
 
+[project.entry-points."maruvan.tools"]
+readpst = "maruvan_strategies.external_tools:READPST"
+wparc = "maruvan_strategies.external_tools:WPARC"
+ydiskarc = "maruvan_strategies.external_tools:YDISKARC"
+
 [build-system]
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"

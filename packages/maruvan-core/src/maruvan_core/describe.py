@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import maruvan_schemas
@@ -11,6 +12,7 @@ from .exitcodes import MEANINGS, ExitCode
 from .http import DEFAULT_TIMEOUTS
 from .plugin_api import PLUGIN_API_VERSION
 from .registry import StrategyEntry, discover_strategies
+from .tools import ToolSpec, ToolStatus, strategy_tools, tool_statuses
 
 EVENT_TYPES: tuple[str, ...] = (
     "progress",
@@ -35,15 +37,25 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
-def describe(strategies: list[StrategyEntry] | None = None) -> dict[str, Any]:
-    """Build the ``maruvan describe --json`` document (schema ``describe``)."""
+def describe(
+    strategies: list[StrategyEntry] | None = None,
+    *,
+    tools: Mapping[str, ToolSpec] | None = None,
+) -> dict[str, Any]:
+    """Build the ``maruvan describe --json`` document (schema ``describe``).
+
+    External tools are looked up on this computer, so a strategy without its tool is
+    reported as unavailable with the reason (FR-TOOL-07).
+    """
     entries = discover_strategies() if strategies is None else strategies
+    statuses = tool_statuses([entry.strategy for entry in entries], registry=tools)
     return {
         "schema": "maruvan.describe/1",
         "maruvan_version": __version__,
         "project_formats": list(PROJECT_FORMATS),
         "plugin_api": PLUGIN_API_VERSION,
-        "strategies": [_strategy_info(entry) for entry in entries],
+        "strategies": [_strategy_info(entry, statuses) for entry in entries],
+        "tools": tools_info(statuses, entries),
         "exit_codes": [
             {"code": int(code), "name": code.name.lower(), "meaning": MEANINGS[code]}
             for code in ExitCode
@@ -57,7 +69,23 @@ def describe(strategies: list[StrategyEntry] | None = None) -> dict[str, Any]:
     }
 
 
-def _strategy_info(entry: StrategyEntry) -> dict[str, Any]:
+def tools_info(
+    statuses: Mapping[str, ToolStatus], entries: list[StrategyEntry]
+) -> list[dict[str, Any]]:
+    """Tool statuses with the strategies that use each tool."""
+    result = []
+    for name, status in statuses.items():
+        used_by = [
+            {"strategy": entry.strategy.id, "required": required}
+            for entry in entries
+            for tool, required in strategy_tools(entry.strategy)
+            if tool == name
+        ]
+        result.append({**status.describe(), "used_by": used_by})
+    return result
+
+
+def _strategy_info(entry: StrategyEntry, statuses: Mapping[str, ToolStatus]) -> dict[str, Any]:
     cls = entry.strategy
     info: dict[str, Any] = {
         "id": cls.id,
@@ -68,8 +96,17 @@ def _strategy_info(entry: StrategyEntry) -> dict[str, Any]:
         "capabilities": sorted(cls.capabilities),
         "experimental": bool(cls.experimental),
         "requires": list(cls.requires),
+        "optional_requires": list(getattr(cls, "optional_requires", ()) or ()),
         "options_schema": cls.Options.model_json_schema(),
     }
+    missing = [
+        statuses[name]
+        for name, required in strategy_tools(cls)
+        if required and name in statuses and not statuses[name].usable
+    ]
+    info["available"] = not missing
+    if missing:
+        info["unavailable_reason"] = "; ".join(status.message for status in missing)
     if entry.distribution:
         info["plugin"] = entry.distribution
     return info
