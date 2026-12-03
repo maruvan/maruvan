@@ -248,6 +248,15 @@ class ImportMail:
     ) -> dict[str, Any]:
         opts = ImportMailOptions.model_validate(options.model_dump())
         found = _scan(_source(candidate), opts)
+        kept = []
+        for source in found.sources:
+            # the run skips an mbox or a message outside ``folders`` whole; PST folders are
+            # known only after readpst, so a PST counts in full
+            if source.kind == "pst" or _wanted(source.folder, opts.folders):
+                kept.append(source)
+            else:
+                found.skipped.append((source.rel, "folder"))
+        found.sources = kept
         kinds: Counter[str] = Counter(s.kind for s in found.sources)
         size = sum(s.path.stat().st_size for s in found.sources)
         warnings = [PRIVACY_WARNING]
@@ -302,6 +311,16 @@ def _scan(root: Path, opts: ImportMailOptions) -> Scan:
             kept.append(source)
     found.sources = kept
     return found
+
+
+def _wanted(folder: str, patterns: list[str]) -> bool:
+    """Whether a mail folder is imported: a pattern of ``folders`` takes the subfolders too."""
+    if not patterns:
+        return True
+    return any(
+        fnmatch.fnmatchcase(folder, pattern) or fnmatch.fnmatchcase(folder, f"{pattern}/*")
+        for pattern in patterns
+    )
 
 
 class _Sink:
@@ -407,7 +426,7 @@ class MailImport:
         row = self.state.source(source)
         if row["done"]:
             return
-        if not self._wanted(source.folder):
+        if not _wanted(source.folder, self.opts.folders):
             self.state.skip(source.rel, "folder")
             self.state.update_source(source.rel, done=1)
             return
@@ -437,7 +456,7 @@ class MailImport:
         seen = self.state.message(key)
         if seen is not None and seen[0] == "done":
             return
-        if not self._wanted(source.folder):
+        if not _wanted(source.folder, self.opts.folders):
             self.state.skip(source.rel, "folder")
             return
         local = self._reserve(key, source.folder, source.rel, seen)
@@ -484,7 +503,7 @@ class MailImport:
             if seen is not None and seen[0] == "done":
                 continue
             folder = folder_name(posixpath.join(source.folder, posixpath.dirname(inner)))
-            if not self._wanted(folder):
+            if not _wanted(folder, self.opts.folders):
                 self.state.skip(key, "folder")
                 continue
             local = self._reserve(key, folder, source.rel, seen)
@@ -516,14 +535,6 @@ class MailImport:
             self.state.update_source(source.rel, sha256=sha256_file(source.path))
 
     # messages
-
-    def _wanted(self, folder: str) -> bool:
-        if not self.opts.folders:
-            return True
-        return any(
-            fnmatch.fnmatchcase(folder, pattern) or fnmatch.fnmatchcase(folder, f"{pattern}/*")
-            for pattern in self.opts.folders
-        )
 
     def _reserve(
         self, key: str, folder: str, source: str, seen: tuple[str, str | None] | None

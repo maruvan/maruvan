@@ -528,6 +528,42 @@ def test_dry_run(tmp_path: Path) -> None:
     assert not (tmp_path / "storage").exists()
 
 
+def test_fr_cli_04_dry_run_estimate_applies_folders_and_exclude(tmp_path: Path) -> None:
+    """The estimate counts only what the run imports: ``folders`` and ``exclude`` apply."""
+    tb = write_thunderbird(tmp_path / "tb")
+    inbox = (tb / "Inbox").stat().st_size + (tb / "Inbox.sbd" / "Work").stat().st_size
+    storage = tmp_path / "storage"
+
+    result = run(write_project(tmp_path, "tb", "    folders: [Inbox]\n"), storage, dry_run=True)
+    assert result.exit_code == 0, result.message
+    assert result.plan is not None
+    assert result.plan["sources"] == {"mbox": 2}
+    assert result.plan["estimate"]["bytes"] == inbox
+    assert result.plan["skipped"] == 3  # Trash and the two .msf indexes
+
+    project = write_project(
+        tmp_path, "tb", "    exclude: ['Inbox.sbd/*']\n    folders: ['Inbox/*']\n", name="work"
+    )
+    result = run(project, storage, dry_run=True)
+    assert result.plan is not None
+    assert result.plan["sources"] == {}
+    assert result.plan["estimate"]["bytes"] == 0
+
+    write_emls(tmp_path / "emls")
+    project = write_project(tmp_path, "emls", "    folders: ['2024']\n", name="emls")
+    result = run(project, storage, dry_run=True)
+    assert result.plan is not None
+    assert result.plan["sources"] == {"eml": 2}
+    assert result.plan["estimate"]["messages"] == 2
+    assert not storage.exists()
+
+    # the run imports the same folders that the estimate counted
+    result = run(write_project(tmp_path, "tb", "    folders: [Inbox]\n"), storage)
+    assert result.exit_code == 0, result.message
+    assert result.manifest
+    assert result.manifest["coverage"]["folders"] == {"Inbox": 2, "Inbox/Work": 1}
+
+
 def test_not_enough_space(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     write_mbox(tmp_path / "box.mbox", messages())
 
