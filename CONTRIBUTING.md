@@ -40,3 +40,12 @@ uv run maruvan describe --json
   version of the schema file; a minor version only adds optional fields.
 - Exit codes and event types are part of the CLI contract used by AI agents
   (`maruvan describe`). Change them only together with the schemas and the docs.
+- Documentation changes together with the code. After adding a strategy or changing its
+  options, regenerate the strategy reference (the tests check that it is current):
+
+  ```bash
+  uv run python scripts/gen_strategy_reference.py
+  ```
+
+  How the documentation is organized and what to update for each kind of change:
+  [docs/development/documentation.md](docs/development/documentation.md).

@@ -1,0 +1,167 @@
+# Automation and AI agents
+
+Maruvan is built to run without a person at the keyboard: from cron, from CI, from a
+script of an archiving campaign or from an AI agent. The rules are the same everywhere:
+
+- every command supports `--json`;
+- results go to stdout, human-readable progress and messages go to stderr;
+- exit codes are stable and documented;
+- `maruvan describe --json` tells a program what this installation can do.
+
+The full contract is in the [machine interface reference](../reference/machine-interface.md).
+
+## Exit codes
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `ok` | Success |
+| 1 | `error` | Runtime error |
+| 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply and neither `--strategy` nor `--policy` is given |
+| 3 | `partial` | Partial result: a limit stopped the capture; see `coverage` in the manifest |
+| 4 | `needs_access` | Authorization or user input is needed |
+| 5 | `invalid` | Validation failed: a project file, or a checksum such as `expected_sha256` |
+| 6 | `conflict` | The project is already running, or its stored copy was changed and differs |
+| 7 | `blocked` | The source blocks requests or rate limits hard; the state is saved |
+| 8 | `unavailable` | The resource is unavailable: deleted, not found or closed |
+
+A run stopped by Ctrl+C or `SIGTERM` exits with 130 and resumes on the next run. See
+[exit codes](../reference/machine-interface.md#exit-codes).
+
+## JSON output and the event stream
+
+```bash
+maruvan run project.yaml --json
+```
+
+With `--json`, `maruvan run` prints one JSON object to stdout when it finishes:
+`exit_code`, `message`, `capture` (the package folder), `project_dir`, `manifest` (the
+provenance manifest), `plan` (with `--dry-run`) and `problems` (validation errors with line
+and field). Stderr stays quiet unless you ask for events.
+
+```bash
+maruvan run project.yaml --json --progress json 2> events.jsonl
+```
+
+`--progress json` writes events to stderr as JSON Lines, one object per event, valid
+against the `event` JSON Schema. Each has `ts` and `event`; the event types are
+`progress`, `warning`, `error`, `wait`, `blocked`, `awaiting_input`, `state`, `log` and
+`finished`. For example:
+
+```json
+{"ts": "2026-11-28T10:00:05Z", "event": "progress", "phase": "files", "done": 340, "total": 1240, "bytes": 52428800, "current": "https://example.org/a.pdf", "level": "info", "message": null}
+{"ts": "2026-11-28T10:00:06Z", "event": "wait", "seconds": 120, "level": "info", "message": "429 Too Many Requests"}
+{"ts": "2026-11-28T11:00:00Z", "event": "finished", "exit_code": 0, "state": "completed"}
+```
+
+`--progress text` is the default human output, `--progress none` turns events off. See
+[events](../reference/machine-interface.md#events).
+
+Other commands print their results as JSON with `--json` too: `maruvan detect --json`
+follows the `detection` schema, `maruvan captures show --json` prints the manifest,
+`maruvan export --json` prints the path, format and size of the file.
+
+## Where data goes
+
+By default the storage is the Maruvan folder of the user data directory. On a server,
+point every command at one storage:
+
+```bash
+export MARUVAN_STORAGE=/srv/maruvan/storage
+```
+
+Or pass `--storage DIR` to `run`, `export` and `captures`. To write one package into a
+folder without a storage, use `--no-register --output DIR`:
+
+```bash
+maruvan run project.yaml --no-register --output /srv/out/example
+```
+
+See [storage and environment](../reference/storage-and-environment.md).
+
+## Project files in git
+
+An archiving campaign can keep its project files in a git repository and run them from
+there. On the first run, `maruvan run path/to/project.yaml` registers the project in the
+storage; later runs update the stored copy. If the stored copy was changed since the last
+run and differs from your file, the run stops with exit code 6 until you pass `--force`.
+
+Check all project files of a folder in CI:
+
+```bash
+maruvan project validate projects/ --json
+```
+
+It exits with 5 when a file is invalid and reports the line and the field of each problem.
+
+## Run on a schedule
+
+Each run creates a new capture; captures are never overwritten. Until built-in schedules
+come, use cron or a systemd timer. Example crontab line, every night at 03:00, with events
+appended to a log:
+
+```bash
+0 3 * * * MARUVAN_STORAGE=/srv/maruvan/storage /usr/local/bin/maruvan run /srv/campaign/projects/example-channel.yaml --progress json 2>> /srv/campaign/logs/example-channel.jsonl
+```
+
+A wrapper script that reacts to the exit code:
+
+```bash
+#!/bin/sh
+maruvan run "$1" --json > "$1.result.json"
+code=$?
+case $code in
+  0) echo "complete: $1" ;;
+  3) echo "partial, raise the limits: $1" ;;
+  7) echo "blocked by the source, retry later: $1" ;;
+  130) echo "interrupted, will resume next time: $1" ;;
+  *) echo "failed with code $code: $1" >&2 ;;
+esac
+exit $code
+```
+
+The `schedule` section of `project.yaml` is accepted by the format, but the scheduler and
+incremental captures are **Planned (0.2)**, see the [roadmap](../roadmap.md).
+
+## AI agents
+
+Maruvan is CLI-first so that agents can use it from the first release
+([ADR-0015](../adr/0015-cli-first.md)). Today an agent drives the CLI directly. A typical
+flow:
+
+1. `maruvan describe --json` — strategies with their option schemas, exit codes, event
+   types, network defaults and the JSON Schemas of this installation.
+2. `maruvan detect URL --json` — what is behind the link and which strategies apply, with
+   pros, cons and estimates. The agent shows the options to the user.
+3. `maruvan project new URL --strategy ID -o project.yaml --json` — a draft project file
+   with the strategy the user chose.
+4. `maruvan run project.yaml --dry-run --json` — the plan and the estimate, for the user to
+   confirm.
+5. `maruvan run project.yaml --json --progress json` — the capture, with events to follow.
+6. `maruvan export NAME --format wacz --json` — a file to hand over.
+
+How an agent should read the exit codes:
+
+- **2** means a choice is needed: ask the user, do not guess. `--policy recommended` is for
+  a user who said "use the recommended one".
+- **4** means access is needed. The user logs in with `maruvan auth login browser`;
+  passwords never pass through the agent.
+- **3** and **7** keep what was saved: report it and the reason.
+
+Safety lives in the tool, not in the prompt (FR-AGT-07). Rate limits, the `robots.txt`
+policy, secret masking and the refusal to bypass protections work the same whether a
+person or an agent runs the command. See [safety and ethics](../concepts/safety-and-ethics.md).
+
+Planned integrations ([ADR-0014](../adr/0014-agent-integration.md)):
+
+- an agent skill that teaches Claude and other agents this flow — **Planned (0.1)**;
+- batch mode for lists of links, with confirmation thresholds already shown by
+  `describe` (`batch_confirm_projects`, `batch_confirm_bytes`) — **Planned (0.1)**;
+- an MCP server and a Claude Code plugin with an `/archive` command — **Planned (0.2)**.
+
+## Related
+
+- [Machine interface](../reference/machine-interface.md)
+- [Command line reference](../reference/cli.md)
+- [Interrupted and large captures](large-captures.md)
+- [ADR-0014: agent integration](../adr/0014-agent-integration.md),
+  [ADR-0015: CLI first](../adr/0015-cli-first.md) (in Russian)

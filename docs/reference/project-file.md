@@ -1,0 +1,198 @@
+# Project file
+
+A project file, usually named `project.yaml`, describes one export: what to save, with
+which strategy and options, and how to reach the source. `maruvan run` takes it as input,
+and every capture keeps a copy of it.
+
+The format is defined by the JSON Schema `project`
+(`schemas/src/maruvan_schemas/json/project-1.0.schema.json`, see
+[Machine interface](machine-interface.md#json-schemas)). The design is recorded in
+[ADR-0011](../adr/0011-project-format.md) and [ADR-0020](../adr/0020-local-import-target.md)
+(in Russian).
+
+## Example
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-blog
+title: "Example blog: full archive"
+description: |
+  Posts, pages and media of the example.org blog.
+tags: [blogs]
+language: en
+collection: blogs
+operator: "Example archiving team"
+rights: "For research purposes"
+
+target:
+  url: https://example.org/
+  type: website
+  scope: site
+
+strategy:
+  id: web.site.http
+  options:
+    max_pages: 5000
+    skip_types: [video]
+
+network:
+  robots_policy: pages
+  per_host_rps: 1
+  proxy: ${MARUVAN_PROXY:-}
+  headers:
+    Accept-Language: en
+
+credentials: []
+
+x-campaign: blogs-2026
+```
+
+## Syntax
+
+- YAML 1.2, a safe subset: no anchors, aliases or custom tags, no duplicate keys. JSON is
+  accepted too.
+- Unknown fields are errors, except fields that start with `x-` (for your own notes and
+  tools). `x-` fields are allowed at the top level and inside `target`.
+- Errors and warnings name the line and the field:
+  `maruvan project validate project.yaml`.
+- **No secrets.** Fields named like `password`, `secret`, `token` or `client_secret` are
+  rejected, and so is a URL with a password in it. Credentials are referenced by name in
+  [`credentials`](#credentials).
+
+### Environment variables
+
+String values may contain `${VAR}` or `${VAR:-default}`; Maruvan substitutes them from the
+environment at run time. `$$` stands for a literal `$`. Substitution does not apply to
+`kind`, `id` and `name`. A capture keeps the file as written, with the references, not the
+values.
+
+### Sizes and durations
+
+Sizes are written as a number with a unit: `500MB`, `20GB` (`B`, `KB`, `MB`, `GB`, `TB`).
+Durations are a number with a suffix: `30s`, `90m`, `12h`, `7d`, `2w`. Strategy options
+also accept a plain number of bytes for sizes.
+
+## Top-level fields
+
+| Field | Required | Meaning |
+|---|---|---|
+| `maruvan` | yes | Format version: `"1.0"`, or `"1.1"` when `target.path` is used. A newer minor version than the installed Maruvan reads gives a warning |
+| `kind` | yes | Always `project` |
+| `id` | no | Permanent identifier `prj_…`, assigned on registration. Files kept outside the storage may omit it |
+| `name` | yes | Machine name: lowercase Latin letters, digits and hyphens, up to 100 characters. Unique within the collection; it names the project folder in the storage |
+| `title` | yes | Human title; goes into the package description |
+| `description` | yes | What is saved and why |
+| `tags` | no | List of strings |
+| `language` | no | BCP 47 language tag of the resource, such as `en` or `ru` |
+| `collection` | no | Collection name (same rules as `name`); `default` when absent |
+| `operator` | no | Who maintains this export. Do not put personal contacts here unless intended |
+| `rights` | no | Terms of use of the archived materials |
+| `notes` | no | Free text |
+| [`target`](#target) | yes | What to save |
+| [`strategy`](#strategy) | no | How to save it; chosen by detection when absent |
+| [`network`](#network) | no | Network settings |
+| [`credentials`](#credentials) | no | References to credentials |
+| [`limits`, `schedule`, `export`, `llm`](#limits-schedule-export-llm) | no | Reserved for later releases |
+
+## target
+
+What to save: a link or, for import strategies, a local file or folder.
+
+| Field | Meaning |
+|---|---|
+| `url` | Link to the resource: `http`, `https` or `ftp` |
+| `path` | Local file or folder for import strategies (format `1.1`). A relative path is resolved against the folder of the project file, so the folder can move to another machine; `~` is the home folder |
+| `type` | Resource type from detection, such as `website`, `website.mediawiki` or `telegram.channel`. When absent, detection runs at start |
+| `scope` | `page`, `site`, `post`, `channel`, `account`, `folder`, `file`, `playlist`, `repository`, `collection` or `list` |
+
+Either `url` or `path` is required. A project with `path` must name its strategy: local
+files are not detected.
+
+```yaml
+maruvan: "1.1"
+kind: project
+name: mail-2020
+title: Mail archive 2020
+description: Exported mailbox.
+target:
+  path: ./export/mailbox.mbox
+strategy:
+  id: import.mail
+```
+
+## strategy
+
+| Field | Meaning |
+|---|---|
+| `id` | Strategy id, such as `web.site.http`. `maruvan describe` lists the installed ones |
+| `version` | Accepted strategy versions as a PEP 440 specifier, such as `>=0.1,<0.2`. Recorded; the current version does not check it yet |
+| `options` | Strategy options, validated against the options schema of the strategy |
+
+When `strategy` or `strategy.id` is missing, `maruvan run` detects the resource and chooses
+a strategy; with several candidates it needs `--policy recommended`. The choice is written
+into the stored copy of the project.
+
+Options of every strategy: [Strategy reference](strategies.md).
+
+## network
+
+| Field | Default | Meaning |
+|---|---|---|
+| `robots_policy` | `pages` | `pages`: follow `robots.txt` for HTML pages, always load the resources of allowed pages; `all`: follow it for everything; `ignore`. `Crawl-delay` is honored with `pages` and `all` ([ADR-0006](../adr/0006-robots-policy.md)) |
+| `per_host_rps` | `2` | Requests per second to one host |
+| `per_host_connections` | `2` | Parallel connections to one host |
+| `jitter` | `0` | Random share (0 to 1) of the interval between requests to a host |
+| `proxy` | none | HTTP or HTTPS proxy URL, such as `http://proxy.example.org:3128` |
+| `user_agent` | `Maruvan/<version>` | `User-Agent` header. Browser strategies use the browser's own |
+| `tls_verify` | `true` | `false` turns off certificate checks (recorded in the manifest) |
+| `ca_bundle` | none | Path to a CA bundle for corporate networks |
+| `timeouts` | `connect: 10s`, `read: 30s`, `response: 30m` | `connect`; `read` is the longest pause between bytes; `response` limits one whole crawl response |
+| `headers` | none | Extra request headers, such as `Accept-Language`. Headers with secrets (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`) are not allowed |
+| `host_overrides` | none | Host name to IP address, for a site whose domain has lapsed while the server lives. Only the TCP address changes; URLs, `Host`, TLS name checks and cookies keep the host name. Not usable with `proxy` |
+| `bind_address` | none | Local IP address to connect from |
+| `ip_family` | `auto` | `auto`, `ipv4` or `ipv6` |
+| `mask_cookies` | `auto` | `auto`: mask `Cookie` and `Set-Cookie` in WARC only when the capture uses credentials or a URL with a secret; `always`: in every capture ([ADR-0016](../adr/0016-cookie-masking.md)) |
+
+Proxy, user agent, TLS settings, extra headers, host overrides and the rate limits are
+recorded in the `warcinfo` record and in `maruvan.json`. Background:
+[Safety and ethics](../concepts/safety-and-ethics.md).
+
+## credentials
+
+A list of references to credentials stored on this computer, by kind and name:
+
+```yaml
+credentials:
+  - browser_profile:work
+  - client_cert:portal
+```
+
+| Kind | Created with | Used by |
+|---|---|---|
+| `browser_profile:NAME` | `maruvan auth login browser --label NAME` | `web.page.browser` (option `profile`) |
+| `client_cert:NAME` | `maruvan auth add client_cert --label NAME …` | HTTP(S) requests to the certificate's hosts; not used by browser strategies and `storage.ftp` |
+
+A strategy can use only the credentials listed here. A capture that lists credentials masks
+cookies in WARC. See [Logins and client certificates](../guides/logins-and-certificates.md)
+and [ADR-0018](../adr/0018-browser-profiles.md), [ADR-0021](../adr/0021-client-certificates.md).
+
+## limits, schedule, export, llm
+
+These sections are part of the format so that project files written today stay valid
+later. The current version validates them but does not act on them:
+
+| Section | Purpose | Status |
+|---|---|---|
+| `limits` | `max_bytes`, `max_items`, `max_duration` for the whole project | **Planned.** Use the limits in the strategy options today |
+| `schedule` | `every` or `cron`, `mode` (`full`, `incremental`), `window`, `catch_up` | **Planned (0.2)** with the scheduler |
+| `export` | Exports after each run: `format` (`wacz`, `bagit`, `jsonl`, `csv`, `html`), `profile`, `to` | **Planned.** Use `maruvan export` today |
+| `llm` | `policy` (`off`, `local_only`, `allowed`) and `tasks` | **Planned (0.3)**, see [ADR-0012](../adr/0012-llm-byok.md) |
+
+## Where project files live
+
+A project file can live anywhere, for example in a git repository of an archiving
+campaign. On the first `maruvan run` the project is registered in the storage: its copy goes
+to `collections/<collection>/projects/<name>/project.yaml`. Later runs update the copy. If
+the copy was changed by something else in between, the run stops with exit code 6 until you
+pass `--force`. See [Storage and environment](storage-and-environment.md).

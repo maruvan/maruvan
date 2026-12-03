@@ -1,0 +1,126 @@
+# Machine interface
+
+Maruvan is meant to be driven by scripts, CI jobs and AI agents as much as by people. This
+page is the contract they can rely on: JSON output, the event stream, exit codes, the
+self-description and the JSON Schemas. Changes to any of them go together with the schemas
+and these docs (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
+
+How to use it in practice: [Automation and AI agents](../guides/automation-and-agents.md).
+
+## Output streams
+
+- **stdout** carries results: with `--json`, exactly one JSON document; without it, the
+  result in plain text (a YAML draft, a list of captures, the path of a saved capture).
+- **stderr** carries everything meant for a person: progress, warnings, errors, logs. With
+  `--progress json` it carries the event stream instead (see [Events](#events)).
+
+So `maruvan run project.yaml --json > result.json` gives a clean JSON file while progress
+still shows in the terminal if you ask for it with `--progress text`.
+
+## JSON output
+
+Every command accepts `--json`. The main documents:
+
+| Command | Document |
+|---|---|
+| `maruvan version --json` | `maruvan`, `project_formats`, `plugin_api`, `python` |
+| `maruvan describe --json` | The self-description, schema `describe` (see [describe](#describe)) |
+| `maruvan detect URL --json` | Detection result, schema `detection`; a list for several links |
+| `maruvan project new URL --json` | `path`, `text` (the YAML), `strategy`, `candidate`, `problems` |
+| `maruvan project validate PATH --json` | Problems per file: message, field path, line, column, severity |
+| `maruvan run PATH --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `plan` (with `--dry-run`), `problems` |
+| `maruvan captures show CAPTURE --json` | The capture manifest, schema `manifest` |
+
+With `--json`, `maruvan run` keeps stderr quiet unless `--progress` or `--debug` is given.
+
+## Events
+
+`maruvan run --progress json` writes one JSON object per line to stderr. Each line follows
+the schema `event`. The same envelope is planned for server-sent events and MCP job
+updates.
+
+```json
+{"ts": "2026-11-28T10:00:05Z", "event": "progress", "phase": "files", "done": 340, "total": 1240, "bytes": 52428800, "current": "https://example.org/a.pdf", "level": "info", "message": null}
+{"ts": "2026-11-28T10:00:06Z", "event": "wait", "seconds": 120, "level": "info", "message": "429 Too Many Requests"}
+{"ts": "2026-11-28T11:00:00Z", "event": "finished", "exit_code": 0, "state": "completed"}
+```
+
+Common fields: `ts` (UTC time), `event` (type), `level` (`debug`, `info`, `warning`,
+`error`), `message`, `project`, `job_id`, and `data` with event-specific details. More fields
+may be added; ignore the ones you do not know.
+
+| Event | Meaning | Notable fields |
+|---|---|---|
+| `progress` | Work advanced | `phase`, `done`, `total`, `bytes`, `current` |
+| `warning` | Something to look at; the run goes on | `message` |
+| `error` | An item or the run failed | `message` |
+| `wait` | A pause: `Retry-After`, a lagging wiki database, a reconnect, low memory | `seconds` (required) |
+| `blocked` | The source blocks requests or limits them hard. Reserved: the current strategies end such a run with exit code 7 instead | `message` |
+| `awaiting_input` | User input is needed. Reserved for interactive logins | `message` |
+| `state` | The job changed state | `state` (required): `queued`, `running`, `paused`, `waiting`, `awaiting_input`, `completed`, `partial`, `failed`, `cancelled` |
+| `log` | A log record: `info` milestones, `debug` details. A closed WARC segment comes as a `log` event with `data.warc_segment` (path, size, sha256) | `level`, `message`, `data` |
+| `finished` | The run ended | `exit_code` (required), `state` |
+
+## Exit codes
+
+| Code | Name | Meaning | What to do |
+|---|---|---|---|
+| 0 | `ok` | Success | — |
+| 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback |
+| 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
+| 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest | Inspect; raise limits; run again to resume if the capture is resumable |
+| 4 | `needs_access` | Authorization or user input is needed | Add credentials, then run again |
+| 5 | `invalid` | Validation failed: a project file or a check | Fix the file |
+| 6 | `conflict` | The project is already running, the stored copy differs from the external file, or an output file exists | Wait, or use `--force` |
+| 7 | `blocked` | The source blocks requests or rate-limits hard; state is saved | Wait and run the same command again |
+| 8 | `unavailable` | The resource is unavailable: deleted, not found or closed | — |
+| 130 | — | Interrupted with Ctrl+C | Run the same command again to resume |
+
+The list (without 130) is also in `maruvan describe --json` under `exit_codes`. Code
+values are defined in `maruvan_core.exitcodes.ExitCode`.
+
+## describe
+
+`maruvan describe --json` tells a script or an agent what this installation can do, so it
+does not have to guess:
+
+| Key | Contents |
+|---|---|
+| `schema` | `maruvan.describe/1` |
+| `maruvan_version` | Version of Maruvan |
+| `project_formats` | Project file versions this release reads: `["1.0", "1.1"]` |
+| `plugin_api` | Plugin API version |
+| `strategies` | Each installed strategy: `id`, `version`, `title` and `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires`, `options_schema` (JSON Schema of `strategy.options`), `plugin` (distribution) |
+| `exit_codes` | `code`, `name`, `meaning` |
+| `events` | Event types |
+| `defaults` | Network defaults: `robots_policy`, `per_host_rps`, `per_host_connections`, `mask_cookies`, `timeouts`; batch confirmation thresholds |
+| `schemas` | Names and `$id` of the JSON Schemas |
+
+The human-readable form of the strategies is the [Strategy reference](strategies.md),
+generated from the same data.
+
+## JSON Schemas
+
+The formats are JSON Schemas (draft 2020-12) in the `maruvan-schemas` package. They are
+contracts: a breaking change gets a new major version and a new file; a minor version only
+adds optional fields.
+
+| Name | `$id` | Describes |
+|---|---|---|
+| `project` | `urn:maruvan:schema:project:1.0` | Project file `project.yaml` — see [Project file](project-file.md) |
+| `manifest` | `urn:maruvan:schema:manifest:1.0` | Capture manifest `maruvan.json` — see [The capture package](../concepts/capture-package.md) |
+| `entity` | `urn:maruvan:schema:entity:1.0` | A normalized entity in `entities.jsonl.gz` |
+| `detection` | `urn:maruvan:schema:detection:1.0` | Detection result with candidates and strategy assessments |
+| `event` | `urn:maruvan:schema:event:1.0` | One event of `--progress json` |
+| `describe` | `urn:maruvan:schema:describe:1.0` | Output of `maruvan describe --json` |
+
+Load them from Python:
+
+```python
+import maruvan_schemas
+
+schema = maruvan_schemas.load("project")
+```
+
+The files are in [`schemas/src/maruvan_schemas/json/`](../../schemas/src/maruvan_schemas/json/);
+valid examples are in [`tests/fixtures/`](../../tests/fixtures/).

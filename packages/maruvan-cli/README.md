@@ -1,11 +1,14 @@
 # maruvan
 
-Command line tool of Maruvan. Early development: `version`, `describe`, `detect`,
-`project new`, `project validate`, `run` (strategies `file.http`, `web.site.http`), `captures list|show`
-and `export` (WACZ, BagIt ZIP, JSON Lines) work so far.
+Command line tool of Maruvan: save websites, Telegram channels, wikis, FTP servers, S3
+buckets, Nextcloud shares, mail and Google Takeout exports into open formats (WARC/WACZ,
+BagIt, JSON Lines). Early development: `version`, `describe`, `detect`, `project new`,
+`project validate`, `run` with 14 built-in strategies, `captures list|show|queue`, `export`
+(WACZ, BagIt ZIP, JSON Lines) and `auth login|add|list|logout` work so far.
+
+Documentation: [docs/README.md](https://github.com/maruvan/maruvan/blob/main/docs/README.md).
 
 ```bash
-uv tool install maruvan
 maruvan describe --json
 maruvan detect https://example.org/report.pdf
 maruvan project new https://example.org/report.pdf -o report.yaml

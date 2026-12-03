@@ -1,0 +1,212 @@
+# Files, FTP, S3 and Nextcloud
+
+Four strategies save files and folders that a server hands out without a login:
+
+| Source | Strategy | Link |
+|---|---|---|
+| A file behind a direct link | `file.http` | `https://example.org/report.pdf` |
+| A folder or a file on an anonymous FTP server | `storage.ftp` | `ftp://ftp.example.org/pub/` |
+| A public bucket of S3, MinIO or Yandex Object Storage | `storage.s3.public` | `https://example-bucket.s3.amazonaws.com/data/` |
+| A public share of Nextcloud or ownCloud | `cloud.nextcloud.public` | `https://cloud.example.org/s/AbCdEf123` |
+
+Each one records the exchanges with the server in WARC (`data/api/*.warc.gz`) and puts the
+files under `data/files/` with the folder structure of the source. Checksums are computed
+for every file and checked against what the server reports where it reports one.
+
+Public folders of Yandex Disk and Google Drive links are detected, but their strategies
+(`cloud.yandex_disk.public`, `cloud.gdrive.public`) are **Planned (0.1)**, see the
+[roadmap](../roadmap.md).
+
+## Quick example
+
+```bash
+maruvan detect https://example.org/report.pdf
+```
+
+```bash
+maruvan project new https://example.org/report.pdf -o project.yaml
+```
+
+```bash
+maruvan run project.yaml
+```
+
+The same three commands work for an `ftp://` link, a bucket URL or a share link: detection
+recognizes the source and offers its strategy.
+
+## Where file bodies go
+
+`file.http`, `storage.ftp`, `storage.s3.public` and `cloud.nextcloud.public` (and the wiki
+strategies for uploaded files) share two options:
+
+| `payload_policy` | File body |
+|---|---|
+| `auto` (default) | In `data/files/` and in WARC up to `payload_threshold` (default 100 MB); larger files only in `data/files/` |
+| `both` | In `data/files/` and in WARC |
+| `files-only` | Only in `data/files/`; WARC keeps the request and a `metadata` record with the response headers, the size, the sha256 and where the file is stored |
+| `warc-only` | Only in WARC |
+
+`both` keeps a complete web archive record of every file; `files-only` halves the disk use
+for big files. See [interrupted and large captures](large-captures.md#where-big-files-go).
+
+## A file by URL: `file.http`
+
+Downloads one file, records the exchange in WARC and computes its sha256. The file name
+comes from `Content-Disposition` or the URL and is made safe for any file system.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-annual-report
+title: Example annual report 2026
+description: The PDF of the annual report published on example.org.
+target:
+  url: https://example.org/files/annual-report-2026.pdf
+  type: file
+  scope: file
+strategy:
+  id: file.http
+  options:
+    expected_sha256: 3f5a9c0e1d2b4a6f8e7c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e
+    max_bytes: 2GB
+```
+
+- `expected_sha256`: the checksum you expect (64 lowercase hex digits). On a mismatch the
+  file is still saved, a warning explains it, and the run ends with exit code 5.
+- `max_bytes`: refuse files larger than this.
+
+Detection treats a link as a file when it has a known file extension or the server sends
+it as an attachment or as something other than HTML.
+
+Options: [reference](../reference/strategies.md#filehttp).
+
+## An FTP server: `storage.ftp`
+
+Walks the folders of an anonymous FTP server breadth first from the start folder. Each
+listing and each file is a WARC `resource` record with its `ftp://` address; a `metadata`
+record next to it keeps the FTP control conversation, as Heritrix does. The password is
+never written.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-ftp-pub
+title: ftp.example.org /pub
+description: The public folder of the old FTP server of Example.
+target:
+  url: ftp://ftp.example.org/pub/
+  type: ftp
+  scope: folder
+strategy:
+  id: storage.ftp
+  options:
+    encoding: cp1251
+    exclude: ["*.iso", "incoming/*"]
+    max_total_bytes: 50GB
+```
+
+- `encoding` (default `utf-8`): the encoding of file names on the server. Old Russian
+  servers often use `cp1251`, `koi8-r` or `cp866`.
+- `max_depth` (default 30): folder levels below the start folder; `0` saves only the start
+  folder.
+- `include` and `exclude`: glob patterns for paths relative to the start folder, such as
+  `docs/*.pdf`. An excluded folder is not entered.
+- `max_files`, `max_total_bytes`, `max_file_bytes`: limits.
+- `retries` (default 3): reconnects after a dropped connection.
+
+An interrupted capture continues where it stopped; a file continues with `REST` where the
+server supports it.
+
+Only anonymous login is supported. FTP accounts, FTPS and SFTP are not built yet.
+
+Options: [reference](../reference/strategies.md#storageftp).
+
+## A public S3 bucket: `storage.s3.public`
+
+Lists a public bucket page by page without a signature (`ListObjectsV2`, or the V1 form if
+the server answers so) and downloads its objects. The keys of one listing page are
+downloaded before the next page is asked, so the queue stays small on buckets with millions
+of keys. The ETag of a simple upload is the MD5 of the object and is checked.
+
+It works with Amazon S3, Yandex Object Storage, DigitalOcean Spaces and other S3-compatible
+servers such as MinIO and Ceph.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-open-data
+title: Example open data bucket
+description: Public datasets of Example in the bucket example-open-data.
+target:
+  url: https://example-open-data.s3.amazonaws.com/datasets/
+  type: storage.s3
+  scope: folder
+strategy:
+  id: storage.s3.public
+  options:
+    include: ["*.csv", "*.json"]
+    max_total_bytes: 100GB
+```
+
+- The prefix in the link (`datasets/` above) limits the capture to keys under it.
+- `style`: `virtual` (the bucket in the host name), `path` (the bucket as the first path
+  segment) or `auto`: known hosts decide, other servers are tried path style first.
+- `include` and `exclude`: glob patterns for keys relative to the prefix.
+- `page_size` (default 1000): keys per listing request.
+
+Website endpoints (`*.s3-website-*`) serve index pages, not listings: use the bucket's
+REST endpoint.
+
+Options: [reference](../reference/strategies.md#storages3public).
+
+## A Nextcloud or ownCloud share: `cloud.nextcloud.public`
+
+Walks a public share over WebDAV without an account: `PROPFIND` lists a folder, `GET`
+fetches a file. Every exchange, with the `PROPFIND` request body, goes to WARC. Checksums
+the server keeps (SHA1, MD5) are checked.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-share
+title: Example project files
+description: The public Nextcloud share with the files of the Example project.
+target:
+  url: https://cloud.example.org/s/AbCdEf123
+  type: cloud.nextcloud
+  scope: folder
+strategy:
+  id: cloud.nextcloud.public
+```
+
+- `endpoint`: `dav` (`/public.php/dav/files/<token>`, Nextcloud 29 and newer), `webdav`
+  (`/public.php/webdav`, older Nextcloud and ownCloud) or `auto`: `dav`, then `webdav`.
+- `max_depth`, `include`, `exclude` and the limits work as for FTP.
+
+Shares protected by a password are not supported yet: detection marks them and the run
+stops with an explanation.
+
+Options: [reference](../reference/strategies.md#cloudnextcloudpublic).
+
+## What you get
+
+```
+data/
+├── api/<strategy>-*.warc.gz     every exchange: listings, PROPFIND, downloads
+├── files/…                      the files in the folder structure of the source
+├── logs/skipped.tsv             files that were not saved and why (when there are any)
+└── normalized/entities.jsonl.gz folder and file entities with sizes and checksums
+```
+
+## Limits
+
+- No logins: only public files, anonymous FTP, unsigned S3 requests and shares without a
+  password.
+- `file.http` saves one file. For many files behind links on a page, crawl the page with
+  `web.site.http` and `accept_types`; see [websites](websites.md#content-options).
+
+## Related
+
+- [Interrupted and large captures](large-captures.md)
+- [Export](export.md)
+- [Strategy catalog, sections 1.9, 1.11–1.13](../03-strategies.md) (in Russian)

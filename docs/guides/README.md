@@ -1,0 +1,107 @@
+# Guides
+
+Task-oriented pages: one per kind of source, plus pages for logins, long captures, export
+and automation. Each guide says which strategy to choose, shows a project file, the options
+that matter and what ends up in the capture package.
+
+New to Maruvan? Start with the [quickstart](../getting-started/quickstart.md).
+
+## Pick a guide
+
+| I want to save… | Guide | Strategy |
+|---|---|---|
+| A whole website, a section of it or a few pages without JavaScript | [Websites and web pages](websites.md) | `web.site.http` |
+| A page that needs JavaScript, scrolling or a login | [Websites and web pages](websites.md) | `web.page.browser` |
+| A public Telegram channel | [Telegram channels](telegram.md) | `telegram.channel.preview` |
+| A MediaWiki, DokuWiki, Confluence, XWiki or Wiki.js wiki | [Wikis](wikis.md) | `wiki.mediawiki.api`, `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql` |
+| A file behind a direct link | [Files, FTP, S3 and Nextcloud](files-and-storage.md) | `file.http` |
+| A folder on an anonymous FTP server | [Files, FTP, S3 and Nextcloud](files-and-storage.md) | `storage.ftp` |
+| A public S3, MinIO or Yandex Object Storage bucket | [Files, FTP, S3 and Nextcloud](files-and-storage.md) | `storage.s3.public` |
+| A public Nextcloud or ownCloud share | [Files, FTP, S3 and Nextcloud](files-and-storage.md) | `cloud.nextcloud.public` |
+| A Google Takeout export | [Local imports](local-imports.md) | `import.google.takeout` |
+| Mailboxes: mbox, EML, EMLX, Maildir, PST | [Local imports](local-imports.md) | `import.mail` |
+
+Pages for every kind of source:
+
+- [Logins and client certificates](logins-and-certificates.md) — browser profiles with a
+  login, TLS client certificates, how secrets stay out of archives.
+- [Interrupted and large captures](large-captures.md) — resume, limits, the crawl queue,
+  where big files go.
+- [Export](export.md) — WACZ, BagIt ZIP, JSON Lines.
+- [Automation and AI agents](automation-and-agents.md) — cron, CI, JSON output, exit codes,
+  agents.
+
+The full list of strategies and their options is in the
+[strategy reference](../reference/strategies.md).
+
+## How Maruvan picks a strategy
+
+Maruvan first finds out what is behind a link, then offers the strategies that can save
+it. You can let it choose or choose yourself.
+
+### 1. See what is behind the link
+
+```bash
+maruvan detect https://example.org/
+```
+
+`maruvan detect` makes a few light requests and prints the resource candidates: the type
+(`website`, `website.mediawiki`, `telegram.channel`, `storage.s3`…), the scope (`site`,
+`page`, `channel`, `folder`…), a confidence, and the strategies that apply, with one marked
+`recommended`. It accepts several links at once, bare domains and `@telegram_names`.
+Add `--json` for the machine-readable result. See [`maruvan detect`](../reference/cli.md#maruvan-detect).
+
+Some resources are recognized before Maruvan can save them. WordPress sites are detected as
+`website.wordpress` and today are crawled by `web.site.http`. Public folders of Yandex Disk
+and Google Drive links are detected, but no installed strategy saves them yet: their
+strategies are **Planned (0.1)**, see the [roadmap](../roadmap.md).
+
+### 2. Draft a project file
+
+```bash
+maruvan project new https://example.org/ -o project.yaml
+```
+
+`maruvan project new` runs detection, picks a strategy and writes a draft `project.yaml`.
+Without `-o` it prints the YAML to stdout. Check the `title` and `description` it drafts
+before the first run.
+
+When only one strategy applies, it is chosen. When several apply, the command stops with
+exit code 2 and lists them. Then choose one of two ways:
+
+```bash
+maruvan project new https://wiki.example.org/ --strategy wiki.mediawiki.api -o project.yaml
+```
+
+```bash
+maruvan project new https://wiki.example.org/ --policy recommended -o project.yaml
+```
+
+Other useful flags:
+
+- `--scope SCOPE` picks a candidate by scope, for example `--scope channel` for a link to
+  a Telegram post when you want the whole channel.
+- `--set KEY=VALUE` sets a strategy option; repeat it for several options. Values are read
+  as YAML: `--set max_pages=500`, `--set history=false`.
+- `--name`, `--title`, `--description`, `--collection` fill the project fields.
+
+See [`maruvan project new`](../reference/cli.md#maruvan-project-new).
+
+### 3. Run it
+
+```bash
+maruvan run project.yaml
+```
+
+A project file without `strategy.id` is also accepted: `maruvan run` detects the resource
+at start and writes the chosen strategy into the stored copy of the project. Pass
+`--policy recommended` when several strategies may apply.
+
+Local imports (Google Takeout, mail) are not detected: their project files name the
+strategy explicitly. See [local imports](local-imports.md).
+
+## Related
+
+- [How Maruvan works](../concepts/how-it-works.md)
+- [Project file reference](../reference/project-file.md)
+- [Strategy catalog](../03-strategies.md) (design document, in Russian)

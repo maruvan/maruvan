@@ -1,0 +1,90 @@
+# Roadmap
+
+What Maruvan can do today and what comes next. The order of releases follows
+[ADR-0015](adr/0015-cli-first.md): the command line and AI agents first, the graphical
+interface later. The authoritative plan, with requirement IDs and priorities, is the
+[technical specification](02-technical-specification.md) and the
+[concept](01-concept.md#14-дорожная-карта) (both in Russian).
+
+Last updated: 2026-12-03, development version `0.1.0.dev0`.
+
+## Built so far
+
+Release 0.1 is in progress. Working today:
+
+- **CLI**: `version`, `describe`, `detect`, `project new`, `project validate`, `run`,
+  `captures list|show|queue`, `export`, `auth login|add|list|logout`; `--json` everywhere,
+  stable exit codes, a JSON event stream. See [Command line](reference/cli.md).
+- **Detection** of files, websites and pages, WordPress (with a size estimate), MediaWiki,
+  DokuWiki, Confluence, XWiki, Wiki.js, Telegram channels, posts and accounts, FTP, S3
+  buckets, Nextcloud and ownCloud shares, Yandex Disk and Google Drive links.
+- **Project files** 1.0 and 1.1 with schema validation, environment variables and
+  registration in the storage.
+- **Capture packages**: BagIt 1.0 with a WACZ layout for web data, provenance manifest,
+  normalized entities, atomic finalization, resume after interruption.
+- **Strategies**: `web.site.http`, `web.page.browser`, `file.http`,
+  `telegram.channel.preview`, `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
+  `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`, `storage.ftp`,
+  `storage.s3.public`, `cloud.nextcloud.public`, `import.google.takeout`, `import.mail`.
+  See [Strategies](reference/strategies.md).
+- **Credentials**: browser profiles with a login and TLS client certificates.
+- **Network**: rate limits, `robots.txt` policy, proxy, TLS settings, timeouts, extra
+  headers, host overrides, bind address, jitter, cookie masking.
+- **Export**: WACZ, BagIt ZIP, JSON Lines.
+
+## 0.1 — CLI and agent skill
+
+Still to come in 0.1:
+
+- An **agent skill** for Claude and other AI agents: ask in plain words, review the options
+  and the estimate, confirm, get the capture ([ADR-0014](adr/0014-agent-integration.md)).
+- **WordPress** through the REST API and as a hybrid of API and web copy
+  (`cms.wordpress.api`, `cms.wordpress.hybrid`; wparc).
+- **Telegram with an account** over MTProto (`telegram.channel.mtproto`,
+  [ADR-0003](adr/0003-telegram-client.md)).
+- **Yandex Disk** and **Google Drive** public links (`cloud.yandex_disk.public`,
+  `cloud.gdrive.public`).
+- **Batch mode**: one project per link from a list.
+- `project export` and `project import`, integrity checks (`verify`), rebuilding the
+  catalog (`reindex`).
+- A **static HTML viewer** inside each package.
+- Publishing on PyPI: `uv tool install maruvan`.
+
+## 0.2 — agents and monitoring
+
+- **MCP server** and a **Claude Code plugin** with an `/archive` command.
+- A local viewer: `maruvan view`, citation lines for captures.
+- A headless **server**: API and scheduler.
+- **Schedules and incremental captures**, comparison of captures, tracking of deletions.
+- **Full-text search** across the archive.
+- Browser crawling of whole sites (`web.site.browser`) and Browsertrix Crawler integration.
+- **Video** through yt-dlp.
+- RSS and Atom feeds; imports of WARC/WACZ and Telegram Desktop exports.
+- Deduplication across captures, an export profile for Ruarxive.
+
+## 0.3 — graphical interface
+
+- **Web UI and desktop app** with viewers: a site as a site, a channel as a feed, a folder
+  as a file manager.
+- Optional **LLM features** with the user's own key (BYOK): describing projects, a project
+  from a description in words, explaining errors, checking capture quality, summaries of
+  changes ([ADR-0012](adr/0012-llm-byok.md)).
+- Social networks and media: X/Twitter (import and browser recording), VK, Mastodon,
+  Bluesky, gallery-dl.
+- More clouds: OneDrive, Dropbox, Cloud Mail.ru; more CMS, data portals, SharePoint, code
+  repositories; IMAP mail.
+- A browser extension.
+
+## 1.0
+
+- A stable plugin API and a plugin catalog.
+- Server mode with users and roles.
+- Signed WACZ and trusted timestamps (RFC 3161).
+- Sending packages to Ruarxive.
+- Semantic search and questions to the archive.
+
+## How the roadmap changes
+
+The roadmap follows the specification. A new strategy, a change of priorities or a moved
+feature is recorded in the specification or an ADR first; this page is updated in the same
+change. See [Documentation](development/documentation.md).

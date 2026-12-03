@@ -1,0 +1,113 @@
+# Installation
+
+Maruvan is a Python program. It runs on macOS, Linux and Windows and needs
+**Python 3.12 or newer**.
+
+Maruvan is not published on PyPI yet. Until the first release, install it from a checkout
+of the repository. **Planned (0.1):** `uv tool install maruvan` and `pip install maruvan`
+(see the [roadmap](../roadmap.md)).
+
+## Install from a checkout
+
+Get the source:
+
+```bash
+git clone https://github.com/maruvan/maruvan.git
+```
+
+```bash
+cd maruvan
+```
+
+Install the `maruvan` command with all workspace packages into the current Python
+environment. A virtual environment keeps it apart from the system Python:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+```
+
+```bash
+pip install .
+```
+
+Check that it works:
+
+```bash
+maruvan version
+```
+
+```bash
+maruvan describe
+```
+
+`maruvan describe` lists the installed strategies. All 14 built-in strategies are part of
+the base install; only `web.page.browser` needs the optional browser support below.
+
+## Use it from a development checkout
+
+With [uv](https://docs.astral.sh/uv/) you do not need to install anything into your own
+environment. `uv sync` creates `.venv/` with Maruvan, the development tools and Playwright:
+
+```bash
+uv sync
+```
+
+```bash
+uv run maruvan --help
+```
+
+See [Development](../development/README.md) for the rest of the developer setup.
+
+## Optional: browser recording
+
+The `web.page.browser` strategy and `maruvan auth login browser` drive a real browser
+through [Playwright](https://playwright.dev/python/). Install the Python package:
+
+```bash
+pip install "playwright>=1.49"
+```
+
+Maruvan uses a browser that is already installed: Google Chrome first, then Microsoft Edge.
+It never downloads a browser by itself. Without Chrome or Edge, download Chromium for
+Playwright once:
+
+```bash
+python -m playwright install chromium
+```
+
+In a `uv sync` checkout Playwright is already installed as a development dependency.
+
+## Optional: PST mail files
+
+`import.mail` reads mbox, EML, EMLX and Maildir on its own. Outlook PST and OST files go
+through `readpst` from libpst (GPL-2.0, run as a separate program). Install it with your
+package manager so that it is on `PATH`:
+
+```bash
+brew install libpst
+```
+
+```bash
+sudo apt install pst-utils
+```
+
+```bash
+sudo dnf install libpst
+```
+
+## Where Maruvan keeps data
+
+Captures go to the storage folder:
+
+| OS | Default storage folder |
+|---|---|
+| macOS | `~/Library/Application Support/maruvan/storage` |
+| Linux | `~/.local/share/maruvan/storage` |
+| Windows | `%LOCALAPPDATA%\maruvan\storage` |
+
+Pick another folder with `--storage DIR` or the `MARUVAN_STORAGE` environment variable.
+Details: [Storage and environment](../reference/storage-and-environment.md).
+
+## Next
+
+Save your first resource: [Quickstart](quickstart.md).

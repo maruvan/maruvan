@@ -1,0 +1,337 @@
+# Writing a strategy
+
+A *strategy* is one way to save one kind of resource: a website by HTTP crawl, a wiki
+through its API, a public S3 bucket by listing. Built-in strategies live in
+`packages/maruvan-strategies/`. A third-party strategy is the same kind of class in its own
+Python distribution. Both are found through the `maruvan.strategies` entry point group.
+
+This page walks through the plugin API with the real `file.http` strategy
+(`packages/maruvan-strategies/src/maruvan_strategies/file_http.py`) as the example.
+
+> The plugin API is version `0.1` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). It will
+> change before 1.0. Pin `maruvan-core` in a third-party plugin and expect to follow
+> changes.
+
+Before you write code, check the [strategy catalog](../03-strategies.md) (in Russian): it
+may already specify the strategy you need, with its resource type, options and output.
+
+## The shape of a strategy
+
+The core expects a class that satisfies the `Strategy` protocol from
+`maruvan_core.plugin_api`. It has class attributes, an options model and three methods.
+
+```python
+from typing import Any, ClassVar, Literal
+
+from pydantic import BaseModel, ByteSize, ConfigDict, Field
+
+from maruvan_core.context import JobContext
+from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+
+
+class FileHttpOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_bytes: ByteSize | None = Field(default=None, description="Refuse files larger than this.")
+    payload_policy: Literal["auto", "files-only", "warc-only", "both"] = "auto"
+    payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
+    expected_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class FileHttp:
+    id: ClassVar[str] = "file.http"
+    version: ClassVar[str] = "0.1.0"
+    title: ClassVar[dict[str, str]] = {"ru": "Файл по ссылке", "en": "File by URL"}
+    description: ClassVar[dict[str, str]] = {
+        "ru": "Загрузка файла по прямой ссылке с записью обмена в WARC и проверкой sha256",
+        "en": "Download a file by direct URL, record the exchange in WARC and check sha256",
+    }
+    resource_types: ClassVar[frozenset[str]] = frozenset({"file"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
+    experimental: ClassVar[bool] = False
+    requires: ClassVar[tuple[str, ...]] = ()
+    Options: ClassVar[type[BaseModel]] = FileHttpOptions
+
+    def assess(self, candidate: ResourceCandidate) -> Assessment: ...
+
+    async def estimate(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> dict[str, Any]: ...
+
+    async def run(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> RunOutput: ...
+```
+
+### Class attributes
+
+| Attribute | Meaning |
+|---|---|
+| `id` | Dotted lowercase id, `<family>.<platform>.<method>` style: `web.site.http`, `wiki.mediawiki.api`, `storage.s3.public`. It must match `^[a-z0-9_]+(\.[a-z0-9_]+)+$` (the `describe` schema). Projects refer to it in `strategy.id` |
+| `version` | Version of the strategy, recorded in `maruvan.json` and in WARC `warcinfo`. The project field `strategy.version` is accepted by the schema but not checked yet |
+| `title`, `description` | Human texts in Russian (`ru`) and English (`en`). The English ones go into the [strategy reference](../reference/strategies.md) |
+| `resource_types` | Resource types the strategy can save. A type also covers its subtypes: `website` applies to `website.wordpress` |
+| `capabilities` | A subset of `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Declare only what the strategy really does: `resumable` changes how the runner treats an interrupted capture |
+| `experimental` | `True` when options or output may still change |
+| `requires` | Optional extras or tools the strategy needs, such as `("browser",)` for `web.page.browser` |
+| `Options` | A pydantic model of the options (below) |
+
+### Options
+
+`Options` is a pydantic model. Its JSON Schema (`Options.model_json_schema()`) becomes the
+`options_schema` of the strategy in `maruvan describe --json`, and `maruvan project
+validate` checks `strategy.options` of a project against it.
+
+- Set `model_config = ConfigDict(extra="forbid")`, so a misspelled option is an error.
+- Give every option a default, so an empty `strategy.options` works.
+- Give options a `description`: it is shown to users and agents and printed in the strategy
+  reference.
+- Use `pydantic.ByteSize` for sizes (accepts `500MB`) and existing option names where they
+  fit: `max_file_bytes`, `max_pages`, `max_bytes`, `max_duration`, `include`, `exclude`,
+  `skip_types`, `accept_types`, `payload_policy`, `payload_threshold`.
+
+### `assess`
+
+```python
+def assess(self, candidate: ResourceCandidate) -> Assessment:
+    applicable = candidate.resource_type == "file" or candidate.scope == "file"
+    return Assessment(applicable=applicable, score=0.9 if applicable else 0.0)
+```
+
+Detection calls `assess` for every candidate whose `resource_type` matches one of the
+strategy's `resource_types`. It runs without network. Return an `Assessment` with:
+
+- `applicable` and a `score` from 0 to 1 — the best score is marked recommended;
+- `pros`, `cons` and `warnings` — short texts shown next to the choice;
+- `requires` and `estimate`, when known.
+
+A specific strategy should score higher than a generic one for its own resource type, so
+that `--policy recommended` picks it.
+
+### `estimate`
+
+`maruvan run --dry-run` calls `estimate`. It may make light requests through `ctx.http`
+and returns a plan: what will be requested, the expected size, warnings. It must not write
+artifacts: in a dry run `ctx.package` is `None` and `ctx.require_package()` raises.
+
+`file.http` sends one `HEAD` request and returns the final URL, redirects, content type,
+file name, an estimate (`requests`, `bytes`) and warnings such as "size is unknown".
+
+### `run`
+
+`run` does the work. It writes payload through `ctx.package`, records HTTP through
+`ctx.http`, reports progress through `ctx.events` and returns a `RunOutput`.
+
+The `file.http` run, shortened:
+
+```python
+async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel) -> RunOutput:
+    opts = FileHttpOptions.model_validate(options.model_dump())
+    package = ctx.require_package()
+    recorder = ctx.start_warc("api", prefix="file")       # WARC files in data/api/
+    exchange = await ctx.http.download(candidate.canonical_url, max_bytes=...)
+    ...
+    relpath = f"files/{name}"
+    store_body(exchange, package.path(relpath))          # data/files/<name>
+    package.register(relpath, "file", mime)
+    recorder.write_exchange(method="GET", url=exchange.url, ...)
+    ...
+    return RunOutput(
+        entities=[entity],
+        stats={"entities": {"file": 1}, "bytes": exchange.size, "errors": 0},
+        coverage={"complete": True, "payload_policy": policy},
+    )
+```
+
+## The job context
+
+`JobContext` (`maruvan_core.context`) is everything a strategy gets from the runner:
+
+| Field or method | Use |
+|---|---|
+| `http` | `HttpSession`: requests with retries, `Retry-After`, the project's proxy, timeouts, User-Agent, extra headers and client certificates. `download(url, max_bytes=…)` saves a body to a temporary file and returns an `Exchange` with `sha256`, `size` and `body_path`; `capture(url, …)` is one crawl request where any status is a result; `head(url)` and `fetch(url)` are unrecorded helpers for estimates |
+| `start_warc(subdir, prefix)` | Opens a `WarcRecorder` in `data/<subdir>/` and attaches it to `http`, so exchanges are recorded. Use `"api"` for API and protocol strategies and `"web/archive"` for web captures in the WACZ layout. On resume it first repairs a broken last record |
+| `recorder` | The open `WarcRecorder`: `write_exchange`, `write_revisit`, `write_metadata`, `write_resource`, `write_request_and_metadata`. Secret headers are masked according to `masked_headers` |
+| `package` / `require_package()` | The `PackageWriter`. `package.path("files/a.pdf")` gives an absolute path inside `data/` and refuses paths that escape it; `package.register(relpath, role, mime)` sets the role and MIME type of an artifact in the manifest; `package.tmp` is a working folder for state, removed at the end |
+| `events` | The `Emitter`: `progress(phase, done=, total=, bytes_=, current=)`, `warning(message)`, `wait(seconds, message)`, `emit("log", level="info" or "debug", message=…)` |
+| `resume` | `True` when the runner reopened an interrupted capture: load your state from `package.tmp` and continue |
+| `credentials` | Only the credentials the project lists: `browser_profile(ref)`, `client_certs()`. A reference that the project does not list is refused |
+| `network` | The project's `network` section, for settings such as `per_host_rps` and `robots_policy` |
+| `project_dir` | Folder of the project file: resolve relative paths in options against it |
+| `project_id`, `capture_id` | Ids for entities and `raw_ref` |
+
+Never print. Emit `log` events instead; the CLI decides what people see.
+
+## What a strategy returns
+
+`RunOutput` (`maruvan_core.plugin_api`):
+
+| Field | Meaning |
+|---|---|
+| `entities` | Normalized entities. A list, or a generator when there are too many to keep in memory: the runner writes them to `data/normalized/entities.jsonl.gz` as they come |
+| `stats` | Counters for the manifest. `requests` is added to the HTTP request count, for protocols the session does not see (FTP commands) |
+| `coverage` | What was saved and what was not; `{"complete": True}` by default. Put `stopped_by` and similar facts here |
+| `status` | `complete` or `partial`. A partial capture exits with code 3 |
+| `exit_code`, `message` | A specific exit code and message, such as `ExitCode.INVALID` when `file.http` finds a sha256 mismatch |
+| `robots_policy` | The `robots.txt` policy applied, or `None` when it does not apply (recorded as `n/a`) |
+| `software`, `environment` | Extra tools (a browser and its version) and environment facts for the manifest |
+
+Each entity must validate against the
+[`entity` schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json). Required
+fields: `id` (`maruvan_core.ids.new_id("ent")`), `project_id`, `kind` (one of `page`,
+`post`, `message`, `comment`, `media`, `file`, `folder`, `account`, `channel`, `video`,
+`playlist`, `taxonomy`), `native_id`, `raw_ref` (`capture_id`, `artifact`, `locator` —
+where in the source layer the entity comes from), `first_seen_capture_id`,
+`last_seen_capture_id` and `content_hash`. URLs in entities go through
+`maruvan_core.warc.mask_url`.
+
+## Errors and exit codes
+
+Raise the exceptions of `maruvan_core.errors`; the CLI maps them to exit codes:
+
+| Exception | Exit code |
+|---|---|
+| `UsageError` | 2 `usage` — wrong options or a choice the user must make |
+| `AccessDenied` | 4 `needs_access` — login or access needed |
+| `ConflictError` | 6 `conflict` |
+| `Blocked` | 7 `blocked` — the source rate limits or blocks |
+| `Unavailable` | 8 `unavailable` — deleted, not found, closed |
+| `MaruvanError` | 1 `error` |
+
+An expected error (`MaruvanError` and subclasses) discards the capture. An interruption
+or an unexpected exception keeps the `.partial` capture of a `resumable` strategy for the
+next run.
+
+## Resumable strategies
+
+A strategy with the `resumable` capability must continue an interrupted capture:
+
+1. Keep state in `package.tmp`, typically a SQLite file: `web.site.http` uses
+   `frontier.sqlite`, `storage.ftp` `ftp.sqlite`, `import.mail` `mail.sqlite`.
+2. When `ctx.resume` is true, load the state and skip what is done.
+3. Never append to an old WARC file. `ctx.start_warc` repairs the last file and opens a new
+   one with the next serial number.
+
+The runner resumes only when the strategy id and the options are the same as in the
+interrupted run.
+
+## Safety rules
+
+Strategies enforce safety in code (FR-AGT-07); see
+[safety and ethics](../concepts/safety-and-ethics.md):
+
+- respect `network.per_host_rps`, `per_host_connections` and `robots_policy` where they
+  apply, and set `RunOutput.robots_policy`;
+- do not bypass logins, paywalls, CAPTCHA or bot checks: stop with `AccessDenied` or
+  `Blocked`;
+- use only credentials from `ctx.credentials`;
+- keep secrets out of WARC, entities, logs and messages: use `mask_url` for URLs you put
+  anywhere.
+
+## A detector
+
+If no existing detector recognizes your resource, add one. A detector satisfies the
+`Detector` protocol:
+
+```python
+from typing import ClassVar
+
+from maruvan_core.detect import ProbeContext, make_candidate
+from maruvan_core.plugin_api import ResourceCandidate
+
+
+class FileDetector:
+    id: ClassVar[str] = "file"
+    priority: ClassVar[int] = 90      # higher runs first
+    generic: ClassVar[bool] = False   # True only for fallbacks such as plain websites
+
+    def match_url(self, url: str) -> float:
+        """No network: 0 means not mine, 1.0 means the URL surely belongs to my platform."""
+        ...
+
+    async def probe(self, url: str, ctx: ProbeContext) -> list[ResourceCandidate]:
+        response = await ctx.try_get(url, max_bytes=64 * 1024)
+        if response is None or response.status >= 400:
+            return []
+        ...
+        return [make_candidate("file", "file", response.url, confidence=0.95, title=name)]
+```
+
+- `match_url` must be cheap and offline. A score of `1.0` with candidates found makes the
+  detection exclusive: generic page and site candidates are not added.
+- `probe` must use `ctx` (`get`, `try_get`, `head`) and never its own HTTP client. The
+  context enforces the shared budget of 20 requests and 15 seconds and caches responses.
+- A probe that fails returns nothing; it must not break detection.
+
+The real detectors are in `maruvan_strategies/detectors.py` and the subpackages
+(`wiki/detectors.py`, `ftp/detectors.py`, `s3/detectors.py`, `nextcloud/detectors.py`).
+
+## Registering
+
+Add entry points to the `pyproject.toml` of the distribution. The built-ins are registered
+in `packages/maruvan-strategies/pyproject.toml`:
+
+```toml
+[project.entry-points."maruvan.strategies"]
+"file.http" = "maruvan_strategies.file_http:FileHttp"
+
+[project.entry-points."maruvan.detectors"]
+file = "maruvan_strategies.detectors:FileDetector"
+```
+
+After `uv sync` (or `pip install` of a third-party plugin) the strategy appears in:
+
+```bash
+uv run maruvan describe --json
+```
+
+The registry skips a class that fails to load or lacks a required attribute, with a
+warning. If two distributions register the same strategy id, the first one wins.
+
+## Testing
+
+Test the strategy end to end against a local server; never against real sites. A typical
+test writes a project file, calls `run_project` and checks the package:
+
+```python
+from http_server import serve
+from maruvan_core.events import Emitter
+from maruvan_core.runner import RunRequest, run_project
+
+
+def test_download_creates_valid_package(tmp_path):
+    with serve() as base_url:
+        # write_project is a helper of the test module: it writes a project.yaml
+        project = write_project(tmp_path, f"{base_url}/file.bin")
+        result = run_project(
+            RunRequest(path=project, storage_root=tmp_path / "storage",
+                       events=Emitter(), http_backoff=0.0)
+        )
+    assert result.exit_code == 0
+    # validate the bag, the manifest schema, WARC records, entities…
+```
+
+`tests/test_run_file_http.py` is a complete example.
+
+Check at least: the exit code, a valid BagIt bag (`bagit`), `maruvan.json` against the
+`manifest` schema, entities against the `entity` schema, the WARC records, masking of
+secrets, and resume after an interruption for a `resumable` strategy. See
+[testing](testing.md) for the local servers and rules.
+
+## Documentation
+
+When the strategy works:
+
+1. Regenerate the strategy reference from the code:
+
+   ```bash
+   uv run python scripts/gen_strategy_reference.py
+   ```
+
+2. Add or extend a page in [guides](../guides/README.md).
+3. Add the strategy to the list of sources in the README and update the
+   [roadmap](../roadmap.md).
+4. If the strategy is in the catalog, keep its section in
+   [`03-strategies.md`](../03-strategies.md) in line with what was built.
+
+The full checklist: [documentation](documentation.md#when-you-change-the-code).
