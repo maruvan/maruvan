@@ -2,8 +2,8 @@
 name: maruvan
 description: >-
   Archive websites, web pages, Telegram channels, wikis, files by URL, FTP servers, public S3
-  buckets, Nextcloud shares, Google Takeout exports and mailboxes into open formats (WARC/WACZ,
-  BagIt, JSON) with the maruvan CLI. Use when the user asks to archive, save, preserve, back up,
+  buckets, Nextcloud shares, public Yandex.Disk folders, Google Takeout exports and mailboxes
+  into open formats (WARC/WACZ, BagIt, JSON) with the maruvan CLI. Use when the user asks to archive, save, preserve, back up,
   snapshot or make a web copy of a link, site, channel, folder or export, or asks about maruvan
   projects and captures.
 license: Apache-2.0 OR MIT
@@ -166,7 +166,7 @@ Load the one that matches the resource, when you need it:
 - [references/telegram.md](references/telegram.md): public Telegram channels.
 - [references/wikis.md](references/wikis.md): MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js.
 - [references/files-and-storage.md](references/files-and-storage.md): files by URL, FTP,
-  public S3 buckets, Nextcloud and ownCloud shares.
+  public S3 buckets, Nextcloud and ownCloud shares, public Yandex.Disk files and folders.
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports and
   mailboxes from local files.
 - [references/credentials.md](references/credentials.md): logins through browser profiles,

@@ -1,4 +1,4 @@
-# Files, FTP, S3 buckets, Nextcloud shares
+# Files, FTP, S3 buckets, Nextcloud shares, Yandex.Disk
 
 Strategies for single files and file storages. Each keeps the source structure, records the
 exchanges in WARC where the protocol allows, and checks checksums the server provides. Check
@@ -10,6 +10,7 @@ which are installed in `maruvan describe --json` and read their `options_schema`
 | An anonymous FTP server or folder (`ftp://...`) | `ftp` | `storage.ftp` |
 | A public bucket of S3, MinIO or Yandex Object Storage | `storage.s3` | `storage.s3.public` |
 | A public share of Nextcloud or ownCloud (`/s/TOKEN`) | `cloud.nextcloud` | `cloud.nextcloud.public` |
+| A public file or folder of Yandex.Disk (`disk.yandex.ru/d/KEY`, `yadi.sk/...`) | `cloud.yandex_disk` | `cloud.yandex_disk.public` |
 
 Usually exactly one strategy applies. Say which one and go on with the workflow.
 
@@ -29,6 +30,28 @@ propose a prefix, filters or caps before asking for confirmation.
 
 All of them are resumable: an interrupted run continues with the same command.
 
+## Yandex.Disk
+
+`cloud.yandex_disk.public` lists the public resource over the Yandex.Disk API, then downloads
+the files with the external tool ydiskarc and checks their size, MD5 and SHA-256 against the
+API. It saves the whole public resource: for a link to a folder inside a public folder
+(`/d/KEY/path`) ask for the link of the public folder itself. The detection estimate gives the
+number of top-level items or the size of a file; the dry run adds the top-level file count and
+bytes and warns when the top folder holds more items than ydiskarc saves. With `metadata_only` only the
+structure and the metadata are saved, without files.
+
+ydiskarc is a separate program. Check it before the run:
+
+```bash
+maruvan tools status ydiskarc --json
+```
+
+If it is missing, the strategy is marked unavailable in `describe` and `maruvan run` exits with
+code 4. Give the user the install command from the status output and wait; do not install
+tools yourself unless the user asks for exactly that. Exit code 3 means some files were not
+downloaded: `logs/skipped.tsv` in the capture lists them. Exit code 5 means a file differs
+from the checksums of the API: the file is kept, report it.
+
 ## Access
 
 - Only anonymous FTP, unsigned S3 listing and public shares are supported. A bucket that
@@ -36,6 +59,6 @@ All of them are resumable: an interrupted run continues with the same command.
   exit code 4. Tell the user what is closed. Do not ask for keys or share passwords to put
   into the project, and never put a password into an `ftp://user:pass@...` URL: the CLI
   rejects it as a secret.
-- Cloud drives that `describe` does not list (Yandex.Disk, Google Drive, Dropbox and others)
-  may be detected but have no installed strategy in this version. Say so; do not try to
+- Cloud drives that `describe` does not list (Google Drive, Dropbox and others) may be
+  detected but have no installed strategy in this version. Say so; do not try to
   save them with a web crawl unless the user asks for a copy of the web page itself.
