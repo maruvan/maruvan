@@ -26,7 +26,7 @@ maruvan run project.yaml
 ```
 
 > **Status: early development.** The `maruvan` command line tool works today with
-> 17 built-in strategies, and so does the agent skill. The MCP server and the graphical
+> 18 built-in strategies, and so does the agent skill. The MCP server and the graphical
 > interface are planned; see the [roadmap](docs/roadmap.md). Formats and options may still
 > change before 1.0.
 
@@ -76,6 +76,7 @@ over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
 | Page that needs a browser | `web.page.browser` | Recording in an installed Chrome or Edge: lazy loading, scrolling, media, screenshot, optional PDF and DOM snapshot |
 | File by URL | `file.http` | The file with its HTTP exchange in WARC and a SHA-256 check |
 | Public Telegram channel | `telegram.channel.preview` | Messages, media and a web copy from `t.me/s/`, without a Telegram account |
+| Telegram channel, group or chat | `telegram.channel.mtproto` | Full history, comments and media of any size through your own account, logged in once with `maruvan auth login telegram` |
 | MediaWiki | `wiki.mediawiki.api` | Pages with history, uploaded files, an XML dump that MediaWiki can import |
 | DokuWiki | `wiki.dokuwiki.api` | Page sources with old revisions and media files |
 | Confluence | `wiki.confluence.api` | Pages and blog posts with versions, comments and attachments (Server, Data Center, Cloud) |

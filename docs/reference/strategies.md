@@ -40,6 +40,7 @@ Requirements:
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
 | [`storage.ftp`](#storageftp) | FTP: folder or file | `ftp` | `resumable`, `warc_output` | — |
 | [`storage.s3.public`](#storages3public) | Public S3 bucket | `storage.s3` | `resumable`, `warc_output` | — |
+| [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram with an account (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram channel without an account (web preview) | `telegram.channel` | `resumable`, `warc_output` | — |
 | [`web.page.browser`](#webpagebrowser) | Web page (browser recording) | `web.page` | `needs_browser`, `warc_output` | `browser` |
 | [`web.site.http`](#websitehttp) | Website copy (HTTP crawl) | `web.page`, `website` | `resumable`, `warc_output` | — |
@@ -225,6 +226,30 @@ Requirements:
 | `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where object bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
 | `payload_threshold` | size \| integer | `100000000` | — |
 | `page_size` | integer | `1000` | Keys per listing request (max-keys). |
+
+## telegram.channel.mtproto
+
+**Telegram with an account (MTProto).** The full history of a channel, group or chat through the user's account: messages, media of any size, edits, reactions, optionally comments.
+
+- Version: `0.1.0`
+- Resource types: `telegram.channel`, `telegram.chat`, `telegram.group`
+- Capabilities: `incremental`, `needs_auth`, `resumable`
+- Requires: `telethon`, `credential:telegram`
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `credential` | string \| null | `null` | Telegram login: telegram:NAME, created by `maruvan auth login telegram` and listed in the project's credentials. By default the only telegram: reference there. |
+| `max_messages` | integer \| null | `null` | Stop after this many messages, newest first. |
+| `date_from` | string \| null | `null` | Oldest day to save (UTC). |
+| `date_to` | string \| null | `null` | Newest day to save (UTC). |
+| `comments` | boolean | `false` | Save the comments of channel posts from the linked discussion group. |
+| `media_types` | list of string | — | Media to download; an empty list saves text only. |
+| `max_media_bytes` | size \| integer | `100000000` | Larger media files are skipped. |
+| `media_concurrency` | integer | `2` | Media files downloaded at the same time. |
+| `batch_delay` | number | `1.0` | Seconds between batches of 100 messages. |
+| `max_flood_wait` | number | `3600` | Longest FloodWait, in seconds, the job waits out; a longer one stops it with exit code 7 and the same command continues later. |
+| `join_invite` | boolean | `false` | Join the chat of an invite link when the account is not a member yet. Only after the user agreed: joining is visible to the chat's members. |
+| `incremental` | boolean | `false` | Save only messages newer than the previous capture of this chat. |
 
 ## telegram.channel.preview
 

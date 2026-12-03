@@ -1,17 +1,19 @@
 # Logins and client certificates
 
-Most strategies save what anyone can see without a login. Four kinds of credentials let
+Most strategies save what anyone can see without a login. Five kinds of credentials let
 Maruvan go further:
 
 - a **browser profile** with your login to a site, for `web.page.browser`
   ([ADR-0018](../adr/0018-browser-profiles.md));
 - a **TLS client certificate** for sites that ask for one
   ([ADR-0021](../adr/0021-client-certificates.md));
+- a **Telegram session** of your own account, for `telegram.channel.mtproto`
+  ([ADR-0003](../adr/0003-telegram-client.md));
 - a **WordPress application password** for `cms.wordpress.api`;
 - an **API key**, such as a Google API key for `cloud.gdrive.public`.
 
-Profiles and certificates live on this computer, in folders that only your OS user can open
-(mode 0700). Application passwords and API keys are not stored at all: they come from an
+Profiles, certificates and Telegram sessions live on this computer, in folders that only
+your OS user can open (mode 0700). Application passwords and API keys are not stored at all: they come from an
 environment variable at run time. Project files refer to credentials by name, as `kind:name`; secrets
 never go into project files, logs, WARC or packages.
 
@@ -120,6 +122,38 @@ The certificate is used by strategies that work over Maruvan's HTTP layer, such 
 do not use it yet. The `warcinfo` record and the manifest name the reference and its hosts,
 not the subject of the certificate.
 
+## Telegram sessions
+
+`telegram.channel.mtproto` works through your own Telegram account. It needs the
+[Telegram library](../getting-started/installation.md#optional-telegram-with-an-account).
+Log in once, in your own terminal:
+
+```bash
+maruvan auth login telegram --label main
+```
+
+The command asks for the `api_id` and `api_hash` of your application from
+[my.telegram.org](https://my.telegram.org) (or reads `MARUVAN_TG_API_ID` and
+`MARUVAN_TG_API_HASH`), then your phone number, the login code and the two-step
+verification password. The code and the password are typed without echo. It refuses to run
+without a terminal and never takes these values as arguments or from files. **Never send
+the code to anyone, an AI assistant included:** whoever has it has your account.
+
+Before you log in, know that Telegram can limit or ban accounts that read a lot; an
+account made for archiving is safer. Maruvan uses the Telegram API, and its terms apply.
+
+The session folder keeps the client session and your API keys; the phone number is not
+kept. One run at a time can use a session. List it in the project:
+
+```yaml
+credentials:
+  - telegram:main
+```
+
+When the project lists several Telegram sessions, the strategy option `credential` picks
+one. A session ended in the Telegram app makes the run exit with code 4: log in again.
+See [Telegram](telegram.md#with-your-account-telegramchannelmtproto).
+
 ## WordPress application passwords
 
 `cms.wordpress.api` can read data that is closed to anonymous readers with an application
@@ -186,8 +220,8 @@ When the variable is not set, `maruvan run` exits with code 4 and names the vari
 maruvan auth list
 ```
 
-`maruvan auth list` shows browser profiles and client certificates with their non-secret
-details (hosts, expiry, dates), never the secrets. Application passwords and API keys live
+`maruvan auth list` shows browser profiles, client certificates and Telegram sessions with
+their non-secret details (hosts, expiry, dates), never the secrets. Application passwords and API keys live
 in the environment, so it does not show them.
 
 ```bash
@@ -198,6 +232,14 @@ maruvan auth logout browser_profile:work
 computer. It accepts `browser_profile:NAME`, `client_cert:NAME` or a bare profile name. It
 does not end the session on the site: log out on the site first if that matters.
 
+```bash
+maruvan auth logout telegram:main
+```
+
+For a Telegram session, `maruvan auth logout` ends the session on Telegram's side, then
+deletes the folder. If the session was already ended in the Telegram app, or Telegram cannot
+be reached, `--local-only` only deletes the folder.
+
 ## Where credentials live
 
 By default, in the `credentials` folder of the Maruvan user data folder; the variable
@@ -206,7 +248,7 @@ By default, in the `credentials` folder of the Maruvan user data folder; the var
 
 ## Not supported yet
 
-Telegram sessions, OAuth tokens, API keys of other services, `cookies.txt` import and
+OAuth tokens, API keys of other services, `cookies.txt` import and
 logins for other strategies (FTP accounts, password-protected Nextcloud shares) are
 described in the [technical specification](../02-technical-specification.md) (in Russian).
 They are not built yet, see the [roadmap](../roadmap.md).
