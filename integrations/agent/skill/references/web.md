@@ -1,7 +1,8 @@
 # Websites and web pages
 
-Two built-in strategies save web content. Check that they are installed in
-`maruvan describe --json` and read their `options_schema` for the exact options.
+Two built-in strategies save web content, and `cms.wordpress.api` saves the data of a
+WordPress site. Check that they are installed in `maruvan describe --json` and read their
+`options_schema` for the exact options.
 
 | Strategy | What it does | Choose it for |
 |---|---|---|
@@ -21,6 +22,36 @@ capture in ReplayWeb.page.
   `website.mediawiki`. Generic web strategies still apply to it, and a platform strategy may
   apply too when it is installed: show both and ask (see [wikis.md](wikis.md)). If the
   candidate lists a strategy that is not installed, say so; offer the web copy instead.
+
+## WordPress
+
+A WordPress site comes back as `website.wordpress`. When its REST API answers, the candidate
+has counts of posts, pages and media in `estimate`, and two strategies apply:
+
+- `cms.wordpress.api` saves posts, pages, comments, media files, authors, categories and
+  tags as data through the REST API (with the wparc tool), with entities for the HTML view.
+  No duplicates from date and tag archives; the look of pages is not kept.
+- `web.site.http` saves how the pages look, as a web copy.
+
+Show both and ask which one the user wants; for a full copy they can make two projects.
+Things to know:
+
+- `cms.wordpress.api` needs the external tool wparc (`requires`). Check it with
+  `maruvan tools status wparc --json`. If it is missing, detection warns and the run exits
+  with code 4 and an install hint. Pass the hint to the user; do not install it yourself
+  unless the user asks.
+- WordPress must live at the site root on the default port: the target is
+  `https://example.org/`. A blog in a subfolder or on another port is not applicable; offer
+  the web copy.
+- Options: `download_media` (on by default), `media_types` to keep only some files (for
+  example `image/*`), `page_size`, `workers`. Example:
+  [../examples/projects/wordpress.yaml](../examples/projects/wordpress.yaml).
+- wparc 1.0.8 cannot slow down to `per_host_rps`: the dry run warns. Pass the warning on
+  before asking for confirmation.
+- Routes closed to anonymous readers (HTTP 401 or 403) are skipped and listed in
+  `coverage`. Exit code 3 means some routes failed or media files were not saved.
+- Closed data with the user's own account needs a WordPress application password: see
+  [credentials.md](credentials.md).
 
 ## Scope and size
 

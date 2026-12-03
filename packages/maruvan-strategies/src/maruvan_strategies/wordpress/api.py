@@ -1,0 +1,540 @@
+"""Strategy ``cms.wordpress.api``: a WordPress site through its REST API with wparc (catalog 1.3).
+
+wparc runs as a separate process through the tool adapter (FR-STR-11, ADR-0009):
+
+1. ``wparc ping DOMAIN`` checks ``/wp-json/``; a closed or missing API is a clear error.
+2. ``wparc dump DOMAIN`` writes every public route as JSONL into
+   ``data/raw/wparc/DOMAIN/data/`` (the native output, kept as it is).
+3. ``wparc getfiles DOMAIN`` downloads the media files. It gets a copy of the media list in
+   ``.tmp/`` with only the files that are wanted (``media_types``) and whose URL path is
+   safe, so a hostile URL cannot make wparc write outside the capture; the files then move
+   to ``data/files/`` in the structure of their URL paths.
+
+Entities come from the JSONL files (:mod:`.entities`). Routes that answer 401 or 403 are
+not public and are skipped; other failed routes and media files that were not saved make
+the capture partial. An interrupted capture continues: finished steps are not repeated and
+``getfiles`` skips the files it has. robots.txt does not apply to an API (ADR-0006).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import mimetypes
+import os
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, ClassVar
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from maruvan_core.context import JobContext
+from maruvan_core.credentials import APP_PASSWORD, NAME_PATTERN, AppPassword
+from maruvan_core.errors import MaruvanError, UsageError
+from maruvan_core.package import PackageWriter
+from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.tools import ToolMissing
+
+from .content import media_path
+from .entities import Normalizer
+from .wparc import USER_AGENT, RouteLog, Site, Wparc, compact_password, failure, netrc_file
+
+STATE_FILE = "wordpress.json"
+WORK_DIR = "wparc-files"
+"""``.tmp/wparc-files/``: the working folder of ``getfiles``, outside ``data/``."""
+ESTIMATED_KINDS = ("posts", "pages", "media", "comments")
+LOGIN_WARNING = (
+    "the application password gives wparc the rights of its account: use a separate account "
+    "with the least role that can read what is needed (FR-AUTH-08)"
+)
+
+
+class CmsWordpressApiOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    download_media: bool = Field(
+        default=True,
+        description="Download the media files the API lists (wparc getfiles) into files/.",
+    )
+    media_types: list[str] = Field(
+        default_factory=list,
+        description=(
+            "MIME types of media files to download, as glob patterns such as 'image/*' or "
+            "'application/pdf'. Empty downloads all."
+        ),
+    )
+    page_size: int = Field(
+        default=100, ge=1, le=100, description="Records per API request (per_page)."
+    )
+    timeout: int = Field(
+        default=360, ge=1, le=3600, description="Seconds to wait for one API response."
+    )
+    retry_count: int = Field(default=5, ge=1, le=20, description="Attempts for one API page.")
+    workers: int = Field(
+        default=1,
+        ge=1,
+        le=8,
+        description=(
+            "API routes read in parallel (wparc 1.0.9 or later); never more than "
+            "network.per_host_connections."
+        ),
+    )
+    app_password: str | None = Field(
+        default=None,
+        pattern=rf"^{APP_PASSWORD}:{NAME_PATTERN}$",
+        description=(
+            "Login with a WordPress application password for data that is closed to "
+            "anonymous readers: a reference app_password:NAME, also listed in credentials. "
+            "The secret LOGIN:PASSWORD comes from the environment variable MARUVAN_CRED_NAME "
+            "and never goes into the project. HTTPS only."
+        ),
+    )
+
+
+@dataclass
+class MediaSelection:
+    items: list[tuple[str, str]] = field(default_factory=list)
+    """``(source_url, files/… path)`` of the files to download."""
+    skipped: Counter[str] = field(default_factory=Counter)
+
+
+def select_media(media_jsonl: Path, types: list[str]) -> MediaSelection:
+    """The media files to give ``getfiles``: wanted types, safe URLs, each path once."""
+    selection = MediaSelection()
+    if not media_jsonl.is_file():
+        return selection
+    paths: set[str] = set()
+    with media_jsonl.open(encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(item, dict) or not isinstance(item.get("source_url"), str):
+                continue
+            url = item["source_url"]
+            mime = item.get("mime_type") if isinstance(item.get("mime_type"), str) else None
+            mime = mime or mimetypes.guess_type(urlsplit(url).path)[0] or ""
+            if types and not any(fnmatch.fnmatchcase(mime, pattern) for pattern in types):
+                selection.skipped["media_types"] += 1
+                continue
+            rel = media_path(url)
+            if rel is None:
+                selection.skipped["unsafe_url"] += 1
+                continue
+            if rel in paths:
+                continue  # sizes of one image or a copy listed twice: one file
+            paths.add(rel)
+            selection.items.append((url, rel))
+    return selection
+
+
+class StepState:
+    """Finished steps of a capture in ``.tmp/wordpress.json``, for resuming (FR-JOB-06)."""
+
+    def __init__(self, path: Path, resume: bool) -> None:
+        self.path = path
+        self.data: dict[str, Any] = {}
+        if resume and path.is_file():
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+            except ValueError:
+                loaded = {}
+            self.data = loaded if isinstance(loaded, dict) else {}
+
+    def done(self, step: str) -> bool:
+        return bool(self.data.get("steps", {}).get(step))
+
+    def finish(self, step: str, **values: Any) -> None:
+        self.data.setdefault("steps", {})[step] = True
+        self.data.update(values)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+
+class CmsWordpressApi:
+    id: ClassVar[str] = "cms.wordpress.api"
+    version: ClassVar[str] = "0.1.0"
+    title: ClassVar[dict[str, str]] = {
+        "ru": "WordPress через REST API",
+        "en": "WordPress through the REST API",
+    }
+    description: ClassVar[dict[str, str]] = {
+        "ru": (
+            "Записи, страницы, комментарии, медиафайлы, авторы и рубрики WordPress через REST "
+            "API инструментом wparc: родной JSONL, файлы медиа и сущности для просмотра"
+        ),
+        "en": (
+            "WordPress posts, pages, comments, media, authors and taxonomies through the REST "
+            "API with the wparc tool: native JSONL, media files and entities for viewing"
+        ),
+    }
+    resource_types: ClassVar[frozenset[str]] = frozenset({"website.wordpress"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
+    experimental: ClassVar[bool] = False
+    requires: ClassVar[tuple[str, ...]] = ("tool:wparc",)
+    Options: ClassVar[type[BaseModel]] = CmsWordpressApiOptions
+
+    def assess(self, candidate: ResourceCandidate) -> Assessment:
+        cons = ["Вид страниц не сохраняется: для него нужна веб-копия (web.site.http)"]
+        try:
+            site = Site.from_url(candidate.canonical_url)
+        except UsageError as exc:
+            return Assessment(applicable=False, score=0.0, cons=[str(exc)])
+        api_root = str(candidate.attributes.get("api_root") or site.api_root)
+        problems = site.problems()
+        if urlsplit(api_root).path != "/wp-json/" and not problems:
+            problems.append(f"the REST API lives at {api_root}: wparc reads only DOMAIN/wp-json/")
+        rest = candidate.access.get("rest_api", "unknown")
+        if rest == "disabled":
+            problems.append("the REST API is disabled or closed by a security plugin")
+        if problems:
+            return Assessment(applicable=False, score=0.0, cons=cons + problems)
+        warnings: list[str] = []
+        status = Wparc.status()
+        if not status.usable:
+            warnings.append(status.message)
+        else:
+            warnings += Wparc(status.tool()).warnings()
+        if rest != "enabled":
+            warnings.append("detection did not confirm the REST API; the run checks it first")
+        return Assessment(
+            applicable=True,
+            score=0.9 if rest == "enabled" else 0.6,
+            pros=[
+                "Все записи, страницы, комментарии и медиа как данные JSON, без дублей "
+                "из архивов по датам и меткам",
+                "Быстрее веб-копии: сотня записей на запрос",
+            ],
+            cons=cons,
+            warnings=warnings,
+            estimate={k: v for k, v in candidate.estimate.items() if k in ESTIMATED_KINDS},
+            requires=list(self.requires),
+        )
+
+    async def estimate(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> dict[str, Any]:
+        opts = CmsWordpressApiOptions.model_validate(options.model_dump())
+        site = Site.from_url(candidate.canonical_url)
+        warnings = site.problems()
+        status = Wparc.status()
+        tool: dict[str, Any] = {"name": "wparc", "state": status.state, "version": status.version}
+        if status.usable:  # the runner adds the message of a missing tool itself
+            warnings += Wparc(status.tool()).warnings()
+        warnings += self._login_problems(ctx, site, opts)
+        counts, problem = await _count(ctx, site)
+        if problem:
+            warnings.append(problem)
+        requests: int | None = None
+        if counts is not None:
+            pages = sum(-(-counts.get(kind, 0) // opts.page_size) or 1 for kind in counts)
+            media = counts.get("media", 0) if opts.download_media else 0
+            requests = 2 + pages + media  # the index, ping, list pages, files
+        return {
+            "site": site.origin,
+            "api_root": site.api_root,
+            "tool": tool,
+            "estimate": {
+                **(counts or {}),
+                "requests": requests,
+                "bytes": None,
+            },
+            "warnings": warnings,
+        }
+
+    def _login_problems(
+        self, ctx: JobContext, site: Site, opts: CmsWordpressApiOptions
+    ) -> list[str]:
+        if not opts.app_password:
+            return []
+        try:
+            self._login(ctx, site, opts)
+        except MaruvanError as exc:
+            return [str(exc)]
+        return [LOGIN_WARNING]
+
+    @staticmethod
+    def _login(ctx: JobContext, site: Site, opts: CmsWordpressApiOptions) -> AppPassword | None:
+        if not opts.app_password:
+            return None
+        if not site.https:
+            raise UsageError(
+                f"an application password is sent only over HTTPS: the target is {site.origin}"
+            )
+        return ctx.credentials.app_password(opts.app_password)
+
+    async def run(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> RunOutput:
+        opts = CmsWordpressApiOptions.model_validate(options.model_dump())
+        site = Site.from_url(candidate.canonical_url)
+        problems = site.problems()
+        if problems:
+            raise UsageError("; ".join(problems))
+        status = Wparc.status()
+        if not status.usable:
+            raise ToolMissing(status.message, tool="wparc")
+        wparc = Wparc(status.tool())
+        login = self._login(ctx, site, opts)
+        if login is not None:
+            ctx.events.warning(LOGIN_WARNING)
+        for warning in wparc.warnings():
+            ctx.events.warning(warning)
+        package = ctx.require_package()
+        with netrc_file(login, site.host) as netrc:
+            capture = WordpressCapture(ctx, package, wparc, site, opts, login, netrc)
+            return await capture.run()
+
+
+async def _count(ctx: JobContext, site: Site) -> tuple[dict[str, int] | None, str | None]:
+    """Records of the main routes from ``X-WP-Total``, for the dry run; not recorded."""
+    try:
+        index = await ctx.http.fetch(site.api_root + "?_fields=name,namespaces")
+    except MaruvanError as exc:
+        return None, f"{site.api_root} does not answer: {exc}"
+    if index.status != 200:
+        return None, f"{site.api_root} answers HTTP {index.status}: the REST API may be closed"
+    try:
+        document = index.json()
+    except ValueError:
+        document = None
+    if not isinstance(document, dict) or "wp/v2" not in (document.get("namespaces") or []):
+        return None, f"{site.api_root} is not a WordPress REST API with wp/v2"
+    counts: dict[str, int] = {}
+    for kind in ESTIMATED_KINDS:
+        try:
+            page = await ctx.http.fetch(f"{site.api_root}wp/v2/{kind}?per_page=1&_fields=id")
+        except MaruvanError:
+            continue
+        total = page.headers.get("x-wp-total", "")
+        if page.status == 200 and total.isdigit():
+            counts[kind] = int(total)
+    return counts, None
+
+
+class WordpressCapture:
+    """One run of the strategy: wparc steps, media files, entities."""
+
+    def __init__(
+        self,
+        ctx: JobContext,
+        package: PackageWriter,
+        wparc: Wparc,
+        site: Site,
+        opts: CmsWordpressApiOptions,
+        login: AppPassword | None,
+        netrc: str,
+    ) -> None:
+        self.ctx = ctx
+        self.package = package
+        self.wparc = wparc
+        self.site = site
+        self.opts = opts
+        self.secrets = [login.password, compact_password(login)] if login is not None else []
+        self.env = {
+            "NETRC": netrc,
+            "TQDM_DISABLE": "1",  # progress bars with \r would flood the log
+            "PYTHONUNBUFFERED": "1",
+            "PYTHONIOENCODING": "utf-8",
+        }
+        self.raw = wparc.tool.raw_dir(ctx)
+        self.data_dir = self.raw / site.host / "data"
+        self.state = StepState(package.tmp / STATE_FILE, ctx.resume)
+
+    async def run(self) -> RunOutput:
+        network = self.ctx.network
+        if not self.state.done("ping"):
+            result = await self.wparc.tool.run(
+                ["ping", *self.wparc.common(self.site, network, self.opts.timeout)],
+                self.ctx,
+                env=self.env,
+                secrets=self.secrets,
+            )
+            if not result.ok:
+                raise failure(result, self.site, "ping")
+            self.state.finish("ping")
+        if not self.state.done("dump"):
+            await self._dump()
+        media: dict[str, int] = {}
+        if self.opts.download_media:
+            media = self.state.data.get("media") or {}
+            if not self.state.done("files"):
+                media = await self._files()
+        return self._output(media)
+
+    async def _dump(self) -> None:
+        args = ["dump", *self.wparc.common(self.site, self.ctx.network, self.opts.timeout)]
+        args += [
+            "--page-size",
+            str(self.opts.page_size),
+            "--retry-count",
+            str(self.opts.retry_count),
+        ]
+        if self.wparc.newer:
+            connections = int(self.ctx.network.get("per_host_connections") or 2)
+            workers = min(self.opts.workers, connections)
+            if workers < self.opts.workers:
+                self.ctx.events.warning(
+                    f"workers {self.opts.workers} capped at network.per_host_connections "
+                    f"({connections})"
+                )
+            args += ["--index", "--workers", str(workers)]
+        elif self.opts.workers > 1:
+            self.ctx.events.warning(
+                f"wparc {self.wparc.version} reads one route at a time: workers is ignored"
+            )
+        routes = RouteLog()
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        result = await self.wparc.tool.run(
+            args,
+            self.ctx,
+            env=self.env,
+            secrets=self.secrets,
+            on_line=routes.handler(self.ctx),
+            watch=self.data_dir,
+        )
+        if not result.ok:
+            raise failure(result, self.site, "dump")
+        self.state.finish(
+            "dump",
+            routes={
+                "total": routes.total,
+                "dumped": len(routes.started),
+                "closed": routes.closed,
+                "failed": routes.failed,
+            },
+        )
+
+    async def _files(self) -> dict[str, int]:
+        selection = select_media(self.data_dir / "wp_v2_media.jsonl", self.opts.media_types)
+        work = self.package.tmp / WORK_DIR
+        files = work / self.site.host / "files"
+        workers = self.wparc.getfiles_workers(self.ctx.network)
+        if self.ctx.resume:
+            _drop_newest(files, workers)  # a file cut by the interruption is fetched again
+        data = self.package.data
+        pending = [(url, rel) for url, rel in selection.items if not (data / rel).is_file()]
+        listing = work / self.site.host / "data" / "wp_v2_media.jsonl"
+        listing.parent.mkdir(parents=True, exist_ok=True)
+        with listing.open("w", encoding="utf-8") as fh:
+            for url, _ in pending:  # files moved before an interruption are not fetched again
+                fh.write(json.dumps({"source_url": url}, ensure_ascii=False) + "\n")
+        if pending:
+            args = ["getfiles", self.site.host]
+            if self.ctx.network.get("tls_verify") is False:
+                args.append("--no-verify-ssl")
+            if self.wparc.newer:
+                args += ["--workers", str(workers)]
+            log = RouteLog()
+            result = await self.wparc.tool.run(
+                args,
+                self.ctx,
+                cwd=work,
+                env=self.env,
+                secrets=self.secrets,
+                on_line=log.handler(self.ctx),
+                watch=files,
+            )
+            if not result.ok:
+                self.ctx.events.warning(
+                    f"wparc getfiles ended with exit code {result.returncode}; see {result.log}"
+                )
+        saved = missing = size = 0
+        for _, rel in selection.items:
+            target = data / rel
+            source = work / self.site.host / rel
+            if not target.is_file() and source.is_file() and not source.is_symlink():
+                os.replace(source, self.package.path(rel))
+            if target.is_file():
+                saved += 1
+                size += target.stat().st_size
+                self.package.register(rel, "file", mimetypes.guess_type(rel)[0])
+            else:
+                missing += 1
+        media = {
+            "listed": len(selection.items) + sum(selection.skipped.values()),
+            "selected": len(selection.items),
+            "saved": saved,
+            "missing": missing,
+            "bytes": size,
+            **{f"skipped_{reason}": count for reason, count in selection.skipped.items()},
+        }
+        if selection.skipped["unsafe_url"]:
+            self.ctx.events.warning(
+                f"{selection.skipped['unsafe_url']} media URLs were not downloaded: not http(s) "
+                "or a path that leaves the folder"
+            )
+        self.state.finish("files", media=media)
+        return media
+
+    def _output(self, media: dict[str, int]) -> RunOutput:
+        routes: dict[str, Any] = self.state.data.get("routes") or {}
+        closed: dict[str, int] = routes.get("closed") or {}
+        failed: dict[str, str] = routes.get("failed") or {}
+        missing = int(media.get("missing", 0))
+        skipped: list[dict[str, Any]] = []
+        if closed:
+            skipped.append({"reason": "not_public", "count": len(closed), "routes": sorted(closed)})
+        if failed:
+            skipped.append(
+                {"reason": "route_failed", "count": len(failed), "routes": sorted(failed)}
+            )
+        if missing:
+            skipped.append({"reason": "media_not_saved", "count": missing})
+        for key in ("skipped_media_types", "skipped_unsafe_url"):
+            if media.get(key):
+                skipped.append({"reason": key.removeprefix("skipped_"), "count": media[key]})
+        complete = not failed and not missing
+        normalizer = Normalizer(
+            data_dir=self.data_dir,
+            package_data=self.package.data,
+            project_id=self.ctx.project_id,
+            capture_id=self.ctx.capture_id,
+            site=self.site.origin + "/",
+        )
+        counts: dict[str, int] = normalizer.counts  # filled while the runner writes entities
+        stats: dict[str, Any] = {
+            "entities": counts,
+            "routes": routes.get("dumped", 0),
+            "routes_not_public": len(closed),
+            "media_files": media.get("saved", 0),
+            "bytes": media.get("bytes", 0),
+            "errors": len(failed) + missing,
+        }
+        problems = []
+        if failed:
+            problems.append(f"{len(failed)} API routes failed")
+        if missing:
+            problems.append(f"{missing} of {media.get('selected', 0)} media files were not saved")
+        message = "; ".join(problems) + "; see data/logs/wparc.log" if problems else None
+        environment: dict[str, Any] = {}
+        if self.wparc.tool.version and self.wparc.tool.version.startswith("1.0."):
+            environment["user_agent"] = USER_AGENT  # wparc sends its own (FR-TOOL-05)
+        else:
+            environment["user_agent"] = f"set by wparc {self.wparc.version}"
+        return RunOutput(
+            entities=normalizer.entities(),
+            stats=stats,
+            coverage={"complete": complete, "skipped": skipped, "media": media},
+            status="complete" if complete else "partial",
+            message=message,
+            robots_policy=None,
+            environment=environment,
+        )
+
+
+def _drop_newest(folder: Path, count: int) -> None:
+    """Remove the ``count`` newest files: the ones an interrupted download may have cut."""
+    if not folder.is_dir():
+        return
+    found = [p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()]
+    found.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    for path in found[:count]:
+        path.unlink(missing_ok=True)
+
+
+__all__ = ["CmsWordpressApi", "CmsWordpressApiOptions", "MediaSelection", "select_media"]

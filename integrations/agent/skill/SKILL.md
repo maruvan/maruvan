@@ -1,15 +1,15 @@
 ---
 name: maruvan
 description: >-
-  Archive websites, web pages, Telegram channels, wikis, files by URL, FTP servers, public S3
-  buckets, Nextcloud shares, Google Takeout exports and mailboxes into open formats (WARC/WACZ,
-  BagIt, JSON) with the maruvan CLI. Use when the user asks to archive, save, preserve, back up,
-  snapshot or make a web copy of a link, site, channel, folder or export, or asks about maruvan
-  projects and captures.
+  Archive websites, web pages, WordPress sites, Telegram channels, wikis, files by URL, FTP
+  servers, public S3 buckets, Nextcloud shares, Google Takeout exports and mailboxes into open
+  formats (WARC/WACZ, BagIt, JSON) with the maruvan CLI. Use when the user asks to archive,
+  save, preserve, back up, snapshot or make a web copy of a link, site, channel, folder or
+  export, or asks about maruvan projects and captures.
 license: Apache-2.0 OR MIT
 compatibility: >-
   Needs shell access and the maruvan CLI 0.1 on PATH. Browser recording also needs the browser
-  extra and an installed Chrome or Edge.
+  extra and an installed Chrome or Edge; WordPress through its REST API needs the wparc tool.
 metadata:
   version: "0.1.0.dev0"
   describe-schema: "maruvan.describe/1"
@@ -117,7 +117,8 @@ package in a specific folder without the storage, add `--output DIR --no-registe
 - **Never handle secrets.** Do not type, paste, store or pass passwords, one-time codes, API
   keys, tokens or cookies: not in project files, not in `--set`, not in URLs, not in
   environment variables, not in a browser window. The user logs in themselves with
-  `maruvan auth login browser`. See [references/credentials.md](references/credentials.md).
+  `maruvan auth login browser` or sets a credential variable in their own shell. See
+  [references/credentials.md](references/credentials.md).
 - **No risky switches without an explicit request.** Experimental strategies
   (`experimental: true`), `robots_policy: ignore` and `save_disallowed_seeds: true` only when
   the user asked for them in so many words; explain the consequences first.
@@ -162,7 +163,7 @@ Load the one that matches the resource, when you need it:
 - [references/project-file.md](references/project-file.md): `project.yaml` fields, network
   settings, limits, editing and validation.
 - [references/web.md](references/web.md): sites and pages, HTTP crawl or browser recording,
-  scope, limits, robots.txt, crawl traps.
+  WordPress through its REST API, scope, limits, robots.txt, crawl traps.
 - [references/telegram.md](references/telegram.md): public Telegram channels.
 - [references/wikis.md](references/wikis.md): MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js.
 - [references/files-and-storage.md](references/files-and-storage.md): files by URL, FTP,
@@ -170,5 +171,5 @@ Load the one that matches the resource, when you need it:
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports and
   mailboxes from local files.
 - [references/credentials.md](references/credentials.md): logins through browser profiles,
-  client certificates, what to tell the user.
+  client certificates, WordPress application passwords, what to tell the user.
 - [examples/](examples/): sample sessions and project files.
