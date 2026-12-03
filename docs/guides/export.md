@@ -78,10 +78,14 @@ maruvan export example-news --format bagit -o example-news.zip
 
 The ZIP holds the bag with its manifests, `maruvan.json`, `project.yaml`, `README.txt` and
 `data/`. Already compressed files (`.warc.gz`, `.gz`, `.zip`) are stored without
-recompression. To check the bag after unpacking, use bagit-python:
+recompression. To check the bag after unpacking, use `maruvan verify` or bagit-python:
 
 ```bash
 unzip example-news.zip
+```
+
+```bash
+maruvan verify 20261203T073108Z-cap_01M8XD0VM8EYA7FJSX008WZ8Q4
 ```
 
 ```bash

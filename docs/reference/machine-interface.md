@@ -30,6 +30,9 @@ Every command accepts `--json`. The main documents:
 | `maruvan project validate PATH --json` | Problems per file: message, field path, line, column, severity |
 | `maruvan run PATH --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `plan` (with `--dry-run`), `problems` |
 | `maruvan captures show CAPTURE --json` | The capture manifest, schema `manifest` |
+| `maruvan verify TARGET --json` | `valid`, and per capture `path`, `capture_id`, `valid`, `files`, `bytes`, `problems` |
+| `maruvan project export NAME --json` | `path`, `name`, `collection`, `id`, and `text` without `--output` |
+| `maruvan project import PATH --json` | `storage`, and per file `path`, `valid`, `problems`, `conflict`, `project` |
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (personal data warnings) |
 | `maruvan tools status --json` | External tools with their status, version and the strategies that use them |
 
@@ -72,7 +75,7 @@ may be added; ignore the ones you do not know.
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
 | 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest | Inspect; raise limits; run again to resume if the capture is resumable |
 | 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
-| 5 | `invalid` | Validation failed: a project file or a check | Fix the file |
+| 5 | `invalid` | Validation failed: a project file, or `verify` found a missing, changed or unlisted file | Fix the file; restore a damaged capture from a copy |
 | 6 | `conflict` | The project is already running, the stored copy differs from the external file, or an output file exists | Wait, or use `--force` |
 | 7 | `blocked` | The source blocks requests or rate-limits hard. A resumable strategy keeps its `.partial` capture; other strategies keep nothing | Wait and run the same command again: a resumable capture continues where it stopped |
 | 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable | — |

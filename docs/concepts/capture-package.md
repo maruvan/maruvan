@@ -169,11 +169,26 @@ still finalized as a valid package. `bag-info.txt` says `Maruvan-Status: partial
 
 ## Verifying a package
 
-Any BagIt tool can check a capture. With [bagit-python](https://github.com/LibraryOfCongress/bagit-python):
+`maruvan verify` recomputes the sha256 of every file and compares it with the manifests. It
+also checks `Payload-Oxum` and reports files under `data/` that no manifest lists:
+
+```bash
+maruvan verify example-org
+```
+
+A project name checks all of its finished captures, `--all` every capture in the storage,
+and a path any bag. Exit code 5 means a file is missing, changed or not listed; see
+[Command line](../reference/cli.md#maruvan-verify).
+
+Any other BagIt tool can check a capture too. With [bagit-python](https://github.com/LibraryOfCongress/bagit-python):
 
 ```bash
 bagit.py --validate path/to/capture
 ```
+
+Manifest paths follow RFC 8493: `%`, CR and LF in a file name are written as `%25`, `%0D`
+and `%0A`. bagit-python 1.8 does not decode `%25`, so it reports a file whose name holds a
+`%` as missing; `maruvan verify` reads both forms.
 
 An exported WACZ file can be checked with [py-wacz](https://github.com/webrecorder/py-wacz):
 

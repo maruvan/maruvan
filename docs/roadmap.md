@@ -12,8 +12,9 @@ Last updated: 2026-12-03, development version `0.1.0.dev0`.
 
 Release 0.1 is in progress. Working today:
 
-- **CLI**: `version`, `describe`, `detect`, `project new`, `project validate`, `run`,
-  `captures list|show|queue`, `export`, `auth login|add|list|logout`, `tools status`;
+- **CLI**: `version`, `describe`, `detect`, `project new|validate|export|import`, `run`,
+  `captures list|show|queue`, `verify`, `export`, `auth login|add|list|logout`,
+  `tools status`;
   `--json` everywhere, stable exit codes, a JSON event stream. See
   [Command line](reference/cli.md).
 - **Agent skill** for Claude and other agents in `integrations/agent/skill/`, with test
@@ -50,7 +51,6 @@ come in 0.1:
 - **Batch mode**: one project per link from a list.
 - **Confirmation thresholds**: runs above the project or size limit need `--yes`.
 - **Resuming file downloads** after a broken connection.
-- `project export` and `project import`, integrity checks (`verify`).
 - **Telegram with an account**: a check on a real test account, and the project's own
   `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)).
 

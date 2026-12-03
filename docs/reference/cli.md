@@ -113,6 +113,45 @@ maruvan project validate project.yaml campaigns/
 
 Exit code 5 means at least one file is invalid.
 
+## maruvan project export
+
+Print or write the stored project file of a registered project, with its `id`, to move the
+project to another storage or machine. Captures are not copied.
+
+```bash
+maruvan project export example-org -o example-org.yaml
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | Project name |
+| `-o`, `--output FILE` | Write the file here; without it, print the file to stdout |
+| `--force` | Overwrite an existing output file |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `path`, `name`, `collection`, `id`, and `text` when there is no `--output` |
+
+An existing output file without `--force` is exit code 6.
+
+## maruvan project import
+
+Add project files to the storage, keeping their `id`. On the other machine,
+`maruvan run` of the same file then adds a new capture to the same project.
+
+```bash
+maruvan project import example-org.yaml --storage /mnt/archive
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PATHS…` | Project files, or folders that contain project files |
+| `--force` | Replace a stored copy that was changed since its last run |
+| `--storage DIR` | Storage root |
+| `--json` | `storage` and one entry per file: `path`, `valid`, `problems`, `conflict`, `project` |
+
+Every file is validated first, and an invalid file is not added (exit code 5). A project
+with the same name and another `id`, or a stored copy changed since its last run, is a
+conflict (exit code 6). A path that does not exist is exit code 2.
+
 ## maruvan run
 
 Run a project: save the resource into a new capture package.
@@ -203,6 +242,28 @@ maruvan captures queue example-org --group-by prefix
 | `--limit N` | URLs or groups to show (default 50) |
 | `--storage DIR`, `--collection NAME` | Where to look |
 | `--json` | Machine-readable output |
+
+## maruvan verify
+
+Check captures against their BagIt manifests: the sha256 of every payload and tag file,
+`Payload-Oxum`, missing files, and files under `data/` that no manifest lists. The command
+only reads the captures.
+
+```bash
+maruvan verify example-org
+maruvan verify --all --json
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGETS…` | Capture ids, project names (all their finished captures) or paths to capture folders. A path may be any BagIt bag, such as a package written with `--no-register --output` |
+| `--all` | Every finished capture in the storage |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `valid` and one entry per capture: `path`, `capture_id`, `valid`, `files`, `bytes`, `problems` (`kind`, `path`, `message`) |
+
+Problem kinds are `missing`, `changed`, `extra`, `oxum`, `format` and `unsafe_path`.
+Exit code 0 means every capture matches; 5 means at least one does not; 2 means no
+target, a target that was not found, or `--all` together with targets.
 
 ## maruvan export
 
@@ -339,7 +400,7 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.1):** batch creation of projects from a list of links, `project export` and
-  `project import`, `verify`, and `--yes` for runs above the confirmation thresholds.
+- **Planned (0.1):** batch creation of projects from a list of links, and `--yes` for runs
+  above the confirmation thresholds.
 - **Planned (0.2):** `jobs`, `reindex`, `search`, `view`, `tools install` and
   `tools update`, a scheduler and the server.

@@ -94,6 +94,24 @@ maruvan project validate projects/ --json
 
 It exits with 5 when a file is invalid and reports the line and the field of each problem.
 
+To move the campaign to another machine or storage, export each project with its id and
+import it there. The next run adds a capture to the same project:
+
+```bash
+maruvan project export example-channel -o projects/example-channel.yaml
+```
+
+```bash
+maruvan project import projects/ --storage /srv/maruvan/storage
+```
+
+Check the captures from time to time, for example after copying the storage to another
+disk. `maruvan verify` exits with 5 when a file is missing or changed:
+
+```bash
+maruvan verify --all --storage /srv/maruvan/storage --json
+```
+
 ## Run on a schedule
 
 Each run creates a new capture; captures are never overwritten. Until built-in schedules

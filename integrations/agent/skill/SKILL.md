@@ -100,12 +100,15 @@ user is in a hurry or says "just do it".
    `message`, `problems`). Then:
 
    ```bash
+   maruvan verify NAME --json
    maruvan captures show NAME --json
    maruvan export NAME --format wacz -o FILE --json
    ```
 
-   `captures show` returns the manifest: `status` (`complete`, `partial`, `failed`),
-   `stats`, `coverage`. Export only if the user asks for a file to open or share. Formats:
+   `verify` checks the sha256 of every file of the package against its manifests: `valid`
+   is `true`, or `problems` name the `kind` and the file. Exit code 5 means the package is
+   damaged: tell the user and do not export it. `captures show` returns the manifest:
+   `status` (`complete`, `partial`, `failed`), `stats`, `coverage`. Export only if the user asks for a file to open or share. Formats:
    `wacz` for web captures (opens in ReplayWeb.page), `html` for a static view of any capture
    that opens in a browser without Maruvan (`-o` is a folder, or a ZIP if it ends in `.zip`),
    `csv` or `jsonl` for the entities as a table, `bagit` for the whole package as a ZIP. The
@@ -114,9 +117,13 @@ user is in a hurry or says "just do it".
    and size, errors, warnings and the export path.
 
 A project is registered in the storage by default (`--storage PATH` or `MARUVAN_STORAGE`
-choose where; pass the same storage to `captures` and `export`). If the user wants the
-package in a specific folder without the storage, add `--output DIR --no-register` to
-`maruvan run`; then give `captures show` and `export` the capture path instead of NAME.
+choose where; pass the same storage to `verify`, `captures` and `export`). If the user wants
+the package in a specific folder without the storage, add `--output DIR --no-register` to
+`maruvan run`; then give `verify`, `captures show` and `export` the capture path instead of
+NAME. To move a project to another storage or machine, write its file with
+`maruvan project export NAME -o FILE` and add it there with
+`maruvan project import FILE --json`; the project keeps its id, and the next run there adds
+a capture to the same project.
 
 ## 3. Rules
 

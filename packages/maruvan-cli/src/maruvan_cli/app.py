@@ -35,7 +35,7 @@ from maruvan_core.describe import describe as build_describe
 from maruvan_core.describe import tools_info
 from maruvan_core.detect import detect_sync
 from maruvan_core.drafts import choose, draft_project, parse_set_options
-from maruvan_core.errors import MaruvanError, Unavailable, UsageError
+from maruvan_core.errors import ConflictError, MaruvanError, Unavailable, UsageError
 from maruvan_core.events import Emitter, json_lines_sink, utc_now
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import (
@@ -62,6 +62,8 @@ from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
+from maruvan_core.transfer import export_project, import_project
+from maruvan_core.verify import capture_targets, verify_capture
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.telegram import client as telegram
 
@@ -646,6 +648,156 @@ def project_validate(
     if missing or not results:
         raise typer.Exit(int(ExitCode.USAGE))
     if not all_valid:
+        raise typer.Exit(int(ExitCode.INVALID))
+
+
+@project_app.command("export")
+def project_export(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    output: Annotated[
+        Path | None,
+        typer.Option("-o", "--output", help="Write to this file; without it, print the file."),
+    ] = None,
+    force: Annotated[bool, typer.Option("--force", help="Overwrite the output file.")] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Write the stored project file, with its id, to move the project (FR-PRJ-10).
+
+    Captures are not copied. Import the file into another storage with
+    ``maruvan project import``.
+    """
+    try:
+        exported = export_project(Storage(storage or default_storage_root()), name, collection)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if output is not None:
+        if output.exists() and not force:
+            message = f"{output} exists; use --force to overwrite"
+            raise _fail(ConflictError(message), json_output)
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(exported.text, encoding="utf-8")
+        except OSError as exc:
+            message = f"cannot write {output}: {exc.strerror or exc}"
+            raise _fail(UsageError(message), json_output) from None
+    if json_output:
+        document: dict[str, Any] = {
+            "path": str(output) if output else None,
+            "name": exported.name,
+            "collection": exported.collection,
+            "id": exported.id,
+        }
+        if output is None:
+            document["text"] = exported.text
+        _print_json(document)
+    elif output is None:
+        typer.echo(exported.text, nl=False)
+    else:
+        typer.echo(f"written: {output} (project {exported.name}, {exported.id})")
+
+
+@project_app.command("import")
+def project_import(
+    paths: Annotated[
+        list[Path], typer.Argument(help="Project files or directories with project files.")
+    ],
+    force: Annotated[
+        bool, typer.Option("--force", help="Replace a stored copy that was changed since.")
+    ] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Add project files to the storage, keeping their ids (FR-PRJ-10).
+
+    Every file is validated first; an invalid file is not added. A project with another
+    id under the same name, or a stored copy changed since its last run, is a conflict.
+    """
+    files, missing = _collect_project_files(paths)
+    target = Storage(storage or default_storage_root())
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    results = [import_project(target, path, strategies, force=force) for path in files]
+    items = [result.to_dict() for result in results]
+    items += [
+        {
+            "path": str(path),
+            "valid": False,
+            "problems": [Problem("file not found").to_dict()],
+            "conflict": None,
+            "project": None,
+        }
+        for path in missing
+    ]
+    if json_output:
+        _print_json({"storage": str(target.root), "files": items})
+    else:
+        for item in items:
+            for problem in item["problems"]:
+                typer.echo(_format_problem(item["path"], problem), err=True)
+            if item["conflict"]:
+                typer.echo(f"{item['path']}: {item['conflict']}", err=True)
+            elif item["project"]:
+                project = item["project"]
+                typer.echo(
+                    f"imported: {item['path']} as {project['collection']}/{project['name']} "
+                    f"({project['id']})"
+                )
+            else:
+                typer.echo(f"{item['path']}: invalid", err=True)
+        if not items:
+            typer.echo("no project files found", err=True)
+    if missing or not items:
+        raise typer.Exit(int(ExitCode.USAGE))
+    if not all(item["valid"] for item in items):
+        raise typer.Exit(int(ExitCode.INVALID))
+    if any(item["conflict"] for item in items):
+        raise typer.Exit(int(ExitCode.CONFLICT))
+
+
+@app.command("verify")
+def verify_command(
+    targets: Annotated[
+        list[str] | None,
+        typer.Argument(
+            help="Capture ids, project names (all their captures) or paths to capture folders."
+        ),
+    ] = None,
+    every: Annotated[
+        bool, typer.Option("--all", help="Every finished capture in the storage.")
+    ] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Check captures against their BagIt manifests: sha256 of every file (FR-STO-06).
+
+    Exit code 0 when every file matches, 5 when a file is missing, changed or not listed.
+    """
+    try:
+        captures = capture_targets(
+            Storage(storage or default_storage_root()),
+            targets or [],
+            collection=collection,
+            every=every,
+        )
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    reports = [verify_capture(path) for path in captures]
+    valid = all(report.valid for report in reports)
+    if json_output:
+        _print_json({"valid": valid, "captures": [report.to_dict() for report in reports]})
+    else:
+        for report in reports:
+            for problem in report.problems:
+                where = f"{problem.path}: " if problem.path else ""
+                typer.echo(f"{report.path}: {problem.kind}: {where}{problem.message}", err=True)
+            status = "ok" if report.valid else f"{len(report.problems)} problem(s)"
+            size = human_bytes(report.bytes)
+            typer.echo(f"{report.path}: {status} ({report.files} files, {size})")
+        if not reports:
+            typer.echo("no finished captures to verify")
+    if not valid:
         raise typer.Exit(int(ExitCode.INVALID))
 
 
