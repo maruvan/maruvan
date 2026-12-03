@@ -1,0 +1,219 @@
+# Logins and client certificates
+
+Most strategies save what anyone can see without a login. Four kinds of credentials let
+Maruvan go further:
+
+- a **browser profile** with your login to a site, for `web.page.browser`
+  ([ADR-0018](../adr/0018-browser-profiles.md));
+- a **TLS client certificate** for sites that ask for one
+  ([ADR-0021](../adr/0021-client-certificates.md));
+- a **WordPress application password** for `cms.wordpress.api`;
+- an **API key**, such as a Google API key for `cloud.gdrive.public`.
+
+Profiles and certificates live on this computer, in folders that only your OS user can open
+(mode 0700). Application passwords and API keys are not stored at all: they come from an
+environment variable at run time. Project files refer to credentials by name, as `kind:name`; secrets
+never go into project files, logs, WARC or packages.
+
+## The rules
+
+1. **No secrets in project files.** A project lists references such as
+   `browser_profile:work` in `credentials`. A URL with a password in `target.url` or in an
+   option is refused. Headers with secrets (`Authorization`, `Proxy-Authorization`,
+   `X-Api-Key`, `Cookie`, `Set-Cookie`) are refused in `network.headers`.
+2. **Environment variables are fine.** String fields accept `${VAR}` and
+   `${VAR:-default}`. The copy of the project kept in each package has `${VAR}` as written,
+   not the value.
+3. **Only listed credentials are used.** A strategy gets only the references the project
+   lists in `credentials`.
+4. **Cookies are masked when credentials are used.** Under `network.mask_cookies: auto`
+   (the default), a capture that lists credentials, or uses a URL with a secret, masks the
+   values of `Cookie` and `Set-Cookie` in WARC. `always` masks them in every capture. A
+   capture without credentials keeps cookies as they are, so the archive replays like the
+   original ([ADR-0016](../adr/0016-cookie-masking.md)).
+5. **Use an account made for archiving.** A capture contains what the account sees,
+   including personal data of other people. `maruvan export` warns when a capture was made
+   with credentials.
+
+## Browser profiles
+
+A browser profile is a separate browser data folder where you log in to a site yourself.
+Maruvan never sees the password. The profile keeps the login between runs, including
+session cookies that a browser would drop on restart.
+
+### Log in
+
+Logging in needs the `browser` extra, an installed Chrome, Edge or Chromium and a desktop
+session with a visible window. See [installation](../getting-started/installation.md).
+
+```bash
+maruvan auth login browser --label work --url https://example.org/login
+```
+
+A browser window opens with the profile `browser_profile:work`. Log in, then close the
+window. The command waits until you close it, or until `--timeout` seconds pass (default
+1800; `0` means no limit). `--browser` picks `auto`, `chrome`, `msedge` or `chromium`.
+
+When it finishes, the command prints what to add to the project file.
+
+### Use it in a project
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-members-area
+title: Example members area
+description: Pages of the members area of example.org, recorded with a login.
+target:
+  url: https://example.org/members/
+  type: web.page
+  scope: page
+credentials:
+  - browser_profile:work
+strategy:
+  id: web.page.browser
+  options:
+    profile: browser_profile:work
+```
+
+The profile must be both listed in `credentials` and named in the `profile` option. A
+profile that is named but not listed is refused, so cookies are always masked when a login
+is used. Only one browser can use a profile at a time.
+
+Today only `web.page.browser` uses browser profiles.
+
+## Client certificates
+
+Some portals ask the client for a TLS certificate. Add the certificate and its key once:
+
+```bash
+maruvan auth add client_cert --label portal --cert portal.pem --key portal-key.pem --host portal.example.org
+```
+
+- `--cert`: the PEM certificate, with the chain if needed.
+- `--key`: the PEM private key, unless it is in the `--cert` file.
+- `--host`: a site the certificate is for; repeat for several hosts. `*.example.org` covers
+  the subdomains.
+- `--replace`: replace an existing certificate with the same label.
+
+The pair is checked and copied into the credentials folder. The certificate is sent only to
+its hosts, even if another server asks for it.
+
+An encrypted key keeps its passphrase out of Maruvan. The command asks for it once to check
+the key. For each run, set the variable `MARUVAN_CRED_<NAME>`, where `<NAME>` is the label
+in upper case with other characters replaced by `_`. Read it without echo, so it stays
+out of the shell history:
+
+```bash
+read -rs MARUVAN_CRED_PORTAL && export MARUVAN_CRED_PORTAL
+```
+
+List the certificate in the project:
+
+```yaml
+credentials:
+  - client_cert:portal
+```
+
+The certificate is used by strategies that work over Maruvan's HTTP layer, such as
+`web.site.http`, `file.http` and the wiki strategies. Browser strategies and `storage.ftp`
+do not use it yet. The `warcinfo` record and the manifest name the reference and its hosts,
+not the subject of the certificate.
+
+## WordPress application passwords
+
+`cms.wordpress.api` can read data that is closed to anonymous readers with an application
+password of a WordPress account (Users → Profile → Application Passwords in WordPress).
+Maruvan does not store it: the secret comes from the environment of each run.
+
+1. Create the application password for a separate account with the least role that can
+   read what you need. The run warns about this, since wparc gets all the rights of the
+   account.
+2. Before the run, put `LOGIN:PASSWORD` into the variable `MARUVAN_CRED_<NAME>`, where
+   `<NAME>` is the name in upper case with other characters replaced by `_`. Read it
+   without echo:
+
+   ```bash
+   read -rs MARUVAN_CRED_BLOG && export MARUVAN_CRED_BLOG
+   ```
+
+   Or put the line into a file only you can read and set `MARUVAN_CRED_BLOG_FILE` to its
+   path.
+3. Name it in the strategy options and list it in the project:
+
+   ```yaml
+   credentials:
+     - app_password:blog
+   strategy:
+     id: cms.wordpress.api
+     options:
+       app_password: app_password:blog
+   ```
+
+The password is sent only over HTTPS. When the variable is not set, `maruvan run` exits with
+code 4 and names the variable. wparc gets the login through a temporary netrc file, never
+in its command line.
+
+## API keys
+
+`cloud.gdrive.public` works without a key, but a Google API key gives complete folder
+listings, sizes before the run and checked checksums. Maruvan does not store the key.
+
+1. Create an API key in a Google Cloud project with the Drive API enabled.
+2. Before the run, put the key into `MARUVAN_CRED_<NAME>`, read without echo:
+
+   ```bash
+   read -rs MARUVAN_CRED_DRIVE && export MARUVAN_CRED_DRIVE
+   ```
+
+   Or set `MARUVAN_CRED_DRIVE_FILE` to a file with the key.
+3. List it in the project:
+
+   ```yaml
+   credentials:
+     - api_key:drive
+   ```
+
+   In `mode: auto` (the default) the strategy takes the only `api_key` reference of
+   `credentials`; the option `api_key: api_key:drive` names it explicitly.
+
+The key goes to Google as the `key=` query parameter and is masked in WARC and messages.
+When the variable is not set, `maruvan run` exits with code 4 and names the variable.
+
+## List and remove
+
+```bash
+maruvan auth list
+```
+
+`maruvan auth list` shows browser profiles and client certificates with their non-secret
+details (hosts, expiry, dates), never the secrets. Application passwords and API keys live
+in the environment, so it does not show them.
+
+```bash
+maruvan auth logout browser_profile:work
+```
+
+`maruvan auth logout` deletes a profile with its login, or a certificate, from this
+computer. It accepts `browser_profile:NAME`, `client_cert:NAME` or a bare profile name. It
+does not end the session on the site: log out on the site first if that matters.
+
+## Where credentials live
+
+By default, in the `credentials` folder of the Maruvan user data folder; the variable
+`MARUVAN_CREDENTIALS_DIR` moves it. See
+[storage and environment](../reference/storage-and-environment.md).
+
+## Not supported yet
+
+Telegram sessions, OAuth tokens, API keys of other services, `cookies.txt` import and
+logins for other strategies (FTP accounts, password-protected Nextcloud shares) are
+described in the [technical specification](../02-technical-specification.md) (in Russian).
+They are not built yet, see the [roadmap](../roadmap.md).
+
+## Related
+
+- [Websites and web pages](websites.md)
+- [Safety and ethics](../concepts/safety-and-ethics.md)
+- [Project file: `credentials`](../reference/project-file.md#credentials)
+- [`maruvan auth login`](../reference/cli.md#maruvan-auth-login)

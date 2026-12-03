@@ -1,0 +1,326 @@
+# Command line
+
+The `maruvan` command is the main interface of Maruvan in release 0.1. This page lists every
+command and option of the current development version. `maruvan COMMAND --help` prints the
+same from the installed version.
+
+Rules that hold for every command:
+
+- `--json` prints one machine-readable JSON document to stdout. Without it, results go to
+  stdout and human messages (progress, warnings, errors) to stderr.
+- Exit codes are stable: see [Machine interface](machine-interface.md#exit-codes).
+- `--storage DIR` (or `MARUVAN_STORAGE`) selects the storage root where a command reads or
+  writes captures: see [Storage and environment](storage-and-environment.md).
+
+## Global options
+
+These go before the command (`maruvan -v run …`); `maruvan run` also accepts them after
+the command.
+
+| Option | Meaning |
+|---|---|
+| `-v`, `--verbose` | Show every saved URL and other details |
+| `-q`, `--quiet` | Show only errors |
+| `--debug` | Show HTTP requests, debug logs and tracebacks |
+| `--install-completion` | Install shell completion for the current shell |
+| `--show-completion` | Print the completion script |
+| `--help` | Show help and exit |
+
+## maruvan version
+
+Show the version of Maruvan, the project formats it reads, the plugin API version and the
+Python version.
+
+```bash
+maruvan version --json
+```
+
+| Option | Meaning |
+|---|---|
+| `--json` | Machine-readable output |
+
+## maruvan describe
+
+Describe this installation for AI agents and scripts: installed strategies with their
+option schemas, project formats, exit codes, event types, network defaults and JSON
+Schemas. Without `--json` it lists the strategies.
+
+```bash
+maruvan describe --json
+```
+
+| Option | Meaning |
+|---|---|
+| `--json` | The full description (schema `describe`); see [Machine interface](machine-interface.md#describe) |
+
+## maruvan detect
+
+Recognize what is behind links: resource candidates and the strategies that can save each
+of them, with the recommended one marked.
+
+```bash
+maruvan detect https://example.org/ @example_channel
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `URLS…` | Links, plain domains or `@telegram_names`; one or more |
+| `--json` | The detection result (schema `detection`); a list when several links are given |
+
+Detection makes a small, bounded number of requests per link. It exits with code 2 if a
+link cannot be checked.
+
+## maruvan project new
+
+Create a project file from a link: detect the resource, choose a strategy and draft
+`project.yaml`.
+
+```bash
+maruvan project new https://example.org/ --name example-org -o project.yaml
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `URL` | Link to the resource |
+| `--name NAME` | Machine name of the project (lowercase Latin letters, digits, hyphens); by default made from the title or the host |
+| `--title TEXT` | Title; by default from detection |
+| `--description TEXT` | Description; by default a draft to refine |
+| `--collection NAME` | Collection of the project |
+| `--strategy ID` | Use this strategy |
+| `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page` |
+| `--set KEY=VALUE` | A strategy option; repeat for several. Values are parsed as YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
+| `--policy recommended` | When several strategies apply, take the recommended one |
+| `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout |
+| `--force` | Overwrite the output file |
+| `--json` | Print the path, the text, the strategy, the chosen candidate and problems |
+
+When several strategies apply and neither `--strategy` nor `--policy` is given, the command
+lists them and exits with code 2. An existing output file without `--force` is exit code 6.
+
+## maruvan project validate
+
+Check project files against the project format and the options schema of their strategy.
+Each problem names the file, the line and the field.
+
+```bash
+maruvan project validate project.yaml campaigns/
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PATHS…` | Project files, or folders that contain project files |
+| `--json` | Problems as JSON |
+
+Exit code 5 means at least one file is invalid.
+
+## maruvan run
+
+Run a project: save the resource into a new capture package.
+
+```bash
+maruvan run project.yaml
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PATH` | Project file (`project.yaml`) |
+| `--storage DIR` | Storage root (env `MARUVAN_STORAGE`) |
+| `--output DIR` | Write the package to this folder instead of the storage; needs `--no-register` |
+| `--no-register` | Do not add the project to the storage |
+| `--dry-run` | Print the plan and the estimate as JSON; download nothing |
+| `--force` | Replace the stored copy of the project even if it was changed since the last run |
+| `--fresh` | Start a new capture instead of resuming an interrupted one |
+| `--progress text\|json\|none` | Events on stderr: `text` (the default; `none` with `--json`), `json` lines or nothing |
+| `--policy recommended` | When the project has no `strategy.id` and several strategies apply, take the recommended one |
+| `-v`, `-q`, `--debug` | Output detail, as the global options |
+| `--json` | Print the result: exit code, message, capture path, project folder, manifest, plan, problems |
+
+What `run` does:
+
+1. Validates the project file and substitutes `${VAR}` values from the environment.
+2. Registers the project in the storage, or updates its stored copy. If the stored copy was
+   changed elsewhere since the last run, it stops with exit code 6 unless `--force` is
+   given.
+3. Chooses a strategy by detection if the project has no `strategy.id`, and writes the
+   choice into the stored copy.
+4. Resumes an interrupted capture of the project if there is one, or starts a new one.
+5. Writes the package to a `.partial` folder and renames it when done.
+
+Exit codes: 0 complete; 3 partial (the capture stopped early, for example at a limit; see
+`coverage` in the manifest); 4 a required external tool is missing; 5 invalid project;
+6 conflict or the project is already running; 7 blocked by the source; 130 interrupted
+with Ctrl+C. Run the same command again to resume after 7 or 130.
+
+## maruvan captures list
+
+List the captures of a project, newest last, including interrupted ones.
+
+```bash
+maruvan captures list example-org
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PROJECT` | Project name |
+| `--storage DIR` | Storage root |
+| `--collection NAME` | Collection, when the name is not unique |
+| `--json` | Captures as JSON |
+
+## maruvan captures show
+
+Show a summary of a capture: id, path, status, strategy, start and end times, bytes,
+entities and whether it has a web part. With `--json`, print its provenance manifest
+(`maruvan.json`).
+
+```bash
+maruvan captures show example-org
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `CAPTURE` | Capture id, project name (its latest capture) or a path to a capture folder |
+| `--storage DIR` | Storage root |
+| `--collection NAME` | Collection |
+| `--json` | The manifest as JSON |
+
+## maruvan captures queue
+
+Show the URL queue of a running or interrupted crawl, to spot a crawler trap such as an
+endless calendar. Works for `web.site.http`; the queue exists only until the capture
+finishes.
+
+```bash
+maruvan captures queue example-org --group-by prefix
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGET` | Project name (its latest unfinished capture) or a capture path |
+| `--status STATUS` | Only URLs with this status: `queued`, `active`, `done`, `failed` or `skipped` |
+| `--host HOST[:PORT]` | Only URLs of this host |
+| `--group-by host\|prefix` | A summary by host or by path prefix instead of single URLs |
+| `--limit N` | URLs or groups to show (default 50) |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | Machine-readable output |
+
+## maruvan export
+
+Export a capture: to a single file, or to a static HTML view.
+
+```bash
+maruvan export example-org --format wacz -o example-org.wacz
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGET` | Capture id, project name (its latest capture) or a path |
+| `--format FORMAT` | `wacz` for web captures; `bagit` (a ZIP of the whole package, the default) for any capture; `jsonl` or `csv` for normalized entities; `html` for a static HTML view |
+| `-o`, `--output PATH` | Output file. For `html`, a folder, or a ZIP if the path ends in `.zip`. By default `<project>-<timestamp>.<wacz\|zip\|jsonl\|csv>`, or a folder `<project>-<timestamp>-view`, in the current folder. Never inside the capture |
+| `--files` / `--no-files` | `html` only: copy the media and files the entities point to into the view (the default) or leave them out |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `path`, `format`, `bytes`, `capture`, `warnings` |
+
+Before exporting a capture made with credentials, or an import of a personal archive
+(`import.mail`, `import.google.takeout`), the command warns that it may contain personal
+data of other people. What each format holds: [Export](../guides/export.md).
+
+## maruvan tools status
+
+Show the external tools that strategies run as separate programs (such as `readpst`,
+`wparc`, `ydiskarc`): whether each one is installed, its version and source, its license,
+how to install it and which strategies use it.
+
+```bash
+maruvan tools status
+```
+
+```bash
+maruvan tools status readpst --json
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | One tool; all tools by default |
+| `--json` | Machine-readable output, with the managed tools folder in `tools_dir` |
+
+Tools are looked up in the managed tools folder (see
+[Storage and environment](storage-and-environment.md#tools-folder)), then on `PATH`.
+Maruvan never installs a tool by itself. With `NAME` of a tool that is not usable, the exit
+code is 4. A strategy whose required tool is missing does not start: `maruvan run` exits
+with code 4 and the install hint.
+
+## maruvan auth login
+
+Log in to a site in a visible browser with a separate profile. You type the password
+yourself; Maruvan never sees it. The command waits until you close the browser window.
+
+```bash
+maruvan auth login browser --label work --url https://example.org/login
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `KIND` | What to log in to: `browser` |
+| `--label NAME` | Profile name; projects refer to it as `browser_profile:NAME` (default `main`) |
+| `--url URL` | Page to open, such as the login page |
+| `--browser auto\|chrome\|msedge\|chromium` | Which browser to use (default `auto`: Chrome, then Edge, then Chromium for Playwright) |
+| `--timeout SECONDS` | Close the browser after this time; `0` means no limit (default 1800) |
+| `--json` | Machine-readable output |
+
+Needs browser support: see [Installation](../getting-started/installation.md#optional-browser-recording).
+
+## maruvan auth add
+
+Add a TLS client certificate for sites that ask for one. The certificate and key are copied
+into a folder only your OS user can open and are sent only to the given hosts.
+
+```bash
+maruvan auth add client_cert --label portal --cert portal.pem --key portal.key --host portal.example.org
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `KIND` | What to add: `client_cert` |
+| `--label NAME` | Name; projects refer to it as `client_cert:NAME` (default `main`) |
+| `--cert FILE` | PEM certificate, with the chain if needed |
+| `--key FILE` | PEM private key, unless it is in the `--cert` file |
+| `--host HOST` | A site the certificate is for; repeat for several |
+| `--replace` | Replace an existing certificate with this name |
+| `--json` | Machine-readable output |
+
+The passphrase of an encrypted key is not stored. Give it in the environment variable
+`MARUVAN_CRED_<NAME>` for each run; the command asks for it only to check the key.
+
+## maruvan auth list
+
+List the credentials of this computer — browser profiles and client certificates — without
+their secrets.
+
+```bash
+maruvan auth list
+```
+
+| Option | Meaning |
+|---|---|
+| `--json` | Machine-readable output |
+
+## maruvan auth logout
+
+Delete a browser profile with its login, or a client certificate, from this computer. The
+session on the site itself is not ended: log out on the site first if that matters.
+
+```bash
+maruvan auth logout browser_profile:work
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | `browser_profile:NAME`, `client_cert:NAME` or a bare profile name |
+| `--json` | Machine-readable output |
+
+## Planned commands
+
+The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
+describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
+batch creation of projects from a list of links, `project export` and `project import`,
+`verify`, `reindex`, `view`, `tools install` and `tools update`, a scheduler and the server.

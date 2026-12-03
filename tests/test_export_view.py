@@ -191,6 +191,18 @@ def test_fr_exp_05_html_view_of_a_telegram_channel(telegram: Path, tmp_path: Pat
     assert marker["entities"] == len(read_entities(telegram)) and marker["files"] == 4
 
 
+def test_html_view_to_a_relative_folder(
+    telegram: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-EXP-05: `-o view` relative to the current folder prints a file URI to open."""
+    monkeypatch.chdir(tmp_path)
+    code, stdout, _ = invoke("export", str(telegram), "--format", "html", "-o", "channel-view")
+    assert code == 0, stdout
+    index = (tmp_path / "channel-view" / "index.html").resolve()
+    assert index.is_file()
+    assert f"open: {index.as_uri()}" in stdout
+
+
 def test_html_view_as_zip(telegram: Path, tmp_path: Path) -> None:
     out = tmp_path / "channel-view.zip"
     code, stdout, _ = invoke("export", str(telegram), "--format", "html", "-o", str(out))

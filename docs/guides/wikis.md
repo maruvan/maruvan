@@ -1,0 +1,147 @@
+# Wikis
+
+A web copy shows how a wiki looked. A wiki strategy saves what the wiki is made of: the
+source text of every page, its old revisions with authors and dates, uploaded files and,
+where the engine has them, comments. Maruvan talks to the API of the engine as an anonymous
+reader ([ADR-0019](../adr/0019-wiki-strategies.md)).
+
+| Engine | Strategy | Through |
+|---|---|---|
+| MediaWiki 1.16 and newer | `wiki.mediawiki.api` | Action API (`api.php`) |
+| DokuWiki | `wiki.dokuwiki.api` | Export actions any reader may use (`doku.php?do=export_raw` and others) |
+| Confluence Server, Data Center and Cloud | `wiki.confluence.api` | REST API v1, or v2 for Atlassian Cloud |
+| XWiki | `wiki.xwiki.api` | REST API (`/rest`) |
+| Wiki.js 2.x | `wiki.wikijs.graphql` | GraphQL |
+
+## When to choose a wiki strategy
+
+- You need the sources and the history, not only the rendered pages.
+- You want to restore the wiki: the MediaWiki strategy writes an XML dump that MediaWiki
+  imports.
+
+A wiki strategy does not keep the look of pages. For the look, crawl the wiki with
+`web.site.http` as well, in a second project. Detection offers both; the wiki strategy is
+recommended.
+
+## Quick example
+
+```bash
+maruvan detect https://wiki.example.org/
+```
+
+`maruvan detect` reads the page once, recognizes the engine by its markers and checks that
+the API answers without a login. The candidate type is `website.mediawiki`,
+`website.dokuwiki`, `website.confluence`, `website.xwiki` or `website.wikijs`.
+
+Both the wiki strategy and `web.site.http` apply, so choose one:
+
+```bash
+maruvan project new https://wiki.example.org/ --policy recommended -o project.yaml
+```
+
+```bash
+maruvan run project.yaml
+```
+
+## A project file
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-wiki
+title: Example Wiki
+description: All pages of wiki.example.org with their history and uploaded files.
+target:
+  url: https://wiki.example.org/wiki/Main_Page
+  type: website.mediawiki
+  scope: site
+strategy:
+  id: wiki.mediawiki.api
+  options:
+    history: true
+    files: true
+    xml_dump: true
+    namespaces: [0, 6, 14]   # articles, files, categories
+```
+
+## Options shared by all wiki strategies
+
+| Option | Default | Meaning |
+|---|---|---|
+| `history` | `true` | Save every revision of each page; `false` saves only the current one |
+| `max_revisions` | `0` | Newest revisions saved per page; `0` means all |
+| `files` | `true` | Download uploaded files: images, media, attachments |
+| `max_file_bytes` | 500 MB | Larger files are listed in `files.jsonl` but not downloaded |
+| `payload_policy`, `payload_threshold` | `auto`, 100 MB | Where file bodies go: see [large captures](large-captures.md#where-big-files-go) |
+| `max_pages`, `max_bytes`, `max_duration` | 10000, 5 GB, `12h` | Limits; a capture that reaches one ends as `partial` |
+
+MediaWiki reads the history in batches; DokuWiki, Confluence and XWiki make a separate
+request for each old revision. On a big wiki with a long history, `history: false` or
+`max_revisions` makes the capture much faster.
+
+## Engine-specific options
+
+- **MediaWiki** ([reference](../reference/strategies.md#wikimediawikiapi)): `api_url` (found
+  from the start page when empty), `namespaces` as numbers, `xml_dump` (on by default) — a
+  MediaWiki XML dump that `importDump.php` loads, `logs` — the public log of moves,
+  deletions, uploads and blocks.
+- **DokuWiki** ([reference](../reference/strategies.md#wikidokuwikiapi)): `base_url` (the
+  folder with `doku.php`), `namespaces` such as `wiki` or `projects:2024`. The remote API
+  of DokuWiki is closed to anonymous users by default, so the strategy uses the index,
+  revisions, raw export and media actions that any reader can call.
+- **Confluence** ([reference](../reference/strategies.md#wikiconfluenceapi)): `base_url`
+  with the context path, such as `https://example.atlassian.net/wiki`; `spaces` by key
+  (empty: the space of the start URL, else all); `blog_posts`, `comments`; `api_version`
+  (`auto` takes v2 for Atlassian Cloud, else v1). Pages are saved in the storage format
+  (XHTML) with versions, labels and attachments. Only spaces open to anonymous users are
+  visible.
+- **XWiki** ([reference](../reference/strategies.md#wikixwikiapi)): `rest_url`, `wiki`,
+  `spaces` with their nested spaces, `objects` (on by default) — blog posts, comments, tags
+  and application data that many XWiki applications keep outside the page text.
+- **Wiki.js** ([reference](../reference/strategies.md#wikiwikijsgraphql)): `base_url`,
+  `comments`, `rendered`. What a guest may read depends on the Guests group: without
+  `read:source` the rendered HTML is saved instead of the source; without `read:history`
+  only the current version is saved. A missing right is noted once in `site.json`.
+
+## What you get
+
+```
+data/
+├── api/api-*.warc.gz            every API exchange
+├── wiki/site.json               what the API says about the wiki: name, version, namespaces or spaces
+├── wiki/pages.jsonl             one line per page
+├── wiki/revisions.jsonl.gz      one line per saved revision, with its source text
+├── wiki/files.jsonl             one line per uploaded file
+├── wiki/dump.xml.gz             MediaWiki only, with xml_dump: true
+├── wiki/logs.jsonl.gz           MediaWiki only, with logs: true
+├── files/                       the uploaded files
+└── normalized/entities.jsonl.gz
+```
+
+To load a MediaWiki dump into another wiki, unpack it and run the maintenance script of
+that wiki:
+
+```bash
+gunzip -k dump.xml.gz
+```
+
+```bash
+php maintenance/importDump.php dump.xml
+```
+
+The captures are resumable: an interrupted run continues with the pages and files that are
+not saved yet. See [interrupted and large captures](large-captures.md).
+
+## Limits
+
+- Anonymous access only: content behind a login is not saved.
+- The look of pages (skins, rendered HTML) is not saved, except the rendered HTML of
+  Wiki.js. Crawl the wiki with `web.site.http` for it.
+- Other wiki engines and documentation platforms are described in the
+  [strategy catalog](../03-strategies.md) (in Russian); they are not built yet.
+
+## Related
+
+- [Websites and web pages](websites.md)
+- [Strategy catalog, section 1.10](../03-strategies.md) (in Russian)
+- [ADR-0019: wiki strategies](../adr/0019-wiki-strategies.md) (in Russian)

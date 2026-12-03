@@ -1,0 +1,374 @@
+# Websites and web pages
+
+Two strategies save the web, and a third saves the data of WordPress sites:
+
+- `web.site.http` crawls a website over HTTP, without JavaScript. It follows links and
+  saves pages with their styles, scripts, images and fonts. It is fast and polite and works
+  for most sites.
+- `web.page.browser` records pages in a real browser (an installed Chrome, Edge or
+  Chromium). It saves what JavaScript builds, lazy loading and media, takes a full-page
+  screenshot and can log in with a browser profile. It saves only the pages you list and
+  does not follow links.
+- `cms.wordpress.api` saves posts, pages, comments and media of a WordPress site through
+  its REST API, as data rather than as pages.
+
+The first two write WARC files in the WACZ layout, so a capture opens in any web archive player and
+exports to WACZ without repacking.
+
+## Which one to choose
+
+| Situation | Strategy |
+|---|---|
+| A site, a section or a blog; pages are plain HTML | `web.site.http` |
+| A big site: thousands of pages, resume after a stop | `web.site.http` |
+| Content appears only after scripts run, or on scroll | `web.page.browser` |
+| You need a screenshot or a PDF of the page | `web.page.browser` |
+| The page needs your login | `web.page.browser` with a [browser profile](logins-and-certificates.md) |
+| The posts, pages and comments of a WordPress site as data | `cms.wordpress.api` |
+
+For a link to a site, detection offers `web.site.http`. For a link to a single page, both
+apply; `web.page.browser` is recommended when Playwright is installed.
+
+For a WordPress site, detection offers `web.site.http` and `cms.wordpress.api`; see
+[a WordPress site as data](#a-wordpress-site-as-data-cmswordpressapi). Wikis have their own
+strategies: see [wikis](wikis.md).
+
+## Crawl a website: `web.site.http`
+
+### Quick example
+
+```bash
+maruvan detect https://example.org/
+```
+
+```bash
+maruvan project new https://example.org/ -o project.yaml
+```
+
+```bash
+maruvan run project.yaml --dry-run
+```
+
+```bash
+maruvan run project.yaml
+```
+
+`--dry-run` downloads no pages. It reads `robots.txt` and sitemaps and prints the plan as
+JSON: the crawl rules after expansion (scope, hosts, ignore sets, limits) and warnings such
+as a long `Crawl-delay`.
+
+### A project file
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-news
+title: Example News
+description: The news section of example.org, with images.
+target:
+  url: https://example.org/news/
+  type: website
+  scope: site
+strategy:
+  id: web.site.http
+  options:
+    scope: prefix          # only URLs under https://example.org/news/
+    max_pages: 5000
+    max_bytes: 10GB
+    exclude:
+      - "\\?print=1$"
+    skip_types: [video, disk_image]
+network:
+  robots_policy: pages
+  per_host_rps: 1
+```
+
+All options with their defaults: [strategy reference](../reference/strategies.md#websitehttp).
+
+### Scope
+
+`scope` decides which URLs belong to the crawl. The start URL, extra `seeds` and the
+targets of their redirects define it.
+
+| `scope` | What is crawled |
+|---|---|
+| `page` | Only the start URLs and their requisites |
+| `prefix` | URLs on the same host whose path starts with the start folder |
+| `host` | The whole host of the start URL |
+| `domain` | The domain with all its subdomains (`www.` is dropped) |
+| `auto` (default) | `page` when the target scope is `page`, otherwise `host` |
+
+Narrow the scope further with `include` and `exclude`: Python regular expressions searched
+in the URL. `max_depth` limits the link depth from the start URLs (`0` means unlimited).
+
+More start URLs:
+
+- `seeds`: a list of extra start URLs.
+- `seeds_file`: a file next to `project.yaml`, one URL per line, `#` starts a comment.
+- Numeric ranges in start URLs: `https://example.org/page/{1..50}` expands to 50 URLs;
+  `{001..100}` keeps the zeros. All start URLs together may not exceed `max_pages`.
+
+`use_sitemaps` (on by default) adds the URLs of `sitemap.xml` and of the sitemaps listed in
+`robots.txt`.
+
+`external_links: depth1` also saves the pages of other sites that the crawled pages link
+to, one hop away. Requisites from other hosts (CDN images, fonts) are saved by default
+(`external_requisites: true`); `requisites_depth` limits the hops from a page to its
+requisites such as CSS imports and frames.
+
+### robots.txt and politeness
+
+`network.robots_policy` applies to every web strategy ([ADR-0006](../adr/0006-robots-policy.md)):
+
+| Value | Meaning |
+|---|---|
+| `pages` (default) | Pages follow `robots.txt`; requisites of allowed pages (images, CSS, scripts) are always fetched |
+| `all` | Pages and requisites follow `robots.txt` |
+| `ignore` | `robots.txt` is not applied |
+
+With `pages` and `all`, `Crawl-delay` is honored, capped at 30 seconds. When `robots.txt`
+disallows a start URL, the run stops with exit code 2 and saves nothing; set
+`save_disallowed_seeds: true` (or `network.robots_policy: ignore`) to save it.
+
+Requests to one host are limited: by default 2 requests per second and 2 connections
+(`network.per_host_rps`, `network.per_host_connections`). Responses with the statuses of
+`retry_statuses` (default 429, 500, 502, 503, 504) are retried later in the crawl, after
+`Retry-After` (up to 10 minutes) or a growing backoff. `network.jitter` adds a random share
+to the interval between requests. More in [safety and ethics](../concepts/safety-and-ethics.md).
+
+### Traps and noise
+
+A crawl can fall into an endless calendar, a faceted search or a session id in every link.
+Maruvan guards against that:
+
+- URLs longer than 2048 characters, paths deeper than 20 segments and a segment repeated
+  three times in a row are skipped as traps.
+- `max_query_variants` (default 100) limits the query strings of one path.
+- `ignore_sets` are named lists of URL patterns that are never fetched. The default is
+  `[global, nosortedindex]`. Built-in sets, taken from grab-site: `coppermine`, `facebook`,
+  `forums`, `global`, `imdb`, `mediawiki`, `meetupeverywhere`, `nogravatar`, `noonion`,
+  `nosortedindex`, `pinterest`, `reddit`, `singletumblr`, `twitter`, `youtube`. An entry
+  ending in `.yaml` is your own set in a file next to `project.yaml`. `[]` turns them off.
+- `strip_session_ids` removes ids such as `;jsessionid=`; `strip_params` removes query
+  parameters by name pattern (default: `utm_*`, `fbclid`, `gclid`, `yclid`, `_openstat`).
+- `dupe_detection` does not follow the links of a page whose content repeats an earlier
+  page. Directory listings are never treated as copies.
+
+To see what a running or interrupted crawl is doing, look at its queue:
+
+```bash
+maruvan captures queue example-news --group-by prefix
+```
+
+See [interrupted and large captures](large-captures.md#look-inside-the-crawl-queue).
+
+### Content options
+
+- `remote_encoding`: the encoding of HTML pages. `auto` follows the HTML standard: byte
+  order mark, the `Content-Type` header, `<meta>`, a guess. Set a label such as
+  `windows-1251` for old sites that declare it wrong.
+- `skip_types` and `accept_types`: categories (`video`, `audio`, `archive`, `disk_image`,
+  `executable`), MIME types such as `image/*` or extensions such as `.iso`. With
+  `accept_types`, only those types are saved besides HTML pages.
+- `max_file_bytes` (default 500 MB): a larger body is cut and marked truncated in WARC.
+- `stream_limit` (default `60s`): endless audio and video streams are cut after this time.
+- `js_link_extraction` (on by default) takes URL-like strings from JavaScript that fall
+  inside the scope.
+- `escaped_fragment`: for old AJAX sites, fetches `#!` URLs as `?_escaped_fragment_=`.
+- `max_retries` (default 2) and `retry_statuses`: timeouts, network errors and the listed
+  statuses are retried later in the crawl.
+- `concurrency` (default 4): parallel workers; the per-host limits still apply.
+- `hooks`: crawl hooks from plugins, by entry point name. A hook may only slow the crawl
+  down, never speed it up.
+
+Identical bodies inside one capture are stored once: later copies become WARC `revisit`
+records.
+
+### What you get
+
+```
+data/
+├── web/
+│   ├── archive/maruvan-<time>-00000-<capture id>.warc.gz
+│   ├── indexes/index.cdxj
+│   ├── pages/pages.jsonl
+│   ├── logs/crawl.log.tsv     fetched and failed URLs
+│   ├── logs/skipped.tsv       URLs not saved and why
+│   ├── datapackage.json
+│   └── datapackage-digest.json
+└── normalized/entities.jsonl.gz
+```
+
+See [the capture package](../concepts/capture-package.md) and [export](export.md).
+
+### Limits
+
+- No JavaScript: content that scripts build is not saved. Use `web.page.browser` for such
+  pages.
+- No login. Credentials for `web.site.http` are limited to
+  [client certificates](logins-and-certificates.md#client-certificates).
+- Defaults stop a crawl at 10,000 pages, 5 GB or 12 hours (`max_pages`, `max_bytes`,
+  `max_duration`). A crawl stopped by a limit is finished as `partial`, exit code 3.
+- A site that cannot be reached (refused connection, DNS failure, an untrusted
+  certificate) ends the run with exit code 8 and nothing is saved. If some pages were saved
+  before its host gave up, the capture is `partial` (exit code 3) and
+  `coverage.unreachable_hosts` names the host. For a certificate of a private CA, set
+  `network.ca_bundle`.
+
+## Record pages in a browser: `web.page.browser`
+
+### Setup
+
+The strategy needs the optional `browser` extra (Playwright) and a browser. It uses an
+installed Chrome, then Edge, then Chromium for Playwright, and never downloads a browser by
+itself. Without them the strategy stays listed and says what to install. See
+[installation](../getting-started/installation.md).
+
+### A project file
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-dashboard
+title: Example dashboard
+description: The public dashboard of example.org, rendered by JavaScript.
+target:
+  url: https://example.org/dashboard
+  type: web.page
+  scope: page
+strategy:
+  id: web.page.browser
+  options:
+    urls:
+      - https://example.org/dashboard/regions
+    viewport: 1920x1080
+    pdf: true
+    expand_selectors: ["button.show-more"]
+```
+
+All options: [strategy reference](../reference/strategies.md#webpagebrowser).
+
+### Options that matter
+
+- `urls`: more pages of the same capture besides the target URL.
+- `wait_timeout` (default 30 s): how long to wait for the load and a quiet network.
+- `autoscroll` and `scroll_timeout`: scroll down until the page stops growing.
+- `expand_selectors`: CSS selectors of "show more" buttons, clicked until nothing new
+  appears.
+- `play_media` (on by default): starts video and audio so their files are saved whole.
+- `viewport`: `desktop` (1366x768), `mobile` or `WIDTHxHEIGHT`.
+- `screenshot` (on by default): a full-page PNG and a WebP thumbnail.
+- `pdf`: a PDF of each page; works only in a headless browser.
+- `dom_snapshot`: the rendered DOM as one HTML file, without scripts.
+- `headful`: shows the browser window.
+- `browser`: `auto`, `chrome`, `msedge` or `chromium`.
+- `profile`: a browser profile with a login, `browser_profile:NAME`. The project must also
+  list it in `credentials`. See [logins](logins-and-certificates.md#browser-profiles).
+
+Every response the browser receives is written to WARC as it arrives. Bodies come
+decoded, so `Content-Encoding` is dropped from the recorded headers. Partial ranges of
+media and very large bodies are fetched again over HTTP and cut at `max_file_bytes`
+([ADR-0017](../adr/0017-browser-recording.md)). `robots.txt` and the per-host rate limit
+apply as for `web.site.http`.
+
+### What you get
+
+```
+data/
+├── web/                         WARC with the WACZ layout, as above
+├── screenshots/<n>.png          full-page screenshot
+├── screenshots/<n>.thumb.webp   thumbnail
+├── files/<n>.pdf                with pdf: true
+├── files/<n>.html               with dom_snapshot: true
+└── normalized/entities.jsonl.gz
+```
+
+### Limits
+
+- It saves the listed pages only and follows no links. For a whole site, crawl it with
+  `web.site.http` and record the key pages in the browser as a second project.
+- It is not resumable: an interrupted capture starts again.
+- Browser crawling of whole sites and Browsertrix Crawler integration are
+  **Planned (0.2)**.
+
+## A WordPress site as data: `cms.wordpress.api`
+
+`cms.wordpress.api` saves the content of a WordPress site through its REST API: posts,
+pages, comments, media files, authors, categories and tags. You get the data without
+duplicates from date and tag archives, but not the look of the pages. For the look, crawl
+the same site with `web.site.http`; for both, make two projects.
+
+Detection marks WordPress sites as `website.wordpress`. When the REST API answers, the
+candidate has counts of posts, pages and media, and both strategies apply.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-blog-api
+title: "Example blog: WordPress data"
+description: Posts, pages, comments and images of the blog through the WordPress REST API.
+target:
+  url: https://blog.example.org/
+  type: website.wordpress
+  scope: site
+strategy:
+  id: cms.wordpress.api
+  options:
+    media_types: ["image/*"]
+```
+
+The strategy runs the external tool **wparc** (MIT). Install it and check that Maruvan finds
+it:
+
+```bash
+uv tool install wparc==1.0.8
+```
+
+```bash
+maruvan tools status wparc
+```
+
+Without wparc the strategy is marked unavailable and `maruvan run` exits with code 4.
+
+Options that matter:
+
+- `download_media` (on by default): download the media files the API lists.
+- `media_types`: MIME types of the media files to keep, as glob patterns such as `image/*`.
+  Empty downloads all.
+- `page_size`, `timeout`, `retry_count`: how wparc reads the API.
+- `workers`: API routes read in parallel (wparc 1.0.9 or later), never more than
+  `network.per_host_connections`.
+- `app_password`: a WordPress application password for data that is closed to anonymous
+  readers; see [logins](logins-and-certificates.md#wordpress-application-passwords).
+
+What you get:
+
+```
+data/
+├── raw/wparc/<host>/data/…      JSONL of every public route, as wparc writes it
+├── files/…                      media files in the structure of their URL paths
+└── normalized/entities.jsonl.gz posts, pages, comments, media, authors and terms;
+                                 the HTML of posts is sanitized for the HTML view
+```
+
+Limits:
+
+- WordPress must live at the root of the site on the default port. A blog in a subfolder
+  is not applicable; save it with `web.site.http`.
+- wparc 1.0.8 cannot slow down to `network.per_host_rps`; the dry run warns. Newer wparc
+  versions get the rate limit.
+- Routes that answer 401 or 403 are not public and are skipped. Other failed routes and
+  media files that were not saved make the capture partial (exit code 3).
+- `robots.txt` does not apply to an API ([ADR-0006](../adr/0006-robots-policy.md)).
+
+Options: [reference](../reference/strategies.md#cmswordpressapi).
+
+## Related
+
+- [Logins and client certificates](logins-and-certificates.md)
+- [Interrupted and large captures](large-captures.md)
+- [Export](export.md)
+- [Project file: `network`](../reference/project-file.md#network)
+- [Strategy catalog, sections 1.1–1.3](../03-strategies.md) (in Russian)
+- [ADR-0005: browser crawling](../adr/0005-browser-crawling.md),
+  [ADR-0017: browser recording](../adr/0017-browser-recording.md)

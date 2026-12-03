@@ -1,0 +1,151 @@
+# Architecture
+
+Maruvan is a Python monorepo managed as a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/).
+One core library serves every form of the product. Today that form is the command line;
+the server, the agent integrations and the graphical interface will be thin layers over the
+same core ([ADR-0010](../adr/0010-cli-and-repository.md), [ADR-0015](../adr/0015-cli-first.md)).
+
+## Packages
+
+```mermaid
+flowchart TB
+    CLI["maruvan<br/>(packages/maruvan-cli)"] --> CORE["maruvan-core<br/>(packages/maruvan-core)"]
+    CLI --> STR["maruvan-strategies<br/>(packages/maruvan-strategies)"]
+    STR --> CORE
+    CORE --> SCH["maruvan-schemas<br/>(schemas)"]
+    PLG["third-party plugins"] -. entry points .-> CORE
+    STR -. entry points .-> CORE
+```
+
+| Package | Folder | Responsibility |
+|---|---|---|
+| `maruvan-schemas` | `schemas/` | JSON Schemas of the public formats: project, manifest, entity, detection, event, describe. `maruvan_schemas.load(name)` returns a schema. |
+| `maruvan-core` | `packages/maruvan-core/` | Data model, project format, detection, the runner, storage, the capture package, WARC and WACZ writing, the HTTP layer, credentials, events, the plugin API. No strategies and no CLI. |
+| `maruvan-strategies` | `packages/maruvan-strategies/` | Built-in strategies and detectors, registered through entry points like any plugin. The optional `browser` extra adds Playwright for `web.page.browser`. |
+| `maruvan` | `packages/maruvan-cli/` | The `maruvan` command (Typer). A thin layer over the core: parses arguments, prints results and events, maps errors to exit codes. |
+
+The workspace root (`pyproject.toml`) is not published. `pip install .` from a checkout
+installs all four packages.
+
+Outside the packages, `integrations/agent/` holds the agent skill (`skill/`: `SKILL.md`,
+references per kind of resource, examples) and its test requests (`evals/evals.yaml`). The
+skill drives the CLI and reads strategies from `maruvan describe --json`;
+`tests/test_agent_skill.py` keeps it in step with the CLI.
+
+**Planned:** `packages/maruvan-server` (REST API and scheduler, 0.2),
+`integrations/agent/plugin/` (Claude Code plugin, 0.2), `ui/` and `desktop/` (0.3). See the
+[roadmap](../roadmap.md).
+
+## Modules of the core
+
+All in `packages/maruvan-core/src/maruvan_core/`:
+
+| Module | What it does |
+|---|---|
+| `project.py` | Safe YAML parsing of `project.yaml` with line positions, validation against the project schema and the strategy options schema, `${VAR}` substitution |
+| `detect.py` | Detection: URL normalization, detectors with a shared request budget (`ProbeContext`), candidates and strategy assessments |
+| `drafts.py` | Choosing a strategy from a detection (`choose`) and drafting `project.yaml` for `maruvan project new` |
+| `runner.py` | `run_project`: the whole `maruvan run` flow (below) |
+| `storage.py` | Storage layout (collections, projects, captures), project registration and the per-project lock |
+| `package.py` | `PackageWriter`: the BagIt package, written into `.partial` and finalized with an atomic rename |
+| `warc.py` | `WarcRecorder` (WARC 1.1, rotation, revisit records), secret masking of headers and URLs, `repair_warc` |
+| `web.py` | WACZ layout inside `data/web/`: SURT, CDXJ index, `pages.jsonl`, `datapackage.json` |
+| `http.py` | `HttpSession` over httpx: retries, `Retry-After`, redirects, size limits, proxy, client certificates, host overrides, recording of every exchange to WARC |
+| `context.py` | `JobContext`, the object a strategy receives |
+| `credentials.py` | Browser profiles and client certificates on this computer; `Credentials` resolves only the references a project lists |
+| `events.py` | `Emitter` of progress and job events (schema `event`) |
+| `describe.py` | The `maruvan describe --json` document |
+| `registry.py` | Discovery of strategies, detectors and crawl hooks from entry points |
+| `plugin_api.py` | The plugin API: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `CrawlHook` |
+| `export.py` | Finding captures and exporting them as WACZ, BagIt ZIP, JSON Lines or CSV; personal data warnings |
+| `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
+| `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
+| `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |
+| `exitcodes.py`, `errors.py` | `ExitCode` and the exceptions that map to it (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`) |
+| `ids.py`, `units.py`, `system.py` | Prefixed ULIDs, sizes and durations, free memory of the machine |
+
+## The run flow
+
+`maruvan run project.yaml` calls `run_project` in `runner.py`:
+
+1. **Read and validate.** Parse the project file, validate it against the project schema
+   and the options schema of its strategy, substitute `${VAR}`. Errors return exit code 5
+   (`invalid`) with the line and field.
+2. **Choose a strategy** when the project has none: run detection and `choose`. Several
+   applicable strategies without `--policy` is exit code 2. The choice is written into the
+   stored copy of the project.
+3. **Prepare.** Validate the strategy options, resolve the listed credentials, decide which
+   headers are masked ([ADR-0016](../adr/0016-cookie-masking.md)), build the `HttpSession`
+   from the `network` section.
+4. **Dry run.** With `--dry-run`, call `strategy.estimate` and return the plan. Nothing is
+   written.
+5. **Register.** Copy the project into the storage (`storage.py`), assign the project id,
+   detect conflicts with a changed stored copy. `--no-register --output DIR` skips this.
+6. **Lock and open a capture.** Take the project lock. Resume the latest `.partial` capture
+   if it belongs to a resumable strategy with the same options, else start a new
+   `PackageWriter` with `maruvan-resume.json`.
+7. **Run the strategy.** Build a `JobContext` (HTTP session, WARC `warcinfo` fields,
+   events, credentials, `resume` flag) and await `strategy.run`. The strategy writes
+   payload into the package and returns a `RunOutput`.
+8. **On interruption** (Ctrl+C, SIGTERM, an unexpected error) a resumable strategy keeps
+   the `.partial` capture for the next run; otherwise the capture is discarded. The CLI
+   exits with 130 after Ctrl+C.
+9. **Finalize.** Close the WARC recorder, write `data/normalized/entities.jsonl.gz` from
+   `RunOutput.entities` (a list or a generator), build `maruvan.json`, write the tag files
+   and checksums, rename `.partial` to the final folder.
+10. **Report.** Emit `finished` with the exit code: 0, 3 for a partial capture, or the code
+    the strategy set.
+
+What ends up in the package: [the capture package](../concepts/capture-package.md).
+
+## Detection flow
+
+`maruvan detect URL` and `maruvan project new URL` call `detect` in `detect.py`:
+
+1. Normalize the input.
+2. Check availability with one GET (HTTP and HTTPS links).
+3. Ask every detector `match_url` (no network); probe the specific detectors first, in
+   order of score and priority, then the generic ones as a fallback.
+4. Deduplicate candidates and ask every strategy that declares a matching resource type to
+   `assess` each candidate; mark the best score as recommended.
+
+The result is a document of the `detection` schema.
+
+## Extension points
+
+Plugins are Python distributions with entry points. The core discovers them with
+`importlib.metadata`; a plugin that fails to load is skipped with a warning and does not
+break the CLI.
+
+| Entry point group | Provides | Built-in examples |
+|---|---|---|
+| `maruvan.strategies` | Strategy classes | `file.http`, `web.site.http`, `wiki.mediawiki.api`, … |
+| `maruvan.detectors` | Detector classes | `file`, `wordpress`, `wiki`, `telegram`, `web`, … |
+| `maruvan.ignore_sets` | Named URL pattern sets for `web.site.http` (`ignore_sets` option) | Built in as YAML files in `maruvan_strategies/ignore_sets/` |
+| `maruvan.crawl_hooks` | `CrawlHook` subclasses for `web.site.http` (`hooks` option) | — |
+| `maruvan.tools` | `ToolSpec` objects of external tools that strategies run as separate programs | `readpst`, `wparc`, `ydiskarc` in `maruvan_strategies/external_tools.py` |
+
+The plugin API version is `0.1` (`PLUGIN_API_VERSION`). It is not stable until 1.0.
+How to write a strategy: [writing a strategy](writing-a-strategy.md).
+
+## Output and events
+
+The core never prints. It reports through events:
+
+- `Emitter` in `events.py` builds events (`progress`, `warning`, `error`, `wait`,
+  `blocked`, `awaiting_input`, `state`, `log`, `finished`) and passes them to a sink.
+- Core code and strategies emit `log` events for messages: `info` for milestones, `debug`
+  for details.
+- The CLI chooses the sink. `console.py` renders events for people on **stderr**: a
+  progress line, warnings, the storage path and the result; `-v`, `-q` and `--debug`
+  change the detail. `--progress json` writes events as JSON lines instead.
+- **stdout** carries only results: `--json` documents, plans of `--dry-run`, project YAML
+  from `maruvan project new` without `-o`.
+
+Event fields and exit codes: [machine interface](../reference/machine-interface.md).
+
+## Design documents
+
+The target architecture, beyond what is built, is described in Russian in the
+[technical specification](../02-technical-specification.md) (sections 4 and 16) and in the
+[ADRs](../adr/README.md).

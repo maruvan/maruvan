@@ -599,7 +599,7 @@ def export_command(
     else:
         typer.echo(f"exported: {path}")
         if fmt == "html" and path.is_dir():
-            typer.echo(f"open: {(path / 'index.html').as_uri()}")
+            typer.echo(f"open: {(path / 'index.html').resolve().as_uri()}")
 
 
 @project_app.command("validate")

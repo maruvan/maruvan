@@ -1,0 +1,146 @@
+# Installation
+
+Maruvan is a Python program. It runs on macOS, Linux and Windows and needs
+**Python 3.12 or newer**.
+
+Maruvan is not published on PyPI yet. Until the first release, install it from a checkout
+of the repository. **Planned (0.1):** `uv tool install maruvan` and `pip install maruvan`
+(see the [roadmap](../roadmap.md)).
+
+## Install from a checkout
+
+Get the source:
+
+```bash
+git clone https://github.com/maruvan/maruvan.git
+```
+
+```bash
+cd maruvan
+```
+
+Install the `maruvan` command with all workspace packages into the current Python
+environment. A virtual environment keeps it apart from the system Python:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+```
+
+```bash
+pip install .
+```
+
+Check that it works:
+
+```bash
+maruvan version
+```
+
+```bash
+maruvan describe
+```
+
+`maruvan describe` lists the installed strategies. All 17 built-in strategies are part of
+the base install. `web.page.browser` needs the optional browser support below;
+`import.mail` for PST files, `cms.wordpress.api` and `cloud.yandex_disk.public` need
+[external tools](#external-tools).
+
+## Use it from a development checkout
+
+With [uv](https://docs.astral.sh/uv/) you do not need to install anything into your own
+environment. `uv sync` creates `.venv/` with Maruvan, the development tools and Playwright:
+
+```bash
+uv sync
+```
+
+```bash
+uv run maruvan --help
+```
+
+See [Development](../development/README.md) for the rest of the developer setup.
+
+## Optional: browser recording
+
+The `web.page.browser` strategy and `maruvan auth login browser` drive a real browser
+through [Playwright](https://playwright.dev/python/). Install the Python package:
+
+```bash
+pip install "playwright>=1.49"
+```
+
+Maruvan uses a browser that is already installed: Google Chrome first, then Microsoft Edge.
+It never downloads a browser by itself. Without Chrome or Edge, download Chromium for
+Playwright once:
+
+```bash
+python -m playwright install chromium
+```
+
+In a `uv sync` checkout Playwright is already installed as a development dependency.
+
+## Optional: PST mail files
+
+`import.mail` reads mbox, EML, EMLX and Maildir on its own. Outlook PST and OST files go
+through `readpst` from libpst (GPL-2.0, run as a separate program). Install it with your
+package manager so that it is on `PATH`:
+
+```bash
+brew install libpst
+```
+
+```bash
+sudo apt install pst-utils
+```
+
+```bash
+sudo dnf install libpst
+```
+
+## External tools
+
+Some strategies run other programs as separate processes:
+
+| Tool | License | Used by | Install |
+|---|---|---|---|
+| `readpst` | GPL-2.0-or-later | `import.mail` for PST and OST files | see [above](#optional-pst-mail-files) |
+| `wparc` | MIT | `cms.wordpress.api` | `uv tool install wparc==1.0.8` or `pipx install wparc==1.0.8` |
+| `ydiskarc` | MIT | `cloud.yandex_disk.public` | `uv tool install ydiskarc==1.1.0` or `pipx install ydiskarc==1.1.0` |
+
+Check which tools are installed, their versions and which strategies use them:
+
+```bash
+maruvan tools status
+```
+
+Maruvan never installs a tool by itself: the output says how to install a missing one. It
+looks in its managed tools folder first, then on `PATH`; see
+[Storage and environment](../reference/storage-and-environment.md#tools-folder).
+
+## Optional: the agent skill
+
+To let Claude Code archive on request in plain words, copy the agent skill from the
+checkout into your skills folder:
+
+```bash
+cp -r integrations/agent/skill ~/.claude/skills/maruvan
+```
+
+See [Automation and AI agents](../guides/automation-and-agents.md#the-agent-skill).
+
+## Where Maruvan keeps data
+
+Captures go to the storage folder:
+
+| OS | Default storage folder |
+|---|---|
+| macOS | `~/Library/Application Support/maruvan/storage` |
+| Linux | `~/.local/share/maruvan/storage` |
+| Windows | `%LOCALAPPDATA%\maruvan\storage` |
+
+Pick another folder with `--storage DIR` or the `MARUVAN_STORAGE` environment variable.
+Details: [Storage and environment](../reference/storage-and-environment.md).
+
+## Next
+
+Save your first resource: [Quickstart](quickstart.md).

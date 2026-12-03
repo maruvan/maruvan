@@ -1,72 +1,262 @@
 # Maruvan
 
 > *Sinome maruvan ar Hildinyar tenn' Ambar-metta* —
-> «Здесь пребуду я и мои наследники до конца мира».
+> "Here I and my heirs shall abide until the end of the world."
 
-**Maruvan** («я пребуду», «останусь») — открытое приложение для офлайнового сохранения
-и просмотра цифровых ресурсов: веб-сайтов, файлов и папок на облачных дисках
-и файлообменниках, каналов и аккаунтов в соцсетях и мессенджерах.
+**Maruvan** (Quenya for "I will abide") is an open tool for saving digital resources for
+offline use and long-term keeping: websites and single pages, Telegram channels, wikis,
+FTP servers, S3 buckets and cloud shares, mail archives and account exports.
 
-Это современный аналог Offline Explorer. Maruvan понимает природу ссылки и предлагает
-подходящую стратегию архивации. Пример: для сайта на WordPress он предлагает выбор
-между веб-копией в WARC, выгрузкой через API WordPress (wparc) и их комбинацией.
-Результат хранится в открытых форматах (WARC/WACZ, BagIt, JSON) и открывается
-в удобных просмотрщиках: сайт — как сайт, канал — как лента, папка — как проводник.
+It is a modern take on Offline Explorer and HTTrack, built around one idea: **understand
+what is behind a link, then pick the right way to save it.** A wiki is better saved through
+its API with the full page history than as a pile of HTML; a public Telegram channel is
+better saved as a feed of messages with media than as a web crawl. Maruvan recognizes the
+resource, offers the strategies that fit, recommends one and explains the trade-offs. The
+choice stays with you.
 
-Каждая выгрузка — проект в файле `project.yaml`. Его можно запустить из интерфейса
-или из командной строки:
+Everything Maruvan saves goes into open formats — WARC/WACZ, BagIt, JSON Lines and plain
+files — so the archive stays usable, verifiable and depositable without Maruvan itself.
+
+```bash
+maruvan project new https://example.org/ -o project.yaml
+```
 
 ```bash
 maruvan run project.yaml
 ```
 
-Первый релиз — командная строка и скилл для ИИ-агентов (Claude и др.): агенту можно
-поручить архивацию словами. MCP-сервер и плагин Claude Code — во втором релизе,
-графический интерфейс — в третьем.
+> **Status: early development.** The `maruvan` command line tool works today with
+> 17 built-in strategies, and so does the agent skill. The MCP server and the graphical
+> interface are planned; see the [roadmap](docs/roadmap.md). Formats and options may still
+> change before 1.0.
 
-## Статус
+## Key features
 
-Ранняя разработка. Работают:
+### Resource-aware detection
 
-- JSON Schema форматов и проверка `project.yaml` (`maruvan project validate`);
-- `maruvan describe --json` для агентов и скриптов;
-- `maruvan detect URL` — распознавание: файл, сайт на WordPress (с оценкой объёма через
-  REST API), Telegram-канал и пост, публичная папка Яндекс.Диска, Google Drive, обычный сайт
-  и страница;
-- `maruvan project new URL` — черновик `project.yaml` по результатам распознавания;
-- `maruvan run` для стратегии `web.site.http`: обход сайта без JavaScript в WARC с раскладкой
-  WACZ (CDXJ, `pages.jsonl`, `datapackage.json`), с учётом `robots.txt` и `Crawl-delay`,
-  защитой от ловушек, лимитами и дедупликацией (`revisit`); прерванный обход (Ctrl+C, SIGTERM,
-  даже `kill -9`) продолжается тем же `maruvan run`, `--fresh` начинает заново;
-- `maruvan export` — WACZ (проходит `wacz validate`), BagIt ZIP, сущности в JSON Lines
-  и CSV, статический HTML-просмотр (`--format html`): папка или ZIP с `index.html`, которая
-  открывается в любом браузере без Maruvan и без сети — ленты Telegram, письма, страницы вики,
-  списки файлов FTP, S3, Nextcloud и Takeout с локальными копиями медиа (`--no-files` — без
-  них). Снимки, сделанные с учётными данными, и импорт почты и Google Takeout экспортируются
-  с предупреждением о персональных данных;
-  `maruvan captures list|show` — снимки проекта, в том числе прерванные;
-- `maruvan run` показывает ход работы: папку проекта в хранилище, папку снимка, лимиты,
-  строку прогресса, предупреждения и итог. `-v` добавляет каждый сохранённый URL, `--debug` —
-  HTTP-запросы и трассировку ошибок, `-q` оставляет только ошибки. Хранилище по умолчанию:
-  `~/Library/Application Support/maruvan/storage` (macOS), `~/.local/share/maruvan/storage`
-  (Linux); другое задаётся `--storage DIR` или `MARUVAN_STORAGE`;
-- `maruvan run` для стратегии `file.http`: файл по ссылке сохраняется в BagIt-пакет
-  с WARC, манифестом `maruvan.json` и нормализованной сущностью; есть `--dry-run`.
-  Если стратегия не указана, она выбирается по распознаванию (`--policy recommended`
-  при нескольких вариантах) и записывается в сохранённую копию проекта.
+`maruvan detect` looks at a link with a few light requests and tells what is behind it:
+a file, a website or a page, a WordPress site (with a size estimate from its REST API), a
+MediaWiki, DokuWiki, Confluence, XWiki or Wiki.js wiki, a public Telegram channel, post or
+account, an FTP server, a public S3 bucket, a Nextcloud or ownCloud share, a public Yandex
+Disk folder or a Google Drive link. For each candidate it lists the installed strategies
+that can save it and marks the recommended one. It never silently picks a strategy when
+several fit: without `--policy recommended` an ambiguous choice is an explicit error.
 
-## Установка из исходников
+### Projects as files
 
-Нужен Python 3.12+. Команда в корне репозитория ставит CLI `maruvan` со всеми пакетами
-рабочего пространства в текущее окружение:
+Every export is a **project** described in a `project.yaml` file: what to save, which
+strategy with which options, network settings and credentials references. Project files
+are versioned and checked against a JSON Schema, with errors pointing at the line and
+field. `maruvan project new URL` drafts one from detection. Project files can live in a
+git repository of an archiving campaign and run anywhere: on a laptop, a server, from cron
+or CI. Values like `${MARUVAN_PROXY:-}` come from the environment, and secrets are never
+allowed in the file.
+
+### Archive packages you can trust
+
+Each run produces a new, immutable **capture**: a valid BagIt 1.0 package with SHA-256
+manifests, a provenance manifest `maruvan.json` (what, when, which strategy and version,
+which options), a copy of the project file and a human-readable `README.txt`. Web captures
+are laid out as WACZ inside the package (CDXJ index, `pages.jsonl`, `datapackage.json`) and
+normalized entities go to JSON Lines. A capture is written to a `.partial` folder and
+becomes final with an atomic rename, so a half-written package never looks complete.
+
+### Resume after any interruption
+
+Long captures survive Ctrl+C, `SIGTERM` and even `kill -9`: run the same
+`maruvan run` again and resumable strategies continue where they stopped. WARC files are
+never appended to after a restart, and a broken WARC tail is cut cleanly. `--fresh` starts
+over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
+
+### Strategies for many kinds of sources
+
+| Source | Strategy | What you get |
+|---|---|---|
+| Website without JavaScript | `web.site.http` | HTTP crawl into WARC with a WACZ layout: sitemaps, scopes, trap guards, deduplication |
+| Page that needs a browser | `web.page.browser` | Recording in an installed Chrome or Edge: lazy loading, scrolling, media, screenshot, optional PDF and DOM snapshot |
+| File by URL | `file.http` | The file with its HTTP exchange in WARC and a SHA-256 check |
+| Public Telegram channel | `telegram.channel.preview` | Messages, media and a web copy from `t.me/s/`, without a Telegram account |
+| MediaWiki | `wiki.mediawiki.api` | Pages with history, uploaded files, an XML dump that MediaWiki can import |
+| DokuWiki | `wiki.dokuwiki.api` | Page sources with old revisions and media files |
+| Confluence | `wiki.confluence.api` | Pages and blog posts with versions, comments and attachments (Server, Data Center, Cloud) |
+| XWiki | `wiki.xwiki.api` | Pages with source and versions, attachments, objects |
+| Wiki.js | `wiki.wikijs.graphql` | Pages, comments and assets through GraphQL |
+| WordPress | `cms.wordpress.api` | Posts, pages, comments, media, authors and taxonomies through the REST API, with the wparc tool |
+| Anonymous FTP | `storage.ftp` | Listings and files in WARC with `ftp://` addresses, legacy file name encodings |
+| Public S3 bucket | `storage.s3.public` | Objects of S3, MinIO or Yandex Object Storage, MD5 checked against the ETag |
+| Nextcloud or ownCloud share | `cloud.nextcloud.public` | Files of a public share over WebDAV, server checksums verified |
+| Public Yandex Disk file or folder | `cloud.yandex_disk.public` | Files in their folder structure, with the ydiskarc tool; size, MD5 and SHA-256 checked against the API |
+| Google Drive shared by link | `cloud.gdrive.public` | Folders, files and Google documents exported to DOCX, XLSX, PPTX and PDF; with an API key, complete listings and checked checksums |
+| Google Takeout export | `import.google.takeout` | Files by service with checksums, Google Photos metadata |
+| Mail archives | `import.mail` | mbox, EML, EMLX, Maildir and PST: each message as EML, threads and attachments as entities |
+
+The full list of options: [strategy reference](docs/reference/strategies.md).
+
+### A careful web crawler
+
+`web.site.http` brings the crawl rules of wpull and grab-site: `robots.txt` policy and
+`Crawl-delay`, page/prefix/host/domain scopes, sitemaps, include and exclude rules, ignore
+sets against known traps, query-variant limits, session ID stripping, duplicate page
+detection, page requisites from other hosts, URLs found in JavaScript, legacy encodings
+such as windows-1251, file type filters, cut-off for endless streams, deferred retries,
+`revisit` records for repeated payloads and a pause when memory runs low.
+
+### Logins without handing over passwords
+
+`maruvan auth login browser` opens a visible browser with a separate profile; you log in
+yourself and Maruvan never sees the password. TLS client certificates are added with
+`maruvan auth add client_cert` and sent only to the hosts they are bound to. A WordPress
+application password or a Google API key comes from an environment variable at run time
+and is never stored. Projects refer to credentials by name (`browser_profile:main`,
+`client_cert:portal`, `app_password:blog`, `api_key:drive`), and captures that use them
+mask cookies in WARC.
+
+### Polite and safe by default
+
+Safety lives in the tool, not in instructions: at most 2 requests per second and
+2 connections per host by default, backing off on `429` and `503` and honoring
+`Retry-After`, an honest `User-Agent`, `robots.txt` respected for pages, secrets masked in
+URLs, logs, WARC and manifests. Maruvan does not bypass paywalls, CAPTCHAs or other
+protections.
+
+### Network control
+
+Per-project HTTP(S) proxy, `User-Agent`, custom CA bundle, timeouts, extra
+request headers, a host-to-IP override for sites whose domain has lapsed, a local bind
+address and IP family, and random jitter between requests.
+
+### Export and offline view
+
+`maruvan export` turns a capture into:
+
+- a **WACZ** file of the web part (passes `wacz validate` and opens in ReplayWeb.page);
+- a **BagIt ZIP** of the whole package;
+- **JSON Lines** or **CSV** of the normalized entities;
+- a **static HTML view**: a folder or a ZIP with `index.html` that opens in any browser
+  without Maruvan and without network access. Telegram feeds, mail, wiki pages and file
+  listings of FTP, S3, Nextcloud and Takeout come with local copies of their media. The view
+  runs no scripts and loads nothing from other hosts.
+
+Captures made with credentials and imports of mail and Google Takeout are exported with a
+warning about personal data of other people.
+
+### Built for scripts and AI agents
+
+Every command supports `--json`, exit codes are stable and documented, and
+`maruvan run --progress json` streams machine-readable events. `maruvan describe --json`
+tells an agent or a script everything about the installation: strategies with their option
+schemas and availability, external tools, project formats, exit codes, event types,
+defaults and schemas. The JSON Schemas of all formats are published as the
+`maruvan-schemas` package.
+
+The **agent skill** in [`integrations/agent/skill/`](integrations/agent/skill/SKILL.md)
+teaches Claude and other agents that support Agent Skills to archive on request in plain
+words: recognize the link, show the options and the estimate, wait for a yes, run the
+capture and report what was saved. The skill reads strategies from `describe` instead of
+listing them, and tests keep it in step with the CLI.
+
+### External tools
+
+Some strategies run proven tools as separate programs: `readpst` for Outlook PST files,
+`wparc` for the WordPress REST API, `ydiskarc` for Yandex Disk. `maruvan tools status`
+shows which tools are installed, their versions and which strategies use them. Maruvan
+never installs a tool by itself; it prints how to install it, and a strategy whose required
+tool is missing does not start.
+
+### Extensible
+
+Strategies, detectors and external tools are Python plugins registered through the
+`maruvan.strategies`, `maruvan.detectors` and `maruvan.tools` entry points. All built-in strategies use the same plugin API
+(version 0.1, not stable yet).
+
+## Quick start
+
+Maruvan needs Python 3.12 or newer. It is not on PyPI yet; install it from a checkout:
 
 ```bash
-pip install .
+git clone https://github.com/maruvan/maruvan.git
 ```
 
-## Разработка
+```bash
+cd maruvan && pip install .
+```
 
-Нужны [uv](https://docs.astral.sh/uv/) и Python 3.12+.
+Recognize a resource and draft a project:
+
+```bash
+maruvan detect https://example.org/
+```
+
+```bash
+maruvan project new https://example.org/ --name example-org -o project.yaml
+```
+
+Check the plan and the estimate, then run it:
+
+```bash
+maruvan run project.yaml --dry-run
+```
+
+```bash
+maruvan run project.yaml
+```
+
+List the captures and export the latest one as WACZ:
+
+```bash
+maruvan captures list example-org
+```
+
+```bash
+maruvan export example-org --format wacz -o example.wacz
+```
+
+Or as a static HTML view to open in a browser:
+
+```bash
+maruvan export example-org --format html -o example-view
+```
+
+To let Claude Code do all of this on request, install the agent skill:
+
+```bash
+cp -r integrations/agent/skill ~/.claude/skills/maruvan
+```
+
+Recording pages in a browser needs Playwright and an installed Chrome or Edge:
+see [installation](docs/getting-started/installation.md). The full walk-through is in the
+[quickstart](docs/getting-started/quickstart.md).
+
+## Documentation
+
+| | |
+|---|---|
+| [Documentation home](docs/README.md) | Map of all documentation |
+| [Getting started](docs/getting-started/installation.md) | Installation and the first capture |
+| [Guides](docs/guides/README.md) | Websites, Telegram, wikis, file storages, imports, logins, large captures, export, automation |
+| [Concepts](docs/concepts/how-it-works.md) | How Maruvan works, the capture package, safety and ethics |
+| [Reference](docs/reference/README.md) | CLI, project file, strategies, machine interface, storage |
+| [Development](docs/development/README.md) | Architecture, writing a strategy, testing, documentation |
+| [Roadmap](docs/roadmap.md) | What is built and what comes next |
+
+The product design — concept, technical specification, strategy catalog and architecture
+decision records — is written in Russian and listed on the
+[documentation home](docs/README.md#design-documents-in-russian).
+
+## Roadmap
+
+| Release | Focus |
+|---|---|
+| **0.1** | The `maruvan` CLI and the agent skill: detection, projects, strategies for websites, pages, Telegram, wikis, storages, imports; export and a static HTML view |
+| **0.2** | MCP server and Claude Code plugin, local viewer, scheduler and incremental captures, comparison of captures, full-text search, video |
+| **0.3** | Graphical interface: web UI and desktop app, viewers, optional LLM features with your own key |
+| **1.0** | Stable plugin API, multi-user server mode, signed WACZ and timestamps |
+
+Details: [roadmap](docs/roadmap.md).
+
+## Development
+
+You need [uv](https://docs.astral.sh/uv/) and Python 3.12+.
 
 ```bash
 uv sync
@@ -77,18 +267,15 @@ uv run pytest
 ```
 
 ```bash
-uv run maruvan project validate tests/fixtures/project-example.yaml
+uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
 
-Правила для участников — в [CONTRIBUTING.md](CONTRIBUTING.md), для ИИ-агентов —
-в [CLAUDE.md](CLAUDE.md). Лицензия — `MIT OR Apache-2.0`.
+Rules for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md) and
+[docs/development](docs/development/README.md); rules for AI coding agents are in
+[CLAUDE.md](CLAUDE.md).
 
-## Документы
+## License
 
-| Документ | Содержание |
-|---|---|
-| [Концепция](docs/01-concept.md) | Проблема, аудитория, ключевая идея, принципы, форма продукта, риски, дорожная карта |
-| [Техническое задание](docs/02-technical-specification.md) | Архитектура, модель данных, требования с приоритетами и релизами, API, CLI, плагины, нефункциональные требования, приёмка, этапы, открытые вопросы |
-| [Каталог стратегий](docs/03-strategies.md) | Подробные спецификации стратегий архивации и профилей обхода CMS |
-| [Инструменты Ruarxive](docs/tools/README.md) | Общий контракт и ТЗ на ljarc, oaiarc, waybackarc, iiifarc |
-| [Архитектурные решения](docs/adr/README.md) | ADR: лицензия, оболочка, клиент Telegram, фронтенд, обход, robots.txt, поиск, БД, внешние инструменты, CLI, формат проекта, LLM (BYOK) |
+Maruvan is dual-licensed under `MIT OR Apache-2.0`: see [LICENSE-MIT](LICENSE-MIT) and
+[LICENSE-APACHE](LICENSE-APACHE). Copyleft tools are used only as separate programs
+([ADR-0001](docs/adr/0001-license.md)).
