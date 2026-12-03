@@ -4,6 +4,8 @@ A project lists references such as ``browser_profile:work`` in ``credentials``; 
 outside project files, packages, logs and WARC (FR-AUTH-04). A browser profile is a folder
 that only the OS user can open (mode 0700): the user logs in there with
 ``maruvan auth login browser`` and Maruvan never sees the password (ADR-0018).
+A client certificate (``client_cert:NAME``) is a PEM certificate and key in a folder of the
+same kind, bound to the hosts it was issued for (ADR-0021).
 A reference in ``credentials`` also makes the capture mask cookies in WARC (ADR-0016).
 """
 
@@ -13,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -27,6 +30,16 @@ from .events import utc_now
 
 CREDENTIALS_ENV = "MARUVAN_CREDENTIALS_DIR"
 BROWSER_PROFILE = "browser_profile"
+CLIENT_CERT = "client_cert"
+CERT_FILE = "cert.pem"
+KEY_FILE = "key.pem"
+CERT_INFO = "maruvan-credential.json"
+"""Non-secret metadata of a client certificate: hosts, subject, issuer, expiry, dates."""
+PASSWORD_ENV_PREFIX = "MARUVAN_CRED_"
+"""The passphrase of an encrypted key comes from ``MARUVAN_CRED_<NAME>`` (FR-CLI-07)."""
+HOST_RE = re.compile(
+    r"^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
+)
 NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]*"
 REF_RE = re.compile(rf"^([a-z][a-z0-9_]*):({NAME_PATTERN})$")
 """A reference ``kind:name``, as in the ``credentials`` list of the project schema."""
@@ -106,13 +119,41 @@ def make_private(path: Path) -> None:
         path.chmod(PRIVATE_DIR)
 
 
-def write_private(path: Path, text: str) -> None:
+def write_private(path: Path, text: str | bytes) -> None:
     """Write a file readable only by the OS user, replacing it atomically."""
+    data = text.encode("utf-8") if isinstance(text, str) else text
     tmp = path.with_name(path.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
     os.replace(tmp, path)
+
+
+def check_host(host: str) -> str:
+    """A host name or ``*.domain`` for a client certificate: no scheme, port or path."""
+    value = host.strip().lower().rstrip(".")
+    if not HOST_RE.match(value):
+        raise UsageError(
+            f"{host!r} is not a host name: give names such as portal.example.org or *.example.org"
+        )
+    return value
+
+
+def _decode_certificate(path: Path) -> dict[str, Any]:
+    """Subject, issuer and expiry of a PEM certificate, for listings; empty if unreadable."""
+    decode = getattr(ssl._ssl, "_test_decode_cert", None)  # type: ignore[attr-defined]
+    if decode is None:
+        return {}
+    try:
+        data = decode(str(path))
+    except Exception:
+        return {}
+
+    def name(field: str) -> str | None:
+        parts = [f"{k}={v}" for rdn in data.get(field, ()) for k, v in rdn]
+        return ", ".join(parts) or None
+
+    return {"subject": name("subject"), "issuer": name("issuer"), "not_after": data.get("notAfter")}
 
 
 @dataclass(frozen=True)
@@ -193,6 +234,93 @@ class BrowserProfile:
         }
 
 
+@dataclass(frozen=True)
+class ClientCertificate:
+    """A TLS client certificate bound to hosts (ADR-0021)."""
+
+    name: str
+    path: Path
+
+    @property
+    def ref(self) -> str:
+        return f"{CLIENT_CERT}:{self.name}"
+
+    @property
+    def cert_file(self) -> Path:
+        return self.path / CERT_FILE
+
+    @property
+    def key_file(self) -> Path | None:
+        """The key, unless it sits in the certificate file."""
+        key = self.path / KEY_FILE
+        return key if key.exists() else None
+
+    @property
+    def password_env(self) -> str:
+        return PASSWORD_ENV_PREFIX + re.sub(r"[^A-Z0-9]", "_", self.name.upper())
+
+    def exists(self) -> bool:
+        return self.cert_file.is_file()
+
+    def info(self) -> dict[str, Any]:
+        try:
+            data = json.loads((self.path / CERT_INFO).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def update_info(self, **changes: Any) -> dict[str, Any]:
+        info = {"kind": CLIENT_CERT, "name": self.name, **self.info(), **changes}
+        write_private(self.path / CERT_INFO, json.dumps(info, ensure_ascii=False, indent=2))
+        return info
+
+    @property
+    def hosts(self) -> list[str]:
+        return [str(host) for host in self.info().get("hosts") or []]
+
+    def password(self) -> str:
+        """The passphrase from the environment; asked for only if the key is encrypted.
+
+        Without the variable the error names it, instead of OpenSSL asking on the terminal.
+        """
+        value = os.environ.get(self.password_env)
+        if value is None:
+            raise UsageError(
+                f"the key of {self.ref} is encrypted: set {self.password_env} to its passphrase"
+            )
+        return value
+
+    def load_into(self, context: ssl.SSLContext) -> None:
+        """Add the certificate and key to a TLS context."""
+        key = self.key_file
+        try:
+            context.load_cert_chain(
+                str(self.cert_file), str(key) if key else None, password=self.password
+            )
+        except ssl.SSLError as exc:
+            raise UsageError(
+                f"{self.ref}: the certificate and key do not match or the passphrase in "
+                f"{self.password_env} is wrong ({exc.reason or exc})"
+            ) from None
+
+    def describe(self) -> dict[str, Any]:
+        """Metadata for ``maruvan auth list``: never the key."""
+        info = self.info()
+        return {
+            "credential": self.ref,
+            "kind": CLIENT_CERT,
+            "name": self.name,
+            "path": str(self.path),
+            "hosts": info.get("hosts") or [],
+            "subject": info.get("subject"),
+            "issuer": info.get("issuer"),
+            "not_after": info.get("not_after"),
+            "encrypted_key": bool(info.get("encrypted_key")),
+            "created_at": info.get("created_at"),
+            "last_used_at": info.get("last_used_at"),
+        }
+
+
 class CredentialStore:
     """Credentials of this OS user: ``<user data>/maruvan/credentials`` (FR-AUTH-05)."""
 
@@ -225,6 +353,79 @@ class CredentialStore:
             for path in sorted(self.profiles_dir.iterdir())
             if path.is_dir() and NAME_RE.match(path.name)
         ]
+
+    @property
+    def certs_dir(self) -> Path:
+        return self.root / "client_certs"
+
+    def client_cert(self, name: str) -> ClientCertificate:
+        return ClientCertificate(check_name(name), self.certs_dir / name)
+
+    def add_client_cert(
+        self,
+        name: str,
+        cert_file: Path,
+        key_file: Path | None,
+        hosts: list[str],
+        *,
+        replace: bool = False,
+    ) -> ClientCertificate:
+        """Copy a PEM certificate and key into the store after checking that they match.
+
+        The passphrase of an encrypted key is read from ``MARUVAN_CRED_<NAME>`` for the check
+        and is never stored (FR-AUTH-04).
+        """
+        cert = self.client_cert(name)
+        bound = sorted({check_host(host) for host in hosts})
+        if not bound:
+            raise UsageError("a client certificate needs --host: the sites it is issued for")
+        if cert.exists() and not replace:
+            raise ConflictError(f"{cert.ref} exists; add --replace to change it")
+        for source in (cert_file, key_file):
+            if source is not None and not source.is_file():
+                raise UsageError(f"{source} is not a file")
+        cert_pem = cert_file.read_bytes()
+        key_pem = key_file.read_bytes() if key_file is not None else None
+        encrypted = b"ENCRYPTED" in (key_pem or cert_pem)
+        probe = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        staging = self.root / f".{name}.check"
+        make_private(self.root)
+        make_private(staging)
+        try:
+            write_private(staging / CERT_FILE, cert_pem)
+            if key_pem is not None:
+                write_private(staging / KEY_FILE, key_pem)
+            ClientCertificate(name, staging).load_into(probe)
+            details = _decode_certificate(staging / CERT_FILE)
+            make_private(self.certs_dir)
+            if cert.path.exists():
+                shutil.rmtree(cert.path)
+            staging.rename(cert.path)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        cert.update_info(
+            hosts=bound,
+            encrypted_key=encrypted,
+            created_at=utc_now(),
+            **details,
+        )
+        return cert
+
+    def client_certs(self) -> list[ClientCertificate]:
+        if not self.certs_dir.is_dir():
+            return []
+        return [
+            ClientCertificate(path.name, path)
+            for path in sorted(self.certs_dir.iterdir())
+            if path.is_dir() and NAME_RE.match(path.name)
+        ]
+
+    def remove_client_cert(self, name: str) -> bool:
+        cert = self.client_cert(name)
+        if not cert.path.exists():
+            return False
+        shutil.rmtree(cert.path)
+        return True
 
     def remove_browser_profile(self, name: str) -> bool:
         profile = self.browser_profile(name)
@@ -266,13 +467,34 @@ class Credentials:
         make_private(profile.path)
         return profile
 
+    def client_certs(self) -> list[ClientCertificate]:
+        """Client certificates the project lists: each is used for its own hosts (ADR-0021)."""
+        found = []
+        for ref in self.refs:
+            kind, _ = parse_ref(ref)
+            if kind != CLIENT_CERT:
+                continue
+            cert = self.store.client_cert(self.require(ref, CLIENT_CERT))
+            if not cert.exists():
+                raise AccessDenied(
+                    f"no client certificate {cert.name!r} on this machine: add it with "
+                    f"`maruvan auth add client_cert --label {cert.name} --cert FILE --key FILE "
+                    "--host HOST`"
+                )
+            make_private(cert.path)
+            found.append(cert)
+        return found
+
 
 __all__ = [
     "BROWSER_PROFILE",
+    "CLIENT_CERT",
     "CREDENTIALS_ENV",
     "BrowserProfile",
+    "ClientCertificate",
     "CredentialStore",
     "Credentials",
+    "check_host",
     "check_name",
     "default_credentials_root",
     "make_private",

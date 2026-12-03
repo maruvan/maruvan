@@ -21,6 +21,7 @@ dev = [
     "playwright>=1.49",
     "types-jsonschema",
     "wacz>=0.5",
+    "trustme>=1.1",
 ]
 
 # Without a build backend pip falls back to setuptools, whose package discovery fails
