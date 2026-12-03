@@ -94,7 +94,7 @@ Update the documentation in the same change.
 
 | You change… | Update |
 |---|---|
-| A strategy: new strategy, new or changed option, new output | Run `scripts/gen_strategy_reference.py`; the guide for that kind of source in `guides/`; the list of sources in `README.md`; the [roadmap](../roadmap.md); the catalog section in `03-strategies.md` if the result differs from its design |
+| A strategy: new strategy, new or changed option, new output | Run `scripts/gen_strategy_reference.py`; its `extra` schema in `schemas/src/maruvan_schemas/json/extra/` and its raw formats in `concepts/capture-package.md`; the guide for that kind of source in `guides/`; the list of sources in `README.md`; the [roadmap](../roadmap.md); the catalog section in `03-strategies.md` if the result differs from its design |
 | A detector | The guide that covers the resource; [how Maruvan works](../concepts/how-it-works.md) if detection behaves differently |
 | A CLI command or option | [`reference/cli.md`](../reference/cli.md); the guides that use it; the quickstart if the first steps change; the agent skill in `integrations/agent/skill/` (`tests/test_agent_skill.py` checks it) |
 | An external tool | Its `ToolSpec`; [installation](../getting-started/installation.md) if users must install it; the guide of the strategy that uses it |

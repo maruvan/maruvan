@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:storage.ftp:1.0",
+  "title": "extra of the entities of storage.ftp",
+  "description": "Folders and files of an anonymous FTP server. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "folder": {
+      "type": "object",
+      "description": "A listed folder.",
+      "properties": {
+        "ftp_path": {
+          "type": "string",
+          "description": "Path on the server."
+        },
+        "listing_format": {
+          "type": "string",
+          "description": "Format of the listing: mlsd, unix, windows and the like."
+        },
+        "entries": {
+          "type": "integer",
+          "description": "Entries in the listing.",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file.",
+      "properties": {
+        "ftp_path": {
+          "type": "string",
+          "description": "Path on the server."
+        },
+        "listed_size": {
+          "type": "integer",
+          "description": "Size in the listing.",
+          "minimum": 0
+        },
+        "listed_date": {
+          "type": "string",
+          "description": "Modification date in the listing."
+        },
+        "mode": {
+          "type": "string",
+          "description": "Permissions in the listing."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

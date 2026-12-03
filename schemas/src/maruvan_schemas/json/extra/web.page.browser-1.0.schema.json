@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:web.page.browser:1.0",
+  "title": "extra of the entities of web.page.browser",
+  "description": "Pages recorded in a browser. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A page loaded in the browser.",
+      "properties": {
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "HTTP status of the main response."
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type of the main response."
+        },
+        "browser": {
+          "type": "string",
+          "description": "Browser and its version."
+        },
+        "screenshot": {
+          "type": "string",
+          "description": "Screenshot of the page. Path of a file inside the package, starting with data/."
+        },
+        "thumbnail": {
+          "type": "string",
+          "description": "Small screenshot. Path of a file inside the package, starting with data/."
+        },
+        "pdf": {
+          "type": "string",
+          "description": "PDF print of the page. Path of a file inside the package, starting with data/."
+        },
+        "dom_snapshot": {
+          "type": "string",
+          "description": "HTML of the page after scripts ran. Path of a file inside the package, starting with data/."
+        },
+        "requested_url": {
+          "type": "string",
+          "description": "Requested URL when the page ended at another one, secrets masked."
+        },
+        "notes": {
+          "type": "array",
+          "description": "Problems met while loading the page.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

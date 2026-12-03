@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:telegram.channel.preview:1.0",
+  "title": "extra of the entities of telegram.channel.preview",
+  "description": "Public preview of a Telegram channel at t.me/s/. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "channel": {
+      "type": "object",
+      "description": "The channel.",
+      "properties": {
+        "username": {
+          "type": "string",
+          "description": "Username of the channel."
+        },
+        "subscribers": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Subscribers as of the capture."
+        },
+        "counters": {
+          "type": "object",
+          "description": "Counters of the page as shown: subscribers, photos, videos, links."
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "The channel is verified."
+        },
+        "photo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Avatar URL or saved path."
+        }
+      },
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "description": "A photo, video or file of a message.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "photo, video, round_video, voice, document, sticker and the like."
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "Only the start of the file was saved."
+        }
+      },
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "description": "A message of the channel.",
+      "properties": {
+        "views": {
+          "type": "string",
+          "description": "Views as shown on the page, such as 1.2K."
+        },
+        "edited": {
+          "type": "boolean",
+          "description": "The message was edited."
+        },
+        "service": {
+          "type": "boolean",
+          "description": "A service message: pinned, title changed and the like."
+        },
+        "signature": {
+          "type": "string",
+          "description": "Author signature of the post."
+        },
+        "forwarded_from": {
+          "type": "object",
+          "description": "Source of a forwarded message: name, url."
+        },
+        "reply_to": {
+          "type": "object",
+          "description": "Replied message: id, url, author, text."
+        },
+        "link_preview": {
+          "type": "object",
+          "description": "Link preview: url, site_name, title, description, image."
+        },
+        "poll": {
+          "type": "object",
+          "description": "Poll: question, type, options with text and percent."
+        },
+        "unavailable_media": {
+          "type": "array",
+          "description": "Media the preview does not give, with what it shows.",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

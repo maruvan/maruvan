@@ -1,7 +1,7 @@
 [project]
 name = "maruvan-schemas"
 version = "0.1.0"
-description = "JSON Schemas of Maruvan formats: project file, capture manifest, entity, detection result, events, describe output"
+description = "JSON Schemas of Maruvan formats: project file, capture manifest, entity and its extra fields, detection result, events, describe output"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT OR Apache-2.0"

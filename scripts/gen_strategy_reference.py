@@ -37,7 +37,9 @@ under `strategy.options` in [`project.yaml`](project-file.md) or into
 `500MB` or `5 GB`; durations accept strings such as `30s`, `90m` or `12h`.
 
 How to choose a strategy and what each one saves: [guides](../guides/README.md).
-The same data, for scripts and agents: `maruvan describe --json`.
+The same data, for scripts and agents: `maruvan describe --json`. The entity kinds, the
+schema of `extra` and the raw formats of each strategy are explained in
+[schemas of the data](../concepts/capture-package.md#schemas-of-the-data).
 
 Capabilities:
 
@@ -96,6 +98,7 @@ def _strategy(s: dict[str, Any]) -> list[str]:
         facts.append(f"- Uses when installed: {optional}")
     if s.get("experimental"):
         facts.append("- Experimental: the options and the output may change")
+    facts.extend(_produces(s.get("produces")))
     lines.extend([*facts, ""])
     props: dict[str, Any] = s["options_schema"].get("properties") or {}
     if not props:
@@ -107,6 +110,20 @@ def _strategy(s: dict[str, Any]) -> list[str]:
         lines.append(f"| `{name}` | {_type(prop)} | {_default(prop)} | {description} |")
     lines.append("")
     return lines
+
+
+def _produces(produces: dict[str, Any] | None) -> list[str]:
+    if not produces:
+        return []
+    kinds = ", ".join(f"`{k}`" for k in produces["kinds"])
+    platform = f"`{produces['platform']}`" if produces["platform"] else "none (open web)"
+    facts = [f"- Entities: {kinds}; platform {platform}"]
+    if produces["extra_schema"]:
+        facts.append(f"- Schema of `extra`: `{produces['extra_schema']}`")
+    if produces["formats"]:
+        formats = ", ".join(f"`{f['pattern']}` (`{f['schema']}`)" for f in produces["formats"])
+        facts.append(f"- Raw formats: {formats}")
+    return facts
 
 
 def _requirements(s: dict[str, Any]) -> str:

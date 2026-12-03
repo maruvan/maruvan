@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:cloud.gdrive.public:1.0",
+  "title": "extra of the entities of cloud.gdrive.public",
+  "description": "Public file or folder of Google Drive. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "folder": {
+      "type": "object",
+      "description": "A folder.",
+      "properties": {
+        "drive_id": {
+          "type": "string",
+          "description": "File or folder id of Google Drive."
+        },
+        "path": {
+          "type": "string",
+          "description": "Path inside the shared folder."
+        },
+        "mode": {
+          "type": "string",
+          "description": "How Drive was read: web or api_key."
+        },
+        "google_type": {
+          "type": "string",
+          "description": "folder for an item that was listed but not saved: not entered or out of limits."
+        },
+        "mime_type": {
+          "type": "string",
+          "description": "MIME type by Drive."
+        },
+        "resource_key": {
+          "type": "string",
+          "description": "Resource key of a link shared before 2021."
+        },
+        "listed_size": {
+          "type": "integer",
+          "description": "Size by Drive.",
+          "minimum": 0
+        },
+        "drive_checksums": {
+          "type": "object",
+          "description": "Checksums by Drive, algorithm to value.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string",
+          "description": "Description by Drive."
+        },
+        "listed_modified": {
+          "type": "string",
+          "description": "Modification time by Drive."
+        },
+        "shortcut_id": {
+          "type": "string",
+          "description": "Id of the shortcut that led to the item."
+        },
+        "can_download": {
+          "type": "boolean",
+          "description": "False when the owner blocked downloads."
+        },
+        "not_saved": {
+          "type": "string",
+          "description": "STATE:REASON when the item was not saved."
+        },
+        "entries": {
+          "type": "integer",
+          "description": "Entries in the folder.",
+          "minimum": 0
+        },
+        "listing": {
+          "type": "string",
+          "description": "How the folder was listed: api or web.",
+          "enum": [
+            "api",
+            "web"
+          ]
+        },
+        "pages": {
+          "type": "integer",
+          "description": "Pages of the listing when more than one.",
+          "minimum": 2
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file, a Google document with its first export, or another export of it.",
+      "properties": {
+        "drive_id": {
+          "type": "string",
+          "description": "File or folder id of Google Drive."
+        },
+        "path": {
+          "type": "string",
+          "description": "Path inside the shared folder."
+        },
+        "mode": {
+          "type": "string",
+          "description": "How Drive was read: web or api_key."
+        },
+        "google_type": {
+          "type": "string",
+          "description": "Kind of a Google document: document, spreadsheet, presentation, drawing and the like."
+        },
+        "mime_type": {
+          "type": "string",
+          "description": "MIME type by Drive."
+        },
+        "resource_key": {
+          "type": "string",
+          "description": "Resource key of a link shared before 2021."
+        },
+        "listed_size": {
+          "type": "integer",
+          "description": "Size by Drive.",
+          "minimum": 0
+        },
+        "drive_checksums": {
+          "type": "object",
+          "description": "Checksums by Drive, algorithm to value.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string",
+          "description": "Description by Drive."
+        },
+        "listed_modified": {
+          "type": "string",
+          "description": "Modification time by Drive."
+        },
+        "shortcut_id": {
+          "type": "string",
+          "description": "Id of the shortcut that led to the item."
+        },
+        "can_download": {
+          "type": "boolean",
+          "description": "False when the owner blocked downloads."
+        },
+        "not_saved": {
+          "type": "string",
+          "description": "STATE:REASON when the item was not saved."
+        },
+        "exports": {
+          "type": "array",
+          "description": "Exports of a Google document.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string",
+                "description": "Export format: docx, pdf, odt and the like."
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Saved export. Path of a file inside the package, starting with data/."
+              },
+              "size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Size in bytes."
+              },
+              "sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "SHA-256 of the export."
+              },
+              "mime": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "MIME type of the export."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "export_errors": {
+          "type": "object",
+          "description": "Formats that failed to export, format to error.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "export_of": {
+          "type": "string",
+          "description": "Entity id of the document this export belongs to."
+        },
+        "format": {
+          "type": "string",
+          "description": "Export format of this entity."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

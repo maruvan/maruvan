@@ -30,11 +30,12 @@ from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import Captured
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.warc import mask_headers
 
 from ..file_http import filename_from, safe_filename
 from ..filetypes import TypeFilter, check_rule
+from ..formats import extra_schema
 from .share import (
     MAX_MULTISTATUS_BYTES,
     PROPFIND_BODY,
@@ -279,6 +280,11 @@ class CloudNextcloudPublic:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "folder"}),
+        platform="nextcloud",
+        extra_schema=extra_schema("cloud.nextcloud.public"),
+    )
     Options: ClassVar[type[BaseModel]] = CloudNextcloudPublicOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

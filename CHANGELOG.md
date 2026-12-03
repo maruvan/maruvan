@@ -41,7 +41,10 @@ and per-process rate limits, are listed in ADR-0023.
 - **Capture packages**: BagIt 1.0 with a WACZ layout for web data, a provenance manifest,
   normalized entities, atomic finalization with every file synced to disk, and resume
   after an interruption. `file.http` continues a broken download with HTTP `Range`,
-  within a run and across runs.
+  within a run and across runs. Manifest 1.1 names the schema of each file whose format
+  the MIME type does not tell, and the schema of `extra` of the entities;
+  `maruvan-schemas` ships one `extra` schema per built-in strategy, and `describe` shows
+  what each strategy writes in `produces` ([ADR-0024](docs/adr/0024-data-schemas.md)).
 - **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
   `telegram.channel.preview`, `telegram.channel.mtproto`, `wiki.mediawiki.api`,
   `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`,

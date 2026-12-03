@@ -328,6 +328,8 @@ erDiagram
 | FR-ENT-05 | Ссылки на медиа внутри `content_html` должны переписываться на локальные копии, если они сохранены | M | 0.1 |
 | FR-ENT-06 | Специфичные поля платформы хранятся в `extra` без потерь | M | 0.1 |
 | FR-ENT-07 | Каждая стратегия имеет нормализатор, который строит сущности из исходного слоя снимка без повторной загрузки (точка входа `maruvan.normalizers`) | M | 0.2 |
+| FR-ENT-08 | Манифест называет формат каждого файла, который не определяется типом MIME: поле `schema` артефакта — `urn:maruvan:schema:…` (JSON Schema в `maruvan-schemas`), `urn:maruvan:format:…` (формат описан в документации) или URL внешней спецификации. У `normalized/entities.jsonl.gz` — версия схемы сущности и `extra_schema`. Версия манифеста 1.1 ([ADR-0024](adr/0024-data-schemas.md)) | M | 0.1 |
+| FR-ENT-09 | Стратегия объявляет `produces`: виды сущностей, `platform`, схему `extra` (по определению на вид сущности) и форматы исходных файлов. `describe` выдаёт `produces`, схемы `extra` встроенных стратегий публикуются в `maruvan-schemas`. Тесты сверяют каждый снимок с объявлением ([ADR-0024](adr/0024-data-schemas.md)) | M | 0.1 |
 
 ### 5.4. Снимки, инкрементальность, версии
 
@@ -737,7 +739,7 @@ stateDiagram-v2
 
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
-| FR-VIEW-01 | Для каждого вида ресурса есть свой просмотрщик. Выбор — по типу ресурса и видам сущностей | M | 0.3 |
+| FR-VIEW-01 | Для каждого вида ресурса есть свой просмотрщик. Выбор — по типу ресурса (`project.resource_type`) и видам сущностей (`stats.entities`) из манифеста; поля `extra` читаются по `extra_schema` (FR-ENT-08, FR-ENT-09). Без подходящего просмотрщика — общий список сущностей по `kind` | M | 0.3 |
 | FR-VIEW-02 | Просмотр работает полностью офлайн, без запросов к внешним хостам. Шрифты, скрипты и компоненты поставляются в комплекте | M | 0.3 |
 | FR-VIEW-03 | Сохранённый веб-контент и HTML из API показываются только с Replay-origin в изолированном iframe (NFR-SEC-02) | M | 0.3 |
 | FR-VIEW-04 | У каждого проекта есть вкладки: «Просмотр», «Снимки», «Изменения» (0.2), «Файлы снимка», «Сведения» (происхождение, манифест, контрольные суммы), «Настройки» (форма и текст `project.yaml`) | M | 0.3 |
@@ -1635,7 +1637,7 @@ class JobContext(Protocol):
 
 ```json
 {
-  "maruvan_manifest_version": "1.0",
+  "maruvan_manifest_version": "1.1",
   "capture_id": "cap_01JDX…",
   "project": {
     "id": "prj_01JDW…",
@@ -1684,7 +1686,11 @@ class JobContext(Protocol):
   "artifacts": [
     {"path": "data/web/archive/maruvan-20261127100005-00000.warc.gz", "role": "warc", "bytes": 1073741824, "sha256": "…"},
     {"path": "data/api/wp-api.warc.gz", "role": "warc", "bytes": 52428800, "sha256": "…"},
-    {"path": "data/raw/wparc/example.org/data/wp_v2_posts.jsonl", "role": "raw", "bytes": 31457280, "sha256": "…"}
+    {"path": "data/raw/wparc/example.org/data/wp_v2_posts.jsonl", "role": "raw", "bytes": 31457280, "sha256": "…",
+     "schema": "urn:maruvan:format:wparc-dump:1.0"},
+    {"path": "data/normalized/entities.jsonl.gz", "role": "normalized", "bytes": 4194304, "sha256": "…",
+     "mime": "application/gzip", "schema": "urn:maruvan:schema:entity:1.0",
+     "extra_schema": "urn:maruvan:schema:extra:cms.wordpress.api:1.0"}
   ],
   "operator": {"label": "Проект «Блоги региона»"},
   "notes": "",

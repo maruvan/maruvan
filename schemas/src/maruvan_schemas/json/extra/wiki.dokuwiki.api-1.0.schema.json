@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:wiki.dokuwiki.api:1.0",
+  "title": "extra of the entities of wiki.dokuwiki.api",
+  "description": "DokuWiki through its API. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A page.",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "description": "Namespace of the page."
+        },
+        "revisions": {
+          "type": "integer",
+          "description": "Revisions saved in data/wiki/revisions.jsonl.gz.",
+          "minimum": 0
+        },
+        "history": {
+          "type": "string",
+          "description": "Saved history: latest, full or truncated."
+        },
+        "media": {
+          "type": "array",
+          "description": "Media ids the page uses.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file or an attachment.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "saved, or why it was not."
+        },
+        "payload_policy": {
+          "type": "string",
+          "description": "How the payload was chosen for the file."
+        },
+        "listed_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Size by the wiki."
+        },
+        "listed_mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type by the wiki."
+        },
+        "extra": {
+          "type": "object",
+          "description": "Fields of DokuWiki.",
+          "properties": {
+            "media_id": {
+              "type": "string",
+              "description": "Media id."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

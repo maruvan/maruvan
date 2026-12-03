@@ -35,7 +35,41 @@
           "available": { "type": "boolean", "description": "False when a required external tool is not usable on this computer (FR-TOOL-07)." },
           "unavailable_reason": { "type": "string", "description": "Why the strategy is unavailable and how to install what it needs." },
           "options_schema": { "type": "object", "description": "JSON Schema of the strategy options." },
-          "plugin": { "type": "string", "description": "Distribution that provides the strategy." }
+          "plugin": { "type": "string", "description": "Distribution that provides the strategy." },
+          "produces": {
+            "type": "object",
+            "description": "What the strategy writes, for viewers and scripts (FR-ENT-09). Absent for a plugin that does not declare it.",
+            "required": ["kinds", "platform", "entity_schema", "extra_schema", "formats"],
+            "properties": {
+              "kinds": {
+                "type": "array",
+                "items": { "type": "string" },
+                "uniqueItems": true,
+                "description": "Kinds of the normalized entities."
+              },
+              "platform": { "type": ["string", "null"], "description": "platform of the entities; null for the open web." },
+              "entity_schema": { "type": "string", "description": "$id of the schema of the entities." },
+              "extra_schema": {
+                "type": ["string", "null"],
+                "description": "$id of the JSON Schema of extra: one definition per kind in its $defs."
+              },
+              "formats": {
+                "type": "array",
+                "description": "Raw files whose structure the MIME type does not tell.",
+                "items": {
+                  "type": "object",
+                  "required": ["pattern", "schema"],
+                  "properties": {
+                    "pattern": { "type": "string", "description": "Path under data/; * also matches /." },
+                    "schema": { "type": "string", "description": "urn:maruvan:schema:..., urn:maruvan:format:... or a URL." },
+                    "description": { "type": "string" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "additionalProperties": false
       }

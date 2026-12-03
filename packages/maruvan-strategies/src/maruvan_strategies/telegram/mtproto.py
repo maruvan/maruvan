@@ -39,8 +39,9 @@ from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 
+from ..formats import TELEGRAM_MTPROTO_FORMATS, extra_schema
 from . import client as port
 from .client import (
     DEFAULT_MEDIA_TYPES,
@@ -183,6 +184,12 @@ class TelegramChannelMtproto:
     )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("telethon", "credential:telegram")
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"account", "channel", "comment", "media", "message"}),
+        platform="telegram",
+        extra_schema=extra_schema(STRATEGY_ID),
+        formats=TELEGRAM_MTPROTO_FORMATS,
+    )
     Options: ClassVar[type[BaseModel]] = TelegramMtprotoOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
