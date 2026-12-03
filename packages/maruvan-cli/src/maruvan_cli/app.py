@@ -35,13 +35,16 @@ from maruvan_core.errors import MaruvanError, Unavailable, UsageError
 from maruvan_core.events import Emitter, json_lines_sink
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import (
+    EXPORT_FORMATS,
     capture_summary,
-    credentials_used,
+    check_format,
     default_output,
     export_capture,
     find_capture,
     find_project,
     list_captures,
+    output_size,
+    personal_data_warnings,
 )
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.project import (
@@ -521,25 +524,37 @@ def captures_queue(
 @app.command("export")
 def export_command(
     target: Annotated[str, typer.Argument(help="Capture id, project name (latest) or path.")],
-    fmt: Annotated[str, typer.Option("--format", help="wacz, bagit or jsonl.")] = "bagit",
-    output: Annotated[Path | None, typer.Option("-o", "--output", help="Output file.")] = None,
+    fmt: Annotated[str, typer.Option("--format", help=f"{', '.join(EXPORT_FORMATS)}.")] = "bagit",
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "-o", "--output", help="Output file; for html a folder, or a ZIP if it ends in .zip."
+        ),
+    ] = None,
+    files: Annotated[
+        bool,
+        typer.Option(
+            "--files/--no-files", help="html: copy media and files into the view (default)."
+        ),
+    ] = True,
     storage: StorageOption = None,
     collection: CollectionOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Export a capture: WACZ for web captures, BagIt ZIP for any capture, JSON Lines entities."""
+    """Export a capture.
+
+    WACZ for web captures, BagIt ZIP for any capture, entities as JSON Lines or CSV, and
+    a static HTML view (html) that opens in any browser without Maruvan (FR-EXP-01..05).
+    """
+    warnings: list[str] = []
     try:
         capture = find_capture(Storage(storage or default_storage_root()), target, collection)
-        if fmt not in ("wacz", "bagit", "jsonl"):
-            raise MaruvanError(f"unknown format {fmt!r}: use wacz, bagit or jsonl")
+        check_format(fmt)
         destination = output or default_output(capture, fmt, Path.cwd())
-        if credentials_used(capture):
-            typer.echo(
-                "warning: this capture was made with credentials and may contain personal data "
-                "of other people (FR-EXP-08); check before sharing",
-                err=True,
-            )
-        path = export_capture(capture, fmt, destination)
+        warnings = personal_data_warnings(capture)
+        for warning in warnings:
+            typer.echo(f"warning: {warning}", err=True)
+        path = export_capture(capture, fmt, destination, files=files)
     except MaruvanError as exc:
         if json_output:
             _print_json({"error": str(exc)})
@@ -552,12 +567,15 @@ def export_command(
             {
                 "path": str(path),
                 "format": fmt,
-                "bytes": path.stat().st_size,
+                "bytes": output_size(path),
                 "capture": str(capture),
+                "warnings": warnings,
             }
         )
     else:
         typer.echo(f"exported: {path}")
+        if fmt == "html" and path.is_dir():
+            typer.echo(f"open: {(path / 'index.html').as_uri()}")
 
 
 @project_app.command("validate")

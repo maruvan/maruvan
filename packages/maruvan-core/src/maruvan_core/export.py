@@ -1,21 +1,76 @@
-"""Finding captures and exporting them: WACZ, BagIt ZIP, JSON Lines (spec section 12.1)."""
+"""Finding captures and exporting them (spec section 12.1).
+
+Formats: WACZ, BagIt ZIP, entities as JSON Lines or CSV, and the static HTML view
+(:mod:`maruvan_core.view`).
+"""
 
 from __future__ import annotations
 
+import csv
 import gzip
 import json
 import os
 import shutil
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 
 from .errors import UsageError
 from .storage import Storage
 
 MANIFEST = "maruvan.json"
+ENTITIES = "data/normalized/entities.jsonl.gz"
 WACZ_REQUIRED = ("datapackage.json", "pages/pages.jsonl")
 STORED_PREFIXES = ("archive/", "indexes/")
+EXPORT_FORMATS = ("wacz", "bagit", "jsonl", "csv", "html")
+EXTENSIONS = {"wacz": ".wacz", "bagit": ".zip", "jsonl": ".jsonl", "csv": ".csv", "html": "-view"}
+
+PERSONAL_DATA_STRATEGIES = frozenset({"import.mail", "import.google.takeout"})
+"""Imports of personal archives: mail and Google accounts hold data of other people."""
+
+CSV_COLUMNS = (
+    "id",
+    "project_id",
+    "kind",
+    "platform",
+    "native_id",
+    "url",
+    "parent_id",
+    "thread_id",
+    "reply_to_id",
+    "author_native_id",
+    "author_name",
+    "author_entity_id",
+    "created_at",
+    "edited_at",
+    "title",
+    "text",
+    "content_html",
+    "lang",
+    "attachments",
+    "metrics",
+    "file_path",
+    "file_size",
+    "file_mime",
+    "file_sha256",
+    "file_source_checksums",
+    "file_checksum_match",
+    "extra",
+    "raw_ref_capture_id",
+    "raw_ref_artifact",
+    "raw_ref_locator",
+    "first_seen_capture_id",
+    "last_seen_capture_id",
+    "deleted_detected_at",
+    "content_hash",
+)
+"""Columns of the CSV export: entity fields, ``author``, ``file`` and ``raw_ref`` flattened."""
+
+FLATTENED = ("author", "file", "raw_ref")
 
 
 def capture_dirs(project_dir: Path) -> list[Path]:
@@ -100,21 +155,45 @@ def find_capture(storage: Storage, ref: str, collection: str | None = None) -> P
     return captures[-1]
 
 
+def check_format(fmt: str) -> str:
+    if fmt not in EXPORT_FORMATS:
+        raise UsageError(f"unknown export format {fmt!r}: use {', '.join(EXPORT_FORMATS)}")
+    return fmt
+
+
 def default_output(capture: Path, fmt: str, directory: Path) -> Path:
+    """``<project>-<timestamp>.<ext>``; the HTML view is a folder ``<project>-<timestamp>-view``."""
     manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
     stamp = capture.name.split("-", 1)[0]
-    extension = {"wacz": "wacz", "bagit": "zip", "jsonl": "jsonl"}[fmt]
-    return directory / f"{manifest['project']['name']}-{stamp}.{extension}"
+    return directory / f"{manifest['project']['name']}-{stamp}{EXTENSIONS[check_format(fmt)]}"
 
 
-def export_capture(capture: Path, fmt: str, output: Path) -> Path:
+def export_capture(capture: Path, fmt: str, output: Path, *, files: bool = True) -> Path:
+    """Export a capture; ``files`` applies to the HTML view: copy media and files into it."""
+    if output.resolve().is_relative_to(capture.resolve()):
+        # a finalized package is never changed (FR-STO-05)
+        raise UsageError(f"{output} is inside the capture: choose an output outside it")
     if fmt == "wacz":
         return export_wacz(capture, output)
     if fmt == "bagit":
         return export_bagit(capture, output)
     if fmt == "jsonl":
         return export_jsonl(capture, output)
-    raise UsageError(f"unknown export format {fmt!r}: use wacz, bagit or jsonl")
+    if fmt == "csv":
+        return export_csv(capture, output)
+    if fmt == "html":
+        from .view import export_view
+
+        return export_view(capture, output, files=files).path
+    check_format(fmt)
+    raise AssertionError(fmt)  # pragma: no cover - every format is handled above
+
+
+def output_size(path: Path) -> int:
+    """Bytes of an export: a file, or all files of a folder (the HTML view)."""
+    if path.is_dir():
+        return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+    return path.stat().st_size
 
 
 def export_wacz(capture: Path, output: Path) -> Path:
@@ -148,12 +227,84 @@ def export_bagit(capture: Path, output: Path) -> Path:
 
 
 def export_jsonl(capture: Path, output: Path) -> Path:
-    source = capture / "data" / "normalized" / "entities.jsonl.gz"
-    if not source.exists():
-        raise UsageError(f"{capture.name} has no normalized entities")
+    source = _entities_file(capture)
     with _atomic(output) as tmp, gzip.open(source, "rb") as src, tmp.open("wb") as dst:
         shutil.copyfileobj(src, dst)
     return output
+
+
+def export_csv(capture: Path, output: Path) -> Path:
+    """Entities as CSV (FR-EXP-03): one row per entity, columns :data:`CSV_COLUMNS`.
+
+    Nested objects ``author``, ``file`` and ``raw_ref`` become columns of their own;
+    ``attachments``, ``metrics``, ``extra`` and ``file.source_checksums`` stay JSON strings.
+    UTF-8 without BOM, RFC 4180 quoting.
+    """
+    entities = iter_entities(capture)
+    with _atomic(output) as tmp, tmp.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(CSV_COLUMNS)
+        for entity in entities:
+            writer.writerow(entity_row(entity))
+    return output
+
+
+def entity_row(entity: dict[str, Any]) -> list[str]:
+    """Cells of one entity in the order of :data:`CSV_COLUMNS`."""
+    flat: dict[str, Any] = {}
+    for key, value in entity.items():
+        if key in FLATTENED and isinstance(value, dict):
+            for name, item in value.items():
+                flat[f"{key}_{name}"] = item
+        elif key not in FLATTENED:
+            flat[key] = value
+    return [_cell(flat.get(column)) for column in CSV_COLUMNS]
+
+
+def _cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, dict | list):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def iter_entities(capture: Path) -> Iterator[dict[str, Any]]:
+    """Normalized entities of a capture, read as a stream."""
+    source = _entities_file(capture)
+
+    def read() -> Iterator[dict[str, Any]]:
+        with gzip.open(source, "rt", encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    yield json.loads(line)
+
+    return read()
+
+
+def has_entities(capture: Path) -> bool:
+    return (capture / ENTITIES).exists()
+
+
+def _entities_file(capture: Path) -> Path:
+    source = capture / ENTITIES
+    if not source.exists():
+        raise UsageError(f"{capture.name} has no normalized entities")
+    return source
+
+
+def stored_project(capture: Path) -> dict[str, Any]:
+    """The copy of ``project.yaml`` kept in the package, or an empty dict."""
+    path = capture / "project.yaml"
+    if not path.exists():
+        return {}
+    try:
+        data = YAML(typ="safe", pure=True).load(path.read_text(encoding="utf-8"))
+    except YAMLError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def credentials_used(capture: Path) -> bool:
@@ -161,16 +312,30 @@ def credentials_used(capture: Path) -> bool:
 
     Such a capture may hold private data of other people.
     """
-    text = (
-        (capture / "project.yaml").read_text(encoding="utf-8")
-        if (capture / "project.yaml").exists()
-        else ""
-    )
-    for line in text.splitlines():
-        if line.startswith("credentials:"):
-            value = line.split(":", 1)[1].strip()
-            return value not in ("", "[]")
-    return False
+    return bool(stored_project(capture).get("credentials"))
+
+
+def personal_data_warnings(capture: Path) -> list[str]:
+    """Why a capture may hold personal data of other people (FR-EXP-08); empty if no reason.
+
+    Shown before every export of such a capture and on the first page of its HTML view.
+    """
+    warnings = []
+    if credentials_used(capture):
+        warnings.append(
+            "this capture was made with credentials and may contain personal data "
+            "of other people (FR-EXP-08); check before sharing"
+        )
+    manifest_path = capture / MANIFEST
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        strategy = str(manifest.get("strategy", {}).get("id", ""))
+        if strategy in PERSONAL_DATA_STRATEGIES:
+            warnings.append(
+                f"this capture is an import of a personal archive ({strategy}) and contains "
+                "personal data of other people (FR-EXP-08); check before sharing"
+            )
+    return warnings
 
 
 class _atomic:

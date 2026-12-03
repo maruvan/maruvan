@@ -61,6 +61,10 @@ Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` i
 are kept in the profile between browser runs. Tests never use the real credentials folder.
 Client certificates (`client_cert:NAME`, ADR-0021) are PEM files in the same kind of folder,
 mounted by `HttpSession` only for the hosts they are bound to; tests make them with `trustme`.
+Export (`export.py`): WACZ, BagIt ZIP, entities as JSONL and CSV (`CSV_COLUMNS`), and the
+static HTML view in `view.py` (FR-EXP-05): pages from the entities through a temporary SQLite
+file, media copied under `data/` with package paths, no scripts and a CSP against requests.
+`personal_data_warnings` (FR-EXP-08) is shown before every export and in the view.
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
 
