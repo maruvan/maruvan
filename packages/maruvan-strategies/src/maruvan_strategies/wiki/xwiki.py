@@ -19,7 +19,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, UsageError
+from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 
 from .base import (
@@ -179,6 +179,8 @@ class XWikiCapture(WikiCapture):
                 found, page_wiki = rest_from_html(page.text, page.url)
                 if found:
                     candidates.append(found)
+            except Unreachable:
+                raise  # the server does not answer: not a question of the API address
             except MaruvanError:
                 pass
             candidates += [
@@ -192,6 +194,8 @@ class XWikiCapture(WikiCapture):
                     {"media": "json"},
                     headers={"Accept": "application/json"},
                 )
+            except Unreachable:
+                raise
             except MaruvanError:
                 continue
             if response.status == 401:

@@ -869,8 +869,13 @@ class ShareCrawl:
             for e in entities
             if e["kind"] == "file" and e["file"] and e["file"]["checksum_match"] is False
         )
+        if failed and not entities:
+            # the shared folder or file itself failed: there is no capture of it (exit code 8)
+            reasons = "; ".join(sorted(self.state.reasons("failed")))
+            raise Unavailable(f"{self.share.page_url}: nothing was saved ({reasons})")
+        partial = stop is not None or bool(failed)
         coverage: dict[str, Any] = {
-            "complete": stop is None and not failed,
+            "complete": not partial,
             "endpoint": self.endpoint.kind,
             "start": self.state.meta("start"),
             "skipped": skipped + failed,
@@ -891,17 +896,23 @@ class ShareCrawl:
                 "errors": self.errors,
             },
             coverage=coverage,
-            status="partial" if stop else "complete",
+            status="partial" if partial else "complete",
         )
+        messages = []
         if stop:
-            output.message = (
+            messages.append(
                 f"stopped: {stop}; {coverage['files_left']} files and "
                 f"{coverage['folders_left']} folders left; raise the limit in the strategy "
                 "options to save more"
             )
-        elif failed:
+        if failed:
             total = sum(int(entry["count"]) for entry in failed)
-            output.message = f"{total} folders or files could not be saved: see logs/skipped.tsv"
+            none = ", no file was saved" if not counts[("file", "done")] else ""
+            messages.append(
+                f"{total} folders or files could not be saved{none}: see logs/skipped.tsv"
+            )
+        if messages:
+            output.message = "; ".join(messages)
         if mismatches:
             output.exit_code = int(ExitCode.INVALID)
             output.message = (

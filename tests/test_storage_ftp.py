@@ -457,6 +457,79 @@ def test_anonymous_refused(tmp_path: Path, config: FtpConfig) -> None:
     assert result.message and "anonymous" in result.message
 
 
+def test_refused_connection_is_unavailable(tmp_path: Path, refused_port: int) -> None:
+    """FR-JOB-07: a server that refuses the connection is exit code 8, not a crash."""
+    project = write_project(tmp_path, f"ftp://127.0.0.1:{refused_port}/pub/")
+    storage = tmp_path / "storage"
+    result = run(project, storage)
+    assert result.exit_code == 8
+    assert result.message and "Connection refused" in result.message
+    captures = Storage(storage).project_dir("default", "mirror") / "captures"
+    assert not captures.exists() or not any(captures.iterdir())
+    assert run(project, storage, dry_run=True).exit_code == 8
+
+
+def test_server_gone_on_resume_keeps_the_partial_capture(
+    tmp_path: Path, config: FtpConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-JOB-06: a resumed capture is not thrown away because the server is down."""
+    config.drop_once["/pub/big.bin"] = 30_000
+    storage = tmp_path / "storage"
+    original = ftp_storage.FtpSession.reconnect
+
+    async def reconnect_to_dead_server(self: ftp_storage.FtpSession, attempt: int) -> None:
+        config.offline = True
+        await original(self, attempt)
+
+    with serve_ftp(config) as server:
+        project = write_project(tmp_path, f"{server}/pub/", "    retries: 1\n")
+        monkeypatch.setattr(ftp_storage.FtpSession, "reconnect", reconnect_to_dead_server)
+        with pytest.raises(ConnectionError):
+            run(project, storage)
+    # the server is gone: its port refuses connections now
+    with pytest.raises(ConnectionError, match="cannot connect"):
+        run(project, storage)
+    captures = Storage(storage).project_dir("default", "mirror") / "captures"
+    assert len(list(captures.glob("*.partial"))) == 1
+
+
+def test_failed_files_make_the_capture_partial(tmp_path: Path, config: FtpConfig) -> None:
+    config.denied = {"/pub/readme.txt"}
+    with serve_ftp(config) as server:
+        result = run(write_project(tmp_path, f"{server}/pub/"), tmp_path / "storage")
+    assert result.exit_code == 3, result.message
+    assert result.manifest and result.manifest["status"] == "partial"
+    coverage = result.manifest["coverage"]
+    assert coverage["complete"] is False
+    assert {"reason": "failed:ftp_550", "count": 1} in coverage["skipped"]
+    assert result.message and "skipped.tsv" in result.message
+    assert result.capture_dir and "readme.txt" not in files_of(result.capture_dir)
+
+
+def test_every_file_failed_keeps_the_listing(tmp_path: Path, config: FtpConfig) -> None:
+    """The listing worked but no file came: partial (exit 3), the listing is kept."""
+    config.denied = {"/pub/docs/report 2024.pdf", "/pub/docs/notes.txt"}
+    with serve_ftp(config) as server:
+        result = run(write_project(tmp_path, f"{server}/pub/docs/"), tmp_path / "storage")
+    assert result.exit_code == 3, result.message
+    assert result.message and "no file was saved" in result.message
+    assert result.capture_dir and result.manifest
+    assert result.manifest["status"] == "partial"
+    assert [e["kind"] for e in entities(result.capture_dir)] == ["folder"]
+
+
+def test_failed_start_file_is_unavailable(tmp_path: Path, config: FtpConfig) -> None:
+    """Nothing at all was saved: no capture, exit code 8."""
+    config.denied = {"/pub/readme.txt"}
+    storage = tmp_path / "storage"
+    with serve_ftp(config) as server:
+        result = run(write_project(tmp_path, f"{server}/pub/readme.txt"), storage)
+    assert result.exit_code == 8, result.message
+    assert result.message and "nothing was saved" in result.message
+    captures = Storage(storage).project_dir("default", "mirror") / "captures"
+    assert not captures.exists() or not any(captures.iterdir())
+
+
 def test_dry_run(tmp_path: Path, server: str) -> None:
     result = run(write_project(tmp_path, f"{server}/pub/"), tmp_path / "storage", dry_run=True)
     assert result.exit_code == 0
