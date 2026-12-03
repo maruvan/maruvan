@@ -21,6 +21,9 @@ unless asked.
   bucket listing without a signature; tests use `tests/s3_server.py`),
   `cloud.nextcloud.public` in `nextcloud/` (public shares over WebDAV; tests use
   `tests/nextcloud_server.py`),
+  `cloud.yandex_disk.public` in `yandex_disk/` (public API listing in WARC, files by
+  ydiskarc through the tool adapter, checked against API MD5/SHA-256; tests use the fake
+  API and fake ydiskarc of `tests/yandex_disk_server.py`),
   `import.google.takeout` in `takeout/` (reads `target.path`, project format 1.1, ADR-0020;
   tests build exports in `tests/takeout_fixture.py`),
   `import.mail` in `mail/` (mbox, EML, EMLX, Maildir, PST through `readpst` found on
@@ -28,7 +31,12 @@ unless asked.
   `tests/mail_fixture.py` and a fake readpst; readpst runs through the tool adapter),
   `telegram.channel.preview` in `telegram/` (HTML of t.me/s/ through the small DOM of
   `htmltree.py`, no parser dependency; tests use the fake preview of
-  `tests/telegram_fixture.py`). Browser strategies need
+  `tests/telegram_fixture.py`),
+  `cms.wordpress.api` in `wordpress/` (wparc through the tool adapter: `ping`, `dump` into
+  `data/raw/wparc/`, `getfiles` in `.tmp/wparc-files/` with a filtered, path-safe media
+  list; flags of wparc 1.0.9 only for that version; a login goes as a netrc file via
+  `NETRC`, never in arguments; entities with sanitized `content_html` from `content.py`;
+  tests use the fake wparc and local site of `tests/wordpress_fixture.py`). Browser strategies need
   the optional `browser` extra (Playwright); `browser.py` launches an installed Chrome or Edge
   and never downloads a browser by itself.
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
@@ -71,6 +79,8 @@ Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` i
 are kept in the profile between browser runs. Tests never use the real credentials folder.
 Client certificates (`client_cert:NAME`, ADR-0021) are PEM files in the same kind of folder,
 mounted by `HttpSession` only for the hosts they are bound to; tests make them with `trustme`.
+Application passwords (`app_password:NAME`) hold `LOGIN:PASSWORD` in `MARUVAN_CRED_<NAME>` (or a
+file named by `MARUVAN_CRED_<NAME>_FILE`), set by the user, never by an agent or a project.
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder

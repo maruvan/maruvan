@@ -16,6 +16,7 @@ browser = ["playwright>=1.49"]
 "web.site.http" = "maruvan_strategies.web_site_http:WebSiteHttp"
 "web.page.browser" = "maruvan_strategies.web_page_browser:WebPageBrowser"
 "telegram.channel.preview" = "maruvan_strategies.telegram.preview:TelegramChannelPreview"
+"cms.wordpress.api" = "maruvan_strategies.wordpress.api:CmsWordpressApi"
 "wiki.mediawiki.api" = "maruvan_strategies.wiki.mediawiki:MediaWikiApi"
 "wiki.confluence.api" = "maruvan_strategies.wiki.confluence:ConfluenceApi"
 "wiki.dokuwiki.api" = "maruvan_strategies.wiki.dokuwiki:DokuWikiApi"
@@ -24,6 +25,7 @@ browser = ["playwright>=1.49"]
 "storage.ftp" = "maruvan_strategies.ftp.storage:StorageFtp"
 "storage.s3.public" = "maruvan_strategies.s3.storage:StorageS3Public"
 "cloud.nextcloud.public" = "maruvan_strategies.nextcloud.storage:CloudNextcloudPublic"
+"cloud.yandex_disk.public" = "maruvan_strategies.yandex_disk.storage:CloudYandexDiskPublic"
 "import.google.takeout" = "maruvan_strategies.takeout.storage:ImportGoogleTakeout"
 "import.mail" = "maruvan_strategies.mail.storage:ImportMail"
 

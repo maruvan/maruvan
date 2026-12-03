@@ -158,7 +158,9 @@ async def _run(request: RunRequest) -> RunResult:
     unusable = unusable_tools(cls, registry=request.tools)
     if unusable and not request.dry_run:
         raise ToolMissing(
-            f"strategy {strategy_id} needs: " + "; ".join(s.message for s in unusable),
+            f"strategy {strategy_id} needs: "
+            + "; ".join(s.message for s in unusable)
+            + "; check with `maruvan tools status`",
             tool=unusable[0].name,
         )
     strategy = cls()
