@@ -32,6 +32,8 @@ Requirements:
 | Strategy | What it saves | Resource types | Capabilities | Requires |
 |---|---|---|---|---|
 | [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `resumable`, `warc_output` | — |
+| [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Public file or folder of Yandex Disk | `cloud.yandex_disk` | `resumable`, `warc_output` | `tool:ydiskarc` |
+| [`cms.wordpress.api`](#cmswordpressapi) | WordPress through the REST API | `website.wordpress` | `resumable` | `tool:wparc` |
 | [`file.http`](#filehttp) | File by URL | `file` | `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
@@ -67,6 +69,42 @@ Requirements:
 | `max_total_bytes` | size \| integer \| null | `null` | Stop after saving this many bytes of files. |
 | `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
 | `payload_threshold` | size \| integer | `100000000` | — |
+
+## cloud.yandex_disk.public
+
+**Public file or folder of Yandex Disk.** List a public resource over the API without authorization (answers in WARC), download its files with ydiskarc in the folder structure, compare size, MD5 and SHA-256 with the API, resume after a stop.
+
+- Version: `0.1.0`
+- Resource types: `cloud.yandex_disk`
+- Capabilities: `resumable`, `warc_output`
+- Requires: `tool:ydiskarc`
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `metadata_only` | boolean | `false` | Save the structure and the metadata only: the API answers in WARC, entities and the inventory; no files (ydiskarc sync --nofiles). |
+| `verify_checksums` | boolean | `true` | Compare MD5 and SHA-256 of every saved file with the API; a mismatch ends with exit code 5. |
+| `parallel` | integer \| null | `null` | Parallel downloads (ydiskarc --parallel, version 1.2 and newer); ydiskarc 1.1 downloads one file at a time and the option is ignored. |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and a WARC resource record (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_threshold` | size \| integer | `100000000` | — |
+
+## cms.wordpress.api
+
+**WordPress through the REST API.** WordPress posts, pages, comments, media, authors and taxonomies through the REST API with the wparc tool: native JSONL, media files and entities for viewing.
+
+- Version: `0.1.0`
+- Resource types: `website.wordpress`
+- Capabilities: `resumable`
+- Requires: `tool:wparc`
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `download_media` | boolean | `true` | Download the media files the API lists (wparc getfiles) into files/. |
+| `media_types` | list of string | — | MIME types of media files to download, as glob patterns such as 'image/*' or 'application/pdf'. Empty downloads all. |
+| `page_size` | integer | `100` | Records per API request (per_page). |
+| `timeout` | integer | `360` | Seconds to wait for one API response. |
+| `retry_count` | integer | `5` | Attempts for one API page. |
+| `workers` | integer | `1` | API routes read in parallel (wparc 1.0.9 or later); never more than network.per_host_connections. |
+| `app_password` | string \| null | `null` | Login with a WordPress application password for data that is closed to anonymous readers: a reference app_password:NAME, also listed in credentials. The secret LOGIN:PASSWORD comes from the environment variable MARUVAN_CRED_NAME and never goes into the project. HTTPS only. |
 
 ## file.http
 

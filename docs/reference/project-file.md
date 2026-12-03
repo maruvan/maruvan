@@ -160,18 +160,20 @@ recorded in the `warcinfo` record and in `maruvan.json`. Background:
 
 ## credentials
 
-A list of references to credentials stored on this computer, by kind and name:
+A list of references to credentials, by kind and name:
 
 ```yaml
 credentials:
   - browser_profile:work
   - client_cert:portal
+  - app_password:blog
 ```
 
 | Kind | Created with | Used by |
 |---|---|---|
 | `browser_profile:NAME` | `maruvan auth login browser --label NAME` | `web.page.browser` (option `profile`) |
 | `client_cert:NAME` | `maruvan auth add client_cert --label NAME …` | HTTP(S) requests to the certificate's hosts; not used by browser strategies and `storage.ftp` |
+| `app_password:NAME` | Not stored: `LOGIN:PASSWORD` in `MARUVAN_CRED_<NAME>` (or a file named by `MARUVAN_CRED_<NAME>_FILE`) at run time | `cms.wordpress.api` (option `app_password`), over HTTPS only |
 
 A strategy can use only the credentials listed here. A capture that lists credentials masks
 cookies in WARC. See [Logins and client certificates](../guides/logins-and-certificates.md)

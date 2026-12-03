@@ -40,8 +40,10 @@ maruvan version
 maruvan describe
 ```
 
-`maruvan describe` lists the installed strategies. All 14 built-in strategies are part of
-the base install; only `web.page.browser` needs the optional browser support below.
+`maruvan describe` lists the installed strategies. All 16 built-in strategies are part of
+the base install. `web.page.browser` needs the optional browser support below;
+`import.mail` for PST files, `cms.wordpress.api` and `cloud.yandex_disk.public` need
+[external tools](#external-tools).
 
 ## Use it from a development checkout
 
@@ -97,8 +99,15 @@ sudo dnf install libpst
 
 ## External tools
 
-Some strategies run other programs, such as `readpst` above. Check which tools are
-installed, their versions and which strategies use them:
+Some strategies run other programs as separate processes:
+
+| Tool | License | Used by | Install |
+|---|---|---|---|
+| `readpst` | GPL-2.0-or-later | `import.mail` for PST and OST files | see [above](#optional-pst-mail-files) |
+| `wparc` | MIT | `cms.wordpress.api` | `uv tool install wparc==1.0.8` or `pipx install wparc==1.0.8` |
+| `ydiskarc` | MIT | `cloud.yandex_disk.public` | `uv tool install ydiskarc==1.1.0` or `pipx install ydiskarc==1.1.0` |
+
+Check which tools are installed, their versions and which strategies use them:
 
 ```bash
 maruvan tools status

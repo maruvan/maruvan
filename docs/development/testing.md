@@ -43,6 +43,8 @@ a context manager that yields its base URL.
 | `tests/http_server.py` | A website for `file.http`, `web.site.http` and `web.page.browser`: files, redirects, crawl traps, a login cookie that must never reach WARC, JavaScript pages, a Telegram preview. `serve()` |
 | `tests/ftp_server.py` | An FTP server with an in-memory tree that can act like old or difficult servers: no `MLSD`, DOS-style `LIST`, cp1251 names, no `REST`, dropped connections. `serve_ftp(config)` |
 | `tests/s3_server.py` | An S3-compatible bucket: path and virtual-host addressing, `ListObjectsV2` or V1 only, MD5 ETags, refused listing, a 503 once, Glacier objects. `serve_s3(config)` |
+| `tests/yandex_disk_server.py` | A fake public Yandex Disk API and a fake `ydiskarc` |
+| `tests/wordpress_fixture.py` | A local WordPress REST API site and a fake `wparc` |
 | `tests/nextcloud_server.py` | Nextcloud and ownCloud public shares over both WebDAV forms, with passwords, download bans, server checksums and prefixes. `serve_nextcloud(config)` |
 | `tests/wiki_servers.py` | Fake MediaWiki, DokuWiki, Confluence, XWiki and Wiki.js that answer like their APIs. `serve_app(app)` |
 | `tests/telegram_fixture.py` | The markup of a Telegram web preview (`t.me/s/`) with a test channel; served by `http_server.py` |
@@ -93,8 +95,9 @@ Resumable strategies need a test that interrupts a capture and runs it again; se
 - **Browser tests skip themselves** when Playwright cannot launch an installed Chrome, Edge
   or Chromium (`pytest.mark.skipif` in `tests/test_web_page_browser.py`). They do not
   download a browser.
-- **External tools are faked.** `import.mail` finds `readpst` on `PATH`; its tests put a
-  fake one there.
+- **External tools are faked.** Tests never run real `readpst`, `wparc` or `ydiskarc`: they
+  use fake tools (`tests/tool_fixture.py`, `tests/mail_fixture.py`,
+  `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`).
 - **Name tests after requirements** where it helps: `test_fr_cli_11_queue_errors`,
   `test_fr_net_11_cookies_survive_a_resume`, `test_ac_05_content_from_javascript_and_lazy_loading`.
   The IDs come from the [technical specification](../02-technical-specification.md).

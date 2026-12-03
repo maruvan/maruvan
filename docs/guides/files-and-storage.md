@@ -1,6 +1,6 @@
-# Files, FTP, S3 and Nextcloud
+# Files, FTP, S3, Nextcloud and Yandex Disk
 
-Four strategies save files and folders that a server hands out without a login:
+Five strategies save files and folders that a server hands out without a login:
 
 | Source | Strategy | Link |
 |---|---|---|
@@ -8,14 +8,14 @@ Four strategies save files and folders that a server hands out without a login:
 | A folder or a file on an anonymous FTP server | `storage.ftp` | `ftp://ftp.example.org/pub/` |
 | A public bucket of S3, MinIO or Yandex Object Storage | `storage.s3.public` | `https://example-bucket.s3.amazonaws.com/data/` |
 | A public share of Nextcloud or ownCloud | `cloud.nextcloud.public` | `https://cloud.example.org/s/AbCdEf123` |
+| A public file or folder of Yandex Disk | `cloud.yandex_disk.public` | `https://disk.yandex.ru/d/AbCdEf123` |
 
 Each one records the exchanges with the server in WARC (`data/api/*.warc.gz`) and puts the
 files under `data/files/` with the folder structure of the source. Checksums are computed
 for every file and checked against what the server reports where it reports one.
 
-Public folders of Yandex Disk and Google Drive links are detected, but their strategies
-(`cloud.yandex_disk.public`, `cloud.gdrive.public`) are **Planned (0.1)**, see the
-[roadmap](../roadmap.md).
+Google Drive links are detected, but their strategy (`cloud.gdrive.public`) is
+**Planned (0.1)**, see the [roadmap](../roadmap.md).
 
 ## Quick example
 
@@ -36,8 +36,8 @@ recognizes the source and offers its strategy.
 
 ## Where file bodies go
 
-`file.http`, `storage.ftp`, `storage.s3.public` and `cloud.nextcloud.public` (and the wiki
-strategies for uploaded files) share two options:
+`file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` and
+`cloud.yandex_disk.public` (and the wiki strategies for uploaded files) share two options:
 
 | `payload_policy` | File body |
 |---|---|
@@ -188,6 +188,61 @@ stops with an explanation.
 
 Options: [reference](../reference/strategies.md#cloudnextcloudpublic).
 
+## A Yandex Disk file or folder: `cloud.yandex_disk.public`
+
+Saves a public file or folder of Yandex Disk (`https://disk.yandex.ru/d/…`, `yadi.sk/…`)
+without an account, in three steps:
+
+1. Maruvan lists the resource over the public Yandex Disk API. The API answers go to WARC
+   (`data/api/yadisk-api-*.warc.gz`).
+2. The external tool **ydiskarc** downloads the files.
+3. Maruvan compares the size, MD5 and SHA-256 of every file with the API and moves the files
+   to `data/files/` in the folder structure of the resource.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-disk
+title: Example public folder
+description: The public Yandex Disk folder with the materials of the Example project.
+target:
+  url: https://disk.yandex.ru/d/AbCdEf123
+  type: cloud.yandex_disk
+  scope: folder
+strategy:
+  id: cloud.yandex_disk.public
+```
+
+ydiskarc is a separate program (MIT). Install it and check that Maruvan finds it:
+
+```bash
+uv tool install ydiskarc==1.1.0
+```
+
+```bash
+maruvan tools status ydiskarc
+```
+
+Without ydiskarc the strategy is marked unavailable and `maruvan run` exits with code 4.
+
+- The whole public resource is saved. For a folder inside a public folder (`/d/KEY/path`),
+  use the link of the public folder itself.
+- `metadata_only`: save the structure and the metadata (the API answers, the inventory and
+  the entities) without files.
+- `verify_checksums` (on by default): a file that differs from the API checksums is kept,
+  and the run ends with exit code 5.
+- `parallel`: parallel downloads, with ydiskarc 1.2 or newer.
+- `payload_policy` and `payload_threshold` work as described in
+  [where file bodies go](#where-file-bodies-go). ydiskarc downloads the files outside the
+  WARC recorder, so WARC gets a `resource` record with the body, or a `metadata` record with
+  the digest and the path of the file.
+
+Besides `data/files/`, the capture keeps the raw output of ydiskarc in `data/raw/ydiskarc/`
+and the check result of every file in `data/raw/yadisk/inventory.jsonl`. Files ydiskarc did
+not save are listed in `data/logs/skipped.tsv`, and the capture is partial (exit code 3).
+
+Options: [reference](../reference/strategies.md#cloudyandex_diskpublic).
+
 ## What you get
 
 ```
@@ -209,4 +264,4 @@ data/
 
 - [Interrupted and large captures](large-captures.md)
 - [Export](export.md)
-- [Strategy catalog, sections 1.9, 1.11–1.13](../03-strategies.md) (in Russian)
+- [Strategy catalog, sections 1.7, 1.9, 1.11–1.13](../03-strategies.md) (in Russian)

@@ -26,30 +26,29 @@ Release 0.1 is in progress. Working today:
   registration in the storage.
 - **Capture packages**: BagIt 1.0 with a WACZ layout for web data, provenance manifest,
   normalized entities, atomic finalization, resume after interruption.
-- **Strategies**: `web.site.http`, `web.page.browser`, `file.http`,
+- **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
   `telegram.channel.preview`, `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
   `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`, `storage.ftp`,
-  `storage.s3.public`, `cloud.nextcloud.public`, `import.google.takeout`, `import.mail`.
+  `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`,
+  `import.google.takeout`, `import.mail`.
   See [Strategies](reference/strategies.md).
-- **Credentials**: browser profiles with a login and TLS client certificates.
+- **Credentials**: browser profiles with a login, TLS client certificates and WordPress
+  application passwords from the environment.
 - **Network**: rate limits, `robots.txt` policy, proxy, TLS settings, timeouts, extra
   headers, host overrides, bind address, jitter, cookie masking.
 - **Export**: WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view that opens without
   Maruvan; a warning about personal data before exports that may hold it.
-- **External tools**: an adapter that runs tools such as `readpst` as separate programs,
-  checks their versions and reports them in `maruvan tools status` and `describe`.
+- **External tools**: an adapter that runs `readpst`, `wparc` and `ydiskarc` as separate
+  programs, checks their versions and reports them in `maruvan tools status` and `describe`.
 
 ## 0.1 — CLI and agent skill
 
 Still to come in 0.1:
 
-- **WordPress** through the REST API and as a hybrid of API and web copy
-  (`cms.wordpress.api`, `cms.wordpress.hybrid`; wparc, already known to
-  `maruvan tools status`).
+- **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - **Telegram with an account** over MTProto (`telegram.channel.mtproto`,
   [ADR-0003](adr/0003-telegram-client.md)).
-- **Yandex Disk** and **Google Drive** public links (`cloud.yandex_disk.public` with
-  ydiskarc, `cloud.gdrive.public`).
+- **Google Drive** public links (`cloud.gdrive.public`).
 - **Batch mode**: one project per link from a list.
 - `project export` and `project import`, integrity checks (`verify`), rebuilding the
   catalog (`reindex`).

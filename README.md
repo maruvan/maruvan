@@ -26,7 +26,7 @@ maruvan run project.yaml
 ```
 
 > **Status: early development.** The `maruvan` command line tool works today with
-> 14 built-in strategies, and so does the agent skill. The MCP server and the graphical
+> 16 built-in strategies, and so does the agent skill. The MCP server and the graphical
 > interface are planned; see the [roadmap](docs/roadmap.md). Formats and options may still
 > change before 1.0.
 
@@ -81,9 +81,11 @@ over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
 | Confluence | `wiki.confluence.api` | Pages and blog posts with versions, comments and attachments (Server, Data Center, Cloud) |
 | XWiki | `wiki.xwiki.api` | Pages with source and versions, attachments, objects |
 | Wiki.js | `wiki.wikijs.graphql` | Pages, comments and assets through GraphQL |
+| WordPress | `cms.wordpress.api` | Posts, pages, comments, media, authors and taxonomies through the REST API, with the wparc tool |
 | Anonymous FTP | `storage.ftp` | Listings and files in WARC with `ftp://` addresses, legacy file name encodings |
 | Public S3 bucket | `storage.s3.public` | Objects of S3, MinIO or Yandex Object Storage, MD5 checked against the ETag |
 | Nextcloud or ownCloud share | `cloud.nextcloud.public` | Files of a public share over WebDAV, server checksums verified |
+| Public Yandex Disk file or folder | `cloud.yandex_disk.public` | Files in their folder structure, with the ydiskarc tool; size, MD5 and SHA-256 checked against the API |
 | Google Takeout export | `import.google.takeout` | Files by service with checksums, Google Photos metadata |
 | Mail archives | `import.mail` | mbox, EML, EMLX, Maildir and PST: each message as EML, threads and attachments as entities |
 
@@ -102,9 +104,10 @@ such as windows-1251, file type filters, cut-off for endless streams, deferred r
 
 `maruvan auth login browser` opens a visible browser with a separate profile; you log in
 yourself and Maruvan never sees the password. TLS client certificates are added with
-`maruvan auth add client_cert` and sent only to the hosts they are bound to. Projects refer
-to credentials by name (`browser_profile:main`, `client_cert:portal`), and captures that use
-them mask cookies in WARC.
+`maruvan auth add client_cert` and sent only to the hosts they are bound to. A WordPress
+application password comes from an environment variable at run time and is never stored.
+Projects refer to credentials by name (`browser_profile:main`, `client_cert:portal`,
+`app_password:blog`), and captures that use them mask cookies in WARC.
 
 ### Polite and safe by default
 
@@ -152,10 +155,11 @@ listing them, and tests keep it in step with the CLI.
 
 ### External tools
 
-Some strategies run proven tools as separate programs, such as `readpst` for Outlook PST
-files. `maruvan tools status` shows which tools are installed, their versions and which
-strategies use them. Maruvan never installs a tool by itself; it prints how to install it,
-and a strategy whose required tool is missing does not start.
+Some strategies run proven tools as separate programs: `readpst` for Outlook PST files,
+`wparc` for the WordPress REST API, `ydiskarc` for Yandex Disk. `maruvan tools status`
+shows which tools are installed, their versions and which strategies use them. Maruvan
+never installs a tool by itself; it prints how to install it, and a strategy whose required
+tool is missing does not start.
 
 ### Extensible
 

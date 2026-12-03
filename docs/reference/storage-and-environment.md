@@ -105,7 +105,8 @@ tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
 | `MARUVAN_STORAGE` | Storage root; same as `--storage` |
 | `MARUVAN_CREDENTIALS_DIR` | Credentials folder. Meant for tests and isolated setups; tests never use the real one |
 | `MARUVAN_TOOLS_DIR` | Managed tools folder, for tests and portable installations |
-| `MARUVAN_CRED_<NAME>` | Passphrase of the encrypted key of `client_cert:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
+| `MARUVAN_CRED_<NAME>` | The secret of a credential: the passphrase of the encrypted key of `client_cert:<name>`, or `LOGIN:PASSWORD` of `app_password:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
+| `MARUVAN_CRED_<NAME>_FILE` | Path to a file with the secret of `app_password:<name>`, used when `MARUVAN_CRED_<NAME>` is not set |
 | Any `VAR` in `${VAR}` | Substituted into string values of the project file at run time; see [Project file](project-file.md#environment-variables) |
 
 The standard proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) apply to HTTP

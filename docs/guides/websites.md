@@ -1,6 +1,6 @@
 # Websites and web pages
 
-Two strategies save the web:
+Two strategies save the web, and a third saves the data of WordPress sites:
 
 - `web.site.http` crawls a website over HTTP, without JavaScript. It follows links and
   saves pages with their styles, scripts, images and fonts. It is fast and polite and works
@@ -9,8 +9,10 @@ Two strategies save the web:
   Chromium). It saves what JavaScript builds, lazy loading and media, takes a full-page
   screenshot and can log in with a browser profile. It saves only the pages you list and
   does not follow links.
+- `cms.wordpress.api` saves posts, pages, comments and media of a WordPress site through
+  its REST API, as data rather than as pages.
 
-Both write WARC files in the WACZ layout, so a capture opens in any web archive player and
+The first two write WARC files in the WACZ layout, so a capture opens in any web archive player and
 exports to WACZ without repacking.
 
 ## Which one to choose
@@ -22,13 +24,14 @@ exports to WACZ without repacking.
 | Content appears only after scripts run, or on scroll | `web.page.browser` |
 | You need a screenshot or a PDF of the page | `web.page.browser` |
 | The page needs your login | `web.page.browser` with a [browser profile](logins-and-certificates.md) |
+| The posts, pages and comments of a WordPress site as data | `cms.wordpress.api` |
 
 For a link to a site, detection offers `web.site.http`. For a link to a single page, both
 apply; `web.page.browser` is recommended when Playwright is installed.
 
-WordPress sites are detected as `website.wordpress` and today are crawled by
-`web.site.http`. Strategies that use the WordPress REST API are **Planned (0.1)**, see the
-[roadmap](../roadmap.md). Wikis have their own strategies: see [wikis](wikis.md).
+For a WordPress site, detection offers `web.site.http` and `cms.wordpress.api`; see
+[a WordPress site as data](#a-wordpress-site-as-data-cmswordpressapi). Wikis have their own
+strategies: see [wikis](wikis.md).
 
 ## Crawl a website: `web.site.http`
 
@@ -282,12 +285,84 @@ data/
 - Browser crawling of whole sites and Browsertrix Crawler integration are
   **Planned (0.2)**.
 
+## A WordPress site as data: `cms.wordpress.api`
+
+`cms.wordpress.api` saves the content of a WordPress site through its REST API: posts,
+pages, comments, media files, authors, categories and tags. You get the data without
+duplicates from date and tag archives, but not the look of the pages. For the look, crawl
+the same site with `web.site.http`; for both, make two projects.
+
+Detection marks WordPress sites as `website.wordpress`. When the REST API answers, the
+candidate has counts of posts, pages and media, and both strategies apply.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-blog-api
+title: "Example blog: WordPress data"
+description: Posts, pages, comments and images of the blog through the WordPress REST API.
+target:
+  url: https://blog.example.org/
+  type: website.wordpress
+  scope: site
+strategy:
+  id: cms.wordpress.api
+  options:
+    media_types: ["image/*"]
+```
+
+The strategy runs the external tool **wparc** (MIT). Install it and check that Maruvan finds
+it:
+
+```bash
+uv tool install wparc==1.0.8
+```
+
+```bash
+maruvan tools status wparc
+```
+
+Without wparc the strategy is marked unavailable and `maruvan run` exits with code 4.
+
+Options that matter:
+
+- `download_media` (on by default): download the media files the API lists.
+- `media_types`: MIME types of the media files to keep, as glob patterns such as `image/*`.
+  Empty downloads all.
+- `page_size`, `timeout`, `retry_count`: how wparc reads the API.
+- `workers`: API routes read in parallel (wparc 1.0.9 or later), never more than
+  `network.per_host_connections`.
+- `app_password`: a WordPress application password for data that is closed to anonymous
+  readers; see [logins](logins-and-certificates.md#wordpress-application-passwords).
+
+What you get:
+
+```
+data/
+├── raw/wparc/<host>/data/…      JSONL of every public route, as wparc writes it
+├── files/…                      media files in the structure of their URL paths
+└── normalized/entities.jsonl.gz posts, pages, comments, media, authors and terms;
+                                 the HTML of posts is sanitized for the HTML view
+```
+
+Limits:
+
+- WordPress must live at the root of the site on the default port. A blog in a subfolder
+  is not applicable; save it with `web.site.http`.
+- wparc 1.0.8 cannot slow down to `network.per_host_rps`; the dry run warns. Newer wparc
+  versions get the rate limit.
+- Routes that answer 401 or 403 are not public and are skipped. Other failed routes and
+  media files that were not saved make the capture partial (exit code 3).
+- `robots.txt` does not apply to an API ([ADR-0006](../adr/0006-robots-policy.md)).
+
+Options: [reference](../reference/strategies.md#cmswordpressapi).
+
 ## Related
 
 - [Logins and client certificates](logins-and-certificates.md)
 - [Interrupted and large captures](large-captures.md)
 - [Export](export.md)
 - [Project file: `network`](../reference/project-file.md#network)
-- [Strategy catalog, sections 1.1 and 1.2](../03-strategies.md) (in Russian)
+- [Strategy catalog, sections 1.1–1.3](../03-strategies.md) (in Russian)
 - [ADR-0005: browser crawling](../adr/0005-browser-crawling.md),
   [ADR-0017: browser recording](../adr/0017-browser-recording.md)

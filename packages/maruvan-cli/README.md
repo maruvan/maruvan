@@ -1,9 +1,9 @@
 # maruvan
 
-Command line tool of Maruvan: save websites, Telegram channels, wikis, FTP servers, S3
-buckets, Nextcloud shares, mail and Google Takeout exports into open formats (WARC/WACZ,
-BagIt, JSON Lines). Early development: `version`, `describe`, `detect`, `project new`,
-`project validate`, `run` with 14 built-in strategies, `captures list|show|queue`, `export`
+Command line tool of Maruvan: save websites, WordPress sites, Telegram channels, wikis, FTP
+servers, S3 buckets, Nextcloud shares, Yandex Disk folders, mail and Google Takeout exports
+into open formats (WARC/WACZ, BagIt, JSON Lines). Early development: `version`, `describe`,
+`detect`, `project new`, `project validate`, `run` with 16 built-in strategies, `captures list|show|queue`, `export`
 (WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view), `auth login|add|list|logout` and
 `tools status` work so far.
 

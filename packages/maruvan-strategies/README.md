@@ -49,6 +49,17 @@ checked, links to a folder inside the share and to a single file, "hide download
 reported and not bypassed, filters and limits. Resumable through `.tmp/nextcloud.sqlite`.
 Shares with a password are not implemented.
 
+`cloud.yandex_disk.public` (`src/maruvan_strategies/yandex_disk/`) saves a public file or
+folder of Yandex Disk: the public API listing without authorization in
+`data/api/yadisk-api-*.warc.gz`, files downloaded by the external tool ydiskarc into
+`data/raw/ydiskarc/`, then size, MD5 and SHA-256 checked against the API and the files moved
+to `data/files/`; the inventory in `data/raw/yadisk/inventory.jsonl`. Resumable.
+
+`cms.wordpress.api` (`src/maruvan_strategies/wordpress/`) saves a WordPress site through its
+REST API with the external tool wparc: native JSONL in `data/raw/wparc/`, media files in
+`data/files/`, entities with sanitized HTML. A WordPress application password
+(`app_password:NAME`) reaches wparc through a temporary netrc file. Resumable.
+
 `import.google.takeout` (`src/maruvan_strategies/takeout/`) imports an export of a Google
 account from `target.path` (project format 1.1, ADR-0020): one archive, the parts of a
 multi-part export, a folder of parts or an unpacked folder, ZIP or TGZ. Files are copied to
@@ -79,8 +90,9 @@ partial. HTML is read with the small DOM of `htmltree.py`. Resumable through
 `.tmp/telegram.sqlite`.
 
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
-Confluence, XWiki, Wiki.js), `ftp`, `s3`, `nextcloud`, `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
-not implemented yet, so `maruvan detect` already reports them.
+Confluence, XWiki, Wiki.js), `ftp`, `s3`, `nextcloud`, `telegram`, `yandex_disk`,
+`google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
+not implemented yet (Google Drive), so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from
 [grab-site](https://github.com/ArchiveTeam/grab-site) under the MIT license; the license

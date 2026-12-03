@@ -90,7 +90,7 @@ maruvan project new https://example.org/ --name example-org -o project.yaml
 | `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page` |
 | `--set KEY=VALUE` | A strategy option; repeat for several. Values are parsed as YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
 | `--policy recommended` | When several strategies apply, take the recommended one |
-| `-o`, `--output FILE` | Write the file here (the folder must exist); without it the YAML goes to stdout |
+| `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout |
 | `--force` | Overwrite the output file |
 | `--json` | Print the path, the text, the strategy, the chosen candidate and problems |
 

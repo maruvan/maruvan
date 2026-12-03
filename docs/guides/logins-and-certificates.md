@@ -1,16 +1,18 @@
 # Logins and client certificates
 
-Most strategies save what anyone can see without a login. Two kinds of credentials let
+Most strategies save what anyone can see without a login. Three kinds of credentials let
 Maruvan go further:
 
 - a **browser profile** with your login to a site, for `web.page.browser`
   ([ADR-0018](../adr/0018-browser-profiles.md));
 - a **TLS client certificate** for sites that ask for one
-  ([ADR-0021](../adr/0021-client-certificates.md)).
+  ([ADR-0021](../adr/0021-client-certificates.md));
+- a **WordPress application password** for `cms.wordpress.api`.
 
-Both live on this computer, in folders that only your OS user can open (mode 0700).
-Project files refer to them by name, as `kind:name`; secrets never go into project files,
-logs, WARC or packages.
+Profiles and certificates live on this computer, in folders that only your OS user can open
+(mode 0700). An application password is not stored at all: it comes from an environment
+variable at run time. Project files refer to credentials by name, as `kind:name`; secrets
+never go into project files, logs, WARC or packages.
 
 ## The rules
 
@@ -117,6 +119,40 @@ The certificate is used by strategies that work over Maruvan's HTTP layer, such 
 do not use it yet. The `warcinfo` record and the manifest name the reference and its hosts,
 not the subject of the certificate.
 
+## WordPress application passwords
+
+`cms.wordpress.api` can read data that is closed to anonymous readers with an application
+password of a WordPress account (Users → Profile → Application Passwords in WordPress).
+Maruvan does not store it: the secret comes from the environment of each run.
+
+1. Create the application password for a separate account with the least role that can
+   read what you need. The run warns about this, since wparc gets all the rights of the
+   account.
+2. Before the run, put `LOGIN:PASSWORD` into the variable `MARUVAN_CRED_<NAME>`, where
+   `<NAME>` is the name in upper case with other characters replaced by `_`. Read it
+   without echo:
+
+   ```bash
+   read -rs MARUVAN_CRED_BLOG && export MARUVAN_CRED_BLOG
+   ```
+
+   Or put the line into a file only you can read and set `MARUVAN_CRED_BLOG_FILE` to its
+   path.
+3. Name it in the strategy options and list it in the project:
+
+   ```yaml
+   credentials:
+     - app_password:blog
+   strategy:
+     id: cms.wordpress.api
+     options:
+       app_password: app_password:blog
+   ```
+
+The password is sent only over HTTPS. When the variable is not set, `maruvan run` exits with
+code 4 and names the variable. wparc gets the login through a temporary netrc file, never
+in its command line.
+
 ## List and remove
 
 ```bash
@@ -124,7 +160,8 @@ maruvan auth list
 ```
 
 `maruvan auth list` shows browser profiles and client certificates with their non-secret
-details (hosts, expiry, dates), never the secrets.
+details (hosts, expiry, dates), never the secrets. Application passwords live in the
+environment, so it does not show them.
 
 ```bash
 maruvan auth logout browser_profile:work

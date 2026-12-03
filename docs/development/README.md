@@ -67,8 +67,8 @@ licensed under both licenses (inbound = outbound).
 
 A dependency imported by Maruvan code must use a license from the allow-list in
 [ADR-0001](../adr/0001-license.md). GPL and AGPL tools are used only as separate programs,
-run as subprocesses. For example, `import.mail` runs `readpst` found on `PATH` and never
-links to it.
+run as subprocesses. For example, `import.mail` runs `readpst` through the external tool
+adapter and never links to it.
 
 ### Requirements and decisions
 
