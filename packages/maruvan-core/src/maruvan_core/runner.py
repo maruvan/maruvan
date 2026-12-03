@@ -349,16 +349,17 @@ async def _run(request: RunRequest) -> RunResult:
                     ctx.recorder.close()
                 # an interruption, an unforeseen error or a block (a rate limit longer
                 # than the strategy waits, exit code 7) keeps the partial capture of a
-                # resumable strategy: the next run continues it (FR-JOB-06); other expected
-                # failures (MaruvanError) leave nothing worth continuing
+                # resumable strategy: the next run continues it (FR-JOB-06, FR-JOB-07);
+                # other expected failures (MaruvanError) leave nothing worth continuing
                 keep = not isinstance(exc, MaruvanError) or isinstance(exc, Blocked)
                 if "resumable" in cls.capabilities and keep:
+                    later = " later" if isinstance(exc, Blocked) else ""
                     request.events.emit(
                         "log",
                         level="info",
                         message=(
                             f"partial capture kept: {package.root}; run the same command "
-                            "again to resume, or add --fresh to start over"
+                            f"again{later} to resume, or add --fresh to start over"
                         ),
                     )
                 else:

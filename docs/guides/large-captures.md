@@ -30,7 +30,8 @@ Run the same command again to continue:
 maruvan run project.yaml
 ```
 
-This works even after `kill -9` or a power cut. How it works:
+This works even after `kill -9` or a power cut, and after the source blocked the run
+(exit code 7): wait until the block is over and run the same command. How it works:
 
 - A capture is written to `<capture>.partial/` in the storage, with `maruvan-resume.json`
   and the strategy state under `.tmp/`. Only a finished capture is renamed to its final

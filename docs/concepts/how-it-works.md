@@ -111,8 +111,8 @@ run stop with exit code 6.
 Each run writes a new *capture* (`cap_…`). Captures are never overwritten: saving the
 resource again creates another capture next to the first one. A capture starts as a
 `.partial` folder and becomes final with an atomic rename at the end. If a run with a
-*resumable* strategy is interrupted, the next `maruvan run` of the same project continues
-the same capture. See [interrupted and large captures](../guides/large-captures.md).
+*resumable* strategy is interrupted or blocked by the source, the next `maruvan run` of the
+same project continues the same capture. See [interrupted and large captures](../guides/large-captures.md).
 
 ## Storage
 

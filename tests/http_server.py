@@ -87,6 +87,7 @@ class Handler(BaseHTTPRequestHandler):
     hits: ClassVar[Counter[str]] = Counter()  # requests per path, for retry fixtures
     main_port = 0
     telegram_requests: ClassVar[list[str]] = []
+    telegram_busy: ClassVar[set[str]] = set()  # ``?before=`` pages answered with 429
     external_port = 0  # a second server: another netloc for "external" requisites
 
     def log_message(self, format: str, *args: object) -> None:
@@ -188,7 +189,9 @@ class Handler(BaseHTTPRequestHandler):
         """A fake web preview of Telegram channels (telegram.channel.preview)."""
         query = dict(parse_qsl(self.path.split("?", 1)[1])) if "?" in self.path else {}
         Handler.telegram_requests.append(self.path)
-        if path == f"/s/{tg.CHANNEL}":
+        if path == f"/s/{tg.CHANNEL}" and query.get("before") in Handler.telegram_busy:
+            self._send(429, b"Too Many Requests", {"Retry-After": "0"})
+        elif path == f"/s/{tg.CHANNEL}":
             before = int(query["before"]) if query.get("before", "").isdigit() else None
             self._html(tg.feed_page(before))
         elif path == f"/{tg.CHANNEL}":
