@@ -8,6 +8,7 @@ import socket
 from pathlib import Path
 
 import httpx
+import pytest
 from typer.testing import CliRunner
 
 from maruvan_cli.app import app
@@ -52,11 +53,43 @@ def test_fr_cli_11_queue_items_and_groups(tmp_path: Path) -> None:
 
 
 def test_fr_cli_11_queue_errors(tmp_path: Path) -> None:
-    result = runner.invoke(app, ["captures", "queue", str(tmp_path)])
+    storage = str(tmp_path / "storage")
+    result = runner.invoke(app, ["captures", "queue", str(tmp_path), "--storage", storage])
     assert result.exit_code == 2 and "no crawl queue" in result.output
+    finished = tmp_path / "20261202T000000Z-cap_done"
+    finished.mkdir()
+    (finished / "maruvan.json").write_text("{}", encoding="utf-8")
+    result = runner.invoke(app, ["captures", "queue", str(finished), "--storage", storage])
+    assert result.exit_code == 2 and "exists until a capture finishes" in result.output
     capture = unfinished_capture(tmp_path)
     result = runner.invoke(app, ["captures", "queue", str(capture), "--status", "lost"])
     assert result.exit_code == 2
+
+
+def test_fr_cli_11_queue_by_project_name_beside_a_project_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``work/site/project.yaml`` in the current folder does not hide project ``site``."""
+    storage = tmp_path / "storage"
+    project = storage / "collections" / "default" / "projects" / "site"
+    unfinished_capture(project / "captures")
+    (project / "project.yaml").write_text("name: site\n", encoding="utf-8")
+    work = tmp_path / "work"
+    (work / "site").mkdir(parents=True)
+    (work / "site" / "project.yaml").write_text("name: site\n", encoding="utf-8")
+    monkeypatch.chdir(work)
+    result = runner.invoke(app, ["captures", "queue", "site", "--storage", str(storage), "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["capture"] == str(project / "captures" / "20261202T000000Z-cap_test.partial")
+    assert data["counts"]["queued"] == 6
+
+    result = runner.invoke(app, ["captures", "queue", "other", "--storage", str(storage)])
+    assert result.exit_code == 2 and "not found" in result.output
+    (work / "other").mkdir()
+    result = runner.invoke(app, ["captures", "queue", "other", "--storage", str(storage)])
+    assert result.exit_code == 2
+    assert "no crawl queue" in result.output and "not found" in result.output
 
 
 def test_fr_rec_02_queue_masks_secret_parameters(tmp_path: Path) -> None:

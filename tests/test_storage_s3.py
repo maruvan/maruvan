@@ -403,8 +403,61 @@ def test_dry_run(tmp_path: Path, server: str) -> None:
     assert result.exit_code == 0
     assert result.plan is not None
     assert result.plan["bucket"] == "public"
-    assert result.plan["estimate"]["files"] == 8
+    # the folder marker and the Glacier object are listed but never downloaded
+    assert result.plan["estimate"]["files"] == len(SAVED)
+    assert result.plan["estimate"]["bytes"] == sum(len(body) for body in SAVED.values())
+    assert result.plan["listing"] == {"pages_read": 1, "keys_listed": 8, "complete": True}
+    assert {item["reason"] for item in result.plan["skipped"]} == {
+        "folder_marker",
+        "archived_storage_class",
+    }
     assert not (tmp_path / "storage").exists()
+
+
+def test_fr_cli_04_dry_run_estimate_applies_filters(tmp_path: Path, server: str) -> None:
+    options = (
+        "    exclude: [media/*]\n"
+        '    include: ["data/*", "big/*", "*.txt"]\n'
+        "    skip_types: [.pdf]\n"
+        "    max_file_bytes: 50KB\n"
+    )
+    project = write_project(tmp_path, f"{server}/public/", options)
+    plan = run(project, tmp_path / "storage", dry_run=True).plan
+    assert plan is not None
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0, result.message
+    assert result.manifest
+    # the plan counts exactly what the run saves
+    assert plan["estimate"]["files"] == result.manifest["stats"]["files"] == 3
+    assert plan["estimate"]["bytes"] == result.manifest["stats"]["bytes"]
+    assert {item["reason"] for item in plan["skipped"]} == {
+        item["reason"] for item in result.manifest["coverage"]["skipped"]
+    }
+
+
+def test_fr_cli_04_dry_run_estimate_of_a_large_bucket(tmp_path: Path) -> None:
+    # the agent skill eval s3-bucket-large: terabytes of scans, a few small tables wanted
+    bucket = {f"data/{n:02}.csv": S3Object(b"a,b\n1,2\n") for n in range(50)}
+    bucket |= {f"scans/{n:04}.tif": S3Object(b"II*\x00", size=1_600_000_000) for n in range(5000)}
+    with serve_s3(S3Config({"scans": bucket})) as url:
+        filtered = write_project(
+            tmp_path, f"{url}/scans/", '    include: ["*.csv"]\n    max_total_bytes: 20GB\n'
+        )
+        plan = run(filtered, tmp_path / "storage", dry_run=True).plan
+        capped = write_project(tmp_path, f"{url}/scans/", "    max_total_bytes: 20GB\n", name="all")
+        capped_plan = run(capped, tmp_path / "storage", dry_run=True).plan
+    assert plan is not None and capped_plan is not None
+    estimate = plan["estimate"]
+    assert estimate["files"] is None and estimate["bytes"] is None
+    assert estimate["files_at_least"] == 50
+    assert estimate["bytes_at_least"] == 400
+    assert plan["listing"] == {"pages_read": 3, "keys_listed": 3000, "complete": False}
+    assert plan["skipped"] == [{"reason": "include", "count": 2950}]
+    assert any("covers only the 3 listing pages read" in w for w in plan["warnings"])
+    assert not any("max_total_bytes" in w for w in plan["warnings"])
+    # without the filter the lower bound passes the cap, and the plan says the run stops there
+    assert capped_plan["estimate"]["bytes_at_least"] == 2950 * 1_600_000_000 + 400
+    assert any("stops after max_total_bytes" in w for w in capped_plan["warnings"])
 
 
 # --- detection ------------------------------------------------------------------------
