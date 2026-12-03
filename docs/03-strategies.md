@@ -293,49 +293,92 @@ maruvan auth login browser --label work --url https://example.org/login
 ### 1.3. `cms.wordpress.api` — WordPress через REST API
 
 **Назначение.** Полная и структурированная выгрузка публичных данных WordPress:
-записей, страниц, комментариев, медиафайлов, пользователей и таксономий.
+записей, страниц, комментариев, медиафайлов, авторов и таксономий.
 
-**Применимость.** `website.wordpress` с доступным REST API.
-Если распознавание показало, что API отключён или закрыт плагином безопасности,
-стратегия неприменима и объясняет причину.
+**Применимость.** `website.wordpress` с доступным REST API в корне сайта
+(`https://DOMAIN/wp-json/`). Если распознавание показало, что API отключён или закрыт
+плагином безопасности, стратегия неприменима и объясняет причину. Неприменима и к сайту на
+нестандартном порту или WordPress в подпапке (`https://example.org/blog/`): wparc 1.0.x
+читает только `DOMAIN/wp-json/` на порту по умолчанию. Если API не подтверждён
+распознаванием, оценка ниже (0,6 вместо 0,9), а запуск сначала проверяет `/wp-json/`.
 
-**Реализация.** Адаптер к wparc (Apache-2.0).
+**Реализация.** Реализовано в 0.1, `maruvan_strategies.wordpress`. wparc (Ruarxive,
+Apache-2.0) запускается отдельным процессом через адаптер внешних инструментов (FR-STR-11,
+[ADR-0009](adr/0009-external-tools.md)): `requires: [tool:wparc]`. Maruvan не ставит wparc
+сам; без него запуск завершается с кодом 4 и подсказкой `uv tool install wparc==1.0.8`.
+Версия wparc записывается в `software` манифеста, вывод — в `logs/wparc.log` с маскированием
+секретов.
 
 | Шаг | Команда | Назначение |
 |---|---|---|
-| 1 | `wparc ping <domain>` | Проверка `/wp-json/` |
-| 2 | `wparc analyze <domain>` | Классификация маршрутов. Шаг опционален, показывается в «Подробнее» |
-| 3 | `wparc dump <domain> --index` | JSONL по всем публичным маршрутам и SQLite-индекс |
-| 4 | `wparc getfiles <domain>` | Медиафайлы из `wp_v2_media.jsonl` |
-| 5 | `wparc warc <domain> --output <path>` | WARC с записями API |
+| 1 | `wparc ping <domain>` | Проверка `/wp-json/`: 401/403 — код 4, 404/410 — код 8, 429 — код 7 |
+| 2 | `wparc dump <domain>` | JSONL по всем публичным маршрутам в `raw/wparc/<domain>/data/` |
+| 3 | `wparc getfiles <domain>` | Медиафайлы из отфильтрованного списка `wp_v2_media.jsonl` |
 
-Сопоставление параметров Maruvan и флагов wparc:
+`wparc analyze` не вызывается: классификация маршрутов не нужна для снимка. `wparc warc` не
+вызывается: он собирает WARC из уже сохранённых JSON, а не из ответов сервера, поэтому
+такой WARC не был бы записью обмена. Запись ответов API в WARC требует прокси-записи
+(FR-REC-03, 0.2). Без WARC снимок опирается на родной JSONL wparc с контрольными суммами
+BagIt.
+
+Возможности версий wparc различаются. В 1.0.8 (выпуск на PyPI) нет флагов частоты запросов,
+параллельности, входа и индекса; 1.0.9 добавляет `--rate-limit`, `-w/--workers`, `--index`
+и `getfiles -w`. Стратегия передаёт эти флаги только версии, которая их знает; версия, которую
+не удалось определить, считается 1.0.8.
 
 | Параметр Maruvan | Флаг wparc | По умолчанию |
 |---|---|---|
-| `all_routes` | `--all` / `--no-all` | `true` |
-| `workers` | `-w/--workers` | 1 для dump, 5 для getfiles |
-| `rate_limit` | `--rate-limit` | По FR-NET-05 |
+| `network.per_host_rps` | `--rate-limit 1/rps` (1.0.9+) | 2 запроса в секунду |
+| `network.per_host_connections` | `getfiles -w` (1.0.9+), верхняя граница `workers` | 2; в 1.0.8 `getfiles` всегда качает в 5 потоков |
+| `network.tls_verify` | `--no-verify-ssl` при `false` | `true` |
+| `network.proxy`, `network.ca_bundle` | переменные окружения `HTTPS_PROXY`, `REQUESTS_CA_BUNDLE` (адаптер) | из настроек сети |
+| `workers` | `dump -w` и `--index` (1.0.9+) | 1 (1–8); в 1.0.8 игнорируется с предупреждением |
 | `timeout` | `--timeout` | 360 |
-| `page_size` | `--page-size` | 100 |
-| `retry_count` | `--retry-count` | 5 |
-| `proxy` | `--proxy` | Из настроек сети |
-| `verify_tls` | `--no-verify-ssl` | `true` |
-| `app_password` | `--user`, `--password` | — (пароль приложения WordPress для закрытых данных) |
+| `page_size` | `--page-size` | 100 (1–100) |
+| `retry_count` | `--retry-count` | 5 (1–20) |
 | `download_media` | выполнять ли `getfiles` | `true` |
-| `max_media_bytes`, `media_types` | нет, нужна доработка (ТЗ, раздел 21) | 500 МБ, все типы |
+| `media_types` | список для `getfiles` фильтруется заранее | все типы; шаблоны вида `image/*`, `application/pdf` |
+| `app_password` | файл netrc (переменная `NETRC`) | — |
 
-Прогресс до доработки wparc (машиночитаемый вывод) оценивается по росту JSONL-файлов
-относительно `X-WP-Total` из распознавания.
+wparc 1.0.x всегда выгружает все маршруты (`--all`), параметра `all_routes` нет. Для wparc
+1.0.8 оценка и запуск предупреждают, что `per_host_rps` не соблюдается: API читается одним
+потоком без пауз, файлы — в пять потоков. User-Agent задаёт wparc
+(`Mozilla/5.0 … Nexus 5 …`), он записывается в `environment.user_agent` манифеста
+(FR-TOOL-05). robots.txt к API не применяется ([ADR-0006](adr/0006-robots-policy.md)).
+
+**Вход с паролем приложения.** Для данных, закрытых от анонимных читателей, в проекте
+указывается ссылка `app_password: app_password:NAME`, и та же ссылка — в `credentials`
+(ADR-0018). Секрет `LOGIN:PASSWORD` пользователь кладёт в переменную окружения
+`MARUVAN_CRED_NAME` (или путь к файлу с ним — в `MARUVAN_CRED_NAME_FILE`); в проекте,
+аргументах, журналах и пакете его нет. Пробелы пароля приложения убираются: WordPress
+показывает его группами по четыре символа. wparc 1.0.x не принимает логин в аргументах,
+поэтому вход передаётся файлом netrc во временной папке с правами 0700 вне снимка; файл
+удаляется после работы wparc. Без входа `NETRC` указывает на пустой файл, и `~/.netrc`
+пользователя не используется. Вход разрешён только по HTTPS. Оценка и запуск предупреждают,
+что wparc получает права учётной записи: нужна отдельная учётная запись с наименьшей ролью
+(FR-AUTH-08). С `credentials` снимок маскирует cookie (ADR-0016).
+
+**Медиафайлы.** Список `wp_v2_media.jsonl` фильтруется до `getfiles`: остаются нужные
+`media_types` и только адреса http(s), путь которых не выходит из папки (нет `..`, `\`,
+управляющих символов). Отфильтрованный список кладётся в `.tmp/wparc-files/`, там же
+работает `getfiles`; затем файлы переносятся в `files/<путь URL>`. Так враждебный
+`source_url` не может заставить wparc писать вне снимка. Файлы, которых нет на сервере, и
+отброшенные адреса учитываются в покрытии.
 
 **Выход**
 
 | Путь | Содержание |
 |---|---|
-| `raw/wparc/<domain>/data/*.jsonl` | Родной вывод: `wp-json.json`, `wp_v2_posts.jsonl`, `wp_v2_pages.jsonl`, `wp_v2_media.jsonl`, `wp_v2_comments.jsonl`, `wp_v2_users.jsonl`, `wp_v2_categories.jsonl`, `wp_v2_tags.jsonl` и др. |
-| `raw/wparc/<domain>/index.sqlite3` | Индекс wparc |
-| `files/wp-content/uploads/…` | Медиафайлы в исходной структуре |
-| `api/wp-api.warc.gz` | WARC от `wparc warc` |
+| `raw/wparc/<domain>/data/*.jsonl` | Родной вывод: `wp-json.json`, `wp_v2_posts.jsonl`, `wp_v2_pages.jsonl`, `wp_v2_media.jsonl`, `wp_v2_comments.jsonl`, `wp_v2_users.jsonl`, `wp_v2_categories.jsonl`, `wp_v2_tags.jsonl` и маршруты плагинов |
+| `raw/wparc/<domain>/index.sqlite3` | Индекс wparc (`--index`, только 1.0.9 и новее) |
+| `files/wp-content/uploads/…` | Медиафайлы в структуре путей URL |
+| `logs/wparc.log` | Вывод wparc, секреты замаскированы |
+
+В `maruvan.json`: `coverage.complete`, `coverage.skipped` (причины `not_public` — маршруты
+с ответом 401 или 403, `route_failed`, `media_not_saved`, `media_types`, `unsafe_url`),
+`coverage.media` (`listed`, `selected`, `saved`, `missing`, `bytes`); в `stats` — число
+сущностей по видам, маршрутов, закрытых маршрутов и файлов. Сбой маршрута или несохранённый
+файл делают снимок частичным (код 3).
 
 **Нормализация**
 
@@ -344,10 +387,25 @@ maruvan auth login browser --label work --url https://example.org/login
 | `wp_v2_posts` | `post` | `title.rendered`, `content.rendered`, `excerpt`, `date_gmt`, `modified_gmt`, `author`, `categories`, `tags`, `featured_media`, `link`, `slug` |
 | `wp_v2_pages` | `page` | То же, плюс `parent` |
 | `wp_v2_media` | `media` | `source_url` → локальный файл, `mime_type`, `alt_text`, `caption` |
-| `wp_v2_comments` | `comment` | `post`, `parent`, `author_name`, `date_gmt`, `content.rendered` |
-| `wp_v2_users` | `account` | `name`, `slug`, `description`, `avatar_urls` |
+| `wp_v2_comments` | `comment` | `post` → `parent_id`, `parent` → `reply_to_id`, `author_name`, `date_gmt`, `content.rendered` |
+| `wp_v2_users` | `account` | `name`, `slug`, `description`, `link` |
 | `wp_v2_categories`, `wp_v2_tags` | `taxonomy` | `name`, `slug`, `parent`, `count` |
-| Прочие маршруты | Остаются в `raw/` и в сведениях снимка | — |
+| Прочие маршруты | Остаются в `raw/` | — |
+
+`content_html` очищается по белому списку тегов и атрибутов (FR-ENT-04): скрипты, стили,
+формы, обработчики событий и `javascript:` удаляются, `iframe` и встраивания становятся
+ссылками. Ссылки на медиафайлы, сохранённые в снимке (включая размеры изображений и
+`srcset`), заменяются на локальные пути `data/files/…` (FR-ENT-05); внешние изображения
+становятся ссылками. Каждая сущность хранит `raw_ref` на строку JSONL (FR-ENT-01/02), `id`
+детерминирован (FR-ENT-03). Записи с паролем сохраняются без текста (`extra.protected`).
+Поля с личными данными, которые API может отдать при входе (`author_email`, `author_ip`,
+`email`, `username`, `roles` и подобные), в сущности не переносятся, но остаются в `raw/`.
+Сущности показываются в статическом HTML-представлении `maruvan export --format html`.
+
+**Возобновление.** Стратегия `resumable`: шаги `ping`, `dump`, `files` отмечаются в
+`.tmp/wordpress.json`. Прерванный снимок не повторяет законченные шаги; `getfiles`
+получает только недостающие файлы, а самые новые файлы прерванной загрузки удаляются и
+скачиваются снова.
 
 **Инкрементальность (0.2, требует доработки wparc).**
 
@@ -357,11 +415,20 @@ maruvan auth login browser --label work --url https://example.org/login
 
 **Ограничения.**
 
-- Только публичные данные: маршруты с ответом 401 или 403 пропускаются.
-- Оформление и вид страниц не сохраняются. Для них есть `cms.wordpress.hybrid`.
+- Только публичные данные, если нет пароля приложения: маршруты с ответом 401 или 403
+  пропускаются и указываются в покрытии.
+- WARC записей API нет до прокси-записи (FR-REC-03, 0.2).
+- Сайт на нестандартном порту и WordPress в подпапке не поддерживаются wparc 1.0.x.
+- Оформление и вид страниц не сохраняются. Для них есть `cms.wordpress.hybrid` (не
+  реализована) или отдельный снимок `web.site.http`.
 - Плагины безопасности могут ограничивать API, например закрывать `/wp/v2/users`.
+- `max_media_bytes` пока нет: wparc не умеет ограничивать размер файла (ТЗ, раздел 21).
 
-**Приёмка:** AC-06 ТЗ.
+**Приёмка:** AC-06 ТЗ; `tests/test_cms_wordpress_api.py` с поддельным wparc и локальным
+сервером WordPress (`tests/wordpress_fixture.py`): полная выгрузка с закрытым маршрутом и
+пропавшим файлом, враждебные HTML и путь медиафайла, `media_types`, флаги 1.0.9, вход с
+паролем приложения без утечки секрета, отключённый API, отсутствие wparc, порт и подпапка,
+возобновление, распознавание и пробный запуск, HTML-представление.
 
 ---
 
