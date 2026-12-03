@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:wiki.xwiki.api:1.0",
+  "title": "extra of the entities of wiki.xwiki.api",
+  "description": "XWiki through its REST API. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A page.",
+      "properties": {
+        "full_name": {
+          "type": "string",
+          "description": "Full name: Space.Page."
+        },
+        "space": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Space."
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Parent reference."
+        },
+        "syntax": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Syntax id."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Hidden page."
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Current version."
+        },
+        "revisions": {
+          "type": "integer",
+          "description": "Revisions saved in data/wiki/revisions.jsonl.gz.",
+          "minimum": 0
+        },
+        "history": {
+          "type": "string",
+          "description": "Saved history: latest, full or truncated."
+        },
+        "creator": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Account: id, name, anonymous."
+        },
+        "objects": {
+          "type": "array",
+          "description": "XWiki objects of the page in short form.",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file or an attachment.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "saved, or why it was not."
+        },
+        "payload_policy": {
+          "type": "string",
+          "description": "How the payload was chosen for the file."
+        },
+        "listed_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Size by the wiki."
+        },
+        "listed_mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type by the wiki."
+        },
+        "extra": {
+          "type": "object",
+          "description": "Fields of XWiki.",
+          "properties": {
+            "version": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Attachment version."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

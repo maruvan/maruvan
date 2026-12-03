@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:telegram.channel.mtproto:1.0",
+  "title": "extra of the entities of telegram.channel.mtproto",
+  "description": "Telegram channel, group or chat read with a user account. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "channel": {
+      "type": "object",
+      "description": "The channel, group or chat.",
+      "properties": {
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Username."
+        },
+        "chat_id": {
+          "type": "integer",
+          "description": "Chat id of Telegram."
+        },
+        "chat_kind": {
+          "type": "string",
+          "description": "channel, group or chat."
+        },
+        "subscribers": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Members as of the capture."
+        },
+        "linked_chat_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Discussion group of the channel."
+        },
+        "pinned_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Pinned message."
+        },
+        "total_messages": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Messages in the chat by Telegram."
+        },
+        "photo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Saved avatar. Path of a file inside the package, starting with data/."
+        }
+      },
+      "additionalProperties": false
+    },
+    "account": {
+      "type": "object",
+      "description": "A user, bot or chat that wrote messages.",
+      "properties": {
+        "id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Peer id of Telegram."
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "user, channel or chat."
+        },
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Username."
+        },
+        "bot": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "The user is a bot."
+        }
+      },
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "description": "The avatar or a saved file of a message.",
+      "properties": {
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "photo, video, document, voice and the like."
+        },
+        "role": {
+          "type": "string",
+          "description": "avatar for the photo of the chat."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "File name."
+        },
+        "duration": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Duration of audio or video in seconds."
+        }
+      },
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "description": "A message.",
+      "properties": {
+        "edited": {
+          "type": "boolean",
+          "description": "The message was edited."
+        },
+        "service": {
+          "type": "string",
+          "description": "Kind of a service message: pin, title change and the like."
+        },
+        "signature": {
+          "type": "string",
+          "description": "Author signature of the post."
+        },
+        "grouped_id": {
+          "type": "integer",
+          "description": "Album id: messages with one id form an album."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "The message is pinned."
+        },
+        "noforwards": {
+          "type": "boolean",
+          "description": "The channel forbids forwarding it."
+        },
+        "forwarded_from": {
+          "type": "object",
+          "description": "Source of a forwarded message: name, url and the fields of Telegram."
+        },
+        "reply_to": {
+          "type": "object",
+          "description": "Replied message: id, top_id."
+        },
+        "link_preview": {
+          "type": "object",
+          "description": "Link preview of Telegram."
+        },
+        "poll": {
+          "type": "object",
+          "description": "Poll: question, options with voters."
+        },
+        "media": {
+          "type": "object",
+          "description": "Media that was not saved: type, state, reason, details."
+        }
+      },
+      "additionalProperties": false
+    },
+    "comment": {
+      "type": "object",
+      "description": "A comment in the discussion of a post.",
+      "properties": {
+        "edited": {
+          "type": "boolean",
+          "description": "The message was edited."
+        },
+        "service": {
+          "type": "string",
+          "description": "Kind of a service message: pin, title change and the like."
+        },
+        "signature": {
+          "type": "string",
+          "description": "Author signature of the post."
+        },
+        "grouped_id": {
+          "type": "integer",
+          "description": "Album id: messages with one id form an album."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "The message is pinned."
+        },
+        "noforwards": {
+          "type": "boolean",
+          "description": "The channel forbids forwarding it."
+        },
+        "forwarded_from": {
+          "type": "object",
+          "description": "Source of a forwarded message: name, url and the fields of Telegram."
+        },
+        "reply_to": {
+          "type": "object",
+          "description": "Replied message: id, top_id."
+        },
+        "link_preview": {
+          "type": "object",
+          "description": "Link preview of Telegram."
+        },
+        "poll": {
+          "type": "object",
+          "description": "Poll: question, options with voters."
+        },
+        "media": {
+          "type": "object",
+          "description": "Media that was not saved: type, state, reason, details."
+        },
+        "post_id": {
+          "type": "integer",
+          "description": "Message id of the post."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

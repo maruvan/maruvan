@@ -42,11 +42,12 @@ from maruvan_core.events import utc_now
 from maruvan_core.http import REDIRECT_STATUSES, Captured, describe_error
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.warc import mask_url
 from maruvan_core.web import WebIndex, index_entry, page_entry
 
 from ..file_http import store_body
+from ..formats import TELEGRAM_PREVIEW_FORMATS, extra_schema
 from ..htmlparse import parse_css, parse_html
 from ..web_site_http import CRAWL_LOG_HEADER, ROBOTS_AGENT, SKIPPED_LOG_HEADER, HostLimiter
 from .parse import ChannelRef, channel_ref, parse_channel_page, parse_feed
@@ -110,6 +111,12 @@ class TelegramChannelPreview:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"channel", "media", "message"}),
+        platform="telegram",
+        extra_schema=extra_schema("telegram.channel.preview"),
+        formats=TELEGRAM_PREVIEW_FORMATS,
+    )
     Options: ClassVar[type[BaseModel]] = TelegramPreviewOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

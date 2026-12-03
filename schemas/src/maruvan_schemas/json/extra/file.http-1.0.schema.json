@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:file.http:1.0",
+  "title": "extra of the entities of file.http",
+  "description": "One file downloaded over HTTP. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "file": {
+      "type": "object",
+      "description": "The downloaded file.",
+      "properties": {
+        "http_status": {
+          "type": "integer",
+          "description": "HTTP status of the final response."
+        },
+        "redirects": {
+          "type": "array",
+          "description": "URLs of the redirects in order, secrets masked.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

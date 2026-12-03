@@ -6,7 +6,11 @@
   "type": "object",
   "required": ["maruvan_manifest_version", "capture_id", "project", "strategy", "software", "started_at", "status", "artifacts"],
   "properties": {
-    "maruvan_manifest_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "maruvan_manifest_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "1.0, or 1.1 when artifacts may name their schema and extra_schema. Readers of 1.0 ignore the new fields."
+    },
     "capture_id": { "type": "string", "pattern": "^cap_[0-9A-HJKMNP-TV-Z]{26}$" },
     "project": {
       "type": "object",
@@ -109,7 +113,15 @@
           "role": { "type": "string", "enum": ["warc", "cdxj", "pages", "raw", "file", "normalized", "screenshot", "pdf", "log", "view"] },
           "bytes": { "type": "integer", "minimum": 0 },
           "sha256": { "$ref": "#/$defs/sha256" },
-          "mime": { "type": "string" }
+          "mime": { "type": "string" },
+          "schema": {
+            "type": "string",
+            "description": "Format of the file when the MIME type does not tell it (manifest 1.1, FR-ENT-08): urn:maruvan:schema:NAME:VERSION for a JSON Schema in maruvan-schemas, urn:maruvan:format:NAME:VERSION for a format described in the documentation, or the URL of an outside specification."
+          },
+          "extra_schema": {
+            "type": "string",
+            "description": "For normalized entities: $id of the JSON Schema of their extra field, with one definition per kind in $defs (manifest 1.1, FR-ENT-09)."
+          }
         },
         "additionalProperties": true
       }

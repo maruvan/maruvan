@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import fnmatch
 import hashlib
 import json
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,10 @@ class Artifact:
     bytes: int
     sha256: str
     mime: str | None = None
+    schema: str | None = None
+    """Identifier of the format of the file (FR-ENT-08); None when the MIME type tells it."""
+    extra_schema: str | None = None
+    """For normalized entities: ``$id`` of the schema of their ``extra`` (FR-ENT-09)."""
 
     def to_dict(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -42,7 +47,19 @@ class Artifact:
         }
         if self.mime:
             result["mime"] = self.mime
+        if self.schema:
+            result["schema"] = self.schema
+        if self.extra_schema:
+            result["extra_schema"] = self.extra_schema
         return result
+
+
+@dataclass(frozen=True)
+class _Registration:
+    role: str
+    mime: str | None = None
+    schema: str | None = None
+    extra_schema: str | None = None
 
 
 class PackageWriter:
@@ -61,7 +78,8 @@ class PackageWriter:
         self.data.mkdir(exist_ok=True)
         self.tmp = self.root / ".tmp"
         self.tmp.mkdir(exist_ok=True)
-        self._roles: dict[str, tuple[str, str | None]] = {}
+        self._roles: dict[str, _Registration] = {}
+        self._formats: list[tuple[str, str]] = []
 
     @classmethod
     def reopen(cls, partial_dir: Path) -> PackageWriter:
@@ -74,6 +92,7 @@ class PackageWriter:
         writer.tmp = writer.root / ".tmp"
         writer.tmp.mkdir(exist_ok=True)
         writer._roles = {}
+        writer._formats = []
         return writer
 
     def write_resume_state(self, state: dict[str, Any]) -> None:
@@ -93,8 +112,22 @@ class PackageWriter:
         target.parent.mkdir(parents=True, exist_ok=True)
         return target
 
-    def register(self, relpath: str, role: str, mime: str | None = None) -> None:
-        self._roles[_posix(relpath)] = (role, mime)
+    def register(
+        self,
+        relpath: str,
+        role: str,
+        mime: str | None = None,
+        *,
+        schema: str | None = None,
+        extra_schema: str | None = None,
+    ) -> None:
+        self._roles[_posix(relpath)] = _Registration(role, mime, schema, extra_schema)
+
+    def set_formats(self, formats: Iterable[tuple[str, str]]) -> None:
+        """``(pattern, schema)`` pairs: the schema of files under ``data/`` that match the
+        pattern and were registered without one. ``*`` also matches ``/``; the first
+        matching pattern wins (FR-ENT-08)."""
+        self._formats = list(formats)
 
     def has_payload(self) -> bool:
         return any(p.is_file() for p in self.data.rglob("*"))
@@ -148,9 +181,27 @@ class PackageWriter:
         result = []
         for file in sorted(p for p in self.data.rglob("*") if p.is_file()):
             rel = "data/" + file.relative_to(self.data).as_posix()
-            role, mime = self._roles.get(rel[len("data/") :], (_default_role(file.name), None))
-            result.append(Artifact(rel, role, file.stat().st_size, sha256_file(file), mime))
+            inner = rel[len("data/") :]
+            entry = self._roles.get(inner) or _Registration(_default_role(file.name))
+            schema = entry.schema or self._format_of(inner)
+            result.append(
+                Artifact(
+                    rel,
+                    entry.role,
+                    file.stat().st_size,
+                    sha256_file(file),
+                    entry.mime,
+                    schema,
+                    entry.extra_schema,
+                )
+            )
         return result
+
+    def _format_of(self, relpath: str) -> str | None:
+        for pattern, schema in self._formats:
+            if fnmatch.fnmatchcase(relpath, pattern):
+                return schema
+        return None
 
 
 def _default_role(name: str) -> str:

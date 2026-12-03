@@ -24,6 +24,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+import maruvan_schemas
+
 from . import USER_AGENT, __version__
 from .context import JobContext
 from .credentials import Credentials, CredentialStore
@@ -36,7 +38,7 @@ from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .package import RESUME_FILE, Artifact, PackageWriter
-from .plugin_api import ResourceCandidate, RunOutput, Strategy
+from .plugin_api import Produces, ResourceCandidate, RunOutput, Strategy, produces_of
 from .project import (
     Problem,
     ProjectFileError,
@@ -49,6 +51,9 @@ from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .tools import ToolMissing, ToolSpec, unusable_tools
 from .units import parse_duration
 from .warc import MASKED_HEADERS, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
+
+MANIFEST_VERSION = "1.1"
+"""``maruvan_manifest_version``: 1.1 adds ``schema`` and ``extra_schema`` of artifacts."""
 
 
 @dataclass
@@ -396,7 +401,10 @@ async def _run(request: RunRequest) -> RunResult:
                     )
             requests = http.requests
 
-        _write_entities(package, output)
+        produces = produces_of(cls)
+        _write_entities(package, output, produces)
+        if produces is not None:
+            package.set_formats((f.pattern, f.schema) for f in produces.formats)
         manifest_holder: dict[str, Any] = {}
 
         def build_manifest(artifacts: list[Artifact]) -> dict[str, Any]:
@@ -475,7 +483,9 @@ def _open_capture(
     return package, capture_id, started_iso, False
 
 
-def _write_entities(package: PackageWriter, output: RunOutput) -> None:
+def _write_entities(
+    package: PackageWriter, output: RunOutput, produces: Produces | None = None
+) -> None:
     target = package.path("normalized/entities.jsonl.gz")
     count = 0
     with gzip.open(target, "wt", encoding="utf-8") as fh:
@@ -487,7 +497,13 @@ def _write_entities(package: PackageWriter, output: RunOutput) -> None:
         if not any(target.parent.iterdir()):
             target.parent.rmdir()
         return
-    package.register("normalized/entities.jsonl.gz", "normalized", "application/gzip")
+    package.register(
+        "normalized/entities.jsonl.gz",
+        "normalized",
+        "application/gzip",
+        schema=maruvan_schemas.load("entity")["$id"],
+        extra_schema=produces.extra_schema if produces is not None else None,
+    )
 
 
 def _manifest(
@@ -509,7 +525,7 @@ def _manifest(
     artifacts: list[Artifact],
 ) -> dict[str, Any]:
     manifest: dict[str, Any] = {
-        "maruvan_manifest_version": "1.0",
+        "maruvan_manifest_version": MANIFEST_VERSION,
         "capture_id": capture_id,
         "project": {
             "id": project_id,

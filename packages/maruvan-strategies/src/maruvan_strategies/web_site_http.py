@@ -38,6 +38,7 @@ from maruvan_core.plugin_api import (
     Capability,
     CrawlHook,
     HookResponse,
+    Produces,
     ResourceCandidate,
     RunOutput,
 )
@@ -51,6 +52,7 @@ from . import seeds as seed_lists
 from .dupes import fingerprint
 from .encoding import css_encoding, decode, encode_url, html_encoding, normalize
 from .filetypes import TypeFilter, check_rule
+from .formats import extra_schema
 from .htmlparse import js_urls, parse_css, parse_html, parse_sitemap, robots_sitemaps
 from .ignoresets import DEFAULT_SETS, IgnoreRules, IgnoreSet, available, is_file, load_file
 from .sessionids import is_session_param, strip_path
@@ -228,6 +230,11 @@ class WebSiteHttp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"page"}),
+        platform=None,
+        extra_schema=extra_schema("web.site.http"),
+    )
     Options: ClassVar[type[BaseModel]] = WebSiteHttpOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

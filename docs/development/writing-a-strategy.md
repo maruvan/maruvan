@@ -26,7 +26,7 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 
 
 class FileHttpOptions(BaseModel):
@@ -50,6 +50,11 @@ class FileHttp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file"}),
+        platform=None,
+        extra_schema="urn:maruvan:schema:extra:file.http:1.0",
+    )
     Options: ClassVar[type[BaseModel]] = FileHttpOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment: ...
@@ -75,7 +80,32 @@ class FileHttp:
 | `experimental` | `True` when options or output may still change |
 | `requires` | Hard dependencies: `browser` (Playwright and a browser, as in `web.page.browser`) or `tool:NAME` (an external tool). Without a required tool the strategy is shown as unavailable in `describe` and `maruvan run` refuses it with exit code 4 |
 | `optional_requires` | Optional, not part of the `Strategy` protocol: tools used when they are installed, such as `("tool:readpst",)` of `import.mail` |
+| `produces` | What the strategy writes (below). Optional in the protocol, required for built-in strategies |
 | `Options` | A pydantic model of the options (below) |
+
+### What the strategy writes: `produces`
+
+`produces` lets a viewer or a script read a capture without knowing the strategy's code
+([ADR-0024](../adr/0024-data-schemas.md)). `Produces` (`maruvan_core.plugin_api`) has:
+
+- `kinds` — the entity kinds the strategy writes;
+- `platform` — `platform` of its entities, `None` for the open web;
+- `extra_schema` — `$id` of the JSON Schema of `extra`, with one definition per kind in
+  `$defs`. A built-in strategy adds
+  `schemas/src/maruvan_schemas/json/extra/<strategy id>-1.0.schema.json`; a plugin
+  publishes its own schema under its own id;
+- `formats` — `ArtifactFormat(pattern, schema, description)` for each raw file whose
+  structure its MIME type does not tell, such as `raw/telegram/messages.jsonl`. The pattern
+  is a path under `data/`, where `*` also matches `/`. A built-in format gets an id from
+  `maruvan_strategies.formats.format_id` and a row in the table of
+  [schemas of the data](../concepts/capture-package.md#schemas-of-the-data).
+
+The runner writes the ids into `schema` and `extra_schema` of the artifacts in
+`maruvan.json`, and `describe` shows `produces`. Every capture a test finalizes is checked
+against it (`tests/capture_contract.py`): an undeclared kind, a field of `extra` missing
+from the schema, or a raw file without its declared schema fails the test. A new field
+therefore means a change of the schema: a minor change adds a field, a breaking one gets a
+new version.
 
 ### Options
 
@@ -340,23 +370,26 @@ def test_download_creates_valid_package(tmp_path):
 
 Check at least: the exit code, a valid BagIt bag (`bagit`), `maruvan.json` against the
 `manifest` schema, entities against the `entity` schema, the WARC records, masking of
-secrets, and resume after an interruption for a `resumable` strategy. See
+secrets, and resume after an interruption for a `resumable` strategy. The fixture in
+`tests/conftest.py` also checks each finished capture against `produces` of its strategy. See
 [testing](testing.md) for the local servers and rules.
 
 ## Documentation
 
 When the strategy works:
 
-1. Regenerate the strategy reference from the code:
+1. Describe `extra` in the strategy's schema in `maruvan-schemas` and its raw formats in
+   [the capture package](../concepts/capture-package.md#schemas-of-the-data).
+2. Regenerate the strategy reference from the code:
 
    ```bash
    uv run python scripts/gen_strategy_reference.py
    ```
 
-2. Add or extend a page in [guides](../guides/README.md).
-3. Add the strategy to the list of sources in the README and update the
+3. Add or extend a page in [guides](../guides/README.md).
+4. Add the strategy to the list of sources in the README and update the
    [roadmap](../roadmap.md).
-4. If the strategy is in the catalog, keep its section in
+5. If the strategy is in the catalog, keep its section in
    [`03-strategies.md`](../03-strategies.md) in line with what was built.
 
 The full checklist: [documentation](documentation.md#when-you-change-the-code).

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:wiki.mediawiki.api:1.0",
+  "title": "extra of the entities of wiki.mediawiki.api",
+  "description": "MediaWiki through its API. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A page.",
+      "properties": {
+        "id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Page id."
+        },
+        "namespace": {
+          "type": "integer",
+          "description": "Namespace number."
+        },
+        "redirect": {
+          "type": "boolean",
+          "description": "The page is a redirect."
+        },
+        "content_model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Content model: wikitext and the like."
+        },
+        "length": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Length of the latest revision in bytes."
+        },
+        "touched": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Last time the page was touched."
+        },
+        "latest_revision": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Revision id of the latest revision."
+        },
+        "revisions": {
+          "type": "integer",
+          "description": "Revisions saved in data/wiki/revisions.jsonl.gz.",
+          "minimum": 0
+        },
+        "history": {
+          "type": "string",
+          "description": "Saved history: latest, full or truncated."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file or an attachment.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "saved, or why it was not."
+        },
+        "payload_policy": {
+          "type": "string",
+          "description": "How the payload was chosen for the file."
+        },
+        "listed_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Size by the wiki."
+        },
+        "listed_mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type by the wiki."
+        },
+        "extra": {
+          "type": "object",
+          "description": "Fields of MediaWiki.",
+          "properties": {
+            "description_url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "File description page."
+            },
+            "comment": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Upload comment."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

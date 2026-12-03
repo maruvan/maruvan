@@ -33,10 +33,11 @@ from maruvan_core.context import JobContext
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.tools import ToolResult
 
 from ..file_http import safe_filename
+from ..formats import YANDEX_DISK_FORMATS, extra_schema
 from .api import (
     WARC_PREFIX,
     ApiResponse,
@@ -194,6 +195,12 @@ class CloudYandexDiskPublic:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("tool:ydiskarc",)
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "folder"}),
+        platform="yandex_disk",
+        extra_schema=extra_schema("cloud.yandex_disk.public"),
+        formats=YANDEX_DISK_FORMATS,
+    )
     Options: ClassVar[type[BaseModel]] = CloudYandexDiskPublicOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:

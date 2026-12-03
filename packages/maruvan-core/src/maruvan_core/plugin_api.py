@@ -90,6 +90,42 @@ class RunOutput:
     """The capture an incremental capture continues; ``parent_capture_id`` of the manifest."""
 
 
+@dataclass(frozen=True)
+class ArtifactFormat:
+    """Files of a capture in one format of the strategy (FR-ENT-08).
+
+    ``pattern`` is a path under ``data/`` in shell style, where ``*`` also matches ``/``.
+    ``schema`` names the format: ``urn:maruvan:schema:...`` when a JSON Schema of it is
+    in ``maruvan-schemas``, ``urn:maruvan:format:...`` for a format described in the
+    documentation, or the URL of an outside specification. The runner writes it into
+    ``schema`` of every matching artifact of the manifest.
+    """
+
+    pattern: str
+    schema: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class Produces:
+    """What a strategy writes, so that a viewer knows how to show it (FR-ENT-09)."""
+
+    kinds: frozenset[str]
+    """Kinds of the normalized entities (``kind`` of the entity schema)."""
+    platform: str | None = None
+    """``platform`` of the entities; None for the open web."""
+    extra_schema: str | None = None
+    """``$id`` of the JSON Schema of ``extra``: one definition per kind in its ``$defs``."""
+    formats: tuple[ArtifactFormat, ...] = ()
+    """Raw files whose structure the MIME type does not tell."""
+
+
+def produces_of(cls: type[Any]) -> Produces | None:
+    """``produces`` of a strategy class, or None for a plugin that does not declare it."""
+    produces = getattr(cls, "produces", None)
+    return produces if isinstance(produces, Produces) else None
+
+
 @runtime_checkable
 class Strategy(Protocol):
     """An archiving strategy (spec section 7, FR-STR-01)."""
@@ -107,7 +143,11 @@ class Strategy(Protocol):
 
     A strategy may also define ``optional_requires``: tools it uses when they are
     installed, such as readpst for PST files of ``import.mail``. Without a required tool
-    the strategy is shown as unavailable and does not start (FR-TOOL-07)."""
+    the strategy is shown as unavailable and does not start (FR-TOOL-07).
+
+    A strategy should also define ``produces``, a :class:`Produces`: the kinds of its
+    entities, its platform, the schema of their ``extra`` and the formats of its raw files.
+    ``describe`` shows it and the manifest names the schemas of the artifacts (FR-ENT-09)."""
     Options: ClassVar[type[BaseModel]]
 
     def assess(self, candidate: ResourceCandidate) -> Assessment: ...

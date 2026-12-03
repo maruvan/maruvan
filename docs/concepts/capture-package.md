@@ -52,7 +52,9 @@ records:
 - the environment: OS, whether a proxy was used, User-Agent, `robots.txt` policy (`n/a`
   for strategies where it does not apply), TLS verification, masked headers, host
   overrides and client certificate bindings when used;
-- `artifacts`: every payload file with its path, role, size, sha256 and MIME type.
+- `artifacts`: every payload file with its path, role, size, sha256 and MIME type, and
+  the schema of its format where the MIME type does not tell it (see
+  [schemas of the data](#schemas-of-the-data)).
 
 URLs in the manifest pass through secret masking (see
 [safety and ethics](safety-and-ethics.md#secrets)).
@@ -113,6 +115,82 @@ information with sha256, and `raw_ref` — the artifact and record in the source
 entity was built from. Entities can always be rebuilt from the source layer.
 
 `maruvan export CAPTURE --format jsonl` writes them as a plain `.jsonl` file.
+
+`kind` and the common fields are the same for every strategy. Fields that only one platform
+has, such as the subscribers of a Telegram channel or the `From` header of a message, are in
+`extra`; their schema depends on the strategy (see below).
+
+## Schemas of the data
+
+A capture names the schemas of its data, so a viewer or a script can read it without
+guessing from folder names. Since manifest version 1.1 (`maruvan_manifest_version: "1.1"`)
+an artifact in `maruvan.json` may have two more fields:
+
+- `schema` — the format of the file when the MIME type does not tell it:
+  - `urn:maruvan:schema:NAME:VERSION` — a JSON Schema in the
+    [`maruvan-schemas`](../../schemas/README.md) package;
+  - `urn:maruvan:format:NAME:VERSION` — a format described in the table below;
+- `extra_schema` — for `normalized/entities.jsonl.gz`: the JSON Schema of `extra` of its
+  entities, with one definition per entity kind in `$defs`.
+
+```json
+{
+  "path": "data/normalized/entities.jsonl.gz",
+  "role": "normalized",
+  "mime": "application/gzip",
+  "schema": "urn:maruvan:schema:entity:1.0",
+  "extra_schema": "urn:maruvan:schema:extra:telegram.channel.preview:1.0"
+}
+```
+
+The schemas of `extra` are in `maruvan-schemas` as `extra/<strategy id>-1.0.schema.json`.
+To check `extra` of an entity, validate it against `#/$defs/<kind>` of that schema. In
+Python, `maruvan_schemas.by_id(schema_id)` loads a schema by its id. Files whose format is
+standard (WARC, CDXJ, the files of the WACZ layout, EML, mbox, downloaded files) have no
+`schema`: their role and MIME type tell it.
+
+Formats of raw files:
+
+| Format | Files under `data/` | Strategy | Contents |
+|---|---|---|---|
+| `urn:maruvan:format:telegram-preview-channel:1.0` | `raw/telegram_preview/channel.json` | `telegram.channel.preview` | The channel as its preview page shows it |
+| `urn:maruvan:format:telegram-preview-messages:1.0` | `raw/telegram_preview/messages.jsonl` | `telegram.channel.preview` | One line per message parsed from the preview pages |
+| `urn:maruvan:format:telegram-mtproto-channel:1.0` | `raw/telegram/channel.json` | `telegram.channel.mtproto` | The chat as Telegram gives it: title, about, counters, saved photo |
+| `urn:maruvan:format:telegram-mtproto-messages:1.0` | `raw/telegram/messages.jsonl` | `telegram.channel.mtproto` | One line per message with its media and saved files |
+| `urn:maruvan:format:telegram-mtproto-comments:1.0` | `raw/telegram/comments.jsonl` | `telegram.channel.mtproto` | One line per comment: `post_id` and the fields of a message |
+| `urn:maruvan:format:telegram-mtproto-accounts:1.0` | `raw/telegram/accounts.jsonl` | `telegram.channel.mtproto` | One line per user, bot or chat that wrote messages |
+| `urn:maruvan:format:wiki-site:1.0` | `wiki/site.json` | `wiki.*` | The wiki: name, version, language, limits |
+| `urn:maruvan:format:wiki-pages:1.0` | `wiki/pages.jsonl` | `wiki.*` | One line per page: its fields of the wiki and status |
+| `urn:maruvan:format:wiki-revisions:1.0` | `wiki/revisions.jsonl.gz` | `wiki.*` | One line per saved revision with its source |
+| `urn:maruvan:format:wiki-files:1.0` | `wiki/files.jsonl` | `wiki.*` | One line per file or attachment: listing, status, saved path |
+| `urn:maruvan:format:mediawiki-logs:1.0` | `wiki/logs.jsonl.gz` | `wiki.mediawiki.api` | Log events of the wiki as the API gives them |
+| `urn:maruvan:format:mediawiki-export-xml:1.0` | `wiki/dump.xml.gz` | `wiki.mediawiki.api` | Pages in the XML of `Special:Export`; the root element names its version |
+| `urn:maruvan:format:gdrive-inventory:1.0` | `raw/gdrive/inventory.jsonl` | `cloud.gdrive.public` | One line per listed item with the result of its download and checksum check |
+| `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public` | The same for Yandex Disk |
+| `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public` | `_metadata.json` of ydiskarc: the API answer for a folder |
+| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api` | Native output of `wparc dump`: JSONL per REST API route; the wparc version is in `software` |
+
+A change of the structure of a format or a schema gets a new version in its id; a reader
+that does not know a version should fall back to showing the file as it is.
+
+### Choosing how to show a capture
+
+A viewer can choose its presentation from `maruvan.json` alone, without reading the
+entities:
+
+1. `project.resource_type` gives the family: `telegram.*` a message feed, `cloud.*`,
+   `storage.*` and `ftp` a file tree, `website.wordpress` posts and pages, `website.<wiki>`
+   wiki pages, `website` and `web.page` web replay from `data/web/`.
+2. `stats.entities` (entity counts by kind) refines it or replaces an unknown resource type:
+   `message` with `channel` is a feed, `file` with `folder` a file tree.
+3. Without either, a generic list of entities by `kind` works for any capture, as the
+   [static HTML view](../guides/export.md#static-html-view) does.
+
+`strategy.id` and `strategy.version` matter only for the details of one strategy: the
+`extra_schema` of its entities and the formats of its raw files. Two strategies of one
+resource type, such as `telegram.channel.preview` and `telegram.channel.mtproto`, are shown
+by the same viewer. `maruvan describe --json` lists the same information for each installed
+strategy in `produces` (see [machine interface](../reference/machine-interface.md)).
 
 ## WARC files
 

@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:cloud.yandex_disk.public:1.0",
+  "title": "extra of the entities of cloud.yandex_disk.public",
+  "description": "Public resource of Yandex Disk. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "folder": {
+      "type": "object",
+      "description": "A folder.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path inside the public resource."
+        },
+        "resource_id": {
+          "type": "string",
+          "description": "Resource id of the API."
+        },
+        "modified": {
+          "type": "string",
+          "description": "Modification time by the API."
+        },
+        "public_url": {
+          "type": "string",
+          "description": "Public link of the resource."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Revision by the API."
+        },
+        "ydiskarc_metadata": {
+          "type": "string",
+          "description": "_metadata.json of ydiskarc that lists the item. Path of a file inside the package, starting with data/."
+        },
+        "items_total": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Items in the folder by the API."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A file.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path inside the public resource."
+        },
+        "resource_id": {
+          "type": "string",
+          "description": "Resource id of the API."
+        },
+        "modified": {
+          "type": "string",
+          "description": "Modification time by the API."
+        },
+        "public_url": {
+          "type": "string",
+          "description": "Public link of the resource."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Revision by the API."
+        },
+        "ydiskarc_metadata": {
+          "type": "string",
+          "description": "_metadata.json of ydiskarc that lists the item. Path of a file inside the package, starting with data/."
+        },
+        "api_size": {
+          "type": "integer",
+          "description": "Size by the API.",
+          "minimum": 0
+        },
+        "api_md5": {
+          "type": "string",
+          "description": "MD5 by the API."
+        },
+        "api_sha256": {
+          "type": "string",
+          "description": "SHA-256 by the API."
+        },
+        "mime_type": {
+          "type": "string",
+          "description": "MIME type by the API."
+        },
+        "media_type": {
+          "type": "string",
+          "description": "Media type by the API: image, document and the like."
+        },
+        "state": {
+          "type": "string",
+          "description": "saved, not_downloaded, or why the file was not saved."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

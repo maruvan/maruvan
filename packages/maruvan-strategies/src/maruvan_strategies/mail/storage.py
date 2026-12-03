@@ -29,10 +29,11 @@ from maruvan_core.context import JobContext
 from maruvan_core.errors import UsageError
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
-from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
 from maruvan_core.tools import ToolMissing
 
 from ..file_http import safe_filename
+from ..formats import extra_schema
 from .message import MAX_PARSE_BYTES, ParsedMessage, iso_date, parse_message, summary
 from .readpst import INSTALL_HINT, ReadPst, converted_messages
 from .sources import MboxReader, Scan, Source, emlx_span, folder_name, open_source, scan
@@ -234,6 +235,11 @@ class ImportMail:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file", "folder", "message"}),
+        platform="mail",
+        extra_schema=extra_schema("import.mail"),
+    )
     optional_requires: ClassVar[tuple[str, ...]] = ("tool:readpst",)
     """readpst converts PST and OST files; other mail needs no external tool."""
     Options: ClassVar[type[BaseModel]] = ImportMailOptions

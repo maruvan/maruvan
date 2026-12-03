@@ -97,12 +97,26 @@ does not have to guess:
 | `maruvan_version` | Version of Maruvan |
 | `project_formats` | Project file versions this release reads: `["1.0", "1.1"]` |
 | `plugin_api` | Plugin API version |
-| `strategies` | Each installed strategy: `id`, `version`, `title` and `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires` and `optional_requires` (`browser`, `tool:NAME`), `options_schema` (JSON Schema of `strategy.options`), `available` with `unavailable_reason` when a required tool is missing on this computer, `plugin` (distribution) |
+| `strategies` | Each installed strategy: `id`, `version`, `title` and `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires` and `optional_requires` (`browser`, `tool:NAME`), `options_schema` (JSON Schema of `strategy.options`), `available` with `unavailable_reason` when a required tool is missing on this computer, `plugin` (distribution), `produces` (see below) |
 | `tools` | External tools: status on this computer, version, license, install hint and `used_by` (strategy, required or not); the same data as `maruvan tools status --json` |
 | `exit_codes` | `code`, `name`, `meaning` |
 | `events` | Event types |
 | `defaults` | Network defaults: `robots_policy`, `per_host_rps`, `per_host_connections`, `mask_cookies`, `timeouts`; batch confirmation thresholds |
 | `schemas` | Names and `$id` of the JSON Schemas |
+
+`produces` of a strategy says what its captures contain, so a viewer or a script knows how to
+read them (a plugin strategy may leave it out):
+
+| Key | Contents |
+|---|---|
+| `kinds` | Kinds of the normalized entities, such as `["channel", "media", "message"]` |
+| `platform` | `platform` of the entities; `null` for the open web |
+| `entity_schema` | `$id` of the entity schema |
+| `extra_schema` | `$id` of the JSON Schema of `extra`, with one definition per kind in `$defs` |
+| `formats` | Raw files whose structure the MIME type does not tell: `pattern` (path under `data/`, `*` also matches `/`), `schema` (format id), `description` |
+
+The manifest of each capture names the same schemas for its files; see
+[schemas of the data](../concepts/capture-package.md#schemas-of-the-data).
 
 The human-readable form of the strategies is the [Strategy reference](strategies.md),
 generated from the same data.
@@ -121,13 +135,18 @@ adds optional fields.
 | `detection` | `urn:maruvan:schema:detection:1.0` | Detection result with candidates and strategy assessments |
 | `event` | `urn:maruvan:schema:event:1.0` | One event of `--progress json` |
 | `describe` | `urn:maruvan:schema:describe:1.0` | Output of `maruvan describe --json` |
+| `extra/<strategy id>` | `urn:maruvan:schema:extra:<strategy id>:1.0` | `extra` of the entities of one built-in strategy: one definition per kind in `$defs` |
 
-Load them from Python:
+The manifest version is 1.1: version 1.0 plus `schema` and `extra_schema` of artifacts. The
+schema file and its `$id` stay `1.0`, as a minor version only adds optional fields.
+
+Load them from Python by name or by `$id`:
 
 ```python
 import maruvan_schemas
 
 schema = maruvan_schemas.load("project")
+extra = maruvan_schemas.by_id("urn:maruvan:schema:extra:telegram.channel.preview:1.0")
 ```
 
 The files are in [`schemas/src/maruvan_schemas/json/`](../../schemas/src/maruvan_schemas/json/);
