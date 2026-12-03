@@ -29,6 +29,7 @@ from maruvan_core.credentials import (
     parse_ref,
 )
 from maruvan_core.describe import describe as build_describe
+from maruvan_core.describe import tools_info
 from maruvan_core.detect import detect_sync
 from maruvan_core.drafts import choose, draft_project, parse_set_options
 from maruvan_core.errors import MaruvanError, Unavailable, UsageError
@@ -57,6 +58,7 @@ from maruvan_core.project import (
 from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.storage import Storage, default_storage_root
+from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
 from maruvan_strategies import browser as browsers
 
 from .console import (
@@ -86,6 +88,11 @@ auth_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(auth_app, name="auth")
+tools_app = typer.Typer(
+    help="External tools that strategies run as separate programs (wparc, ydiskarc, readpst).",
+    no_args_is_help=True,
+)
+app.add_typer(tools_app, name="tools")
 StorageOption = Annotated[
     Path | None, typer.Option("--storage", envvar="MARUVAN_STORAGE", help="Storage root.")
 ]
@@ -898,6 +905,68 @@ def auth_logout(
         _print_json({"credential": profile.ref, "removed": True})
     else:
         typer.echo(f"removed: {profile.ref}")
+
+
+@tools_app.command("status")
+def tools_status(
+    name: Annotated[
+        str | None, typer.Argument(help="One tool, such as wparc; all tools by default.")
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show whether external tools are installed, their versions and who uses them.
+
+    Tools are looked up in the managed folder (MARUVAN_TOOLS_DIR) and on PATH. Maruvan never
+    installs a tool by itself: install a missing one as the hint says (FR-TOOL-03). With a
+    TOOL that is not usable the exit code is 4.
+    """
+    entries = discover_strategies()
+    registered = discover_tools()
+    try:
+        if name is not None and name not in registered:
+            known = ", ".join(registered) or "none"
+            raise UsageError(f"unknown tool {name!r}; known tools: {known}")
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    statuses = tool_statuses([entry.strategy for entry in entries], registry=registered)
+    if name is not None:
+        statuses = {name: statuses[name]}
+    items = tools_info(statuses, entries)
+    code = (
+        int(ExitCode.NEEDS_ACCESS)
+        if name is not None and not statuses[name].usable
+        else int(ExitCode.OK)
+    )
+    if json_output:
+        _print_json({"tools_dir": str(default_tools_root()), "tools": items})
+        raise typer.Exit(code)
+    if not items:
+        typer.echo("no external tools are registered by installed strategies")
+    for item in items:
+        version = item["version"] or "-"
+        line = f"{item['name']:<12} {item['state']:<12} {version:<10}"
+        if item["path"]:
+            line += f" {item['path']} ({item['source']})"
+        typer.echo(line.rstrip())
+        details = []
+        if item.get("license"):
+            separate = ", run as a separate program" if item.get("copyleft") else ""
+            details.append(f"license {item['license']}{separate}")
+        if item.get("versions"):
+            details.append(f"supported {item['versions']}")
+        if item["used_by"]:
+            details.append(
+                "used by "
+                + ", ".join(
+                    u["strategy"] + ("" if u["required"] else " (optional)")
+                    for u in item["used_by"]
+                )
+            )
+        if details:
+            typer.echo(" " * 13 + "; ".join(details))
+        if item["state"] != "ok" or item["message"]:
+            typer.echo(" " * 13 + item["message"])
+    raise typer.Exit(code)
 
 
 def main() -> None:

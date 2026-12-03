@@ -30,12 +30,20 @@
             "uniqueItems": true
           },
           "experimental": { "type": "boolean" },
-          "requires": { "type": "array", "items": { "type": "string" } },
+          "requires": { "type": "array", "items": { "type": "string" }, "description": "Hard dependencies: tool:<name> (an external tool), browser." },
+          "optional_requires": { "type": "array", "items": { "type": "string" }, "description": "Tools the strategy uses when they are installed." },
+          "available": { "type": "boolean", "description": "False when a required external tool is not usable on this computer (FR-TOOL-07)." },
+          "unavailable_reason": { "type": "string", "description": "Why the strategy is unavailable and how to install what it needs." },
           "options_schema": { "type": "object", "description": "JSON Schema of the strategy options." },
           "plugin": { "type": "string", "description": "Distribution that provides the strategy." }
         },
         "additionalProperties": false
       }
+    },
+    "tools": {
+      "type": "array",
+      "description": "External tools run as separate processes (FR-STR-11, FR-TOOL-02).",
+      "items": { "$ref": "#/$defs/tool" }
     },
     "exit_codes": {
       "type": "array",
@@ -75,6 +83,39 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "tool": {
+      "type": "object",
+      "required": ["name", "state", "version", "path", "source", "message", "used_by"],
+      "properties": {
+        "name": { "type": "string" },
+        "state": {
+          "type": "string",
+          "enum": ["ok", "missing", "unsupported", "broken", "unknown"],
+          "description": "ok: usable; missing: not found; unsupported: a version outside `versions`; broken: found but cannot be started; unknown: no installed plugin registers this tool."
+        },
+        "version": { "type": ["string", "null"] },
+        "path": { "type": ["string", "null"] },
+        "source": { "type": ["string", "null"], "enum": ["managed", "path", null] },
+        "message": { "type": "string" },
+        "title": { "type": "string" },
+        "versions": { "type": "string", "description": "Supported versions, such as >=1.0.8,<2; empty accepts any." },
+        "pinned": { "type": ["string", "null"], "description": "The version Maruvan recommends." },
+        "license": { "type": "string" },
+        "copyleft": { "type": "boolean", "description": "GPL or AGPL: only run as a separate process (ADR-0001)." },
+        "homepage": { "type": "string" },
+        "install_hint": { "type": "string" },
+        "used_by": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["strategy", "required"],
+            "properties": { "strategy": { "type": "string" }, "required": { "type": "boolean" } },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "localized": {
       "description": "Text by language code, for example {\"ru\": \"…\", \"en\": \"…\"}.",
       "type": "object",

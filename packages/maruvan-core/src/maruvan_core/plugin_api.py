@@ -26,6 +26,9 @@ IGNORE_SET_ENTRY_POINT_GROUP = "maruvan.ignore_sets"
 ``description``, ``source`` and ``patterns``."""
 CRAWL_HOOK_ENTRY_POINT_GROUP = "maruvan.crawl_hooks"
 """Hooks of the built-in crawler (FR-CRW-15): subclasses of :class:`CrawlHook`."""
+TOOL_ENTRY_POINT_GROUP = "maruvan.tools"
+"""External tools (FR-TOOL-01): :class:`maruvan_core.tools.ToolSpec` objects. A strategy
+refers to one as ``tool:<name>`` in ``requires`` or in the optional ``optional_requires``."""
 
 Capability = Literal[
     "resumable",
@@ -97,6 +100,11 @@ class Strategy(Protocol):
     capabilities: ClassVar[frozenset[Capability]]
     experimental: ClassVar[bool]
     requires: ClassVar[tuple[str, ...]]
+    """Hard dependencies: ``tool:<name>`` (an external tool, FR-STR-11), ``browser``.
+
+    A strategy may also define ``optional_requires``: tools it uses when they are
+    installed, such as readpst for PST files of ``import.mail``. Without a required tool
+    the strategy is shown as unavailable and does not start (FR-TOOL-07)."""
     Options: ClassVar[type[BaseModel]]
 
     def assess(self, candidate: ResourceCandidate) -> Assessment: ...

@@ -25,7 +25,7 @@ unless asked.
   tests build exports in `tests/takeout_fixture.py`),
   `import.mail` in `mail/` (mbox, EML, EMLX, Maildir, PST through `readpst` found on
   `PATH`; entities are a generator over the SQLite state; tests use
-  `tests/mail_fixture.py` and a fake readpst),
+  `tests/mail_fixture.py` and a fake readpst; readpst runs through the tool adapter),
   `telegram.channel.preview` in `telegram/` (HTML of t.me/s/ through the small DOM of
   `htmltree.py`, no parser dependency; tests use the fake preview of
   `tests/telegram_fixture.py`). Browser strategies need
@@ -61,6 +61,15 @@ Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` i
 are kept in the profile between browser runs. Tests never use the real credentials folder.
 Client certificates (`client_cert:NAME`, ADR-0021) are PEM files in the same kind of folder,
 mounted by `HttpSession` only for the hosts they are bound to; tests make them with `trustme`.
+External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
+points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
+in `requires` (or `optional_requires`). `find_tool` looks in the managed folder
+(`MARUVAN_TOOLS_DIR` in tests), then `PATH`, and checks the version; it never installs a
+tool. `Tool.run`/`run_sync` runs it without a shell in `data/raw/<tool>/`, logs to
+`data/logs/<tool>.log` with secrets masked, forwards JSON progress, maps exit codes to
+`ToolError` classes and SIGTERMs, then kills, on cancel; the runner refuses a strategy whose
+required tool is missing (exit 4) and adds used tools to `software` of the manifest. Tests
+use the fake tool of `tests/tool_fixture.py`, never real tools.
 Export (`export.py`): WACZ, BagIt ZIP, entities as JSONL and CSV (`CSV_COLUMNS`), and the
 static HTML view in `view.py` (FR-EXP-05): pages from the entities through a temporary SQLite
 file, media copied under `data/` with package paths, no scripts and a CSP against requests.

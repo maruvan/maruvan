@@ -1,0 +1,50 @@
+"""External tools of the built-in strategies (FR-TOOL-01, ADR-0009).
+
+Registered in the ``maruvan.tools`` entry point group. Strategies refer to them as
+``tool:<name>``; ``maruvan tools status`` shows whether they are installed. Maruvan never
+installs them by itself (FR-TOOL-03): the install hint tells a person how.
+"""
+
+from __future__ import annotations
+
+from maruvan_core.exitcodes import ExitCode
+from maruvan_core.tools import ToolSpec
+
+READPST = ToolSpec(
+    name="readpst",
+    title="libpst: PST and OST mailboxes to EML",
+    version_args=("-V",),
+    license="GPL-2.0-or-later",
+    copyleft=True,
+    homepage="https://www.five-ten-sg.com/libpst/",
+    install_hint="brew install libpst, apt install pst-utils or dnf install libpst",
+    # readpst has no exit code contract: any non-zero code is an error
+    exit_codes={0: ExitCode.OK},
+)
+
+WPARC = ToolSpec(
+    name="wparc",
+    title="Ruarxive wparc: WordPress REST API archiver",
+    versions=">=1.0.8,<2",
+    pinned="1.0.8",
+    # wparc 1.0.8 has no version command: the version comes from its package metadata
+    version_args=(),
+    distribution="wparc",
+    license="MIT",
+    homepage="https://github.com/ruarxive/wparc",
+    install_hint="uv tool install wparc==1.0.8 (or pipx install wparc==1.0.8)",
+)
+
+YDISKARC = ToolSpec(
+    name="ydiskarc",
+    title="Ruarxive ydiskarc: Yandex Disk public resources archiver",
+    versions=">=1.1,<2",
+    pinned="1.1.0",
+    version_args=("version",),
+    distribution="ydiskarc",
+    license="MIT",
+    homepage="https://github.com/ruarxive/ydiskarc",
+    install_hint="uv tool install ydiskarc==1.1.0 (or pipx install ydiskarc==1.1.0)",
+)
+
+__all__ = ["READPST", "WPARC", "YDISKARC"]

@@ -1033,7 +1033,7 @@ maruvan auth list|logout [NAME]
 maruvan llm providers list|add|test|remove [NAME]
 maruvan llm run TASK [PROJECT] [--dry-run]  # задачи раздела 17
 maruvan strategies list|show ID
-maruvan tools status|install|update [TOOL]
+maruvan tools status|install|update [TOOL]   # 0.1: status (FR-TOOL-02); установка — позже
 maruvan plugins list|install|remove [NAME]
 
 # Сервер
@@ -1560,6 +1560,8 @@ class Strategy(Protocol):
     version: ClassVar[str]
     resource_types: ClassVar[set[str]]
     capabilities: ClassVar[set[str]]   # resumable, incremental, warc_output, evidence_mode, ...
+    requires: ClassVar[tuple[str, ...]]           # "tool:wparc", "browser": без них не запускается
+    optional_requires: ClassVar[tuple[str, ...]]  # необязательно: "tool:readpst" для PST
     Options: ClassVar[type[BaseModel]] # JSON Schema → форма параметров в UI
 
     def assess(self, candidate: ResourceCandidate) -> Assessment: ...

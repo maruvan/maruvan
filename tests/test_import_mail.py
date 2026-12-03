@@ -446,7 +446,7 @@ def test_pst_without_readpst(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("PATH", path_without_readpst())
     write_pst(tmp_path / "only" / "archive.pst")
     result = run(write_project(tmp_path, "only/archive.pst"), tmp_path / "storage")
-    assert result.exit_code == 2
+    assert result.exit_code == 4  # a person installs the tool (FR-TOOL-03, FR-TOOL-07)
     assert result.message and "readpst" in result.message
 
     # beside other mail the PST is skipped and the capture is partial

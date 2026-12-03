@@ -30,6 +30,7 @@ from maruvan_core.errors import UsageError
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.tools import ToolMissing
 
 from ..file_http import safe_filename
 from .message import MAX_PARSE_BYTES, ParsedMessage, iso_date, parse_message, summary
@@ -233,6 +234,8 @@ class ImportMail:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    optional_requires: ClassVar[tuple[str, ...]] = ("tool:readpst",)
+    """readpst converts PST and OST files; other mail needs no external tool."""
     Options: ClassVar[type[BaseModel]] = ImportMailOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
@@ -366,7 +369,7 @@ class MailImport:
         log = self._write_log()
         if log:
             self.package.register(log, "log", "text/tab-separated-values")
-        if (self.package.data / "logs/readpst.log").exists():
+        if (self.package.data / "logs/readpst.log").exists():  # a run before a restart
             self.package.register("logs/readpst.log", "log", "text/plain")
         return self._output()
 
@@ -395,7 +398,7 @@ class MailImport:
         if self.readpst is not None:
             return sources
         if len(pst) == len(sources):
-            raise UsageError(INSTALL_HINT)
+            raise ToolMissing(INSTALL_HINT, tool="readpst")
         for source in pst:
             self.ctx.events.warning(f"{source.rel}: skipped: {INSTALL_HINT}")
             self.state.skip(source.rel, "readpst_missing")
@@ -467,8 +470,7 @@ class MailImport:
         self._describe(source, row)
         self.ctx.events.emit("log", level="info", message=f"mail: readpst {source.rel}")
         out = self.package.tmp / "readpst" / hashlib.sha1(source.rel.encode()).hexdigest()[:16]
-        log = self.package.path("logs/readpst.log")
-        code = self.readpst.convert(source.path, out, log)
+        code = self.readpst.convert(self.ctx, source.path, out)
         messages = converted_messages(out)
         if code != 0:
             self.ctx.events.warning(
