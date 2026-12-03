@@ -77,7 +77,13 @@ class PackageWriter:
         return writer
 
     def write_resume_state(self, state: dict[str, Any]) -> None:
-        (self.root / RESUME_FILE).write_text(json.dumps(state, indent=2), encoding="utf-8")
+        """A checkpoint: written to a temporary file, synced, then renamed (NFR-REL-01)."""
+        target = self.root / RESUME_FILE
+        temporary = target.with_name(target.name + ".tmp")
+        temporary.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        fsync_file(temporary)
+        os.replace(temporary, target)
+        fsync_dir(self.root)
 
     def path(self, relpath: str) -> Path:
         """Absolute path for ``data/<relpath>``; parent directories are created."""
@@ -129,7 +135,10 @@ class PackageWriter:
         )
         tag_lines = [f"{sha256_file(self.root / name)}  {name}\n" for name in TAG_FILES]
         (self.root / "tagmanifest-sha256.txt").write_text("".join(tag_lines), encoding="utf-8")
+        # NFR-REL-01: every file is on disk before the rename makes the capture final
+        sync_tree(self.root)
         os.replace(self.root, self.final_dir)
+        fsync_dir(self.final_dir.parent)
         return self.final_dir
 
     def discard(self) -> None:
@@ -152,6 +161,36 @@ def _default_role(name: str) -> str:
     if name == "pages.jsonl":
         return "pages"
     return "raw"
+
+
+def fsync_file(path: Path) -> None:
+    """Flush a file to the disk."""
+    with path.open("rb") as handle:
+        os.fsync(handle.fileno())
+
+
+def fsync_dir(path: Path) -> None:
+    """Flush the entries of a folder (a rename, a new file). Windows cannot open folders."""
+    if os.name == "nt":
+        return
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass  # some file systems do not sync folders
+    finally:
+        os.close(fd)
+
+
+def sync_tree(root: Path) -> None:
+    """Flush every file and folder under ``root`` to the disk."""
+    for folder, _, files in os.walk(root):
+        for name in files:
+            fsync_file(Path(folder) / name)
+        fsync_dir(Path(folder))
 
 
 def encode_manifest_path(path: str) -> str:

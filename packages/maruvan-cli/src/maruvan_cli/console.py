@@ -13,6 +13,8 @@ import time
 from collections.abc import Callable
 from typing import IO, Any
 
+from maruvan_core.warc import mask_urls_in_text
+
 QUIET = -1
 """Only errors."""
 NORMAL = 0
@@ -108,7 +110,12 @@ class Console:
     # --- output ---------------------------------------------------------------------------
 
     def print(self, line: str) -> None:
-        """Print a line above the progress line."""
+        """Print a line above the progress line.
+
+        Secret URL parameters are masked here, so no event, log record or message reaches
+        the terminal or a log file with a key in it (FR-AUTH-04, FR-REC-02).
+        """
+        line = mask_urls_in_text(line)
         if self._status:
             self.stream.write(CLEAR_LINE)
         self.stream.write(line + "\n")
@@ -156,7 +163,7 @@ class Console:
         if parts:
             text += ": " + ", ".join(parts)
         if event.get("current"):
-            text += f" — {event['current']}"
+            text += f" — {mask_urls_in_text(str(event['current']))}"
         return text
 
 

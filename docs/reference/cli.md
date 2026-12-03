@@ -210,7 +210,7 @@ maruvan run example-org
 | `--collection NAME` | Collection of a project given by name, when the name is not unique |
 | `--output DIR` | Write the package to this folder instead of the storage; needs `--no-register` |
 | `--no-register` | Do not add the project to the storage |
-| `--dry-run` | Print the plan and the estimate as JSON; download nothing |
+| `--dry-run` | Print the plan and the estimate as JSON; download nothing. `estimate.seconds` is a lower bound: the requests (or pages, or files) at `network.per_host_rps`, without transfer time; `null` when the strategy cannot count them |
 | `--yes` | Run a folder above the confirmation thresholds without asking (see below) |
 | `--force` | Replace the stored copy of the project even if it was changed since the last run |
 | `--fresh` | Start a new capture instead of resuming an interrupted one |

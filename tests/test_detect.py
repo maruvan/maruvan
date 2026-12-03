@@ -8,7 +8,9 @@ from typing import Any
 import httpx
 import pytest
 from jsonschema import Draft202012Validator
+from typer.testing import CliRunner
 
+import maruvan_cli.app as cli
 import maruvan_schemas
 from maruvan_core.detect import detect_sync, normalize_url
 from maruvan_core.http import HttpSession
@@ -223,6 +225,40 @@ def test_unreachable_and_not_found() -> None:
     missing = run_detect("https://example.org/gone", lambda r: httpx.Response(404, text="no"))
     assert missing["availability"] == "not_found"
     assert missing["candidates"] == []
+
+
+def test_fr_det_08_tls_errors_and_status_codes() -> None:
+    def bad_certificate(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(
+            "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed", request=request
+        )
+
+    assert run_detect("https://self-signed.example/", bad_certificate)["availability"] == (
+        "tls_error"
+    )
+    for status, expected in ((503, "unreachable"), (500, "unreachable"), (429, "blocked")):
+        result = run_detect("https://example.org/", lambda r, s=status: httpx.Response(s))
+        assert result["availability"] == expected, status
+
+
+def test_fr_det_08_text_output_explains_and_suggests_a_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake(values: list[str], **_: object) -> list[dict[str, object]]:
+        return [
+            {
+                "input": values[0],
+                "normalized_url": values[0],
+                "final_url": None,
+                "availability": "tls_error",
+                "candidates": [],
+            }
+        ]
+
+    monkeypatch.setattr(cli, "detect_many_sync", fake)
+    result = CliRunner().invoke(cli.app, ["detect", "https://self-signed.example/"])
+    assert "the TLS connection failed" in result.stdout
+    assert "try again through a proxy" in result.stdout
 
 
 def test_probe_budget_is_respected() -> None:

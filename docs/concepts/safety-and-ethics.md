@@ -24,8 +24,9 @@ Maruvan behaves like a careful visitor by default.
 - **Limits.** Crawling strategies stop at limits of pages, bytes, files and time
   (`max_pages`, `max_bytes`, `max_duration` and others), and `--dry-run` shows the plan and
   estimate before anything is downloaded.
-- **Honest User-Agent.** Maruvan introduces itself as `Maruvan/<version>`. A project can
-  override it with `network.user_agent`. Browser strategies use the User-Agent of the
+- **Honest User-Agent.** Maruvan introduces itself as
+  `Maruvan/<version> (+https://github.com/maruvan/maruvan)`, so a site owner can find out
+  what the tool is. A project can override it with `network.user_agent`. Browser strategies use the User-Agent of the
   browser.
 
 Network settings: [project file reference](../reference/project-file.md#network).

@@ -42,6 +42,7 @@ rsa                        Apache-2.0       telegram
 ruamel-yaml                MIT
 shellingham                ISC
 six                        MIT
+socksio                    MIT
 telethon                   MIT              telegram
 typer                      MIT
 typing-extensions          PSF-2.0

@@ -8,6 +8,8 @@ import sys
 from collections.abc import Callable
 from typing import IO, Any
 
+from .warc import mask_urls
+
 Sink = Callable[[dict[str, Any]], None]
 
 
@@ -21,7 +23,8 @@ def json_lines_sink(stream: IO[str] | None = None) -> Sink:
 
     def sink(event: dict[str, Any]) -> None:
         out = stream if stream is not None else sys.stderr
-        out.write(json.dumps(event, ensure_ascii=False) + "\n")
+        # secret URL parameters never reach the event stream (FR-AUTH-04)
+        out.write(json.dumps(mask_urls(event), ensure_ascii=False) + "\n")
         out.flush()
 
     return sink

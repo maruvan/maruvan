@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import re
+import ssl
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-import httpx
-
-from . import __version__
+from . import USER_AGENT
 from .events import utc_now
 from .http import Fetched, Head, HttpSession
 from .ids import new_id
@@ -137,7 +136,7 @@ async def detect(
     )
     normalized = normalize_url(value)
     own_session = http is None
-    session = http or HttpSession(user_agent=f"Maruvan/{__version__}", retries=1, backoff=0.5)
+    session = http or HttpSession(user_agent=USER_AGENT, retries=1, backoff=0.5)
     ctx = ProbeContext(session)
     web = urlsplit(normalized).scheme in WEB_SCHEMES
     try:
@@ -215,7 +214,7 @@ async def detect_many(
         else {e.strategy.id: e.strategy for e in discover_strategies()}
     )
     own_session = http is None
-    session = http or HttpSession(user_agent=f"Maruvan/{__version__}", retries=1, backoff=0.5)
+    session = http or HttpSession(user_agent=USER_AGENT, retries=1, backoff=0.5)
     limit = asyncio.Semaphore(concurrency)
     hosts: dict[str, asyncio.Semaphore] = {}
 
@@ -249,20 +248,56 @@ async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None]:
         response = await ctx.get(url)
     except ProbeBudgetExceeded:
         return "available", None
-    except httpx.ConnectError as exc:
-        text = str(exc).lower()
-        return ("tls_error" if "ssl" in text or "certificate" in text else "unreachable"), None
-    except Exception:
-        return "unreachable", None
+    except Exception as exc:  # the HTTP layer wraps transport errors (Unreachable)
+        return ("tls_error" if _tls_failure(exc) else "unreachable"), None
     if response.status in (404,):
         return "not_found", response.url
     if response.status == 410:
         return "gone", response.url
-    if response.status in (401, 402, 403, 451):  # 402: some bot checks answer so
+    # 402: some bot checks answer so; 429: rate limited
+    if response.status in (401, 402, 403, 429, 451):
         return "blocked", response.url
+    if response.status >= 500:
+        return "unreachable", response.url
     if response.redirects:
         return "redirected", response.url
     return "available", response.url
+
+
+AVAILABILITY_HINTS = {
+    "not_found": "the address answers 404: the page does not exist",
+    "gone": "the address answers 410: the resource was deleted",
+    "blocked": (
+        "the site refuses access (HTTP 401, 403, 429 or 451): a login, a bot check or a rate limit"
+    ),
+    "unreachable": "the server cannot be reached or answers with a server error (HTTP 5xx)",
+    "tls_error": (
+        "the TLS connection failed: the certificate is not trusted or the handshake broke; "
+        "for a private CA set network.ca_bundle in the project"
+    ),
+}
+"""Explanations of availability values for people (FR-DET-08)."""
+PROXY_HINT = (
+    "if the site blocks your network, try again through a proxy: HTTPS_PROXY for detect, "
+    "network.proxy in the project for run"
+)
+
+
+def _tls_failure(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        text = str(current).lower()
+        if isinstance(current, ssl.SSLError) or "ssl" in text or "certificate" in text:
+            return True
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        pending.extend(e for e in (current.__cause__, current.__context__) if e is not None)
+    return False
 
 
 async def _safe_probe(cls: type[Detector], url: str, ctx: ProbeContext) -> list[ResourceCandidate]:

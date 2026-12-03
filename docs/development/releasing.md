@@ -86,7 +86,29 @@ Do these steps in one pull request from `main`.
    uv run python scripts/check_licenses.py
    ```
 
-5. Build the packages into an empty folder:
+5. Check the runtime dependencies for known vulnerabilities (NFR-SEC-04). Export them with
+   their hashes from the lock file, extras included, and audit the list:
+
+   ```bash
+   uv export --package maruvan --all-extras --no-dev --no-emit-workspace --format requirements.txt -q -o /tmp/maruvan-requirements.txt
+   ```
+
+   ```bash
+   uvx pip-audit --requirement /tmp/maruvan-requirements.txt --require-hashes --disable-pip
+   ```
+
+   It must report no known vulnerabilities. A vulnerable dependency is updated (then run
+   `uv lock` and the license check again) or, when no fix exists, the release notes say
+   why it does not affect Maruvan.
+
+6. Run the test requests of the agent skill (FR-AGT-06, AC-18), as
+   [`integrations/agent/README.md`](../../integrations/agent/README.md) describes: an agent
+   with the skill and the CLI of this release, the local fixtures from `tests/`, a grader
+   for `expect` and `global_checks`. The release needs the thresholds of the `acceptance`
+   block of `integrations/agent/evals/evals.yaml`. Write the date, the version, the agent
+   and the result per case into the pull request.
+
+7. Build the packages into an empty folder:
 
    ```bash
    rm -rf dist && uv build --all-packages -o dist
@@ -99,7 +121,7 @@ Do these steps in one pull request from `main`.
    uvx twine check dist/*
    ```
 
-6. Install the wheels into a clean virtual environment outside the checkout, so that
+8. Install the wheels into a clean virtual environment outside the checkout, so that
    nothing is imported from the source tree, and check that the command works:
 
    ```bash
@@ -121,7 +143,7 @@ Do these steps in one pull request from `main`.
    uv pip install --dry-run --python /tmp/maruvan-release "maruvan[browser,telegram] @ file://$PWD/dist/maruvan-0.1.0-py3-none-any.whl" dist/maruvan_*.whl
    ```
 
-7. Merge the pull request.
+9. Merge the pull request.
 
 ## Publish
 
@@ -129,7 +151,15 @@ The owner publishes from the merged commit of `main`, with a token kept outside 
 repository, for example in the `UV_PUBLISH_TOKEN` variable of their own shell or in a
 keyring. Never put a token in a project file, a script or a commit.
 
-1. Build again from the merged commit, as in step 5, and repeat the check of step 6.
+1. Build again from the merged commit, as in step 7, and repeat the check of step 8.
+   Write the SBOM of the release in CycloneDX (NFR-SEC-04) outside `dist/`, so that it is
+   not uploaded with the packages:
+
+   ```bash
+   uv export --package maruvan --all-extras --no-dev --format cyclonedx1.5 --preview-features sbom-export -q -o /tmp/maruvan-0.1.0.cdx.json
+   ```
+
+   After step 3, attach it to a GitHub release of the tag.
 
 2. Upload the packages in the order of their dependencies, so that every pin can be
    resolved as soon as its package appears:

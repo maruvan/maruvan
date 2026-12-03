@@ -29,7 +29,7 @@ classifiers = [
 ]
 dependencies = [
     "maruvan-schemas==0.1.0.dev0",
-    "httpx>=0.27",
+    "httpx[socks]>=0.27",
     "platformdirs>=4",
     "jsonschema>=4.18",
     "pydantic>=2.7",

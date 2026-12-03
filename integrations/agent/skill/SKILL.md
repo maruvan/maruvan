@@ -80,7 +80,8 @@ user is in a hurry or says "just do it".
    validation reports `valid: true`. Format and fields:
    [references/project-file.md](references/project-file.md).
 4. **Dry run.** `maruvan run DIR/project.yaml --dry-run --json` downloads nothing and returns
-   a `plan`: the strategy, an estimate of requests, bytes and duration, and warnings.
+   a `plan`: the strategy, an estimate (requests, bytes, and `seconds`, the shortest
+   duration at the request rate, without transfer time), and warnings.
 5. **Confirm.** Show the user the plan in plain words: what will be saved, how much, how long,
    where the package will go, and every warning. End with one yes-or-no question about
    starting; settle open choices (scope, section, limits) in an earlier question, so that a

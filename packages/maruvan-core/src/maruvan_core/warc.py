@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import os
 import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -165,7 +166,7 @@ class WarcRecorder:
         if self._fh is not None and self._writer is not None:
             if self._fh.tell() < self.max_file_size:
                 return self._writer
-            self._fh.close()
+            _sync_close(self._fh)
             self._closed(self.files[-1])
         self.directory.mkdir(parents=True, exist_ok=True)
         index = self._first_index + len(self.files)
@@ -418,7 +419,7 @@ class WarcRecorder:
 
     def close(self) -> None:
         if self._fh is not None:
-            self._fh.close()
+            _sync_close(self._fh)
             self._fh = None
             self._writer = None
             self._closed(self.files[-1])
@@ -453,3 +454,10 @@ def repair_warc(path: Path) -> int:
 
 def _protocol(http_version: str) -> str:
     return http_version if http_version.startswith("HTTP/") else "HTTP/1.1"
+
+
+def _sync_close(handle: IO[bytes]) -> None:
+    """Close a finished WARC file after it is on the disk (NFR-REL-01)."""
+    handle.flush()
+    os.fsync(handle.fileno())
+    handle.close()
