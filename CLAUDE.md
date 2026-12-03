@@ -23,6 +23,9 @@ unless asked.
   `tests/nextcloud_server.py`),
   `import.google.takeout` in `takeout/` (reads `target.path`, project format 1.1, ADR-0020;
   tests build exports in `tests/takeout_fixture.py`),
+  `import.mail` in `mail/` (mbox, EML, EMLX, Maildir, PST through `readpst` found on
+  `PATH`; entities are a generator over the SQLite state; tests use
+  `tests/mail_fixture.py` and a fake readpst),
   `telegram.channel.preview` in `telegram/` (HTML of t.me/s/ through the small DOM of
   `htmltree.py`, no parser dependency; tests use the fake preview of
   `tests/telegram_fixture.py`). Browser strategies need

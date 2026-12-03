@@ -434,12 +434,17 @@ def _open_capture(
 
 
 def _write_entities(package: PackageWriter, output: RunOutput) -> None:
-    if not output.entities:
-        return
     target = package.path("normalized/entities.jsonl.gz")
+    count = 0
     with gzip.open(target, "wt", encoding="utf-8") as fh:
-        for entity in output.entities:
+        for entity in output.entities:  # may be a generator: written as it yields
             fh.write(json.dumps(entity, ensure_ascii=False) + "\n")
+            count += 1
+    if not count:
+        target.unlink()
+        if not any(target.parent.iterdir()):
+            target.parent.rmdir()
+        return
     package.register("normalized/entities.jsonl.gz", "normalized", "application/gzip")
 
 

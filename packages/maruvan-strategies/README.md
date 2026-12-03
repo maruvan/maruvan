@@ -58,6 +58,17 @@ media entities, paths that would leave the export are skipped, free space is che
 Resumable through `.tmp/takeout.sqlite`. Mail, YouTube, Blogger and the other services are
 kept as files.
 
+`import.mail` (`src/maruvan_strategies/mail/`) imports mail from `target.path`: an mbox (also
+gzip), EML, Apple Mail EMLX or PST file, or a folder with them (Maildir and Maildir++,
+Thunderbird `.sbd` folders). Files are recognized by content. Each message is saved as it was
+to `data/mail/<folder>/<number>.eml` with sha256, mbox and PST files are kept whole in
+`data/source/`, and every message becomes a `message` entity with sender, recipients, date,
+text, sanitized HTML, Gmail labels, Maildir flags, attachments and reply and thread links by
+`In-Reply-To` and `References`. PST goes through `readpst` of libpst (GPL-2.0, a separate
+process found on `PATH`, never downloaded). mbox is read as a stream and resumes from the
+offset of the next message through `.tmp/mail.sqlite`; entities are yielded from the state,
+not held in memory.
+
 `telegram.channel.preview` (`src/maruvan_strategies/telegram/`) saves a public Telegram
 channel without an account from the web preview `t.me/s/<name>`: pages back to the start,
 a period or `max_messages`; messages with text, sanitized HTML, views, edits, forwards,

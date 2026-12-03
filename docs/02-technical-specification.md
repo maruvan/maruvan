@@ -489,6 +489,7 @@ flowchart LR
 | `storage.s3.public` | Открытый бакет S3 и совместимых хранилищ ([каталог, 1.12](03-strategies.md#112-storages3public--открытый-бакет-s3)) | Встроенная, `ListObjectsV2` без подписи | Нет | 0.1 |
 | `cloud.nextcloud.public` | Публичная ссылка Nextcloud, ownCloud ([каталог, 1.13](03-strategies.md#113-cloudnextcloudpublic--публичная-ссылка-nextcloud-или-owncloud)) | Встроенная, WebDAV публичной ссылки | Нет; ссылки с паролем — позже | 0.1 |
 | `import.google.takeout` | Экспорт аккаунта Google из `target.path` ([каталог, 1.14](03-strategies.md#114-importgoogletakeout--импорт-google-takeout)) | Встроенная: ZIP, TGZ, многотомный экспорт, папка | — | 0.1 |
+| `import.mail` | Почта из `target.path`: mbox, EML, EMLX, Maildir, PST ([каталог, 1.15](03-strategies.md#115-importmail--импорт-почты-из-mbox-eml-maildir-и-pst)) | Встроенная, PST — readpst (отдельный процесс) | — | 0.1 |
 | `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp | Опционально cookies | 0.2 |
@@ -522,7 +523,7 @@ flowchart LR
 | `web.recover.wayback` | Исчезнувший ресурс с копиями в Wayback Machine | Встроенная, затем `waybackarc` ([ТЗ](tools/waybackarc.md)) | Нет | 0.3 |
 | `storage.ftp`: FTPS, учётные записи, SFTP | Каталог на FTPS, FTP со входом, SFTP | `ftplib` с TLS, rclone для SFTP | Логин и пароль или ключ | 0.3 |
 | `mail.imap` | Свой почтовый ящик | Встроенная на `imaplib` | Пароль приложения или OAuth | 0.3 |
-| `import.mail`, `import.social.meta`, `import.social.vk` | Файлы mbox, EML, PST, официальные экспорты аккаунтов | Встроенная, PST — readpst | — | 0.3 |
+| `import.social.meta`, `import.social.vk` | Официальные экспорты аккаунтов | Встроенная | — | 0.3 |
 | `video.live.record` | Прямая трансляция | streamlink, yt-dlp | Опционально cookies | 0.3 |
 | `app.android.apk` | Android-приложение | apkeep | Google Play — аккаунт | 0.3 |
 | `feed.ical`, `import.folder` | Календарь iCalendar, локальная папка | Встроенная, определение форматов — Siegfried | — | C |
