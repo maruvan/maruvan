@@ -3,9 +3,38 @@
 Maruvan is a Python program. It runs on macOS, Linux and Windows and needs
 **Python 3.12 or newer**.
 
-Maruvan is not published on PyPI yet. Until the first release, install it from a checkout
-of the repository. **Planned (0.1):** `uv tool install maruvan` and `pip install maruvan`
-(see the [roadmap](../roadmap.md)).
+## Install from PyPI
+
+Install the `maruvan` command with [uv](https://docs.astral.sh/uv/), which keeps it in its
+own environment:
+
+```bash
+uv tool install maruvan
+```
+
+[pipx](https://pipx.pypa.io/) does the same:
+
+```bash
+pipx install maruvan
+```
+
+Or install it into a virtual environment of your own with pip:
+
+```bash
+pip install maruvan
+```
+
+Add the extras for browser recording and Telegram with an account when you need them:
+
+```bash
+uv tool install "maruvan[browser,telegram]"
+```
+
+Check that it works:
+
+```bash
+maruvan describe
+```
 
 ## Install from a checkout
 
@@ -64,11 +93,13 @@ See [Development](../development/README.md) for the rest of the developer setup.
 ## Optional: browser recording
 
 The `web.page.browser` strategy and `maruvan auth login browser` drive a real browser
-through [Playwright](https://playwright.dev/python/). Install the Python package:
+through [Playwright](https://playwright.dev/python/). Install it with the `browser` extra:
 
 ```bash
-pip install "playwright>=1.49"
+uv tool install "maruvan[browser]"
 ```
+
+In a pip environment, use `pip install "maruvan[browser]"`.
 
 Maruvan uses a browser that is already installed: Google Chrome first, then Microsoft Edge.
 It never downloads a browser by itself. Without Chrome or Edge, download Chromium for
@@ -87,7 +118,7 @@ In a `uv sync` checkout Playwright is already installed as a development depende
 extra:
 
 ```bash
-pip install "maruvan[telegram]"
+uv tool install "maruvan[telegram]"
 ```
 
 In a `uv sync` checkout Telethon is already installed as a development dependency. See

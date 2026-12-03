@@ -6,11 +6,11 @@ interface later. The authoritative plan, with requirement IDs and priorities, is
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-03, development version `0.1.0.dev0`.
+Last updated: 2026-12-03, release `0.1.0`.
 
 ## Built so far
 
-Release 0.1 is in progress. Working today:
+Release 0.1.0 (2026-12-03, see the [changelog](../CHANGELOG.md)):
 
 - **CLI**: `version`, `describe`, `detect`, `project new|validate|export|import`, `run`,
   `captures list|show|queue`, `verify`, `export`, `auth login|add|list|logout`,
@@ -29,7 +29,9 @@ Release 0.1 is in progress. Working today:
   `--yes`. Batch mode: `project new --from-file` creates one project per link of a TXT,
   CSV or bookmarks list, with the `recommended`, `warc-only` or `ask` policy.
 - **Capture packages**: BagIt 1.0 with a WACZ layout for web data, provenance manifest,
-  normalized entities, atomic finalization, resume after interruption.
+  normalized entities, atomic finalization with every file synced to disk, resume after
+  interruption; `file.http` continues a broken download with HTTP `Range`. `maruvan verify`
+  checks packages against their manifests.
 - **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
   `telegram.channel.preview`, `telegram.channel.mtproto`, `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
   `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`, `storage.ftp`,
@@ -38,8 +40,8 @@ Release 0.1 is in progress. Working today:
   See [Strategies](reference/strategies.md).
 - **Credentials**: browser profiles with a login, TLS client certificates, Telegram
   sessions, and WordPress application passwords and API keys from the environment.
-- **Network**: rate limits, `robots.txt` policy, proxy, TLS settings, timeouts, extra
-  headers, host overrides, bind address, jitter, cookie masking.
+- **Network**: rate limits, `robots.txt` policy, HTTP and SOCKS5 proxies, TLS settings,
+  timeouts, extra headers, host overrides, bind address, jitter, cookie masking.
 - **Export**: WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view that opens without
   Maruvan; a warning about personal data before exports that may hold it.
 - **External tools**: an adapter that runs `readpst`, `wparc` and `ydiskarc` as separate
@@ -47,13 +49,19 @@ Release 0.1 is in progress. Working today:
 
 ## 0.1 — CLI and agent skill
 
-The scope of 0.1 is set by [ADR-0022](adr/0022-release-0-1-scope.md) (in Russian). Still to
-come in 0.1:
+The scope of 0.1 is set by [ADR-0022](adr/0022-release-0-1-scope.md) and
+[ADR-0023](adr/0023-release-0-1-known-limits.md) (in Russian). Release 0.1.0 is prepared;
+the maintainers still:
 
-- **Publishing on PyPI**: `uv tool install maruvan`.
-- **Resuming file downloads** after a broken connection.
-- **Telegram with an account**: a check on a real test account, and the project's own
+- **publish it on PyPI**, so that `uv tool install maruvan` works, and install it on clean
+  Windows, macOS and Linux machines;
+- **check Telegram with an account** on a real test account, with the project's own
   `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)).
+
+Known limits of 0.1: no pause (stop with Ctrl+C, run again to continue a resumable
+capture), no trash for deleted captures, a new `name` makes a new project folder, each
+process keeps its own rate limit, the project `limits` section is not applied yet (use the
+limits of the strategy options), and crawls of about a million URLs are not guaranteed.
 
 ## 0.2 — agents and monitoring
 
@@ -62,6 +70,10 @@ come in 0.1:
 - A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
   rebuilding the catalog (`reindex`).
 - **Search** within a project.
+- Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
+  `awaiting_input`, the project `limits` section, a trash and renaming of projects, a job
+  log in the package, one rate limit across processes, `detect --proxy`, strategy choice in
+  the terminal, plugin API versions and permissions, benchmarks and CI on three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.
 - Installing and updating external tools: `maruvan tools install|update`.

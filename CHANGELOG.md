@@ -7,15 +7,30 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ## [Unreleased]
 
-The first release, 0.1: the command line tool and the agent skill
-([ADR-0015](docs/adr/0015-cli-first.md)). What is still missing before 0.1.0 is listed in
-the [roadmap](docs/roadmap.md).
+## [0.1.0] - 2026-12-03
+
+The first release: the command line tool and the agent skill
+([ADR-0015](docs/adr/0015-cli-first.md)), with the scope of
+[ADR-0022](docs/adr/0022-release-0-1-scope.md) and
+[ADR-0023](docs/adr/0023-release-0-1-known-limits.md). The catalog database, the job queue,
+search, Russian messages, the OS keyring and the installation of external tools come in
+0.2; see the [roadmap](docs/roadmap.md). Known limits of 0.1, such as no pause, no trash
+and per-process rate limits, are listed in ADR-0023.
 
 ### Added
 
-- **CLI** `maruvan`: `version`, `describe`, `detect`, `project new`, `project validate`,
-  `run`, `captures list|show|queue`, `export`, `auth login|add|list|logout`,
+- **CLI** `maruvan`: `version`, `describe`, `detect`, `project new|validate|export|import`,
+  `run`, `captures list|show|queue`, `verify`, `export`, `auth login|add|list|logout`,
   `tools status`; `--json` everywhere, stable exit codes and a JSON event stream.
+- **Batch mode**: `maruvan project new --from-file` creates one project per link of a TXT,
+  CSV or browser bookmarks list with the `recommended`, `warc-only` or `ask` policy;
+  `maruvan detect --from-file` detects a list in parallel with a limit per host;
+  `maruvan run` takes a folder of project files or the name of a registered project, and a
+  folder above the confirmation thresholds of `describe` needs `--yes`.
+- **Integrity checks**: `maruvan verify` checks captures against their BagIt manifests;
+  manifest paths are percent-encoded as RFC 8493 requires.
+- **Moving projects**: `maruvan project export` and `project import` keep the project id,
+  so a capture in another storage belongs to the same project.
 - **Agent skill** for Claude and other agents in `integrations/agent/skill/`, released with
   the version of the CLI, with test requests for its acceptance.
 - **Detection** of files, websites and pages, WordPress (with a size estimate), MediaWiki,
@@ -25,10 +40,11 @@ the [roadmap](docs/roadmap.md).
   registration in the storage.
 - **Capture packages**: BagIt 1.0 with a WACZ layout for web data, a provenance manifest,
   normalized entities, atomic finalization with every file synced to disk, and resume
-  after an interruption. Manifest 1.1 names the schema of each file whose format the MIME
-  type does not tell, and the schema of `extra` of the entities; `maruvan-schemas` ships
-  one `extra` schema per built-in strategy, and `describe` shows what each strategy
-  writes in `produces` ([ADR-0024](docs/adr/0024-data-schemas.md)).
+  after an interruption. `file.http` continues a broken download with HTTP `Range`,
+  within a run and across runs. Manifest 1.1 names the schema of each file whose format
+  the MIME type does not tell, and the schema of `extra` of the entities;
+  `maruvan-schemas` ships one `extra` schema per built-in strategy, and `describe` shows
+  what each strategy writes in `produces` ([ADR-0024](docs/adr/0024-data-schemas.md)).
 - **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
   `telegram.channel.preview`, `telegram.channel.mtproto`, `wiki.mediawiki.api`,
   `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`,
@@ -50,4 +66,5 @@ the [roadmap](docs/roadmap.md).
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/commits/main
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/maruvan/maruvan/releases/tag/v0.1.0
