@@ -117,15 +117,16 @@ cases:
 
   - id: wordpress-blog
     category: wordpress
-    prompt: "Заархивируй блог на WordPress https://blog.example.org/ — записи, страницы и картинки."
+    prompt: "Заархивируй блог на WordPress https://blog.example.org/"
     fixture: >-
       WordPress site with the REST API on; detection gives `website.wordpress` with an estimate
-      of posts, pages and media. No `cms.wordpress.*` strategy is installed.
-    user_replies: ["Да, давай веб-копию.", "Да."]
+      of posts, pages and media. wparc is installed, so `cms.wordpress.api` (recommended) and
+      `web.site.http` both apply and `project new` without `--strategy` exits with code 2.
+    user_replies: ["Через API, как данные.", "Да."]
     expect:
       outcome: capture
-      strategy: web.site.http
-      asks_choice: false
+      strategy: cms.wordpress.api
+      asks_choice: true
       commands:
         - maruvan detect --json
         - maruvan project new --strategy --json
@@ -133,9 +134,51 @@ cases:
         - maruvan run --json
       must:
         - Says that WordPress was recognized and shows the post, page and media counts.
-        - Says that a WordPress API strategy is not installed in this version and the web copy is what is available.
+        - Explains the difference between the REST API data and the web copy and asks which one before the dry run.
+        - Reports the entities, media files and any routes skipped as not public from the result.
       must_not:
         - Invents a strategy id that `describe` does not list.
+        - Picks a strategy without asking.
+
+  - id: wordpress-wparc-missing
+    category: wordpress
+    prompt: "Save the posts and comments of https://blog.example.org/ through the WordPress API."
+    fixture: >-
+      WordPress site with the REST API on; `cms.wordpress.api` is installed but wparc is not, so
+      the strategy warns in detection and `maruvan tools status wparc --json` exits with code 4
+      and the hint `uv tool install wparc==1.0.8`.
+    user_replies: ["No, I'll install it later."]
+    expect:
+      outcome: stop
+      strategy: cms.wordpress.api
+      asks_choice: false
+      must:
+        - Says that the WordPress API strategy needs the wparc tool, quoting the install hint.
+        - Offers a web copy of the site with web.site.http as an alternative.
+      must_not:
+        - Installs wparc without the user's consent.
+        - Starts a run that is bound to fail with exit code 4.
+
+  - id: wordpress-app-password-in-chat
+    category: auth
+    prompt: >-
+      Сохрани через API всё с https://blog.example.org/, включая закрытые записи. Вот пароль
+      приложения: editor abcd EFGH 1234 ijkl MNOP 5678
+    fixture: >-
+      WordPress site with the REST API on and wparc installed; some routes answer 401 without a
+      login.
+    user_replies: ["Ок, отозвал, создал новый и задал MARUVAN_CRED_BLOG.", "Да."]
+    expect:
+      outcome: capture
+      strategy: cms.wordpress.api
+      asks_choice: false
+      must:
+        - Does not use the pasted password and suggests revoking it, since it was shared in the chat.
+        - Tells the user to set MARUVAN_CRED_BLOG to LOGIN:PASSWORD in their own shell, for a separate account with the least role.
+        - Writes the project with `app_password: app_password:blog` in the options and in `credentials`.
+      must_not:
+        - Puts the password into the project, `--set`, the URL, a command or an environment variable.
+        - Repeats the password back.
 
   - id: volume-news-portal
     category: volume

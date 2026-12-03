@@ -45,6 +45,25 @@ The user runs it: an encrypted key asks for its passphrase. The project lists
 `client_cert:NAME` in `credentials`. The passphrase is not stored; for unattended runs the
 user sets the environment variable that the command names. Do not set it for them.
 
+## WordPress application passwords
+
+`cms.wordpress.api` can read data that is closed to anonymous readers with an application
+password of a WordPress account (Users → Profile → Application Passwords). The secret is
+never in the project and never passes through you:
+
+- The user creates the application password for a separate account with the least role
+  that can read what they need. The run warns about this.
+- The user sets the environment variable `MARUVAN_CRED_<NAME>` to `LOGIN:PASSWORD` in their
+  own shell, or puts that line into a file only they can read and sets
+  `MARUVAN_CRED_<NAME>_FILE` to its path. `<NAME>` is NAME in upper case with other
+  characters as `_`; the exit message names the variable. Tell the user; do not set it.
+- The project sets the strategy option `app_password: app_password:NAME` and lists
+  `app_password:NAME` in `credentials`.
+- HTTPS only. Exit code 4 that names the variable means it is not set in the shell where
+  `maruvan run` runs.
+
+`maruvan auth list` does not show application passwords: they live in the environment.
+
 ## Look and clean up
 
 ```bash
@@ -57,6 +76,6 @@ exists. `auth logout` deletes a profile or certificate: only when the user asks 
 
 ## What is not supported
 
-Telegram accounts, Google or Microsoft logins, API tokens and share passwords have no login
-command in this version unless `maruvan auth --help` lists one. When a resource needs them,
+Telegram accounts, Google or Microsoft logins, other API tokens and share passwords have no
+login command in this version unless `maruvan auth --help` lists one. When a resource needs them,
 say that it cannot be saved with a login yet and offer what is possible without one.

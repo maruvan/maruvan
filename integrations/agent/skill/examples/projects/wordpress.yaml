@@ -1,0 +1,17 @@
+# A WordPress site through its REST API: posts, pages, comments and images as data.
+# Needs the wparc tool (`maruvan tools status wparc --json`).
+maruvan: "1.0"
+kind: project
+name: example-blog-api
+title: "Example blog: WordPress data"
+description: "Posts, pages, comments and images of the blog through the WordPress REST API."
+target:
+  url: https://blog.example.org/
+  type: website.wordpress
+  scope: site
+strategy:
+  id: cms.wordpress.api
+  options:
+    download_media: true
+    media_types:
+      - "image/*"
