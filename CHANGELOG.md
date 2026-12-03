@@ -15,7 +15,9 @@ The first release: the command line tool and the agent skill
 [ADR-0023](docs/adr/0023-release-0-1-known-limits.md). The catalog database, the job queue,
 search, Russian messages, the OS keyring and the installation of external tools come in
 0.2; see the [roadmap](docs/roadmap.md). Known limits of 0.1, such as no pause, no trash
-and per-process rate limits, are listed in ADR-0023.
+and per-process rate limits, are listed in ADR-0023. `telegram.channel.mtproto` is checked
+against a simulated Telegram only; the check on a real account comes after the release
+([ADR-0025](docs/adr/0025-telegram-live-check-after-0-1-0.md)).
 
 ### Added
 

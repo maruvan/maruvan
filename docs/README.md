@@ -77,6 +77,8 @@ project file, the options that matter and what ends up in the package.
 - [Documentation](development/documentation.md) — how these pages are organized and kept
   up to date.
 - [Releasing](development/releasing.md) — version bump, checks, publishing on PyPI.
+- [Telegram check on a real account](development/telegram-live-check.md) — the manual
+  check of `telegram.channel.mtproto` (AC-08).
 
 ### Design documents (in Russian)
 
