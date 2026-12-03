@@ -37,5 +37,8 @@ jobs:
       - name: Type check
         if: matrix.os == 'ubuntu-latest'
         run: uv run mypy
+      - name: Dependency licenses (NFR-LIC-02)
+        if: matrix.os == 'ubuntu-latest'
+        run: uv run python scripts/check_licenses.py
       - name: Tests
         run: uv run pytest

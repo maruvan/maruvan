@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to Maruvan are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[PEP 440](https://peps.python.org/pep-0440/). The four packages `maruvan`, `maruvan-core`,
+`maruvan-strategies` and `maruvan-schemas` are released together with one version.
+
+## [Unreleased]
+
+The first release, 0.1: the command line tool and the agent skill
+([ADR-0015](docs/adr/0015-cli-first.md)). What is still missing before 0.1.0 is listed in
+the [roadmap](docs/roadmap.md).
+
+### Added
+
+- **CLI** `maruvan`: `version`, `describe`, `detect`, `project new`, `project validate`,
+  `run`, `captures list|show|queue`, `export`, `auth login|add|list|logout`,
+  `tools status`; `--json` everywhere, stable exit codes and a JSON event stream.
+- **Agent skill** for Claude and other agents in `integrations/agent/skill/`, released with
+  the version of the CLI, with test requests for its acceptance.
+- **Detection** of files, websites and pages, WordPress (with a size estimate), MediaWiki,
+  DokuWiki, Confluence, XWiki, Wiki.js, Telegram channels, posts and accounts, FTP, S3
+  buckets, Nextcloud and ownCloud shares, Yandex Disk and Google Drive links.
+- **Project files** 1.0 and 1.1 with schema validation, environment variables and
+  registration in the storage.
+- **Capture packages**: BagIt 1.0 with a WACZ layout for web data, a provenance manifest,
+  normalized entities, atomic finalization and resume after an interruption.
+- **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
+  `telegram.channel.preview`, `telegram.channel.mtproto`, `wiki.mediawiki.api`,
+  `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`,
+  `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+  `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.google.takeout`,
+  `import.mail`.
+- **Credentials**: browser profiles with a login, TLS client certificates, Telegram
+  sessions, WordPress application passwords and API keys from the environment.
+- **Network**: rate limits, `robots.txt` policy, proxy, TLS settings, timeouts, extra
+  headers, host overrides, bind address, jitter, cookie masking.
+- **Export**: WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view that opens without
+  Maruvan; a warning about personal data before exports that may hold it.
+- **External tools**: an adapter that runs `readpst`, `wparc` and `ydiskarc` as separate
+  programs, checks their versions and reports them in `maruvan tools status` and
+  `describe`.
+- **Packaging** for PyPI: the four packages pin each other to the same version, ship
+  their license files, and `maruvan` ships `THIRD_PARTY_LICENSES`; the licenses of all
+  runtime dependencies are checked against the allow-list of
+  [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
+  [releasing](docs/development/releasing.md).
+
+[Unreleased]: https://github.com/maruvan/maruvan/commits/main

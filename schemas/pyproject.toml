@@ -5,10 +5,39 @@ description = "JSON Schemas of Maruvan formats: project file, capture manifest, 
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+authors = [{ name = "Maruvan contributors" }]
+keywords = [
+    "maruvan",
+    "json-schema",
+    "web-archiving",
+    "digital-preservation",
+    "warc",
+    "bagit",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: System :: Archiving",
+    "Typing :: Typed",
+]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/maruvan/maruvan"
+Documentation = "https://github.com/maruvan/maruvan/blob/main/docs/README.md"
+Repository = "https://github.com/maruvan/maruvan"
+Issues = "https://github.com/maruvan/maruvan/issues"
+Changelog = "https://github.com/maruvan/maruvan/blob/main/CHANGELOG.md"
+
 [build-system]
-requires = ["hatchling>=1.26"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

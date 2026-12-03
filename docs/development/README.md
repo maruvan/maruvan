@@ -11,6 +11,7 @@ improve the documentation. The short version of the rules is in
 - [Writing a strategy](writing-a-strategy.md) — the plugin API by example.
 - [Testing](testing.md) — local servers, fixtures, rules for tests.
 - [Documentation](documentation.md) — how the docs are organized and kept up to date.
+- [Releasing](releasing.md) — version bump, checks, building and publishing on PyPI.
 
 ## Set up
 
@@ -69,6 +70,14 @@ A dependency imported by Maruvan code must use a license from the allow-list in
 [ADR-0001](../adr/0001-license.md). GPL and AGPL tools are used only as separate programs,
 run as subprocesses. For example, `import.mail` runs `readpst` through the external tool
 adapter and never links to it.
+
+`scripts/check_licenses.py` checks the licenses of all runtime dependencies of `maruvan`
+and its extras against the allow-list, and `tests/test_packaging.py` runs it. After adding
+or updating a dependency, regenerate the list shipped with the package:
+
+```bash
+uv run python scripts/check_licenses.py --write
+```
 
 ### Requirements and decisions
 

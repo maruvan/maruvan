@@ -77,6 +77,7 @@ project file, the options that matter and what ends up in the package.
 - [Testing](development/testing.md) — local servers, fixtures, rules for tests.
 - [Documentation](development/documentation.md) — how these pages are organized and kept
   up to date.
+- [Releasing](development/releasing.md) — version bump, checks, publishing on PyPI.
 
 ### Design documents (in Russian)
 

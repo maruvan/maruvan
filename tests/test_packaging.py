@@ -1,0 +1,181 @@
+"""Packaging checks for PyPI (AC-01): versions, pins, license files, dependency licenses."""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import subprocess
+import sys
+import tomllib
+from email.message import Message
+from functools import cache
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+from ruamel.yaml import YAML
+
+from maruvan_core import __version__
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGES = {
+    "maruvan-schemas": ROOT / "schemas",
+    "maruvan-core": ROOT / "packages" / "maruvan-core",
+    "maruvan-strategies": ROOT / "packages" / "maruvan-strategies",
+    "maruvan": ROOT / "packages" / "maruvan-cli",
+}
+ROOT_LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
+REPOSITORY = "https://github.com/maruvan/maruvan"
+
+
+@cache
+def pyproject(name: str) -> dict[str, Any]:
+    with (PACKAGES[name] / "pyproject.toml").open("rb") as file:
+        data: dict[str, Any] = tomllib.load(file)["project"]
+    return data
+
+
+def requirements(name: str) -> list[Requirement]:
+    project = pyproject(name)
+    lines = list(project.get("dependencies", []))
+    for extra in project.get("optional-dependencies", {}).values():
+        lines.extend(extra)
+    return [Requirement(line) for line in lines]
+
+
+@cache
+def check_licenses() -> ModuleType:
+    path = ROOT / "scripts" / "check_licenses.py"
+    spec = importlib.util.spec_from_file_location("check_licenses", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look the module up
+    spec.loader.exec_module(module)
+    return module
+
+
+# --- versions and pins -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", PACKAGES)
+def test_ac_01_package_version_is_the_shared_version(name: str) -> None:
+    assert pyproject(name)["name"] == name
+    assert pyproject(name)["version"] == __version__
+
+
+def test_ac_01_skill_version_is_the_shared_version() -> None:
+    text = (ROOT / "integrations" / "agent" / "skill" / "SKILL.md").read_text(encoding="utf-8")
+    match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+    assert match
+    assert YAML(typ="safe").load(match.group(1))["metadata"]["version"] == __version__
+
+
+def test_ac_01_lock_has_the_shared_version() -> None:
+    """`uv lock` ran after the last version bump."""
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    versions = {p["name"]: p["version"] for p in lock["package"] if p["name"] in PACKAGES}
+    assert versions == dict.fromkeys(PACKAGES, __version__)
+
+
+@pytest.mark.parametrize("name", PACKAGES)
+def test_ac_01_internal_dependencies_are_pinned(name: str) -> None:
+    internal = [r for r in requirements(name) if canonicalize_name(r.name) in PACKAGES]
+    for requirement in internal:
+        assert str(requirement.specifier) == f"=={__version__}", str(requirement)
+
+
+# --- metadata and license files ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", PACKAGES)
+def test_nfr_lic_01_license_and_files(name: str) -> None:
+    project = pyproject(name)
+    assert project["license"] == "MIT OR Apache-2.0"
+    declared = project["license-files"]
+    assert set(ROOT_LICENSES) <= set(declared)
+    for path in declared:
+        assert (PACKAGES[name] / path).is_file(), path
+    for license_file in ROOT_LICENSES:
+        copy = (PACKAGES[name] / license_file).read_bytes()
+        assert copy == (ROOT / license_file).read_bytes(), f"{name}/{license_file} differs"
+
+
+def test_nfr_lic_01_bundled_licenses_are_declared() -> None:
+    strategies = pyproject("maruvan-strategies")["license-files"]
+    assert "src/maruvan_strategies/ignore_sets/LICENSE-grab-site" in strategies
+    assert "THIRD_PARTY_LICENSES" in pyproject("maruvan")["license-files"]
+
+
+@pytest.mark.parametrize("name", PACKAGES)
+def test_ac_01_metadata_has_no_personal_data(name: str) -> None:
+    project = pyproject(name)
+    assert project["authors"] == [{"name": "Maruvan contributors"}]
+    assert "maintainers" not in project
+    assert "@" not in (PACKAGES[name] / "pyproject.toml").read_text(encoding="utf-8")
+    assert all(url.startswith(REPOSITORY) for url in project["urls"].values())
+    assert project["classifiers"] and project["keywords"]
+    assert not [c for c in project["classifiers"] if c.startswith("License ::")]  # PEP 639
+
+
+# --- dependency licenses (NFR-LIC-02, NFR-LIC-03) ----------------------------------------
+
+
+def test_nfr_lic_02_licenses_allowed_and_third_party_licenses_current() -> None:
+    """Regenerate with `uv run python scripts/check_licenses.py --write` when this fails."""
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "check_licenses.py")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("expression", "allowed"),
+    [
+        ("MIT", True),
+        ("MIT AND PSF-2.0", True),
+        ("Apache-2.0 OR BSD-2-Clause", True),
+        ("(MIT OR GPL-3.0-only) AND BSD-3-Clause", True),
+        ("Apache-2.0 WITH LLVM-exception", True),
+        ("GPL-3.0-only", False),
+        ("MIT AND GPL-2.0-or-later", False),
+        ("LicenseRef-Proprietary", False),
+        ("mit or apache-2.0", True),
+    ],
+)
+def test_nfr_lic_03_allow_list(expression: str, allowed: bool) -> None:
+    assert check_licenses().is_allowed(expression) is allowed
+
+
+def _metadata(license: str | None = None, *classifiers: str) -> Message:
+    message = Message()
+    if license is not None:
+        message["License"] = license
+    for classifier in classifiers:
+        message["Classifier"] = classifier
+    return message
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        (_metadata("Apache 2.0"), "Apache-2.0"),
+        (_metadata("MPL-2.0"), "MPL-2.0"),
+        (_metadata(None, "License :: OSI Approved :: MIT License"), "MIT"),
+        (_metadata("License :: OSI Approved :: MIT License"), "MIT"),
+        (_metadata("Copyright (c) someone\n\nPermission is hereby granted..."), None),
+        (_metadata("BSD", "License :: OSI Approved :: BSD License"), None),
+    ],
+)
+def test_nfr_lic_02_license_from_metadata(metadata: Message, expected: str | None) -> None:
+    module = check_licenses()
+    if expected is None:
+        with pytest.raises(module.LicenseError):
+            module.license_of("example", metadata)
+    else:
+        assert module.license_of("example", metadata) == expected

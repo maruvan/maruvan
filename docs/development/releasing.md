@@ -1,0 +1,177 @@
+# Releasing
+
+How a version of Maruvan is prepared and published on PyPI. Maintainers prepare the
+release in a pull request; the owner of the PyPI projects publishes it with their own
+token and pushes the tag. Coding agents prepare releases but never publish, tag or handle
+tokens.
+
+## What is released
+
+Four packages are released together, with one version:
+
+| Package | Folder | Contents |
+|---|---|---|
+| `maruvan-schemas` | `schemas/` | JSON Schemas of the formats |
+| `maruvan-core` | `packages/maruvan-core/` | data model, project format, plugin API |
+| `maruvan-strategies` | `packages/maruvan-strategies/` | built-in strategies, detectors, tool specs |
+| `maruvan` | `packages/maruvan-cli/` | the command line tool; extras `browser` and `telegram` |
+
+The root project `maruvan-workspace` is the development workspace and is never published;
+`uv build --all-packages` skips it.
+
+The version lives in six places, and `tests/test_packaging.py` fails when they differ:
+
+- `version` in the four `pyproject.toml` files;
+- `__version__` in `packages/maruvan-core/src/maruvan_core/__init__.py`;
+- `metadata.version` of the agent skill in `integrations/agent/skill/SKILL.md`.
+
+The packages pin each other with `==` to that version, so an installation never mixes
+packages of different releases. The pins change with the version; `uv.lock` records the
+version too, so run `uv lock` after a bump.
+
+Each package ships `LICENSE-MIT` and `LICENSE-APACHE` (copies of the files at the root of
+the repository) as `License-File` entries; `maruvan-strategies` also ships the license of
+the grab-site ignore sets, and `maruvan` ships `THIRD_PARTY_LICENSES`, the list of its
+runtime dependencies and their licenses (NFR-LIC-02).
+
+## Owner decisions before the first release
+
+- **The repository is private today.** The `[project.urls]` of every package point at
+  `https://github.com/maruvan/maruvan`, and the README of `maruvan`, the PyPI page of the
+  project, links to its documentation there. Make the repository public before publishing,
+  or change the URLs.
+- **PyPI projects.** The names `maruvan`, `maruvan-core`, `maruvan-strategies` and
+  `maruvan-schemas` are registered by the first upload. After it, replace the account-wide
+  token with one token per project. Trusted publishing from GitHub Actions is not
+  possible while Actions are switched off for the account.
+
+## Prepare the release
+
+Do these steps in one pull request from `main`.
+
+1. Set the new version, for example `0.1.0`, in the six places listed above, then update
+   the lock file:
+
+   ```bash
+   uv lock
+   ```
+
+2. In [`CHANGELOG.md`](../../CHANGELOG.md), rename `Unreleased` to the version and the
+   date, for example `## [0.1.0] - 2027-01-15`, and start a new empty `Unreleased`
+   section above it. Update the link references at the end of the file.
+
+3. Update the documentation as the release row of the
+   [documentation checklist](documentation.md#when-you-change-the-code) says: the
+   roadmap, the version line in `docs/README.md`, the **Planned** markers that are now done
+   and the [installation](../getting-started/installation.md) page.
+
+4. Run the checks:
+
+   ```bash
+   uv sync --locked
+   ```
+
+   ```bash
+   uv run pytest
+   ```
+
+   ```bash
+   uv run ruff check . && uv run ruff format --check . && uv run mypy
+   ```
+
+   `uv run pytest` includes the license check. Run it on its own after a dependency
+   changed; with `--write` it updates `THIRD_PARTY_LICENSES`:
+
+   ```bash
+   uv run python scripts/check_licenses.py
+   ```
+
+5. Build the packages into an empty folder:
+
+   ```bash
+   rm -rf dist && uv build --all-packages -o dist
+   ```
+
+   The folder holds eight files: a wheel and a source archive of each package. Check that
+   PyPI will accept the metadata and render the READMEs:
+
+   ```bash
+   uvx twine check dist/*
+   ```
+
+6. Install the wheels into a clean virtual environment outside the checkout, so that
+   nothing is imported from the source tree, and check that the command works:
+
+   ```bash
+   uv venv /tmp/maruvan-release
+   ```
+
+   ```bash
+   uv pip install --python /tmp/maruvan-release dist/*.whl
+   ```
+
+   ```bash
+   (cd /tmp && /tmp/maruvan-release/bin/maruvan describe --json)
+   ```
+
+   `describe` must list every built-in strategy. To check that the extras resolve without
+   installing them:
+
+   ```bash
+   uv pip install --dry-run --python /tmp/maruvan-release "maruvan[browser,telegram] @ file://$PWD/dist/maruvan-0.1.0-py3-none-any.whl" dist/maruvan_*.whl
+   ```
+
+7. Merge the pull request.
+
+## Publish
+
+The owner publishes from the merged commit of `main`, with a token kept outside the
+repository, for example in the `UV_PUBLISH_TOKEN` variable of their own shell or in a
+keyring. Never put a token in a project file, a script or a commit.
+
+1. Build again from the merged commit, as in step 5, and repeat the check of step 6.
+
+2. Upload the packages in the order of their dependencies, so that every pin can be
+   resolved as soon as its package appears:
+
+   ```bash
+   uv publish dist/maruvan_schemas-*
+   ```
+
+   ```bash
+   uv publish dist/maruvan_core-*
+   ```
+
+   ```bash
+   uv publish dist/maruvan_strategies-*
+   ```
+
+   ```bash
+   uv publish dist/maruvan-[0-9]*
+   ```
+
+3. Tag the merged commit and push the tag:
+
+   ```bash
+   git tag -a v0.1.0 -m "Maruvan 0.1.0"
+   ```
+
+   ```bash
+   git push origin v0.1.0
+   ```
+
+4. Check the release from PyPI on a clean machine or user account:
+
+   ```bash
+   uv tool install maruvan
+   ```
+
+   ```bash
+   maruvan describe --json
+   ```
+
+5. Start the next development version, for example `0.2.0.dev0`, in a new pull request
+   (step 1 of the preparation).
+
+A published version cannot be replaced. If a release is broken, yank it on PyPI and
+publish a fixed version with a new number.
