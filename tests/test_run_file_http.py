@@ -206,6 +206,31 @@ def test_files_only_policy_writes_metadata(tmp_path: Path, base_url: str) -> Non
     assert (result.capture_dir / "data" / "files" / REPORT_NAME).exists()
 
 
+@pytest.mark.parametrize(
+    ("extra", "cookies"),
+    [
+        ("", ["session=supersecret; Path=/", "lang=ru; Path=/"]),
+        ("credentials: [cookies:site]\n", ["<masked>", "<masked>"]),
+    ],
+    ids=["anonymous", "credentials"],
+)
+def test_fr_rec_02_files_only_metadata_keeps_repeated_headers(
+    tmp_path: Path, base_url: str, extra: str, cookies: list[str]
+) -> None:
+    """Every ``Set-Cookie`` of a files-only file is in the metadata record, masked as needed."""
+    project = write_project(
+        tmp_path, f"{base_url}/cookies.bin", "    payload_policy: files-only\n", extra=extra
+    )
+    result = run(project, tmp_path / "storage")
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    metadata = next(r for r in warc_records(result.capture_dir) if r[0] == "metadata")
+    lines = metadata[3].decode("utf-8").splitlines()
+    assert [
+        v for k, _, v in (line.partition(": ") for line in lines) if k.endswith("set-cookie")
+    ] == (cookies)
+
+
 def test_warc_only_policy_has_no_files(tmp_path: Path, base_url: str) -> None:
     project = write_project(
         tmp_path, f"{base_url}/plain/data.csv", "    payload_policy: warc-only\n"

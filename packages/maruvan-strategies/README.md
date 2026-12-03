@@ -40,6 +40,24 @@ continue with `marker`), every listing page and object as an HTTP exchange in
 ETags, folder markers and Glacier objects skipped, filters and limits. Resumable through
 `.tmp/s3.sqlite`. Signed requests and object versions are not implemented.
 
+`cloud.nextcloud.public` (`src/maruvan_strategies/nextcloud/`) saves a public share of
+Nextcloud or ownCloud 10 over WebDAV without an account: `/public.php/dav/files/<token>/`
+(Nextcloud 29+) or the legacy `/public.php/webdav/` with the token as the Basic user (masked
+in WARC), `PROPFIND` exchanges with their request bodies in `data/api/nextcloud-*.warc.gz`,
+files in `data/files/` in the share's folder structure, SHA1 and MD5 of `oc:checksums`
+checked, links to a folder inside the share and to a single file, "hide download" shares
+reported and not bypassed, filters and limits. Resumable through `.tmp/nextcloud.sqlite`.
+Shares with a password are not implemented.
+
+`import.google.takeout` (`src/maruvan_strategies/takeout/`) imports an export of a Google
+account from `target.path` (project format 1.1, ADR-0020): one archive, the parts of a
+multi-part export, a folder of parts or an unpacked folder, ZIP or TGZ. Files are copied to
+`data/files/` by service with sha256, the source archives are described with size and sha256,
+Google Photos JSON (both the old and the 2024 `supplemental-metadata` names) goes into the
+media entities, paths that would leave the export are skipped, free space is checked first.
+Resumable through `.tmp/takeout.sqlite`. Mail, YouTube, Blogger and the other services are
+kept as files.
+
 `telegram.channel.preview` (`src/maruvan_strategies/telegram/`) saves a public Telegram
 channel without an account from the web preview `t.me/s/<name>`: pages back to the start,
 a period or `max_messages`; messages with text, sanitized HTML, views, edits, forwards,
@@ -50,7 +68,7 @@ partial. HTML is read with the small DOM of `htmltree.py`. Resumable through
 `.tmp/telegram.sqlite`.
 
 Detectors (`maruvan.detectors` entry points): `file`, `wordpress`, `wiki` (MediaWiki, DokuWiki,
-Confluence, XWiki, Wiki.js), `ftp`, `s3`, `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
+Confluence, XWiki, Wiki.js), `ftp`, `s3`, `nextcloud`, `telegram`, `yandex_disk`, `google_drive` and the generic `web`. Detectors also recognize resources whose strategies are
 not implemented yet, so `maruvan detect` already reports them.
 
 `src/maruvan_strategies/ignore_sets/` holds ignore sets copied from

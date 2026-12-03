@@ -769,7 +769,7 @@ def auth_add(
     replace: Annotated[bool, typer.Option("--replace", help="Replace an existing one.")] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Add a TLS client certificate for sites that ask for one (ADR-0020).
+    """Add a TLS client certificate for sites that ask for one (ADR-0021).
 
     The certificate and key are copied into a folder only your OS user can open and are
     sent only to the --host sites. The passphrase of an encrypted key is not stored: set

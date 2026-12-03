@@ -1,4 +1,4 @@
-"""TLS client certificates as credentials (ADR-0020, FR-AUTH-10)."""
+"""TLS client certificates as credentials (ADR-0021, FR-AUTH-10)."""
 
 from __future__ import annotations
 

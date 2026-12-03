@@ -334,6 +334,18 @@ def _check_format_version(project: ProjectFile) -> list[Problem]:
                 "warning",
             )
         ]
+    target = project.data.get("target")
+    if (major, minor) < (1, 1) and isinstance(target, dict) and "path" in target:
+        # a reader of format 1.0 would reject the unknown field: the file must say so
+        line, column = project.position(("target", "path"))
+        return [
+            Problem(
+                'target.path needs format 1.1: write maruvan: "1.1"',
+                "target.path",
+                line,
+                column,
+            )
+        ]
     return []
 
 

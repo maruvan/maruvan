@@ -62,6 +62,19 @@ def mask_headers(
     return result
 
 
+def response_header_fields(
+    headers: Iterable[tuple[str, str]], masked: frozenset[str] = MASKED_HEADERS
+) -> list[tuple[str, str]]:
+    """``response-header-*`` fields of a metadata record that stands for a response.
+
+    Values are masked as in a response record (FR-REC-02); a repeated header, such as
+    ``Set-Cookie``, gives one field per value.
+    """
+    return [
+        (f"response-header-{name.lower()}", value) for name, value in mask_headers(headers, masked)
+    ]
+
+
 def mask_url(url: str) -> str:
     """Secret query parameters and the password of ``user:password@`` become ``<masked>``."""
     parts = urlsplit(url)
@@ -285,7 +298,7 @@ class WarcRecorder:
         method: str,
         url: str,
         request_headers: Iterable[tuple[str, str]],
-        fields: dict[str, Any],
+        fields: dict[str, Any] | Iterable[tuple[str, Any]],
     ) -> dict[str, str]:
         """Write a request record and a metadata record instead of a response (FR-REC-04)."""
         writer = self._ensure_open()

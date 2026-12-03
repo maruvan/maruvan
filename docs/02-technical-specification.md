@@ -487,6 +487,8 @@ flowchart LR
 | `wiki.wikijs.graphql` | Вики на Wiki.js 2.x | Встроенная: GraphQL, исходный текст и история — при правах гостя `read:source` и `read:history`, иначе отрисованный HTML ([ADR-0019](adr/0019-wiki-strategies.md)) | Нет | 0.1 |
 | `storage.ftp` | Каталог или файл анонимного FTP ([каталог, 1.11](03-strategies.md#111-storageftp--ftp-сервер)) | Встроенная на `ftplib` | Нет | 0.1 |
 | `storage.s3.public` | Открытый бакет S3 и совместимых хранилищ ([каталог, 1.12](03-strategies.md#112-storages3public--открытый-бакет-s3)) | Встроенная, `ListObjectsV2` без подписи | Нет | 0.1 |
+| `cloud.nextcloud.public` | Публичная ссылка Nextcloud, ownCloud ([каталог, 1.13](03-strategies.md#113-cloudnextcloudpublic--публичная-ссылка-nextcloud-или-owncloud)) | Встроенная, WebDAV публичной ссылки | Нет; ссылки с паролем — позже | 0.1 |
+| `import.google.takeout` | Экспорт аккаунта Google из `target.path` ([каталог, 1.14](03-strategies.md#114-importgoogletakeout--импорт-google-takeout)) | Встроенная: ZIP, TGZ, многотомный экспорт, папка | — | 0.1 |
 | `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.2 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp | Опционально cookies | 0.2 |
@@ -519,9 +521,8 @@ flowchart LR
 | `repository.oaipmh` | Репозитории и журналы с OAI-PMH (DSpace, EPrints, OJS) | Новый инструмент `oaiarc` ([ТЗ](tools/oaiarc.md)) | Нет | 0.3 |
 | `web.recover.wayback` | Исчезнувший ресурс с копиями в Wayback Machine | Встроенная, затем `waybackarc` ([ТЗ](tools/waybackarc.md)) | Нет | 0.3 |
 | `storage.ftp`: FTPS, учётные записи, SFTP | Каталог на FTPS, FTP со входом, SFTP | `ftplib` с TLS, rclone для SFTP | Логин и пароль или ключ | 0.3 |
-| `cloud.nextcloud.public` | Публичная ссылка Nextcloud, ownCloud | Встроенная, WebDAV публичной ссылки | Нет, опционально пароль ссылки | 0.3 |
 | `mail.imap` | Свой почтовый ящик | Встроенная на `imaplib` | Пароль приложения или OAuth | 0.3 |
-| `import.mail`, `import.google.takeout`, `import.social.meta`, `import.social.vk` | Файлы mbox, EML, PST, официальные экспорты аккаунтов | Встроенная, PST — readpst | — | 0.3 |
+| `import.mail`, `import.social.meta`, `import.social.vk` | Файлы mbox, EML, PST, официальные экспорты аккаунтов | Встроенная, PST — readpst | — | 0.3 |
 | `video.live.record` | Прямая трансляция | streamlink, yt-dlp | Опционально cookies | 0.3 |
 | `app.android.apk` | Android-приложение | apkeep | Google Play — аккаунт | 0.3 |
 | `feed.ical`, `import.folder` | Календарь iCalendar, локальная папка | Встроенная, определение форматов — Siegfried | — | C |
@@ -830,7 +831,7 @@ stateDiagram-v2
 | FR-AUTH-07 | OAuth через loopback-редирект (RFC 8252) с PKCE (RFC 7636). Запрашиваются минимальные права только на чтение, если провайдер их предлагает | S | 0.2 |
 | FR-AUTH-08 | Учётные данные привязываются к стратегиям и доменам. При использовании личного аккаунта показывается рекомендация завести отдельный | M | 0.1 |
 | FR-AUTH-09 | Проверка действительности учётных данных и предупреждение об истечении | S | 0.2 |
-| FR-AUTH-10 | Клиентский сертификат TLS — вид учётных данных `client_cert:<имя>` ([ADR-0020](adr/0020-client-certificates.md)). `maruvan auth add client_cert` проверяет пару сертификат и ключ (PEM) и копирует её в папку 0700. Сертификат привязан к хостам и отправляется только им, даже если сертификат просит другой сервер. Пароль зашифрованного ключа не хранится: его дают переменной `MARUVAN_CRED_<ИМЯ>`. В `warcinfo` и манифесте — ссылка и хосты, без субъекта сертификата | C | 0.3 |
+| FR-AUTH-10 | Клиентский сертификат TLS — вид учётных данных `client_cert:<имя>` ([ADR-0021](adr/0021-client-certificates.md)). `maruvan auth add client_cert` проверяет пару сертификат и ключ (PEM) и копирует её в папку 0700. Сертификат привязан к хостам и отправляется только им, даже если сертификат просит другой сервер. Пароль зашифрованного ключа не хранится: его дают переменной `MARUVAN_CRED_<ИМЯ>`. В `warcinfo` и манифесте — ссылка и хосты, без субъекта сертификата | C | 0.3 |
 
 ### 13.2. Сеть
 
@@ -1724,14 +1725,14 @@ x-campaign: blogs-2026            # поля расширений начинаю
 
 | Поле | Обязательно | Описание |
 |---|---|---|
-| `maruvan` | да | Версия формата файла |
+| `maruvan` | да | Версия формата файла: `1.0` или `1.1` (добавлен `target.path`) |
 | `kind` | да | Всегда `project` |
 | `id` | нет | Постоянный идентификатор. Присваивается при регистрации и хранится в копии файла в хранилище. Внешний файл без `id` сопоставляется по паре `collection` и `name` |
 | `name` | да | Машинное имя: строчные латинские буквы, цифры, дефис |
 | `title`, `description` | да | Название и описание для человека |
 | `tags`, `language`, `operator`, `rights`, `notes` | нет | Метаданные. `rights` — условия использования материалов |
 | `collection` | нет | Коллекция. По умолчанию — коллекция из настроек |
-| `target` | да | Ресурс: `url`, необязательные `type` и `scope`. Дополнительные адреса затравки для веб-стратегий — в `strategy.options.seeds` |
+| `target` | да | Ресурс: `url` или, для стратегий импорта, `path` — локальный файл или папка, относительно папки проекта (формат 1.1, [ADR-0020](adr/0020-local-import-target.md)); необязательные `type` и `scope`. Дополнительные адреса затравки для веб-стратегий — в `strategy.options.seeds` |
 | `strategy` | да* | `id`, допустимые версии, `options` по схеме стратегии. *Можно не указывать при `--policy recommended`: стратегия выбирается при первом запуске и записывается в сохранённую копию |
 | `network` | нет | `robots_policy`, лимиты частоты, прокси, User-Agent, проверка TLS, таймауты `timeouts`, дополнительные заголовки `headers`, подмена адресов `host_overrides`, локальный адрес `bind_address` и семейство `ip_family`, разброс интервала `jitter`, маскирование cookie `mask_cookies` (`auto` или `always`, [ADR-0016](adr/0016-cookie-masking.md)) |
 | `credentials` | нет | Ссылки на учётные данные по имени. Секреты в файле запрещены |

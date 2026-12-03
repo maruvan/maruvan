@@ -21,7 +21,7 @@ from maruvan_core.http import Exchange
 from maruvan_core.ids import new_id
 from maruvan_core.package import sha256_file
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
-from maruvan_core.warc import mask_headers, mask_url
+from maruvan_core.warc import mask_url, response_header_fields
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
 _UNSAFE_CHARS = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
@@ -79,7 +79,7 @@ class FileHttp:
             "url": head.url,
             "redirects": head.redirects,
             "content_type": head.headers.get("content-type"),
-            "filename": _filename(head.url, head.headers.get("content-disposition")),
+            "filename": filename_from(head.url, head.headers.get("content-disposition")),
             "estimate": {"requests": 2 + len(head.redirects), "bytes": size},
             "warnings": warnings,
         }
@@ -100,7 +100,7 @@ class FileHttp:
 
             name = _unique_name(
                 package.path("files"),
-                _filename(exchange.url, exchange.header("content-disposition")),
+                filename_from(exchange.url, exchange.header("content-disposition")),
             )
             relpath = f"files/{name}"
             file_sha256 = exchange.sha256
@@ -129,19 +129,14 @@ class FileHttp:
                     method="GET",
                     url=exchange.url,
                     request_headers=exchange.request_headers,
-                    fields={
-                        "response-status": f"{exchange.status} {exchange.reason}",
-                        **{
-                            f"response-header-{k.lower()}": v
-                            for k, v in mask_headers(
-                                exchange.response_headers, recorder.masked_headers
-                            )
-                        },
-                        "payload-sha256": exchange.sha256,
-                        **({"server-ip-address": exchange.ip} if exchange.ip else {}),
-                        "payload-length": exchange.size,
-                        "payload-stored-at": f"data/{relpath}",
-                    },
+                    fields=[
+                        ("response-status", f"{exchange.status} {exchange.reason}"),
+                        *response_header_fields(exchange.response_headers, recorder.masked_headers),
+                        ("payload-sha256", exchange.sha256),
+                        *([("server-ip-address", exchange.ip)] if exchange.ip else []),
+                        ("payload-length", exchange.size),
+                        ("payload-stored-at", f"data/{relpath}"),
+                    ],
                 )
                 record_id = ids["metadata"]
         finally:
@@ -238,7 +233,7 @@ def _entity(
     }
 
 
-def _filename(url: str, content_disposition: str | None) -> str:
+def filename_from(url: str, content_disposition: str | None) -> str:
     """File name from Content-Disposition (RFC 6266, including filename*) or from the URL."""
     name = None
     if content_disposition:
@@ -297,4 +292,4 @@ def _last_modified(value: str | None) -> str | None:
     return parsed.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-__all__ = ["FileHttp", "FileHttpOptions", "safe_filename", "store_body"]
+__all__ = ["FileHttp", "FileHttpOptions", "filename_from", "safe_filename", "store_body"]

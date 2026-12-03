@@ -191,7 +191,7 @@ class HttpSession:
         """A transport with the client certificate for each of its hosts, and only them.
 
         A server that asks for a certificate gets it only if it is one of the hosts the
-        certificate is bound to (ADR-0020). Proxies and fixed addresses still apply.
+        certificate is bound to (ADR-0021). Proxies and fixed addresses still apply.
         """
         mounts: dict[str, httpx.AsyncBaseTransport] = {}
         for cert in self.client_certs:

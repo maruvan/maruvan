@@ -15,7 +15,7 @@ runner = CliRunner()
 def test_version_json() -> None:
     result = runner.invoke(app, ["version", "--json"])
     assert result.exit_code == 0
-    assert json.loads(result.stdout)["project_formats"] == ["1.0"]
+    assert json.loads(result.stdout)["project_formats"] == ["1.0", "1.1"]
 
 
 def test_describe_json_matches_schema() -> None:

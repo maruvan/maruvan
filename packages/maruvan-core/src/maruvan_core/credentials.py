@@ -5,7 +5,7 @@ outside project files, packages, logs and WARC (FR-AUTH-04). A browser profile i
 that only the OS user can open (mode 0700): the user logs in there with
 ``maruvan auth login browser`` and Maruvan never sees the password (ADR-0018).
 A client certificate (``client_cert:NAME``) is a PEM certificate and key in a folder of the
-same kind, bound to the hosts it was issued for (ADR-0020).
+same kind, bound to the hosts it was issued for (ADR-0021).
 A reference in ``credentials`` also makes the capture mask cookies in WARC (ADR-0016).
 """
 
@@ -236,7 +236,7 @@ class BrowserProfile:
 
 @dataclass(frozen=True)
 class ClientCertificate:
-    """A TLS client certificate bound to hosts (ADR-0020)."""
+    """A TLS client certificate bound to hosts (ADR-0021)."""
 
     name: str
     path: Path
@@ -468,7 +468,7 @@ class Credentials:
         return profile
 
     def client_certs(self) -> list[ClientCertificate]:
-        """Client certificates the project lists: each is used for its own hosts (ADR-0020)."""
+        """Client certificates the project lists: each is used for its own hosts (ADR-0021)."""
         found = []
         for ref in self.refs:
             kind, _ = parse_ref(ref)

@@ -19,6 +19,10 @@ unless asked.
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous
   FTP on `ftplib`; tests use `tests/ftp_server.py`), `storage.s3.public` in `s3/` (public
   bucket listing without a signature; tests use `tests/s3_server.py`),
+  `cloud.nextcloud.public` in `nextcloud/` (public shares over WebDAV; tests use
+  `tests/nextcloud_server.py`),
+  `import.google.takeout` in `takeout/` (reads `target.path`, project format 1.1, ADR-0020;
+  tests build exports in `tests/takeout_fixture.py`),
   `telegram.channel.preview` in `telegram/` (HTML of t.me/s/ through the small DOM of
   `htmltree.py`, no parser dependency; tests use the fake preview of
   `tests/telegram_fixture.py`). Browser strategies need
@@ -52,7 +56,7 @@ Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` i
 (ADR-0016). Browser profiles (`browser_profile:NAME`) are 0700 folders under the user data dir
 (`MARUVAN_CREDENTIALS_DIR` in tests), created by `maruvan auth login browser`; session cookies
 are kept in the profile between browser runs. Tests never use the real credentials folder.
-Client certificates (`client_cert:NAME`, ADR-0020) are PEM files in the same kind of folder,
+Client certificates (`client_cert:NAME`, ADR-0021) are PEM files in the same kind of folder,
 mounted by `HttpSession` only for the hosts they are bound to; tests make them with `trustme`.
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
