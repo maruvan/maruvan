@@ -15,7 +15,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .errors import UsageError
-from .export import find_project
+from .export import MANIFEST, find_project
+from .package import RESUME_FILE
 from .storage import Storage
 from .warc import mask_url
 
@@ -23,15 +24,33 @@ FRONTIER = Path(".tmp") / "frontier.sqlite"
 STATES = ("queued", "active", "done", "failed", "skipped")
 
 
+def is_capture_dir(path: Path) -> bool:
+    """A capture folder: unfinished (``.partial``, resume file, crawl queue) or finished
+    (manifest). Any other folder, such as ``work/NAME`` with a project file, is not one."""
+    return path.is_dir() and (
+        path.name.endswith(".partial")
+        or any((path / marker).exists() for marker in (FRONTIER, RESUME_FILE, MANIFEST))
+    )
+
+
 def find_crawl(storage: Storage, ref: str, collection: str | None = None) -> Path:
-    """The capture folder with a crawl queue: a path, or the latest unfinished capture of a
-    project."""
+    """The capture folder with a crawl queue: a capture path, or the latest unfinished
+    capture of a project."""
     as_path = Path(ref)
-    if as_path.is_dir():
+    if is_capture_dir(as_path):
         if not (as_path / FRONTIER).exists():
             raise UsageError(f"{as_path} has no crawl queue: it exists until a capture finishes")
         return as_path.resolve()
-    captures = find_project(storage, ref, collection) / "captures"
+    try:
+        project = find_project(storage, ref, collection)
+    except UsageError as exc:
+        if as_path.is_dir():
+            raise UsageError(
+                f"{as_path} has no crawl queue: it is not a capture folder, "
+                f"and as a project name: {exc}"
+            ) from None
+        raise
+    captures = project / "captures"
     unfinished = sorted(
         p
         for p in (captures.iterdir() if captures.is_dir() else [])
