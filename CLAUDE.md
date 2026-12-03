@@ -35,11 +35,17 @@ unless asked.
   Human output goes to stderr through `console.py` (events, progress line, logging);
   results go to stdout. Emit `log` events (`info` milestones, `debug` details) from the
   core and strategies instead of printing.
+- `integrations/agent/` — `skill/` is the `maruvan` agent skill (Agent Skills format, English;
+  `SKILL.md`, `references/` per resource class, `examples/`), `evals/evals.yaml` the AC-18 test
+  requests (kept outside `skill/`). The skill reads strategies and options from `describe`,
+  never lists them. `tests/test_agent_skill.py` fails when a command, flag, option, strategy
+  id or example project in the skill drifts from the CLI, or when `metadata.version` differs
+  from `maruvan_core.__version__`: update the skill together with the CLI.
 - `tests/` — pytest; fixtures in `tests/fixtures/`.
 - `docs/` — concept, spec, strategy catalog, ADRs, specs of Ruarxive tools (Russian).
 
-Planned, not created yet: `packages/maruvan-server`, `integrations/agent/` (skill, plugin),
-`ui/`, `desktop/`.
+Planned, not created yet: `packages/maruvan-server`, `integrations/agent/plugin/`, `ui/`,
+`desktop/`.
 
 Core flow of `maruvan run` (direct mode): `runner.py` validates the project, registers it in
 `storage.py`, opens a `PackageWriter` (BagIt, `.partial` then atomic rename), gives the strategy

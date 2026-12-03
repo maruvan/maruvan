@@ -1,0 +1,15 @@
+# A MediaWiki through its API: current revisions only, with the XML dump.
+maruvan: "1.0"
+kind: project
+name: example-wiki
+title: "Example Wiki"
+description: "Sources and files of wiki.example.org, current revisions."
+target:
+  url: https://wiki.example.org/
+  type: website.mediawiki
+  scope: site
+strategy:
+  id: wiki.mediawiki.api
+  options:
+    history: false
+    xml_dump: true
