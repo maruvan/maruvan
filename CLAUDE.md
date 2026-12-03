@@ -21,6 +21,9 @@ unless asked.
   bucket listing without a signature; tests use `tests/s3_server.py`),
   `cloud.nextcloud.public` in `nextcloud/` (public shares over WebDAV; tests use
   `tests/nextcloud_server.py`),
+  `cloud.yandex_disk.public` in `yandex_disk/` (public API listing in WARC, files by
+  ydiskarc through the tool adapter, checked against API MD5/SHA-256; tests use the fake
+  API and fake ydiskarc of `tests/yandex_disk_server.py`),
   `import.google.takeout` in `takeout/` (reads `target.path`, project format 1.1, ADR-0020;
   tests build exports in `tests/takeout_fixture.py`),
   `import.mail` in `mail/` (mbox, EML, EMLX, Maildir, PST through `readpst` found on

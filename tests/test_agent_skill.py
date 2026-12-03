@@ -40,6 +40,7 @@ REQUIRED_STRATEGIES = {
     "storage.ftp",
     "storage.s3.public",
     "cloud.nextcloud.public",
+    "cloud.yandex_disk.public",
     "import.google.takeout",
     "import.mail",
 }
