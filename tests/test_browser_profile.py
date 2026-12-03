@@ -20,9 +20,11 @@ from warcio.archiveiterator import ArchiveIterator
 from http_server import REFRESHED_SECRET, SESSION_SECRET, serve
 from maruvan_core.credentials import BrowserProfile, CredentialStore
 from maruvan_core.errors import ConflictError
+from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies import browser as browsers
+from maruvan_strategies.web_page_browser import PROFILE_RISK
 
 pytest.importorskip("playwright")
 
@@ -140,10 +142,16 @@ def test_login_keeps_the_session_cookie_in_a_private_profile(logged_in: BrowserP
 def test_capture_behind_login_masks_cookies_fr_auth_05(
     tmp_path: Path, base_url: str, store: CredentialStore, logged_in: BrowserProfile
 ) -> None:
-    result = run(project(tmp_path, f"{base_url}/auth/private", WITH_PROFILE), tmp_path, store)
+    path = project(tmp_path, f"{base_url}/auth/private", WITH_PROFILE)
+    plan = run(path, tmp_path, store, dry_run=True).plan
+    assert plan is not None and PROFILE_RISK in plan["warnings"]
+    events: list[dict[str, Any]] = []
+    result = run(path, tmp_path, store, events=Emitter(events.append))
     assert result.exit_code == 0, result.message
     assert result.capture_dir is not None
     capture = result.capture_dir
+    # FR-STR-12: the account risk is said before the browser opens the profile
+    assert PROFILE_RISK in [e["message"] for e in events if e["event"] == "warning"]
 
     found = records(capture)
     pages = {r["uri"]: r for r in found if r["type"] == "response"}
