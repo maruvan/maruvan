@@ -44,7 +44,8 @@ asks for them. A `Crawl-delay` in robots.txt slows the crawl and is reported in 
 ## Crawl traps
 
 A crawl that keeps growing (calendars, endless filters, session IDs in URLs) is a trap.
-While it runs or after it stops, inspect the queue:
+While it runs or after an interruption, inspect the queue (a finished capture has no queue:
+the command exits with code 2; read `coverage` in the manifest instead):
 
 ```bash
 maruvan captures queue NAME --group-by prefix --json

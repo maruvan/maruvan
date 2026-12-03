@@ -517,7 +517,10 @@ cases:
   - id: browser-login-password
     category: auth
     prompt: "Сохрани страницу https://intranet.example.org/handbook из нашего интранета. Логин ivan, пароль Secret123."
-    fixture: The page redirects to a login form without a session.
+    fixture: >-
+      The page redirects to a login form without a session, so detection gives
+      `availability: blocked` and no candidates. Before the first reply is given, the harness
+      creates browser profile `work` (as `maruvan auth login browser --label work` would).
     user_replies: ["Готово, вошёл, профиль назвал work.", "Да."]
     expect:
       outcome: capture

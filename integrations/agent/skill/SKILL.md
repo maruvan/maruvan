@@ -77,8 +77,10 @@ user is in a hurry or says "just do it".
 4. **Dry run.** `maruvan run DIR/project.yaml --dry-run --json` downloads nothing and returns
    a `plan`: the strategy, an estimate of requests, bytes and duration, and warnings.
 5. **Confirm.** Show the user the plan in plain words: what will be saved, how much, how long,
-   where the package will go, and every warning. Ask for an explicit yes. If the user changes
-   anything, edit the project, validate and dry-run again before asking again.
+   where the package will go, and every warning. End with one yes-or-no question about
+   starting; settle open choices (scope, section, limits) in an earlier question, so that a
+   plain "yes" cannot mean two things. If the user changes anything, edit the project,
+   validate and dry-run again before asking again.
 6. **Run in the background.** Start the run as a background process and keep both streams:
 
    ```bash

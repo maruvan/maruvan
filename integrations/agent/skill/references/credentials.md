@@ -23,6 +23,12 @@ maruvan auth login browser --label NAME --url LOGIN_URL
 - `--browser` picks Chrome, Edge or Chromium; `--timeout` closes the window after a time.
 - The project then lists `browser_profile:NAME` in `credentials` and sets the strategy
   option `profile: browser_profile:NAME`.
+- Detection runs without the login, so a page behind it usually comes back as
+  `availability: blocked` with no candidates, and `maruvan project new` exits with code 2.
+  Write the project by hand from
+  [../examples/projects/page-browser-login.yaml](../examples/projects/page-browser-login.yaml)
+  (target `type: web.page`, `scope: page`), then validate it.
+- Check that the login exists with `maruvan auth list --json` before the dry run.
 - Only the user's own account, only what they may access. Do not help log in to someone
   else's account or get past a login wall.
 
