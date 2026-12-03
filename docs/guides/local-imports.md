@@ -70,7 +70,9 @@ What you get:
 
 ```
 data/
-├── files/…                      every file of the export, in its folders, with sha256
+├── files/<service folder>/…     every file of the export with sha256, by its folder inside
+│                                Takeout/ (such as files/Google Photos/…), without the
+│                                Takeout/ prefix
 ├── logs/skipped.tsv             skipped files and why: services, exclude, unsafe path
 └── normalized/entities.jsonl.gz file and media entities
 ```
