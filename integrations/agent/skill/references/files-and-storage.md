@@ -25,7 +25,9 @@ ask which file the user means.
 FTP, S3 and Nextcloud strategies walk the whole tree. Their options filter by path patterns
 (`include`, `exclude`), by type, and cap the size of one file, the number of files and the
 total bytes. A public bucket can hold terabytes: if the estimate is large or unknown,
-propose a prefix, filters or caps before asking for confirmation.
+propose a prefix, filters or caps before asking for confirmation. The S3 dry run counts only
+the keys that pass the filters, and reads only the first listing pages of a large bucket:
+when the plan says the listing is not complete, its counts are a lower bound.
 
 All of them are resumable: an interrupted run continues with the same command.
 

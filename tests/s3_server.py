@@ -29,6 +29,8 @@ class S3Object:
     storage_class: str = "STANDARD"
     etag: str | None = None
     """A fixed ETag instead of the MD5 of the body (multipart uploads, broken objects)."""
+    size: int | None = None
+    """A listed size instead of the body length: huge objects for dry runs, kept small."""
 
 
 @dataclass
@@ -120,10 +122,11 @@ class _Handler(BaseHTTPRequestHandler):
         items = []
         for key in page:
             obj = bucket[key]
+            size = len(obj.body) if obj.size is None else obj.size
             items.append(
                 "<Contents>"
                 f"<Key>{escape(key)}</Key><LastModified>{LAST_MODIFIED}</LastModified>"
-                f"<ETag>&quot;{config.etag(obj)}&quot;</ETag><Size>{len(obj.body)}</Size>"
+                f"<ETag>&quot;{config.etag(obj)}&quot;</ETag><Size>{size}</Size>"
                 f"<StorageClass>{obj.storage_class}</StorageClass>"
                 "</Contents>"
             )
