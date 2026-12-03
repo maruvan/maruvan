@@ -423,7 +423,17 @@ def project_new(
         if output.exists() and not force:
             typer.echo(f"{output} exists; use --force to overwrite", err=True)
             raise typer.Exit(int(ExitCode.CONFLICT))
-        output.write_text(text, encoding="utf-8")
+        try:
+            # the usual layout is DIR/project.yaml with a new DIR per project
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            message = f"cannot write {output}: {exc.strerror or exc}"
+            if json_output:
+                _print_json({"error": message})
+            else:
+                typer.echo(message, err=True)
+            raise typer.Exit(int(ExitCode.USAGE)) from None
     if json_output:
         _print_json(
             {
