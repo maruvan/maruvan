@@ -70,6 +70,10 @@ tool. `Tool.run`/`run_sync` runs it without a shell in `data/raw/<tool>/`, logs 
 `ToolError` classes and SIGTERMs, then kills, on cancel; the runner refuses a strategy whose
 required tool is missing (exit 4) and adds used tools to `software` of the manifest. Tests
 use the fake tool of `tests/tool_fixture.py`, never real tools.
+Export (`export.py`): WACZ, BagIt ZIP, entities as JSONL and CSV (`CSV_COLUMNS`), and the
+static HTML view in `view.py` (FR-EXP-05): pages from the entities through a temporary SQLite
+file, media copied under `data/` with package paths, no scripts and a CSP against requests.
+`personal_data_warnings` (FR-EXP-08) is shown before every export and in the view.
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
 

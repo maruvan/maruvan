@@ -38,7 +38,12 @@ maruvan run project.yaml
   WACZ (CDXJ, `pages.jsonl`, `datapackage.json`), с учётом `robots.txt` и `Crawl-delay`,
   защитой от ловушек, лимитами и дедупликацией (`revisit`); прерванный обход (Ctrl+C, SIGTERM,
   даже `kill -9`) продолжается тем же `maruvan run`, `--fresh` начинает заново;
-- `maruvan export` — WACZ (проходит `wacz validate`), BagIt ZIP и JSON Lines сущностей;
+- `maruvan export` — WACZ (проходит `wacz validate`), BagIt ZIP, сущности в JSON Lines
+  и CSV, статический HTML-просмотр (`--format html`): папка или ZIP с `index.html`, которая
+  открывается в любом браузере без Maruvan и без сети — ленты Telegram, письма, страницы вики,
+  списки файлов FTP, S3, Nextcloud и Takeout с локальными копиями медиа (`--no-files` — без
+  них). Снимки, сделанные с учётными данными, и импорт почты и Google Takeout экспортируются
+  с предупреждением о персональных данных;
   `maruvan captures list|show` — снимки проекта, в том числе прерванные;
 - `maruvan run` показывает ход работы: папку проекта в хранилище, папку снимка, лимиты,
   строку прогресса, предупреждения и итог. `-v` добавляет каждый сохранённый URL, `--debug` —

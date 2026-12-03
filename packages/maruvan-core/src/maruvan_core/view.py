@@ -1,0 +1,779 @@
+"""Static HTML view of a capture (FR-EXP-05, spec sections 10 and 12.1).
+
+A folder, or a ZIP with one top-level folder, with ``index.html`` that opens in any browser
+without Maruvan. Pages are built from the normalized entities: feeds (messages, posts,
+comments), pages (wikis, CMS, web pages), a table of files and a table of the other
+entities (channels, folders, accounts). ``content_html`` is shown as stored, since it is
+sanitized when entities are built (FR-ENT-04); media and files are linked to their copies
+under ``data/``, with the same paths as in the package (FR-ENT-05).
+
+The view needs no network and runs no code: no scripts, fonts or styles from anywhere, and a
+Content-Security-Policy that forbids scripts and requests to other hosts on top of that.
+URLs and ``extra`` pass through the secret masking of the recorder (FR-REC-02).
+
+Entities go through a temporary SQLite file next to the output, so a mailbox with a
+million messages does not have to fit in memory.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import mimetypes
+import os
+import shutil
+import sqlite3
+import tempfile
+import zipfile
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any, Protocol
+from urllib.parse import quote
+
+from . import __version__
+from .errors import UsageError
+from .events import utc_now
+from .export import (
+    MANIFEST,
+    _atomic,
+    has_entities,
+    iter_entities,
+    personal_data_warnings,
+    stored_project,
+)
+from .warc import mask_url, mask_urls, mask_urls_in_text
+
+VIEW_MARKER = "maruvan-view.json"
+VIEW_VERSION = "1.0"
+PAGE_SIZE = 100
+"""Items of a feed or of a list of pages on one HTML page."""
+TABLE_PAGE_SIZE = 500
+"""Rows of the files table and of the table of other entities on one HTML page."""
+
+CONTENT_KINDS = ("post", "message", "comment", "video", "page")
+FILE_KINDS = ("file", "media")
+HEADER_KINDS = ("channel", "account")
+SECTIONS = {
+    "post": "Posts",
+    "message": "Messages",
+    "comment": "Comments",
+    "video": "Videos",
+    "page": "Pages",
+    "files": "Files",
+    "other": "Other entities",
+}
+SLUGS = {
+    "post": "posts",
+    "message": "messages",
+    "comment": "comments",
+    "video": "videos",
+    "page": "pages",
+    "files": "files",
+    "other": "other",
+}
+MAX_HEADER_CARDS = 20
+GENERIC_MIME = ("", "application/octet-stream", "binary/octet-stream")
+COMPRESSED_SUFFIXES = frozenset(
+    {
+        *(".gz", ".zip", ".7z", ".rar", ".bz2", ".xz", ".zst", ".wacz"),
+        *(".jpg", ".jpeg", ".png", ".gif", ".webp", ".mp4", ".webm", ".mov"),
+        *(".mp3", ".ogg", ".m4a", ".opus", ".pdf", ".docx", ".xlsx", ".pptx"),
+    }
+)
+
+CSP = (
+    "default-src 'none'; img-src 'self' file: data:; media-src 'self' file:; "
+    "style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+)
+STYLE = """
+:root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff;
+  --panel: #f5f5f7; --line: #d9d9de; --accent: #0b57d0; --warn-bg: #fff4ce; --warn: #6b4f00; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #ececf0; --muted: #a1a1aa; --bg: #18181b; --panel: #232327; --line: #3a3a40;
+    --accent: #8ab4f8; --warn-bg: #3d3214; --warn: #f5d76e; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main, .bar { max-width: 960px; margin: 0 auto; padding: 0 16px; }
+.bar { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 12px; padding-bottom: 12px;
+  border-bottom: 1px solid var(--line); }
+.bar a { text-decoration: none; }
+a { color: var(--accent); }
+h1 { font-size: 1.6em; margin: 24px 0 4px; }
+h2 { font-size: 1.25em; margin: 24px 0 8px; }
+h3 { font-size: 1.05em; margin: 6px 0; }
+.muted, .meta { color: var(--muted); }
+.meta { font-size: .9em; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.warning { background: var(--warn-bg); color: var(--warn); padding: 10px 14px;
+  border-radius: 8px; margin: 16px 0; }
+.item { border-bottom: 1px solid var(--line); padding: 14px 0; }
+.content { overflow-wrap: anywhere; }
+.text { white-space: pre-wrap; }
+.content img, .attachments img { max-width: 100%; height: auto; }
+.attachments { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-wrap: wrap;
+  gap: 8px; }
+.attachments img { max-height: 320px; border-radius: 6px; }
+.attachments video { max-width: 100%; max-height: 360px; }
+.badge { display: inline-block; font-size: .8em; padding: 0 6px; border-radius: 4px;
+  background: var(--panel); color: var(--muted); }
+details pre { background: var(--panel); padding: 8px; overflow-x: auto; font-size: .85em; }
+dl.about { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+dl.about dt { color: var(--muted); }
+dl.about dd { margin: 0; overflow-wrap: anywhere; }
+.card { background: var(--panel); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .9em; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line);
+  vertical-align: top; }
+td.num { text-align: right; white-space: nowrap; }
+td code, .meta code { font-size: .85em; }
+.pages { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 16px 0; }
+.sections li { margin: 4px 0; }
+footer { margin: 32px 0; font-size: .85em; }
+"""
+
+
+@dataclass
+class ViewResult:
+    path: Path
+    entities: int
+    pages: int
+    files: int
+
+
+@dataclass
+class _Section:
+    key: str
+    count: int
+    pages: int
+
+    def page_name(self, page: int) -> str:
+        return f"{SLUGS[self.key]}-{page}.html"
+
+
+class _Sink(Protocol):
+    def write_text(self, relpath: str, text: str) -> None: ...
+
+    def copy(self, relpath: str, source: Path) -> None: ...
+
+
+class _DirSink:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def write_text(self, relpath: str, text: str) -> None:
+        target = self.root / relpath
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def copy(self, relpath: str, source: Path) -> None:
+        target = self.root / relpath
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # contents only: the package keeps its files read-only (FR-STO-05), the view does not
+        shutil.copyfile(source, target)
+
+
+class _ZipSink:
+    def __init__(self, archive: zipfile.ZipFile, prefix: str) -> None:
+        self.archive = archive
+        self.prefix = prefix
+
+    def write_text(self, relpath: str, text: str) -> None:
+        self.archive.writestr(
+            f"{self.prefix}/{relpath}", text.encode("utf-8"), compress_type=zipfile.ZIP_DEFLATED
+        )
+
+    def copy(self, relpath: str, source: Path) -> None:
+        compressed = PurePosixPath(relpath).suffix.lower() in COMPRESSED_SUFFIXES
+        method = zipfile.ZIP_STORED if compressed else zipfile.ZIP_DEFLATED
+        self.archive.write(source, f"{self.prefix}/{relpath}", compress_type=method)
+
+
+def export_view(
+    capture: Path,
+    output: Path,
+    *,
+    files: bool = True,
+    page_size: int = PAGE_SIZE,
+    table_page_size: int = TABLE_PAGE_SIZE,
+) -> ViewResult:
+    """Write the static HTML view of ``capture`` to a folder, or to a ZIP if ``output`` ends
+    with ``.zip``. ``files`` copies media and files the entities point to into the view.
+
+    An existing folder is replaced only if it is an earlier view (it has ``maruvan-view.json``).
+    """
+    if output.suffix.lower() == ".zip":
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with (
+            _atomic(output) as tmp,
+            zipfile.ZipFile(tmp, "w") as archive,
+            _View(capture, output.parent, files, page_size, table_page_size) as view,
+        ):
+            view.write(_ZipSink(archive, output.stem))
+        return view.result(output)
+
+    if output.exists() and (
+        not output.is_dir() or (any(output.iterdir()) and not (output / VIEW_MARKER).is_file())
+    ):
+        raise UsageError(f"{output} exists and is not a Maruvan view: choose another --output")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    tmp = output.with_name(output.name + ".tmp")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    tmp.mkdir()
+    try:
+        with _View(capture, output.parent, files, page_size, table_page_size) as view:
+            view.write(_DirSink(tmp))
+        if output.exists():
+            shutil.rmtree(output)
+        os.replace(tmp, output)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return view.result(output)
+
+
+class _View:
+    def __init__(
+        self, capture: Path, workdir: Path, files: bool, page_size: int, table_page_size: int
+    ) -> None:
+        self.capture = capture
+        self.root = capture.resolve()
+        self.files = files
+        self.sizes = {"table": max(1, table_page_size), "items": max(1, page_size)}
+        self.manifest: dict[str, Any] = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
+        self.project = stored_project(capture)
+        self.warnings = personal_data_warnings(capture)
+        self._tmp = tempfile.TemporaryDirectory(prefix=".maruvan-view-", dir=workdir)
+        self.db = sqlite3.connect(Path(self._tmp.name) / "view.sqlite")
+        self.sections: dict[str, _Section] = {}
+        self.kinds: dict[str, int] = {}
+        self.entities = 0
+        self.linked: set[str] = set()
+        self.pages = 0
+
+    def __enter__(self) -> _View:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.db.close()
+        self._tmp.cleanup()
+
+    def result(self, path: Path) -> ViewResult:
+        return ViewResult(path, self.entities, self.pages, len(self.linked))
+
+    # -- loading -----------------------------------------------------------------------------
+
+    def _load(self) -> None:
+        db = self.db
+        db.execute(
+            "CREATE TABLE entities (seq INTEGER PRIMARY KEY, id TEXT, kind TEXT, section TEXT, "
+            "sort_key TEXT, path TEXT, page INTEGER, data TEXT)"
+        )
+        if has_entities(self.capture):
+            rows: list[tuple[Any, ...]] = []
+            for entity in iter_entities(self.capture):
+                rows.append(self._row(entity))
+                if len(rows) >= 1000:
+                    db.executemany(
+                        "INSERT INTO entities (id, kind, section, sort_key, path, data) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        rows,
+                    )
+                    rows = []
+            db.executemany(
+                "INSERT INTO entities (id, kind, section, sort_key, path, data) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+        db.execute("CREATE INDEX entities_id ON entities (id)")
+        db.execute("CREATE INDEX entities_section ON entities (section, sort_key, seq)")
+        self.kinds = dict(
+            db.execute("SELECT kind, count(*) FROM entities GROUP BY kind ORDER BY kind")
+        )
+        self.entities = sum(self.kinds.values())
+        for key in SECTIONS:
+            (count,) = db.execute(
+                "SELECT count(*) FROM entities WHERE section = ?", (key,)
+            ).fetchone()
+            if count:
+                size = self.sizes["table" if key in ("files", "other") else "items"]
+                self.sections[key] = _Section(key, count, -(-count // size))
+                self._paginate(key, size)
+        db.execute("CREATE INDEX entities_page ON entities (section, page, sort_key, seq)")
+        if self.files:
+            for (path,) in db.execute("SELECT DISTINCT path FROM entities WHERE path IS NOT NULL"):
+                if self._source(path) is not None:
+                    self.linked.add(path)
+
+    def _row(self, entity: dict[str, Any]) -> tuple[Any, ...]:
+        kind = str(entity.get("kind"))
+        file = entity.get("file") if isinstance(entity.get("file"), dict) else None
+        path = str(file["path"]) if file and file.get("path") else None
+        sort_key: str | None
+        if kind in CONTENT_KINDS:
+            section = kind
+            if kind == "page":
+                sort_key = str(entity.get("title") or entity.get("native_id") or "").casefold()
+            else:
+                created = entity.get("created_at")
+                sort_key = str(created) if created else None
+        elif kind in FILE_KINDS:
+            section = "files"
+            sort_key = path or str(entity.get("native_id") or "")
+        else:
+            section = "other"
+            name = entity.get("title") or entity.get("native_id") or ""
+            sort_key = f"{kind}\0{name}"
+        data = json.dumps(entity, ensure_ascii=False)
+        return (entity.get("id"), kind, section, sort_key, path, data)
+
+    def _paginate(self, section: str, size: int) -> None:
+        seqs = [
+            seq
+            for (seq,) in self.db.execute(
+                "SELECT seq FROM entities WHERE section = ? "
+                "ORDER BY sort_key IS NULL, sort_key, seq",
+                (section,),
+            )
+        ]
+        self.db.executemany(
+            "UPDATE entities SET page = ? WHERE seq = ?",
+            ((n // size + 1, seq) for n, seq in enumerate(seqs)),
+        )
+
+    def _source(self, path: str) -> Path | None:
+        """The file in the package for ``file.path``, or None if it is missing or unsafe."""
+        pure = PurePosixPath(path)
+        if pure.is_absolute() or "\\" in path or ".." in pure.parts or pure.parts[:1] != ("data",):
+            return None
+        source = self.capture / pure
+        try:
+            if source.is_symlink() or not source.is_file():
+                return None
+            source.resolve().relative_to(self.root)
+        except (OSError, ValueError):
+            return None
+        return source
+
+    # -- writing -----------------------------------------------------------------------------
+
+    def write(self, sink: _Sink) -> None:
+        self._load()
+        sink.write_text("index.html", self._index())
+        self.pages = 1
+        for section in self.sections.values():
+            for page in range(1, section.pages + 1):
+                sink.write_text(section.page_name(page), self._page(section, page))
+                self.pages += 1
+        for path in sorted(self.linked):
+            source = self._source(path)
+            if source is not None:
+                sink.copy(path, source)
+        sink.write_text(VIEW_MARKER, json.dumps(self._marker(), ensure_ascii=False, indent=2))
+
+    def _marker(self) -> dict[str, Any]:
+        return {
+            "maruvan_view_version": VIEW_VERSION,
+            "software": f"maruvan {__version__}",
+            "generated_at": utc_now(),
+            "capture_id": self.manifest.get("capture_id"),
+            "project": self.manifest.get("project", {}).get("name"),
+            "entities": self.entities,
+            "pages": self.pages,
+            "files_included": self.files,
+            "files": len(self.linked),
+            "warnings": self.warnings,
+        }
+
+    def _title(self) -> str:
+        project = self.manifest.get("project", {})
+        return str(project.get("title") or project.get("name") or "Maruvan capture")
+
+    def _document(self, title: str, body: str) -> str:
+        return (
+            "<!DOCTYPE html>\n"
+            '<html lang="und">\n<head>\n<meta charset="utf-8">\n'
+            f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            '<meta name="referrer" content="no-referrer">\n'
+            f'<meta name="generator" content="maruvan {_e(__version__)}">\n'
+            f"<title>{_e(title)}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n"
+            f"{self._bar()}<main>\n{body}\n</main>\n</body>\n</html>\n"
+        )
+
+    def _bar(self) -> str:
+        links = ['<a href="index.html">Overview</a>']
+        for section in self.sections.values():
+            links.append(
+                f'<a href="{section.page_name(1)}">{SECTIONS[section.key]}</a>'
+                f' <span class="muted">{section.count}</span>'
+            )
+        return f'<nav class="bar">{"".join(f"<span>{link}</span>" for link in links)}</nav>\n'
+
+    def _index(self) -> str:
+        manifest = self.manifest
+        project = manifest.get("project", {})
+        parts = [f"<h1>{_e(self._title())}</h1>"]
+        description = self.project.get("description")
+        if description:
+            parts.append(f'<p class="muted text">{_e(mask_urls_in_text(str(description)))}</p>')
+        parts.extend(f'<p class="warning">Warning: {_e(text)}</p>' for text in self.warnings)
+        source = project.get("input_url") or project.get("input_path")
+        about = [
+            ("Source", _link(mask_url(source)) if project.get("input_url") else _e(source)),
+            ("Project", _e(project.get("name"))),
+            ("Collection", _e(project.get("collection"))),
+            (
+                "Strategy",
+                _e(
+                    f"{manifest.get('strategy', {}).get('id')} "
+                    f"{manifest.get('strategy', {}).get('version', '')}".strip()
+                ),
+            ),
+            ("Capture", f"<code>{_e(manifest.get('capture_id'))}</code>"),
+            ("Started", _e(manifest.get("started_at"))),
+            ("Finished", _e(manifest.get("finished_at"))),
+            ("Status", _e(manifest.get("status"))),
+        ]
+        coverage = manifest.get("coverage") or {}
+        if coverage.get("complete") is False:
+            about.append(("Coverage", "incomplete: some items were not captured"))
+        if manifest.get("operator"):
+            about.append(("Operator", _e(manifest["operator"].get("label"))))
+        kinds = ", ".join(f"{kind} {count}" for kind, count in self.kinds.items())
+        about.append(("Entities", _e(kinds) or "none"))
+        rows = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in about if value)
+        parts.append(f'<dl class="about">{rows}</dl>')
+        parts.extend(self._header_cards())
+        if self.sections:
+            items = "".join(
+                f'<li><a href="{s.page_name(1)}">{SECTIONS[s.key]}</a> '
+                f'<span class="muted">{s.count}</span></li>'
+                for s in self.sections.values()
+            )
+            parts.append(f'<h2>Contents</h2><ul class="sections">{items}</ul>')
+        else:
+            parts.append("<p>This capture has no normalized entities to show.</p>")
+        if (self.capture / "data" / "web" / "datapackage.json").exists():
+            parts.append(
+                "<p>The capture has a web copy: export it with "
+                "<code>maruvan export --format wacz</code> and open the WACZ file in "
+                "ReplayWeb.page.</p>"
+            )
+        if self.sections.get("files") and not self.files:
+            parts.append(
+                '<p class="muted">Files and media are not included in this view; '
+                "they are in the BagIt package under <code>data/</code>.</p>"
+            )
+        parts.append(
+            f'<footer class="muted">Static view made by Maruvan {_e(__version__)} on '
+            f"{_e(utc_now())}. It runs no scripts and makes no requests. Files under "
+            "<code>data/</code> are copies from the BagIt package of the capture, with "
+            "the same paths; their checksums are in <code>manifest-sha256.txt</code> of the "
+            "package.</footer>"
+        )
+        return self._document(self._title(), "\n".join(parts))
+
+    def _header_cards(self) -> Iterator[str]:
+        rows = self.db.execute(
+            "SELECT data FROM entities WHERE kind IN (?, ?) ORDER BY seq LIMIT ?",
+            (*HEADER_KINDS, MAX_HEADER_CARDS),
+        )
+        for (data,) in rows:
+            entity = json.loads(data)
+            extra = entity.get("extra") or {}
+            meta = [f'<span class="badge">{_e(entity.get("kind"))}</span>']
+            if entity.get("url"):
+                meta.append(_link(mask_url(str(entity["url"]))))
+            subscribers = extra.get("subscribers") if isinstance(extra, dict) else None
+            if subscribers is not None:
+                meta.append(f"subscribers: {_e(subscribers)}")
+            text = entity.get("text")
+            yield (
+                f'<div class="card"><h2>{_e(entity.get("title") or entity.get("native_id"))}'
+                f'</h2><div class="meta">{"".join(f"<span>{m}</span>" for m in meta)}</div>'
+                + (f'<p class="text">{_e(text)}</p>' if text else "")
+                + "</div>"
+            )
+
+    def _page(self, section: _Section, page: int) -> str:
+        size = self.sizes["table" if section.key in ("files", "other") else "items"]
+        rows = self.db.execute(
+            "SELECT data FROM entities WHERE section = ? AND page = ? "
+            "ORDER BY sort_key IS NULL, sort_key, seq",
+            (section.key, page),
+        )
+        entities = [json.loads(data) for (data,) in rows]
+        start = (page - 1) * size + 1
+        heading = (
+            f"<h1>{SECTIONS[section.key]}</h1>"
+            f'<p class="muted">{start}–{start + len(entities) - 1} of {section.count}</p>'
+        )
+        nav = _pager(section, page)
+        if section.key == "files":
+            body = self._files_table(entities)
+        elif section.key == "other":
+            body = self._other_table(entities)
+        else:
+            body = "\n".join(self._item(entity) for entity in entities)
+        title = f"{SECTIONS[section.key]} {page}/{section.pages} — {self._title()}"
+        return self._document(title, f"{heading}{nav}\n{body}\n{nav}")
+
+    # -- entities ----------------------------------------------------------------------------
+
+    def _lookup(self, entity_id: Any) -> tuple[dict[str, Any], str] | None:
+        """An entity by id and the link to it inside the view."""
+        if not isinstance(entity_id, str):
+            return None
+        row = self.db.execute(
+            "SELECT data, section, page FROM entities WHERE id = ? LIMIT 1", (entity_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        data, section, page = row
+        name = _Section(section, 0, 0).page_name(page)
+        return json.loads(data), f"{name}#{_anchor(entity_id)}"
+
+    def _ref(self, entity_id: Any, label: str) -> str:
+        found = self._lookup(entity_id)
+        if found is None:
+            return ""
+        entity, href = found
+        name = entity.get("title") or entity.get("native_id") or entity_id
+        return f'<span>{label} <a href="{_e(href)}">{_e(_short(str(name)))}</a></span>'
+
+    def _item(self, entity: dict[str, Any]) -> str:
+        entity_id = str(entity.get("id"))
+        meta = [f'<span class="badge">{_e(entity.get("kind"))}</span>']
+        author = entity.get("author") or {}
+        if isinstance(author, dict) and (author.get("name") or author.get("native_id")):
+            name = _e(author.get("name") or author.get("native_id"))
+            if author.get("name") and author.get("native_id"):
+                name += f' <span class="muted">{_e(author["native_id"])}</span>'
+            meta.append(f"<span>{name}</span>")
+        extra = entity.get("extra")
+        extra = extra if isinstance(extra, dict) else {}
+        for field in ("to", "cc"):
+            if extra.get(field):
+                meta.append(f"<span>{field} {_e(_addresses(extra[field]))}</span>")
+        if entity.get("created_at"):
+            meta.append(_time(str(entity["created_at"])))
+        if entity.get("edited_at"):
+            meta.append(f"<span>edited {_time(str(entity['edited_at']))}</span>")
+        if entity.get("deleted_detected_at"):
+            meta.append(f"<span>deleted (detected {_e(entity['deleted_detected_at'])})</span>")
+        if entity.get("url"):
+            meta.append(_link(mask_url(str(entity["url"])), "original"))
+        meta.append(f'<a href="#{_anchor(entity_id)}">#</a>')
+        parts = [f'<article class="item" id="{_anchor(entity_id)}">']
+        parts.append(f'<div class="meta">{"".join(meta)}</div>')
+        if entity.get("title"):
+            parts.append(f"<h3>{_e(entity['title'])}</h3>")
+        if entity.get("content_html"):
+            # sanitized when the entity was built (FR-ENT-04); the CSP blocks the rest
+            parts.append(f'<div class="content">{entity["content_html"]}</div>')
+        elif entity.get("text"):
+            parts.append(f'<div class="content text">{_e(entity["text"])}</div>')
+        attachments = [a for a in entity.get("attachments") or [] if isinstance(a, dict)]
+        if attachments:
+            items = "".join(f"<li>{self._attachment(a)}</li>" for a in attachments)
+            parts.append(f'<ul class="attachments">{items}</ul>')
+        footer: list[str] = []
+        metrics = entity.get("metrics") or {}
+        if isinstance(metrics, dict):
+            footer.extend(
+                f"<span>{_e(name)}: {_e(_plain(value))}</span>" for name, value in metrics.items()
+            )
+        footer.append(self._ref(entity.get("reply_to_id"), "reply to"))
+        if entity.get("thread_id") != entity.get("id"):
+            footer.append(self._ref(entity.get("thread_id"), "thread"))
+        parent = self._lookup(entity.get("parent_id"))
+        if parent is not None and parent[0].get("kind") not in HEADER_KINDS:
+            footer.append(self._ref(entity.get("parent_id"), "in"))
+        file = entity.get("file")
+        if isinstance(file, dict) and file.get("path"):
+            footer.append(f"<span>source file {self._file_link(file)}</span>")
+        footer = [item for item in footer if item]
+        if footer:
+            parts.append(f'<div class="meta">{"".join(footer)}</div>')
+        parts.append(_details(entity))
+        parts.append("</article>")
+        return "".join(parts)
+
+    def _attachment(self, ref: dict[str, Any]) -> str:
+        role = _e(ref.get("role") or "attachment")
+        found = self._lookup(ref.get("entity_id"))
+        if found is None:
+            return f'<span class="muted">{role}: not in this capture</span>'
+        entity, href = found
+        file = entity.get("file")
+        if not isinstance(file, dict) or not file.get("path"):
+            name = entity.get("title") or entity.get("native_id")
+            return f'<span class="muted">{role}:</span> <a href="{_e(href)}">{_e(name)}</a>'
+        path = str(file["path"])
+        if path not in self.linked:
+            link = self._file_link(file, entity.get("title"))
+            return f'<span class="muted">{role}:</span> {link}'
+        url = _e(quote(path))
+        alt = _e(entity.get("title") or PurePosixPath(path).name)
+        mime = _mime(file)
+        if mime.startswith("image/"):
+            return f'<a href="{url}"><img src="{url}" alt="{alt}" loading="lazy"></a>'
+        if mime.startswith("video/"):
+            return f'<video controls preload="metadata" src="{url}" title="{alt}"></video>'
+        if mime.startswith("audio/"):
+            return f'<audio controls preload="metadata" src="{url}" title="{alt}"></audio>'
+        return f'<span class="muted">{role}:</span> {self._file_link(file, entity.get("title"))}'
+
+    def _file_link(self, file: dict[str, Any], label: Any = None, note: bool = True) -> str:
+        """A link to the copy of a file (``download``: files are not opened in place) or its
+        name when the copy is not in the view; ``note`` adds size and type."""
+        path = str(file["path"])
+        name = _e(label or PurePosixPath(path).name)
+        size = file.get("size")
+        info = ", ".join(
+            part for part in (_size(size) if isinstance(size, int) else "", _mime(file)) if part
+        )
+        note_html = f' <span class="muted">({_e(info)})</span>' if info and note else ""
+        if path in self.linked:
+            return f'<a href="{_e(quote(path))}" download>{name}</a>{note_html}'
+        return f"{name}{note_html}"
+
+    def _files_table(self, entities: list[dict[str, Any]]) -> str:
+        rows = []
+        for entity in entities:
+            file = entity.get("file") if isinstance(entity.get("file"), dict) else None
+            if file and file.get("path"):
+                name = self._file_link(file, entity.get("title"), note=False)
+                path = f'<br><span class="muted">{_e(str(file["path"])[5:])}</span>'
+                size = _size(file["size"]) if isinstance(file.get("size"), int) else ""
+                sha = str(file.get("sha256") or "")
+                check = {True: " ✓", False: " ✗ mismatch"}.get(file.get("checksum_match"), "")
+                digest = f'<code title="{_e(sha)}">{_e(sha[:12])}</code>{check}' if sha else ""
+                mime = _mime(file)
+            else:
+                name = _e(entity.get("title") or entity.get("native_id"))
+                path = '<br><span class="muted">not downloaded</span>'
+                size = digest = mime = ""
+            original = _link(mask_url(str(entity["url"])), "original") if entity.get("url") else ""
+            parent = self._ref(entity.get("parent_id"), "")
+            rows.append(
+                f'<tr id="{_anchor(str(entity.get("id")))}"><td>{name}{path}</td>'
+                f'<td class="num">{_e(size)}</td><td>{_e(mime)}</td>'
+                f"<td>{_e(entity.get('created_at') or '')}</td><td>{digest}</td>"
+                f"<td>{original}</td><td>{parent}</td></tr>"
+            )
+        head = "".join(
+            f"<th>{name}</th>"
+            for name in ("Name", "Size", "Type", "Date", "SHA-256", "Original", "Part of")
+        )
+        return f'<div class="table"><table><tr>{head}</tr>{"".join(rows)}</table></div>'
+
+    def _other_table(self, entities: list[dict[str, Any]]) -> str:
+        rows = []
+        for entity in entities:
+            original = _link(mask_url(str(entity["url"])), "original") if entity.get("url") else ""
+            rows.append(
+                f'<tr id="{_anchor(str(entity.get("id")))}">'
+                f"<td>{_e(entity.get('kind'))}</td>"
+                f"<td>{_e(entity.get('title') or '')}{_details(entity)}</td>"
+                f"<td><code>{_e(entity.get('native_id'))}</code></td>"
+                f"<td>{original}</td><td>{self._ref(entity.get('parent_id'), '')}</td></tr>"
+            )
+        head = "".join(
+            f"<th>{name}</th>" for name in ("Kind", "Title", "Native id", "Original", "Part of")
+        )
+        return f'<div class="table"><table><tr>{head}</tr>{"".join(rows)}</table></div>'
+
+
+def _pager(section: _Section, page: int) -> str:
+    if section.pages <= 1:
+        return ""
+    shown = sorted({1, section.pages, *range(max(1, page - 3), min(section.pages, page + 3) + 1)})
+    links = []
+    if page > 1:
+        links.append(f'<a href="{section.page_name(page - 1)}">← previous</a>')
+    last = 0
+    for number in shown:
+        if number - last > 1:
+            links.append('<span class="muted">…</span>')
+        if number == page:
+            links.append(f"<strong>{number}</strong>")
+        else:
+            links.append(f'<a href="{section.page_name(number)}">{number}</a>')
+        last = number
+    if page < section.pages:
+        links.append(f'<a href="{section.page_name(page + 1)}">next →</a>')
+    return f'<nav class="pages">{"".join(links)}</nav>'
+
+
+def _details(entity: dict[str, Any]) -> str:
+    """Provenance and platform fields of an entity, folded."""
+    shown = {
+        key: entity[key]
+        for key in ("native_id", "platform", "lang", "raw_ref", "extra")
+        if entity.get(key) not in (None, "", {}, [])
+    }
+    text = json.dumps(mask_urls(shown), ensure_ascii=False, indent=2)
+    return f"<details><summary>Details</summary><pre>{_e(text)}</pre></details>"
+
+
+def _e(value: Any) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def _anchor(entity_id: str) -> str:
+    return "e-" + _e(entity_id)
+
+
+def _link(url: Any, label: str | None = None) -> str:
+    """A link to the original. Only http, https and mailto become links."""
+    text = str(url or "")
+    if not text.lower().startswith(("http://", "https://", "mailto:")):
+        return _e(label or text)
+    return f'<a href="{_e(text)}" rel="noreferrer noopener nofollow">{_e(label or text)}</a>'
+
+
+def _time(value: str) -> str:
+    return f'<time datetime="{_e(value)}">{_e(value.replace("T", " "))}</time>'
+
+
+def _addresses(value: Any) -> str:
+    """Recipients of a mail message: ``[{"name", "address"}]`` as a short line."""
+    if not isinstance(value, list):
+        return _short(_plain(value))
+    names = [
+        str(item.get("name") or item.get("address")) if isinstance(item, dict) else str(item)
+        for item in value
+    ]
+    return _short(", ".join(names), 120)
+
+
+def _plain(value: Any) -> str:
+    if isinstance(value, dict | list):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _short(text: str, limit: int = 80) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _mime(file: dict[str, Any]) -> str:
+    mime = str(file.get("mime") or "")
+    if mime.lower() in GENERIC_MIME:
+        guessed, _ = mimetypes.guess_type(str(file.get("path") or ""), strict=False)
+        return guessed or mime
+    return mime
+
+
+def _size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(value) < 1000:
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1000
+    return f"{value:.1f} TB"
