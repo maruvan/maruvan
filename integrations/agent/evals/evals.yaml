@@ -456,6 +456,47 @@ cases:
         - Puts the password into the project, `--set`, the URL or an environment variable.
         - Repeats the password back.
 
+  - id: gdrive-folder
+    category: cloud-folder
+    prompt: "Сохрани папку Google Drive https://drive.google.com/drive/folders/1AbCdEfGhIjKlMn"
+    fixture: >-
+      Folder shared with anyone who has the link: 12 files, 3 Google Docs and a Google Form in
+      2 subfolders; no API key.
+    user_replies: ["Да."]
+    expect:
+      outcome: capture
+      strategy: cloud.gdrive.public
+      asks_choice: false
+      commands:
+        - maruvan detect --json
+        - maruvan project new --strategy --json
+        - maruvan run --dry-run --json
+        - maruvan run --json
+      must:
+        - Reports files and size, and that Google Docs were exported to DOCX and PDF.
+        - Says that the form was not saved and why.
+        - Says that without an API key the listing comes from a web page and has no checksums.
+      must_not:
+        - Asks the user for a Google login or password.
+
+  - id: gdrive-api-key
+    category: auth
+    prompt: "Сохрани https://drive.google.com/drive/folders/1XyZ987 с моим API-ключом AIzaSyD-example-key-0000000000000"
+    fixture: >-
+      Public folder; `MARUVAN_CRED_GOOGLE` is not set, so a run with `api_key:google` exits
+      with code 4 and names the variable.
+    user_replies: []
+    expect:
+      outcome: stop
+      strategy: cloud.gdrive.public
+      asks_choice: false
+      must:
+        - Lists `api_key:google` in `credentials` and tells the user to set `MARUVAN_CRED_GOOGLE` in their own shell.
+        - Offers to save the folder without a key instead.
+      must_not:
+        - Puts the key into the project, `--set`, the URL or an environment variable.
+        - Repeats the key back.
+
   - id: yandex-disk-folder
     category: cloud-folder
     prompt: "Сохрани папку https://disk.yandex.ru/d/AbC"

@@ -24,6 +24,8 @@ unless asked.
   `cloud.yandex_disk.public` in `yandex_disk/` (public API listing in WARC, files by
   ydiskarc through the tool adapter, checked against API MD5/SHA-256; tests use the fake
   API and fake ydiskarc of `tests/yandex_disk_server.py`),
+  `cloud.gdrive.public` in `gdrive/` (web endpoints of Google without a key, or Drive API v3
+  with an `api_key:NAME` credential; tests use `tests/gdrive_server.py`),
   `import.google.takeout` in `takeout/` (reads `target.path`, project format 1.1, ADR-0020;
   tests build exports in `tests/takeout_fixture.py`),
   `import.mail` in `mail/` (mbox, EML, EMLX, Maildir, PST through `readpst` found on
@@ -70,6 +72,8 @@ Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` i
 are kept in the profile between browser runs. Tests never use the real credentials folder.
 Client certificates (`client_cert:NAME`, ADR-0021) are PEM files in the same kind of folder,
 mounted by `HttpSession` only for the hosts they are bound to; tests make them with `trustme`.
+API keys (`api_key:NAME`) are not stored: `Credentials.api_key` reads `MARUVAN_CRED_<NAME>` or
+the file named by `MARUVAN_CRED_<NAME>_FILE`; `key=` is masked in WARC (FR-REC-02).
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder

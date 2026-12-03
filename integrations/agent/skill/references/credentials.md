@@ -45,6 +45,14 @@ The user runs it: an encrypted key asks for its passphrase. The project lists
 `client_cert:NAME` in `credentials`. The passphrase is not stored; for unattended runs the
 user sets the environment variable that the command names. Do not set it for them.
 
+## API keys (Google Drive with a key)
+
+`cloud.gdrive.public` works without a key; a Google API key gives complete folder listings
+and checked checksums. The project lists `api_key:NAME` in `credentials`. The key is not
+stored by Maruvan: the user sets `MARUVAN_CRED_<NAME>` (or `MARUVAN_CRED_<NAME>_FILE`, a file
+with the key) in their own shell before the run. Exit code 4 that names the variable means
+it is not set: tell the user, do not set it for them.
+
 ## Look and clean up
 
 ```bash
@@ -57,6 +65,6 @@ exists. `auth logout` deletes a profile or certificate: only when the user asks 
 
 ## What is not supported
 
-Telegram accounts, Google or Microsoft logins, API tokens and share passwords have no login
+Telegram accounts, Google or Microsoft logins, OAuth tokens and share passwords have no login
 command in this version unless `maruvan auth --help` lists one. When a resource needs them,
 say that it cannot be saved with a login yet and offer what is possible without one.
