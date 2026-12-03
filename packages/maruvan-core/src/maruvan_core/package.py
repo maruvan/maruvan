@@ -124,7 +124,8 @@ class PackageWriter:
             "".join(f"{key}: {_one_line(value)}\n" for key, value in info.items()), encoding="utf-8"
         )
         (self.root / "manifest-sha256.txt").write_text(
-            "".join(f"{a.sha256}  {a.path}\n" for a in artifacts), encoding="utf-8"
+            "".join(f"{a.sha256}  {encode_manifest_path(a.path)}\n" for a in artifacts),
+            encoding="utf-8",
         )
         tag_lines = [f"{sha256_file(self.root / name)}  {name}\n" for name in TAG_FILES]
         (self.root / "tagmanifest-sha256.txt").write_text("".join(tag_lines), encoding="utf-8")
@@ -151,6 +152,11 @@ def _default_role(name: str) -> str:
     if name == "pages.jsonl":
         return "pages"
     return "raw"
+
+
+def encode_manifest_path(path: str) -> str:
+    """BagIt 1.0 (RFC 8493, section 2.1.3): ``%``, CR and LF in manifest paths are encoded."""
+    return path.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 def sha256_file(path: Path) -> str:

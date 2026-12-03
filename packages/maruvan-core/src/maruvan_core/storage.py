@@ -59,7 +59,7 @@ class Storage:
 
         if stored_path.exists():
             stored_text = stored_path.read_text(encoding="utf-8")
-            stored_id = _read_id(stored_text)
+            stored_id = read_id(stored_text)
             external_id = data.get("id")
             if external_id and stored_id and external_id != stored_id:
                 raise ConflictError(
@@ -138,7 +138,8 @@ def inject_id(text: str, project_id: str) -> str:
     return f"{text[:end]}\nid: {project_id}{text[end:]}"
 
 
-def _read_id(text: str) -> str | None:
+def read_id(text: str) -> str | None:
+    """The project id (``prj_...``) in the text of a project file, if it has one."""
     match = re.search(r"^id:[ \t]*[\"']?(prj_[0-9A-HJKMNP-TV-Z]{26})[\"']?", text, re.MULTILINE)
     if match:
         return match.group(1)
