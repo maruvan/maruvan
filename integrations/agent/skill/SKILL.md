@@ -210,7 +210,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force` |
 | 7 | `blocked` | The source blocks or rate limits hard. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`) |
 | 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong) |
-| 1 | `error` | Report the message; rerun with `--debug` only to diagnose |
+| 1 | `error` | Report the message; rerun with `--debug` only to diagnose. If it says to run the same command later (a broken download, a site that stopped answering), the partial capture is kept: offer to run it again later |
 
 ## 5. Reference files
 

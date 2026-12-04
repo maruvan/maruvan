@@ -128,4 +128,6 @@ differ (exit code 6): the user confirms `--force`.
 `run-result.json` and `maruvan captures show NAME --json` give pages, page resources,
 bytes and errors. Errors on single URLs are normal for large sites; report their count and
 offer to look at them. Exit code 3 (`partial`) means a cap or an interruption stopped the
-crawl: say which and offer to resume with the same command.
+crawl: say which and offer to resume with the same command. Exit code 1 with "the site
+stopped answering" keeps the partial capture and its queue: offer to run the same command
+later, when the site is back.

@@ -138,3 +138,34 @@ def test_fr_net_11_cookies_survive_a_resume(tmp_path: Path) -> None:
             assert second.load_cookies(tmp_path / "missing.lwp") == 0
 
     asyncio.run(check())
+
+
+def test_fr_crw_09_frontier_waits_and_gives_up_by_host(tmp_path: Path) -> None:
+    """A host that does not answer: its URLs wait, then are skipped, then come back on resume."""
+    frontier = Frontier(tmp_path / "frontier.sqlite")
+    for url in ("http://a.org/1", "https://a.org/2", "http://a.org:8080/3", "http://b.org/4"):
+        frontier.add(url, "page", 1, None)
+    now, until = 1_000.0, 2_000.0
+    frontier.pause_host("a.org", until)
+    taken = [item.url for _ in range(3) if (item := frontier.take(now)) is not None]
+    assert taken == ["http://a.org:8080/3", "http://b.org/4"]  # another port is another host
+    assert frontier.next_retry() == until
+    frontier.unpause_host("a.org", until)
+    item = frontier.take(now)
+    assert item is not None and item.url == "http://a.org/1"
+    frontier.postpone(item.url, until)  # back in the queue, no attempt counted
+    frontier.give_up_host("a.org")
+    assert frontier.skipped() == {"host_unreachable": 2}
+    assert not frontier.answered("a.org")
+    frontier.add_result(
+        "http://a.org/", "page", 200, 10, "response", "20261204", "text/html", None, None
+    )
+    assert frontier.answered("a.org") and not frontier.answered("a.org:8080")
+    frontier.close()
+
+    resumed = Frontier(tmp_path / "frontier.sqlite")
+    assert resumed.skipped() == {}
+    item = resumed.take(now)
+    assert item is not None and item.url in ("http://a.org/1", "https://a.org/2")
+    assert item.attempts == 0
+    resumed.close()
