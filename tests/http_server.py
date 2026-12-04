@@ -125,6 +125,8 @@ observer.observe(document.getElementById("sentinel"));
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     flaky_hits = 0
+    gone = True  # pages under /crw/gone/ get no answer while set (FR-CRW-09)
+    stalls = 0  # requests under /crw/stall/ left without an answer
     hits: ClassVar[Counter[str]] = Counter()  # requests per path, for retry fixtures
     main_port = 0
     telegram_requests: ClassVar[list[str]] = []
@@ -659,7 +661,19 @@ class Handler(BaseHTTPRequestHandler):
             links = "".join(f'<a href="/crw/gone/{i}">{i}</a>' for i in range(1, 6))
             self._html(f"<html><head><title>Going away</title></head><body>{links}</body></html>")
         elif path.startswith("/crw/gone/"):
-            self.close_connection = True  # the host went away: no answer at all
+            if Handler.gone:
+                self.close_connection = True  # the host went away: no answer at all
+            else:
+                self._html(f"<html><head><title>{path}</title></head><body>back</body></html>")
+        elif path == "/crw/stall/":
+            links = "".join(f'<a href="/crw/stall/{i}">{i}</a>' for i in range(1, 6))
+            self._html(f"<html><head><title>Stalling</title></head><body>{links}</body></html>")
+        elif path.startswith("/crw/stall/"):
+            if Handler.stalls > 0:
+                Handler.stalls -= 1
+                self.close_connection = True  # a short outage
+            else:
+                self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
         elif path.startswith("/crw/n/"):
             self._html(f"<html><head><title>{path}</title></head><body>ok</body></html>")
         else:

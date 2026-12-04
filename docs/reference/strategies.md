@@ -361,6 +361,7 @@ Requirements:
 | `strip_session_ids` | boolean | `true` | Remove session ids such as ;jsessionid= (FR-CRW-08). |
 | `max_retries` | integer | `2` | Deferred retries of timeouts, network errors, retry_statuses (FR-CRW-09). |
 | `retry_statuses` | list of integer | — | HTTP statuses retried later in the crawl (FR-CRW-09). |
+| `max_host_outage` | string | `"15m"` | How long a host that answered before may stay silent before it is given up; its URLs wait meanwhile (FR-CRW-09). |
 | `dupe_detection` | boolean | `true` | Do not follow links of a page whose content repeats an earlier page (FR-CRW-13); directory listings are never treated as copies. |
 | `js_link_extraction` | boolean | `true` | Take URL-like strings of JavaScript that fall inside the scope (FR-CRW-14). |
 | `hooks` | list of string | — | Crawl hooks to use, by entry point name (FR-CRW-15). |

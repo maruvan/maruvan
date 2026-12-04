@@ -846,23 +846,95 @@ def test_fr_crw_09_unreachable_site_is_unavailable(
     assert [(e["exit_code"], e["state"]) for e in finished] == [(8, "failed")]
 
 
-def test_fr_crw_09_site_that_stops_responding_is_partial(tmp_path: Path, base_url: str) -> None:
-    """Pages saved before the site went away make a partial capture (exit code 3)."""
-    options = "    scope: prefix\n    use_sitemaps: false\n    max_retries: 0\n    concurrency: 1\n"
-    result = run(project(tmp_path, f"{base_url}/crw/gone/", options), tmp_path)
+GONE = (
+    "    scope: prefix\n    use_sitemaps: false\n    max_retries: 1\n    concurrency: 1\n"
+    "    max_host_outage: {outage}\n"
+)
+
+
+def partials(tmp_path: Path) -> list[Path]:
+    return list((tmp_path / "storage").rglob("*.partial"))
+
+
+def test_fr_crw_09_site_that_stops_responding_keeps_its_queue(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A site that answered, then went silent, is waited for; the queue is kept (FR-JOB-07)."""
+    import maruvan_strategies.web_site_http as crawler
+
+    monkeypatch.setattr(crawler, "HOST_PAUSE_FIRST", 0.05)
+    path = project(tmp_path, f"{base_url}/crw/gone/", GONE.format(outage="1s"))
+    events: list[dict[str, Any]] = []
+    result = run(path, tmp_path, events=Emitter(events.append))
+    assert result.exit_code == ExitCode.ERROR, result.message
+    assert result.message and "stopped answering" in result.message
+    assert "5 URLs are left" in result.message and "run the same command later" in result.message
+    netloc = base_url.split("://", 1)[1]
+    waits = [e for e in events if e["event"] == "wait" and netloc in e["message"]]
+    assert len(waits) >= 2  # growing pauses before the host is given up
+    assert waits[1]["seconds"] > waits[0]["seconds"]
+    assert result.capture_dir is None and len(partials(tmp_path)) == 1
+
+    # the site is still silent: a run that saves nothing new finishes the capture
+    events.clear()
+    result = run(path, tmp_path, events=Emitter(events.append))
     assert result.exit_code == ExitCode.PARTIAL, result.message
     assert result.message and "stopped responding" in result.message
+    assert any("resuming crawl" in str(e.get("message")) for e in events)
     capture = result.capture_dir
-    assert capture is not None
+    assert capture is not None and not partials(tmp_path)
     bagit.Bag(str(capture)).validate()
     manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
     Draft202012Validator(maruvan_schemas.load("manifest")).validate(manifest)
     assert manifest["status"] == "partial"
     coverage = manifest["coverage"]
     assert coverage["complete"] is False
-    assert coverage["unreachable_hosts"] == [base_url.split("://", 1)[1]]
+    assert coverage["unreachable_hosts"] == [netloc]
     assert "stopped_by" not in coverage  # no limit was reached
     assert manifest["stats"]["pages"] == 1
     skipped = {item["reason"]: item["count"] for item in coverage["skipped"]}
     assert manifest["stats"]["errors"] + skipped["host_unreachable"] == 5
     assert "Maruvan-Status: partial" in (capture / "bag-info.txt").read_text(encoding="utf-8")
+
+
+def test_fr_job_07_crawl_continues_when_the_site_is_back(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same command continues a crawl whose site went away, in the same capture."""
+    path = project(tmp_path, f"{base_url}/crw/gone/", GONE.format(outage="0s"))
+    result = run(path, tmp_path)
+    assert result.exit_code == ExitCode.ERROR, result.message
+    assert len(partials(tmp_path)) == 1
+
+    monkeypatch.setattr(Handler, "gone", False)
+    result = run(path, tmp_path)
+    assert result.exit_code == 0, result.message
+    capture = result.capture_dir
+    assert capture is not None and not partials(tmp_path)
+    assert len(list(capture.parent.iterdir())) == 1  # one capture, not a new crawl
+    manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
+    assert manifest["status"] == "complete"
+    assert manifest["stats"]["pages"] == 6 and manifest["stats"]["errors"] == 0
+    saved = all_urls(capture)
+    assert all(f"{base_url}/crw/gone/{i}" in saved for i in range(1, 6))
+
+
+def test_fr_crw_09_short_outage_loses_no_url(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """URLs wait while their host is down, without losing attempts (FR-CRW-09)."""
+    import maruvan_strategies.web_site_http as crawler
+
+    monkeypatch.setattr(crawler, "HOST_PAUSE_FIRST", 0.05)
+    monkeypatch.setattr(Handler, "stalls", 3)
+    events: list[dict[str, Any]] = []
+    path = project(tmp_path, f"{base_url}/crw/stall/", GONE.format(outage="1m"))
+    result = run(path, tmp_path, events=Emitter(events.append))
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir is not None
+    manifest = json.loads((result.capture_dir / "maruvan.json").read_text(encoding="utf-8"))
+    assert manifest["status"] == "complete"
+    # three failures in a row, one URL twice: with max_retries 1 it would have been lost
+    assert manifest["stats"]["pages"] == 6 and manifest["stats"]["errors"] == 0
+    assert [e for e in events if e["event"] == "wait" and "does not answer" in e["message"]]
+    assert any("answers again" in str(e.get("message")) for e in events)

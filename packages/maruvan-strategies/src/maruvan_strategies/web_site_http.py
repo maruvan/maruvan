@@ -23,7 +23,7 @@ from urllib.robotparser import RobotFileParser
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import Unavailable, UsageError
+from maruvan_core.errors import ConnectionLost, Unavailable, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import (
     DEFAULT_TIMEOUTS,
@@ -68,6 +68,8 @@ MAX_CRAWL_DELAY = 30.0
 AUX_RETRIES = 1  # robots.txt and sitemaps; queued URLs are retried later (FR-CRW-09)
 MAX_RETRY_DELAY = 600.0
 DEAD_HOST_FAILURES = 2
+HOST_PAUSE_FIRST = 30.0  # the first wait for a host that stopped answering (FR-CRW-09)
+HOST_PAUSE_MAX = 300.0
 COOKIE_SAVE_EVERY = 20
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 JS_TYPES = (
@@ -158,6 +160,14 @@ class WebSiteHttpOptions(BaseModel):
     retry_statuses: list[int] = Field(
         default_factory=lambda: [429, 500, 502, 503, 504],
         description="HTTP statuses retried later in the crawl (FR-CRW-09).",
+    )
+    max_host_outage: str = Field(
+        default="15m",
+        pattern=r"^[0-9]+(s|m|h)$",
+        description=(
+            "How long a host that answered before may stay silent before it is given up; "
+            "its URLs wait meanwhile (FR-CRW-09)."
+        ),
     )
     dupe_detection: bool = Field(
         default=True,
@@ -334,6 +344,11 @@ class HostLimiter:
             self._next[host] = max(ready, now) + interval
 
 
+def url_host(url: str | None) -> str:
+    """``host[:port]`` of a URL, as the crawl keys hosts."""
+    return urlsplit(url or "").netloc.lower()
+
+
 class Frontier:
     """Durable crawl state in SQLite (NFR-PERF-06, FR-JOB-06).
 
@@ -372,6 +387,7 @@ class Frontier:
 
     def __init__(self, path: Path) -> None:
         self.db = sqlite3.connect(path, isolation_level=None)
+        self.db.create_function("url_host", 1, url_host, deterministic=True)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         for statement in self.SCHEMA:
@@ -382,8 +398,13 @@ class Frontier:
                 if column not in columns:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.resumed = bool(self.db.execute("SELECT COUNT(*) FROM urls").fetchone()[0])
-        # URLs in flight when the previous run stopped are fetched again
+        # URLs in flight when the previous run stopped are fetched again, and so are the
+        # URLs of a host that stopped answering: the next run may find it back (FR-CRW-09)
         self.db.execute("UPDATE urls SET state = 'queued' WHERE state = 'active'")
+        self.db.execute(
+            "UPDATE urls SET state = 'queued', reason = NULL, not_before = NULL"
+            " WHERE state = 'skipped' AND reason = 'host_unreachable'"
+        )
 
     def add_cdx(self, entry: tuple[str, str, dict[str, str]]) -> None:
         key, ts, data = entry
@@ -542,6 +563,41 @@ class Frontier:
             (not_before, reason, utc_now(), url),
         )
 
+    def postpone(self, url: str, not_before: float) -> None:
+        """Queue a URL again until ``not_before`` without counting an attempt."""
+        self.db.execute(
+            "UPDATE urls SET state = 'queued', not_before = ? WHERE url = ?", (not_before, url)
+        )
+
+    def pause_host(self, host: str, until: float) -> None:
+        """Queued URLs of a host that does not answer wait until ``until`` (FR-CRW-09)."""
+        self.db.execute(
+            "UPDATE urls SET not_before = ? WHERE state = 'queued' AND url_host(url) = ?"
+            " AND (not_before IS NULL OR not_before < ?)",
+            (until, host, until),
+        )
+
+    def unpause_host(self, host: str, until: float) -> None:
+        """URLs that waited for a host until ``until`` can be taken at once."""
+        self.db.execute(
+            "UPDATE urls SET not_before = NULL WHERE state = 'queued' AND not_before = ?"
+            " AND url_host(url) = ?",
+            (until, host),
+        )
+
+    def give_up_host(self, host: str) -> None:
+        """Queued URLs of a host that was given up are skipped (FR-CRW-09)."""
+        self.db.execute(
+            "UPDATE urls SET state = 'skipped', reason = 'host_unreachable', ts = ?"
+            " WHERE state = 'queued' AND url_host(url) = ?",
+            (utc_now(), host),
+        )
+
+    def answered(self, host: str) -> bool:
+        """Whether a response of the host was saved, in this run or an earlier one."""
+        row = self.db.execute("SELECT 1 FROM results WHERE url_host(url) = ? LIMIT 1", (host,))
+        return row.fetchone() is not None
+
     def done(self, url: str, state: str = "done", reason: str | None = None) -> None:
         self.db.execute(
             "UPDATE urls SET state = ?, reason = ?, ts = ? WHERE url = ?",
@@ -600,6 +656,20 @@ class Item:
     hops: int = 0
     redirects: int = 0
     attempts: int = 0
+
+
+@dataclass
+class HostHealth:
+    """Failures of a host in a row since its last answer (FR-CRW-09)."""
+
+    failures: int = 0
+    urls: set[str] = field(default_factory=set)
+    since: float = 0.0
+    """``time.time()`` of the first failure in a row."""
+    answered: bool | None = None
+    """Whether the host answered in this capture; ``None`` until a failure asks."""
+    paused_until: float = 0.0
+    pauses: int = 0
 
 
 @dataclass
@@ -677,8 +747,11 @@ class Crawl:
         self._robots: dict[str, RobotFileParser | None] = {}
         self._robots_texts: dict[str, str] = {}
         self._active = 0
-        self._host_failures: Counter[str] = Counter()
+        self._health: dict[str, HostHealth] = {}
+        self.max_outage = parse_duration(opts.max_host_outage)
         self.dead_hosts: set[str] = set()
+        self.lost_hosts: set[str] = set()
+        """Hosts that answered, then stayed silent for ``max_host_outage``."""
         self._host_errors: dict[str, str] = {}  # the last failure of each host, for messages
         self._variants: Counter[tuple[str, str]] = Counter()
         self.stats = Stats()
@@ -915,6 +988,8 @@ class Crawl:
         self, url: str, kind: str = "requisite"
     ) -> tuple[Captured, dict[str, str]] | None:
         host = urlsplit(url).netloc.lower()
+        while (until := self._paused_until(host)) and host not in self.dead_hosts:
+            await asyncio.sleep(min(until - time.time(), 1.0))  # the host is down for a while
         if host in self.dead_hosts:
             return None
         async with self.limiter.semaphore(host):
@@ -925,24 +1000,94 @@ class Crawl:
                 )
             except Exception as exc:
                 self.stats.errors += 1
-                self._host_failed(host, error_class(exc), exc)
+                self._host_failed(host, url, error_class(exc), exc)
                 self.ctx.events.warning(f"{mask_url(url)}: {describe_error(exc)}")
                 return None
-        self._host_failures[host] = 0
+        self._host_answered(host)
         return captured, self._record(captured, kind)
 
-    def _host_failed(self, host: str, error: str, exc: BaseException) -> None:
-        """Count a failure; a host that does not resolve or answer is given up (FR-CRW-09)."""
-        self._host_failures[host] += 1
+    def _host_failed(self, host: str, url: str, error: str, exc: BaseException) -> bool:
+        """Count a failure; ``True`` when the host is down and its URLs wait (FR-CRW-09).
+
+        A host that never answered (firewall, dead CDN, lost domain) is given up after
+        ``DEAD_HOST_FAILURES`` failures, at once on a DNS error. A host that answered before
+        is down when that many different URLs failed in a row: its URLs wait with growing
+        pauses without losing attempts, and it is given up when it stays silent for
+        ``max_host_outage``.
+        """
+        now = time.time()
+        health = self._health.setdefault(host, HostHealth())
+        if not health.failures:
+            health.since = now
+        health.failures += 1
+        health.urls.add(url)
         problem = certificate_problem(exc)
         self._host_errors[host] = describe_error(exc) + (
             certificate_hint(problem) if problem else ""
         )
-        dead = error == "dns" or self._host_failures[host] >= DEAD_HOST_FAILURES
-        if dead and host not in self.dead_hosts:
-            # stop waiting on a host that does not answer (firewall, dead CDN, lost domain)
-            self.dead_hosts.add(host)
-            self.ctx.events.warning(f"{host} does not respond; its remaining URLs are skipped")
+        if host in self.dead_hosts:
+            return False
+        if health.answered is None:
+            health.answered = self.frontier.answered(host)
+        if not health.answered:
+            if error == "dns" or health.failures >= DEAD_HOST_FAILURES:
+                self._give_up(host)
+            return False
+        if len(health.urls) < DEAD_HOST_FAILURES:
+            return False  # one URL that fails is a problem of that URL, not of its host
+        silent = now - health.since
+        if silent >= self.max_outage:
+            self.lost_hosts.add(host)
+            self._give_up(host, f" for {silent:.0f} s")
+            return True
+        if health.paused_until <= now:
+            pause = min(
+                HOST_PAUSE_FIRST * 2**health.pauses, HOST_PAUSE_MAX, self.max_outage - silent
+            )
+            health.pauses += 1
+            health.paused_until = now + pause
+            self.frontier.pause_host(host, health.paused_until)
+            self.ctx.events.wait(
+                pause,
+                f"{host} does not answer ({error}): its URLs wait {pause:.0f} s; "
+                f"it is given up after {self.opts.max_host_outage} of silence",
+            )
+        return True
+
+    def _host_answered(self, host: str) -> None:
+        """A response came: the failures of the host in a row are over."""
+        health = self._health.setdefault(host, HostHealth())
+        if health.pauses:
+            self.ctx.events.emit(
+                "log",
+                level="info",
+                message=f"{host} answers again after {time.time() - health.since:.0f} s",
+            )
+            if health.paused_until > time.time():
+                self.frontier.unpause_host(host, health.paused_until)
+        health.answered = True
+        health.failures, health.urls, health.pauses, health.paused_until = 0, set(), 0, 0.0
+
+    def _paused_until(self, host: str) -> float:
+        """When the URLs of a host that does not answer may be tried again; 0 if now."""
+        health = self._health.get(host)
+        return health.paused_until if health and health.paused_until > time.time() else 0.0
+
+    def _give_up(self, host: str, silence: str = "") -> None:
+        # stop waiting on a host that does not answer
+        self.dead_hosts.add(host)
+        self.frontier.give_up_host(host)
+        self.ctx.events.warning(f"{host} does not respond{silence}; its remaining URLs are skipped")
+
+    def _host_waits(self, frontier: Frontier, url: str, host: str) -> bool:
+        """Settle a URL of a given-up host, or queue it again while its host is down."""
+        if host in self.dead_hosts:
+            frontier.done(url, "skipped", "host_unreachable")
+            return True
+        if until := self._paused_until(host):
+            frontier.postpone(url, until)
+            return True
+        return False
 
     def _failures(self, hosts: list[str]) -> str:
         """The last failure of each given-up host, for the final message."""
@@ -952,11 +1097,12 @@ class Crawl:
         """Fetch a queued URL. ``None``: the URL is settled (failed, skipped or deferred)."""
         url = item.url
         host = urlsplit(url).netloc.lower()
-        if host in self.dead_hosts:
-            frontier.done(url, "skipped", "host_unreachable")
+        if self._host_waits(frontier, url, host):
             return None
         async with self.limiter.semaphore(host):
             await self.limiter.wait_turn(host)
+            if self._host_waits(frontier, url, host):  # the host went down meanwhile
+                return None
             extra = sum(self._hook(name, hook.wait_time, 0.0, url) for name, hook in self.hooks)
             if extra > 0:  # hooks may only slow the crawl down (FR-AGT-07)
                 await asyncio.sleep(min(extra, MAX_HOOK_WAIT))
@@ -972,7 +1118,13 @@ class Crawl:
                 error = error_class(exc)
                 for name, hook in self.hooks:
                     self._hook(name, hook.on_error, None, url, error)
-                self._host_failed(host, error, exc)
+                if self._host_failed(host, url, error, exc):
+                    # the host is down: the URL waits for it without losing an attempt
+                    if host in self.dead_hosts:
+                        frontier.done(url, "skipped", "host_unreachable")
+                    else:
+                        frontier.postpone(url, self._health[host].paused_until)
+                    return None
                 retry = error in ("timeout", "network") and host not in self.dead_hosts
                 if retry and item.attempts < self.opts.max_retries:
                     frontier.defer(url, time.time() + self._retry_delay(item, None), error)
@@ -981,7 +1133,7 @@ class Crawl:
                 frontier.done(url, "failed", f"failed:{error}")
                 self.ctx.events.warning(f"{mask_url(url)}: {describe_error(exc)}")
                 return None
-        self._host_failures[host] = 0
+        self._host_answered(host)
         if captured.rejected:
             captured.body_path.unlink(missing_ok=True)
             frontier.done(url, "skipped", captured.rejected)
@@ -1119,6 +1271,7 @@ class Crawl:
                     f"resuming crawl: {self.stats.pages} pages saved, {frontier.queued()} queued"
                 ),
             )
+        pages_before = self.stats.pages
         self.ctx.start_warc("web/archive", prefix="maruvan")
         limits = Limits(
             max_pages=self.opts.max_pages,
@@ -1182,6 +1335,15 @@ class Crawl:
                 # not a capture of the site: nothing of it was saved (exit code 8)
                 raise Unavailable(
                     "the site cannot be reached, nothing was saved: " + self._failures(unreachable)
+                )
+            lost = sorted(self.lost_hosts & self.scope_netlocs)
+            if lost and limits.stop_reason is None and totals.pages > pages_before:
+                # FR-JOB-07: the site went away for a while; the runner keeps the partial
+                # capture with its queue, and a run that saves nothing new finishes it
+                raise ConnectionLost(
+                    f"the site stopped answering, {skipped.get('host_unreachable', 0)} URLs are "
+                    "left; run the same command later, when it answers again, to continue: "
+                    + self._failures(lost)
                 )
             index = WebIndex(package.data / "web")
             index.entries = frontier.cdx_rows()

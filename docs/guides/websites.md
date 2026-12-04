@@ -136,6 +136,12 @@ Requests to one host are limited: by default 2 requests per second and 2 connect
 `Retry-After` (up to 10 minutes) or a growing backoff. `network.jitter` adds a random share
 to the interval between requests. More in [safety and ethics](../concepts/safety-and-ethics.md).
 
+A host that answered before and then stops answering (timeouts, refused or dropped
+connections on two different URLs in a row) is not given up at once: its URLs wait, with
+pauses that grow from 30 seconds to 5 minutes, and do not lose their retries. The crawl goes
+on when the host answers again. A host that stays silent for `max_host_outage` (default
+`15m`) is given up. A host that never answered is given up after two failures.
+
 ### Traps and noise
 
 A crawl can fall into an endless calendar, a faceted search or a session id in every link.
@@ -177,6 +183,8 @@ See [interrupted and large captures](large-captures.md#look-inside-the-crawl-que
 - `escaped_fragment`: for old AJAX sites, fetches `#!` URLs as `?_escaped_fragment_=`.
 - `max_retries` (default 2) and `retry_statuses`: timeouts, network errors and the listed
   statuses are retried later in the crawl.
+- `max_host_outage` (default `15m`): how long a host that answered before may stay silent
+  before it is given up; its URLs wait meanwhile.
 - `concurrency` (default 4): parallel workers; the per-host limits still apply.
 - `hooks`: crawl hooks from plugins, by entry point name. A hook may only slow the crawl
   down, never speed it up.
@@ -210,11 +218,15 @@ See [the capture package](../concepts/capture-package.md) and [export](export.md
 - Defaults stop a crawl at 10,000 pages, 5 GB or 12 hours (`max_pages`, `max_bytes`,
   `max_duration`). A crawl stopped by a limit is finished as `partial`, exit code 3.
 - A site that cannot be reached (refused connection, DNS failure, an untrusted
-  certificate) ends the run with exit code 8 and nothing is saved. If some pages were saved
-  before its host gave up, the capture is `partial` (exit code 3) and
-  `coverage.unreachable_hosts` names the host. For a certificate of a private CA, set
-  `network.ca_bundle`. For an expired, self-signed or otherwise broken certificate, see
-  [Sites with a broken certificate](#sites-with-a-broken-certificate).
+  certificate) ends the run with exit code 8 and nothing is saved. For a certificate of a
+  private CA, set `network.ca_bundle`. For an expired, self-signed or otherwise broken
+  certificate, see [Sites with a broken certificate](#sites-with-a-broken-certificate).
+- A site that stops answering in the middle of a crawl, for longer than `max_host_outage`,
+  ends the run with exit code 1 and "run the same command later". The `.partial` capture
+  keeps its queue: run the same command when the site is back, and the crawl continues in
+  the same capture with the URLs that were left. A run that saves no new page because the
+  site is still silent finishes the capture as `partial` (exit code 3), and
+  `coverage.unreachable_hosts` names the host.
 
 ### Sites with a broken certificate
 

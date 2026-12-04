@@ -31,9 +31,10 @@ maruvan run project.yaml
 ```
 
 This works even after `kill -9` or a power cut, after the source blocked the run
-(exit code 7): wait until the block is over and run the same command, and after a file
+(exit code 7): wait until the block is over and run the same command, after a file
 download broke off and its retries ran out (exit code 1 with "run the same command again
-to continue it"). How it works:
+to continue it"), and after a site stopped answering in the middle of a crawl (exit code 1
+with "run the same command later"). How it works:
 
 - A capture is written to `<capture>.partial/` in the storage, with `maruvan-resume.json`
   and the strategy state under `.tmp/`. Only a finished capture is renamed to its final

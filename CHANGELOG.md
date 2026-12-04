@@ -19,6 +19,14 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Changed
 
+- **A site that stops answering does not end the crawl.** `web.site.http` no longer gives
+  up a host that answered before after two timeouts in a row: its URLs wait with pauses
+  that grow from 30 seconds to 5 minutes, without losing retries, and the crawl goes on
+  when the host is back. A host silent for longer than the new option `max_host_outage`
+  (default `15m`) is given up; if it is the site itself, the run ends with exit code 1 and
+  keeps the `.partial` capture with its queue, so the same command continues the crawl
+  later instead of starting over. A run that saves nothing new finishes the capture as
+  `partial` (FR-CRW-09, FR-JOB-07).
 - Detection, `project new` and `run` say why a certificate failed the check, such as
   `certificate has expired`, and how to save the site anyway. A request that fails on the
   certificate is not retried. A run without `strategy.id` detects with the project's own
