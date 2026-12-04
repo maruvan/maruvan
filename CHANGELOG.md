@@ -7,6 +7,23 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Sites with a broken certificate**: `maruvan detect --no-tls-verify` and
+  `maruvan project new --no-tls-verify` save a site whose TLS certificate is expired,
+  self-signed or issued for another name. Detection checks the certificate first and goes
+  on without the check only for a site that fails it; the project gets
+  `network.tls_verify: false` with a comment that says why, and the run warns and records
+  it in the manifest (FR-NET-03). The detection result names the problem in `tls_problem`
+  and has `tls_verify: false` when it went on without the check.
+
+### Changed
+
+- Detection, `project new` and `run` say why a certificate failed the check, such as
+  `certificate has expired`, and how to save the site anyway. A request that fails on the
+  certificate is not retried. A run without `strategy.id` detects with the project's own
+  `network.tls_verify`.
+
 ## [0.1.0] - 2026-12-03
 
 The first release: the command line tool and the agent skill

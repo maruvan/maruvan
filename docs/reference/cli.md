@@ -69,10 +69,31 @@ maruvan detect --from-file links.txt --json
 | `--from-file FILE` | A list of links: see [Lists of links](#lists-of-links) |
 | `--concurrency N` | Links detected at the same time (default 8) |
 | `--per-host N` | Links of one host detected at the same time (default 2) |
+| `--no-tls-verify` | If a site's certificate fails the check, detect it again without the check; see [Sites with a broken certificate](#sites-with-a-broken-certificate) |
 | `--json` | The detection result (schema `detection`); a list when several links or `--from-file` are given. A link that cannot be checked gives `input` and `error` instead |
 
 Detection makes a small, bounded number of requests per link. Several links are detected in
 parallel, within both limits. The command exits with code 2 if a link cannot be checked.
+
+### Sites with a broken certificate
+
+Detection checks the TLS certificate of every site. A certificate that fails the check —
+expired, self-signed, issued for another name or by an unknown CA — gives availability
+`tls_error`, and `tls_problem` says why in the words of OpenSSL, such as
+`certificate has expired`. Old sites that nobody maintains any more often look like this.
+
+To save such a site anyway, pass `--no-tls-verify` to `detect` and `project new`. A site
+whose certificate passes the check is still checked. For a site that fails it, detection
+starts again without the check: the result has `"tls_verify": false`, and `project new`
+writes `network.tls_verify: false` into its project with a comment that says why. Validation
+and every run then warn, and the manifest records `tls_verify: false`: the capture cannot
+prove that it came from the real site. For a site of a private CA, set
+`network.ca_bundle` instead.
+
+```bash
+maruvan detect old.example.org --no-tls-verify
+maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml
+```
 
 ### Lists of links
 
@@ -111,6 +132,7 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, stops with the list |
 | `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout. With `--from-file`, the folder for the project files |
 | `--force` | Overwrite the output file |
+| `--no-tls-verify` | If the site's certificate fails the check, detect it without the check and write `network.tls_verify: false` into the project; see [Sites with a broken certificate](#sites-with-a-broken-certificate) |
 | `--json` | Print the path, the text, the strategy, the chosen candidate and problems |
 
 When several strategies apply and neither `--strategy` nor `--policy` is given, the command

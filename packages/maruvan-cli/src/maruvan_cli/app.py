@@ -47,6 +47,7 @@ from maruvan_core.detect import (
     DETECT_CONCURRENCY,
     DETECT_PER_HOST,
     PROXY_HINT,
+    TLS_VERIFY_HINT,
     detect_many_sync,
     detect_sync,
 )
@@ -133,6 +134,16 @@ StorageOption = Annotated[
 CollectionOption = Annotated[str | None, typer.Option("--collection", help="Collection name.")]
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Machine-readable output.")]
+NoTlsVerifyOption = Annotated[
+    bool,
+    typer.Option(
+        "--no-tls-verify",
+        help=(
+            "If a site's certificate fails the check (expired, self-signed, another name), "
+            "go on without the check; its project gets network.tls_verify: false."
+        ),
+    ),
+]
 VerboseOption = Annotated[
     bool, typer.Option("-v", "--verbose", help="Show every saved URL and other details.")
 ]
@@ -446,12 +457,14 @@ def detect_command(
     per_host: Annotated[
         int, typer.Option("--per-host", min=1, help="Links of one host detected at a time.")
     ] = DETECT_PER_HOST,
+    no_tls_verify: NoTlsVerifyOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Recognize what is behind links: resource candidates and applicable strategies.
 
     Several links, or a list from --from-file, are detected in parallel with a limit per
-    host (FR-DET-11).
+    host (FR-DET-11). Certificates are checked; --no-tls-verify goes on without the check
+    for sites whose certificate fails it, and says so (FR-NET-03).
     """
     values = list(urls or [])
     if from_file is not None:
@@ -461,7 +474,9 @@ def detect_command(
             raise _fail(exc, json_output) from None
     if not values:
         raise _fail(UsageError("give links or --from-file"), json_output)
-    results = detect_many_sync(values, concurrency=concurrency, per_host=per_host)
+    results = detect_many_sync(
+        values, concurrency=concurrency, per_host=per_host, tls_verify=not no_tls_verify
+    )
     failed = any("error" in result for result in results)
     if json_output:
         _print_json(results if len(results) != 1 or from_file else results[0])
@@ -477,8 +492,16 @@ def _print_detection(result: dict[str, Any]) -> None:
         return
     typer.echo(f"{result['normalized_url']}  [{result['availability']}]")
     hint = AVAILABILITY_HINTS.get(result["availability"])
+    problem = result.get("tls_problem")
+    if result.get("tls_verify") is False:
+        typer.echo(
+            f"  the certificate failed the check ({problem}): detected without the check; "
+            "a project made with --no-tls-verify turns it off"
+        )
     if hint:
         typer.echo(f"  {hint}")
+        if problem and result["availability"] == "tls_error":
+            typer.echo(f"  the certificate: {problem}; {TLS_VERIFY_HINT}")
         if result["availability"] in ("blocked", "unreachable", "tls_error"):
             typer.echo(f"  {PROXY_HINT}")
     if not result["candidates"]:
@@ -531,12 +554,15 @@ def project_new(
         ),
     ] = None,
     force: Annotated[bool, typer.Option("--force", help="Overwrite the output file.")] = False,
+    no_tls_verify: NoTlsVerifyOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Create a project file from a link: detect, choose a strategy, write project.yaml.
 
     With --from-file, create one project file per link of a list in the folder given by
     -o (FR-PRJ-09). Links with several strategies get no file unless --policy picks one.
+    With --no-tls-verify, a site whose certificate fails the check is detected without it
+    and its project turns the check off (FR-NET-03).
     """
     if policy not in (None, *POLICIES):
         typer.echo(f"--policy accepts only: {', '.join(POLICIES)}", err=True)
@@ -560,12 +586,14 @@ def project_new(
                 else "--from-file needs -o DIR, the folder for the project files"
             )
             raise _fail(UsageError(problem), json_output)
-        _project_new_batch(from_file, output, chosen, collection, force, json_output)
+        _project_new_batch(
+            from_file, output, chosen, collection, force, json_output, not no_tls_verify
+        )
         return
     if url is None:
         raise _fail(UsageError("give a link or --from-file"), json_output)
     try:
-        detection = detect_sync(url)
+        detection = detect_sync(url, tls_verify=not no_tls_verify)
         choice = choose(detection, strategy=strategy, scope=scope, policy=chosen)
         text = draft_project(
             detection,
@@ -619,10 +647,14 @@ def project_new(
                 "problems": [p.to_dict() for p in problems],
             }
         )
-    elif output is None:
-        typer.echo(text, nl=False)
     else:
-        typer.echo(f"written: {output} (strategy {choice.strategy_id})")
+        # warnings such as the certificate check turned off are never silent (FR-NET-03)
+        for found in problems:
+            typer.echo(_format_problem(str(output or "-"), found.to_dict()), err=True)
+        if output is None:
+            typer.echo(text, nl=False)
+        else:
+            typer.echo(f"written: {output} (strategy {choice.strategy_id})")
     if any(p.severity == "error" for p in problems):
         raise typer.Exit(int(ExitCode.INVALID))
 
@@ -634,6 +666,7 @@ def _project_new_batch(
     collection: str | None,
     force: bool,
     json_output: bool,
+    tls_verify: bool = True,
 ) -> None:
     """``project new --from-file``: detect the links, then write one file per link."""
     try:
@@ -644,7 +677,7 @@ def _project_new_batch(
         raise _fail(UsageError(f"no links in {source}"), json_output)
     if not json_output:
         typer.echo(f"detecting {len(links)} links", err=True)
-    detections = detect_many_sync([link.url for link in links])
+    detections = detect_many_sync([link.url for link in links], tls_verify=tls_verify)
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     try:
         batch = draft_projects(

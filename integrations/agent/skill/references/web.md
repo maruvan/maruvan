@@ -23,6 +23,31 @@ capture in ReplayWeb.page.
   apply too when it is installed: show both and ask (see [wikis.md](wikis.md)). If the
   candidate lists a strategy that is not installed, say so; offer the web copy instead.
 
+## Broken certificates
+
+A detection result with `tls_problem` means the site's certificate failed the check:
+`certificate has expired`, `self-signed certificate`, a certificate for another name, or an
+unknown CA. `availability` is then tls_error and there are no candidates. Old sites that nobody maintains often look like this, and they are often the
+ones worth saving.
+
+- Tell the user the problem in plain words and what turning the check off means: the
+  capture cannot prove that it came from the real site, and the manifest records
+  `tls_verify: false`. Ask whether to save the site anyway, and wait for the answer. Never
+  add `--no-tls-verify` on your own.
+- On a yes, detect again and write the project with the flag:
+
+  ```bash
+  maruvan detect URL --no-tls-verify --json
+  maruvan project new URL --no-tls-verify --name NAME -o DIR/project.yaml --json
+  ```
+
+  The result has `tls_verify: false` and candidates; the project gets
+  `network.tls_verify: false`. Validation and the dry run warn about it: pass the warning on
+  in the plan.
+- For a site of a private CA (a corporate network), offer `network.ca_bundle` instead.
+- A TLS error without `tls_problem` is a broken handshake, not a certificate problem: the
+  flag does not help. Report it.
+
 ## WordPress
 
 A WordPress site comes back as `website.wordpress`. When its REST API answers, the candidate

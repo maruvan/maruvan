@@ -629,7 +629,8 @@ class HttpSession:
             try:
                 response = await self._client.send(request, stream=stream)
             except httpx.TransportError as exc:
-                if attempt > max_retries:
+                # a certificate that fails the check fails again: no point in waiting
+                if attempt > max_retries or untrusted_certificate(exc):
                     raise transport_failure(str(request.url), exc) from exc
                 await self._pause(
                     self.backoff * 2 ** (attempt - 1),
@@ -1052,19 +1053,19 @@ def transport_failure(url: str, exc: httpx.TransportError) -> MaruvanError:
     """
     shown = mask_url(url)  # messages reach events and logs (FR-REC-02)
     if isinstance(exc, httpx.ConnectError):
-        hint = (
-            "; the server certificate is not trusted: set network.ca_bundle to the CA file "
-            "of the site"
-            if untrusted_certificate(exc)
-            else ""
-        )
+        problem = certificate_problem(exc)
+        hint = certificate_hint(problem) if problem else ""
         cause = CONNECT_CAUSES.get(error_class(exc), "")
         return Unreachable(f"cannot connect to {shown}{cause}: {describe_error(exc)}{hint}")
     return MaruvanError(f"network error for {shown}: {describe_error(exc)}")
 
 
-def untrusted_certificate(exc: BaseException) -> bool:
-    """The request failed because the server certificate did not verify."""
+def certificate_problem(exc: BaseException) -> str | None:
+    """Why the server certificate failed the check, in the words of OpenSSL.
+
+    ``certificate has expired``, ``self-signed certificate``, ``Hostname mismatch, …``;
+    ``None`` if the request did not fail on the certificate.
+    """
     seen: set[int] = set()
     pending: list[BaseException] = [exc]
     while pending:
@@ -1073,11 +1074,25 @@ def untrusted_certificate(exc: BaseException) -> bool:
             continue
         seen.add(id(current))
         if isinstance(current, ssl.SSLCertVerificationError):
-            return True
+            return str(current.verify_message or current.reason or "certificate verify failed")
         if isinstance(current, BaseExceptionGroup):
             pending.extend(current.exceptions)
         pending.extend(e for e in (current.__cause__, current.__context__) if e is not None)
-    return False
+    return None
+
+
+def untrusted_certificate(exc: BaseException) -> bool:
+    """The request failed because the server certificate did not verify."""
+    return certificate_problem(exc) is not None
+
+
+def certificate_hint(problem: str) -> str:
+    """The end of an error message for a certificate that failed the check (FR-NET-03)."""
+    return (
+        f"; the server certificate is not trusted ({problem}): to save the site anyway set "
+        "network.tls_verify: false (recorded in the manifest), or set network.ca_bundle to "
+        "the CA file of a private CA"
+    )
 
 
 def describe_error(exc: BaseException) -> str:

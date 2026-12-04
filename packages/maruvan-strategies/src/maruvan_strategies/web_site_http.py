@@ -28,9 +28,10 @@ from maruvan_core.events import utc_now
 from maruvan_core.http import (
     DEFAULT_TIMEOUTS,
     Captured,
+    certificate_hint,
+    certificate_problem,
     describe_error,
     error_class,
-    untrusted_certificate,
 )
 from maruvan_core.ids import new_id
 from maruvan_core.plugin_api import (
@@ -933,11 +934,9 @@ class Crawl:
     def _host_failed(self, host: str, error: str, exc: BaseException) -> None:
         """Count a failure; a host that does not resolve or answer is given up (FR-CRW-09)."""
         self._host_failures[host] += 1
+        problem = certificate_problem(exc)
         self._host_errors[host] = describe_error(exc) + (
-            "; the server certificate is not trusted: set network.ca_bundle to the CA file "
-            "of the site"
-            if untrusted_certificate(exc)
-            else ""
+            certificate_hint(problem) if problem else ""
         )
         dead = error == "dns" or self._host_failures[host] >= DEAD_HOST_FAILURES
         if dead and host not in self.dead_hosts:

@@ -141,7 +141,7 @@ def test_fr_det_11_limits_per_host_and_overall(monkeypatch: pytest.MonkeyPatch) 
         total["now"] -= 1
         return {"input": value}
 
-    monkeypatch.setattr(detect_module, "detect", fake_detect)
+    monkeypatch.setattr(detect_module, "_detect", fake_detect)
     values = [f"https://a.example/{i}" for i in range(6)] + [
         f"https://b{i}.example/" for i in range(6)
     ]
