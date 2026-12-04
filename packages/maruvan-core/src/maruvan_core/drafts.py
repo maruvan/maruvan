@@ -121,7 +121,14 @@ def choose(
         and (resource_type is None or c["resource_type"] == resource_type)
     ]
     if not candidates:
-        raise UsageError(f"nothing matching was detected at {detection['normalized_url']}")
+        message = f"nothing matching was detected at {detection['normalized_url']}"
+        problem = detection.get("tls_problem")
+        if problem and detection.get("tls_verify") is not False:
+            message += (
+                f": the server certificate failed the check ({problem}); to save the site "
+                "anyway, pass --no-tls-verify or set network.tls_verify: false in the project"
+            )
+        raise UsageError(message)
     if strategy is not None:
         for candidate in candidates:
             if any(s["strategy_id"] == strategy for s in candidate["strategies"]):
@@ -241,6 +248,19 @@ def draft_project(
         strategy["options"] = CommentedMap(options)
     doc["strategy"] = strategy
     stamp = dt.datetime.now(dt.UTC).date().isoformat()
+    if detection.get("tls_verify") is False:
+        # detected with --no-tls-verify on a certificate that failed the check (FR-NET-03)
+        network = CommentedMap()
+        network["tls_verify"] = False
+        doc["network"] = network
+        problem = detection.get("tls_problem") or "the certificate check failed"
+        doc.yaml_set_comment_before_after_key(
+            "network",
+            before=(
+                f"The certificate of {host} failed the check on {stamp}: {problem}.\n"
+                "The check is off, so the capture cannot prove it came from the real site."
+            ),
+        )
     doc.yaml_set_start_comment(
         f"Created by `maruvan project new` on {stamp} from {detection['input']}.\n"
         "Check the title and description before the first run."

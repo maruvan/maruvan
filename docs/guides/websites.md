@@ -213,7 +213,36 @@ See [the capture package](../concepts/capture-package.md) and [export](export.md
   certificate) ends the run with exit code 8 and nothing is saved. If some pages were saved
   before its host gave up, the capture is `partial` (exit code 3) and
   `coverage.unreachable_hosts` names the host. For a certificate of a private CA, set
-  `network.ca_bundle`.
+  `network.ca_bundle`. For an expired, self-signed or otherwise broken certificate, see
+  [Sites with a broken certificate](#sites-with-a-broken-certificate).
+
+### Sites with a broken certificate
+
+Old sites that nobody maintains often keep serving pages after their certificate has
+expired. Detection checks the certificate and stops with `tls_error`, saying why:
+
+```text
+https://old.example.org/  [tls_error]
+  the TLS connection failed: the certificate is not trusted or the handshake broke; ...
+  the certificate: certificate has expired; to save the site anyway, detect it again with --no-tls-verify: ...
+```
+
+To save the site anyway, make the project with `--no-tls-verify`:
+
+```bash
+maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml
+```
+
+The project gets `network.tls_verify: false` with a comment that names the problem and the
+date. Validation and every run warn about it, and the manifest records `tls_verify: false`:
+without the check, the capture cannot prove that it came from the real site. With a list of
+links (`--from-file`), only the sites whose certificate fails the check get the setting. To
+turn the check off in an existing project, add the setting by hand:
+
+```yaml
+network:
+  tls_verify: false
+```
 
 ## Record pages in a browser: `web.page.browser`
 

@@ -147,7 +147,13 @@ async def _run(request: RunRequest) -> RunResult:
                 "a project with target.path needs strategy.id: local files are not detected; "
                 "see `maruvan describe` for import strategies"
             )
-        detection = await detect(target_section["url"], strategies=strategies)
+        network_section = resolved.get("network") or {}
+        detection = await detect(
+            target_section["url"],
+            strategies=strategies,
+            # the project already turned the check off, with a warning above (FR-NET-03)
+            tls_verify=network_section.get("tls_verify", True) is not False,
+        )
         choice = choose(
             detection,
             scope=target_section.get("scope"),

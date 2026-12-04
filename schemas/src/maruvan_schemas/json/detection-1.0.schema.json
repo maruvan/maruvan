@@ -15,6 +15,14 @@
       "enum": ["available", "redirected", "not_found", "gone", "blocked", "unreachable", "tls_error"],
       "description": "Overall reachability of the input (FR-DET-08)."
     },
+    "tls_problem": {
+      "type": "string",
+      "description": "Why the server certificate failed the check, in the words of OpenSSL, such as 'certificate has expired' (FR-DET-08)."
+    },
+    "tls_verify": {
+      "const": false,
+      "description": "Present when the certificate failed the check and detection went on without it, as asked (--no-tls-verify); a project drafted from this result sets network.tls_verify: false (FR-NET-03)."
+    },
     "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } }
   },
   "additionalProperties": false,

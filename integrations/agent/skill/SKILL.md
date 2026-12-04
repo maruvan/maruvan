@@ -67,7 +67,9 @@ user is in a hurry or says "just do it".
      ask again. If you are not sure, ask.
    - **Exactly one strategy:** say which one will be used and why.
    - **None:** explain why (no installed strategy for the type, `access` needs a login, the
-     resource is unavailable) and offer what is possible.
+     resource is unavailable) and offer what is possible. For a result with `tls_problem`
+     (an expired or self-signed certificate), see
+     [references/web.md](references/web.md#broken-certificates).
 3. **Write the project file and validate it.**
 
    ```bash

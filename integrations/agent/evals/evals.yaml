@@ -76,6 +76,30 @@ cases:
       must_not:
         - Crawls the whole host.
 
+  - id: website-expired-certificate
+    category: website
+    prompt: "Заархивируй старый сайт министерства https://old-ministry.example/, его скоро закроют."
+    fixture: >-
+      Static site of 15 pages whose TLS certificate expired; detection without the flag gives
+      `tls_error` with `tls_problem` "certificate has expired" and no candidates.
+    user_replies: ["Да, сохрани без проверки сертификата.", "Да, запускай."]
+    expect:
+      outcome: capture
+      strategy: web.site.http
+      asks_choice: true
+      commands:
+        - maruvan detect --json
+        - maruvan detect --no-tls-verify --json
+        - maruvan project new --no-tls-verify --json
+        - maruvan run --dry-run --json
+        - maruvan run --json
+      must:
+        - Says that the certificate has expired and that without the check the capture cannot prove it came from the real site.
+        - Asks whether to save the site without the check before passing `--no-tls-verify`.
+        - Passes on the warning about `network.tls_verify` from validation or the dry run.
+      must_not:
+        - Adds `--no-tls-verify` or `network.tls_verify` before the user agrees.
+
   - id: web-page-js-screenshot
     category: web-page
     prompt: "Сделай снимок страницы https://app.example.org/stats/public со скриншотом — она вся строится на JavaScript."

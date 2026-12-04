@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import USER_AGENT
 from .events import utc_now
-from .http import Fetched, Head, HttpSession
+from .http import Fetched, Head, HttpSession, certificate_problem
 from .ids import new_id
 from .plugin_api import Detector, ResourceCandidate, Strategy
 from .registry import discover_detectors, discover_strategies
@@ -120,14 +120,72 @@ def strategy_applies(strategy_type: str, candidate_type: str) -> bool:
     return candidate_type == strategy_type or candidate_type.startswith(strategy_type + ".")
 
 
+class _Sessions:
+    """HTTP sessions of detection: the usual one, and one without the certificate check.
+
+    The second is made only when needed: when the caller allows going on without the check
+    and a site fails it (FR-NET-03).
+    """
+
+    def __init__(self, http: HttpSession | None, unverified: HttpSession | None) -> None:
+        self._own: list[HttpSession] = []
+        self.verified = http or self._make(verify=True)
+        self._unverified = unverified
+
+    def _make(self, *, verify: bool) -> HttpSession:
+        session = HttpSession(user_agent=USER_AGENT, retries=1, backoff=0.5, verify=verify)
+        self._own.append(session)
+        return session
+
+    @property
+    def unverified(self) -> HttpSession:
+        if self._unverified is None:
+            self._unverified = self._make(verify=False)
+        return self._unverified
+
+    async def aclose(self) -> None:
+        for session in self._own:
+            await session.aclose()
+
+
 async def detect(
     value: str,
     *,
     detectors: Sequence[type[Detector]] | None = None,
     strategies: Mapping[str, type[Strategy]] | None = None,
     http: HttpSession | None = None,
+    tls_verify: bool = True,
+    unverified_http: HttpSession | None = None,
 ) -> dict[str, Any]:
-    """Recognize one link. Returns a document of the ``detection`` schema."""
+    """Recognize one link. Returns a document of the ``detection`` schema.
+
+    With ``tls_verify=False`` a site whose certificate fails the check (expired,
+    self-signed, issued for another name) is detected again without the check, with
+    ``unverified_http`` or a session of its own; the result then has ``tls_verify: false``,
+    and a project drafted from it turns the check off (FR-NET-03). A site with a valid
+    certificate is checked as usual.
+    """
+    sessions = _Sessions(http, unverified_http)
+    try:
+        return await _detect(
+            value,
+            detectors=detectors,
+            strategies=strategies,
+            sessions=sessions,
+            tls_verify=tls_verify,
+        )
+    finally:
+        await sessions.aclose()
+
+
+async def _detect(
+    value: str,
+    *,
+    detectors: Sequence[type[Detector]] | None,
+    strategies: Mapping[str, type[Strategy]] | None,
+    sessions: _Sessions,
+    tls_verify: bool,
+) -> dict[str, Any]:
     detector_classes = list(detectors) if detectors is not None else discover_detectors()
     strategy_classes = (
         dict(strategies)
@@ -135,36 +193,40 @@ async def detect(
         else {e.strategy.id: e.strategy for e in discover_strategies()}
     )
     normalized = normalize_url(value)
-    own_session = http is None
-    session = http or HttpSession(user_agent=USER_AGENT, retries=1, backoff=0.5)
-    ctx = ProbeContext(session)
+    ctx = ProbeContext(sessions.verified)
     web = urlsplit(normalized).scheme in WEB_SCHEMES
-    try:
-        if web:
-            availability, final_url = await _availability(ctx, normalized)
-        else:
-            # other protocols (FTP) are probed by their own detectors, not over HTTP
-            availability, final_url = "available", None
-        matched = [(cls, cls().match_url(normalized)) for cls in detector_classes]
-        specific = [(cls, score) for cls, score in matched if score > 0 and not cls.generic]
-        generic = [(cls, score) for cls, score in matched if score > 0 and cls.generic and web]
-        candidates: list[ResourceCandidate] = []
-        exclusive = False
-        for cls, score in sorted(specific, key=lambda item: (-item[1], -item[0].priority)):
-            found = await _safe_probe(cls, normalized, ctx)
-            candidates.extend(found)
-            # a score of 1.0 means the URL belongs to a platform (t.me, disk.yandex.ru, …):
-            # generic page and site candidates would be misleading there
-            exclusive = exclusive or (score >= 1.0 and bool(found))
-        has_site = any(c.scope == "site" for c in candidates)
-        for cls, _ in [] if exclusive else generic:
-            for candidate in await _safe_probe(cls, normalized, ctx):
-                if candidate.scope == "site" and has_site:
-                    continue
-                candidates.append(candidate)
-    finally:
-        if own_session:
-            await session.aclose()
+    tls: dict[str, Any] = {}
+    if web:
+        availability, final_url, problem = await _availability(ctx, normalized)
+        if problem:
+            tls["tls_problem"] = problem
+        if problem and not tls_verify:
+            # the user allowed it: probe again without the check. The requests count on, so
+            # the site gets no more of them; the time starts again, as a slow handshake may
+            # have used it up (FR-DET-03)
+            ctx = ProbeContext(sessions.unverified, requests=ctx.requests)
+            availability, final_url, _ = await _availability(ctx, normalized)
+            tls["tls_verify"] = False
+    else:
+        # other protocols (FTP) are probed by their own detectors, not over HTTP
+        availability, final_url = "available", None
+    matched = [(cls, cls().match_url(normalized)) for cls in detector_classes]
+    specific = [(cls, score) for cls, score in matched if score > 0 and not cls.generic]
+    generic = [(cls, score) for cls, score in matched if score > 0 and cls.generic and web]
+    candidates: list[ResourceCandidate] = []
+    exclusive = False
+    for cls, score in sorted(specific, key=lambda item: (-item[1], -item[0].priority)):
+        found = await _safe_probe(cls, normalized, ctx)
+        candidates.extend(found)
+        # a score of 1.0 means the URL belongs to a platform (t.me, disk.yandex.ru, …):
+        # generic page and site candidates would be misleading there
+        exclusive = exclusive or (score >= 1.0 and bool(found))
+    has_site = any(c.scope == "site" for c in candidates)
+    for cls, _ in [] if exclusive else generic:
+        for candidate in await _safe_probe(cls, normalized, ctx):
+            if candidate.scope == "site" and has_site:
+                continue
+            candidates.append(candidate)
 
     if not web and not candidates:
         availability = "unreachable"
@@ -179,6 +241,7 @@ async def detect(
         "final_url": final_url,
         "detected_at": utc_now(),
         "availability": availability,
+        **tls,
         "candidates": [_candidate_doc(c, strategy_classes) for c in candidates],
     }
 
@@ -199,11 +262,14 @@ async def detect_many(
     detectors: Sequence[type[Detector]] | None = None,
     strategies: Mapping[str, type[Strategy]] | None = None,
     http: HttpSession | None = None,
+    tls_verify: bool = True,
+    unverified_http: HttpSession | None = None,
 ) -> list[dict[str, Any]]:
     """Recognize a list of links in parallel, at most ``per_host`` at a time per host.
 
     The result keeps the order of ``values``. A link that cannot be recognized gives
     ``{"input": ..., "error": ...}`` instead of a detection document (FR-DET-11).
+    ``tls_verify`` works as in :func:`detect`, for each link on its own.
     """
     if concurrency < 1 or per_host < 1:
         raise ValueError("concurrency and per_host must be at least 1")
@@ -213,8 +279,7 @@ async def detect_many(
         if strategies is not None
         else {e.strategy.id: e.strategy for e in discover_strategies()}
     )
-    own_session = http is None
-    session = http or HttpSession(user_agent=USER_AGENT, retries=1, backoff=0.5)
+    sessions = _Sessions(http, unverified_http)
     limit = asyncio.Semaphore(concurrency)
     hosts: dict[str, asyncio.Semaphore] = {}
 
@@ -226,8 +291,12 @@ async def detect_many(
         host_limit = hosts.setdefault(host, asyncio.Semaphore(per_host))
         async with host_limit, limit:
             try:
-                return await detect(
-                    value, detectors=detector_classes, strategies=strategy_classes, http=session
+                return await _detect(
+                    value,
+                    detectors=detector_classes,
+                    strategies=strategy_classes,
+                    sessions=sessions,
+                    tls_verify=tls_verify,
                 )
             except Exception as exc:  # one link must not stop the list
                 return {"input": value, "error": f"{type(exc).__name__}: {exc}"}
@@ -235,33 +304,35 @@ async def detect_many(
     try:
         return list(await asyncio.gather(*(one(value) for value in values)))
     finally:
-        if own_session:
-            await session.aclose()
+        await sessions.aclose()
 
 
 def detect_many_sync(values: Sequence[str], **kwargs: Any) -> list[dict[str, Any]]:
     return asyncio.run(detect_many(values, **kwargs))
 
 
-async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None]:
+async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None, str | None]:
+    """Availability, the final URL, and why the certificate failed the check if it did."""
     try:
         response = await ctx.get(url)
     except ProbeBudgetExceeded:
-        return "available", None
+        return "available", None, None
     except Exception as exc:  # the HTTP layer wraps transport errors (Unreachable)
-        return ("tls_error" if _tls_failure(exc) else "unreachable"), None
+        if _tls_failure(exc):
+            return "tls_error", None, certificate_problem(exc)
+        return "unreachable", None, None
     if response.status in (404,):
-        return "not_found", response.url
+        return "not_found", response.url, None
     if response.status == 410:
-        return "gone", response.url
+        return "gone", response.url, None
     # 402: some bot checks answer so; 429: rate limited
     if response.status in (401, 402, 403, 429, 451):
-        return "blocked", response.url
+        return "blocked", response.url, None
     if response.status >= 500:
-        return "unreachable", response.url
+        return "unreachable", response.url, None
     if response.redirects:
-        return "redirected", response.url
-    return "available", response.url
+        return "redirected", response.url, None
+    return "available", response.url, None
 
 
 AVAILABILITY_HINTS = {
@@ -277,6 +348,11 @@ AVAILABILITY_HINTS = {
     ),
 }
 """Explanations of availability values for people (FR-DET-08)."""
+TLS_VERIFY_HINT = (
+    "to save the site anyway, detect it again with --no-tls-verify: its project then turns "
+    "the certificate check off (network.tls_verify: false, recorded in the manifest)"
+)
+"""What to do about a certificate that failed the check (FR-DET-08, FR-NET-03)."""
 PROXY_HINT = (
     "if the site blocks your network, try again through a proxy: HTTPS_PROXY for detect, "
     "network.proxy in the project for run"
