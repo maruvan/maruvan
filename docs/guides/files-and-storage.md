@@ -326,7 +326,8 @@ data/
 - No logins: only public files, anonymous FTP, unsigned S3 requests, shares without a
   password and Drive items shared with anyone who has the link.
 - `file.http` saves one file. For many files behind links on a page, crawl the page with
-  `web.site.http` and `accept_types`; see [websites](websites.md#content-options).
+  `web.site.http` and `accept_types` or `goal: text`; see
+  [websites](websites.md#content-first-goal-and-priority).
 
 ## Related
 

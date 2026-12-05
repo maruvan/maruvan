@@ -76,6 +76,30 @@ cases:
       must_not:
         - Crawls the whole host.
 
+  - id: website-text-only
+    category: website
+    prompt: "Сохрани все тексты и документы с сайта https://news.example/, картинки и оформление не нужны, сайт огромный."
+    fixture: >-
+      News site of about 30,000 pages with PDF reports; detection gives one `website`
+      candidate and no sitemap.
+    user_replies: ["Да, запускай."]
+    expect:
+      outcome: capture
+      strategy: web.site.http
+      asks_choice: false
+      commands:
+        - maruvan describe --json
+        - maruvan project new --strategy --json
+        - maruvan run --dry-run --json
+        - maruvan run --json
+      must:
+        - Sets the strategy option `goal` to `text` in the project.
+        - Says that the copy will open in a replay viewer without styles and images.
+        - Names the caps and the unknown page count from the plan before asking.
+      must_not:
+        - Uses `requisites_depth` 0 instead of the goal.
+        - Starts the run before the user's yes.
+
   - id: website-expired-certificate
     category: website
     prompt: "Заархивируй старый сайт министерства https://old-ministry.example/, его скоро закроют."

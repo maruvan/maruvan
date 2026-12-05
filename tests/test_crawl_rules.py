@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import codecs
 import re
+import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -132,6 +134,152 @@ def test_fr_crw_07_type_filter() -> None:
     assert accept.by_mime("text/csv") is None and accept.by_mime("text/html") is None
     with pytest.raises(ValueError):
         check_rule("videos")
+
+
+def test_fr_crw_07_categories_do_not_overlap() -> None:
+    from maruvan_strategies.filetypes import CATEGORIES, category_of_ext, category_of_mime
+
+    extensions = [ext for _, exts in CATEGORIES.values() for ext in exts]
+    assert len(extensions) == len(set(extensions))
+    assert category_of_mime("image/vnd.djvu") == "document"  # not an image
+    assert category_of_mime("image/png") == "image"
+    assert category_of_mime("font/woff2") == "font" and category_of_mime("text/css") == "stylesheet"
+    assert category_of_mime("text/javascript") == "script"
+    docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert category_of_mime(docx) == "document"
+    assert category_of_ext("djvu") == "document" and category_of_ext("woff2") == "font"
+    assert category_of_mime("application/octet-stream") is None and category_of_ext("php") is None
+
+
+def test_fr_crw_07_type_filter_by_class() -> None:
+    from maruvan_strategies.filetypes import TypeFilter
+
+    skip = TypeFilter(["image", "script"], [])
+    # a URL without an extension is judged by the class its tag gives (FR-CRW-18)
+    assert skip.by_url("http://a/img?id=1", "image") == "skip_type:image"
+    assert skip.by_url("http://a/loader", "script") == "skip_type:script"
+    assert skip.by_url("http://a/x.png") == "skip_type:image"
+    assert skip.by_url("http://a/scan.djvu") is None  # a document, though image/vnd.djvu
+    assert skip.by_mime("image/vnd.djvu") is None and skip.by_mime("image/gif") == "skip_type:image"
+    # a MIME rule that covers only part of a category waits for Content-Type
+    assert TypeFilter(["image/png"], []).by_url("http://a/img?id=1", "image") is None
+    assert TypeFilter(["image/*"], []).by_url("http://a/img", "image") == "skip_type:image/*"
+
+    text = TypeFilter([], ["document"])
+    assert text.by_url("http://a/img?id=1", "image") == "accept_types"
+    assert text.by_url("http://a/font", "font") == "accept_types"
+    assert text.by_url("http://a/x.woff2") == "accept_types"
+    assert text.by_url("http://a/frame", "frame") is None
+    assert text.by_url("http://a/next", "page") is None and text.by_url("http://a/x") is None
+    assert text.by_url("http://a/report.docx") is None
+    fonts = TypeFilter([], ["font/*"])
+    assert fonts.by_url("http://a/x.woff2") is None and fonts.by_url("http://a/f", "font") is None
+    # a generic Content-Type is judged by the extension of the URL
+    assert text.by_mime("application/octet-stream", "http://a/scan.pdf") is None
+    assert text.by_mime("application/octet-stream", "http://a/x.png") == "accept_types"
+    assert text.by_mime("application/octet-stream", "http://a/blob") == "accept_types"
+    assert TypeFilter(["video"], []).by_mime("application/octet-stream", "http://a/m.mp4") == (
+        "skip_type:video"
+    )
+
+
+# --- FR-CRW-18, FR-CRW-19 -------------------------------------------------------------------
+
+
+def test_fr_crw_18_url_classes() -> None:
+    from maruvan_strategies.filetypes import url_class
+
+    html = (
+        "<link rel=stylesheet href=/s><link rel=icon href=/i><link rel=preload as=font href=/f>"
+        "<link rel=modulepreload href=/m><link rel=manifest href=/manifest>"
+        "<script src=/js></script><img src=/img srcset='/small 1x'><iframe src=/frame></iframe>"
+        "<iframe data-src=/lazy-frame></iframe><video src=/v poster=/poster><source src=/v2>"
+        "</video><audio><source src=/a2></audio><picture><source srcset=/p></picture>"
+        "<a href=/page>p</a><a href=/report.pdf>r</a><a href=/photo.JPG>j</a><embed src=/e>"
+    )
+    page = parse_html(html, "http://a/")
+    kinds = dict(page.links)
+    classes = {
+        url.removeprefix("http://a"): url_class(url, kind, page.hints.get(url))
+        for url, kind in kinds.items()
+    }
+    assert classes == {
+        "/s": "stylesheet",
+        "/i": "image",
+        "/f": "font",
+        "/m": "script",
+        "/manifest": "other",
+        "/js": "script",
+        "/img": "image",
+        "/small": "image",
+        "/frame": "frame",
+        "/lazy-frame": "frame",
+        "/v": "video",
+        "/poster": "image",
+        "/v2": "video",
+        "/a2": "audio",
+        "/p": "image",
+        "/page": "page",
+        "/report.pdf": "document",
+        "/photo.JPG": "image",
+        "/e": "other",
+    }
+    # the extension wins over the tag: a PDF in a frame is a document
+    assert url_class("http://a/doc.pdf", "requisite", "frame") == "document"
+
+
+def test_fr_crw_18_19_options() -> None:
+    from pydantic import ValidationError
+
+    from maruvan_strategies.filetypes import URL_CLASSES
+    from maruvan_strategies.web_site_http import CONTENT_ORDER, WebSiteHttpOptions
+
+    default = WebSiteHttpOptions()
+    assert default.queue_order() == "replay" and default.effective_accept_types() == []
+    text = WebSiteHttpOptions(goal="text")
+    assert text.queue_order() == list(CONTENT_ORDER)
+    assert text.effective_accept_types() == ["document"]
+    assert WebSiteHttpOptions(goal="pages").effective_accept_types() == ["text/html"]
+    assert WebSiteHttpOptions(goal="content").effective_accept_types() == []
+    # explicit options win over the goal
+    own = WebSiteHttpOptions(goal="text", priority=["document", "page"], accept_types=[".pdf"])
+    assert own.queue_order() == ["document", "page"] and own.effective_accept_types() == [".pdf"]
+    assert WebSiteHttpOptions(goal="content", priority="replay").queue_order() == "replay"
+    again = WebSiteHttpOptions.model_validate(own.model_dump())
+    assert again.queue_order() == ["document", "page"]
+    # every URL class is named in the description that describe gives to agents
+    description = WebSiteHttpOptions.model_json_schema()["properties"]["priority"]["description"]
+    assert all(name in description for name in URL_CLASSES)
+    for bad in (["page", "pictures"], ["page", "page"], [], "fast"):
+        with pytest.raises(ValidationError):
+            WebSiteHttpOptions(priority=bad)
+    with pytest.raises(ValidationError):
+        WebSiteHttpOptions(goal="everything")
+
+
+def test_fr_crw_18_queue_of_an_earlier_version_is_ranked(tmp_path: Path) -> None:
+    """A frontier of 0.1.0 has no classes: it continues in the order of priority."""
+    from maruvan_strategies.web_site_http import Frontier
+
+    for order, first in ((None, "http://a/style.css"), ({"page": 0}, "http://a/p")):
+        path = tmp_path / f"frontier-{first.rsplit('/', 1)[1]}.sqlite"
+        db = sqlite3.connect(path)
+        db.execute(
+            "CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT UNIQUE, kind TEXT,"
+            " depth INTEGER, via TEXT, state TEXT DEFAULT 'queued', reason TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO urls (url, kind, depth) VALUES (?, ?, 0)",
+            [("http://a/p", "page"), ("http://a/style.css", "requisite")],
+        )
+        db.commit()
+        db.close()
+        frontier = Frontier(path)
+        frontier.rerank(order)
+        item = frontier.take(0.0)
+        assert item is not None and item.url == first
+        assert item.cls == ("other" if item.kind == "requisite" else "page")
+        frontier.close()
 
 
 def test_fr_crw_08_session_params() -> None:

@@ -109,6 +109,12 @@
    считается недоступным (FR-CRW-09).
    Внешние страницы (`external_links: depth1`), фильтры типов и потоки — FR-CRW-06,
    FR-CRW-07. Сессионные идентификаторы в URL удаляются при канонизации (FR-CRW-08).
+   Порядок очереди (`priority`) и цель сбора (`goal`) — FR-CRW-18, FR-CRW-19,
+   [ADR-0027](adr/0027-crawl-goal-and-priority.md). Класс URL (`page`, `frame`, `document`,
+   `image`, `stylesheet` и др.) определяется до запроса по расширению и тегу ссылки.
+   По умолчанию (`replay`) ресурсы страницы загружаются раньше следующих страниц; при
+   `content` сначала идут страницы, фреймы и документы, а оформление — в конце, и при
+   остановке по лимиту в архиве остаётся больше контента.
 8. **Дедупликация.** Одинаковая полезная нагрузка (по `WARC-Payload-Digest`)
    пишется записью `revisit`.
 9. **Запись:** `request`, `response`, а также `metadata` с исходящими ссылками
@@ -139,7 +145,9 @@
 | `strip_params` | список | см. FR-DET-01 | Удаляемые параметры URL |
 | `strip_session_ids` | bool | `true` | Удалять сессионные идентификаторы (FR-CRW-08) |
 | `external_links` | `none` / `depth1` | `none` | Сохранять внешние страницы, на которые ссылается сайт (FR-CRW-06) |
-| `skip_types`, `accept_types` | список | `[]` | Фильтры по категории, MIME и расширению (FR-CRW-07) |
+| `skip_types`, `accept_types` | список | `[]` | Фильтры по категории (`video`, `audio`, `archive`, `disk_image`, `executable`, `document`, `image`, `stylesheet`, `font`, `script`), MIME и расширению (FR-CRW-07) |
+| `goal` | `replay` / `content` / `text` / `pages` | `replay` | Цель сбора: пресет над `priority` и `accept_types` (FR-CRW-19) |
+| `priority` | `replay` / `content` / список классов | из `goal` | Порядок очереди по классам URL (FR-CRW-18) |
 | `stream_limit` | длительность | `60s` | Предел записи потокового ответа (FR-CRW-07) |
 | `max_retries` | int | 2 | Отложенные повторы (FR-CRW-09) |
 | `retry_statuses` | список кодов | 429, 500, 502, 503, 504 | Коды для повтора (FR-CRW-09) |

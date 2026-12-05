@@ -465,6 +465,8 @@ class Handler(BaseHTTPRequestHandler):
         far = f"http://127.0.0.1:{other}"
         if path == "/crw/move":
             self._send(301, b"", {"Location": f"http://127.0.0.1:{Handler.external_port}/crw/"})
+        elif path.startswith("/crw/goal/"):
+            self._goal(path)
         elif path == "/crw/":
             self._html(
                 "<html><head><title>Rules</title>"
@@ -532,6 +534,52 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, b"\x89PNG" + path.encode(), {"Content-Type": "image/png"})
         else:
             self._crawl_rules_s(path, query)
+
+    def _goal(self, path: str) -> None:
+        """A small site for goal and priority (FR-CRW-18, FR-CRW-19): pages, a frame,
+        documents, and requisites with and without an extension."""
+        Handler.hits[path] += 1
+        name = path.removeprefix("/crw/goal/")
+        pages = {
+            "": (
+                "<html><head><title>Goal</title><link rel='stylesheet' href='style.css'>"
+                "<link rel='icon' href='favicon.ico'><link rel='preload' as='font' href='font'>"
+                "<script src='app.js'></script><script src='loader'></script></head><body>"
+                "<img src='photo.jpg'><img src='img?id=1'><iframe src='frame'></iframe>"
+                "<video src='clip.mp4'></video><a href='a'>a</a><a href='b'>b</a>"
+                "<a href='report.pdf'>report</a><a href='data.csv'>data</a>"
+                "<a href='files/scan.pdf'>scan</a></body></html>"
+            ),
+            "a": (
+                "<html><head><title>Page a</title><link rel='stylesheet' href='style.css'>"
+                "</head><body><img src='a.png'><a href='c'>c</a></body></html>"
+            ),
+            "b": "<html><head><title>Page b</title></head><body><a href='c'>c</a></body></html>",
+            "c": "<html><head><title>Page c</title></head><body>last</body></html>",
+            "frame": (
+                "<html><head><title>Frame</title></head><body><img src='frame.png'>"
+                "<p>framed text</p></body></html>"
+            ),
+        }
+        files = {
+            "style.css": (b"body{background:url(bg.png)}", "text/css"),
+            "app.js": (b"var x = 1;", "application/javascript"),
+            "loader": (b"var y = 2;", "application/javascript"),
+            "font": (b"wOF2", "font/woff2"),
+            "clip.mp4": (b"0123456789", "video/mp4"),
+            "report.pdf": (b"%PDF-1.4", "application/pdf"),
+            "files/scan.pdf": (b"%PDF-1.4 scan", "application/octet-stream"),
+            "data.csv": (b"a,b\n1,2\n", "text/csv"),
+        }
+        if name in pages:
+            self._html(pages[name])
+        elif name in files:
+            body, mime = files[name]
+            self._send(200, body, {"Content-Type": mime})
+        elif name in ("photo.jpg", "img", "a.png", "frame.png", "bg.png", "favicon.ico"):
+            self._send(200, b"\x89PNG" + name.encode(), {"Content-Type": "image/png"})
+        else:
+            self._send(404, b"", {})
 
     def _stream(self, chunk: bytes, pause: float, seconds: float, headers: dict[str, str]) -> None:
         """A response without a length that goes on until the client leaves."""

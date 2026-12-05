@@ -174,8 +174,13 @@ See [interrupted and large captures](large-captures.md#look-inside-the-crawl-que
   order mark, the `Content-Type` header, `<meta>`, a guess. Set a label such as
   `windows-1251` for old sites that declare it wrong.
 - `skip_types` and `accept_types`: categories (`video`, `audio`, `archive`, `disk_image`,
-  `executable`), MIME types such as `image/*` or extensions such as `.iso`. With
-  `accept_types`, only those types are saved besides HTML pages.
+  `executable`, `document`, `image`, `stylesheet`, `font`, `script`), MIME types such as
+  `image/*` or extensions such as `.iso`. With `accept_types`, only those types are saved
+  besides HTML pages. The extension decides before the request; a URL without one is
+  judged by the tag that links to it (`<img>` is an image, `<script src>` a script), then
+  by `Content-Type`. A response sent as `application/octet-stream` is judged by its
+  extension. `document` covers PDF, office and OpenDocument files, RTF, plain text, CSV,
+  JSON, XML, EPUB, FB2 and DjVu.
 - `max_file_bytes` (default 500 MB): a larger body is cut and marked truncated in WARC.
 - `stream_limit` (default `60s`): endless audio and video streams are cut after this time.
 - `js_link_extraction` (on by default) takes URL-like strings from JavaScript that fall
@@ -191,6 +196,47 @@ See [interrupted and large captures](large-captures.md#look-inside-the-crawl-que
 
 Identical bodies inside one capture are stored once: later copies become WARC `revisit`
 records.
+
+### Content first: goal and priority
+
+By default a crawl saves the requisites of a page (styles, scripts, images, fonts, frames)
+before it goes on to the next pages, so every saved page replays as it looked. When the
+text and the documents matter more than the look, and a limit or a site that goes away may
+stop the crawl early, tell the crawler what the capture is for with `goal`:
+
+| `goal` | Queue order | What is saved |
+|---|---|---|
+| `replay` (default) | `replay` | The whole site; each saved page replays |
+| `content` | `content` | The whole site, but pages and documents first: a crawl stopped by a limit keeps more content |
+| `text` | `content` | HTML pages, frames and documents (`accept_types: [document]`); no styles, scripts, images or media |
+| `pages` | `content` | HTML pages and frames only (`accept_types: [text/html]`) |
+
+```yaml
+strategy:
+  id: web.site.http
+  options:
+    goal: text
+    max_pages: 20000
+```
+
+`priority` sets the queue order on its own and wins over the goal:
+
+- `replay`: the requisites of a page before the next pages;
+- `content`: `page`, `frame`, `document`, `archive`, `image`, `audio`, `video`,
+  `stylesheet`, `font`, `script`, then everything else;
+- a list of URL classes, such as `[document, page]`; unlisted classes go last.
+
+The class of a URL is decided before the request: by its extension (`report.pdf` is a
+`document`), else by the tag that links to it (`<img>` is `image`, `<iframe>` is `frame`,
+`<link rel=stylesheet>` is `stylesheet`), else `page` for a link and `other` for a
+requisite. A non-empty `accept_types` also wins over the goal.
+
+Order matters only when the crawl stops early: a crawl that runs to its end saves the same
+URLs in any order. The price of `content` is that a partial capture replays worse, since
+the last pages have no styles yet. `maruvan run --dry-run` shows the expanded `goal`,
+`priority` and `accept_types` in `rules`; the manifest records `goal` and `priority` in
+`coverage` when they differ from `replay`. A resumed capture continues its queue in the
+order of the current `priority`.
 
 ### What you get
 

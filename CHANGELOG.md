@@ -17,6 +17,20 @@ All notable changes to Maruvan are recorded here. The format follows
   it in the manifest (FR-NET-03). The detection result names the problem in `tls_problem`
   and has `tls_verify: false` when it went on without the check.
 
+- **Content first: `goal` and `priority` of `web.site.http`.** `goal: content` saves the
+  whole site but takes pages, frames and documents before images, styles, fonts and
+  scripts, so a crawl stopped by a limit or an outage keeps more content; `goal: text`
+  saves only pages, frames and documents, and `goal: pages` only HTML. `priority` sets the
+  queue order directly: `replay` (the default, as before), `content` or a list of URL
+  classes such as `[document, page]`. The class of a URL comes from its extension or the
+  tag that links to it. The dry run shows the expanded rules, and the manifest records the
+  goal in `coverage` (FR-CRW-18, FR-CRW-19, ADR-0027).
+- **New type categories** `document`, `image`, `stylesheet`, `font` and `script` for
+  `skip_types` and `accept_types` of `web.site.http` and the file strategies. A crawled URL
+  without an extension is judged by its tag before the request: `<img src="/image?id=1">`
+  is not requested with `skip_types: [image]`. A response sent as
+  `application/octet-stream` is judged by its extension (FR-CRW-07).
+
 ### Changed
 
 - **A site that stops answering does not end the crawl.** `web.site.http` no longer gives

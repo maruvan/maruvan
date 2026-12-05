@@ -52,7 +52,7 @@ from maruvan_core.web import WebIndex, index_entry, page_entry
 from . import seeds as seed_lists
 from .dupes import fingerprint
 from .encoding import css_encoding, decode, encode_url, html_encoding, normalize
-from .filetypes import TypeFilter, check_rule
+from .filetypes import URL_CLASSES, TypeFilter, check_rule, url_class
 from .formats import extra_schema
 from .htmlparse import js_urls, parse_css, parse_html, parse_sitemap, robots_sitemaps
 from .ignoresets import DEFAULT_SETS, IgnoreRules, IgnoreSet, available, is_file, load_file
@@ -61,6 +61,28 @@ from .sessionids import is_session_param, strip_path
 log = logging.getLogger(__name__)
 
 Scope = Literal["auto", "page", "prefix", "host", "domain"]
+Goal = Literal["replay", "content", "text", "pages"]
+QueueOrder = Literal["replay", "content"]
+CONTENT_ORDER = (
+    "page",
+    "frame",
+    "document",
+    "archive",
+    "image",
+    "audio",
+    "video",
+    "stylesheet",
+    "font",
+    "script",
+)
+"""``priority: content``: the queue order by URL class; other classes go last (FR-CRW-18)."""
+GOALS: dict[str, tuple[QueueOrder, tuple[str, ...]]] = {
+    "replay": ("replay", ()),
+    "content": ("content", ()),
+    "text": ("content", ("document",)),
+    "pages": ("content", ("text/html",)),
+}
+"""``goal``: the ``priority`` and ``accept_types`` it sets when they are not given (FR-CRW-19)."""
 DEFAULT_STRIP = ["utm_*", "fbclid", "gclid", "yclid", "_openstat"]
 MAX_URL_LENGTH = 2048
 MAX_PATH_DEPTH = 20
@@ -135,13 +157,32 @@ class WebSiteHttpOptions(BaseModel):
     skip_types: list[str] = Field(
         default_factory=list,
         description=(
-            "Types to skip: video, audio, archive, disk_image, executable, a MIME type "
-            "such as image/* or an extension such as .iso (FR-CRW-07)."
+            "Types to skip: a category (video, audio, archive, disk_image, executable, "
+            "document, image, stylesheet, font, script), a MIME type such as image/* or an "
+            "extension such as .iso (FR-CRW-07)."
         ),
     )
     accept_types: list[str] = Field(
         default_factory=list,
         description="If set, only these types are saved besides HTML pages (FR-CRW-07).",
+    )
+    goal: Goal = Field(
+        default="replay",
+        description=(
+            "What the capture is for: replay (the site as it looks), content (all of it, "
+            "pages and documents first), text (pages, frames and documents only), pages "
+            "(HTML only); sets priority and an empty accept_types (FR-CRW-19)."
+        ),
+    )
+    priority: QueueOrder | list[str] | None = Field(
+        default=None,
+        description=(
+            "Queue order: replay (requisites of a page before the next pages), content "
+            "(pages, frames, documents, then images, media, styles, scripts) or a list of "
+            "URL classes such as [page, document]; unlisted classes go last. Classes: page, "
+            "frame, document, archive, image, audio, video, stylesheet, font, script, "
+            "disk_image, executable, other. Default: from goal (FR-CRW-18)."
+        ),
     )
     stream_limit: str = Field(
         default="60s",
@@ -224,6 +265,29 @@ class WebSiteHttpOptions(BaseModel):
     @classmethod
     def _known_types(cls, value: list[str]) -> list[str]:
         return [check_rule(rule) for rule in value]
+
+    @field_validator("priority")
+    @classmethod
+    def _known_classes(cls, value: QueueOrder | list[str] | None) -> QueueOrder | list[str] | None:
+        if not isinstance(value, list):
+            return value
+        if not value:
+            raise ValueError("an empty list; use replay, content or a list of URL classes")
+        unknown = [name for name in value if name not in URL_CLASSES]
+        if unknown:
+            raise ValueError(f"unknown URL classes {unknown}; available: {list(URL_CLASSES)}")
+        if len(set(value)) != len(value):
+            raise ValueError("a URL class is listed twice")
+        return value
+
+    def queue_order(self) -> QueueOrder | list[str]:
+        """``priority``, or the one of ``goal``, with ``content`` spelled out as a list."""
+        order = self.priority if self.priority is not None else GOALS[self.goal][0]
+        return list(CONTENT_ORDER) if order == "content" else order
+
+    def effective_accept_types(self) -> list[str]:
+        """``accept_types``, or the ones of ``goal`` when it is empty (FR-CRW-19)."""
+        return self.accept_types or list(GOALS[self.goal][1])
 
 
 class WebSiteHttp:
@@ -361,7 +425,7 @@ class Frontier:
         "CREATE TABLE IF NOT EXISTS urls (id INTEGER PRIMARY KEY, url TEXT UNIQUE, kind TEXT,"
         " depth INTEGER, via TEXT, state TEXT DEFAULT 'queued', reason TEXT,"
         " hops INTEGER DEFAULT 0, redirects INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0,"
-        " not_before REAL, ts TEXT)",
+        " not_before REAL, ts TEXT, cls TEXT, rank INTEGER DEFAULT 0)",
         "CREATE TABLE IF NOT EXISTS seeds (url TEXT PRIMARY KEY)",
         "CREATE TABLE IF NOT EXISTS offsite (url TEXT PRIMARY KEY, via TEXT, reason TEXT, ts TEXT)",
         "CREATE TABLE IF NOT EXISTS cdx (id INTEGER PRIMARY KEY, surt TEXT, ts TEXT, data TEXT)",
@@ -381,6 +445,8 @@ class Frontier:
             "attempts": "INTEGER DEFAULT 0",
             "not_before": "REAL",
             "ts": "TEXT",
+            "cls": "TEXT",
+            "rank": "INTEGER DEFAULT 0",
         },
         "results": {"ts": "TEXT", "mime": "TEXT", "ip": "TEXT", "truncated": "TEXT"},
     }
@@ -397,6 +463,7 @@ class Frontier:
             for column, kind in wanted.items():
                 if column not in columns:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        self.db.execute("CREATE INDEX IF NOT EXISTS urls_queue ON urls (state, attempts, rank, id)")
         self.resumed = bool(self.db.execute("SELECT COUNT(*) FROM urls").fetchone()[0])
         # URLs in flight when the previous run stopped are fetched again, and so are the
         # URLs of a host that stopped answering: the next run may find it back (FR-CRW-09)
@@ -503,13 +570,38 @@ class Frontier:
         via: str | None,
         hops: int = 0,
         redirects: int = 0,
+        cls: str = "page",
+        rank: int = 0,
     ) -> bool:
         cursor = self.db.execute(
-            "INSERT OR IGNORE INTO urls (url, kind, depth, via, hops, redirects)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (url, kind, depth, via, hops, redirects),
+            "INSERT OR IGNORE INTO urls (url, kind, depth, via, hops, redirects, cls, rank)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (url, kind, depth, via, hops, redirects, cls, rank),
         )
         return cursor.rowcount > 0
+
+    def rerank(self, order: dict[str, int] | None) -> None:
+        """Rank the queue for ``priority`` (FR-CRW-18): ``None`` is ``replay``.
+
+        A queue of an earlier version, or of a run with another ``priority``, continues in
+        the new order; URLs queued before classes existed are ``page`` or ``other``.
+        """
+        self.db.execute(
+            "UPDATE urls SET cls = CASE kind WHEN 'page' THEN 'page' ELSE 'other' END"
+            " WHERE cls IS NULL"
+        )
+        if order is None:
+            self.db.execute(
+                "UPDATE urls SET rank = CASE kind WHEN 'page' THEN 1 ELSE 0 END"
+                " WHERE state = 'queued'"
+            )
+            return
+        cases = " ".join("WHEN ? THEN ?" for _ in order)
+        params = [value for pair in order.items() for value in pair]
+        self.db.execute(
+            f"UPDATE urls SET rank = CASE cls {cases} ELSE ? END WHERE state = 'queued'",
+            (*params, len(order)),
+        )
 
     def add_seed(self, url: str) -> None:
         self.db.execute("INSERT OR IGNORE INTO seeds (url) VALUES (?)", (url,))
@@ -535,18 +627,25 @@ class Frontier:
         )
 
     def take(self, now: float) -> Item | None:
-        # retried URLs (more attempts) go after the others (FR-CRW-09)
+        # retried URLs (more attempts) go after the others (FR-CRW-09), then the order of
+        # priority (FR-CRW-18), then the order they were found in
         row = self.db.execute(
-            "SELECT id, url, kind, depth, hops, redirects, attempts FROM urls"
+            "SELECT id, url, kind, depth, hops, redirects, attempts, cls FROM urls"
             " WHERE state = 'queued' AND (not_before IS NULL OR not_before <= ?)"
-            " ORDER BY attempts, kind = 'page', id LIMIT 1",
+            " ORDER BY attempts, rank, id LIMIT 1",
             (now,),
         ).fetchone()
         if row is None:
             return None
         self.db.execute("UPDATE urls SET state = 'active' WHERE id = ?", (row[0],))
         return Item(
-            row[1], row[2], int(row[3]), int(row[4] or 0), int(row[5] or 0), int(row[6] or 0)
+            row[1],
+            row[2],
+            int(row[3]),
+            int(row[4] or 0),
+            int(row[5] or 0),
+            int(row[6] or 0),
+            row[7] or ("page" if row[2] == "page" else "other"),
         )
 
     def next_retry(self) -> float | None:
@@ -656,6 +755,8 @@ class Item:
     hops: int = 0
     redirects: int = 0
     attempts: int = 0
+    cls: str = "page"
+    """Class of the URL (FR-CRW-18): ``page``, ``frame``, a type category or ``other``."""
 
 
 @dataclass
@@ -710,7 +811,13 @@ class Crawl:
         self.seeds: list[str] = list(dict.fromkeys(seeds))
         if not self.seeds:
             raise UsageError("no valid start URL")
-        self.types = TypeFilter(opts.skip_types, opts.accept_types)
+        self.types = TypeFilter(opts.skip_types, opts.effective_accept_types())
+        self.queue_order = opts.queue_order()
+        self.ranks: dict[str, int] | None = (
+            None
+            if self.queue_order == "replay"
+            else {name: i for i, name in enumerate(self.queue_order)}
+        )
         self.stream_limit = parse_duration(opts.stream_limit)
         self._since_cookie_save = 0
         self.scope = (
@@ -819,8 +926,10 @@ class Crawl:
             "hooks": opts.hooks,
             "strip_params": opts.strip_params,
             "strip_session_ids": opts.strip_session_ids,
+            "goal": opts.goal,
+            "priority": self.queue_order,
             "skip_types": opts.skip_types,
-            "accept_types": opts.accept_types,
+            "accept_types": opts.effective_accept_types(),
             "stream_limit": opts.stream_limit,
             "requisites_depth": opts.requisites_depth,
             "external_requisites": opts.external_requisites,
@@ -1147,7 +1256,9 @@ class Crawl:
 
     def _check_response(self, item: Item, response: Captured) -> str | None:
         # only a successful body is judged by type: redirects and errors pass as they are
-        if 200 <= response.status < 300 and (reason := self.types.by_mime(response.mime)):
+        if 200 <= response.status < 300 and (
+            reason := self.types.by_mime(response.mime, response.url)
+        ):
             return reason
         view = self._hook_view(item, response, None)
         for name, hook in self.hooks:
@@ -1272,6 +1383,7 @@ class Crawl:
                 ),
             )
         pages_before = self.stats.pages
+        frontier.rerank(self.ranks)  # FR-CRW-18: a resumed queue follows this priority
         self.ctx.start_warc("web/archive", prefix="maruvan")
         limits = Limits(
             max_pages=self.opts.max_pages,
@@ -1298,14 +1410,16 @@ class Crawl:
                         "save_disallowed_seeds: true to save it anyway, "
                         "or network.robots_policy: ignore (ADR-0006)"
                     )
-                frontier.add(seed, "page", 0, None)
+                cls = url_class(seed, "page")
+                frontier.add(seed, "page", 0, None, cls=cls, rank=self._rank("page", cls))
             if not resuming:
                 self.ctx.events.emit(
                     "log",
                     level="info",
                     message=(
                         f"crawling {', '.join(map(mask_url, self.seeds))} (scope {self.scope}, "
-                        f"robots {self.robots_policy}; limits: {self.opts.max_pages} pages, "
+                        f"robots {self.robots_policy}{self._goal_note()}; "
+                        f"limits: {self.opts.max_pages} pages, "
                         f"{self.opts.max_bytes.human_readable(decimal=True, separator=' ')}, "
                         f"{self.opts.max_duration})"
                     ),
@@ -1374,6 +1488,9 @@ class Crawl:
                 {"reason": reason, "count": count} for reason, count in sorted(skipped.items())
             ],
         }
+        if self.opts.goal != "replay" or self.opts.priority is not None:
+            coverage["goal"] = self.opts.goal  # FR-CRW-19: not a capture made for replay
+            coverage["priority"] = self.queue_order
         if limits.stop_reason is not None:
             coverage["stopped_by"] = limits.stop_reason
             coverage["queued_left"] = queued_left
@@ -1588,11 +1705,20 @@ class Crawl:
                 self._page_entity(captured, ids, parsed.title, parsed.text, parsed.lang)
             )
         for link, link_kind in parsed.links:
+            hint = parsed.hints.get(link)
             if link_kind == "page":
                 if follow:
-                    self._enqueue(frontier, link, "page", item.depth + 1, item.url)
+                    self._enqueue(frontier, link, "page", item.depth + 1, item.url, hint=hint)
             else:
-                self._enqueue(frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1)
+                self._enqueue(
+                    frontier,
+                    link,
+                    "requisite",
+                    item.depth,
+                    item.url,
+                    hops=item.hops + 1,
+                    hint=hint,
+                )
         if self.opts.js_link_extraction and (follow or item.kind == "requisite"):
             self._js_links(frontier, item, parsed.scripts)
         # <meta name="fragment" content="!">: the page has an HTML snapshot (FR-CRW-16)
@@ -1626,6 +1752,7 @@ class Crawl:
             redirects=item.redirects + 1,
             redirect=True,
             sessions=sessions,
+            hint=item.cls,
         )
 
     def _enqueue(
@@ -1640,10 +1767,12 @@ class Crawl:
         redirects: int = 0,
         redirect: bool = False,
         sessions: bool = True,
+        hint: str | None = None,
     ) -> None:
         url = self.canonical(raw, sessions=sessions)
         if url is None:
             return
+        cls = url_class(url, kind, hint)
         excluded = bool(self.exclude) and any(p.search(url) for p in self.exclude)
         if kind == "page":
             # the target of a redirect is fetched even outside the scope (FR-CRW-01);
@@ -1668,7 +1797,7 @@ class Crawl:
             if hops > self.opts.requisites_depth:
                 frontier.skip(url, kind, depth, via, "requisites_depth")
                 return
-        by_type = self.types.by_url(url)
+        by_type = self.types.by_url(url, cls)
         if by_type:
             frontier.skip(url, kind, depth, via, by_type)
             return
@@ -1690,7 +1819,22 @@ class Crawl:
         if not self.allowed(url, kind):
             frontier.skip(url, kind, depth, via, "robots.txt")
             return
-        frontier.add(url, kind, depth, via, hops, redirects)
+        frontier.add(url, kind, depth, via, hops, redirects, cls, self._rank(kind, cls))
+
+    def _rank(self, kind: str, cls: str) -> int:
+        """Place of a URL in the queue (FR-CRW-18); ``replay`` puts requisites first."""
+        if self.ranks is None:
+            return 1 if kind == "page" else 0
+        return self.ranks.get(cls, len(self.ranks))
+
+    def _goal_note(self) -> str:
+        if self.opts.goal == "replay" and self.opts.priority is None:
+            return ""
+        order = self.queue_order
+        shown: str = order if isinstance(order, str) else ", ".join(order[:3])
+        if isinstance(order, list) and len(order) > 3:
+            shown += ", ..."
+        return f", goal {self.opts.goal}, queue {shown}"
 
     def _page_entity(
         self,

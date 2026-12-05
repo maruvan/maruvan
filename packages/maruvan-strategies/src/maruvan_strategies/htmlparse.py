@@ -30,6 +30,9 @@ _REQUISITE_RELS = frozenset(
     }
 )
 _PAGE_RELS = frozenset({"next", "prev", "alternate", "canonical"})
+_ICON_RELS = frozenset({"icon", "shortcut", "apple-touch-icon"})
+# <link rel=preload as=...>: the class of the preloaded URL (FR-CRW-18)
+_PRELOAD_AS = {"style": "stylesheet", "script": "script", "font": "font", "image": "image"}
 _TEXT_SKIP = frozenset({"script", "style", "noscript", "template", "svg"})
 _JS_TYPES = frozenset(
     {
@@ -110,6 +113,11 @@ class ParsedPage:
     """Inline JavaScript, for URL candidates (FR-CRW-14)."""
     fragment_meta: bool = False
     """``<meta name="fragment" content="!">`` of the AJAX crawling scheme (FR-CRW-16)."""
+    hints: dict[str, str] = field(default_factory=dict)
+    """Class of a link by the tag that holds it, such as ``image`` for ``<img>`` (FR-CRW-18).
+
+    The first tag that links to a URL decides; links without a telling tag are absent.
+    """
 
 
 class _Extractor(HTMLParser):
@@ -126,16 +134,25 @@ class _Extractor(HTMLParser):
         self._style: list[str] = []
         self._in_style = False
         self._script: list[str] | None = None
+        self._media: str | None = None  # inside <video> or <audio>: the class of <source>
 
-    def _add(self, value: str | None, kind: LinkKind, encoding: str | None = None) -> None:
+    def _add(
+        self,
+        value: str | None,
+        kind: LinkKind,
+        encoding: str | None = None,
+        hint: str | None = None,
+    ) -> None:
         if not value:
             return
         value = value.strip()
         # "#!state" is a page of an AJAX site, not an anchor (FR-CRW-16)
         if not value or (value.lower().startswith(_SKIP_SCHEMES) and not value.startswith("#!")):
             return
-        url = urljoin(self.base, value)
-        self.page.links.append((encode_url(url, encoding or self.encoding), kind))
+        url = encode_url(urljoin(self.base, value), encoding or self.encoding)
+        self.page.links.append((url, kind))
+        if hint:
+            self.page.hints.setdefault(url, hint)
 
     def _add_css(self, text: str) -> None:
         # URLs in CSS are always UTF-8, whatever the encoding of the document
@@ -161,22 +178,31 @@ class _Extractor(HTMLParser):
         elif tag == "link":
             rels = set(a.get("rel", "").lower().split())
             if rels & _REQUISITE_RELS:
-                self._add(a.get("href"), "requisite")
+                self._add(a.get("href"), "requisite", hint=_link_hint(rels, a))
             elif rels & _PAGE_RELS:
                 self._add(a.get("href"), "page")
         elif tag in ("img", "source"):
-            self._add(a.get("src"), "requisite")
+            hint = "image"
+            if tag == "source":
+                media = a.get("type", "").lower().split("/", 1)[0]
+                hint = media if media in ("image", "video", "audio") else self._media or "image"
+            self._add(a.get("src"), "requisite", hint=hint)
             for url in parse_srcset(a.get("srcset", "")):
-                self._add(url, "requisite")
-        elif tag in ("script", "embed", "track") or tag in ("iframe", "frame"):
+                self._add(url, "requisite", hint="image")
+        elif tag == "script":
+            self._add(a.get("src"), "requisite", hint="script")
+        elif tag in ("iframe", "frame"):
+            self._add(a.get("src"), "requisite", hint="frame")
+        elif tag in ("embed", "track"):
             self._add(a.get("src"), "requisite")
         elif tag in ("video", "audio"):
-            self._add(a.get("src"), "requisite")
-            self._add(a.get("poster"), "requisite")
+            self._media = tag
+            self._add(a.get("src"), "requisite", hint=tag)
+            self._add(a.get("poster"), "requisite", hint="image")
         elif tag == "object":
             self._add(a.get("data"), "requisite")
         elif tag == "input" and a.get("type", "").lower() == "image":
-            self._add(a.get("src"), "requisite")
+            self._add(a.get("src"), "requisite", hint="image")
         elif tag == "meta" and a.get("name", "").lower() == "fragment":
             self.page.fragment_meta = a.get("content", "").strip() == "!"
         elif tag == "meta" and a.get("http-equiv", "").lower() == "refresh":
@@ -185,19 +211,22 @@ class _Extractor(HTMLParser):
                 self._add(match.group(1), "page")
         if "style" in a:
             self._add_css(a["style"])
+        lazy = "frame" if tag in ("iframe", "frame") else "image"
         for name in _LAZY_ATTRS:
-            self._add(a.get(name), "requisite")
+            self._add(a.get(name), "requisite", hint=lazy)
         for url in parse_srcset(a.get("data-srcset", "")):
-            self._add(url, "requisite")
+            self._add(url, "requisite", hint="image")
         background = a.get("data-bg", "")
         if "url(" in background:
             self._add_css(background)
         else:
-            self._add(background, "requisite")
+            self._add(background, "requisite", hint="image")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _TEXT_SKIP and self._skip_depth:
             self._skip_depth -= 1
+        if tag == self._media:
+            self._media = None
         if tag == "script" and self._script is not None:
             self.page.scripts.append("".join(self._script))
             self._script = None
@@ -231,6 +260,19 @@ class _Extractor(HTMLParser):
             self.page.title = " ".join("".join(self._title).split()) or None
         self.page.text = " ".join(" ".join(self._text).split())[:MAX_TEXT]
         return self.page
+
+
+def _link_hint(rels: set[str], attrs: dict[str, str]) -> str | None:
+    """Class of a requisite ``<link>`` by its ``rel`` and ``as`` (FR-CRW-18)."""
+    if "stylesheet" in rels:
+        return "stylesheet"
+    if rels & _ICON_RELS:
+        return "image"
+    if "modulepreload" in rels:
+        return "script"
+    if rels & {"preload", "prefetch"}:
+        return _PRELOAD_AS.get(attrs.get("as", "").lower())
+    return None
 
 
 def parse_html(text: str, base_url: str, encoding: str = "utf-8") -> ParsedPage:

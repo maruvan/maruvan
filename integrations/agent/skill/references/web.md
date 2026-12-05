@@ -90,6 +90,26 @@ is unknown, say so, write caps into the project and name them in the plan. Typic
 site: a news portal, a forum, an online shop, a catalog with filters, a site with archives
 by date.
 
+## What the capture is for
+
+`web.site.http` has a `goal` option; check its values in `options_schema`. Listen for what the
+user needs and choose it from their words, not from habit:
+
+- the site as it looks, to browse it later: leave the default `replay`;
+- the content matters more than the look, and the site is large, slow or may close soon:
+  `content` saves everything, but pages and documents first, so a limit or an outage leaves
+  more text in the archive;
+- only texts and documents, no images or design ("только тексты", "без картинок", "нужны
+  документы"): `text` saves pages, frames and documents and skips styles, scripts, images
+  and media without requesting them;
+- only the HTML pages: `pages`.
+
+Say what the choice costs: with `text` or `pages` the copy opens in a replay viewer without
+styles and images; with `content` a crawl stopped early replays worse. When the user's words
+fit two goals, ask. The dry run shows the expanded `goal`, `priority` and `accept_types` in
+`rules`: name them in the plan. `priority` takes a list of URL classes for a custom order;
+use it only when the user asks for one.
+
 ## robots.txt
 
 The default `robots_policy` is `pages`: pages that robots.txt disallows are not fetched.
