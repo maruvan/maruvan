@@ -938,3 +938,153 @@ def test_fr_crw_09_short_outage_loses_no_url(
     assert manifest["stats"]["pages"] == 6 and manifest["stats"]["errors"] == 0
     assert [e for e in events if e["event"] == "wait" and "does not answer" in e["message"]]
     assert any("answers again" in str(e.get("message")) for e in events)
+
+
+# --- FR-CRW-18, FR-CRW-19: queue order and the goal of a capture ---------------------------
+
+GOAL_RULES = RULES + "    concurrency: 1\n"
+GOAL_REQUISITES = (
+    "style.css",
+    "app.js",
+    "loader",
+    "font",
+    "photo.jpg",
+    "img?id=1",
+    "favicon.ico",
+    "a.png",
+    "frame.png",
+    "clip.mp4",
+)
+
+
+def goal_log(capture: Path, base_url: str, name: str = "crawl.log.tsv") -> list[str]:
+    """URLs of the goal site in a log, in its order, without the common prefix."""
+    prefix = f"{base_url}/crw/goal/"
+    rows = tsv(capture / "data/web/logs" / name)
+    return [row["url"].removeprefix(prefix) for row in rows if row["url"].startswith(prefix)]
+
+
+def goal_skipped(capture: Path, base_url: str) -> dict[str, str]:
+    prefix = f"{base_url}/crw/goal/"
+    rows = tsv(capture / "data/web/logs/skipped.tsv")
+    return {r["url"].removeprefix(prefix): r["reason"] for r in rows if r["url"].startswith(prefix)}
+
+
+def test_fr_crw_18_replay_order_is_the_default(tmp_path: Path, base_url: str) -> None:
+    result = run(project(tmp_path, f"{base_url}/crw/goal/", GOAL_RULES), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    order = goal_log(result.capture_dir, base_url)
+    # requisites of a page come before the next pages: each saved page replays
+    assert order[0] == ""
+    assert max(order.index(n) for n in ("style.css", "img?id=1", "frame")) < order.index("a")
+    manifest = json.loads((result.capture_dir / "maruvan.json").read_text(encoding="utf-8"))
+    assert "goal" not in manifest["coverage"]
+
+
+def test_fr_crw_18_content_first(tmp_path: Path, base_url: str) -> None:
+    options = GOAL_RULES + "    goal: content\n"
+    result = run(project(tmp_path, f"{base_url}/crw/goal/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    # pages, the frame, documents, images, video, then styles (with their image), fonts, scripts
+    assert goal_log(result.capture_dir, base_url) == [
+        "",
+        "a",
+        "b",
+        "c",
+        "frame",
+        "report.pdf",
+        "data.csv",
+        "files/scan.pdf",
+        "favicon.ico",
+        "photo.jpg",
+        "img?id=1",
+        "a.png",
+        "frame.png",
+        "clip.mp4",
+        "style.css",
+        "bg.png",
+        "font",
+        "app.js",
+        "loader",
+    ]
+    manifest = json.loads((result.capture_dir / "maruvan.json").read_text(encoding="utf-8"))
+    assert manifest["coverage"]["goal"] == "content"
+    assert manifest["coverage"]["priority"][:3] == ["page", "frame", "document"]
+
+
+def test_fr_crw_18_own_priority(tmp_path: Path, base_url: str) -> None:
+    options = GOAL_RULES + "    priority: [document, page]\n"
+    result = run(project(tmp_path, f"{base_url}/crw/goal/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    order = goal_log(result.capture_dir, base_url)
+    assert order[:7] == ["", "report.pdf", "data.csv", "files/scan.pdf", "a", "b", "c"]
+    assert set(order[7:]) >= {"frame", "style.css", "img?id=1", "clip.mp4"}  # unlisted: last
+
+
+def test_fr_crw_19_goal_text(tmp_path: Path, base_url: str) -> None:
+    unasked = ("/crw/goal/img", "/crw/goal/loader", "/crw/goal/font", "/crw/goal/photo.jpg")
+    before = [Handler.hits[path] for path in unasked]
+    options = GOAL_RULES + "    goal: text\n"
+    result = run(project(tmp_path, f"{base_url}/crw/goal/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    capture = result.capture_dir
+    assert capture
+    # pages, the frame and documents; a PDF sent as application/octet-stream is kept
+    assert goal_log(capture, base_url) == [
+        "",
+        "a",
+        "b",
+        "c",
+        "frame",
+        "report.pdf",
+        "data.csv",
+        "files/scan.pdf",
+    ]
+    skipped = goal_skipped(capture, base_url)
+    for name in GOAL_REQUISITES:
+        assert skipped[name] == "accept_types", name
+    # requisites are judged by their extension or tag: they are never requested
+    assert [Handler.hits[path] for path in unasked] == before
+    manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
+    assert manifest["coverage"]["goal"] == "text"
+    Draft202012Validator(maruvan_schemas.load("manifest")).validate(manifest)
+    assert all_urls(capture)[f"{base_url}/crw/goal/frame"]["mime"] == "text/html"
+
+
+def test_fr_crw_19_goal_pages(tmp_path: Path, base_url: str) -> None:
+    options = GOAL_RULES + "    goal: pages\n"
+    result = run(project(tmp_path, f"{base_url}/crw/goal/", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    assert goal_log(result.capture_dir, base_url) == ["", "a", "b", "c", "frame"]
+    skipped = goal_skipped(result.capture_dir, base_url)
+    for name in ("report.pdf", "data.csv", "files/scan.pdf", *GOAL_REQUISITES):
+        assert skipped[name] == "accept_types", name
+
+
+def test_fr_crw_12_dry_run_shows_goal_and_priority(tmp_path: Path, base_url: str) -> None:
+    default = run(project(tmp_path, f"{base_url}/crw/goal/", RULES), tmp_path, dry_run=True)
+    assert default.exit_code == 0 and default.plan
+    rules = default.plan["rules"]
+    assert (rules["goal"], rules["priority"], rules["accept_types"]) == ("replay", "replay", [])
+
+    options = RULES + "    goal: text\n"
+    text = run(project(tmp_path, f"{base_url}/crw/goal/", options), tmp_path, dry_run=True)
+    assert text.exit_code == 0 and text.plan
+    rules = text.plan["rules"]
+    assert rules["goal"] == "text" and rules["accept_types"] == ["document"]
+    assert rules["priority"][:4] == ["page", "frame", "document", "archive"]
+
+    options = RULES + "    goal: text\n    priority: [document, page]\n"
+    own = run(project(tmp_path, f"{base_url}/crw/goal/", options), tmp_path, dry_run=True)
+    assert own.exit_code == 0 and own.plan
+    assert own.plan["rules"]["priority"] == ["document", "page"]
+
+    options = RULES + "    priority: [page, pictures]\n"
+    bad = run(project(tmp_path, f"{base_url}/crw/goal/", options), tmp_path, dry_run=True)
+    assert bad.exit_code == ExitCode.INVALID
+    problem = next(p for p in bad.problems if p.path == "strategy.options.priority")
+    assert "pictures" in problem.message

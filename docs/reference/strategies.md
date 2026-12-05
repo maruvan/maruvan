@@ -355,8 +355,10 @@ Requirements:
 | `remote_encoding` | string | `"auto"` | Encoding of HTML pages: auto, or a label such as windows-1251 (FR-CRW-03). |
 | `ignore_sets` | list of string | `["global", "nosortedindex"]` | Named sets of URL patterns to skip (FR-CRW-04); [] turns them off. |
 | `external_links` | `none` \| `depth1` | `"none"` | depth1: also save pages of other sites linked from the scope (FR-CRW-06). |
-| `skip_types` | list of string | — | Types to skip: video, audio, archive, disk_image, executable, a MIME type such as image/* or an extension such as .iso (FR-CRW-07). |
+| `skip_types` | list of string | — | Types to skip: a category (video, audio, archive, disk_image, executable, document, image, stylesheet, font, script), a MIME type such as image/* or an extension such as .iso (FR-CRW-07). |
 | `accept_types` | list of string | — | If set, only these types are saved besides HTML pages (FR-CRW-07). |
+| `goal` | `replay` \| `content` \| `text` \| `pages` | `"replay"` | What the capture is for: replay (the site as it looks), content (all of it, pages and documents first), text (pages, frames and documents only), pages (HTML only); sets priority and an empty accept_types (FR-CRW-19). |
+| `priority` | string \| list of string \| null | `null` | Queue order: replay (requisites of a page before the next pages), content (pages, frames, documents, then images, media, styles, scripts) or a list of URL classes such as [page, document]; unlisted classes go last. Classes: page, frame, document, archive, image, audio, video, stylesheet, font, script, disk_image, executable, other. Default: from goal (FR-CRW-18). |
 | `stream_limit` | string | `"60s"` | Endless audio and video streams are cut after this time (FR-CRW-07). |
 | `strip_session_ids` | boolean | `true` | Remove session ids such as ;jsessionid= (FR-CRW-08). |
 | `max_retries` | integer | `2` | Deferred retries of timeouts, network errors, retry_statuses (FR-CRW-09). |
