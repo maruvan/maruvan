@@ -1,6 +1,6 @@
 [project]
 name = "maruvan-strategies"
-version = "0.1.0"
+version = "0.1.1"
 description = "Built-in archiving strategies of Maruvan"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -35,7 +35,7 @@ classifiers = [
     "Topic :: System :: Archiving",
     "Typing :: Typed",
 ]
-dependencies = ["maruvan-core==0.1.0"]
+dependencies = ["maruvan-core==0.1.1"]
 
 [project.optional-dependencies]
 # browser strategies (web.page.browser): Playwright drives an installed Chrome or Edge

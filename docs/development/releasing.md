@@ -36,10 +36,10 @@ runtime dependencies and their licenses (NFR-LIC-02).
 
 ## Owner decisions before the first release
 
-- **The repository is private today.** The `[project.urls]` of every package point at
+- **The repository stays public.** The `[project.urls]` of every package point at
   `https://github.com/maruvan/maruvan`, and the README of `maruvan`, the PyPI page of the
-  project, links to its documentation there. Make the repository public before publishing,
-  or change the URLs.
+  project, links to its documentation there. If the repository is ever made private, change
+  the URLs first.
 - **PyPI projects.** The names `maruvan`, `maruvan-core`, `maruvan-strategies` and
   `maruvan-schemas` are registered by the first upload. After it, replace the account-wide
   token with one token per project. Trusted publishing from GitHub Actions is not
@@ -49,7 +49,7 @@ runtime dependencies and their licenses (NFR-LIC-02).
 
 Do these steps in one pull request from `main`.
 
-1. Set the new version, for example `0.1.0`, in the six places listed above, then update
+1. Set the new version, for example `0.1.1`, in the six places listed above, then update
    the lock file:
 
    ```bash
@@ -57,7 +57,7 @@ Do these steps in one pull request from `main`.
    ```
 
 2. In [`CHANGELOG.md`](../../CHANGELOG.md), rename `Unreleased` to the version and the
-   date, for example `## [0.1.0] - 2027-01-15`, and start a new empty `Unreleased`
+   date, for example `## [0.1.1] - 2027-01-15`, and start a new empty `Unreleased`
    section above it. Update the link references at the end of the file.
 
 3. Update the documentation as the release row of the
@@ -140,7 +140,7 @@ Do these steps in one pull request from `main`.
    installing them:
 
    ```bash
-   uv pip install --dry-run --python /tmp/maruvan-release "maruvan[browser,telegram] @ file://$PWD/dist/maruvan-0.1.0-py3-none-any.whl" dist/maruvan_*.whl
+   uv pip install --dry-run --python /tmp/maruvan-release "maruvan[browser,telegram] @ file://$PWD/dist/maruvan-0.1.1-py3-none-any.whl" dist/maruvan_*.whl
    ```
 
 9. Merge the pull request.
@@ -156,7 +156,7 @@ keyring. Never put a token in a project file, a script or a commit.
    not uploaded with the packages:
 
    ```bash
-   uv export --package maruvan --all-extras --no-dev --format cyclonedx1.5 --preview-features sbom-export -q -o /tmp/maruvan-0.1.0.cdx.json
+   uv export --package maruvan --all-extras --no-dev --format cyclonedx1.5 --preview-features sbom-export -q -o /tmp/maruvan-0.1.1.cdx.json
    ```
 
    After step 3, attach it to a GitHub release of the tag.
@@ -183,11 +183,11 @@ keyring. Never put a token in a project file, a script or a commit.
 3. Tag the merged commit and push the tag:
 
    ```bash
-   git tag -a v0.1.0 -m "Maruvan 0.1.0"
+   git tag -a v0.1.1 -m "Maruvan 0.1.1"
    ```
 
    ```bash
-   git push origin v0.1.0
+   git push origin v0.1.1
    ```
 
 4. Check the release from PyPI on a clean machine or user account:

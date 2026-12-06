@@ -13,7 +13,7 @@ compatibility: >-
   extra and an installed Chrome or Edge; WordPress through its REST API needs the wparc tool;
   Telegram through an account needs the telegram extra.
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   describe-schema: "maruvan.describe/1"
 ---
 
