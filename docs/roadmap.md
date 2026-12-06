@@ -6,11 +6,12 @@ interface later. The authoritative plan, with requirement IDs and priorities, is
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-03, release `0.1.0`.
+Last updated: 2026-12-06, release `0.1.1`.
 
 ## Built so far
 
-Release 0.1.0 (2026-12-03, see the [changelog](../CHANGELOG.md)):
+Release 0.1.1 (2026-12-06, see the [changelog](../CHANGELOG.md)), the first one published
+on PyPI; 0.1.0 was prepared but not published:
 
 - **CLI**: `version`, `describe`, `detect`, `project new|validate|export|import`, `run`,
   `captures list|show|queue`, `verify`, `export`, `auth login|add|list|logout`,
@@ -32,6 +33,9 @@ Release 0.1.0 (2026-12-03, see the [changelog](../CHANGELOG.md)):
   normalized entities, atomic finalization with every file synced to disk, resume after
   interruption; `file.http` continues a broken download with HTTP `Range`. `maruvan verify`
   checks packages against their manifests.
+- **Crawls** of whole sites with `web.site.http`: content first with `goal` and `priority`,
+  so a crawl stopped by a limit keeps more pages and documents; a site that stops answering
+  is waited for up to `max_host_outage`, and an interrupted crawl keeps its queue.
 - **Strategies**: `web.site.http`, `web.page.browser`, `file.http`, `cms.wordpress.api`,
   `telegram.channel.preview`, `telegram.channel.mtproto`, `wiki.mediawiki.api`, `wiki.dokuwiki.api`,
   `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql`, `storage.ftp`,
@@ -41,7 +45,8 @@ Release 0.1.0 (2026-12-03, see the [changelog](../CHANGELOG.md)):
 - **Credentials**: browser profiles with a login, TLS client certificates, Telegram
   sessions, and WordPress application passwords and API keys from the environment.
 - **Network**: rate limits, `robots.txt` policy, HTTP and SOCKS5 proxies, TLS settings,
-  timeouts, extra headers, host overrides, bind address, jitter, cookie masking.
+  saving sites with a broken certificate (`--no-tls-verify`), timeouts, extra headers,
+  host overrides, bind address, jitter, cookie masking.
 - **Export**: WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML view that opens without
   Maruvan; a warning about personal data before exports that may hold it.
 - **External tools**: an adapter that runs `readpst`, `wparc` and `ydiskarc` as separate
@@ -50,14 +55,14 @@ Release 0.1.0 (2026-12-03, see the [changelog](../CHANGELOG.md)):
 ## 0.1 — CLI and agent skill
 
 The scope of 0.1 is set by [ADR-0022](adr/0022-release-0-1-scope.md) and
-[ADR-0023](adr/0023-release-0-1-known-limits.md) (in Russian). Release 0.1.0 is prepared;
+[ADR-0023](adr/0023-release-0-1-known-limits.md) (in Russian). Release 0.1.1 is prepared;
 the maintainers still:
 
 - **publish it on PyPI**, so that `uv tool install maruvan` works, and install it on clean
   Windows, macOS and Linux machines;
 - **check Telegram with an account** on a real test account, with the project's own
   `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)). Deferred: on
-  2026-12-03 my.telegram.org did not issue API keys, so 0.1.0 ships with
+  2026-12-03 my.telegram.org did not issue API keys, so 0.1 ships with
   `telegram.channel.mtproto` checked against a simulated Telegram only
   ([ADR-0025](adr/0025-telegram-live-check-after-0-1-0.md)). The steps are in
   [Telegram check on a real account](development/telegram-live-check.md); fixes go into

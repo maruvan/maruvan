@@ -7,6 +7,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-06
+
+The first release published on PyPI. Version 0.1.0 was prepared but never published; 0.1.1
+has everything of 0.1.0 and the changes below, which make crawls of large and unstable
+sites more useful. The scope and the known limits of 0.1 are those of 0.1.0.
+
 ### Added
 
 - **Sites with a broken certificate**: `maruvan detect --no-tls-verify` and
@@ -47,6 +53,8 @@ All notable changes to Maruvan are recorded here. The format follows
   `network.tls_verify`.
 
 ## [0.1.0] - 2026-12-03
+
+Prepared but not published on PyPI; its contents were first published in 0.1.1.
 
 The first release: the command line tool and the agent skill
 ([ADR-0015](docs/adr/0015-cli-first.md)), with the scope of
@@ -107,5 +115,6 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/maruvan/maruvan/releases/tag/v0.1.0
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/maruvan/maruvan/releases/tag/v0.1.1
+[0.1.0]: https://github.com/maruvan/maruvan/commit/0be1b8334cf17c6f8fa9ccebf9d5a7b026ff8f6c

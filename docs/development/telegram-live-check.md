@@ -2,7 +2,7 @@
 
 `telegram.channel.mtproto` is tested against a simulated Telegram (`tests/telegram_fake.py`).
 This page is the manual check on the real Telegram servers that acceptance scenario AC-08
-asks for. Release 0.1.0 shipped without it, because my.telegram.org did not issue API keys
+asks for. Release 0.1 ships without it, because my.telegram.org did not issue API keys
 at the time ([ADR-0025](../adr/0025-telegram-live-check-after-0-1-0.md), in Russian).
 
 The check covers four things:
