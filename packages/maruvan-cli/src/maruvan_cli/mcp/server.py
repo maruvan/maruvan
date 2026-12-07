@@ -125,15 +125,30 @@ class Plan:
     created_at: str
     source: str = ""
     """``target.url`` (secrets masked) or ``target.path`` of the project."""
+    collection: str = DEFAULT_COLLECTION
 
 
 @dataclass
 class Plans:
     by_id: dict[str, Plan] = field(default_factory=dict)
 
-    def add(self, path: Path, sha256: str, plan: dict[str, Any], source: str = "") -> Plan:
+    def add(
+        self,
+        path: Path,
+        sha256: str,
+        plan: dict[str, Any],
+        source: str = "",
+        collection: str = DEFAULT_COLLECTION,
+    ) -> Plan:
         item = Plan(
-            f"pln_{new_ulid()}", path, sha256, str(plan.get("project")), plan, utc_now(), source
+            f"pln_{new_ulid()}",
+            path,
+            sha256,
+            str(plan.get("project")),
+            plan,
+            utc_now(),
+            source,
+            collection,
         )
         self.by_id[item.plan_id] = item
         return item
@@ -431,7 +446,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
         return await _call(body, report=True)
 
-    @tool("validate_project", "Validate a project", read_only=False, idempotent=True)
+    @tool("validate_project", "Validate a project", read_only=True)
     async def validate_project_tool(
         project: str | None = None, text: str | None = None, collection: str | None = None
     ) -> CallToolResult:
@@ -536,7 +551,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         return await _call(body)
 
     async def confirm(
-        project: str, dry_run: bool, plan_id: str | None, collection: str | None, ctx: Ctx
+        project: str,
+        dry_run: bool,
+        plan_id: str | None,
+        fresh: bool,
+        collection: str | None,
+        ctx: Ctx,
     ) -> Elicit[Confirmation] | Gate:
         """Ask the user before a capture, or say why no question is needed (FR-AGT-23)."""
         if dry_run:
@@ -546,19 +566,31 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             plan = plans.check(plan_id, path)
         except MaruvanError as exc:
             return Gate("refused", exit_code=int(exc.exit_code), message=str(exc))
-        size = (plan.plan.get("estimate") or {}).get("bytes")
+        size, what = _expected_bytes(plan.plan)
         _, max_bytes = thresholds()
-        too_big = isinstance(size, int) and size > max_bytes
+        # a capture of unknown size with no byte limit is as big as the source (FR-AGT-08)
+        too_big = size is None or size > max_bytes
+        starts_over = fresh and _interrupted(storage, plan)
         if _can_elicit(ctx):
-            return Elicit(_question(plan, storage.root, too_big), Confirmation)
+            question = _question(plan, storage.root, too_big, starts_over=starts_over)
+            return Elicit(question, Confirmation)
         if too_big:
+            if size is None:
+                reason = (
+                    "the size of this capture is not known in advance and no max_bytes or "
+                    "max_total_bytes limit caps it, so it needs the user's confirmation"
+                )
+            else:
+                reason = (
+                    f"{what} is {human_bytes(size)}, more than the limit of "
+                    f"{human_bytes(max_bytes)} that needs the user's confirmation"
+                )
             return Gate(
                 "refused",
                 message=(
-                    f"the estimate is {human_bytes(size or 0)}, more than the limit of "
-                    f"{human_bytes(max_bytes)} that needs the user's confirmation, and this "
-                    "client cannot ask the user (no elicitation); nothing was run. The user "
-                    f"can run it in a terminal: maruvan run {path}"
+                    f"{reason}, and this client cannot ask the user (no elicitation); nothing "
+                    "was run. The user can run it in a terminal: maruvan run "
+                    f"{path}{' --fresh' if fresh else ''}"
                 ),
             )
         return Gate("client", plan=plan)
@@ -606,7 +638,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 path = _project_file(storage, roots, project, collection)
                 plan, confirmed_by = plans.check(plan_id, path), "user"
             job = await jobs.start(
-                plan.path, plan.project, plan.plan_id, fresh=fresh, policy=policy
+                plan.path,
+                plan.project,
+                plan.plan_id,
+                collection=plan.collection,
+                fresh=fresh,
+                policy=policy,
             )
             return {
                 **_job_document(job, 0),
@@ -634,7 +671,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         document = result.to_dict()
         if result.exit_code != ExitCode.OK or result.plan is None:
             raise _Refusal(result.exit_code, result.message or "the dry run failed", document)
-        plan = plans.add(path, digest, result.plan, _source(path))
+        plan = plans.add(path, digest, result.plan, *_target(path))
         return {
             **document,
             "path": str(path),
@@ -856,15 +893,41 @@ def _register(storage: Storage, text: str, *, replace: bool) -> dict[str, Any]:
     }
 
 
-def _source(path: Path) -> str:
-    """What a project saves, for the question to the user: its URL or local path."""
+def _target(path: Path) -> tuple[str, str]:
+    """What a project saves, for the question to the user (its URL or local path), and
+    its collection."""
     try:
-        target = load_project(path).data.get("target") or {}
+        data = load_project(path).data
     except ProjectFileError:
-        return ""
+        return "", DEFAULT_COLLECTION
+    target = data.get("target") or {}
+    collection = str(data.get("collection") or DEFAULT_COLLECTION)
     if target.get("url"):
-        return mask_url(str(target["url"]))
-    return str(target.get("path") or "")
+        return mask_url(str(target["url"])), collection
+    return str(target.get("path") or ""), collection
+
+
+def _expected_bytes(plan: dict[str, Any]) -> tuple[int | None, str]:
+    """The size a capture can reach: its estimate, else its byte limit, else unknown."""
+    size = (plan.get("estimate") or {}).get("bytes")
+    if isinstance(size, int) and not isinstance(size, bool):
+        return size, "the estimate"
+    limits = plan.get("limits") or {}
+    caps = {
+        key: value
+        for key in ("max_bytes", "max_total_bytes")
+        if isinstance(value := limits.get(key), int) and not isinstance(value, bool)
+    }
+    if not caps:
+        return None, ""
+    key = min(caps, key=caps.__getitem__)
+    return caps[key], f"the {key} limit"
+
+
+def _interrupted(storage: Storage, plan: Plan) -> bool:
+    """The project has an interrupted capture that ``fresh`` would set aside."""
+    captures = storage.project_dir(plan.collection, plan.project) / "captures"
+    return captures.is_dir() and any(captures.glob("*.partial"))
 
 
 def _sha256(path: Path) -> str:
@@ -891,7 +954,7 @@ def _can_elicit(ctx: Ctx) -> bool:
     return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
 
 
-def _question(plan: Plan, storage_root: Path, too_big: bool) -> str:
+def _question(plan: Plan, storage_root: Path, too_big: bool, *, starts_over: bool = False) -> str:
     """The text of the confirmation; the same for the same plan (it is matched by digest)."""
     document = plan.plan
     estimate = document.get("estimate") or {}
@@ -919,8 +982,18 @@ def _question(plan: Plan, storage_root: Path, too_big: bool) -> str:
                 "A capture stopped by a limit ends as partial and is not continued: the next "
                 f"run, even with a higher limit, starts a new capture from {start}."
             )
+    if starts_over:
+        lines.append(
+            "Starts over: the interrupted capture is kept as .abandoned and not continued."
+        )
     if too_big:
-        lines.append("This is more than the size that always needs your confirmation.")
+        if _expected_bytes(document)[0] is None:
+            lines.append(
+                "Its size is not known in advance and no byte limit caps it, so it always "
+                "needs your confirmation."
+            )
+        else:
+            lines.append("This is more than the size that always needs your confirmation.")
     for warning in document.get("warnings") or []:
         lines.append(f"Warning: {warning}")
     lines.append(f"Project file: {plan.path}")

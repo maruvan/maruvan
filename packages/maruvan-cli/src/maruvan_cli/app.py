@@ -104,6 +104,7 @@ from .console import (
     human_duration,
     reset_logging,
 )
+from .parent import stop_when_stdin_closes
 
 app = typer.Typer(
     name="maruvan",
@@ -294,6 +295,7 @@ def run(
     printed to stderr; -v shows every saved URL, --debug also HTTP requests and
     tracebacks, -q only errors.
     """
+    stop_when_stdin_closes()  # only under the MCP server (ADR-0028)
     if progress not in (None, "text", "json", "none"):
         typer.echo("--progress accepts only: text, json, none", err=True)
         raise typer.Exit(int(ExitCode.USAGE))

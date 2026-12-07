@@ -41,10 +41,10 @@ READ_TOOLS = {
     "capture_queue",
     "verify_capture",
     "job_status",
+    "validate_project",  # reads a project; listed with the writing ones in FR-AGT-22
 }
 WRITE_TOOLS = {
     "detect",
-    "validate_project",
     "create_project",
     "run_project",
     "cancel_job",
@@ -332,6 +332,81 @@ def test_question_lists_limits_that_stop_a_capture(tmp_path: Path, base_url: str
     text = server_module._question(crawl, tmp_path, too_big=False)
     assert "Limits: max_pages 50, max_duration 2h." in text
     assert "even with a higher limit, starts a new capture from the first page" in text
+
+
+def test_fr_agt_08_unknown_size_is_bounded_by_a_limit_or_needs_the_user(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a byte estimate the byte limit is the size; without either the capture
+    never runs on the client's approval alone (FR-AGT-08, FR-AGT-23)."""
+    real_run = server_module.run_project
+
+    def no_estimate(request: Any) -> Any:  # like a crawl: the size is unknown in advance
+        result = real_run(request)
+        if result.plan is not None:
+            result.plan["estimate"]["bytes"] = None
+        return result
+
+    monkeypatch.setattr(server_module, "run_project", no_estimate)
+    asked: list[str] = []
+
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as c:
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            refused = await failing(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert refused["exit_code"] == ExitCode.USAGE
+            assert "not known in advance" in refused["message"], refused
+            assert "maruvan run" in refused["message"]
+
+            await call(
+                c,
+                "create_project",
+                url=f"{base_url}/file.bin",
+                name="capped",
+                options={"max_bytes": "2MB"},
+            )
+            plan = await call(c, "run_project", project="capped", dry_run=True)
+            started = await call(c, "run_project", project="capped", plan_id=plan["plan_id"])
+            assert started["confirmed_by"] == "client"
+            assert (await wait_job(c, started["job_id"]))["state"] == "completed"
+
+            monkeypatch.setitem(describe_module.DEFAULTS, "batch_confirm_bytes", 1000)
+            refused = await failing(c, "run_project", project="capped", plan_id=plan["plan_id"])
+            assert f"the max_bytes limit is {human_bytes(2_000_000)}" in refused["message"]
+        server = build_server(config(tmp_path))
+        async with Client(server, elicitation_callback=answer("decline", asked=asked)) as c:
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            await failing(c, "run_project", project="report", plan_id=plan["plan_id"])
+
+    anyio.run(scenario)
+    assert "Its size is not known in advance" in asked[0]
+    assert server_module._expected_bytes({"estimate": {"bytes": 5}}) == (5, "the estimate")
+    limits = {"max_bytes": 9, "max_total_bytes": 7, "max_file_bytes": 1}
+    assert server_module._expected_bytes({"limits": limits}) == (7, "the max_total_bytes limit")
+    assert server_module._expected_bytes({"limits": {"max_pages": 5}}) == (None, "")
+
+
+def test_fr_agt_23_question_says_fresh_starts_over(tmp_path: Path, base_url: str) -> None:
+    """`fresh` with an interrupted capture is in the question the user answers."""
+    asked: list[str] = []
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path))
+        async with Client(server, elicitation_callback=answer("decline", asked=asked)) as c:
+            created = await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            run = {"project": "report", "plan_id": plan["plan_id"]}
+            await failing(c, "run_project", **run, fresh=True)  # nothing to set aside yet
+            captures = Path(created["project"]["path"]).parent / "captures"
+            (captures / "20261207T000000Z-cap_1.partial").mkdir(parents=True)
+            await failing(c, "run_project", **run)
+            await failing(c, "run_project", **run, fresh=True)
+
+    anyio.run(scenario)
+    nothing, resume, fresh = asked
+    assert "Starts over" not in nothing and "Starts over" not in resume
+    assert "Starts over: the interrupted capture is kept as .abandoned" in fresh
 
 
 def test_cancel_keeps_resumable_capture(tmp_path: Path, base_url: str) -> None:

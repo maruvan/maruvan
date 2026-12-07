@@ -23,6 +23,27 @@ All notable changes to Maruvan are recorded here. The format follows
   `max_pages`, `max_bytes`, `max_duration` and the others that are set (FR-JOB-08).
 - MIT-0 is added to the license allow-list: `cffi`, a dependency of the MCP SDK, uses it.
 
+### Fixed
+
+Fixes of the unreleased MCP server, from the review of its first version
+([ADR-0028](docs/adr/0028-mcp-server.md)):
+
+- `cancel_job` no longer hangs when a capture leaves a process behind (a browser driver,
+  an external tool) that keeps its output open. A capture that does not stop in 30 seconds
+  is killed together with the processes it started, and a job ends when `maruvan run`
+  ends, not when its output does (FR-JOB-06).
+- A capture that has already ended is not reported as `cancelled` when a cancel comes
+  late: a completed capture stays `completed`, so the agent does not run it again.
+- A capture whose server is gone (killed, crashed) stops like a cancel and keeps its
+  resumable state, instead of downloading for nobody and holding the project's lock.
+- A client without elicitation can no longer start a capture of unknown size, such as a
+  crawl, on its own approval. Without a byte estimate the size is the `max_bytes` or
+  `max_total_bytes` limit; without either, the user has to confirm (FR-AGT-08, FR-AGT-23).
+- The confirmation question says when `fresh` sets aside an interrupted capture instead
+  of continuing it.
+- Projects with the same name in two collections can run at the same time (FR-PRJ-14).
+- `validate_project` is a reading tool: `--read-only` keeps it (FR-AGT-25).
+
 ## [0.1.2] - 2026-12-07
 
 A fix of the agent skill. The skill is copied from `integrations/agent/skill/` of the
