@@ -1,7 +1,7 @@
 """Check the licenses of the runtime dependencies against ADR-0001 (NFR-LIC-02, NFR-LIC-03).
 
 The script walks the dependencies of the installed `maruvan` distribution with its extras
-`browser` and `telegram`, reads the license of every package from its metadata
+`browser`, `telegram` and `mcp`, reads the license of every package from its metadata
 (License-Expression, then License, then the license classifiers), turns it into an SPDX
 expression and checks it against the allow-list of ADR-0001. Environment markers are
 evaluated for Linux, macOS and Windows and the supported Python versions, so the result
@@ -33,13 +33,15 @@ from packaging.utils import NormalizedName, canonicalize_name
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "packages" / "maruvan-cli" / "THIRD_PARTY_LICENSES"
 ROOT_DISTRIBUTION = "maruvan"
-EXTRAS = ("browser", "telegram")
+EXTRAS = ("browser", "telegram", "mcp")
 OWN = frozenset({"maruvan", "maruvan-core", "maruvan-schemas", "maruvan-strategies"})
 
-# ADR-0001, decision 3: licenses of dependencies imported or linked by Maruvan code.
+# ADR-0001, decision 3: licenses of dependencies imported or linked by Maruvan code;
+# MIT-0 added by ADR-0028 (cffi, a dependency of the MCP SDK).
 ALLOWED = frozenset(
     {
         "MIT",
+        "MIT-0",
         "BSD-2-Clause",
         "BSD-3-Clause",
         "Apache-2.0",
@@ -58,6 +60,7 @@ ALLOWED = frozenset(
 # package that is not installed here are not walked, so list only packages without any.
 OVERRIDES: dict[str, str] = {
     "colorama": "BSD-3-Clause",  # typer needs it on Windows only
+    "pywin32": "PSF-2.0",  # the MCP SDK needs it on Windows only
 }
 
 # Values of the License field that are not SPDX identifiers, lower case.
@@ -117,7 +120,7 @@ Third-party software used by Maruvan
 ====================================
 
 Installing the maruvan package also installs the Python packages listed below; the
-extras `browser` and `telegram` add the packages marked with their name. Each package is
+extras `browser`, `telegram` and `mcp` add the packages marked with their name. Each package is
 distributed under its own license, named here as an SPDX expression; the license texts
 come with the packages. Maruvan's own code is licensed under MIT OR Apache-2.0.
 

@@ -51,8 +51,10 @@ The content of a finished capture is described in
 **Planned (0.2):** the full layout of the
 [specification](../02-technical-specification.md) (section 9.1, in Russian) adds a catalog
 database `maruvan.db` with backups, a search index and shared `blobs/` for deduplication
-across captures. `exports/` and `trash/` are planned too. See the
-[roadmap](../roadmap.md).
+across captures, and `trash/`. See the [roadmap](../roadmap.md).
+
+`exports/` holds the exports made by the `export_capture` tool of the
+[MCP server](mcp.md); `maruvan export` writes where `-o` says, or in the current folder.
 
 ## Writing outside the storage
 

@@ -1558,9 +1558,54 @@ def tools_status(
     raise typer.Exit(code)
 
 
+@app.command("mcp")
+def mcp_command(
+    transport: Annotated[
+        str, typer.Option("--transport", help="stdio; http is planned for 0.2.")
+    ] = "stdio",
+    read_only: Annotated[
+        bool, typer.Option("--read-only", help="Only the tools that read (FR-AGT-25).")
+    ] = False,
+    max_jobs: Annotated[
+        int, typer.Option("--max-jobs", min=1, help="Captures running at the same time.")
+    ] = 2,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Run the MCP server for AI agents over stdio (FR-AGT-20, ADR-0028).
+
+    An MCP client (Claude Code, Claude Desktop, another agent) starts this command and
+    talks to it on stdin and stdout. Its tools detect links, create projects, make dry
+    runs, run captures as jobs after a dry run and the user's confirmation, and verify
+    and export captures; nothing deletes data or handles credentials. Needs the extra:
+    maruvan[mcp]. --json applies only to errors before the server starts.
+    """
+    from .mcp import INSTALL_HINT, sdk_available
+
+    if transport != "stdio":
+        problem = "--transport accepts only stdio; the local HTTP transport is planned for 0.2"
+        raise _fail(UsageError(problem), json_output)
+    if not sdk_available():
+        problem = f"the MCP server needs the mcp extra: {INSTALL_HINT}"
+        raise _fail(ExtraMissing(problem), json_output)
+    from .mcp.server import ServerConfig, serve
+
+    root = (storage or default_storage_root()).expanduser().resolve()
+    serve(ServerConfig(storage_root=root, read_only=read_only, max_jobs=max_jobs))
+
+
+class ExtraMissing(MaruvanError):
+    """An optional part of maruvan is not installed: a person installs it (FR-TOOL-07)."""
+
+    exit_code = ExitCode.NEEDS_ACCESS
+
+
 def main() -> None:
     # SIGTERM behaves like Ctrl+C: strategies save their state and the next run resumes
     signal.signal(signal.SIGTERM, _terminate)
+    if sys.platform == "win32":
+        # Ctrl+Break from the MCP server's cancel_job (ADR-0028) stops a run the same way
+        signal.signal(signal.SIGBREAK, _terminate)
     try:
         app()
     except KeyboardInterrupt:

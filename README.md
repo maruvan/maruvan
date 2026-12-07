@@ -26,8 +26,8 @@ maruvan run project.yaml
 ```
 
 > **Status: early development.** The `maruvan` command line tool works today with
-> 18 built-in strategies, and so does the agent skill. The MCP server and the graphical
-> interface are planned; see the [roadmap](docs/roadmap.md). Formats and options may still
+> 18 built-in strategies, and so does the agent skill. The MCP server is in the development
+> version of 0.2; the graphical interface is planned. See the [roadmap](docs/roadmap.md). Formats and options may still
 > change before 1.0.
 
 ## Key features

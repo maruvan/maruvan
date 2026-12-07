@@ -75,8 +75,16 @@ limits of the strategy options), and crawls of about a million URLs are not guar
 
 ## 0.2 — agents and monitoring
 
-- **MCP server** and a **Claude Code plugin** with an `/archive` command; a skill archive
-  for Claude.ai.
+In the development version already:
+
+- **MCP server** `maruvan mcp` over stdio ([ADR-0028](adr/0028-mcp-server.md)): describe,
+  detect, projects, dry runs and captures as jobs after the user's confirmation, verify
+  and export. See [MCP server](reference/mcp.md).
+
+Planned:
+
+- A local HTTP transport and the `search` and `get_entity` tools of the MCP server.
+- A **Claude Code plugin** with an `/archive` command; a skill archive for Claude.ai.
 - A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
   rebuilding the catalog (`reindex`).
 - **Search** within a project.

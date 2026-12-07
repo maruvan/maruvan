@@ -1,0 +1,499 @@
+"""MCP server ``maruvan mcp`` (FR-AGT-20…25, AC-19, ADR-0028).
+
+The server runs in process with the client of the MCP SDK, in both eras of the protocol:
+the ``initialize`` handshake (``legacy``) and the stateless 2026-07-28 revision. Captures
+run as real ``maruvan run`` processes against the local HTTP server; nothing leaves the
+machine.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import time
+from collections.abc import Awaitable, Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import anyio
+import pytest
+from mcp import Client, StdioServerParameters
+from mcp.client.context import ClientRequestContext
+from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult
+from typer.testing import CliRunner
+
+from http_server import FILE_BODY, Handler, RangeRule, serve
+from maruvan_cli.app import app
+from maruvan_cli.console import human_bytes
+from maruvan_cli.mcp import server as server_module
+from maruvan_cli.mcp.server import Plan, ServerConfig, build_server
+from maruvan_core import describe as describe_module
+from maruvan_core.exitcodes import ExitCode
+
+MODES = ("legacy", "2026-07-28")
+READ_TOOLS = {
+    "describe",
+    "list_projects",
+    "get_project",
+    "list_captures",
+    "get_capture_manifest",
+    "capture_queue",
+    "verify_capture",
+    "job_status",
+}
+WRITE_TOOLS = {
+    "detect",
+    "validate_project",
+    "create_project",
+    "run_project",
+    "cancel_job",
+    "export_capture",
+}
+
+Elicit = Callable[[ClientRequestContext, ElicitRequestParams], Awaitable[ElicitResult]]
+
+
+@pytest.fixture(scope="module")
+def base_url() -> Iterator[str]:
+    with serve() as url:
+        yield url
+
+
+def answer(action: str, start: bool = True, asked: list[str] | None = None) -> Elicit:
+    async def callback(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
+        if asked is not None:
+            asked.append(params.message)
+        content = {"start": start} if action == "accept" else None
+        return ElicitResult(action=action, content=content)  # type: ignore[arg-type]
+
+    return callback
+
+
+def config(tmp_path: Path, **kwargs: Any) -> ServerConfig:
+    return ServerConfig(storage_root=tmp_path / "storage", cancel_grace=20.0, **kwargs)
+
+
+def data(result: CallToolResult) -> dict[str, Any]:
+    assert result.structured_content is not None, result.content
+    text = result.content[0].text  # type: ignore[union-attr]
+    assert json.loads(text) == result.structured_content
+    return result.structured_content
+
+
+async def call(client: Client, tool: str, **arguments: Any) -> dict[str, Any]:
+    result = await client.call_tool(tool, arguments)
+    document = data(result)
+    assert not result.is_error, document
+    return document
+
+
+async def failing(client: Client, tool: str, **arguments: Any) -> dict[str, Any]:
+    result = await client.call_tool(tool, arguments)
+    assert result.is_error, data(result)
+    return data(result)
+
+
+async def wait_job(client: Client, job_id: str, timeout: float = 60) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while True:
+        status = await call(client, "job_status", job_id=job_id, wait_seconds=5)
+        if status["state"] != "running" or time.monotonic() > deadline:
+            return status
+
+
+def file_project(client: Client, base_url: str, name: str = "report") -> Awaitable[dict[str, Any]]:
+    return call(client, "create_project", url=f"{base_url}/file.bin", name=name)
+
+
+def test_tools_are_those_of_the_spec(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        assert set(tools) == READ_TOOLS | WRITE_TOOLS
+        for name, tool in tools.items():
+            assert tool.annotations is not None
+            assert tool.annotations.destructive_hint is False  # no deletion (FR-AGT-22)
+            assert tool.annotations.read_only_hint is (name in READ_TOOLS)
+            assert tool.description
+            assert not {"ctx", "confirmation"} & set(tool.input_schema.get("properties", {}))
+        assert "confirmation" not in json.dumps(tools["run_project"].input_schema)
+        async with Client(build_server(config(tmp_path, read_only=True))) as client:
+            names = {tool.name for tool in (await client.list_tools()).tools}
+        assert names == READ_TOOLS  # FR-AGT-25
+
+    anyio.run(scenario)
+
+
+def test_describe_summary_and_one_strategy(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as client:
+            summary = await call(client, "describe")
+            one = await call(client, "describe", strategy="file.http")
+            full = await call(client, "describe", full=True)
+            missing = await failing(client, "describe", strategy="no.such")
+        assert summary["maruvan_version"] and summary["exit_codes"]
+        assert all("options_schema" not in s for s in summary["strategies"])
+        assert one["strategy"]["id"] == "file.http" and one["strategy"]["options_schema"]
+        assert all("options_schema" in s for s in full["strategies"])
+        assert missing["exit_code"] == ExitCode.USAGE
+
+    anyio.run(scenario)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_describe_detect_project_dry_run_run(tmp_path: Path, base_url: str, mode: str) -> None:
+    """AC-19: create and run a project after a dry run and the user's confirmation."""
+    asked: list[str] = []
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path))
+        reply = answer("accept", asked=asked)
+        async with Client(server, mode=mode, elicitation_callback=reply) as c:
+            await call(c, "describe")
+            detected = await call(c, "detect", urls=[f"{base_url}/file.bin"])
+            assert detected["results"][0]["candidates"][0]["strategies"]
+            created = await file_project(c, base_url)
+            assert created["project"]["name"] == "report" and created["strategy"] == "file.http"
+            assert created["project"]["id"].startswith("prj_")
+
+            refused = await failing(c, "run_project", project="report")
+            assert refused["exit_code"] == ExitCode.USAGE and "dry run" in refused["message"]
+            assert not asked
+
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            assert plan["plan"]["strategy"] == "file.http"
+            assert plan["plan"]["estimate"]["bytes"] == len(FILE_BODY)
+            assert plan["plan_id"].startswith("pln_")
+            assert not list((tmp_path / "storage").rglob("maruvan.json"))  # nothing saved
+
+            started = await call(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert started["state"] == "running" and started["confirmed_by"] == "user"
+            assert len(asked) == 1 and "report" in asked[0] and "file.http" in asked[0]
+            assert f"Source: {base_url}/file.bin" in asked[0]
+
+            status = await wait_job(c, started["job_id"])
+            assert status["state"] == "completed", status
+            assert status["exit_code"] == 0
+            assert any(e["event"] == "finished" for e in status["events"])
+            capture = Path(status["capture"])
+            assert (capture / "maruvan.json").exists()
+
+            projects = await call(c, "list_projects")
+            assert [p["name"] for p in projects["items"]] == ["report"]
+            assert projects["items"][0]["captures"] == 1
+            shown = await call(c, "get_project", project="report")
+            assert "file.http" in shown["text"]
+            captures = await call(c, "list_captures", project="report")
+            assert captures["items"][0]["status"] == "complete"
+            manifest = await call(c, "get_capture_manifest", capture="report")
+            assert manifest["manifest"]["strategy"]["id"] == "file.http"
+            verified = await call(c, "verify_capture", targets=["report"])
+            assert verified["valid"] is True and verified["exit_code"] == 0
+            exported = await call(c, "export_capture", capture="report", format="bagit")
+            assert Path(exported["path"]).parent == tmp_path / "storage" / "exports"
+            assert Path(exported["path"]).stat().st_size == exported["bytes"]
+
+    anyio.run(scenario)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_user_declines(tmp_path: Path, base_url: str, mode: str) -> None:
+    async def scenario() -> None:
+        for reply in (answer("decline"), answer("cancel"), answer("accept", start=False)):
+            server = build_server(config(tmp_path))
+            async with Client(server, mode=mode, elicitation_callback=reply) as c:
+                await call(c, "create_project", url=f"{base_url}/file.bin", replace=True)
+                plan = await call(c, "run_project", project="file-bin", dry_run=True)
+                refused = await failing(
+                    c, "run_project", project="file-bin", plan_id=plan["plan_id"]
+                )
+                assert refused["exit_code"] == ExitCode.USAGE
+                assert "did not confirm" in refused["message"]
+        assert not list((tmp_path / "storage").rglob("captures"))
+
+    anyio.run(scenario)
+
+
+def test_changed_project_needs_new_dry_run(tmp_path: Path, base_url: str) -> None:
+    async def scenario() -> None:
+        server = build_server(config(tmp_path))
+        async with Client(server, elicitation_callback=answer("accept")) as c:
+            created = await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            path = Path(created["project"]["path"])
+            path.write_text(path.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8")
+            refused = await failing(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert "changed after the dry run" in refused["message"]
+            other = await failing(c, "run_project", project="report", plan_id="pln_unknown")
+            assert "no plan" in other["message"]
+
+    anyio.run(scenario)
+
+
+def test_project_file_path_and_folder(tmp_path: Path, base_url: str) -> None:
+    project = tmp_path / "work" / "project.yaml"
+    project.parent.mkdir()
+    project.write_text(
+        'maruvan: "1.0"\nkind: project\nname: by-path\ntitle: A file\n'
+        f"description: A file.\ntarget:\n  url: {base_url}/file.bin\nstrategy:\n  id: file.http\n",
+        encoding="utf-8",
+    )
+
+    secret = tmp_path / "elsewhere" / "settings.yaml"
+    secret.parent.mkdir()
+    secret.write_text("name: not-a-project-SECRET\n", encoding="utf-8")
+    notes = tmp_path / "work" / "notes.txt"
+    notes.write_text("kind: project\n", encoding="utf-8")
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path, project_roots=(project.parent,)))
+        async with Client(server) as c:
+            # tools read project files only in the working folder or the storage
+            outside = await failing(c, "validate_project", project=str(secret))
+            assert "outside the folders" in outside["message"]
+            assert "SECRET" not in json.dumps(outside)
+            other = await failing(c, "run_project", project=str(notes), dry_run=True)
+            assert "not a project file" in other["message"]
+            valid = await call(c, "validate_project", project=str(project))
+            assert valid["valid"] is True
+            plan = await call(c, "run_project", project=str(project), dry_run=True)
+            assert plan["path"] == str(project.resolve())
+            folder = await failing(c, "run_project", project=str(project.parent), dry_run=True)
+            assert folder["exit_code"] == ExitCode.USAGE and "folder" in folder["message"]
+            # a client without elicitation: its own approval of the call confirms (FR-AGT-23)
+            started = await call(c, "run_project", project=str(project), plan_id=plan["plan_id"])
+            assert started["confirmed_by"] == "client"
+            status = await wait_job(c, started["job_id"])
+            assert status["state"] == "completed", status
+
+    anyio.run(scenario)
+
+
+def test_size_above_threshold_needs_the_user(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-AGT-08 through MCP: a big estimate is never run on the client's approval alone."""
+    monkeypatch.setitem(describe_module.DEFAULTS, "batch_confirm_bytes", 1000)
+    asked: list[str] = []
+
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as c:
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            refused = await failing(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert refused["exit_code"] == ExitCode.USAGE and "terminal" in refused["message"]
+        server = build_server(config(tmp_path))
+        async with Client(server, elicitation_callback=answer("accept", asked=asked)) as c:
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            started = await call(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert "always needs your confirmation" in asked[0]
+            assert (await wait_job(c, started["job_id"]))["state"] == "completed"
+
+    anyio.run(scenario)
+
+
+def test_question_lists_limits_that_stop_a_capture(tmp_path: Path, base_url: str) -> None:
+    """ADR-0028 5.3: the limits of the plan, and that a stopped capture is not continued."""
+    asked: list[str] = []
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path))
+        async with Client(server, elicitation_callback=answer("decline", asked=asked)) as c:
+            await call(
+                c,
+                "create_project",
+                url=f"{base_url}/file.bin",
+                name="capped",
+                options={"max_bytes": "2MB"},
+            )
+            plan = await call(c, "run_project", project="capped", dry_run=True)
+            assert plan["plan"]["limits"] == {"max_bytes": 2_000_000}
+            await failing(c, "run_project", project="capped", plan_id=plan["plan_id"])
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            assert plan["plan"]["limits"] == {}
+            await failing(c, "run_project", project="report", plan_id=plan["plan_id"])
+
+    anyio.run(scenario)
+    capped, unlimited = asked
+    assert f"Limits: max_bytes {human_bytes(2_000_000)}." in capped
+    assert "is not continued" in capped and "from the beginning" in capped
+    assert "Limits" not in unlimited and "is not continued" not in unlimited
+
+    crawl = Plan(
+        "pln_1",
+        tmp_path / "site.yaml",
+        "0" * 64,
+        "site",
+        {"strategy": "web.site.http", "limits": {"max_pages": 50, "max_duration": "2h"}},
+        "2026-12-07T00:00:00Z",
+    )
+    text = server_module._question(crawl, tmp_path, too_big=False)
+    assert "Limits: max_pages 50, max_duration 2h." in text
+    assert "even with a higher limit, starts a new capture from the first page" in text
+
+
+def test_cancel_keeps_resumable_capture(tmp_path: Path, base_url: str) -> None:
+    """cancel_job stops like Ctrl+C; the next run continues the download (FR-JOB-06)."""
+    rule = RangeRule(delay=0.25)
+    Handler.range_rules["mcp-cancel"] = rule
+    url = f"{base_url}/range/mcp-cancel/data.bin"
+    progress: list[float] = []
+
+    async def on_progress(value: float, total: float | None, message: str | None) -> None:
+        progress.append(value)
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path))
+        async with Client(server, elicitation_callback=answer("accept")) as c:
+            await call(c, "create_project", url=url, name="slow")
+            plan = await call(c, "run_project", project="slow", dry_run=True)
+            started = await call(c, "run_project", project="slow", plan_id=plan["plan_id"])
+            again = await failing(c, "run_project", project="slow", plan_id=plan["plan_id"])
+            assert again["exit_code"] == ExitCode.CONFLICT
+            result = await c.call_tool(
+                "job_status",
+                {"job_id": started["job_id"], "wait_seconds": 3},
+                progress_callback=on_progress,
+            )
+            assert data(result)["state"] == "running"
+            assert progress and progress == sorted(progress)
+            cancelled = await call(c, "cancel_job", job_id=started["job_id"])
+            assert cancelled["state"] == "cancelled", cancelled
+            partials = list((tmp_path / "storage").rglob("*.partial"))
+            assert len(partials) == 1
+
+            rule.delay = 0.0
+            resumed = await call(c, "run_project", project="slow", plan_id=plan["plan_id"])
+            status = await wait_job(c, resumed["job_id"])
+            assert status["state"] == "completed", status
+        assert any(seen["range"] for seen in rule.seen)  # continued with HTTP Range
+
+    anyio.run(scenario)
+
+
+def test_create_project_conflict_and_invalid_text(tmp_path: Path, base_url: str) -> None:
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as c:
+            await file_project(c, base_url)
+            conflict = await failing(c, "create_project", url=f"{base_url}/file.bin", name="report")
+            assert conflict["exit_code"] == ExitCode.CONFLICT
+            replaced = await call(
+                c, "create_project", url=f"{base_url}/file.bin", name="report", replace=True
+            )
+            assert replaced["project"]["name"] == "report"
+            invalid = await failing(c, "create_project", text="maruvan: '1.0'\nkind: project\n")
+            assert invalid["exit_code"] == ExitCode.INVALID and invalid["problems"]
+            report = await call(c, "validate_project", text="maruvan: '1.0'\nkind: project\n")
+            assert report["valid"] is False and report["exit_code"] == ExitCode.INVALID
+            both = await failing(c, "create_project", url="x", text="y")
+            assert both["exit_code"] == ExitCode.USAGE
+
+    anyio.run(scenario)
+
+
+def test_ambiguous_choice_lists_strategies(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maruvan_core.drafts import AmbiguousChoice
+
+    def ambiguous(detection: dict[str, Any], **kwargs: Any) -> Any:
+        candidate = {
+            **detection["candidates"][0],
+            "strategies": [
+                {"strategy_id": "file.http", "recommended": True},
+                {"strategy_id": "file.other", "recommended": False},
+            ],
+        }
+        raise AmbiguousChoice("several strategies apply", candidate)
+
+    monkeypatch.setattr(server_module, "choose", ambiguous)
+
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as c:
+            refused = await failing(c, "create_project", url=f"{base_url}/file.bin")
+        assert refused["exit_code"] == ExitCode.USAGE
+        assert [s["strategy"] for s in refused["choices"]] == ["file.http", "file.other"]
+
+    anyio.run(scenario)
+
+
+def test_untrusted_content_is_apart(tmp_path: Path, base_url: str) -> None:
+    """FR-AGT-24: what the source says is under `untrusted`, not among service fields."""
+
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as c:
+            detected = await call(c, "detect", urls=[f"{base_url}/site/"])
+        candidates = detected["results"][0]["candidates"]
+        assert candidates and all("title" not in c for c in candidates)
+        titles = {k: v for k, v in detected.get("untrusted", {}).items() if k.endswith(".title")}
+        assert titles and detected["untrusted_note"]
+
+    anyio.run(scenario)
+
+
+def test_unknown_job_and_paging(tmp_path: Path, base_url: str) -> None:
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as c:
+            missing = await failing(c, "job_status", job_id="job_missing")
+            assert missing["exit_code"] == ExitCode.USAGE
+            for name in ("a1", "a2", "a3"):
+                await file_project(c, base_url, name)
+            first = await call(c, "list_projects", limit=2)
+            second = await call(c, "list_projects", limit=2, cursor=first["next_cursor"])
+        assert [p["name"] for p in first["items"]] == ["a1", "a2"]
+        assert [p["name"] for p in second["items"]] == ["a3"] and second["next_cursor"] is None
+
+    anyio.run(scenario)
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_stdio_command(tmp_path: Path, base_url: str, mode: str) -> None:
+    """``maruvan mcp`` over stdio, as Claude Code starts it: the whole flow (FR-AGT-20)."""
+    command = [sys.executable, "-m", "maruvan_cli", "mcp", "--storage", str(tmp_path / "storage")]
+    asked: list[str] = []
+
+    async def scenario() -> None:
+        params = StdioServerParameters(command=command[0], args=[*command[1:], "--read-only"])
+        async with Client(params, mode=mode) as c:
+            assert {tool.name for tool in (await c.list_tools()).tools} == READ_TOOLS
+        params = StdioServerParameters(command=command[0], args=command[1:])
+        reply = answer("accept", asked=asked)
+        async with Client(params, mode=mode, elicitation_callback=reply) as c:
+            assert (await call(c, "describe"))["maruvan_version"]
+            await call(c, "detect", urls=[f"{base_url}/file.bin"])
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            started = await call(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert started["confirmed_by"] == "user" and len(asked) == 1
+            status = await wait_job(c, started["job_id"])
+            assert status["state"] == "completed", status
+            assert (await call(c, "verify_capture", targets=["report"]))["valid"] is True
+
+    anyio.run(scenario)
+
+
+def test_fr_auth_04_request_urls_stay_off_stderr(tmp_path: Path) -> None:
+    """The SDK logs at INFO on stderr; httpx request lines would carry URL tokens there."""
+    loggers = [logging.getLogger(name) for name in ("httpx", "httpcore")]
+    levels = [logger.level for logger in loggers]
+    try:
+        for logger in loggers:
+            logger.setLevel(logging.INFO)
+        build_server(config(tmp_path))
+        assert all(logger.getEffectiveLevel() >= logging.WARNING for logger in loggers)
+    finally:
+        for logger, level in zip(loggers, levels, strict=True):
+            logger.setLevel(level)
+
+
+def test_command_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = CliRunner()
+    http = runner.invoke(app, ["mcp", "--transport", "http", "--json"])
+    assert http.exit_code == ExitCode.USAGE
+    assert "planned" in json.loads(http.stdout)["message"]
+    monkeypatch.setattr("maruvan_cli.mcp.sdk_available", lambda: False)
+    missing = runner.invoke(app, ["mcp", "--json"])
+    assert missing.exit_code == ExitCode.NEEDS_ACCESS
+    assert "maruvan[mcp]" in json.loads(missing.stdout)["message"]

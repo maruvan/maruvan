@@ -221,16 +221,38 @@ or strategy the CLI does not have. Test requests with the acceptance criteria ar
 [`integrations/agent/evals/evals.yaml`](../../integrations/agent/evals/evals.yaml); see
 [`integrations/agent/README.md`](../../integrations/agent/README.md) (in Russian).
 
+### The MCP server
+
+Agents without a command line, and clients that prefer tools to shell commands, use the
+MCP server `maruvan mcp` (development version of 0.2, the `mcp` extra). Add it to Claude
+Code for a project:
+
+```bash
+claude mcp add --scope project maruvan -- maruvan mcp
+```
+
+Its tools follow the flow above: `describe`, `detect`, `create_project`, `run_project` with
+`dry_run=true`, then `run_project` with the `plan_id` of that dry run, `job_status`,
+`verify_capture`, `export_capture`. The server enforces the flow itself: a capture needs a
+dry run of the same, unchanged project, and the server asks the user to confirm it through
+the client (elicitation), so the yes comes from the user and not from the model. The
+question lists the size limits of the plan and says that a capture stopped by a limit is not
+continued: the next run starts a new capture from the first page. A capture
+runs as a job; `job_status` follows it and `cancel_job` stops it, keeping a resumable
+capture. No tool deletes data or touches credentials. Details:
+[MCP server](../reference/mcp.md).
+
 ### Planned integrations
 
 See [ADR-0014](../adr/0014-agent-integration.md):
 
-- a skill archive for Claude.ai, an MCP server and a Claude Code plugin with an `/archive`
-  command — **Planned (0.2)**.
+- a skill archive for Claude.ai and a Claude Code plugin with an `/archive` command, and
+  a local HTTP transport for the MCP server — **Planned (0.2)**.
 
 ## Related
 
 - [Machine interface](../reference/machine-interface.md)
+- [MCP server](../reference/mcp.md)
 - [Command line reference](../reference/cli.md)
 - [Interrupted and large captures](large-captures.md)
 - [ADR-0014: agent integration](../adr/0014-agent-integration.md),

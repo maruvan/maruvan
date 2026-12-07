@@ -48,7 +48,15 @@ unless asked.
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
   Human output goes to stderr through `console.py` (events, progress line, logging);
   results go to stdout. Emit `log` events (`info` milestones, `debug` details) from the
-  core and strategies instead of printing.
+  core and strategies instead of printing. `mcp/` is the MCP server `maruvan mcp`
+  (ADR-0028) on the official `mcp` SDK, optional extra `maruvan[mcp]`: `server.py` has the
+  tools (names of FR-AGT-21/22, documents of the CLI `--json`), without
+  `from __future__ import annotations` because the run confirmation is an
+  `Annotated[..., Resolve(closure)]`; `jobs.py` runs captures as
+  `python -m maruvan_cli run --json --progress json` processes and cancels them with
+  SIGTERM. A run needs a dry run `plan_id` of the unchanged file and the user's yes through
+  elicitation. Tests (`tests/test_mcp_server.py`) use the SDK client in process, in both
+  protocol eras, and real capture processes against `tests/http_server.py`.
 - `integrations/agent/` — `skill/` is the `maruvan` agent skill (Agent Skills format, English;
   `SKILL.md`, `references/` per resource class, `examples/`), `evals/evals.yaml` the AC-18 test
   requests (kept outside `skill/`). The skill reads strategies and options from `describe`,
@@ -65,7 +73,7 @@ unless asked.
   concept, spec, strategy catalog, ADRs, specs of Ruarxive tools, research.
 
 Planned, not created yet: `packages/maruvan-server`, `integrations/agent/plugin/`, `ui/`,
-`desktop/`.
+`desktop/`. The MCP server lives in `packages/maruvan-cli/src/maruvan_cli/mcp/`.
 
 Core flow of `maruvan run` (direct mode): `runner.py` validates the project, registers it in
 `storage.py`, opens a `PackageWriter` (BagIt, `.partial` then atomic rename), gives the strategy

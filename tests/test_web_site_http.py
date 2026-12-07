@@ -586,6 +586,19 @@ def test_fr_crw_12_dry_run_rules(tmp_path: Path, base_url: str) -> None:
     assert rules["limits"]["max_pages"] == 10_000
 
 
+def test_fr_job_08_dry_run_lists_size_limits(tmp_path: Path, base_url: str) -> None:
+    """The plan names the limits that stop the crawl; a stopped crawl is not continued."""
+    options = RULES + "    max_pages: 50\n    max_duration: 2h\n"
+    result = run(project(tmp_path, f"{base_url}/crw/", options), tmp_path, dry_run=True)
+    assert result.exit_code == 0 and result.plan
+    assert result.plan["limits"] == {
+        "max_pages": 50,
+        "max_bytes": 5_000_000_000,
+        "max_duration": "2h",
+        "max_file_bytes": 500_000_000,
+    }
+
+
 # --- S 0.2 items of the wpull and grab-site analysis ----------------------------------------
 
 

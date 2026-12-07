@@ -43,8 +43,8 @@ With `--json`, `maruvan run` keeps stderr quiet unless `--progress` or `--debug`
 ## Events
 
 `maruvan run --progress json` writes one JSON object per line to stderr. Each line follows
-the schema `event`. The same envelope is planned for server-sent events and MCP job
-updates.
+the schema `event`. The `job_status` tool of the [MCP server](mcp.md#jobs) returns the
+same events; server-sent events of the planned server will use it too.
 
 ```json
 {"ts": "2026-11-28T10:00:05Z", "event": "progress", "phase": "files", "done": 340, "total": 1240, "bytes": 52428800, "current": "https://example.org/a.pdf", "level": "info", "message": null}

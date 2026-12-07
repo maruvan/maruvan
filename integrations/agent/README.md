@@ -9,6 +9,11 @@
 | `evals/` | Тестовые запросы к скиллу с критериями AC-18 (FR-AGT-06) | 0.1 |
 | `plugin/` | Плагин Claude Code (FR-AGT-30) — ещё не создан | 0.2 |
 
+MCP-сервер — команда `maruvan mcp` пакета `maruvan` с дополнением `maruvan[mcp]`
+([ADR-0028](../../docs/adr/0028-mcp-server.md)); код в
+`packages/maruvan-cli/src/maruvan_cli/mcp/`, справка —
+[MCP server](../../docs/reference/mcp.md).
+
 ## Скилл
 
 `skill/SKILL.md` — порядок работы и правила для агента, `skill/references/` — справочные

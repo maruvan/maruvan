@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from pydantic import BaseModel
 
 import maruvan_schemas
 
@@ -262,7 +263,7 @@ async def _run(request: RunRequest) -> RunResult:
             plan={
                 "project": project.data["name"],
                 "strategy": strategy_id,
-                **_with_time_estimate(plan, network),
+                **_with_limits(_with_time_estimate(plan, network), options),
             },
         )
 
@@ -599,6 +600,33 @@ def local_source(project_dir: Path, value: str) -> Path:
 
 # counts of a plan that each take at least one request, most precise first
 _REQUEST_COUNTS = ("requests", "pages", "files")
+CAPTURE_LIMITS = (
+    "max_pages",
+    "max_files",
+    "max_messages",
+    "max_bytes",
+    "max_total_bytes",
+    "max_duration",
+    "max_file_bytes",
+    "max_media_bytes",
+)
+"""Options that cap the size of a capture, in the order a dry run lists them. Scope
+settings such as ``max_depth`` and retry settings are not limits of the size."""
+STOP_LIMITS = frozenset(CAPTURE_LIMITS) - {"max_file_bytes", "max_media_bytes"}
+"""Limits that end a capture as ``partial``; the others skip or cut single files."""
+
+
+def capture_limits(options: BaseModel) -> dict[str, Any]:
+    """The size limits a capture runs with: options of :data:`CAPTURE_LIMITS` that are set."""
+    values = options.model_dump(mode="json")
+    return {key: values[key] for key in CAPTURE_LIMITS if values.get(key) is not None}
+
+
+def _with_limits(plan: dict[str, Any], options: BaseModel) -> dict[str, Any]:
+    """Add ``limits`` to a dry run: a crawl stopped by one is not continued (FR-JOB-08)."""
+    own = plan.get("limits")
+    limits = {**capture_limits(options), **(own if isinstance(own, dict) else {})}
+    return {**plan, "limits": limits}
 
 
 def _with_time_estimate(plan: dict[str, Any], network: Mapping[str, Any]) -> dict[str, Any]:
