@@ -39,7 +39,7 @@ and arguments.
 | Option | Meaning |
 |---|---|
 | `--storage DIR` | Storage root (or `MARUVAN_STORAGE`); see [Storage and environment](storage-and-environment.md) |
-| `--read-only` | Only the tools that read: no detection, no projects, no captures, no exports |
+| `--read-only` | Only the tools that read: no detection, no new projects, no captures, no exports |
 | `--max-jobs N` | Captures that run at the same time; 2 by default |
 | `--transport stdio` | The only transport today. A local HTTP transport with a token is **Planned (0.2)** |
 | `--json` | Errors before the server starts as JSON on stdout |
@@ -67,13 +67,13 @@ Tools that read:
 | `capture_queue` | The queue of a running or interrupted crawl | `captures queue` |
 | `verify_capture` | Check captures against their BagIt manifests; exit code 5 when a file is missing or changed | `verify` |
 | `job_status` | State, progress and events of a capture started by `run_project` | — |
+| `validate_project` | Check a project name, a project file path or YAML `text`; exit code 5 when invalid | `project validate` |
 
 Tools that write or reach the network:
 
 | Tool | Does | CLI |
 |---|---|---|
 | `detect` | Recognize up to 20 links: candidates and strategies, with the recommended one. A few requests to the source, nothing saved | `detect` |
-| `validate_project` | Check a project name, a project file path or YAML `text`; exit code 5 when invalid | `project validate` |
 | `create_project` | Draft a project from `url` (with `strategy`, `scope`, `options`, `policy`) or store YAML `text`, in the storage. An existing project stays unless `replace=true` | `project new` |
 | `run_project` | `dry_run=true`: the plan and estimate, with a `plan_id`. `dry_run=false` with the `plan_id`: start the capture as a job | `run --dry-run`, `run` |
 | `cancel_job` | Stop a capture like Ctrl+C | — |
@@ -103,13 +103,16 @@ decides when it may start:
    refused with exit code 2.
 3. When the client supports elicitation (Claude Code does), the server asks the user
    directly: a question with the source, the estimate, the limits and a "Start the
-   capture" field. The answer goes from the user to the server, past the model. Anything
+   capture" field. With `fresh=true` and an interrupted capture, the question says that
+   the run starts over and the interrupted capture is not continued. The answer goes from the user to the server, past the model. Anything
    but a yes runs nothing (exit code 2). A headless client, such as `claude -p`, cannot
    show the question and cancels it: start such captures from an interactive session or
    with `maruvan run` in a terminal.
-4. A client without elicitation confirms with its own approval of the tool call. An
-   estimate above `batch_confirm_bytes` of `describe` (50 GB) is then refused: the user can
-   run it in a terminal.
+4. A client without elicitation confirms with its own approval of the tool call. A capture
+   that can grow above `batch_confirm_bytes` of `describe` (50 GB) is then refused: the user
+   can run it in a terminal. The size is the byte estimate of the plan; without one (a
+   crawl), the `max_bytes` or `max_total_bytes` limit. A capture with neither has no known
+   size and is refused too: set a byte limit in the project and make a new dry run.
 
 A plan stays valid while its project file is unchanged. Running it again after a cancel
 asks the user again but needs no new dry run.
@@ -134,12 +137,17 @@ masking as the command line.
   progress notifications meanwhile.
 - `cancel_job` stops the capture as Ctrl+C does and waits until it has stopped. A
   resumable strategy keeps its partial capture, and the next `run_project` of the project
-  continues it.
-- One run per project at a time; a second one gets exit code 6.
+  continues it. A capture that has not stopped after 30 seconds is killed together with
+  the processes it started (a browser, an external tool). A capture that has already
+  ended keeps its own state: `completed` stays `completed`.
+- One run per project of a collection at a time; a second one gets exit code 6.
 
 Jobs live in the memory of the server. When the client closes the connection, the server
-cancels running captures, which keep their resumable state. A persistent job queue is
-**Planned (0.2)**.
+cancels running captures, which keep their resumable state. When the server ends without
+that, killed or crashed, each capture notices it and stops the same way. A server
+started again does not know the jobs of the previous one: `list_captures` shows their
+interrupted captures, and the next `run_project` continues them. A persistent job queue
+is **Planned (0.2)**.
 
 ## Content from the archive
 

@@ -112,6 +112,7 @@ tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
 | `MARUVAN_CRED_<NAME>` | The secret of a credential: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
 | `MARUVAN_CRED_<NAME>_FILE` | Path to a file with the secret of `app_password:<name>` or `api_key:<name>`, used when `MARUVAN_CRED_<NAME>` is not set |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | The Telegram application keys `maruvan auth login telegram` uses instead of asking for them |
+| `MARUVAN_STOP_ON_STDIN_EOF` | Internal: `1` is set by the [MCP server](mcp.md) for the captures it starts. `maruvan run` then stops like a cancel when its stdin closes, that is when the server is gone. Do not set it yourself |
 | Any `VAR` in `${VAR}` | Substituted into string values of the project file at run time; see [Project file](project-file.md#environment-variables) |
 
 The standard proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) apply to HTTP
