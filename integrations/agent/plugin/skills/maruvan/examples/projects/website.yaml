@@ -1,0 +1,19 @@
+# A whole site by HTTP crawl, with caps agreed with the user.
+maruvan: "1.0"
+kind: project
+name: example-org
+title: "Example.org: website copy"
+description: "Copy of example.org before the redesign announced for January."
+collection: city-sites
+target:
+  url: https://example.org/
+  type: website
+  scope: site
+strategy:
+  id: web.site.http
+  options:
+    max_pages: 5000
+    max_bytes: 10GB
+    max_duration: 6h
+    exclude:
+      - '/calendar/\d{4}-\d{2}'

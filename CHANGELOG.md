@@ -19,6 +19,18 @@ All notable changes to Maruvan are recorded here. The format follows
   read. Content from resources is returned under `untrusted`. The question to the user
   lists the size limits of the strategy and says that a capture stopped by a limit is not
   continued. See [MCP server](docs/reference/mcp.md).
+- **Claude Code plugin** `maruvan` ([ADR-0029](docs/adr/0029-claude-code-plugin.md),
+  FR-AGT-30): the agent skill, the MCP server and the commands `/maruvan:archive URL` (from
+  the link to a verified capture and a summary with its path, the user confirming the
+  download in the server's question) and `/maruvan:archive-status`. It needs Maruvan 0.2
+  with the `mcp` extra; until the release, try it from a checkout with
+  `claude --plugin-dir integrations/agent/plugin`. See
+  [the plugin README](integrations/agent/plugin/README.md).
+- MCP tool `list_jobs`: the captures started by the server, the newest first, in pages
+  that do not shift while jobs start and end.
+- `maruvan mcp --require-elicitation`: the server starts a capture only after the user's
+  answer to its own question and refuses clients without elicitation. The plugin starts
+  the server so.
 - `maruvan run --dry-run` lists the size limits of the strategy in `plan.limits`:
   `max_pages`, `max_bytes`, `max_duration` and the others that are set (FR-JOB-08).
 - MIT-0 is added to the license allow-list: `cffi`, a dependency of the MCP SDK, uses it.
@@ -43,6 +55,9 @@ Fixes of the unreleased MCP server, from the review of its first version
   of continuing it.
 - Projects with the same name in two collections can run at the same time (FR-PRJ-14).
 - `validate_project` is a reading tool: `--read-only` keeps it (FR-AGT-25).
+- The confirmation question waits 24 hours for the user's answer. In the 2026-07-28
+  protocol the SDK expired it after ten minutes, and a later yes failed with
+  `Invalid or expired requestState` (found by the live AC-20 check of the plugin).
 
 ## [0.1.2] - 2026-12-07
 

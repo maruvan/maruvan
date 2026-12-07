@@ -1571,6 +1571,16 @@ def mcp_command(
     max_jobs: Annotated[
         int, typer.Option("--max-jobs", min=1, help="Captures running at the same time.")
     ] = 2,
+    require_elicitation: Annotated[
+        bool,
+        typer.Option(
+            "--require-elicitation",
+            help=(
+                "Start a capture only after the user answers the server's own question; "
+                "refuse in a client that cannot ask (no elicitation)."
+            ),
+        ),
+    ] = False,
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -1593,7 +1603,14 @@ def mcp_command(
     from .mcp.server import ServerConfig, serve
 
     root = (storage or default_storage_root()).expanduser().resolve()
-    serve(ServerConfig(storage_root=root, read_only=read_only, max_jobs=max_jobs))
+    serve(
+        ServerConfig(
+            storage_root=root,
+            read_only=read_only,
+            max_jobs=max_jobs,
+            require_elicitation=require_elicitation,
+        )
+    )
 
 
 class ExtraMissing(MaruvanError):

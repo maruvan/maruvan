@@ -19,11 +19,13 @@ Four packages are released together, with one version:
 The root project `maruvan-workspace` is the development workspace and is never published;
 `uv build --all-packages` skips it.
 
-The version lives in six places, and `tests/test_packaging.py` fails when they differ:
+The version lives in seven places, and `tests/test_packaging.py` fails when they differ:
 
 - `version` in the four `pyproject.toml` files;
 - `__version__` in `packages/maruvan-core/src/maruvan_core/__init__.py`;
-- `metadata.version` of the agent skill in `integrations/agent/skill/SKILL.md`.
+- `metadata.version` of the agent skill in `integrations/agent/skill/SKILL.md` (then copy
+  the skill into the plugin with `uv run python scripts/sync_plugin_skill.py`);
+- `version` of the Claude Code plugin in `integrations/agent/plugin/.claude-plugin/plugin.json`.
 
 The packages pin each other with `==` to that version, so an installation never mixes
 packages of different releases. The pins change with the version; `uv.lock` records the
@@ -107,6 +109,14 @@ Do these steps in one pull request from `main`.
    for `expect` and `global_checks`. The release needs the thresholds of the `acceptance`
    block of `integrations/agent/evals/evals.yaml`. Write the date, the version, the agent
    and the result per case into the pull request.
+
+   Check the Claude Code plugin by hand (AC-20): `claude --plugin-dir
+   integrations/agent/plugin` with Maruvan of this release first on `PATH`,
+   `/maruvan:archive` on a local fixture from `tests/`, a person answers the server's
+   question; the capture must end with a summary and the path of the package. `claude
+   plugin validate integrations/agent/plugin` must pass. The marketplace serves the plugin
+   of `main`: once the release is on PyPI, check that `/plugin install maruvan@maruvan`
+   gets this version.
 
 7. Build the packages into an empty folder:
 

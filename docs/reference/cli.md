@@ -400,8 +400,9 @@ with code 4 and the install hint.
 
 Run the MCP server for AI agents over stdio: an MCP client such as Claude Code starts the
 command and talks to it on stdin and stdout. New in the development version of 0.2; needs
-the `mcp` extra (`uv tool install "maruvan[mcp]"`). Tools, confirmation of captures and
-jobs: [MCP server](mcp.md).
+the `mcp` extra (in a checkout, `uv sync` installs it; from PyPI
+`uv tool install "maruvan[mcp]>=0.2"` once 0.2 is released, **Planned (0.2)**). Tools,
+confirmation of captures and jobs: [MCP server](mcp.md).
 
 ```bash
 maruvan mcp --storage ~/archive
@@ -412,6 +413,7 @@ maruvan mcp --storage ~/archive
 | `--storage DIR` | Storage root (or `MARUVAN_STORAGE`) |
 | `--read-only` | Only the tools that read |
 | `--max-jobs N` | Captures that run at the same time (default 2) |
+| `--require-elicitation` | Start a capture only after the user answers the server's own question; refuse in a client without elicitation |
 | `--transport stdio` | The only transport; `http` exits with code 2 (**Planned (0.2)**) |
 | `--json` | Errors before the server starts as JSON |
 

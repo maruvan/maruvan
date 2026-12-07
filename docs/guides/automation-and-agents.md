@@ -239,15 +239,37 @@ the client (elicitation), so the yes comes from the user and not from the model.
 question lists the size limits of the plan and says that a capture stopped by a limit is not
 continued: the next run starts a new capture from the first page. A capture
 runs as a job; `job_status` follows it and `cancel_job` stops it, keeping a resumable
-capture. No tool deletes data or touches credentials. Details:
-[MCP server](../reference/mcp.md).
+capture. `list_jobs` lists the captures of the server. No tool deletes data or touches
+credentials. Details: [MCP server](../reference/mcp.md).
+
+### The Claude Code plugin
+
+The `maruvan` plugin for Claude Code (development version of 0.2) bundles the skill, the
+MCP server and two commands. It needs Maruvan 0.2 or newer with the `mcp` extra on `PATH`
+and does not install it. Until 0.2 is on PyPI, try it from a checkout: `uv sync`, then
+`. .venv/bin/activate`, so that the checkout's `maruvan` comes first on `PATH`, then
+`claude --plugin-dir integrations/agent/plugin` from the same shell. Installing it from
+the marketplace (`/plugin marketplace add maruvan/maruvan`, then
+`/plugin install maruvan@maruvan`) is **Planned (0.2)**.
+
+- `/maruvan:archive URL` goes the whole way through the MCP tools: detect, project, dry
+  run, the server's question to you, the capture, `verify_capture`, and a summary with the
+  path of the package. The plugin starts the server with `--require-elicitation`: a
+  session that cannot show the question starts no capture.
+- `/maruvan:archive-status [project]` shows running and finished captures and the projects
+  of the storage. It only reads.
+
+Claude Code puts the plugin's name before its commands, so `/archive` of the
+specification is `/maruvan:archive`. Plain requests ("save this channel") still go to the
+skill. See the [plugin README](../../integrations/agent/plugin/README.md) and
+[ADR-0029](../adr/0029-claude-code-plugin.md) (in Russian).
 
 ### Planned integrations
 
 See [ADR-0014](../adr/0014-agent-integration.md):
 
-- a skill archive for Claude.ai and a Claude Code plugin with an `/archive` command, and
-  a local HTTP transport for the MCP server — **Planned (0.2)**.
+- a skill archive for Claude.ai, `/maruvan:archive-search` with the `search` tool of the
+  MCP server, and a local HTTP transport for the MCP server — **Planned (0.2)**.
 
 ## Related
 

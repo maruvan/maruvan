@@ -1,0 +1,15 @@
+# A public S3 bucket, limited to CSV files and 20 GB.
+maruvan: "1.0"
+kind: project
+name: open-data-bucket
+title: "Open data bucket"
+description: "CSV files of the public open-data bucket."
+target:
+  url: https://storage.example.org/open-data/
+  type: storage.s3
+  scope: folder
+strategy:
+  id: storage.s3.public
+  options:
+    include: ["*.csv"]
+    max_total_bytes: 20GB

@@ -1,0 +1,14 @@
+{
+  "name": "maruvan",
+  "displayName": "Maruvan",
+  "version": "0.2.0.dev0",
+  "description": "Archive websites, Telegram channels, wikis, cloud folders, exports and mailboxes into open formats (WARC/WACZ, BagIt, JSON) with Maruvan: the agent skill, the MCP server and the /maruvan:archive and /maruvan:archive-status commands.",
+  "author": {
+    "name": "Maruvan contributors",
+    "url": "https://github.com/maruvan/maruvan"
+  },
+  "homepage": "https://github.com/maruvan/maruvan/blob/main/integrations/agent/plugin/README.md",
+  "repository": "https://github.com/maruvan/maruvan",
+  "license": "MIT OR Apache-2.0",
+  "keywords": ["archive", "web archiving", "warc", "wacz", "bagit", "telegram", "mcp"]
+}

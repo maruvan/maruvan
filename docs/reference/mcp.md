@@ -10,10 +10,14 @@ New in the development version of 0.2; not in the 0.1 releases. See the
 
 ## Install and start
 
-The server needs the `mcp` extra, which installs the official MCP Python SDK:
+The server needs Maruvan 0.2 with the `mcp` extra, which installs the official MCP Python
+SDK. Until 0.2 is released, use it from a checkout: `uv sync` installs the extra, and
+`uv run maruvan mcp` starts the server (see below). From 0.2 on, PyPI has it
+(**Planned (0.2)**; `uv tool install "maruvan[mcp]"` today gets 0.1, which has no MCP
+server):
 
 ```bash
-uv tool install "maruvan[mcp]"
+uv tool install "maruvan[mcp]>=0.2"
 ```
 
 An MCP client starts the server and talks to it on stdin and stdout. Add it to Claude Code
@@ -34,13 +38,15 @@ Or write `.mcp.json` by hand:
 ```
 
 In a checkout, use `uv run maruvan mcp` as the command. Other clients take the same command
-and arguments.
+and arguments. The [Claude Code plugin](../../integrations/agent/plugin/README.md) adds the
+server together with the skill and the `/maruvan:archive` command.
 
 | Option | Meaning |
 |---|---|
 | `--storage DIR` | Storage root (or `MARUVAN_STORAGE`); see [Storage and environment](storage-and-environment.md) |
 | `--read-only` | Only the tools that read: no detection, no new projects, no captures, no exports |
 | `--max-jobs N` | Captures that run at the same time; 2 by default |
+| `--require-elicitation` | Start a capture only after the user answers the server's own question: a client without elicitation gets exit code 2 instead of its approval of the call counting (the Claude Code plugin starts the server so) |
 | `--transport stdio` | The only transport today. A local HTTP transport with a token is **Planned (0.2)** |
 | `--json` | Errors before the server starts as JSON on stdout |
 
@@ -67,6 +73,7 @@ Tools that read:
 | `capture_queue` | The queue of a running or interrupted crawl | `captures queue` |
 | `verify_capture` | Check captures against their BagIt manifests; exit code 5 when a file is missing or changed | `verify` |
 | `job_status` | State, progress and events of a capture started by `run_project` | — |
+| `list_jobs` | Captures started by `run_project` in this server, the newest first, and how many run; pages do not shift while jobs start and end | — |
 | `validate_project` | Check a project name, a project file path or YAML `text`; exit code 5 when invalid | `project validate` |
 
 Tools that write or reach the network:
@@ -105,10 +112,14 @@ decides when it may start:
    directly: a question with the source, the estimate, the limits and a "Start the
    capture" field. With `fresh=true` and an interrupted capture, the question says that
    the run starts over and the interrupted capture is not continued. The answer goes from the user to the server, past the model. Anything
-   but a yes runs nothing (exit code 2). A headless client, such as `claude -p`, cannot
+   but a yes runs nothing (exit code 2). The question waits 24 hours for the answer; a
+   later one fails with `Invalid or expired requestState` and runs nothing: call
+   `run_project` again with the same `plan_id`. A headless client, such as `claude -p`, cannot
    show the question and cancels it: start such captures from an interactive session or
    with `maruvan run` in a terminal.
-4. A client without elicitation confirms with its own approval of the tool call. A capture
+4. A client without elicitation confirms with its own approval of the tool call, unless the
+   server runs with `--require-elicitation`: then it refuses every capture there (exit
+   code 2) and names the `maruvan run` command for a terminal. Otherwise a capture
    that can grow above `batch_confirm_bytes` of `describe` (50 GB) is then refused: the user
    can run it in a terminal. The size is the byte estimate of the plan; without one (a
    crawl), the `max_bytes` or `max_total_bytes` limit. A capture with neither has no known
@@ -130,7 +141,8 @@ masking as the command line.
 
 - `job_status` returns `state` (`running`, `completed`, `partial`, `failed`, `cancelled`),
   the latest `progress` event, up to 100 [events](machine-interface.md#events) after the
-  `since` cursor, and `next`, the cursor for the next call. `exit_code` is null while the
+  `since` cursor, and `next`, the cursor for the next call (`run_project` returns the
+  first one). `exit_code` is null while the
   capture runs, then that of `maruvan run`; `result` holds its JSON document and `capture`
   the path of the package.
 - `wait_seconds` (up to 60) makes `job_status` wait for the end of the capture and send

@@ -80,11 +80,15 @@ In the development version already:
 - **MCP server** `maruvan mcp` over stdio ([ADR-0028](adr/0028-mcp-server.md)): describe,
   detect, projects, dry runs and captures as jobs after the user's confirmation, verify
   and export. See [MCP server](reference/mcp.md).
+- **Claude Code plugin** `maruvan` ([ADR-0029](adr/0029-claude-code-plugin.md)): the skill,
+  the MCP server and the `/maruvan:archive` and `/maruvan:archive-status` commands. See
+  [automation and agents](guides/automation-and-agents.md#the-claude-code-plugin).
 
 Planned:
 
-- A local HTTP transport and the `search` and `get_entity` tools of the MCP server.
-- A **Claude Code plugin** with an `/archive` command; a skill archive for Claude.ai.
+- A local HTTP transport and the `search` and `get_entity` tools of the MCP server, with
+  `/maruvan:archive-search` in the plugin.
+- A skill archive for Claude.ai.
 - A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
   rebuilding the catalog (`reindex`).
 - **Search** within a project.

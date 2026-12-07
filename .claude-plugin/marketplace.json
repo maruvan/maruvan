@@ -1,0 +1,17 @@
+{
+  "name": "maruvan",
+  "owner": {
+    "name": "Maruvan contributors",
+    "url": "https://github.com/maruvan/maruvan"
+  },
+  "description": "Claude Code plugin of Maruvan, the archiving tool for websites, channels, cloud folders and other resources.",
+  "plugins": [
+    {
+      "name": "maruvan",
+      "source": "./integrations/agent/plugin",
+      "description": "Archive links into open formats with Maruvan: the agent skill, the MCP server and the /maruvan:archive and /maruvan:archive-status commands.",
+      "category": "productivity",
+      "tags": ["archive", "web archiving", "warc", "mcp"]
+    }
+  ]
+}

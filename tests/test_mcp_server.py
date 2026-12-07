@@ -14,12 +14,15 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import anyio
 import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.context import ClientRequestContext
+from mcp.server import request_state
+from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult
 from typer.testing import CliRunner
 
@@ -41,6 +44,7 @@ READ_TOOLS = {
     "capture_queue",
     "verify_capture",
     "job_status",
+    "list_jobs",
     "validate_project",  # reads a project; listed with the writing ones in FR-AGT-22
 }
 WRITE_TOOLS = {
@@ -293,6 +297,70 @@ def test_size_above_threshold_needs_the_user(
     anyio.run(scenario)
 
 
+def test_fr_agt_23_question_waits_for_a_late_answer(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-20 live check: the user answered after 56 minutes and the SDK's ten-minute
+    requestState had expired. The question now waits a day (2026-07-28 rounds)."""
+    real = time.time
+    clock = {"offset": 0.0}
+    fake = SimpleNamespace(time=lambda: real() + clock["offset"])
+    monkeypatch.setattr(request_state, "time", fake)
+
+    def after(hours: float) -> Elicit:
+        async def callback(
+            context: ClientRequestContext, params: ElicitRequestParams
+        ) -> ElicitResult:
+            clock["offset"] += hours * 3600
+            return ElicitResult(action="accept", content={"start": True})
+
+        return callback
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path))
+        async with Client(server, mode="2026-07-28", elicitation_callback=after(2)) as c:
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            started = await call(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert (await wait_job(c, started["job_id"]))["state"] == "completed"
+        server = build_server(config(tmp_path))
+        async with Client(server, mode="2026-07-28", elicitation_callback=after(25)) as c:
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            with pytest.raises(MCPError, match="expired requestState"):
+                await c.call_tool("run_project", {"project": "report", "plan_id": plan["plan_id"]})
+            assert (await call(c, "list_jobs"))["total"] == 0
+
+    anyio.run(scenario)
+
+
+def test_require_elicitation_refuses_a_client_that_cannot_ask(
+    tmp_path: Path, base_url: str
+) -> None:
+    """ADR-0029: with --require-elicitation the approval of a call is not the user's yes."""
+    asked: list[str] = []
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path, require_elicitation=True))
+        async with Client(server) as c:
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            refused = await failing(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert refused["exit_code"] == ExitCode.USAGE
+            assert "--require-elicitation" in refused["message"]
+            assert "maruvan run " in refused["message"]
+            assert (await call(c, "list_jobs"))["total"] == 0
+        server = build_server(config(tmp_path, require_elicitation=True))
+        async with Client(server, elicitation_callback=answer("accept", asked=asked)) as c:
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            started = await call(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert started["confirmed_by"] == "user" and len(asked) == 1
+            assert isinstance(started["next"], int) and "since=next" in started["next_step"]
+            assert (await wait_job(c, started["job_id"]))["state"] == "completed"
+        assert not list((tmp_path / "storage").rglob("*.partial"))
+
+    anyio.run(scenario)
+
+
 def test_question_lists_limits_that_stop_a_capture(tmp_path: Path, base_url: str) -> None:
     """ADR-0028 5.3: the limits of the plan, and that a stopped capture is not continued."""
     asked: list[str] = []
@@ -434,6 +502,11 @@ def test_cancel_keeps_resumable_capture(tmp_path: Path, base_url: str) -> None:
             )
             assert data(result)["state"] == "running"
             assert progress and progress == sorted(progress)
+            listed = await call(c, "list_jobs")
+            assert [(i["job_id"], i["state"]) for i in listed["items"]] == [
+                (started["job_id"], "running")
+            ]
+            assert listed["running"] == 1 and listed["next_cursor"] is None
             cancelled = await call(c, "cancel_job", job_id=started["job_id"])
             assert cancelled["state"] == "cancelled", cancelled
             partials = list((tmp_path / "storage").rglob("*.partial"))
@@ -443,6 +516,22 @@ def test_cancel_keeps_resumable_capture(tmp_path: Path, base_url: str) -> None:
             resumed = await call(c, "run_project", project="slow", plan_id=plan["plan_id"])
             status = await wait_job(c, resumed["job_id"])
             assert status["state"] == "completed", status
+            listed = await call(c, "list_jobs")  # the newest first
+            assert [(i["job_id"], i["state"]) for i in listed["items"]] == [
+                (resumed["job_id"], "completed"),
+                (started["job_id"], "cancelled"),
+            ]
+            assert listed["items"][0]["capture"] == status["capture"]
+            assert listed["running"] == 0
+            first = await call(c, "list_jobs", limit=1)
+            second = await call(c, "list_jobs", limit=1, cursor=first["next_cursor"])
+            assert [i["job_id"] for i in first["items"] + second["items"]] == [
+                resumed["job_id"],
+                started["job_id"],
+            ]
+            assert second["next_cursor"] is None
+            wrong = await failing(c, "list_jobs", cursor="-1")
+            assert wrong["exit_code"] == ExitCode.USAGE
         assert any(seen["range"] for seen in rule.seen)  # continued with HTTP Range
 
     anyio.run(scenario)
@@ -458,6 +547,14 @@ def test_create_project_conflict_and_invalid_text(tmp_path: Path, base_url: str)
                 c, "create_project", url=f"{base_url}/file.bin", name="report", replace=True
             )
             assert replaced["project"]["name"] == "report"
+            # replace=true does not overwrite a project file edited by hand (ADR-0029)
+            stored = Path(replaced["project"]["path"])
+            stored.write_text(stored.read_text(encoding="utf-8") + "# kept\n", encoding="utf-8")
+            edited = await failing(
+                c, "create_project", url=f"{base_url}/file.bin", name="report", replace=True
+            )
+            assert edited["exit_code"] == ExitCode.CONFLICT
+            assert stored.read_text(encoding="utf-8").endswith("# kept\n")
             invalid = await failing(c, "create_project", text="maruvan: '1.0'\nkind: project\n")
             assert invalid["exit_code"] == ExitCode.INVALID and invalid["problems"]
             report = await call(c, "validate_project", text="maruvan: '1.0'\nkind: project\n")
@@ -533,7 +630,9 @@ def test_stdio_command(tmp_path: Path, base_url: str, mode: str) -> None:
         params = StdioServerParameters(command=command[0], args=[*command[1:], "--read-only"])
         async with Client(params, mode=mode) as c:
             assert {tool.name for tool in (await c.list_tools()).tools} == READ_TOOLS
-        params = StdioServerParameters(command=command[0], args=command[1:])
+        params = StdioServerParameters(
+            command=command[0], args=[*command[1:], "--require-elicitation"]
+        )
         reply = answer("accept", asked=asked)
         async with Client(params, mode=mode, elicitation_callback=reply) as c:
             assert (await call(c, "describe"))["maruvan_version"]
