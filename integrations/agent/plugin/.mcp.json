@@ -2,7 +2,7 @@
   "mcpServers": {
     "maruvan": {
       "command": "maruvan",
-      "args": ["mcp"]
+      "args": ["mcp", "--require-elicitation"]
     }
   }
 }

@@ -15,10 +15,15 @@ manifest. This plugin brings it into Claude Code:
 
 ## Requirements
 
-Maruvan 0.2 or newer with the `mcp` extra on `PATH`. The plugin does not install it:
+Maruvan 0.2 or newer with the `mcp` extra on `PATH`: Claude Code starts the plugin's
+server as `maruvan mcp --require-elicitation`. The plugin does not install Maruvan.
+
+Maruvan 0.2 is not on PyPI yet, and `uv tool install "maruvan[mcp]"` today installs 0.1,
+which has no MCP server. Until the release, use Maruvan from a checkout, as below. From 0.2
+on (**Planned (0.2)**):
 
 ```bash
-uv tool install "maruvan[mcp]"
+uv tool install "maruvan[mcp]>=0.2"
 ```
 
 Browser recording, Telegram accounts and some other strategies need more extras or tools;
@@ -26,30 +31,60 @@ Browser recording, Telegram accounts and some other strategies need more extras 
 to the default storage, or to `MARUVAN_STORAGE` when it is set in the environment Claude
 Code starts from.
 
-## Install
+## Try it from a checkout
+
+In the root of a checkout of the repository, `uv sync` installs Maruvan with the `mcp`
+extra into `.venv/`:
+
+```bash
+uv sync
+```
+
+Activate that environment, so that its `maruvan` comes first on `PATH`; the plugin's
+server is looked up there:
+
+```bash
+. .venv/bin/activate
+```
+
+Start Claude Code from the same shell with the plugin of the checkout:
+
+```bash
+claude --plugin-dir integrations/agent/plugin
+```
+
+`maruvan version` in that shell shows which Maruvan the server runs.
+
+## Install from the marketplace
+
+**Planned (0.2)**: this needs Maruvan 0.2 from PyPI.
 
 ```text
 /plugin marketplace add maruvan/maruvan
 /plugin install maruvan@maruvan
 ```
 
-To try it from a checkout of the repository, with Maruvan from the same checkout:
-
-```bash
-claude --plugin-dir integrations/agent/plugin
-```
+The marketplace takes the plugin from the `main` branch. Claude Code updates an installed
+plugin when its `version` changes, and that version is the version of Maruvan: it changes
+with a release, not with every change on `main`. Between releases, try newer changes from
+a checkout with `--plugin-dir`.
 
 ## Who says yes
 
 Nothing is downloaded before a dry run of the same, unchanged project and your own answer
 to the question the MCP server asks: the source, the estimate, the size limits, and whether
-to start. The answer goes from you to the server, past the model. A headless session
-(`claude -p`) cannot show the question and starts nothing; run such captures with
-`maruvan run` in a terminal. Rate limits, `robots.txt` and secret masking are enforced by
-Maruvan itself. Logins are yours to make, in a terminal, with `maruvan auth login`.
+to start. The answer goes from you to the server, past the model. The plugin starts the
+server with `--require-elicitation`, so approving a tool call never counts as that answer:
+a session that cannot show the question, such as a headless `claude -p`, starts nothing.
+Run such captures with `maruvan run` in a terminal. Rate limits, `robots.txt` and secret
+masking are enforced by Maruvan itself. Logins are yours to make, in a terminal, with
+`maruvan auth login`.
 
 `/maruvan:archive` may call the tools that read, detect, create projects and run them
-without asking for each call; cancelling and exporting ask first.
+without asking for each call; cancelling and exporting ask first. The command asks you
+before it replaces an existing project (`replace=true`). A replacement changes the project
+file only: the captures stay, each with the project file it was made with, and a project
+file edited by hand since Maruvan last wrote it is never replaced.
 
 ## More
 

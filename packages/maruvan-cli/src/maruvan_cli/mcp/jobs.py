@@ -170,10 +170,16 @@ class JobManager:
     def running(self) -> list[Job]:
         return [job for job in self.jobs.values() if job.running]
 
-    def ordered(self) -> list[Job]:
-        """Every job of this server: running ones first, then the newest first."""
-        newest = list(reversed(self.jobs.values()))
-        return [job for job in newest if job.running] + [job for job in newest if not job.running]
+    def newest(self, limit: int, before: int | None = None) -> tuple[list[Job], int]:
+        """Up to ``limit`` jobs, the newest first, among the ``before`` earliest ones (all
+        when None), and how many earlier jobs are left for the next page.
+
+        Jobs are never removed and a new one goes to the end, so the count of earlier jobs
+        is a cursor that stays valid while jobs start and end."""
+        started = list(self.jobs.values())
+        end = len(started) if before is None else min(before, len(started))
+        start = max(0, end - limit)
+        return started[start:end][::-1], start
 
     def get(self, job_id: str) -> Job:
         job = self.jobs.get(job_id)

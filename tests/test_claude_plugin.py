@@ -7,19 +7,23 @@ without a network and without Claude Code; `claude plugin validate` runs only wh
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import anyio
 import pytest
 from mcp import Client
 from ruamel.yaml import YAML
+from typer.testing import CliRunner
 
+from maruvan_cli.app import app
 from maruvan_cli.mcp.server import ServerConfig, build_server
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,6 +44,15 @@ def skill(name: str) -> tuple[dict[str, Any], str]:
     match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.DOTALL)
     assert match, name
     return YAML(typ="safe").load(match.group(1)), match.group(2)
+
+
+def sync_script() -> ModuleType:
+    path = ROOT / "scripts" / "sync_plugin_skill.py"
+    spec = importlib.util.spec_from_file_location("sync_plugin_skill", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def server_tools(tmp_path: Path) -> dict[str, bool]:
@@ -63,8 +76,12 @@ def test_fr_agt_30_manifest() -> None:
 
 
 def test_fr_agt_30_mcp_server_is_maruvan_mcp() -> None:
+    """The server asks the user before every capture: /maruvan:archive pre-allows
+    run_project, so the approval of that call must never count as the user's yes."""
     servers = load_json(PLUGIN / ".mcp.json")["mcpServers"]
-    assert servers == {"maruvan": {"command": "maruvan", "args": ["mcp"]}}
+    assert servers == {"maruvan": {"command": "maruvan", "args": ["mcp", "--require-elicitation"]}}
+    help_text = CliRunner().invoke(app, ["mcp", "--help"]).output
+    assert "--require-elicitation" in help_text
 
 
 def test_marketplace_lists_the_plugin() -> None:
@@ -73,6 +90,33 @@ def test_marketplace_lists_the_plugin() -> None:
     assert entry["name"] == "maruvan"
     assert entry["source"] == "./integrations/agent/plugin"
     assert (ROOT / entry["source"]).resolve() == PLUGIN
+
+
+def test_skill_copy_skips_files_git_ignores(tmp_path: Path) -> None:
+    """.DS_Store or __pycache__ in the skill or its copy do not make the copy differ."""
+    sync = sync_script()
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    skill, copy = tmp_path / "skill", tmp_path / "copy"
+    (skill / "references").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("skill\n", encoding="utf-8")
+    (skill / "references" / "web.md").write_text("web\n", encoding="utf-8")
+    (skill / ".DS_Store").write_bytes(b"finder")
+    (skill / "notes.log").write_text("ignored\n", encoding="utf-8")
+    sync.sync(skill, copy)
+    assert sync.differences(skill, copy) == []
+    assert sorted(p.name for p in copy.rglob("*") if p.is_file()) == ["SKILL.md", "web.md"]
+
+    (copy / "__pycache__").mkdir()
+    (copy / "__pycache__" / "x.cpython-312.pyc").write_bytes(b"")
+    (copy / "references" / ".DS_Store").write_bytes(b"finder")
+    assert sync.differences(skill, copy) == []
+    (copy / "stray.md").write_text("stray\n", encoding="utf-8")
+    (copy / "SKILL.md").write_text("edited\n", encoding="utf-8")
+    assert sync.differences(skill, copy) == ["changed SKILL.md", "extra stray.md"]
+    sync.sync(skill, copy)
+    assert sync.differences(skill, copy) == []
+    assert not (copy / "stray.md").exists() and (copy / "references" / ".DS_Store").exists()
 
 
 def test_fr_agt_02_skill_copy_matches_the_skill() -> None:
@@ -101,6 +145,9 @@ def test_fr_agt_30_commands_use_existing_tools(tmp_path: Path) -> None:
         names = {tool.removeprefix(PREFIX) for tool in allowed}
         assert names <= set(tools), names - set(tools)
         assert not names & NEVER_PREALLOWED
+        if "run_project" in names:  # only with a server that always asks the user
+            servers = load_json(PLUGIN / ".mcp.json")["mcpServers"]
+            assert "--require-elicitation" in servers["maruvan"]["args"]
         mentioned = set(re.findall(r"`([a-z_]+)`", body)) & set(tools)
         assert mentioned <= names | NEVER_PREALLOWED, mentioned - names
         if name == "archive-status":
@@ -117,6 +164,7 @@ def test_ac_20_archive_teaches_the_whole_path() -> None:
         "`dry_run=true`",
         "`plan_id`",
         "`job_status`",
+        "`since`",
         "`verify_capture`",
         "`get_capture_manifest`",
         "path of the capture package",
@@ -124,7 +172,8 @@ def test_ac_20_archive_teaches_the_whole_path() -> None:
     positions = [body.find(step) for step in steps]
     assert -1 not in positions, [s for s, p in zip(steps, positions, strict=True) if p < 0]
     assert positions == sorted(positions)
-    assert 'uv tool install "maruvan[mcp]"' in body  # what to do without the server
+    assert "`since` set to the\n   `next` of the previous answer" in body  # only new events
+    assert 'uv tool install "maruvan[mcp]>=0.2"' in body  # never 0.1 without the server
 
 
 @pytest.mark.skipif(shutil.which("claude") is None, reason="Claude Code is not installed")
@@ -137,5 +186,9 @@ def test_claude_plugin_validate(target: Path) -> None:
         check=False,
         timeout=120,
     )
-    verdict = json.loads(result.stdout)
-    assert verdict["success"] is True, result.stdout
+    output = result.stdout
+    try:
+        verdict = json.loads(output[output.index("{") :])
+    except ValueError:  # no JSON: a version of Claude Code without `validate --json`
+        pytest.skip(f"claude plugin validate --json gave no JSON: {result.stderr or output}")
+    assert verdict["success"] is True, f"{output}\n{result.stderr}"

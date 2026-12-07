@@ -30,9 +30,10 @@ Save it with the tools of the `maruvan` MCP server of this plugin
 (`mcp__plugin_maruvan_maruvan__*`), not with the shell. Answer the user in their language.
 
 If these tools are not available, the server did not start. Tell the user that the plugin
-needs Maruvan 0.2 or newer with its MCP extra on `PATH`, for example
-`uv tool install "maruvan[mcp]"`, and that `/mcp` reconnects the server after the install.
-Then stop: never install anything yourself.
+needs Maruvan 0.2 or newer with its MCP extra on `PATH`: `uv tool install "maruvan[mcp]>=0.2"`
+once 0.2 is released, until then from a checkout of the repository (see the plugin's
+README). `/mcp` reconnects the server after the install. Then stop: never install anything
+yourself.
 
 ## Steps
 
@@ -56,10 +57,14 @@ Follow them in order. Do not skip the dry run, even when the user is in a hurry.
    words: what will be saved, the estimate, the `limits`, where it goes, every warning.
 5. **Start.** Call `run_project` with the same `project` and the `plan_id`. The server asks
    the user itself whether to start; that answer is theirs, not yours. If they decline
-   (exit code 2), nothing was downloaded: ask what to change. Pass `fresh=true` only when
-   the user wants an interrupted capture started over.
-6. **Follow.** Call `job_status` with the `job_id` and `wait_seconds=60` until `state` is no
-   longer `running`. Report milestones and problems, not every event.
+   (exit code 2), nothing was downloaded: ask what to change. When the client cannot show
+   the question, the server refuses (exit code 2) and names the `maruvan run` command for a
+   terminal: give it to the user. Pass `fresh=true` only when the user wants an
+   interrupted capture started over.
+6. **Follow.** Call `job_status` with the `job_id`, `wait_seconds=60` and `since` set to the
+   `next` of the previous answer (of `run_project` the first time), until `state` is no
+   longer `running`. Each answer then brings only new events; when `more_events` is true,
+   call again at once. Report milestones, warnings and errors, not every event.
 7. **Check.** Call `verify_capture` with `targets` set to the `capture` path of the job,
    then `get_capture_manifest` with the same path.
 8. **Report.** Give the user:

@@ -48,15 +48,22 @@ cp -r integrations/agent/skill ~/.claude/skills/maruvan
   `uv run python scripts/sync_plugin_skill.py`, а `tests/test_claude_plugin.py` падает,
   если копия отстала.
 
-Каталог плагинов — `.claude-plugin/marketplace.json` в корне репозитория. Установка:
+Плагину нужен Maruvan 0.2 с дополнением `mcp` на `PATH`; сервер запускается как
+`maruvan mcp --require-elicitation`. На PyPI пока только 0.1, в ней MCP-сервера нет.
+До выпуска 0.2 плагин пробуют из рабочей копии: `uv sync`, затем `. .venv/bin/activate`,
+чтобы первым на `PATH` был `maruvan` рабочей копии, и в той же оболочке
+`claude --plugin-dir integrations/agent/plugin`.
+
+Каталог плагинов — `.claude-plugin/marketplace.json` в корне репозитория. Установка из
+него — **Planned (0.2)**, после выпуска 0.2 на PyPI:
 
 ```text
 /plugin marketplace add maruvan/maruvan
 /plugin install maruvan@maruvan
 ```
 
-Из рабочей копии: `claude --plugin-dir integrations/agent/plugin`. Плагину нужен Maruvan 0.2
-с дополнением `mcp` на `PATH`. Проверка манифеста: `claude plugin validate
+Каталог берёт плагин из ветки `main`. Claude Code обновляет плагин, когда меняется его
+`version`, то есть с выпуском. Проверка манифеста: `claude plugin validate
 integrations/agent/plugin`. Проверка AC-20 перед выпуском — живая: `/maruvan:archive` на
 локальной фикстуре из `tests/`, на вопрос сервера отвечает человек.
 

@@ -181,6 +181,31 @@ def test_fr_job_06_state_after_a_cancel() -> None:
     assert finished(1, {"exit_code": 1}) == "failed"
 
 
+def test_list_jobs_pages_stay_put_while_jobs_start_and_end(tmp_path: Path) -> None:
+    """The cursor of list_jobs counts earlier jobs: no job repeats or goes missing."""
+    jobs = JobManager(tmp_path / "storage")
+
+    def add(number: int) -> None:
+        job = Job(f"job_{number}", "p", Path("p.yaml"), "pln_1", "2026-12-07T00:00:00Z")
+        jobs.jobs[job.job_id] = job
+
+    def ids(page: list[Job]) -> list[str]:
+        return [job.job_id for job in page]
+
+    for number in range(1, 6):
+        add(number)
+    page, rest = jobs.newest(2)
+    assert ids(page) == ["job_5", "job_4"] and rest == 3
+    add(6)  # a new job and an ended one between two calls
+    jobs.jobs["job_3"].finish(0, {"exit_code": 0})
+    page, rest = jobs.newest(2, before=rest)
+    assert ids(page) == ["job_3", "job_2"] and rest == 1
+    page, rest = jobs.newest(2, before=rest)
+    assert ids(page) == ["job_1"] and rest == 0
+    assert ids(jobs.newest(10)[0]) == [f"job_{n}" for n in range(6, 0, -1)]
+    assert jobs.newest(2, before=99)[0] == jobs.newest(2)[0]
+
+
 @posix
 def test_fr_prj_14_one_run_per_project_of_a_collection(
     tmp_path: Path, fake_run: list[str], monkeypatch: pytest.MonkeyPatch

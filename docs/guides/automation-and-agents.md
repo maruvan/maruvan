@@ -246,23 +246,22 @@ credentials. Details: [MCP server](../reference/mcp.md).
 
 The `maruvan` plugin for Claude Code (development version of 0.2) bundles the skill, the
 MCP server and two commands. It needs Maruvan 0.2 or newer with the `mcp` extra on `PATH`
-and does not install it:
-
-```text
-/plugin marketplace add maruvan/maruvan
-/plugin install maruvan@maruvan
-```
+and does not install it. Until 0.2 is on PyPI, try it from a checkout: `uv sync`, then
+`. .venv/bin/activate`, so that the checkout's `maruvan` comes first on `PATH`, then
+`claude --plugin-dir integrations/agent/plugin` from the same shell. Installing it from
+the marketplace (`/plugin marketplace add maruvan/maruvan`, then
+`/plugin install maruvan@maruvan`) is **Planned (0.2)**.
 
 - `/maruvan:archive URL` goes the whole way through the MCP tools: detect, project, dry
   run, the server's question to you, the capture, `verify_capture`, and a summary with the
-  path of the package.
+  path of the package. The plugin starts the server with `--require-elicitation`: a
+  session that cannot show the question starts no capture.
 - `/maruvan:archive-status [project]` shows running and finished captures and the projects
   of the storage. It only reads.
 
 Claude Code puts the plugin's name before its commands, so `/archive` of the
 specification is `/maruvan:archive`. Plain requests ("save this channel") still go to the
-skill. From a checkout, try it with `claude --plugin-dir integrations/agent/plugin`. See
-the [plugin README](../../integrations/agent/plugin/README.md) and
+skill. See the [plugin README](../../integrations/agent/plugin/README.md) and
 [ADR-0029](../adr/0029-claude-code-plugin.md) (in Russian).
 
 ### Planned integrations

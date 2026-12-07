@@ -111,10 +111,12 @@ Do these steps in one pull request from `main`.
    and the result per case into the pull request.
 
    Check the Claude Code plugin by hand (AC-20): `claude --plugin-dir
-   integrations/agent/plugin` with Maruvan of this release, `/maruvan:archive` on a local
-   fixture from `tests/`, a person answers the server's question; the capture must end
-   with a summary and the path of the package. `claude plugin validate
-   integrations/agent/plugin` must pass.
+   integrations/agent/plugin` with Maruvan of this release first on `PATH`,
+   `/maruvan:archive` on a local fixture from `tests/`, a person answers the server's
+   question; the capture must end with a summary and the path of the package. `claude
+   plugin validate integrations/agent/plugin` must pass. The marketplace serves the plugin
+   of `main`: once the release is on PyPI, check that `/plugin install maruvan@maruvan`
+   gets this version.
 
 7. Build the packages into an empty folder:
 
