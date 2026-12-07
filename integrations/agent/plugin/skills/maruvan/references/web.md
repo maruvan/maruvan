@@ -1,0 +1,170 @@
+# Websites and web pages
+
+Two built-in strategies save web content, and `cms.wordpress.api` saves the data of a
+WordPress site. Check that they are installed in `maruvan describe --json` and read their
+`options_schema` for the exact options.
+
+| Strategy | What it does | Choose it for |
+|---|---|---|
+| `web.site.http` | HTTP crawl without JavaScript; follows links within a scope; resumable | Sites, blogs, documentation, news sections, anything that renders without scripts |
+| `web.page.browser` | Records pages in a real browser: JavaScript content, lazy loading, scrolling, a screenshot, optionally PDF; does not follow links | Single pages built by scripts, pages behind the user's own login, when the user wants a screenshot |
+
+Both write WARC with a WACZ layout under `data/web/`; export with `--format wacz` to open the
+capture in ReplayWeb.page.
+
+## What detection returns
+
+- A root URL (`https://example.org/`) gives a `website` candidate with scope `site`.
+- A deep link (`https://example.org/news/2024/item`) gives a `web.page` candidate with scope
+  `page` first, then the site. Both strategies may apply to the page. Ask the user two things:
+  the page only or the whole site, and for a page, HTTP copy or browser recording.
+- A recognized platform gives a more specific type, such as `website.wordpress` or
+  `website.mediawiki`. Generic web strategies still apply to it, and a platform strategy may
+  apply too when it is installed: show both and ask (see [wikis.md](wikis.md)). If the
+  candidate lists a strategy that is not installed, say so; offer the web copy instead.
+
+## Broken certificates
+
+A detection result with `tls_problem` means the site's certificate failed the check:
+`certificate has expired`, `self-signed certificate`, a certificate for another name, or an
+unknown CA. `availability` is then tls_error and there are no candidates. Old sites that nobody maintains often look like this, and they are often the
+ones worth saving.
+
+- Tell the user the problem in plain words and what turning the check off means: the
+  capture cannot prove that it came from the real site, and the manifest records
+  `tls_verify: false`. Ask whether to save the site anyway, and wait for the answer. Never
+  add `--no-tls-verify` on your own.
+- On a yes, detect again and write the project with the flag:
+
+  ```bash
+  maruvan detect URL --no-tls-verify --json
+  maruvan project new URL --no-tls-verify --name NAME -o DIR/project.yaml --json
+  ```
+
+  The result has `tls_verify: false` and candidates; the project gets
+  `network.tls_verify: false`. Validation and the dry run warn about it: pass the warning on
+  in the plan.
+- For a site of a private CA (a corporate network), offer `network.ca_bundle` instead.
+- A TLS error without `tls_problem` is a broken handshake, not a certificate problem: the
+  flag does not help. Report it.
+
+## WordPress
+
+A WordPress site comes back as `website.wordpress`. When its REST API answers, the candidate
+has counts of posts, pages and media in `estimate`, and two strategies apply:
+
+- `cms.wordpress.api` saves posts, pages, comments, media files, authors, categories and
+  tags as data through the REST API (with the wparc tool), with entities for the HTML view.
+  No duplicates from date and tag archives; the look of pages is not kept.
+- `web.site.http` saves how the pages look, as a web copy.
+
+Show both and ask which one the user wants; for a full copy they can make two projects.
+Things to know:
+
+- `cms.wordpress.api` needs the external tool wparc (`requires`). Check it with
+  `maruvan tools status wparc --json`. If it is missing, detection warns and the run exits
+  with code 4 and an install hint. Pass the hint to the user; do not install it yourself
+  unless the user asks.
+- WordPress must live at the site root on the default port: the target is
+  `https://example.org/`. A blog in a subfolder or on another port is not applicable; offer
+  the web copy.
+- Options: `download_media` (on by default), `media_types` to keep only some files (for
+  example `image/*`), `page_size`, `workers`. Example:
+  [../examples/projects/wordpress.yaml](../examples/projects/wordpress.yaml).
+- wparc 1.0.8 cannot slow down to `per_host_rps`: the dry run warns. Pass the warning on
+  before asking for confirmation.
+- Routes closed to anonymous readers (HTTP 401 or 403) are skipped and listed in
+  `coverage`. Exit code 3 means some routes failed or media files were not saved.
+- Closed data with the user's own account needs a WordPress application password: see
+  [credentials.md](credentials.md).
+
+## Scope and size
+
+`web.site.http` has a `scope` option (page, prefix, host, domain, or auto from the target)
+and caps such as `max_pages`, `max_bytes`, `max_duration` and `max_depth`, plus `include` and
+`exclude` URL patterns. Use them to keep a crawl to what the user wants: one section of a
+site is a `prefix` scope with the section URL as the target.
+
+The dry run of a crawl cannot know the final page count. When the site is large or the size
+is unknown, say so, write caps into the project and name them in the plan. Typical signs of a big
+site: a news portal, a forum, an online shop, a catalog with filters, a site with archives
+by date.
+
+Choose the caps for the whole job, because a crawl cannot be extended later:
+
+- A crawl stopped by a cap is finished as `partial` (exit code 3) and keeps no queue. A new
+  run, with the same or a higher cap, starts a new capture from the first page.
+- An interrupted crawl continues only with the same options. After any change of them (a
+  cap, `exclude`, `goal`) the next run keeps the interrupted capture as `.abandoned` and
+  starts a new one from the first page.
+
+Never promise "raise the cap and continue". Before you change the options of an interrupted
+crawl, tell the user that its progress will not be continued, and ask.
+
+## What the capture is for
+
+`web.site.http` has a `goal` option; check its values in `options_schema`. Listen for what the
+user needs and choose it from their words, not from habit:
+
+- the site as it looks, to browse it later: leave the default `replay`;
+- the content matters more than the look, and the site is large, slow or may close soon:
+  `content` saves everything, but pages and documents first, so a limit or an outage leaves
+  more text in the archive;
+- only texts and documents, no images or design ("только тексты", "без картинок", "нужны
+  документы"): `text` saves pages, frames and documents and skips styles, scripts, images
+  and media without requesting them;
+- only the HTML pages: `pages`.
+
+Say what the choice costs: with `text` or `pages` the copy opens in a replay viewer without
+styles and images; with `content` a crawl stopped early replays worse. When the user's words
+fit two goals, ask. The dry run shows the expanded `goal`, `priority` and `accept_types` in
+`rules`: name them in the plan. `priority` takes a list of URL classes for a custom order;
+use it only when the user asks for one.
+
+## robots.txt
+
+The default `robots_policy` is `pages`: pages that robots.txt disallows are not fetched.
+When the start URL itself is disallowed, the dry run warns. Tell the user; the options
+`save_disallowed_seeds: true` or `robots_policy: ignore` are set only if the user explicitly
+asks for them. A `Crawl-delay` in robots.txt slows the crawl and is reported in the dry run.
+
+## Crawl traps
+
+A crawl that keeps growing (calendars, endless filters, session IDs in URLs) is a trap.
+While it runs or after an interruption, inspect the queue (a finished capture has no queue:
+the command exits with code 2; read `coverage` in the manifest instead):
+
+```bash
+maruvan captures queue NAME --group-by prefix --json
+maruvan captures queue NAME --status queued --host HOST --json
+```
+
+Show the user the prefixes that grow, propose `exclude` patterns or a lower cap, and apply
+them only after they agree. Say what the change costs: a crawl does not continue with
+changed options, so the next run keeps this capture as `.abandoned` and starts a new one
+from the first page (see [Scope and size](#scope-and-size)). A crawl that is still running
+must be stopped first: a second run of the same project exits with code 6.
+
+## Browser recording
+
+- `web.page.browser` needs the optional browser extra (Playwright) and an installed Google
+  Chrome or Microsoft Edge. If `requires` is not met, the strategy warns in detection and
+  the run exits with code 4 and an install hint. Pass the hint to the user; do not install
+  packages or browsers yourself unless the user asks.
+- More pages for the same capture go into the `urls` option.
+- A page behind the user's own login uses a browser profile in the `profile` option and in
+  `credentials`: see [credentials.md](credentials.md).
+- A visible browser window (`headful`) is useful only when the user wants to watch.
+
+## After the run
+
+`run-result.json` and `maruvan captures show NAME --json` give pages, page resources,
+bytes and errors. Errors on single URLs are normal for large sites; report their count and
+offer to look at them. Exit code 3 (`partial`) means a cap stopped the crawl or a host was
+given up: say which, from the message and `coverage`. That capture is finished and is not
+continued: a new run starts a new capture from the first page, so offer one only when it
+can get more (a higher cap, a narrower scope) and say that it crawls again. A crawl
+interrupted with Ctrl+C or a signal (exit code 130) keeps its queue: the same command
+resumes it. Exit code 1 with "the site
+stopped answering" keeps the partial capture and its queue: offer to run the same command
+later, when the site is back.

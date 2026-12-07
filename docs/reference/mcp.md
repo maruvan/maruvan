@@ -34,7 +34,8 @@ Or write `.mcp.json` by hand:
 ```
 
 In a checkout, use `uv run maruvan mcp` as the command. Other clients take the same command
-and arguments.
+and arguments. The [Claude Code plugin](../../integrations/agent/plugin/README.md) adds the
+server together with the skill and the `/maruvan:archive` command.
 
 | Option | Meaning |
 |---|---|
@@ -67,6 +68,7 @@ Tools that read:
 | `capture_queue` | The queue of a running or interrupted crawl | `captures queue` |
 | `verify_capture` | Check captures against their BagIt manifests; exit code 5 when a file is missing or changed | `verify` |
 | `job_status` | State, progress and events of a capture started by `run_project` | — |
+| `list_jobs` | Captures started by `run_project` in this server: running ones first, then the newest | — |
 | `validate_project` | Check a project name, a project file path or YAML `text`; exit code 5 when invalid | `project validate` |
 
 Tools that write or reach the network:

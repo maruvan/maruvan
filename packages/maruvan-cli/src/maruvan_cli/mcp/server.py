@@ -85,8 +85,8 @@ archive formats (WARC/WACZ, BagIt, JSON).
 
 Work in this order: describe (strategies and their options), detect the link, create_project,
 run_project with dry_run=true, show the plan and estimate to the user, then run_project with
-dry_run=false and the plan_id; watch the capture with job_status, then verify_capture and
-export_capture.
+dry_run=false and the plan_id; watch the capture with job_status (list_jobs lists the
+captures of this server), then verify_capture and export_capture.
 
 Rules:
 - When several strategies apply, show them to the user and ask which one to use.
@@ -417,6 +417,19 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
         # exit_code is the capture's: null while it runs, then that of `maruvan run`
         return await _call(body, report=True)
+
+    @tool("list_jobs", "List jobs", read_only=True)
+    async def list_jobs(limit: int = DEFAULT_LIMIT, cursor: str | None = None) -> CallToolResult:
+        """Captures started by run_project in this server, running ones first, then the
+        newest: job_id, project, state, the latest progress and, once ended, the capture
+        path. Jobs live as long as the server; follow one with job_status."""
+
+        async def body() -> dict[str, Any]:
+            items = [job.summary() for job in jobs.ordered()]
+            page, next_cursor = _page(items, limit, cursor)
+            return {"total": len(items), "items": page, "next_cursor": next_cursor}
+
+        return await _call(body)
 
     # --- writing (FR-AGT-22) -------------------------------------------------------
 

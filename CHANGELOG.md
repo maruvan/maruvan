@@ -19,6 +19,14 @@ All notable changes to Maruvan are recorded here. The format follows
   read. Content from resources is returned under `untrusted`. The question to the user
   lists the size limits of the strategy and says that a capture stopped by a limit is not
   continued. See [MCP server](docs/reference/mcp.md).
+- **Claude Code plugin** `maruvan` ([ADR-0029](docs/adr/0029-claude-code-plugin.md),
+  FR-AGT-30): the agent skill, the MCP server and the commands `/maruvan:archive URL` (from
+  the link to a verified capture and a summary with its path, the user confirming the
+  download in the server's question) and `/maruvan:archive-status`. Install it with
+  `/plugin marketplace add maruvan/maruvan` and `/plugin install maruvan@maruvan`; it needs
+  Maruvan with the `mcp` extra. See
+  [the plugin README](integrations/agent/plugin/README.md).
+- MCP tool `list_jobs`: the captures started by the server, running ones first.
 - `maruvan run --dry-run` lists the size limits of the strategy in `plan.limits`:
   `max_pages`, `max_bytes`, `max_duration` and the others that are set (FR-JOB-08).
 - MIT-0 is added to the license allow-list: `cffi`, a dependency of the MCP SDK, uses it.

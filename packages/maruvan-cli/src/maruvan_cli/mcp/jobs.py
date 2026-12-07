@@ -108,6 +108,20 @@ class Job:
         self.changed.set()
         self.changed = asyncio.Event()
 
+    def summary(self) -> dict[str, Any]:
+        """One line of ``list_jobs``: the job without its events."""
+        return {
+            "job_id": self.job_id,
+            "project": self.project,
+            "collection": self.collection,
+            "state": self.state,
+            "exit_code": self.exit_code,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "progress": self.progress,
+            "capture": (self.result or {}).get("capture"),
+        }
+
     def status(self, since: int = 0, limit: int = EVENTS_PER_PAGE) -> dict[str, Any]:
         """The ``job_status`` document: state, latest progress and events after ``since``."""
         newer = [event for event in self.events if event["seq"] > since]
@@ -155,6 +169,11 @@ class JobManager:
 
     def running(self) -> list[Job]:
         return [job for job in self.jobs.values() if job.running]
+
+    def ordered(self) -> list[Job]:
+        """Every job of this server: running ones first, then the newest first."""
+        newest = list(reversed(self.jobs.values()))
+        return [job for job in newest if job.running] + [job for job in newest if not job.running]
 
     def get(self, job_id: str) -> Job:
         job = self.jobs.get(job_id)

@@ -1,6 +1,6 @@
 # ADR-0029. Плагин Claude Code: скилл, MCP-сервер и команды `/maruvan:archive`, `/maruvan:archive-status`
 
-- Статус: Предложено
+- Статус: Принято
 - Дата: 2026-12-07
 - Связанные требования: FR-AGT-02, FR-AGT-07, FR-AGT-21, FR-AGT-23, FR-AGT-30, AC-20
 - Связанные решения: ADR-0014, ADR-0015, ADR-0028

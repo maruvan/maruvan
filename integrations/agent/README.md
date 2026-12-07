@@ -7,7 +7,7 @@
 |---|---|---|
 | `skill/` | Скилл `maruvan` в формате Agent Skills (FR-AGT-02…05) | 0.1 |
 | `evals/` | Тестовые запросы к скиллу с критериями AC-18 (FR-AGT-06) | 0.1 |
-| `plugin/` | Плагин Claude Code (FR-AGT-30) — ещё не создан | 0.2 |
+| `plugin/` | Плагин Claude Code (FR-AGT-30, [ADR-0029](../../docs/adr/0029-claude-code-plugin.md)) | 0.2 |
 
 MCP-сервер — команда `maruvan mcp` пакета `maruvan` с дополнением `maruvan[mcp]`
 ([ADR-0028](../../docs/adr/0028-mcp-server.md)); код в
@@ -33,7 +33,32 @@ cp -r integrations/agent/skill ~/.claude/skills/maruvan
 ```
 
 Поле `name` в `SKILL.md` — `maruvan`, поэтому папка установленного скилла называется так же.
-Архив для Claude.ai и плагин появятся в релизе 0.2 (FR-AGT-30, FR-AGT-31).
+Архив для Claude.ai появится в релизе 0.2 (FR-AGT-31).
+
+## Плагин Claude Code
+
+`plugin/` — плагин `maruvan` ([ADR-0029](../../docs/adr/0029-claude-code-plugin.md)):
+
+- `.claude-plugin/plugin.json` — манифест; `version` совпадает с версией Maruvan;
+- `.mcp.json` — MCP-сервер `maruvan mcp`, Claude Code запускает его вместе с плагином;
+- `skills/archive/` и `skills/archive-status/` — команды `/maruvan:archive URL`
+  и `/maruvan:archive-status [проект]`, они работают через инструменты MCP;
+- `skills/maruvan/` — копия `skill/`. Плагин копируется в кэш Claude Code без файлов вне
+  своей папки, поэтому скилл лежит внутри него. Правится только оригинал, копию обновляет
+  `uv run python scripts/sync_plugin_skill.py`, а `tests/test_claude_plugin.py` падает,
+  если копия отстала.
+
+Каталог плагинов — `.claude-plugin/marketplace.json` в корне репозитория. Установка:
+
+```text
+/plugin marketplace add maruvan/maruvan
+/plugin install maruvan@maruvan
+```
+
+Из рабочей копии: `claude --plugin-dir integrations/agent/plugin`. Плагину нужен Maruvan 0.2
+с дополнением `mcp` на `PATH`. Проверка манифеста: `claude plugin validate
+integrations/agent/plugin`. Проверка AC-20 перед выпуском — живая: `/maruvan:archive` на
+локальной фикстуре из `tests/`, на вопрос сервера отвечает человек.
 
 ## Тестовые запросы
 

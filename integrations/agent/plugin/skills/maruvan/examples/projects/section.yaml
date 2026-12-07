@@ -1,0 +1,14 @@
+# One section of a site: prefix scope, the section URL as the target.
+maruvan: "1.0"
+kind: project
+name: example-org-reports
+title: "Example.org: reports section"
+description: "The reports section of example.org with its PDF files."
+target:
+  url: https://example.org/reports/
+  type: website
+  scope: site
+strategy:
+  id: web.site.http
+  options:
+    scope: prefix

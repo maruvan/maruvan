@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -71,6 +72,12 @@ def test_ac_01_skill_version_is_the_shared_version() -> None:
     match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
     assert match
     assert YAML(typ="safe").load(match.group(1))["metadata"]["version"] == __version__
+
+
+def test_ac_01_plugin_version_is_the_shared_version() -> None:
+    """ADR-0029: Claude Code updates the plugin when this version changes."""
+    manifest = ROOT / "integrations" / "agent" / "plugin" / ".claude-plugin" / "plugin.json"
+    assert json.loads(manifest.read_text(encoding="utf-8"))["version"] == __version__
 
 
 def test_ac_01_lock_has_the_shared_version() -> None:

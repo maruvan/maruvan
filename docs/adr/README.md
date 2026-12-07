@@ -34,7 +34,7 @@
 | [0026](0026-broken-certificates.md) | Сайты с недействительным сертификатом: проверка без TLS только по явному флагу `--no-tls-verify` | Принято | 2026-12-04 |
 | [0027](0027-crawl-goal-and-priority.md) | Цель сбора и порядок очереди обходчика сайта: `goal` и `priority` | Принято | 2026-12-05 |
 | [0028](0028-mcp-server.md) | MCP-сервер: `maruvan mcp`, официальный SDK в дополнении `maruvan[mcp]`, задания в отдельных процессах, подтверждение через пробный запуск и elicitation | Принято | 2026-12-07 |
-| [0029](0029-claude-code-plugin.md) | Плагин Claude Code: скилл, MCP-сервер и команды `/maruvan:archive`, `/maruvan:archive-status` | Предложено | 2026-12-07 |
+| [0029](0029-claude-code-plugin.md) | Плагин Claude Code: скилл, MCP-сервер и команды `/maruvan:archive`, `/maruvan:archive-status` | Принято | 2026-12-07 |
 
 ## Шаблон
 

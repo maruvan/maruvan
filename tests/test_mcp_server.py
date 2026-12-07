@@ -41,6 +41,7 @@ READ_TOOLS = {
     "capture_queue",
     "verify_capture",
     "job_status",
+    "list_jobs",
     "validate_project",  # reads a project; listed with the writing ones in FR-AGT-22
 }
 WRITE_TOOLS = {
@@ -434,6 +435,10 @@ def test_cancel_keeps_resumable_capture(tmp_path: Path, base_url: str) -> None:
             )
             assert data(result)["state"] == "running"
             assert progress and progress == sorted(progress)
+            listed = await call(c, "list_jobs")
+            assert [(i["job_id"], i["state"]) for i in listed["items"]] == [
+                (started["job_id"], "running")
+            ]
             cancelled = await call(c, "cancel_job", job_id=started["job_id"])
             assert cancelled["state"] == "cancelled", cancelled
             partials = list((tmp_path / "storage").rglob("*.partial"))
@@ -443,6 +448,12 @@ def test_cancel_keeps_resumable_capture(tmp_path: Path, base_url: str) -> None:
             resumed = await call(c, "run_project", project="slow", plan_id=plan["plan_id"])
             status = await wait_job(c, resumed["job_id"])
             assert status["state"] == "completed", status
+            listed = await call(c, "list_jobs")  # the newest first
+            assert [(i["job_id"], i["state"]) for i in listed["items"]] == [
+                (resumed["job_id"], "completed"),
+                (started["job_id"], "cancelled"),
+            ]
+            assert listed["items"][0]["capture"] == status["capture"]
         assert any(seen["range"] for seen in rule.seen)  # continued with HTTP Range
 
     anyio.run(scenario)
