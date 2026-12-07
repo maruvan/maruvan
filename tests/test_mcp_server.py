@@ -14,12 +14,15 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import anyio
 import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.context import ClientRequestContext
+from mcp.server import request_state
+from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult
 from typer.testing import CliRunner
 
@@ -290,6 +293,42 @@ def test_size_above_threshold_needs_the_user(
             started = await call(c, "run_project", project="report", plan_id=plan["plan_id"])
             assert "always needs your confirmation" in asked[0]
             assert (await wait_job(c, started["job_id"]))["state"] == "completed"
+
+    anyio.run(scenario)
+
+
+def test_fr_agt_23_question_waits_for_a_late_answer(
+    tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-20 live check: the user answered after 56 minutes and the SDK's ten-minute
+    requestState had expired. The question now waits a day (2026-07-28 rounds)."""
+    real = time.time
+    clock = {"offset": 0.0}
+    fake = SimpleNamespace(time=lambda: real() + clock["offset"])
+    monkeypatch.setattr(request_state, "time", fake)
+
+    def after(hours: float) -> Elicit:
+        async def callback(
+            context: ClientRequestContext, params: ElicitRequestParams
+        ) -> ElicitResult:
+            clock["offset"] += hours * 3600
+            return ElicitResult(action="accept", content={"start": True})
+
+        return callback
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path))
+        async with Client(server, mode="2026-07-28", elicitation_callback=after(2)) as c:
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            started = await call(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert (await wait_job(c, started["job_id"]))["state"] == "completed"
+        server = build_server(config(tmp_path))
+        async with Client(server, mode="2026-07-28", elicitation_callback=after(25)) as c:
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            with pytest.raises(MCPError, match="expired requestState"):
+                await c.call_tool("run_project", {"project": "report", "plan_id": plan["plan_id"]})
+            assert (await call(c, "list_jobs"))["total"] == 0
 
     anyio.run(scenario)
 

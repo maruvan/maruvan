@@ -112,7 +112,9 @@ decides when it may start:
    directly: a question with the source, the estimate, the limits and a "Start the
    capture" field. With `fresh=true` and an interrupted capture, the question says that
    the run starts over and the interrupted capture is not continued. The answer goes from the user to the server, past the model. Anything
-   but a yes runs nothing (exit code 2). A headless client, such as `claude -p`, cannot
+   but a yes runs nothing (exit code 2). The question waits 24 hours for the answer; a
+   later one fails with `Invalid or expired requestState` and runs nothing: call
+   `run_project` again with the same `plan_id`. A headless client, such as `claude -p`, cannot
    show the question and cancels it: start such captures from an interactive session or
    with `maruvan run` in a terminal.
 4. A client without elicitation confirms with its own approval of the tool call, unless the

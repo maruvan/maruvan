@@ -55,6 +55,9 @@ Fixes of the unreleased MCP server, from the review of its first version
   of continuing it.
 - Projects with the same name in two collections can run at the same time (FR-PRJ-14).
 - `validate_project` is a reading tool: `--read-only` keeps it (FR-AGT-25).
+- The confirmation question waits 24 hours for the user's answer. In the 2026-07-28
+  protocol the SDK expired it after ten minutes, and a later yes failed with
+  `Invalid or expired requestState` (found by the live AC-20 check of the plugin).
 
 ## [0.1.2] - 2026-12-07
 

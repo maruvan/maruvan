@@ -59,8 +59,10 @@ Follow them in order. Do not skip the dry run, even when the user is in a hurry.
    the user itself whether to start; that answer is theirs, not yours. If they decline
    (exit code 2), nothing was downloaded: ask what to change. When the client cannot show
    the question, the server refuses (exit code 2) and names the `maruvan run` command for a
-   terminal: give it to the user. Pass `fresh=true` only when the user wants an
-   interrupted capture started over.
+   terminal: give it to the user. `Invalid or expired requestState` means the answer came
+   after the question expired (24 hours): call `run_project` again with the same
+   `plan_id`, once. Pass `fresh=true` only when the user wants an interrupted capture
+   started over.
 6. **Follow.** Call `job_status` with the `job_id`, `wait_seconds=60` and `since` set to the
    `next` of the previous answer (of `run_project` the first time), until `state` is no
    longer `running`. Each answer then brings only new events; when `more_events` is true,
