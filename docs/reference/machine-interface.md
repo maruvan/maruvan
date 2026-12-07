@@ -75,7 +75,7 @@ may be added; ignore the ones you do not know.
 | 0 | `ok` | Success | — |
 | 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback. A file download that broke off, or a crawl whose site stopped answering, keeps its `.partial` capture: run the same command again (for a site, when it answers) to continue it |
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
-| 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest | Inspect; raise limits; run again to resume if the capture is resumable |
+| 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest | Inspect. The capture is finished and is not continued: to get more, raise the limits and run again, which starts a new capture from the beginning |
 | 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
 | 5 | `invalid` | Validation failed: a project file, or `verify` found a missing, changed or unlisted file | Fix the file; restore a damaged capture from a copy |
 | 6 | `conflict` | The project is already running, the stored copy differs from the external file, or an output file exists | Wait, or use `--force` |

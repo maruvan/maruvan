@@ -204,7 +204,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 |---|---|---|
 | 0 | `ok` | Check the capture and report |
 | 2 | `usage` | A choice is needed or an argument is wrong: show the options and ask, or fix the command |
-| 3 | `partial` | Report what is missing (`coverage`, errors); offer to resume with the same command |
+| 3 | `partial` | The capture is finished but incomplete: report what is missing (`coverage`, errors). It is not continued: the same command starts a new capture from the beginning, so say that when you offer another run |
 | 4 | `needs_access` | Explain what is missing: a login or access the user confirms, or an external tool or extra the user installs (`maruvan tools status --json` shows tools and install hints). Never log in or install for them |
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force` |
