@@ -30,6 +30,9 @@ Add the extras for browser recording and Telegram with an account when you need 
 uv tool install "maruvan[browser,telegram]"
 ```
 
+The `mcp` extra adds the [MCP server](../reference/mcp.md) for AI agents (development
+version of 0.2).
+
 Check that it works:
 
 ```bash

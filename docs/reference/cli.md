@@ -396,6 +396,27 @@ Maruvan never installs a tool by itself. With `NAME` of a tool that is not usabl
 code is 4. A strategy whose required tool is missing does not start: `maruvan run` exits
 with code 4 and the install hint.
 
+## maruvan mcp
+
+Run the MCP server for AI agents over stdio: an MCP client such as Claude Code starts the
+command and talks to it on stdin and stdout. New in the development version of 0.2; needs
+the `mcp` extra (`uv tool install "maruvan[mcp]"`). Tools, confirmation of captures and
+jobs: [MCP server](mcp.md).
+
+```bash
+maruvan mcp --storage ~/archive
+```
+
+| Option | Meaning |
+|---|---|
+| `--storage DIR` | Storage root (or `MARUVAN_STORAGE`) |
+| `--read-only` | Only the tools that read |
+| `--max-jobs N` | Captures that run at the same time (default 2) |
+| `--transport stdio` | The only transport; `http` exits with code 2 (**Planned (0.2)**) |
+| `--json` | Errors before the server starts as JSON |
+
+Without the `mcp` extra the command exits with code 4 and the install hint.
+
 ## maruvan auth login
 
 Log in to a site in a visible browser with a separate profile, or to Telegram. You type the

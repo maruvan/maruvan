@@ -7,6 +7,19 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **MCP server** `maruvan mcp` for AI agents, over stdio, with the new `mcp` extra
+  ([ADR-0028](docs/adr/0028-mcp-server.md), FR-AGT-20…25). Its tools describe the
+  installation, detect links, create and validate projects, make dry runs, run captures as
+  jobs, report their progress, cancel them, verify captures and export them into the
+  storage. A capture starts only after a dry run of the same, unchanged project and the
+  user's confirmation through the client (elicitation); a client without elicitation
+  cannot start a capture above the size threshold. `--read-only` keeps only the tools that
+  read. Content from resources is returned under `untrusted`. See
+  [MCP server](docs/reference/mcp.md).
+- MIT-0 is added to the license allow-list: `cffi`, a dependency of the MCP SDK, uses it.
+
 ## [0.1.2] - 2026-12-07
 
 A fix of the agent skill. The skill is copied from `integrations/agent/skill/` of the

@@ -42,6 +42,7 @@ dependencies = [
 [project.optional-dependencies]
 browser = ["maruvan-strategies[browser]==0.2.0.dev0"]
 telegram = ["maruvan-strategies[telegram]==0.2.0.dev0"]
+mcp = ["mcp>=2.3,<3"]
 
 [project.scripts]
 maruvan = "maruvan_cli.app:main"

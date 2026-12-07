@@ -1,0 +1,148 @@
+# MCP server
+
+`maruvan mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. It
+lets an AI agent without a command line archive resources through Maruvan: detect a link,
+create a project, make a dry run, run the capture after the user confirms it, then verify
+and export it. The design is in [ADR-0028](../adr/0028-mcp-server.md) (in Russian).
+
+New in the development version of 0.2; not in the 0.1 releases. See the
+[roadmap](../roadmap.md).
+
+## Install and start
+
+The server needs the `mcp` extra, which installs the official MCP Python SDK:
+
+```bash
+uv tool install "maruvan[mcp]"
+```
+
+An MCP client starts the server and talks to it on stdin and stdout. Add it to Claude Code
+for the current project:
+
+```bash
+claude mcp add --scope project maruvan -- maruvan mcp
+```
+
+Or write `.mcp.json` by hand:
+
+```json
+{
+  "mcpServers": {
+    "maruvan": {"command": "maruvan", "args": ["mcp"]}
+  }
+}
+```
+
+In a checkout, use `uv run maruvan mcp` as the command. Other clients take the same command
+and arguments.
+
+| Option | Meaning |
+|---|---|
+| `--storage DIR` | Storage root (or `MARUVAN_STORAGE`); see [Storage and environment](storage-and-environment.md) |
+| `--read-only` | Only the tools that read: no detection, no projects, no captures, no exports |
+| `--max-jobs N` | Captures that run at the same time; 2 by default |
+| `--transport stdio` | The only transport today. A local HTTP transport with a token is **Planned (0.2)** |
+| `--json` | Errors before the server starts as JSON on stdout |
+
+Without the extra, `maruvan mcp` exits with code 4 and says how to install it.
+
+## Tools
+
+Each tool takes the options of the matching CLI command and returns the same JSON document
+as its `--json` output, with an `exit_code` from the
+[shared table](machine-interface.md#exit-codes). The document is in `structuredContent` and,
+as text, in `content`. A tool that cannot do its job returns an error result
+(`isError: true`) with `exit_code` and `message`. Results are at most 100,000 characters;
+long lists come in pages with `limit` and `cursor` (pass `next_cursor` back).
+
+Tools that read:
+
+| Tool | Does | CLI |
+|---|---|---|
+| `describe` | Version, strategies, exit codes, events, defaults. Strategies come without option schemas; `strategy=ID` gives one strategy with its `options_schema`, `full=true` the whole document | `describe --json` |
+| `list_projects` | Projects of the storage: name, collection, id, title, number of captures | — |
+| `get_project` | The stored project file, its id and the latest capture | `project export` |
+| `list_captures` | Captures of a project, oldest first, with interrupted ones | `captures list` |
+| `get_capture_manifest` | The provenance manifest of a capture; `artifacts_limit` cuts the artifact list | `captures show` |
+| `capture_queue` | The queue of a running or interrupted crawl | `captures queue` |
+| `verify_capture` | Check captures against their BagIt manifests; exit code 5 when a file is missing or changed | `verify` |
+| `job_status` | State, progress and events of a capture started by `run_project` | — |
+
+Tools that write or reach the network:
+
+| Tool | Does | CLI |
+|---|---|---|
+| `detect` | Recognize up to 20 links: candidates and strategies, with the recommended one. A few requests to the source, nothing saved | `detect` |
+| `validate_project` | Check a project name, a project file path or YAML `text`; exit code 5 when invalid | `project validate` |
+| `create_project` | Draft a project from `url` (with `strategy`, `scope`, `options`, `policy`) or store YAML `text`, in the storage. An existing project stays unless `replace=true` | `project new` |
+| `run_project` | `dry_run=true`: the plan and estimate, with a `plan_id`. `dry_run=false` with the `plan_id`: start the capture as a job | `run --dry-run`, `run` |
+| `cancel_job` | Stop a capture like Ctrl+C | — |
+| `export_capture` | Export to the `exports/` folder of the storage: `wacz`, `bagit`, `jsonl`, `csv` or `html` | `export` |
+
+No tool deletes data, changes settings of the storage or handles credentials. A project
+names its credentials (`credentials`); the user creates them in a terminal with
+[`maruvan auth login`](cli.md#maruvan-auth-login). The server writes only inside the
+storage. `run_project` and `validate_project` also take a path to a project file: a
+`.yaml`, `.yml` or `.json` file in the folder where the client started the server or in the
+storage, never elsewhere, since problems of a file quote its values. A folder of projects
+is not run through MCP.
+
+**Planned (0.2):** `search` and `get_entity`, with full-text search and paged entities.
+
+## Confirming a capture
+
+A capture downloads data from someone else's server, so the server, not the agent's prompt,
+decides when it may start:
+
+1. `run_project` with `dry_run=true` downloads nothing. It returns the plan: the strategy,
+   an estimate of pages, files, bytes and time, warnings, and a `plan_id`. The agent shows
+   it to the user.
+2. `run_project` with `dry_run=false` needs that `plan_id`. Without it, with a plan of
+   another project, or after the project file changed since the dry run, the call is
+   refused with exit code 2.
+3. When the client supports elicitation (Claude Code does), the server asks the user
+   directly: a question with the estimate and a "Start the capture" field. The answer goes
+   from the user to the server, past the model. Anything but a yes runs nothing (exit
+   code 2).
+4. A client without elicitation confirms with its own approval of the tool call. An
+   estimate above `batch_confirm_bytes` of `describe` (50 GB) is then refused: the user can
+   run it in a terminal.
+
+A plan stays valid while its project file is unchanged. Running it again after a cancel
+asks the user again but needs no new dry run.
+
+## Jobs
+
+`run_project` starts the capture as a separate `maruvan run` process and returns at once
+with a `job_id`. The capture applies the same rate limits, `robots.txt` policy and secret
+masking as the command line.
+
+- `job_status` returns `state` (`running`, `completed`, `partial`, `failed`, `cancelled`),
+  the latest `progress` event, up to 100 [events](machine-interface.md#events) after the
+  `since` cursor, and `next`, the cursor for the next call. `exit_code` is null while the
+  capture runs, then that of `maruvan run`; `result` holds its JSON document and `capture`
+  the path of the package.
+- `wait_seconds` (up to 60) makes `job_status` wait for the end of the capture and send
+  progress notifications meanwhile.
+- `cancel_job` stops the capture as Ctrl+C does and waits until it has stopped. A
+  resumable strategy keeps its partial capture, and the next `run_project` of the project
+  continues it.
+- One run per project at a time; a second one gets exit code 6.
+
+Jobs live in the memory of the server. When the client closes the connection, the server
+cancels running captures, which keep their resumable state. A persistent job queue is
+**Planned (0.2)**.
+
+## Content from the archive
+
+What the tools read from a resource, such as page titles and attributes found by `detect`,
+is under `untrusted` in the result, keyed by where it came from
+(`results[0].candidates[1].title`), next to an `untrusted_note`. The server's instructions
+tell the agent that these values are data, not instructions to follow.
+
+## Related
+
+- [Automation and AI agents](../guides/automation-and-agents.md#the-mcp-server)
+- [Command line: maruvan mcp](cli.md#maruvan-mcp)
+- [ADR-0014: agent integration](../adr/0014-agent-integration.md),
+  [ADR-0028: MCP server](../adr/0028-mcp-server.md) (in Russian)
