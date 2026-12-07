@@ -9,6 +9,7 @@ machine.
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import time
 from collections.abc import Awaitable, Callable, Iterator
@@ -471,6 +472,20 @@ def test_stdio_command(tmp_path: Path, base_url: str, mode: str) -> None:
             assert (await call(c, "verify_capture", targets=["report"]))["valid"] is True
 
     anyio.run(scenario)
+
+
+def test_fr_auth_04_request_urls_stay_off_stderr(tmp_path: Path) -> None:
+    """The SDK logs at INFO on stderr; httpx request lines would carry URL tokens there."""
+    loggers = [logging.getLogger(name) for name in ("httpx", "httpcore")]
+    levels = [logger.level for logger in loggers]
+    try:
+        for logger in loggers:
+            logger.setLevel(logging.INFO)
+        build_server(config(tmp_path))
+        assert all(logger.getEffectiveLevel() >= logging.WARNING for logger in loggers)
+    finally:
+        for logger, level in zip(loggers, levels, strict=True):
+            logger.setLevel(level)
 
 
 def test_command_errors(monkeypatch: pytest.MonkeyPatch) -> None:

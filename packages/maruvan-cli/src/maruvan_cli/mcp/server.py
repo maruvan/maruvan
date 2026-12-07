@@ -14,6 +14,7 @@ postponed annotation could not name.
 import asyncio
 import hashlib
 import json
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
@@ -206,7 +207,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         instructions=INSTRUCTIONS,
         version=__version__,
         lifespan=lifespan,
+        log_level="WARNING",
     )
+    # the SDK sets up logging on stderr; request lines of httpx carry whole URLs, tokens
+    # in their queries included, so they stay off as in the CLI without --debug (FR-AUTH-04)
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
     def tool(
         name: str,
