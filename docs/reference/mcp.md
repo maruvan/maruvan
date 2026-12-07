@@ -104,7 +104,9 @@ decides when it may start:
 3. When the client supports elicitation (Claude Code does), the server asks the user
    directly: a question with the source, the estimate, the limits and a "Start the
    capture" field. The answer goes from the user to the server, past the model. Anything
-   but a yes runs nothing (exit code 2).
+   but a yes runs nothing (exit code 2). A headless client, such as `claude -p`, cannot
+   show the question and cancels it: start such captures from an interactive session or
+   with `maruvan run` in a terminal.
 4. A client without elicitation confirms with its own approval of the tool call. An
    estimate above `batch_confirm_bytes` of `describe` (50 GB) is then refused: the user can
    run it in a terminal.
