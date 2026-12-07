@@ -7,6 +7,17 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Agent skill: a crawl stopped by a cap is not continued.** The skill said that exit
+  code 3 resumes with the same command and that a changed project file needs `--force`.
+  It now says what the tool does: a crawl stopped by a cap is finished as `partial`, and a
+  new run starts a new capture from the first page; an interrupted crawl continues only
+  with the same options, otherwise it is kept as `.abandoned`. The agent chooses the caps
+  for the whole job and tells the user before a change that restarts a crawl. The exit
+  code table of the [machine interface](docs/reference/machine-interface.md) is corrected
+  in the same way (FR-AGT-05, FR-JOB-08).
+
 ## [0.1.1] - 2026-12-06
 
 The first release published on PyPI. Version 0.1.0 was prepared but never published; 0.1.1

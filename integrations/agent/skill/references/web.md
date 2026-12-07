@@ -90,6 +90,17 @@ is unknown, say so, write caps into the project and name them in the plan. Typic
 site: a news portal, a forum, an online shop, a catalog with filters, a site with archives
 by date.
 
+Choose the caps for the whole job, because a crawl cannot be extended later:
+
+- A crawl stopped by a cap is finished as `partial` (exit code 3) and keeps no queue. A new
+  run, with the same or a higher cap, starts a new capture from the first page.
+- An interrupted crawl continues only with the same options. After any change of them (a
+  cap, `exclude`, `goal`) the next run keeps the interrupted capture as `.abandoned` and
+  starts a new one from the first page.
+
+Never promise "raise the cap and continue". Before you change the options of an interrupted
+crawl, tell the user that its progress will not be continued, and ask.
+
 ## What the capture is for
 
 `web.site.http` has a `goal` option; check its values in `options_schema`. Listen for what the
@@ -129,8 +140,10 @@ maruvan captures queue NAME --status queued --host HOST --json
 ```
 
 Show the user the prefixes that grow, propose `exclude` patterns or a lower cap, and apply
-them only after they agree. Changing the project file after a run makes the stored copy
-differ (exit code 6): the user confirms `--force`.
+them only after they agree. Say what the change costs: a crawl does not continue with
+changed options, so the next run keeps this capture as `.abandoned` and starts a new one
+from the first page (see [Scope and size](#scope-and-size)). A crawl that is still running
+must be stopped first: a second run of the same project exits with code 6.
 
 ## Browser recording
 
@@ -147,7 +160,11 @@ differ (exit code 6): the user confirms `--force`.
 
 `run-result.json` and `maruvan captures show NAME --json` give pages, page resources,
 bytes and errors. Errors on single URLs are normal for large sites; report their count and
-offer to look at them. Exit code 3 (`partial`) means a cap or an interruption stopped the
-crawl: say which and offer to resume with the same command. Exit code 1 with "the site
+offer to look at them. Exit code 3 (`partial`) means a cap stopped the crawl or a host was
+given up: say which, from the message and `coverage`. That capture is finished and is not
+continued: a new run starts a new capture from the first page, so offer one only when it
+can get more (a higher cap, a narrower scope) and say that it crawls again. A crawl
+interrupted with Ctrl+C or a signal (exit code 130) keeps its queue: the same command
+resumes it. Exit code 1 with "the site
 stopped answering" keeps the partial capture and its queue: offer to run the same command
 later, when the site is back.
