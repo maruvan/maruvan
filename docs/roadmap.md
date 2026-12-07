@@ -6,12 +6,12 @@ interface later. The authoritative plan, with requirement IDs and priorities, is
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-06, release `0.1.1`.
+Last updated: 2026-12-07, release `0.1.2`.
 
 ## Built so far
 
-Release 0.1.1 (2026-12-06, see the [changelog](../CHANGELOG.md)), the first one published
-on PyPI; 0.1.0 was prepared but not published:
+Release 0.1.2 (2026-12-07, see the [changelog](../CHANGELOG.md)). 0.1.1 was the first one
+published on PyPI; 0.1.0 was prepared but not published:
 
 - **CLI**: `version`, `describe`, `detect`, `project new|validate|export|import`, `run`,
   `captures list|show|queue`, `verify`, `export`, `auth login|add|list|logout`,
@@ -55,9 +55,9 @@ on PyPI; 0.1.0 was prepared but not published:
 ## 0.1 — CLI and agent skill
 
 The scope of 0.1 is set by [ADR-0022](adr/0022-release-0-1-scope.md) and
-[ADR-0023](adr/0023-release-0-1-known-limits.md) (in Russian). Release 0.1.1 is published on
-[PyPI](https://pypi.org/project/maruvan/0.1.1/) (`uv tool install maruvan`); the
-maintainers still:
+[ADR-0023](adr/0023-release-0-1-known-limits.md) (in Russian). The 0.1 releases are published
+on [PyPI](https://pypi.org/project/maruvan/) (`uv tool install maruvan`); the maintainers
+still:
 
 - **install it on clean machines**: Windows, macOS and Linux;
 - **check Telegram with an account** on a real test account, with the project's own
