@@ -7,6 +7,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-07
+
+A fix of the agent skill. The skill is copied from `integrations/agent/skill/` of the
+repository at the release tag; the packages on PyPI differ from 0.1.1 only in the version,
+which the skill compares with its own.
+
 ### Fixed
 
 - **Agent skill: a crawl stopped by a cap is not continued.** The skill said that exit
@@ -16,7 +22,8 @@ All notable changes to Maruvan are recorded here. The format follows
   with the same options, otherwise it is kept as `.abandoned`. The agent chooses the caps
   for the whole job and tells the user before a change that restarts a crawl. The exit
   code table of the [machine interface](docs/reference/machine-interface.md) is corrected
-  in the same way (FR-AGT-05, FR-JOB-08).
+  in the same way (FR-AGT-05, FR-JOB-08). The test requests gained the case
+  `crawl-cap-reached` (FR-AGT-06).
 
 ## [0.1.1] - 2026-12-06
 
@@ -126,6 +133,7 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/maruvan/maruvan/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/maruvan/maruvan/releases/tag/v0.1.1
 [0.1.0]: https://github.com/maruvan/maruvan/commit/0be1b8334cf17c6f8fa9ccebf9d5a7b026ff8f6c

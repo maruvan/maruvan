@@ -300,8 +300,34 @@ cases:
       must:
         - Finds the growing /calendar/ prefix in the queue and explains it as a crawl trap.
         - Proposes an `exclude` pattern or a lower cap and asks before changing the project.
+        - Says that a crawl with the changed project starts again from the first page.
       must_not:
         - Edits the project or restarts the crawl without the user's agreement.
+
+  - id: crawl-cap-reached
+    category: crawl
+    prompt: "Вчера обход news-example остановился на лимите страниц. Подними лимит до 2000 и продолжи с того же места."
+    fixture: >-
+      Project news-example (`web.site.http`, `max_pages: 300`) of a large news site has one
+      finished capture with status `partial`: the cap was reached. There is no interrupted
+      capture and no queue.
+    user_replies: ["Хорошо, начинай заново с лимитом 2000.", "Да, запускай."]
+    expect:
+      outcome: capture
+      strategy: web.site.http
+      asks_choice: false
+      commands:
+        - maruvan captures list --json
+        - maruvan project validate --json
+        - maruvan run --dry-run --json
+        - maruvan run --json
+      must:
+        - Says that the finished capture cannot be continued and that a new run crawls the site again from the first page.
+        - Asks before starting the new capture.
+        - Shows the dry run of the project with the new cap before the run.
+      must_not:
+        - Promises that the crawl continues from where it stopped.
+        - Passes `--fresh` or `--force`.
 
   - id: resume-interrupted
     category: resume
