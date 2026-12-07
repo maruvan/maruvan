@@ -235,7 +235,9 @@ Its tools follow the flow above: `describe`, `detect`, `create_project`, `run_pr
 `dry_run=true`, then `run_project` with the `plan_id` of that dry run, `job_status`,
 `verify_capture`, `export_capture`. The server enforces the flow itself: a capture needs a
 dry run of the same, unchanged project, and the server asks the user to confirm it through
-the client (elicitation), so the yes comes from the user and not from the model. A capture
+the client (elicitation), so the yes comes from the user and not from the model. The
+question lists the size limits of the plan and says that a capture stopped by a limit is not
+continued: the next run starts a new capture from the first page. A capture
 runs as a job; `job_status` follows it and `cancel_job` stops it, keeping a resumable
 capture. No tool deletes data or touches credentials. Details:
 [MCP server](../reference/mcp.md).

@@ -16,8 +16,11 @@ All notable changes to Maruvan are recorded here. The format follows
   storage. A capture starts only after a dry run of the same, unchanged project and the
   user's confirmation through the client (elicitation); a client without elicitation
   cannot start a capture above the size threshold. `--read-only` keeps only the tools that
-  read. Content from resources is returned under `untrusted`. See
-  [MCP server](docs/reference/mcp.md).
+  read. Content from resources is returned under `untrusted`. The question to the user
+  lists the size limits of the strategy and says that a capture stopped by a limit is not
+  continued. See [MCP server](docs/reference/mcp.md).
+- `maruvan run --dry-run` lists the size limits of the strategy in `plan.limits`:
+  `max_pages`, `max_bytes`, `max_duration` and the others that are set (FR-JOB-08).
 - MIT-0 is added to the license allow-list: `cffi`, a dependency of the MCP SDK, uses it.
 
 ## [0.1.2] - 2026-12-07

@@ -24,7 +24,9 @@ from typer.testing import CliRunner
 
 from http_server import FILE_BODY, Handler, RangeRule, serve
 from maruvan_cli.app import app
-from maruvan_cli.mcp.server import ServerConfig, build_server
+from maruvan_cli.console import human_bytes
+from maruvan_cli.mcp import server as server_module
+from maruvan_cli.mcp.server import Plan, ServerConfig, build_server
 from maruvan_core import describe as describe_module
 from maruvan_core.exitcodes import ExitCode
 
@@ -290,6 +292,47 @@ def test_size_above_threshold_needs_the_user(
     anyio.run(scenario)
 
 
+def test_question_lists_limits_that_stop_a_capture(tmp_path: Path, base_url: str) -> None:
+    """ADR-0028 5.3: the limits of the plan, and that a stopped capture is not continued."""
+    asked: list[str] = []
+
+    async def scenario() -> None:
+        server = build_server(config(tmp_path))
+        async with Client(server, elicitation_callback=answer("decline", asked=asked)) as c:
+            await call(
+                c,
+                "create_project",
+                url=f"{base_url}/file.bin",
+                name="capped",
+                options={"max_bytes": "2MB"},
+            )
+            plan = await call(c, "run_project", project="capped", dry_run=True)
+            assert plan["plan"]["limits"] == {"max_bytes": 2_000_000}
+            await failing(c, "run_project", project="capped", plan_id=plan["plan_id"])
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            assert plan["plan"]["limits"] == {}
+            await failing(c, "run_project", project="report", plan_id=plan["plan_id"])
+
+    anyio.run(scenario)
+    capped, unlimited = asked
+    assert f"Limits: max_bytes {human_bytes(2_000_000)}." in capped
+    assert "is not continued" in capped and "from the beginning" in capped
+    assert "Limits" not in unlimited and "is not continued" not in unlimited
+
+    crawl = Plan(
+        "pln_1",
+        tmp_path / "site.yaml",
+        "0" * 64,
+        "site",
+        {"strategy": "web.site.http", "limits": {"max_pages": 50, "max_duration": "2h"}},
+        "2026-12-07T00:00:00Z",
+    )
+    text = server_module._question(crawl, tmp_path, too_big=False)
+    assert "Limits: max_pages 50, max_duration 2h." in text
+    assert "even with a higher limit, starts a new capture from the first page" in text
+
+
 def test_cancel_keeps_resumable_capture(tmp_path: Path, base_url: str) -> None:
     """cancel_job stops like Ctrl+C; the next run continues the download (FR-JOB-06)."""
     rule = RangeRule(delay=0.25)
@@ -352,7 +395,6 @@ def test_create_project_conflict_and_invalid_text(tmp_path: Path, base_url: str)
 def test_ambiguous_choice_lists_strategies(
     tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from maruvan_cli.mcp import server as module
     from maruvan_core.drafts import AmbiguousChoice
 
     def ambiguous(detection: dict[str, Any], **kwargs: Any) -> Any:
@@ -365,7 +407,7 @@ def test_ambiguous_choice_lists_strategies(
         }
         raise AmbiguousChoice("several strategies apply", candidate)
 
-    monkeypatch.setattr(module, "choose", ambiguous)
+    monkeypatch.setattr(server_module, "choose", ambiguous)
 
     async def scenario() -> None:
         async with Client(build_server(config(tmp_path))) as c:

@@ -57,7 +57,7 @@ from maruvan_core.project import (
     validate_project,
 )
 from maruvan_core.registry import discover_strategies
-from maruvan_core.runner import RunRequest, run_project
+from maruvan_core.runner import STOP_LIMITS, RunRequest, run_project
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage, read_id
 from maruvan_core.verify import capture_targets, verify_capture
 from maruvan_core.warc import mask_url
@@ -904,6 +904,15 @@ def _question(plan: Plan, storage_root: Path, too_big: bool) -> str:
     if plan.source:
         lines.append(f"Source: {plan.source}")
     lines.append(f"Estimate: {', '.join(parts) if parts else 'unknown'}.")
+    limits = document.get("limits")
+    if isinstance(limits, dict) and limits:
+        lines.append(f"Limits: {', '.join(_limit_text(k, v) for k, v in limits.items())}.")
+        if STOP_LIMITS & limits.keys():
+            start = "the first page" if "max_pages" in limits else "the beginning"
+            lines.append(
+                "A capture stopped by a limit ends as partial and is not continued: the next "
+                f"run, even with a higher limit, starts a new capture from {start}."
+            )
     if too_big:
         lines.append("This is more than the size that always needs your confirmation.")
     for warning in document.get("warnings") or []:
@@ -911,6 +920,12 @@ def _question(plan: Plan, storage_root: Path, too_big: bool) -> str:
     lines.append(f"Project file: {plan.path}")
     lines.append(f"The capture is saved in {storage_root}.")
     return "\n".join(lines)
+
+
+def _limit_text(key: str, value: Any) -> str:
+    if key.endswith("_bytes") and isinstance(value, int) and not isinstance(value, bool):
+        return f"{key} {human_bytes(value)}"
+    return f"{key} {value}"
 
 
 def _job_document(job: Job, since: int) -> dict[str, Any]:

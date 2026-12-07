@@ -95,21 +95,27 @@ A capture downloads data from someone else's server, so the server, not the agen
 decides when it may start:
 
 1. `run_project` with `dry_run=true` downloads nothing. It returns the plan: the strategy,
-   an estimate of pages, files, bytes and time, warnings, and a `plan_id`. The agent shows
-   it to the user.
+   an estimate of pages, files, bytes and time, the size `limits` of the strategy
+   (`max_pages`, `max_bytes`, `max_duration` and the others that are set), warnings, and a
+   `plan_id`. The agent shows it to the user.
 2. `run_project` with `dry_run=false` needs that `plan_id`. Without it, with a plan of
    another project, or after the project file changed since the dry run, the call is
    refused with exit code 2.
 3. When the client supports elicitation (Claude Code does), the server asks the user
-   directly: a question with the estimate and a "Start the capture" field. The answer goes
-   from the user to the server, past the model. Anything but a yes runs nothing (exit
-   code 2).
+   directly: a question with the source, the estimate, the limits and a "Start the
+   capture" field. The answer goes from the user to the server, past the model. Anything
+   but a yes runs nothing (exit code 2).
 4. A client without elicitation confirms with its own approval of the tool call. An
    estimate above `batch_confirm_bytes` of `describe` (50 GB) is then refused: the user can
    run it in a terminal.
 
 A plan stays valid while its project file is unchanged. Running it again after a cancel
 asks the user again but needs no new dry run.
+
+A capture stopped by a limit (`max_pages`, `max_files`, `max_bytes`, `max_duration` and
+the like) ends as `partial` (exit code 3) and is not continued. The next run, even with a
+higher limit, starts a new capture from the first page; the question to the user says so.
+Only a cancelled or interrupted capture of a resumable strategy continues.
 
 ## Jobs
 
