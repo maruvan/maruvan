@@ -34,16 +34,16 @@ the repository) as `License-File` entries; `maruvan-strategies` also ships the l
 the grab-site ignore sets, and `maruvan` ships `THIRD_PARTY_LICENSES`, the list of its
 runtime dependencies and their licenses (NFR-LIC-02).
 
-## Owner decisions before the first release
+## Owner decisions
 
 - **The repository stays public.** The `[project.urls]` of every package point at
   `https://github.com/maruvan/maruvan`, and the README of `maruvan`, the PyPI page of the
   project, links to its documentation there. If the repository is ever made private, change
   the URLs first.
 - **PyPI projects.** The names `maruvan`, `maruvan-core`, `maruvan-strategies` and
-  `maruvan-schemas` are registered by the first upload. After it, replace the account-wide
-  token with one token per project. Trusted publishing from GitHub Actions is not
-  possible while Actions are switched off for the account.
+  `maruvan-schemas` were registered by the upload of 0.1.1 on 2026-12-06. Upload with one
+  token per project, not an account-wide token. Trusted publishing from GitHub Actions is
+  not possible while Actions are switched off for the account.
 
 ## Prepare the release
 

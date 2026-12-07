@@ -55,11 +55,11 @@ on PyPI; 0.1.0 was prepared but not published:
 ## 0.1 — CLI and agent skill
 
 The scope of 0.1 is set by [ADR-0022](adr/0022-release-0-1-scope.md) and
-[ADR-0023](adr/0023-release-0-1-known-limits.md) (in Russian). Release 0.1.1 is prepared;
-the maintainers still:
+[ADR-0023](adr/0023-release-0-1-known-limits.md) (in Russian). Release 0.1.1 is published on
+[PyPI](https://pypi.org/project/maruvan/0.1.1/) (`uv tool install maruvan`); the
+maintainers still:
 
-- **publish it on PyPI**, so that `uv tool install maruvan` works, and install it on clean
-  Windows, macOS and Linux machines;
+- **install it on clean machines**: Windows, macOS and Linux;
 - **check Telegram with an account** on a real test account, with the project's own
   `api_id` for official builds ([ADR-0003](adr/0003-telegram-client.md)). Deferred: on
   2026-12-03 my.telegram.org did not issue API keys, so 0.1 ships with
