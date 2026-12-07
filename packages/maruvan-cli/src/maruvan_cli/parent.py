@@ -13,9 +13,13 @@ import os
 import signal
 import sys
 import threading
+import time
 
 STOP_ON_STDIN_EOF = "MARUVAN_STOP_ON_STDIN_EOF"
 """Set to ``1`` by the MCP server for the runs it starts; nobody else sets it."""
+STOP_GRACE = 60.0
+"""Seconds the run gets to stop cleanly after the end of stdin before it is ended."""
+INTERRUPTED = 130
 
 
 def stop_when_stdin_closes() -> bool:
@@ -46,3 +50,8 @@ def _watch() -> None:
         main = threading.main_thread().ident
         assert main is not None
         signal.pthread_kill(main, signal.SIGTERM)
+    time.sleep(STOP_GRACE)
+    # the main thread has not stopped: a blocking call the signal does not wake (on
+    # Windows), or a stop that hangs. End here: the partial capture stays, and the next
+    # run repairs the tail of its WARC and continues
+    os._exit(INTERRUPTED)

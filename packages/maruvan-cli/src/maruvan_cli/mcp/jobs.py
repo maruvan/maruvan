@@ -247,6 +247,7 @@ class JobManager:
         )
         await _kill_tree(process)
         if not await _wait(job.done, PIPE_DRAIN + KILL_WAIT):
+            # still running (an uninterruptible wait): the job says so, and ends when it does
             job.add_event(_log("error", f"the capture process {process.pid} did not end"))
         return job
 
@@ -273,14 +274,27 @@ class JobManager:
                 process.stdin.close()
             _, pending = await asyncio.wait(readers, timeout=PIPE_DRAIN)
             if pending:
-                job.add_event(
-                    _log("warning", "processes started by the capture outlived it; killed")
-                )
-                await _kill_tree(process)
-                # their ends of the pipes close as they die; a process out of reach of the
-                # kill keeps them, and the job ends without the rest of the output
-                await asyncio.wait(pending, timeout=PIPE_DRAIN)
+                if await _kill_tree(process):
+                    job.add_event(
+                        _log("warning", "processes started by the capture outlived it; killed")
+                    )
+                    # their ends of the pipes close as they die; a process out of reach of
+                    # the kill keeps them, and the job ends without the rest of the output
+                    await asyncio.wait(pending, timeout=PIPE_DRAIN)
+                else:
+                    job.add_event(
+                        _log(
+                            "warning",
+                            "processes started by the capture outlived it and could not be reached",
+                        )
+                    )
         finally:
+            running = process.returncode is None
+            if running:
+                # the watcher itself was cancelled (the event loop is closing) while the
+                # capture runs: stop it like a cancel; the end of its stdin stops it too
+                job.cancel_requested = True
+                _interrupt(process)
             for reader in readers:
                 reader.cancel()
             await asyncio.gather(*readers, return_exceptions=True)
@@ -291,7 +305,7 @@ class JobManager:
                 code = int(ExitCode.ERROR)
             elif code < 0:  # killed by a signal
                 code = INTERRUPTED - code
-            job.finish(code, _result(bytes(output)))
+            job.finish(code, None if running else _result(bytes(output)))
 
 
 async def _read_events(job: Job, stream: asyncio.StreamReader) -> None:
@@ -364,10 +378,13 @@ def _interrupt(process: asyncio.subprocess.Process) -> None:
             process.send_signal(signal.SIGTERM)
 
 
-async def _kill_tree(process: asyncio.subprocess.Process) -> None:
+async def _kill_tree(process: asyncio.subprocess.Process) -> bool:
     """Kill a capture with the processes it started: its process group, or on Windows its
-    process tree (a tree whose root has already ended is out of reach there)."""
+    process tree. False when they are out of reach: on Windows, once the capture has ended,
+    its tree is lost and its process id may belong to someone else."""
     if sys.platform == "win32":
+        if process.returncode is not None:
+            return False
         with contextlib.suppress(OSError):
             killer = await asyncio.create_subprocess_exec(
                 "taskkill",
@@ -382,10 +399,12 @@ async def _kill_tree(process: asyncio.subprocess.Process) -> None:
             await killer.wait()
         with contextlib.suppress(ProcessLookupError):
             process.kill()
-    else:
-        # the group of the capture's own session (start_new_session), not the server's
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
+        return True
+    # the group of the capture's own session (start_new_session), not the server's; its id
+    # is not reused while a process of the group lives, even after the capture has ended
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
+    return True
 
 
 def _event(line: str) -> dict[str, Any]:

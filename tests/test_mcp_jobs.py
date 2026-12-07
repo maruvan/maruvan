@@ -237,3 +237,60 @@ def test_capture_stops_when_the_server_is_gone(tmp_path: Path, base_url: str) ->
     assert stopped.exit_code == 130, stopped.status()
     assert resumed.state == "completed", resumed.status()
     assert any(seen["range"] for seen in rule.seen)  # continued with HTTP Range
+
+
+STUCK_RUN = """\
+import signal, sys, time
+import maruvan_cli.parent as parent
+
+parent.STOP_GRACE = 0.5
+signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a main thread the signal does not stop
+assert parent.stop_when_stdin_closes()
+print("watching", file=sys.stderr, flush=True)
+time.sleep(60)
+"""
+
+
+def test_run_ends_after_the_grace_time_when_the_stop_hangs(tmp_path: Path) -> None:
+    """ADR-0028: a run that does not stop after the end of stdin is ended, with exit 130."""
+    import subprocess
+
+    env = {**os.environ, "MARUVAN_STOP_ON_STDIN_EOF": "1"}
+    process = subprocess.Popen(
+        [sys.executable, "-c", STUCK_RUN],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    assert process.stderr is not None and process.stdin is not None
+    assert process.stderr.readline().strip() == b"watching"
+    process.stdin.close()
+    assert process.wait(timeout=20) == 130
+    process.stdout.close()  # type: ignore[union-attr]
+    process.stderr.close()
+
+
+@posix
+def test_cancelled_watcher_stops_the_capture(
+    tmp_path: Path, fake_run: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the event loop closes under a running job, the capture is stopped like a
+    cancel and the job says `cancelled`, not a failure of a capture that runs on."""
+    monkeypatch.setenv("FAKE_RUN_MODE", "sleep")
+    project = project_file(tmp_path, "loop")
+
+    async def scenario() -> tuple[Job, int]:
+        jobs = JobManager(tmp_path / "storage", command=fake_run)
+        job = await jobs.start(project, "loop", "pln_1")
+        await started(jobs, job)
+        assert job.process is not None
+        for watcher in list(jobs._watchers):
+            watcher.cancel()
+        await asyncio.gather(*jobs._watchers, return_exceptions=True)
+        await asyncio.wait_for(job.process.wait(), 10)  # the interrupt it was sent
+        return job, job.process.pid
+
+    job, pid = anyio.run(scenario)
+    assert job.state == "cancelled", job.status()
+    assert gone(pid)
