@@ -391,7 +391,7 @@ maruvan search 'маяк -остров' --project lighthouse-channel --json
 | `--kind KIND` | Only this entity kind: `post`, `message`, `page`, `file` and the other kinds of the [entity schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json) |
 | `--capture CAPTURE` | Only this capture: id, path or project name (its latest capture) |
 | `--limit N` | Results per page, 20 by default, at most 100 |
-| `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture of the searched project, collection or storage was added or removed meanwhile, the command exits with code 2: search again without `--cursor` |
+| `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture of the searched project, collection or storage was added or removed meanwhile, or the index was rebuilt with `maruvan reindex`, the command exits with code 2: search again without `--cursor` |
 | `--storage DIR` | Where to look |
 | `--json` | `query`, `total`, `results`, `next_cursor` and `index` |
 
@@ -439,15 +439,16 @@ maruvan reindex --search-only --json
 | `--json` | `exit_code` and `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search) |
 
 The index in use is rebuilt in place: the one in the `search/` folder of the storage, or
-its copy in the user cache for a storage that cannot be written. Searches running meanwhile
-keep working and see the index fill again. A progress line on stderr names the capture
-being read.
+its copy in the user cache for a storage that cannot be written. The rebuild is one
+transaction: searches running meanwhile, in this or another process, keep reading the old
+index until the new one is complete, and an interrupted rebuild (Ctrl+C) leaves the old
+index. A capture that finishes meanwhile is added by the first search after the rebuild.
+A progress line on stderr names the capture being read.
 
 Exit codes: 0 when every capture was indexed; 3 when some captures could not be read
-(listed in `errors`) or another process took over the index before the end (`busy`; the
-next search adds the captures left); 6 when another process was updating the index and did
-not finish within 10 seconds (nothing was changed); 2 for a storage folder that does not
-exist; 4 as in `maruvan search` for an index made by a newer Maruvan.
+(listed in `errors`; the others are indexed); 6 when another process was updating the
+index and did not finish within 10 seconds (nothing was changed); 2 for a storage folder
+that does not exist; 4 as in `maruvan search` for an index made by a newer Maruvan.
 
 ## maruvan tools status
 

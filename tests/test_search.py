@@ -806,3 +806,135 @@ def test_cli_reindex(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
     missing = runner.invoke(app, ["reindex", "--storage", str(storage.root / "typo"), "--json"])
     assert missing.exit_code == ExitCode.USAGE
     assert not (storage.root / "typo").exists()
+
+
+def test_searches_read_the_old_index_while_it_is_rebuilt(storage: Storage) -> None:
+    """Other connections read the whole old index until the rebuild is committed, so a search
+    meanwhile neither misses results nor indexes the captures itself; an interrupted rebuild
+    leaves the old index."""
+    for number in range(3):
+        capture(
+            storage.root,
+            "channel",
+            [entity(str(number), "маяк")],
+            started=f"2026-05-0{number + 1}T00:00:00Z",
+        )
+    search(storage, "маяк")
+    other = sqlite3.connect(storage.root / INDEX_DIR / INDEX_FILE, isolation_level=None)
+    seen: list[int] = []
+
+    def watch(event: dict[str, Any]) -> None:
+        seen.append(other.execute("SELECT count(*) FROM captures").fetchone()[0])
+
+    try:
+        reindex(storage, progress=watch)
+        assert seen == [3, 3, 3]
+
+        def stop(event: dict[str, Any]) -> None:
+            if event["done"] == 2:
+                raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            reindex(storage, progress=stop)
+        assert other.execute("SELECT count(*) FROM captures").fetchone()[0] == 3
+    finally:
+        other.close()
+    again = search(storage, "маяк")
+    assert again["total"] == 3 and again["index"]["added"] == 0
+
+
+def test_cursor_of_a_search_before_reindex_is_refused(storage: Storage) -> None:
+    """The rows of a rebuilt index may come back the same, but its content may not: the next
+    page of a search made before is refused, not served from a new order."""
+    capture(storage.root, "channel", [entity(str(n), "маяк") for n in range(3)])
+    first = search(storage, "маяк", limit=1)
+    assert first["next_cursor"]
+    reindex(storage)
+    with pytest.raises(UsageError, match="changed since the first page"):
+        search(storage, "маяк", limit=1, cursor=first["next_cursor"])
+
+
+def test_reindex_waits_for_the_storage_instead_of_rebuilding_the_cache_copy(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While a copy of the index is in the user cache, a storage index that is busy is not
+    a read-only one: reindex waits for it, and does not rebuild the copy that the next
+    search would drop for the storage index."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    with SearchIndex(storage, cache=True) as copy:
+        copy.sync()
+    SearchIndex(storage).close()
+    assert search_module.cache_in_use(storage.root)
+    monkeypatch.setattr(search_module, "BUSY_TIMEOUT", 0.1)
+    writer = sqlite3.connect(storage.root / INDEX_DIR / INDEX_FILE, isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(SearchIndexBusy):
+            reindex(storage)
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+    document = reindex(storage)
+    assert Path(document["search"]["path"]) == storage.root / INDEX_DIR / INDEX_FILE
+    assert document["search"]["captures"] == 1
+    assert not search_module.cache_in_use(storage.root)
+
+
+def test_reindex_drops_every_table_of_the_index(storage: Storage) -> None:
+    """A table the index no longer declares does not survive a rebuild."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    db = sqlite3.connect(storage.root / INDEX_DIR / INDEX_FILE, isolation_level=None)
+    db.execute("CREATE TABLE leftover (value TEXT)")
+    db.close()
+    reindex(storage)
+    db = sqlite3.connect(storage.root / INDEX_DIR / INDEX_FILE, isolation_level=None)
+    try:
+        names = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+    finally:
+        db.close()
+    assert "leftover" not in names and "captures" in names
+
+
+def test_reindex_of_tables_this_sqlite_cannot_open(storage: Storage) -> None:
+    """An FTS5 table made by a newer SQLite, with an option this one does not know, cannot
+    be dropped: reindex makes the index files again instead of failing."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    index = storage.root / INDEX_DIR / INDEX_FILE
+    db = sqlite3.connect(index, isolation_level=None)
+    db.execute("PRAGMA writable_schema = ON")
+    db.execute(
+        "UPDATE sqlite_master SET sql = replace(sql, 'tokenize', 'newer_option = 1, tokenize') "
+        "WHERE name = 'fts'"
+    )
+    db.close()
+    document = reindex(storage)
+    assert document["search"]["captures"] == 1
+    assert search(storage, "маяк")["total"] == 1
+
+
+def test_cli_reindex_clears_the_progress_line_when_stopped(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+
+    from maruvan_cli import app as app_module
+    from maruvan_cli.console import CLEAR_LINE, Console
+
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    terminal = io.StringIO()
+
+    def console(**kwargs: Any) -> Console:
+        return Console(terminal, tty=True, **kwargs)
+
+    def stopped(store: Storage, *, progress: Any) -> dict[str, Any]:
+        progress({"event": "progress", "phase": "search index", "done": 0, "total": 1})
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(app_module, "Console", console)
+    monkeypatch.setattr(app_module, "reindex_storage", stopped)
+    result = runner.invoke(app, ["reindex", "--storage", str(storage.root)])
+    assert result.exit_code != 0
+    assert "search index: 0/1" in terminal.getvalue()
+    assert terminal.getvalue().endswith(CLEAR_LINE)

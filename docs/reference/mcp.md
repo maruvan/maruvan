@@ -177,8 +177,8 @@ the search index up to date did. The title, author, link and snippet of each res
 under `untrusted` (`results[0].snippet`, `results[0].url`), with matches marked `**`; so
 is a `created_at` that is not a date. The next pages (`cursor`) read the index of the
 first page: when a capture of the searched project, collection or storage was added or
-removed meanwhile, the call fails with exit code 2, and the search starts again without
-`cursor`.
+removed meanwhile, or the index was rebuilt (`maruvan reindex`), the call fails with exit
+code 2, and the search starts again without `cursor`.
 
 `get_entity` reads one entity from its package, not from the index:
 

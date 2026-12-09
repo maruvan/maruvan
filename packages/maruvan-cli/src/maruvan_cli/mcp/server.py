@@ -519,7 +519,8 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         `entity_id` and `capture_id` to get_entity for the whole content. Titles, authors
         snippets (matches marked **) and links of the results are under `untrusted`. The
         next pages read the index of the first one: when a capture was added or removed
-        meanwhile, the call fails and the search starts again without `cursor`."""
+        meanwhile, or the index was rebuilt, the call fails and the search starts again
+        without `cursor`."""
 
         def body() -> dict[str, Any]:
             document = search_entities(

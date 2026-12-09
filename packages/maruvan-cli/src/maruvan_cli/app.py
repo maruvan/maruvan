@@ -917,21 +917,17 @@ def reindex_command(
     except MaruvanError as exc:
         console.close()
         raise _fail(exc, json_output) from None
-    console.close()
+    finally:
+        console.close()  # also on Ctrl+C: the old index stays, and so must not the line
     index = document["search"]
-    code = ExitCode.PARTIAL if index["errors"] or index["busy"] else ExitCode.OK
+    # one transaction: another process cannot take the index midway, so no `busy` here
+    code = ExitCode.PARTIAL if index["errors"] else ExitCode.OK
     document = {"exit_code": int(code), **document}
     if json_output:
         _print_json(document)
     else:
         for error in index["errors"]:
             typer.echo(f"warning: not indexed: {error['capture']}: {error['error']}", err=True)
-        if index["busy"]:
-            typer.echo(
-                "warning: another process took over the search index; the next search adds "
-                "the captures left",
-                err=True,
-            )
         typer.echo(
             f"search index: {index['captures']} captures, {index['entities']} entities, "
             f"{human_duration(console.elapsed())} ({index['path']})"

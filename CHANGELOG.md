@@ -46,7 +46,9 @@ All notable changes to Maruvan are recorded here. The format follows
   keeps its index in the user cache. New runtime dependency: `snowballstemmer`
   (BSD-3-Clause).
 - `maruvan reindex [--search-only]` (FR-SRCH-06, FR-STO-08): builds the search index of
-  the storage again from every finished capture, in place, while searches keep working.
+  the storage again from every finished capture, in place and in one transaction:
+  searches meanwhile read the old index until the new one is complete, an interrupted
+  rebuild leaves the old index, and the next pages of a search made before it are refused.
   Exit code 3 when some captures could not be read, 6 when another process holds the
   index. The catalog of projects and captures it will also rebuild is not built yet.
 - MCP tools `search` and `get_entity` (FR-AGT-21, FR-AGT-24): the search of
