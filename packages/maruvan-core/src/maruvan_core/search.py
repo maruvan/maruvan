@@ -3,7 +3,8 @@
 The index is a SQLite FTS5 database in ``<storage>/search/index.sqlite``. It is derived
 from the packages: every search first brings it up to date with the finished captures
 (new ones are added, deleted ones dropped), and a damaged index or one of an older format
-is built again. It holds normalized entities: their title, text and author name.
+is built again. A storage that cannot be written keeps its index in the user cache. It
+holds normalized entities: their title, text and author name.
 
 Words are normalized (NFKC, case folded, ё as е) and stemmed with Snowball before they
 reach the index: Russian for words in Cyrillic, English for words in Latin letters. The
@@ -17,19 +18,24 @@ captures of a project is stored once. A search returns one row per entity of a p
 
 from __future__ import annotations
 
+import contextlib
+import gzip
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import threading
 import unicodedata
-from collections.abc import Iterator
+import zlib
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import cache, lru_cache
 from pathlib import Path
 from types import TracebackType
 from typing import Any
 
+import platformdirs
 import snowballstemmer
 
 from maruvan_schemas import load as load_schema
@@ -57,6 +63,10 @@ waiting for it."""
 WEIGHTS = "4.0, 1.0, 1.0"
 """bm25 weights of the columns ``title``, ``body`` and ``exact``."""
 HIGHLIGHT = "**"
+UNFINISHED = (".partial", ".abandoned")
+"""Suffixes of capture folders that are not finished, even when they hold a manifest."""
+DAMAGED = (EOFError, ValueError, zlib.error, gzip.BadGzipFile)
+"""Errors of an entities file that is damaged, not of one that could not be read now."""
 
 TOKEN = re.compile(r"[^\W_]+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
@@ -312,14 +322,13 @@ class SearchIndex:
 
     def __init__(self, storage: Storage) -> None:
         self.root = storage.root
-        self.path = storage.root / INDEX_DIR / INDEX_FILE
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = index_path(storage.root)
         try:
             self.db = self._connect()
         except sqlite3.DatabaseError as exc:
-            if isinstance(exc, sqlite3.OperationalError):
+            if not damaged_index(exc):
                 raise
-            # damaged: the index is derived from the packages, build it again
+            # the index is derived from the packages, build it again
             self._drop()
             self.db = self._connect()
 
@@ -403,8 +412,13 @@ class SearchIndex:
         found: dict[str, tuple[Path, int]] = {}
         for directory in projects:
             for capture in capture_dirs(directory):
-                rel = capture.relative_to(self.root).as_posix()
-                found[rel] = (capture, (capture / MANIFEST).stat().st_mtime_ns)
+                if capture.name.endswith(UNFINISHED):
+                    continue  # finalize writes the manifest before the rename
+                try:
+                    mtime = (capture / MANIFEST).stat().st_mtime_ns
+                except OSError:
+                    continue  # deleted meanwhile
+                found[capture.relative_to(self.root).as_posix()] = (capture, mtime)
         known = dict(
             self.db.execute(
                 "SELECT rel, mtime_ns FROM captures WHERE substr(rel, 1, ?) = ?",
@@ -420,7 +434,13 @@ class SearchIndex:
                 capture, mtime = found[rel]
                 if known.get(rel) == mtime:
                     continue
-                stats.entities += self._add(rel, capture, mtime, stats)
+                try:
+                    stats.entities += self._add(rel, capture, mtime, stats)
+                except (OSError, ValueError) as exc:
+                    # could not be read now (a network drive, a lock, a damaged manifest):
+                    # not recorded, so the next search tries it again
+                    stats.errors.append({"capture": str(capture), "error": _describe(exc)})
+                    continue
                 stats.added += 1
         except sqlite3.OperationalError as exc:
             if "locked" not in str(exc) and "busy" not in str(exc):
@@ -445,9 +465,10 @@ class SearchIndex:
                     with self._writing(savepoint=True):
                         for entity in iter_entities(capture):
                             count += self._add_entity(rel, collection, project, entity)
-                except (OSError, EOFError, ValueError) as exc:
-                    # a damaged entities file: note it, keep the rest of the index
-                    count, error = 0, f"{type(exc).__name__}: {exc}"
+                except DAMAGED as exc:
+                    # a damaged entities file: note it, keep the rest of the index; other
+                    # read errors roll the capture back for the next search to try again
+                    count, error = 0, _describe(exc)
                     stats.errors.append({"capture": str(capture), "error": error})
             self.db.execute(
                 "INSERT INTO captures (rel, capture_id, collection, project, project_id, "
@@ -572,9 +593,12 @@ class SearchIndex:
             "limit": limit,
             "offset": offset,
         }
+        # LIMIT keeps SQLite from flattening the scan of fts into the join, where bm25()
+        # cannot run (MATERIALIZED does the same, but needs SQLite 3.35)
         best = f"""
-            WITH hits AS MATERIALIZED (
+            WITH hits AS (
                 SELECT rowid AS doc, bm25(fts, {WEIGHTS}) AS score FROM fts WHERE fts MATCH :match
+                LIMIT -1 OFFSET 0
             ), occ AS (
                 SELECT h.doc, h.score, o.entity_id, c.capture_id, c.started_at,
                        d.collection, d.project, d.kind, d.native_id
@@ -663,6 +687,56 @@ class _Transaction:
             self.db.execute("ROLLBACK")
 
 
+def user_cache_root() -> Path:
+    return platformdirs.user_cache_path("maruvan", appauthor=False)
+
+
+def index_path(root: Path) -> Path:
+    """``<storage>/search/index.sqlite``, or a folder in the user cache when the storage
+    cannot be written (an archive on a read-only disk or share)."""
+    folder = root / INDEX_DIR
+    with contextlib.suppress(OSError):
+        folder.mkdir(parents=True, exist_ok=True)
+    path = folder / INDEX_FILE
+    if os.access(folder, os.W_OK) and (not path.exists() or os.access(path, os.W_OK)):
+        return path
+    key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+    cache_folder = user_cache_root() / INDEX_DIR / key
+    try:
+        cache_folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise SearchUnavailable(
+            f"cannot write the search index to {folder} or {cache_folder}: {exc}"
+        ) from None
+    return cache_folder / INDEX_FILE
+
+
+def damaged_index(exc: sqlite3.DatabaseError) -> bool:
+    """The index file is corrupt or not a database (not a lock or a full disk)."""
+    code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+    return code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+
+
+def _using_index[T](storage: Storage, work: Callable[[SearchIndex], T]) -> T:
+    """Run ``work`` on the index; an index found damaged on the way is built again once."""
+    index = SearchIndex(storage)
+    try:
+        return work(index)
+    except sqlite3.DatabaseError as exc:
+        if not damaged_index(exc):
+            raise
+    finally:
+        index.close()
+    index._drop()
+    with SearchIndex(storage) as index:
+        return work(index)
+
+
+def _describe(exc: BaseException) -> str:
+    name = "zlib.error" if isinstance(exc, zlib.error) else type(exc).__name__
+    return f"{name}: {exc}"
+
+
 def _string(value: Any) -> str:
     return value[:MAX_INDEXED_CHARS] if isinstance(value, str) else ""
 
@@ -707,7 +781,8 @@ def search(
         capture_id = str(manifest["capture_id"])
         rel = capture_path.resolve().relative_to(root)
         project_dir = project_dir or storage.root / rel.parents[1]
-    with SearchIndex(storage) as index:
+
+    def work(index: SearchIndex) -> tuple[SyncStats, int, list[dict[str, Any]]]:
         stats = index.sync(project_dir=project_dir, collection=collection)
         total, rows = index.search(
             parsed,
@@ -718,6 +793,9 @@ def search(
             limit=limit,
             offset=offset,
         )
+        return stats, total, rows
+
+    stats, total, rows = _using_index(storage, work)
     results = []
     for row in rows:
         text, title = row.pop("text"), row.pop("title")
@@ -751,9 +829,12 @@ def find_entity(
     if capture:
         path = find_capture(storage, capture, collection)
     else:
-        with SearchIndex(storage) as index:
+
+        def work(index: SearchIndex) -> Path | None:
             index.sync(collection=collection)
-            located = index.locate(entity_id)
+            return index.locate(entity_id)
+
+        located = _using_index(storage, work)
         if located is None:
             raise UsageError(
                 f"entity {entity_id} not found in {storage.root}; pass the capture_id of a "
@@ -770,7 +851,7 @@ def find_entity(
 def _entities(path: Path) -> Iterator[dict[str, Any]]:
     try:
         yield from iter_entities(path)
-    except (OSError, EOFError, ValueError) as exc:
+    except (OSError, *DAMAGED) as exc:
         raise MaruvanError(f"cannot read the entities of {path.name}: {exc}") from None
 
 

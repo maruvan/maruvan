@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import shutil
 import sqlite3
+import sys
+import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +19,7 @@ from typer.testing import CliRunner
 
 from maruvan_cli.app import app
 from maruvan_core import search as search_module
-from maruvan_core.errors import UsageError
+from maruvan_core.errors import MaruvanError, UsageError
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.search import (
     INDEX_DIR,
@@ -194,6 +198,120 @@ def test_damaged_entities_file_is_reported(storage: Storage) -> None:
     assert [e["capture"] for e in document["index"]["errors"]] == [str(bad)]
     # noted once: the next search does not read the damaged file again
     assert search(storage, "маяк")["index"]["errors"] == []
+
+
+def failing_entities(
+    monkeypatch: pytest.MonkeyPatch, bad: Path, error: BaseException, *, times: int = 1_000
+) -> None:
+    """Make reading the entities of ``bad`` fail after its first entity, ``times`` times."""
+    real = search_module.iter_entities
+    left = [times]
+
+    def iter_entities(path: Path) -> Iterator[dict[str, Any]]:
+        for number, item in enumerate(real(path)):
+            if number and path.resolve() == bad.resolve() and left[0] > 0:
+                left[0] -= 1
+                raise error
+            yield item
+
+    monkeypatch.setattr(search_module, "iter_entities", iter_entities)
+
+
+def test_damaged_deflate_stream_is_reported(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bad deflate block raises zlib.error, which is not an OSError or a ValueError."""
+    good = capture(storage.root, "channel", [entity("1", "маяк")])
+    bad = capture(
+        storage.root,
+        "channel",
+        [entity("2", "маяк"), entity("3", "маяк")],
+        started="2026-05-01T00:00:00Z",
+    )
+    failing_entities(monkeypatch, bad, zlib.error("invalid distance too far back"))
+    document = search(storage, "маяк")
+    assert [r["capture_id"] for r in document["results"]] == [good.name.rsplit("-", 1)[-1]]
+    [error] = document["index"]["errors"]
+    assert error["capture"] == str(bad) and error["error"].startswith("zlib.error: ")
+    with pytest.raises(MaruvanError, match="cannot read the entities"):
+        find_entity(storage, entity_ids(bad)["3"], capture=str(bad))
+
+
+def test_unreadable_capture_is_tried_again(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read error that may pass (a network drive, a lock) does not record the capture."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    bad = capture(
+        storage.root,
+        "channel",
+        [entity("2", "маяк"), entity("3", "маяк")],
+        started="2026-05-01T00:00:00Z",
+    )
+    failing_entities(monkeypatch, bad, PermissionError("locked by another program"), times=1)
+    first = search(storage, "маяк")
+    assert first["total"] == 1 and first["index"]["captures"] == 1
+    assert [e["capture"] for e in first["index"]["errors"]] == [str(bad)]
+    second = search(storage, "маяк")
+    assert second["total"] == 3 and second["index"]["added"] == 1
+    assert second["index"]["errors"] == []
+
+
+def test_unfinished_captures_are_not_indexed(storage: Storage) -> None:
+    """A folder still named .partial (finalize writes the manifest before the rename) or
+    .abandoned is not a finished capture."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    for number, suffix in enumerate((".partial", ".abandoned"), 2):
+        folder = capture(
+            storage.root, "channel", [entity(str(number), "маяк")], started=f"2026-0{number}-01"
+        )
+        folder.rename(folder.with_name(folder.name + suffix))
+    document = search(storage, "маяк")
+    assert found(storage, "маяк") == ["1"] and document["index"]["captures"] == 1
+
+
+def test_index_damaged_inside_is_built_again(storage: Storage) -> None:
+    """Damage past the header shows only in the queries; the index is built again."""
+    capture(storage.root, "channel", [entity(str(i), f"маяк текст {i} " * 30) for i in range(400)])
+    assert search(storage, "маяк")["total"] == 400
+    index = storage.root / INDEX_DIR / INDEX_FILE
+    data = bytearray(index.read_bytes())
+    assert len(data) > 16 * 4096
+    for start in range(2 * 4096, len(data) - 4096, 4096):  # the first two pages stay
+        data[start + 100 : start + 400] = b"\xab" * 300
+    index.write_bytes(bytes(data))
+    assert search(storage, "маяк")["total"] == 400
+    assert search(storage, "маяк -текст")["total"] == 0
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+)
+def test_read_only_storage_keeps_the_index_in_the_user_cache(
+    storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
+    storage.root.chmod(0o555)
+    try:
+        document = search(storage, "маяк")
+    finally:
+        storage.root.chmod(0o755)
+    assert document["total"] == 1
+    assert Path(document["index"]["path"]).is_relative_to(cache)
+    assert not (storage.root / INDEX_DIR).exists()
+    # an index made while the storage could be written, then the storage made read-only
+    shutil.rmtree(cache)
+    assert Path(search(storage, "маяк")["index"]["path"]).parent == storage.root / INDEX_DIR
+    folder = storage.root / INDEX_DIR
+    folder.chmod(0o555)
+    try:
+        document = search(storage, "маяк")
+    finally:
+        folder.chmod(0o755)
+    assert document["total"] == 1
+    assert Path(document["index"]["path"]).is_relative_to(cache)
 
 
 def test_busy_index_is_searched_as_it_is(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -406,11 +406,14 @@ matches: `entity_id`, `capture_id`, `kind`, `platform`, `url`, `created_at`, `co
 `snippet` with the matches marked `**`. `index` tells what the update of the index did:
 `captures` indexed in all, `added`, `removed`, `entities` added, `busy` (another process
 was updating the index, so this search used it as it was) and `errors` (captures whose
-entities file could not be read). Exit code 2 for an empty query, a query of excluded
+entities file could not be read: a damaged file is reported once, a capture that could not
+be read for another reason, such as a network drive or a lock, is tried again by the next
+search). Exit code 2 for an empty query, a query of excluded
 words only, an unknown kind, or a project or capture that is not found.
 
 The index lives in the `search/` folder of the storage and can be deleted at any time: the
-next search builds it again. See
+next search builds it again. A storage that cannot be written keeps its index in the user
+cache. See
 [Storage and environment](storage-and-environment.md#layout).
 
 ## maruvan tools status

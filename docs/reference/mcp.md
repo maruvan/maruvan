@@ -97,7 +97,8 @@ storage, never elsewhere, since problems of a file quote its values. A folder of
 is not run through MCP.
 
 `search` writes its index into the `search/` folder of the storage, and does so in a
-`--read-only` server too: the index is derived data, built from the packages.
+`--read-only` server too: the index is derived data, built from the packages. A storage
+that cannot be written keeps its index in the user cache.
 
 ## Confirming a capture
 
