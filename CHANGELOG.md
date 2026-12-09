@@ -47,6 +47,9 @@ All notable changes to Maruvan are recorded here. The format follows
   `maruvan search`, and one entity read from its package, its text, HTML or `extra` in
   pieces of up to 50,000 characters. Titles, authors, snippets and content are under
   `untrusted`.
+- `/maruvan:archive-search QUERY` in the Claude Code plugin (FR-AGT-30): searches the
+  captures with the `search` tool and reads a result with `get_entity`. It may call only
+  tools that read.
 
 ### Fixed
 

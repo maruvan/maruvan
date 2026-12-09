@@ -81,7 +81,8 @@ In the development version already:
   detect, projects, dry runs and captures as jobs after the user's confirmation, verify
   and export. See [MCP server](reference/mcp.md).
 - **Claude Code plugin** `maruvan` ([ADR-0029](adr/0029-claude-code-plugin.md)): the skill,
-  the MCP server and the `/maruvan:archive` and `/maruvan:archive-status` commands. See
+  the MCP server and the `/maruvan:archive`, `/maruvan:archive-status` and
+  `/maruvan:archive-search` commands. See
   [automation and agents](guides/automation-and-agents.md#the-claude-code-plugin).
 - **Search** within the captures ([ADR-0030](adr/0030-search-index-fts5.md)):
   `maruvan search` and the `search` and `get_entity` tools of the MCP server. Russian and
@@ -90,7 +91,7 @@ In the development version already:
 
 Planned:
 
-- A local HTTP transport for the MCP server, `/maruvan:archive-search` in the plugin.
+- A local HTTP transport for the MCP server.
 - A skill archive for Claude.ai.
 - A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
   rebuilding the catalog (`reindex`).

@@ -12,6 +12,8 @@ manifest. This plugin brings it into Claude Code:
   capture after your yes, verify it and report the package with its paths;
 - `/maruvan:archive-status [project]`: running and finished captures, projects and their
   latest captures. It only reads.
+- `/maruvan:archive-search QUERY`: find posts, messages, pages, files and letters in your
+  captures, and read the whole text of a result. It only reads.
 
 ## Requirements
 
@@ -81,7 +83,10 @@ masking are enforced by Maruvan itself. Logins are yours to make, in a terminal,
 `maruvan auth login`.
 
 `/maruvan:archive` may call the tools that read, detect, create projects and run them
-without asking for each call; cancelling and exporting ask first. The command asks you
+without asking for each call; cancelling and exporting ask first. `/maruvan:archive-status`
+and `/maruvan:archive-search` may call only tools that read. The first search after a
+large capture takes longer: the server adds it to the search index in the `search/`
+folder of the storage. The command asks you
 before it replaces an existing project (`replace=true`). A replacement changes the project
 file only: the captures stay, each with the project file it was made with, and a project
 file edited by hand since Maruvan last wrote it is never replaced.

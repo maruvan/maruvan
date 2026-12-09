@@ -259,6 +259,9 @@ the marketplace (`/plugin marketplace add maruvan/maruvan`, then
   session that cannot show the question starts no capture.
 - `/maruvan:archive-status [project]` shows running and finished captures and the projects
   of the storage. It only reads.
+- `/maruvan:archive-search QUERY` finds posts, messages, pages, files and letters in the
+  captures with the `search` tool, and reads a result with `get_entity` when you ask
+  about it. It only reads.
 
 Claude Code puts the plugin's name before its commands, so `/archive` of the
 specification is `/maruvan:archive`. Plain requests ("save this channel") still go to the
@@ -269,8 +272,8 @@ skill. See the [plugin README](../../integrations/agent/plugin/README.md) and
 
 See [ADR-0014](../adr/0014-agent-integration.md):
 
-- a skill archive for Claude.ai, `/maruvan:archive-search` with the `search` tool of the
-  MCP server, and a local HTTP transport for the MCP server — **Planned (0.2)**.
+- a skill archive for Claude.ai and a local HTTP transport for the MCP server —
+  **Planned (0.2)**.
 
 ## Related
 

@@ -2,7 +2,7 @@
   "name": "maruvan",
   "displayName": "Maruvan",
   "version": "0.2.0.dev0",
-  "description": "Archive websites, Telegram channels, wikis, cloud folders, exports and mailboxes into open formats (WARC/WACZ, BagIt, JSON) with Maruvan: the agent skill, the MCP server and the /maruvan:archive and /maruvan:archive-status commands.",
+  "description": "Archive websites, Telegram channels, wikis, cloud folders, exports and mailboxes into open formats (WARC/WACZ, BagIt, JSON) with Maruvan: the agent skill, the MCP server and the /maruvan:archive, /maruvan:archive-status and /maruvan:archive-search commands.",
   "author": {
     "name": "Maruvan contributors",
     "url": "https://github.com/maruvan/maruvan"

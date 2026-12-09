@@ -44,6 +44,7 @@ FR-AGT-30 и ADR-0014 задают плагин Claude Code релиза 0.2: с
      skills/maruvan/              # копия integrations/agent/skill/
      skills/archive/SKILL.md      # /maruvan:archive URL
      skills/archive-status/SKILL.md  # /maruvan:archive-status [проект]
+     skills/archive-search/SKILL.md  # /maruvan:archive-search ЗАПРОС (ADR-0030)
    ```
 
    Каталог плагинов — `.claude-plugin/marketplace.json` в корне репозитория, с одним
@@ -78,8 +79,12 @@ FR-AGT-30 и ADR-0014 задают плагин Claude Code релиза 0.2: с
    - `/maruvan:archive-status [проект]` — без аргумента: задания этого сервера и проекты
      хранилища с последним снимком. С проектом: его снимки, задание, если оно идёт, и
      очередь обхода (`capture_queue`). Только инструменты чтения.
-   - `/maruvan:archive-search` появится вместе с инструментом `search` (FR-AGT-21).
-     До этого его в плагине нет.
+   - `/maruvan:archive-search ЗАПРОС [in ПРОЕКТ]` — добавлен вместе с инструментом
+     `search` ([ADR-0030](0030-search-index-fts5.md)). Запрос из слов пользователя,
+     `search` с `limit` 10, результаты с датой, ссылкой на оригинал и сниппетом,
+     следующая страница по `next_cursor`. Содержимое результата — `get_entity` с
+     `entity_id` и `capture_id`, длинный текст частями по `next_offset`. Только
+     инструменты чтения: `search`, `get_entity`, `list_projects`.
 
 3. **Команды работают через MCP, а не через оболочку.** «Да» перед загрузкой даёт
    пользователь в вопросе сервера, мимо модели (ADR-0028, п. 5). Команда не просит
@@ -90,7 +95,8 @@ FR-AGT-30 и ADR-0014 задают плагин Claude Code релиза 0.2: с
 4. **Разрешения.** `allowed-tools` команды `/maruvan:archive` заранее разрешает
    инструменты, которые читают, и `detect`, `validate_project`, `create_project`,
    `run_project`. `cancel_job` и `export_capture` заранее не разрешены: Claude Code
-   спросит пользователя. `/maruvan:archive-status` разрешает только инструменты чтения.
+   спросит пользователя. `/maruvan:archive-status` и `/maruvan:archive-search` разрешают
+   только инструменты чтения.
    Хуков и изменений настроек у плагина нет.
 
    - **`run_project` и `--require-elicitation`.** По ADR-0028 (п. 5.4) в клиенте без
@@ -162,7 +168,7 @@ FR-AGT-30 и ADR-0014 задают плагин Claude Code релиза 0.2: с
   0.2 его пробуют только из рабочей копии.
 - Плагин не работает с клиентом без elicitation: такой сервер отказывает в запуске.
   Остаётся `maruvan run` в терминале или сервер без флага, подключённый вручную.
-- `/maruvan:archive-search` ждёт поиска (FR-AGT-21).
+- `/maruvan:archive-search` появился позже, вместе с поиском (ADR-0030).
 
 ## Рассмотренные варианты
 
