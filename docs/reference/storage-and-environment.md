@@ -59,8 +59,9 @@ when there is none, the index lives in the user cache instead: `search/<key>/ind
 under the cache folder of Maruvan (`~/Library/Caches/maruvan` on macOS, `~/.cache/maruvan`
 on Linux, `%LOCALAPPDATA%\maruvan\Cache` on Windows), with a key made from the storage
 path. Maruvan learns this from SQLite's own errors rather than from the permissions a
-share reports. The first search that can use the index in the storage again removes that
-copy; the cache folder can be deleted at any time.
+share reports. While that copy exists, searches use it; once SQLite can change the index in
+the storage again (Maruvan begins a change and rolls it back, writing nothing), the storage
+takes over and the copy is removed. The cache folder can be deleted at any time.
 
 **Planned (0.2):** the full layout of the
 [specification](../02-technical-specification.md) (section 9.1, in Russian) adds a catalog

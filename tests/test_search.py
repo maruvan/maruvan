@@ -507,26 +507,65 @@ def test_read_only_index_is_used_until_it_must_change(
 ) -> None:
     """SQLite opens a read-only index for reading: it serves searches as it is, and when a
     new capture must go in, the index in the user cache takes over, for the next pages
-    too, until the storage can be written again."""
+    too, until the storage can be written again. A search whose scope needs no change
+    keeps that copy: removing it would make the next search build it again."""
     cache = tmp_path / "cache"
     monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
     capture(storage.root, "channel", [entity(str(n), "маяк") for n in range(3)])
-    assert search(storage, "маяк")["total"] == 3
+    capture(storage.root, "other", [entity("o", "маяк")])
+    assert search(storage, "маяк")["total"] == 4
     path = storage.root / "search" / "index.sqlite"
     path.chmod(0o444)
     try:
         assert search(storage, "маяк")["index"]["path"] == str(path)
         capture(storage.root, "channel", [entity("9", "маяк")], started="2026-05-01T00:00:00Z")
         first = search(storage, "маяк", limit=2)
-        assert first["total"] == 4
+        assert first["total"] == 5
         assert Path(first["index"]["path"]).is_relative_to(cache)
+        other = search(storage, "маяк", project="other")
+        assert Path(other["index"]["path"]).is_relative_to(cache)
         second = search(storage, "маяк", limit=2, cursor=first["next_cursor"])
         assert len(second["results"]) == 2
+        assert search(storage, "маяк")["index"]["added"] == 0
     finally:
         for file in path.parent.iterdir():  # SQLite makes -wal and -shm as the file is
             file.chmod(0o644)
-    assert search(storage, "маяк")["index"]["path"] == str(path)
+    back = search(storage, "маяк")
+    assert back["index"]["path"] == str(path) and back["index"]["added"] == 1
     assert not any(cache.rglob("*.sqlite"))
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+)
+def test_index_in_the_cache_is_the_only_one_brought_up_to_date(
+    storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the index lives in the user cache, a search lists the captures once: it does
+    not sync the read-only index in the storage first."""
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: tmp_path / "cache")
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    path = storage.root / "search" / "index.sqlite"
+    path.chmod(0o444)
+    try:
+        capture(storage.root, "channel", [entity("2", "маяк")], started="2026-05-01T00:00:00Z")
+        search(storage, "маяк")
+        listed: list[Path] = []
+        real = search_module.capture_dirs
+
+        def counted(directory: Path) -> Any:
+            listed.append(directory)
+            return real(directory)
+
+        monkeypatch.setattr(search_module, "capture_dirs", counted)
+        capture(storage.root, "channel", [entity("3", "маяк")], started="2026-06-01T00:00:00Z")
+        document = search(storage, "маяк")
+    finally:
+        for file in path.parent.iterdir():
+            file.chmod(0o644)
+    assert document["total"] == 3 and document["index"]["added"] == 1
+    assert len(listed) == 1
 
 
 @pytest.mark.skipif(

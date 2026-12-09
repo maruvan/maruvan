@@ -18,6 +18,7 @@ captures of a project is stored once. A search returns one row per entity of a p
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import gzip
 import hashlib
@@ -858,9 +859,35 @@ def _refuses_files(folder: Path) -> bool:
 
 
 def cache_in_use(root: Path) -> bool:
-    """Whether the last search of the storage used the index in the user cache: a search
-    that can use the index in the storage removes that copy."""
+    """Whether the index of the storage lives in the user cache: from the first search the
+    storage refused until one that finds that SQLite can change the index in the storage
+    again (:func:`_storage_takes_writes`), which removes the copy."""
     return (cache_folder(root) / INDEX_FILE).exists()
+
+
+def _storage_takes_writes(root: Path) -> bool:
+    """Whether SQLite can change the index in the storage. Asked only while the index lives
+    in the user cache, by beginning a change and rolling it back: SQLite opens and closes
+    the files itself, so the locks of the process stay, and nothing reaches the disk. An
+    index another process is changing (busy) is not taken for a writable one this time."""
+    folder = root / INDEX_DIR
+    try:
+        folder.mkdir(exist_ok=True)
+        db = sqlite3.connect(folder / INDEX_FILE, timeout=0, isolation_level=None)
+    except (OSError, sqlite3.Error):
+        return False
+    try:
+        version = int(db.execute("PRAGMA user_version").fetchone()[0])
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(f"PRAGMA user_version = {version}")
+    except sqlite3.Error:
+        return False
+    finally:
+        with contextlib.suppress(sqlite3.Error):
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+        db.close()
+    return True
 
 
 def _code(exc: BaseException) -> int:
@@ -878,10 +905,17 @@ def _using_index[T](
     """Run ``work`` on the index of the storage, or on the one in the user cache.
 
     An index found damaged on the way is built again once. SQLite opens a file it may not
-    write for reading, so a read-only index shows itself on its first change: then the work
-    runs again on the index in the user cache. A search that could use the index in the
-    storage removes the copy in the cache.
+    write for reading, so a read-only index serves the work as it is until it must change:
+    then the work runs again on the index in the user cache. While that copy is in use, the
+    work starts on it, so a storage is not read twice per search; the storage takes over
+    again, and the copy is removed, only once SQLite can change the index there. A read-only
+    index that needed no change proves nothing: removing the copy then would make the next
+    search build it again from all the captures.
     """
+    moved_back = False
+    if not cache and cache_in_use(storage.root):
+        cache = not _storage_takes_writes(storage.root)
+        moved_back = not cache
     rebuilt = False
     while True:
         index = SearchIndex(storage, cache=cache)
@@ -903,7 +937,7 @@ def _using_index[T](
             cache = True
             continue
         index.close()
-        if not index.in_cache:
+        if moved_back and not index.in_cache:
             shutil.rmtree(cache_folder(storage.root), ignore_errors=True)
         return result
 
