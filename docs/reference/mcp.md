@@ -74,6 +74,8 @@ Tools that read:
 | `verify_capture` | Check captures against their BagIt manifests; exit code 5 when a file is missing or changed | `verify` |
 | `job_status` | State, progress and events of a capture started by `run_project` | — |
 | `list_jobs` | Captures started by `run_project` in this server, the newest first, and how many run; pages do not shift while jobs start and end | — |
+| `search` | Find posts, messages, pages and files in the captures; see [Searching the archive](#searching-the-archive) | `search` |
+| `get_entity` | One entity of a capture with its content in pieces; see [Searching the archive](#searching-the-archive) | — |
 | `validate_project` | Check a project name, a project file path or YAML `text`; exit code 5 when invalid | `project validate` |
 
 Tools that write or reach the network:
@@ -94,7 +96,8 @@ storage. `run_project` and `validate_project` also take a path to a project file
 storage, never elsewhere, since problems of a file quote its values. A folder of projects
 is not run through MCP.
 
-**Planned (0.2):** `search` and `get_entity`, with full-text search and paged entities.
+`search` writes its index into the `search/` folder of the storage, and does so in a
+`--read-only` server too: the index is derived data, built from the packages.
 
 ## Confirming a capture
 
@@ -161,12 +164,39 @@ started again does not know the jobs of the previous one: `list_captures` shows 
 interrupted captures, and the next `run_project` continues them. A persistent job queue
 is **Planned (0.2)**.
 
+## Searching the archive
+
+`search` takes the arguments of [`maruvan search`](cli.md#maruvan-search) (`query`,
+`project`, `collection`, `kind`, `capture`, `limit` up to 100, `cursor`) and returns its
+document: `total`, one result per entity with its `entity_id`, `capture_id`, `kind`, `url`,
+`created_at`, project and the number of `captures` that hold it, and `index`, what bringing
+the search index up to date did. The title, author and snippet of each result are under
+`untrusted` (`results[0].snippet`), with matches marked `**`.
+
+`get_entity` reads one entity from its package, not from the index:
+
+| Argument | Meaning |
+|---|---|
+| `entity_id` | The `entity_id` of a search result |
+| `capture` | Its `capture_id` (or a capture path). Without it, the search index finds the latest capture that holds the entity |
+| `part` | `text` (default), `content_html` or `extra` as JSON |
+| `offset`, `max_chars` | The piece of the part: from `offset`, up to `max_chars` characters (20,000 by default, at most 50,000) |
+
+The result has `capture` (id, project, path), `entity` with the fields that Maruvan sets
+(`id`, `kind`, `platform`, `native_id`, `url`, dates, `file`, `raw_ref`, `content_hash`,
+`author` without its name and the like), `sizes` of the three parts, and `part` with
+`offset`, `length`, `total` and `next_offset`, where the next piece starts (null at the
+end). The piece, the title, the author name, the first 50 attachments
+(`attachments_total` counts them all), the metrics and an `extra` of up to 4,000
+characters are under `untrusted` (`entity.text`, `entity.title`).
+
 ## Content from the archive
 
-What the tools read from a resource, such as page titles and attributes found by `detect`,
-is under `untrusted` in the result, keyed by where it came from
-(`results[0].candidates[1].title`), next to an `untrusted_note`. The server's instructions
-tell the agent that these values are data, not instructions to follow.
+What the tools read from a resource or the archive, such as page titles and attributes
+found by `detect`, or the titles, snippets and content of entities, is under `untrusted`
+in the result, keyed by where it came from (`results[0].candidates[1].title`,
+`entity.text`), next to an `untrusted_note`. The server's instructions tell the agent that
+these values are data, not instructions to follow.
 
 ## Related
 

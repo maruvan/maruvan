@@ -1,0 +1,786 @@
+"""Search within the captures of the storage (FR-SRCH-01, FR-SRCH-03, ADR-0030).
+
+The index is a SQLite FTS5 database in ``<storage>/search/index.sqlite``. It is derived
+from the packages: every search first brings it up to date with the finished captures
+(new ones are added, deleted ones dropped), and a damaged index or one of an older format
+is built again. It holds normalized entities: their title, text and author name.
+
+Words are normalized (NFKC, case folded, ё as е) and stemmed with Snowball before they
+reach the index: Russian for words in Cyrillic, English for words in Latin letters. The
+index keeps the word as written next to its stem, because Snowball cuts some Russian forms
+of one word to different stems ("архив" to "арх", "архивы" to "архив").
+
+A document is a version of an entity: the same entity with the same content in several
+captures of a project is stored once. A search returns one row per entity of a project
+(``kind`` and ``native_id``), in its latest capture whose version matches.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import threading
+import unicodedata
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from functools import cache, lru_cache
+from pathlib import Path
+from types import TracebackType
+from typing import Any
+
+import snowballstemmer
+
+from maruvan_schemas import load as load_schema
+
+from .errors import MaruvanError, UsageError
+from .exitcodes import ExitCode
+from .export import MANIFEST, capture_dirs, find_capture, find_project, has_entities, iter_entities
+from .storage import Storage
+
+INDEX_DIR = "search"
+INDEX_FILE = "index.sqlite"
+SCHEMA_VERSION = 1
+"""Format of the index; an index of another version is built again."""
+DEFAULT_LIMIT = 20
+MAX_LIMIT = 100
+MAX_QUERY_CHARS = 1000
+MAX_TERMS = 32
+MAX_INDEXED_CHARS = 1_000_000
+"""Longest title or text of one entity that goes into the index."""
+SNIPPET_CHARS = 240
+TITLE_CHARS = 300
+BUSY_TIMEOUT = 10.0
+"""Seconds to wait for another process that updates the index, then search without
+waiting for it."""
+WEIGHTS = "4.0, 1.0, 1.0"
+"""bm25 weights of the columns ``title``, ``body`` and ``exact``."""
+HIGHLIGHT = "**"
+
+TOKEN = re.compile(r"[^\W_]+")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+_SPACE = re.compile(r"\s+")
+_QUERY = re.compile(r'(-?)"([^"]*)"?|(\S+)')
+_CYRILLIC = re.compile("[а-я]")
+_LATIN = re.compile("[a-z]")
+_STEMMERS = {"ru": snowballstemmer.stemmer("russian"), "en": snowballstemmer.stemmer("english")}
+_STEM_LOCK = threading.Lock()  # a Snowball stemmer keeps its state between calls
+
+SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS captures (
+        rel TEXT PRIMARY KEY,
+        capture_id TEXT NOT NULL,
+        collection TEXT NOT NULL,
+        project TEXT NOT NULL,
+        project_id TEXT,
+        started_at TEXT,
+        status TEXT,
+        mtime_ns INTEGER NOT NULL,
+        entities INTEGER NOT NULL,
+        error TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS captures_id ON captures (capture_id)",
+    """CREATE TABLE IF NOT EXISTS docs (
+        id INTEGER PRIMARY KEY,
+        collection TEXT NOT NULL,
+        project TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        native_id TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        platform TEXT,
+        url TEXT,
+        title TEXT,
+        text TEXT,
+        author TEXT,
+        created_at TEXT,
+        UNIQUE (collection, project, kind, native_id, content_hash)
+    )""",
+    """CREATE TABLE IF NOT EXISTS occurrences (
+        capture TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        doc INTEGER NOT NULL,
+        PRIMARY KEY (capture, entity_id)
+    ) WITHOUT ROWID""",
+    "CREATE INDEX IF NOT EXISTS occurrences_doc ON occurrences (doc)",
+    "CREATE INDEX IF NOT EXISTS occurrences_entity ON occurrences (entity_id)",
+)
+FTS = (
+    "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(title, body, exact{options}, "
+    "tokenize = 'unicode61 remove_diacritics 0')"
+)
+CONTENTLESS = ", content = '', contentless_delete = 1"
+"""Keep only the inverted index, not a copy of the columns (SQLite 3.43 and newer); the
+text for snippets is in ``docs``. Older SQLite keeps the copy."""
+
+
+class SearchUnavailable(MaruvanError):
+    """The SQLite of this Python has no FTS5."""
+
+    exit_code = ExitCode.NEEDS_ACCESS
+
+
+# --- words ------------------------------------------------------------------------------
+
+
+def normalize(text: str) -> str:
+    """NFKC, case folded, ё as е (FR-SRCH-03)."""
+    return unicodedata.normalize("NFKC", text).casefold().replace("ё", "е")
+
+
+def tokens(text: str) -> list[str]:
+    return TOKEN.findall(normalize(text))
+
+
+@lru_cache(maxsize=200_000)
+def stem(token: str) -> str:
+    """The Snowball stem of a normalized word: Russian for Cyrillic, English for Latin."""
+    if _CYRILLIC.search(token):
+        language = "ru"
+    elif _LATIN.search(token):
+        language = "en"
+    else:
+        return token
+    with _STEM_LOCK:
+        return str(_STEMMERS[language].stemWord(token))
+
+
+def terms(text: str) -> str:
+    """What the index matches words against: each stem, and the word if it differs."""
+    out: list[str] = []
+    for token in tokens(text):
+        root = stem(token)
+        out.append(root)
+        if root != token:
+            out.append(token)
+    return " ".join(out)
+
+
+def clean(text: str) -> str:
+    """Text of the archive for a terminal or an agent: no control characters, no bidi
+    overrides, runs of white space as one space."""
+    return _SPACE.sub(" ", _CONTROL.sub(" ", text)).strip()
+
+
+# --- queries ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Query:
+    """A parsed query: the FTS5 expression and the words to highlight in snippets."""
+
+    text: str
+    match: str
+    words: frozenset[str] = frozenset()
+    prefixes: tuple[str, ...] = ()
+
+
+def parse_query(text: str) -> Query:
+    """Words (all of them), "a phrase" (exactly), -word (not), a OR b, word* (prefix)."""
+    if len(text) > MAX_QUERY_CHARS:
+        raise UsageError(f"the query is longer than {MAX_QUERY_CHARS} characters")
+    groups: list[list[str]] = []
+    negative: list[str] = []
+    words: set[str] = set()
+    prefixes: list[str] = []
+    join = False
+    count = 0
+    for found in _QUERY.finditer(text):
+        sign, phrase, word = found.group(1), found.group(2), found.group(3)
+        if word == "OR":
+            join = bool(groups)
+            continue
+        prefix = False
+        if phrase is not None:
+            parts = tokens(phrase)
+            highlight = set(parts)
+        else:
+            if word.startswith("-") and len(word) > 1:
+                sign, word = "-", word[1:]
+            prefix = word.endswith("*")
+            parts = tokens(word)
+            highlight = set(parts)
+        if not parts:
+            continue
+        if phrase is not None or len(parts) > 1:
+            # a phrase, or a word with punctuation inside ("e-mail"): the exact words in order
+            clause = f'exact : "{" ".join(parts)}"' + (" *" if prefix else "")
+            starts = [parts[-1]] if prefix else []
+        else:
+            forms = sorted({parts[0], stem(parts[0])})
+            star = " *" if prefix else ""
+            clause = "{title body} : (" + " OR ".join(f'"{f}"{star}' for f in forms) + ")"
+            highlight = set() if prefix else set(forms)
+            starts = forms if prefix else []
+        count += 1
+        if count > MAX_TERMS:
+            raise UsageError(f"the query has more than {MAX_TERMS} words and phrases")
+        clause = f"({clause})"
+        if sign == "-":
+            negative.append(clause)
+            join = False
+            continue
+        words.update(highlight)
+        prefixes.extend(starts)
+        if join and groups:
+            groups[-1].append(clause)
+        else:
+            groups.append([clause])
+        join = False
+    if not groups:
+        raise UsageError(
+            "give words to search for; a query of excluded words only (-word) finds nothing"
+        )
+    match = " AND ".join(g[0] if len(g) == 1 else "(" + " OR ".join(g) + ")" for g in groups)
+    for clause in negative:
+        match = f"({match}) NOT {clause}"
+    return Query(text, match, frozenset(words), tuple(prefixes))
+
+
+def snippet(text: str | None, query: Query, limit: int = SNIPPET_CHARS) -> str:
+    """A piece of ``text`` around its first match, matches marked with ``**``."""
+    if not text:
+        return ""
+    text = clean(text[:MAX_INDEXED_CHARS])
+    hits = [
+        (m.start(), m.end()) for m in TOKEN.finditer(text) if _matches(normalize(m.group()), query)
+    ]
+    if not hits:
+        return text if len(text) <= limit else text[:limit].rstrip() + "…"
+    first = hits[0][0]
+    start = max(0, first - limit // 3)
+    if start:
+        space = text.find(" ", start, first)
+        start = space + 1 if space >= 0 else start
+    end = min(len(text), start + limit)
+    if end < len(text):
+        space = text.rfind(" ", hits[0][1], end)
+        end = space if space > 0 else end
+    parts: list[str] = []
+    position = start
+    for begin, finish in hits:
+        if finish > end:
+            break
+        parts += [text[position:begin], HIGHLIGHT, text[begin:finish], HIGHLIGHT]
+        position = finish
+    parts.append(text[position:end])
+    return ("…" if start else "") + "".join(parts) + ("…" if end < len(text) else "")
+
+
+def _matches(token: str, query: Query) -> bool:
+    root = stem(token)
+    if token in query.words or root in query.words:
+        return True
+    return any(token.startswith(p) or root.startswith(p) for p in query.prefixes)
+
+
+@cache
+def entity_kinds() -> tuple[str, ...]:
+    return tuple(load_schema("entity")["properties"]["kind"]["enum"])
+
+
+# --- the index --------------------------------------------------------------------------
+
+
+@dataclass
+class SyncStats:
+    """What bringing the index up to date did."""
+
+    path: Path
+    captures: int = 0
+    added: int = 0
+    removed: int = 0
+    entities: int = 0
+    busy: bool = False
+    """Another process was updating the index: this search used it as it was."""
+    errors: list[dict[str, str]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "path": str(self.path),
+            "captures": self.captures,
+            "added": self.added,
+            "removed": self.removed,
+            "entities": self.entities,
+            "busy": self.busy,
+            "errors": self.errors,
+        }
+
+
+class SearchIndex:
+    """The search index of a storage. Open it, :meth:`sync`, then :meth:`search`."""
+
+    def __init__(self, storage: Storage) -> None:
+        self.root = storage.root
+        self.path = storage.root / INDEX_DIR / INDEX_FILE
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.db = self._connect()
+        except sqlite3.DatabaseError as exc:
+            if isinstance(exc, sqlite3.OperationalError):
+                raise
+            # damaged: the index is derived from the packages, build it again
+            self._drop()
+            self.db = self._connect()
+
+    def __enter__(self) -> SearchIndex:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self.db.close()
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT, isolation_level=None)
+        try:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, SCHEMA_VERSION):
+                db.close()
+                self._drop()
+                db = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT, isolation_level=None)
+            db.execute("PRAGMA journal_mode = WAL")
+            db.execute("PRAGMA synchronous = NORMAL")
+            if version != SCHEMA_VERSION:
+                self._create(db)
+            db.execute("SELECT count(*) FROM captures").fetchone()
+        except BaseException:
+            db.close()
+            raise
+        return db
+
+    def _create(self, db: sqlite3.Connection) -> None:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            # another process may have made it while this one waited for the lock
+            if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                for statement in SCHEMA:
+                    db.execute(statement)
+                try:
+                    db.execute(FTS.format(options=CONTENTLESS))
+                except sqlite3.OperationalError as exc:
+                    if "fts5" in str(exc) and "no such module" in str(exc):
+                        raise
+                    db.execute(FTS.format(options=""))
+                db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            db.execute("COMMIT")
+        except sqlite3.OperationalError as exc:
+            db.execute("ROLLBACK")
+            if "fts5" in str(exc):
+                raise SearchUnavailable(
+                    "the SQLite of this Python has no full-text search (FTS5); install "
+                    "Python from python.org or with uv, which include it"
+                ) from None
+            raise
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
+
+    def _drop(self) -> None:
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{self.path}{suffix}").unlink(missing_ok=True)
+
+    # --- bringing it up to date ----------------------------------------------------------
+
+    def sync(self, *, project_dir: Path | None = None, collection: str | None = None) -> SyncStats:
+        """Add new and changed finished captures, drop deleted ones (FR-SRCH-06).
+
+        ``project_dir`` or ``collection`` limit the work to their captures.
+        """
+        stats = SyncStats(self.path)
+        if project_dir is not None:
+            projects = [project_dir]
+            scope = project_dir.relative_to(self.root).as_posix() + "/"
+        else:
+            projects = sorted((self.root / "collections").glob(f"{collection or '*'}/projects/*"))
+            scope = f"collections/{collection}/" if collection else "collections/"
+        found: dict[str, tuple[Path, int]] = {}
+        for directory in projects:
+            for capture in capture_dirs(directory):
+                rel = capture.relative_to(self.root).as_posix()
+                found[rel] = (capture, (capture / MANIFEST).stat().st_mtime_ns)
+        known = dict(
+            self.db.execute(
+                "SELECT rel, mtime_ns FROM captures WHERE substr(rel, 1, ?) = ?",
+                (len(scope), scope),
+            ).fetchall()
+        )
+        try:
+            for rel in sorted(set(known) - set(found)):
+                with self._writing():
+                    self._forget(rel)
+                stats.removed += 1
+            for rel in sorted(found):
+                capture, mtime = found[rel]
+                if known.get(rel) == mtime:
+                    continue
+                stats.entities += self._add(rel, capture, mtime, stats)
+                stats.added += 1
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) and "busy" not in str(exc):
+                raise
+            stats.busy = True
+        stats.captures = self.db.execute("SELECT count(*) FROM captures").fetchone()[0]
+        return stats
+
+    def _writing(self, *, savepoint: bool = False) -> _Transaction:
+        return _Transaction(self.db, savepoint=savepoint)
+
+    def _add(self, rel: str, capture: Path, mtime: int, stats: SyncStats) -> int:
+        manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
+        parts = rel.split("/")  # collections/<collection>/projects/<project>/captures/<dir>
+        collection, project = parts[1], parts[3]
+        count = 0
+        error: str | None = None
+        with self._writing():
+            self._forget(rel)
+            if has_entities(capture):
+                try:
+                    with self._writing(savepoint=True):
+                        for entity in iter_entities(capture):
+                            count += self._add_entity(rel, collection, project, entity)
+                except (OSError, EOFError, ValueError) as exc:
+                    # a damaged entities file: note it, keep the rest of the index
+                    count, error = 0, f"{type(exc).__name__}: {exc}"
+                    stats.errors.append({"capture": str(capture), "error": error})
+            self.db.execute(
+                "INSERT INTO captures (rel, capture_id, collection, project, project_id, "
+                "started_at, status, mtime_ns, entities, error) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    rel,
+                    str(manifest.get("capture_id") or capture.name.rsplit("-", 1)[-1]),
+                    collection,
+                    project,
+                    (manifest.get("project") or {}).get("id"),
+                    manifest.get("started_at"),
+                    manifest.get("status"),
+                    mtime,
+                    count,
+                    error,
+                ),
+            )
+        return count
+
+    def _add_entity(self, rel: str, collection: str, project: str, entity: Any) -> int:
+        if not isinstance(entity, dict):
+            return 0
+        entity_id, kind = entity.get("id"), entity.get("kind")
+        if not isinstance(entity_id, str) or not isinstance(kind, str):
+            return 0
+        native = entity.get("native_id")
+        native_id = entity_id if native is None else str(native)
+        title, text = _string(entity.get("title")), _string(entity.get("text"))
+        author = entity.get("author")
+        author_name = _string(author.get("name")) if isinstance(author, dict) else ""
+        content_hash = entity.get("content_hash")
+        if not isinstance(content_hash, str) or not content_hash:
+            content_hash = hashlib.sha256(f"{title}\0{text}\0{author_name}".encode()).hexdigest()
+        key = (collection, project, kind, native_id, content_hash)
+        row = self.db.execute(
+            "SELECT id FROM docs WHERE collection = ? AND project = ? AND kind = ? "
+            "AND native_id = ? AND content_hash = ?",
+            key,
+        ).fetchone()
+        if row is not None:
+            doc = int(row[0])
+        else:
+            created = entity.get("created_at")
+            cursor = self.db.execute(
+                "INSERT INTO docs (collection, project, kind, native_id, content_hash, "
+                "platform, url, title, text, author, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    *key,
+                    _optional(entity.get("platform")),
+                    _optional(entity.get("url")),
+                    title or None,
+                    text or None,
+                    author_name or None,
+                    created if isinstance(created, str) else None,
+                ),
+            )
+            doc = int(cursor.lastrowid or 0)
+            if title or text or author_name:
+                self.db.execute(
+                    "INSERT INTO fts (rowid, title, body, exact) VALUES (?, ?, ?, ?)",
+                    (
+                        doc,
+                        terms(title),
+                        terms(f"{text} {author_name}"),
+                        " ".join(tokens(f"{title} {text} {author_name}")),
+                    ),
+                )
+        self.db.execute(
+            "INSERT OR REPLACE INTO occurrences (capture, entity_id, doc) VALUES (?, ?, ?)",
+            (rel, entity_id, doc),
+        )
+        return 1
+
+    def _forget(self, rel: str) -> None:
+        """Drop a capture, and the versions of entities no other capture holds."""
+        docs = [
+            int(row[0])
+            for row in self.db.execute(
+                "SELECT DISTINCT doc FROM occurrences WHERE capture = ?", (rel,)
+            )
+        ]
+        self.db.execute("DELETE FROM occurrences WHERE capture = ?", (rel,))
+        self.db.execute("DELETE FROM captures WHERE rel = ?", (rel,))
+        for start in range(0, len(docs), 500):
+            chunk = docs[start : start + 500]
+            marks = ", ".join("?" * len(chunk))
+            orphans = [
+                int(row[0])
+                for row in self.db.execute(
+                    f"SELECT id FROM docs WHERE id IN ({marks}) "
+                    "AND NOT EXISTS (SELECT 1 FROM occurrences o WHERE o.doc = docs.id)",
+                    chunk,
+                )
+            ]
+            if orphans:
+                marks = ", ".join("?" * len(orphans))
+                self.db.execute(f"DELETE FROM fts WHERE rowid IN ({marks})", orphans)
+                self.db.execute(f"DELETE FROM docs WHERE id IN ({marks})", orphans)
+
+    # --- reading -------------------------------------------------------------------------
+
+    def search(
+        self,
+        query: Query,
+        *,
+        collection: str | None = None,
+        project: str | None = None,
+        kind: str | None = None,
+        capture_id: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> tuple[int, list[dict[str, Any]]]:
+        """The number of matching entities and one page of them, the best first."""
+        params = {
+            "match": query.match,
+            "collection": collection,
+            "project": project,
+            "kind": kind,
+            "capture": capture_id,
+            "limit": limit,
+            "offset": offset,
+        }
+        best = f"""
+            WITH hits AS MATERIALIZED (
+                SELECT rowid AS doc, bm25(fts, {WEIGHTS}) AS score FROM fts WHERE fts MATCH :match
+            ), occ AS (
+                SELECT h.doc, h.score, o.entity_id, c.capture_id, c.started_at,
+                       d.collection, d.project, d.kind, d.native_id
+                FROM hits h
+                JOIN docs d ON d.id = h.doc
+                JOIN occurrences o ON o.doc = h.doc
+                JOIN captures c ON c.rel = o.capture
+                WHERE (:collection IS NULL OR d.collection = :collection)
+                  AND (:project IS NULL OR d.project = :project)
+                  AND (:kind IS NULL OR d.kind = :kind)
+                  AND (:capture IS NULL OR c.capture_id = :capture)
+            ), best AS (
+                -- the bare columns come from the row of the latest capture
+                SELECT doc, score, entity_id, capture_id, collection, project,
+                       MAX(started_at) AS started_at, COUNT(*) AS captures
+                FROM occ GROUP BY collection, project, kind, native_id
+            )"""
+        try:
+            total = int(self.db.execute(best + " SELECT count(*) FROM best", params).fetchone()[0])
+            rows = self.db.execute(
+                best
+                + """
+                SELECT b.entity_id, b.capture_id, b.collection, b.project, b.captures,
+                       d.kind, d.platform, d.url, d.created_at, d.title, d.text, d.author
+                FROM best b JOIN docs d ON d.id = b.doc
+                ORDER BY b.score, b.started_at DESC, b.entity_id
+                LIMIT :limit OFFSET :offset""",
+                params,
+            ).fetchall()
+        except sqlite3.OperationalError as exc:
+            if "fts5" in str(exc):
+                raise UsageError(f"cannot search for {query.text!r}: {exc}") from None
+            raise
+        names = (
+            "entity_id",
+            "capture_id",
+            "collection",
+            "project",
+            "captures",
+            "kind",
+            "platform",
+            "url",
+            "created_at",
+            "title",
+            "text",
+            "author",
+        )
+        return total, [dict(zip(names, row, strict=True)) for row in rows]
+
+    def locate(self, entity_id: str) -> Path | None:
+        """The latest capture that holds an entity, if the index knows it."""
+        row = self.db.execute(
+            "SELECT c.rel FROM occurrences o JOIN captures c ON c.rel = o.capture "
+            "WHERE o.entity_id = ? ORDER BY c.started_at DESC LIMIT 1",
+            (entity_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        path = self.root / str(row[0])
+        return path if (path / MANIFEST).exists() else None
+
+
+class _Transaction:
+    """``BEGIN IMMEDIATE`` … ``COMMIT``, or a savepoint inside a transaction."""
+
+    def __init__(self, db: sqlite3.Connection, *, savepoint: bool = False) -> None:
+        self.db = db
+        self.savepoint = savepoint
+
+    def __enter__(self) -> None:
+        self.db.execute("SAVEPOINT entities" if self.savepoint else "BEGIN IMMEDIATE")
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if self.savepoint:
+            if exc_type is not None:
+                self.db.execute("ROLLBACK TO entities")
+            self.db.execute("RELEASE entities")
+        elif exc_type is None:
+            self.db.execute("COMMIT")
+        else:
+            self.db.execute("ROLLBACK")
+
+
+def _string(value: Any) -> str:
+    return value[:MAX_INDEXED_CHARS] if isinstance(value, str) else ""
+
+
+def _optional(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+# --- the commands -----------------------------------------------------------------------
+
+
+def search(
+    storage: Storage,
+    query: str,
+    *,
+    project: str | None = None,
+    collection: str | None = None,
+    kind: str | None = None,
+    capture: str | None = None,
+    limit: int = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    """Search the entities of the storage: the document of ``maruvan search --json``.
+
+    ``project``, ``collection``, ``kind`` and ``capture`` (an id, a path, or a project
+    name for its latest capture) narrow it; ``cursor`` is the ``next_cursor`` of the
+    previous page.
+    """
+    parsed = parse_query(query)
+    if kind is not None and kind not in entity_kinds():
+        raise UsageError(f"unknown entity kind {kind!r}: use {', '.join(entity_kinds())}")
+    offset = _offset(cursor)
+    limit = max(1, min(limit, MAX_LIMIT))
+    project_dir = find_project(storage, project, collection) if project else None
+    capture_id: str | None = None
+    if capture:
+        capture_path = find_capture(storage, capture, collection)
+        root = storage.root.resolve()
+        if not capture_path.resolve().is_relative_to(root):
+            raise UsageError(f"{capture} is not a capture of the storage {storage.root}")
+        manifest = json.loads((capture_path / MANIFEST).read_text(encoding="utf-8"))
+        capture_id = str(manifest["capture_id"])
+        rel = capture_path.resolve().relative_to(root)
+        project_dir = project_dir or storage.root / rel.parents[1]
+    with SearchIndex(storage) as index:
+        stats = index.sync(project_dir=project_dir, collection=collection)
+        total, rows = index.search(
+            parsed,
+            collection=project_dir.parents[1].name if project_dir else collection,
+            project=project_dir.name if project_dir else None,
+            kind=kind,
+            capture_id=capture_id,
+            limit=limit,
+            offset=offset,
+        )
+    results = []
+    for row in rows:
+        text, title = row.pop("text"), row.pop("title")
+        author, url = row.pop("author"), row.pop("url")
+        results.append(
+            {
+                **row,
+                "url": clean(url) if url else None,
+                "title": clean(title)[:TITLE_CHARS] if title else None,
+                "author": clean(author)[:TITLE_CHARS] if author else None,
+                "snippet": snippet(text, parsed) or snippet(title, parsed),
+            }
+        )
+    end = offset + len(rows)
+    return {
+        "query": query,
+        "total": total,
+        "results": results,
+        "next_cursor": str(end) if end < total else None,
+        "index": stats.to_dict(),
+    }
+
+
+def find_entity(
+    storage: Storage, entity_id: str, *, capture: str | None = None, collection: str | None = None
+) -> tuple[Path, dict[str, Any]]:
+    """An entity and the capture it was read from (the package, not the index).
+
+    Without ``capture`` the search index finds the latest capture that holds the entity.
+    """
+    if capture:
+        path = find_capture(storage, capture, collection)
+    else:
+        with SearchIndex(storage) as index:
+            index.sync(collection=collection)
+            located = index.locate(entity_id)
+        if located is None:
+            raise UsageError(
+                f"entity {entity_id} not found in {storage.root}; pass the capture_id of a "
+                "search result"
+            )
+        path = located
+    if has_entities(path):
+        for entity in _entities(path):
+            if entity.get("id") == entity_id:
+                return path, entity
+    raise UsageError(f"entity {entity_id} not found in capture {path.name}")
+
+
+def _entities(path: Path) -> Iterator[dict[str, Any]]:
+    try:
+        yield from iter_entities(path)
+    except (OSError, EOFError, ValueError) as exc:
+        raise MaruvanError(f"cannot read the entities of {path.name}: {exc}") from None
+
+
+def _offset(cursor: str | None) -> int:
+    if not cursor:
+        return 0
+    try:
+        offset = int(cursor)
+    except ValueError:
+        offset = -1
+    if offset < 0:
+        raise UsageError(f"invalid cursor {cursor!r}")
+    return offset

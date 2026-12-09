@@ -21,6 +21,7 @@ and the capture folder when it starts.
 
 ```text
 <storage-root>/
+├── search/                                search index, built again when deleted
 └── collections/
     └── <collection>/                      default: "default"
         └── projects/
@@ -48,10 +49,15 @@ and the capture folder when it starts.
 The content of a finished capture is described in
 [The capture package](../concepts/capture-package.md).
 
+`search/` holds the index of [`maruvan search`](cli.md#maruvan-search) (development version
+of 0.2): `index.sqlite`, a SQLite database with full-text search. It is made from the
+captures, so deleting it loses nothing; the next search builds it again. Each search adds
+captures finished since the last one and drops deleted ones.
+
 **Planned (0.2):** the full layout of the
 [specification](../02-technical-specification.md) (section 9.1, in Russian) adds a catalog
-database `maruvan.db` with backups, a search index and shared `blobs/` for deduplication
-across captures, and `trash/`. See the [roadmap](../roadmap.md).
+database `maruvan.db` with backups and shared `blobs/` for deduplication across captures,
+and `trash/`. See the [roadmap](../roadmap.md).
 
 `exports/` holds the exports made by the `export_capture` tool of the
 [MCP server](mcp.md); `maruvan export` writes where `-o` says, or in the current folder.

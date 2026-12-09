@@ -85,6 +85,10 @@ from maruvan_core.project import (
 )
 from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import RunRequest, RunResult, run_project
+from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
+from maruvan_core.search import MAX_LIMIT as SEARCH_MAX_LIMIT
+from maruvan_core.search import entity_kinds
+from maruvan_core.search import search as search_entities
 from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
 from maruvan_core.transfer import export_project, import_project
@@ -801,6 +805,88 @@ def captures_queue(
     for item in result.get("items", []):
         note = f"  {item['reason']}" if item["reason"] else ""
         typer.echo(f"{item['state']:<8} {item['kind']:<9} {item['url']}{note}")
+
+
+@app.command("search")
+def search_command(
+    query: Annotated[
+        str,
+        typer.Argument(
+            help='Words to find (all of them), "an exact phrase", -excluded, a OR b, prefix*.'
+        ),
+    ],
+    project: Annotated[str | None, typer.Option(help="Only this project.")] = None,
+    kind: Annotated[
+        str | None, typer.Option(help=f"Only this entity kind: {', '.join(entity_kinds())}.")
+    ] = None,
+    capture: Annotated[
+        str | None,
+        typer.Option(help="Only this capture: id, path or project name (its latest capture)."),
+    ] = None,
+    limit: Annotated[
+        int, typer.Option(min=1, max=SEARCH_MAX_LIMIT, help="Results per page.")
+    ] = SEARCH_LIMIT,
+    cursor: Annotated[
+        str | None, typer.Option(help="next_cursor of the previous page: the next page.")
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Search the entities of the captures: posts, messages, pages, files (FR-SRCH-01).
+
+    The search index in the storage is brought up to date with the finished captures
+    first. Russian and English word forms match each other ("архивы" finds "архив").
+    """
+    try:
+        document = search_entities(
+            Storage(storage or default_storage_root()),
+            query,
+            project=project,
+            collection=collection,
+            kind=kind,
+            capture=capture,
+            limit=limit,
+            cursor=cursor,
+        )
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    index = document["index"]
+    if not json_output and not OUTPUT.quiet:
+        if index["added"] or index["removed"]:
+            typer.echo(
+                f"search index: {index['added']} captures added ({index['entities']} entities), "
+                f"{index['removed']} removed",
+                err=True,
+            )
+        if index["busy"]:
+            typer.echo(
+                "warning: another process is updating the search index; results may miss "
+                "the newest captures",
+                err=True,
+            )
+    for error in index["errors"]:
+        if not json_output:
+            typer.echo(f"warning: not indexed: {error['capture']}: {error['error']}", err=True)
+    if json_output:
+        _print_json(document)
+        return
+    total = document["total"]
+    typer.echo(f"{total} result{'' if total == 1 else 's'} for {query!r}")
+    start = int(cursor or 0)
+    for number, item in enumerate(document["results"], start + 1):
+        typer.echo(f"{number}. [{item['kind']}] {item['title'] or '(no title)'}")
+        when = f" · {item['created_at']}" if item["created_at"] else ""
+        typer.echo(
+            f"   {item['collection']}/{item['project']}{when} · {item['entity_id']} · "
+            f"{item['capture_id']}"
+        )
+        if item["url"]:
+            typer.echo(f"   {item['url']}")
+        if item["snippet"]:
+            typer.echo(f"   {item['snippet']}")
+    if document["next_cursor"]:
+        typer.echo(f"more: add --cursor {document['next_cursor']}")
 
 
 @app.command("export")

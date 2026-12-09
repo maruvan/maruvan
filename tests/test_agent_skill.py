@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import tempfile
 from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
@@ -23,6 +24,8 @@ import maruvan_schemas
 from maruvan_cli.app import app
 from maruvan_core import __version__
 from maruvan_core.drafts import _LABELS as KNOWN_RESOURCE_TYPES
+from maruvan_core.search import search
+from maruvan_core.storage import Storage
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = ROOT / "integrations" / "agent"
@@ -153,6 +156,10 @@ def known_identifiers() -> set[str]:
         names.update(schema_property_names(strategy["options_schema"]))
     for schema in maruvan_schemas.names():
         names.update(schema_property_names(maruvan_schemas.load(schema)))
+    # fields of the `maruvan search --json` document, which has no schema
+    with tempfile.TemporaryDirectory() as tmp:
+        document = search(Storage(Path(tmp)), "word")
+    names.update(document, document["index"])
     return names
 
 

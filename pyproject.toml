@@ -72,7 +72,7 @@ strict = true
 files = ["schemas/src", "packages/maruvan-core/src", "packages/maruvan-strategies/src", "packages/maruvan-cli/src"]
 
 [[tool.mypy.overrides]]
-module = ["ruamel.*", "warcio.*", "bagit", "telethon", "telethon.*"]
+module = ["ruamel.*", "warcio.*", "bagit", "telethon", "telethon.*", "snowballstemmer"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

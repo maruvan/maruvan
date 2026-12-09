@@ -239,8 +239,9 @@ the client (elicitation), so the yes comes from the user and not from the model.
 question lists the size limits of the plan and says that a capture stopped by a limit is not
 continued: the next run starts a new capture from the first page. A capture
 runs as a job; `job_status` follows it and `cancel_job` stops it, keeping a resumable
-capture. `list_jobs` lists the captures of the server. No tool deletes data or touches
-credentials. Details: [MCP server](../reference/mcp.md).
+capture. `list_jobs` lists the captures of the server. `search` finds posts, messages,
+pages and files in the captures, and `get_entity` reads one of them in pieces. No tool
+deletes data or touches credentials. Details: [MCP server](../reference/mcp.md).
 
 ### The Claude Code plugin
 

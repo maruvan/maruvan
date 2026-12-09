@@ -35,6 +35,7 @@
 | [0027](0027-crawl-goal-and-priority.md) | Цель сбора и порядок очереди обходчика сайта: `goal` и `priority` | Принято | 2026-12-05 |
 | [0028](0028-mcp-server.md) | MCP-сервер: `maruvan mcp`, официальный SDK в дополнении `maruvan[mcp]`, задания в отдельных процессах, подтверждение через пробный запуск и elicitation | Принято | 2026-12-07 |
 | [0029](0029-claude-code-plugin.md) | Плагин Claude Code: скилл, MCP-сервер и команды `/maruvan:archive`, `/maruvan:archive-status` | Принято | 2026-12-07 |
+| [0030](0030-search-index-fts5.md) | Поиск в 0.2: индекс SQLite FTS5 в `search/`, обновление при поиске, Snowball до индексации | Принято | 2026-12-09 |
 
 ## Шаблон
 

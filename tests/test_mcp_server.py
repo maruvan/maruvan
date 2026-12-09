@@ -33,6 +33,7 @@ from maruvan_cli.mcp import server as server_module
 from maruvan_cli.mcp.server import Plan, ServerConfig, build_server
 from maruvan_core import describe as describe_module
 from maruvan_core.exitcodes import ExitCode
+from search_fixture import capture, entity, entity_ids
 
 MODES = ("legacy", "2026-07-28")
 READ_TOOLS = {
@@ -45,6 +46,8 @@ READ_TOOLS = {
     "verify_capture",
     "job_status",
     "list_jobs",
+    "search",
+    "get_entity",
     "validate_project",  # reads a project; listed with the writing ones in FR-AGT-22
 }
 WRITE_TOOLS = {
@@ -601,6 +604,78 @@ def test_untrusted_content_is_apart(tmp_path: Path, base_url: str) -> None:
         assert candidates and all("title" not in c for c in candidates)
         titles = {k: v for k, v in detected.get("untrusted", {}).items() if k.endswith(".title")}
         assert titles and detected["untrusted_note"]
+
+    anyio.run(scenario)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_search_and_get_entity(tmp_path: Path, mode: str) -> None:
+    """FR-AGT-21, FR-AGT-24: search the archive and read an entity in pieces, in a
+    read-only server; what the source said is under `untrusted`."""
+    long_text = "Маяк " + "светит " * 7000
+    path = capture(
+        tmp_path / "storage",
+        "channel",
+        [
+            entity(
+                "1",
+                long_text,
+                title="Маяк на острове",
+                author="Смотритель",
+                extra={"views": 5},
+                attachments=[{"name": f"photo{n}.jpg"} for n in range(60)],
+            ),
+            entity("2", "Другое"),
+        ],
+    )
+    ids = entity_ids(path)
+
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path, read_only=True)), mode=mode) as c:
+            found = await call(c, "search", query="маяки")
+            hit = found["results"][0]
+            first = await call(
+                c, "get_entity", entity_id=hit["entity_id"], capture=hit["capture_id"]
+            )
+            pieces = [first["untrusted"]["entity.text"]]
+            offset = first["part"]["next_offset"]
+            while offset is not None:
+                piece = await call(
+                    c,
+                    "get_entity",
+                    entity_id=ids["1"],
+                    capture=hit["capture_id"],
+                    offset=offset,
+                    max_chars=100_000,  # capped at 50000
+                )
+                assert piece["part"]["length"] <= 50_000
+                pieces.append(piece["untrusted"]["entity.text"])
+                offset = piece["part"]["next_offset"]
+            # without a capture the index finds the latest one that holds the entity
+            html = await call(c, "get_entity", entity_id=ids["1"], part="content_html")
+            extra = await call(c, "get_entity", entity_id=ids["1"], part="extra")
+            missing = await failing(c, "get_entity", entity_id="ent_missing")
+            past = await failing(c, "get_entity", entity_id=ids["1"], offset=10**7)
+            bad = await failing(c, "search", query="-маяк")
+
+        assert found["total"] == 1 and hit["entity_id"] == ids["1"]
+        assert not {"title", "author", "snippet"} & set(hit)
+        assert found["untrusted"]["results[0].title"] == "Маяк на острове"
+        assert found["untrusted"]["results[0].snippet"].startswith("**Маяк**")
+        assert found["untrusted_note"]
+        assert first["entity"]["id"] == ids["1"] and first["entity"]["kind"] == "post"
+        assert not {"title", "text", "content_html", "extra"} & set(first["entity"])
+        assert first["entity"]["author"] == {"native_id": None, "entity_id": None}
+        assert first["untrusted"]["entity.author.name"] == "Смотритель"
+        assert first["untrusted"]["entity.extra"] == {"views": 5}
+        assert len(first["untrusted"]["entity.attachments"]) == 50
+        assert first["attachments_total"] == 60
+        assert first["sizes"]["text"] == len(long_text) and first["part"]["length"] == 20_000
+        assert "".join(pieces) == long_text
+        assert html["capture"]["capture_id"] in path.name
+        assert html["untrusted"]["entity.content_html"].startswith("<p>Маяк")
+        assert json.loads(extra["untrusted"]["entity.extra"]) == {"views": 5}
+        assert missing["exit_code"] == past["exit_code"] == bad["exit_code"] == ExitCode.USAGE
 
     anyio.run(scenario)
 
