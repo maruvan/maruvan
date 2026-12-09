@@ -88,6 +88,7 @@ from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import MAX_LIMIT as SEARCH_MAX_LIMIT
 from maruvan_core.search import cursor_offset, entity_kinds
+from maruvan_core.search import reindex as reindex_storage
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
@@ -887,6 +888,52 @@ def search_command(
             typer.echo(f"   {item['snippet']}")
     if document["next_cursor"]:
         typer.echo(f"more: add --cursor {document['next_cursor']}")
+
+
+@app.command("reindex")
+def reindex_command(
+    search_only: Annotated[
+        bool,
+        typer.Option(
+            "--search-only",
+            help="Only the search index. Today it is the only index the command builds.",
+        ),
+    ] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Build the search index of the storage again from its captures (FR-SRCH-06, FR-STO-08).
+
+    Every search brings the index up to date by itself; rebuild it when it seems wrong or
+    after captures were changed by hand. The captures are not changed. Exit code 3 when
+    some captures could not be indexed, 6 when another process is updating the index.
+    """
+    # the catalog of projects and captures (planned) will be rebuilt too without --search-only
+    del search_only
+    level = OUTPUT.level()
+    console = Console(verbosity=QUIET if json_output and level <= NORMAL else level)
+    try:
+        document = reindex_storage(Storage(storage or default_storage_root()), progress=console)
+    except MaruvanError as exc:
+        console.close()
+        raise _fail(exc, json_output) from None
+    finally:
+        console.close()  # also on Ctrl+C: the old index stays, and so must not the line
+    index = document["search"]
+    # one transaction: another process cannot take the index midway, so no `busy` here
+    code = ExitCode.PARTIAL if index["errors"] else ExitCode.OK
+    document = {"exit_code": int(code), **document}
+    if json_output:
+        _print_json(document)
+    else:
+        for error in index["errors"]:
+            typer.echo(f"warning: not indexed: {error['capture']}: {error['error']}", err=True)
+        typer.echo(
+            f"search index: {index['captures']} captures, {index['entities']} entities, "
+            f"{human_duration(console.elapsed())} ({index['path']})"
+        )
+    if code != ExitCode.OK:
+        raise typer.Exit(int(code))
 
 
 @app.command("export")

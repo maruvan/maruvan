@@ -16,7 +16,8 @@ unless asked.
 - `packages/maruvan-core/` — data model, project format, plugin API, describe, and
   `search.py`: the search index (ADR-0030), SQLite FTS5 in `<storage>/search/` (in the user
   cache for a read-only storage), brought up to date with the finished captures by every
-  first page of `maruvan search` and the MCP tools `search` and `get_entity`.
+  first page of `maruvan search` and the MCP tools `search` and `get_entity`, rebuilt in
+  place by `maruvan reindex`.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous

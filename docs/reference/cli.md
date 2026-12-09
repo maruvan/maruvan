@@ -391,7 +391,7 @@ maruvan search 'маяк -остров' --project lighthouse-channel --json
 | `--kind KIND` | Only this entity kind: `post`, `message`, `page`, `file` and the other kinds of the [entity schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json) |
 | `--capture CAPTURE` | Only this capture: id, path or project name (its latest capture) |
 | `--limit N` | Results per page, 20 by default, at most 100 |
-| `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture of the searched project, collection or storage was added or removed meanwhile, the command exits with code 2: search again without `--cursor` |
+| `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture of the searched project, collection or storage was added or removed meanwhile, or the index was rebuilt with `maruvan reindex`, the command exits with code 2: search again without `--cursor` |
 | `--storage DIR` | Where to look |
 | `--json` | `query`, `total`, `results`, `next_cursor` and `index` |
 
@@ -416,8 +416,48 @@ that does not exist (the command never creates one).
 The index lives in the `search/` folder of the storage and can be deleted at any time: the
 next search builds it again. A storage that cannot be written keeps its index in the user
 cache. An index made by a newer Maruvan is left alone: the command exits with code 4 and
-asks to update Maruvan or delete the folder. See
+asks to update Maruvan or delete the folder. So is an index under a Python whose SQLite has
+no full-text search (FTS5): code 4, and the index stays for a Python that has it. An index
+whose full-text table this SQLite cannot open (made by a newer SQLite) is built again. See
 [Storage and environment](storage-and-environment.md#layout).
+
+## maruvan reindex
+
+Build the search index of the storage again from its captures. New in the development
+version of 0.2. Every search brings the index up to date by itself, so this is rarely
+needed: use it when results seem wrong, after a capture was changed by hand (its
+`maruvan.json` kept its time) or to read again captures whose damaged entities file was
+fixed. The captures are not changed.
+
+```bash
+maruvan reindex
+maruvan reindex --search-only --json
+```
+
+| Option | Meaning |
+|---|---|
+| `--search-only` | Only the search index. Today it is the only index the command builds; the catalog of projects and captures (planned for 0.2) will be rebuilt too without it |
+| `--storage DIR` | The storage |
+| `--json` | `exit_code` and `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search) |
+
+The index in use is rebuilt in place: the one in the `search/` folder of the storage, or
+its copy in the user cache for a storage that cannot be written. The rebuild is one
+transaction: searches running meanwhile, in this or another process, keep reading the old
+index until the new one is complete, and an interrupted rebuild (Ctrl+C) leaves the old
+index. A capture that finishes meanwhile is added by the first search after the rebuild;
+until then a search (or the MCP tools `search` and `get_entity`) that finds such a capture
+waits up to 10 seconds for the rebuild, then uses the old index and reports `busy`. The
+rebuild needs free disk space of about the size of the index (`search/index.sqlite`)
+beside the old one: the new index is written to the SQLite write-ahead log
+(`index.sqlite-wal`) before it replaces the old. A progress line on stderr names the
+capture being read.
+
+Exit codes: 0 when every capture was indexed; 3 when some captures could not be read
+(listed in `errors`; the others are indexed); 6 when another process was updating the
+index and did not finish within 10 seconds (nothing was changed); 1 when the disk has no
+room for the new index (the index is left as it was); 2 for a storage folder that does not exist;
+4 as in `maruvan search` for an index made by a newer Maruvan, or when the SQLite of this
+Python lacks full-text search (the index is left for one that has it).
 
 ## maruvan tools status
 
@@ -556,5 +596,5 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `jobs`, `reindex`, `view`, `tools install` and
+- **Planned (0.2):** `jobs`, the catalog part of `reindex`, `view`, `tools install` and
   `tools update`, a scheduler and the server.

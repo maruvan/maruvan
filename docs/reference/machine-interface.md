@@ -37,6 +37,7 @@ Every command accepts `--json`. The main documents:
 | `maruvan project import PATH --json` | `storage`, and per file `path`, `valid`, `problems`, `conflict`, `project` |
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (personal data warnings) |
 | `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet` and more), `next_cursor`, `index` |
+| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors` |
 | `maruvan tools status --json` | External tools with their status, version and the strategies that use them |
 
 With `--json`, `maruvan run` keeps stderr quiet unless `--progress` or `--debug` is given.
@@ -76,10 +77,10 @@ may be added; ignore the ones you do not know.
 | 0 | `ok` | Success | — |
 | 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback. A file download that broke off, or a crawl whose site stopped answering, keeps its `.partial` capture: run the same command again (for a site, when it answers) to continue it |
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
-| 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest | Inspect. The capture is finished and is not continued: to get more, raise the limits and run again, which starts a new capture from the beginning |
+| 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest. For `maruvan reindex`: some captures could not be read and are not in the search index (`errors`) | Inspect. The capture is finished and is not continued: to get more, raise the limits and run again, which starts a new capture from the beginning. For `reindex`, fix or remove the captures listed and run it again |
 | 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
 | 5 | `invalid` | Validation failed: a project file, or `verify` found a missing, changed or unlisted file | Fix the file; restore a damaged capture from a copy |
-| 6 | `conflict` | The project is already running, the stored copy differs from the external file, or an output file exists | Wait, or use `--force` |
+| 6 | `conflict` | The project is already running, the stored copy differs from the external file, an output file exists, or another process is changing the search index (`maruvan reindex`) | Wait, or use `--force`; for `reindex`, run it again later |
 | 7 | `blocked` | The source blocks requests or rate-limits hard. A resumable strategy keeps its `.partial` capture; other strategies keep nothing | Wait and run the same command again: a resumable capture continues where it stopped |
 | 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable | — |
 | 130 | — | Interrupted with Ctrl+C | Run the same command again to resume |

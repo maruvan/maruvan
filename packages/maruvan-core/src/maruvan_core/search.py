@@ -146,6 +146,28 @@ class SearchUnavailable(MaruvanError):
     exit_code = ExitCode.NEEDS_ACCESS
 
 
+def _no_fts5(detail: str = "") -> SearchUnavailable:
+    where = f" ({detail})" if detail else ""
+    return SearchUnavailable(
+        f"the SQLite of this Python has no full-text search (FTS5){where}; install Python "
+        "from python.org or with uv, which include it"
+    )
+
+
+class SearchIndexFull(MaruvanError):
+    """The disk has no room for the search index; a rebuild left the index as it was."""
+
+
+class SearchIndexBusy(MaruvanError):
+    """Another process holds the search index for a change longer than BUSY_TIMEOUT."""
+
+    exit_code = ExitCode.CONFLICT
+
+
+Progress = Callable[[dict[str, Any]], None]
+"""Receives ``progress`` events (see machine-interface.md) while captures are indexed."""
+
+
 # --- words ------------------------------------------------------------------------------
 
 
@@ -363,6 +385,10 @@ class SyncStats:
 class SearchIndex:
     """The search index of a storage. Open it, :meth:`sync`, then :meth:`search`."""
 
+    fts_missing: str | None = None
+    """Why this SQLite cannot use the fts table (no FTS5 module), if it cannot: searches and
+    changes of the index then fail, reading what it knows (:meth:`locate`) does not."""
+
     def __init__(self, storage: Storage, *, cache: bool = False) -> None:
         if not storage.root.is_dir():
             raise UsageError(
@@ -440,6 +466,7 @@ class SearchIndex:
             if version != SCHEMA_VERSION:
                 self._create(db)
             db.execute("SELECT count(*) FROM captures").fetchone()
+            self.fts_missing = _check_fts(db)
         except BaseException:
             db.close()
             raise
@@ -450,26 +477,17 @@ class SearchIndex:
         try:
             # another process may have made it while this one waited for the lock
             if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                for statement in SCHEMA:
-                    db.execute(statement)
-                try:
-                    db.execute(FTS.format(options=CONTENTLESS))
-                except sqlite3.OperationalError as exc:
-                    if "fts5" in str(exc) and "no such module" in str(exc):
-                        raise
-                    db.execute(FTS.format(options=""))
-                db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                _make_schema(db)
             db.execute("COMMIT")
         except sqlite3.OperationalError as exc:
-            db.execute("ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
             if "fts5" in str(exc):
-                raise SearchUnavailable(
-                    "the SQLite of this Python has no full-text search (FTS5); install "
-                    "Python from python.org or with uv, which include it"
-                ) from None
+                raise _no_fts5() from None
             raise
         except BaseException:
-            db.execute("ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
             raise
 
     def _drop(self) -> None:
@@ -478,10 +496,17 @@ class SearchIndex:
 
     # --- bringing it up to date ----------------------------------------------------------
 
-    def sync(self, *, project_dir: Path | None = None, collection: str | None = None) -> SyncStats:
+    def sync(
+        self,
+        *,
+        project_dir: Path | None = None,
+        collection: str | None = None,
+        progress: Progress | None = None,
+    ) -> SyncStats:
         """Add new and changed finished captures, drop deleted ones (FR-SRCH-06).
 
-        ``project_dir`` or ``collection`` limit the work to their captures.
+        ``project_dir`` or ``collection`` limit the work to their captures; ``progress``
+        hears of each capture to index.
         """
         stats = SyncStats(self.path)
         scope = self.scope(project_dir=project_dir, collection=collection)
@@ -505,15 +530,24 @@ class SearchIndex:
                 (len(scope), scope),
             ).fetchall()
         )
+        todo = [rel for rel in sorted(found) if known.get(rel) != found[rel][1]]
         try:
             for rel in sorted(set(known) - set(found)):
                 with self._writing():
                     self._forget(rel)
                 stats.removed += 1
-            for rel in sorted(found):
+            for done, rel in enumerate(todo):
                 capture, mtime = found[rel]
-                if known.get(rel) == mtime:
-                    continue
+                if progress is not None:
+                    progress(
+                        {
+                            "event": "progress",
+                            "phase": "search index",
+                            "done": done,
+                            "total": len(todo),
+                            "current": rel,
+                        }
+                    )
                 try:
                     stats.entities += self._add(rel, capture, mtime, stats)
                 except (OSError, ValueError) as exc:
@@ -529,13 +563,45 @@ class SearchIndex:
         stats.captures = self.db.execute("SELECT count(*) FROM captures").fetchone()[0]
         return stats
 
+    def rebuild(self, progress: Progress | None = None) -> SyncStats:
+        """Empty the index and add every finished capture again (FR-SRCH-06, FR-STO-08).
+
+        All of it is one transaction of this file, not a new file: other processes keep
+        their connection and SQLite's locks, and read the old index until the new one is
+        committed, so their searches neither see it half built nor index the captures
+        themselves. An interrupted rebuild leaves the old index.
+        """
+        with self._writing():
+            # virtual tables first: dropping one drops its shadow tables
+            tables = self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' "
+                "ORDER BY sql LIKE 'CREATE VIRTUAL TABLE%' DESC, name"
+            ).fetchall()
+            for (table,) in tables:
+                # the index was opened, so this SQLite can open (and drop) its fts table
+                quoted = str(table).replace('"', '""')
+                self.db.execute(f'DROP TABLE IF EXISTS "{quoted}"')
+            _make_schema(self.db)
+            return self.sync(progress=progress)
+
     def scope(self, *, project_dir: Path | None = None, collection: str | None = None) -> str:
         """The start of the ``rel`` of the captures of a project, a collection or all."""
         if project_dir is not None:
             return project_dir.relative_to(self.root).as_posix() + "/"
         return f"collections/{collection}/" if collection else "collections/"
 
-    def _writing(self, *, savepoint: bool = False) -> _Transaction:
+    def _needs_fts(self) -> None:
+        if self.fts_missing is not None:
+            raise _no_fts5(self.fts_missing)
+
+    def _writing(self, savepoint: str | None = None) -> _Transaction:
+        """A write transaction, or a savepoint when ``savepoint`` is named or a transaction is
+        open already (:meth:`rebuild` holds one for all the captures). Changes of the index
+        may touch the fts table, so they need its module."""
+        self._needs_fts()
+        if savepoint is None and self.db.in_transaction:
+            savepoint = "capture"
         return _Transaction(self.db, savepoint=savepoint)
 
     def _add(self, rel: str, capture: Path, mtime: int, stats: SyncStats) -> int:
@@ -548,7 +614,7 @@ class SearchIndex:
             self._forget(rel)
             if has_entities(capture):
                 try:
-                    with self._writing(savepoint=True):
+                    with self._writing("entities"):
                         for entity in iter_entities(capture):
                             count += self._add_entity(rel, collection, project, entity)
                 except DAMAGED as exc:
@@ -675,6 +741,7 @@ class SearchIndex:
     ) -> tuple[int, list[dict[str, Any]], str]:
         """The number of matching entities, one page of them, the best first, and the
         :meth:`state` of the index they were read from."""
+        self._needs_fts()
         params = {
             "match": query.match,
             "collection": collection,
@@ -746,13 +813,15 @@ class SearchIndex:
 
     def state(self, scope: str = "collections/") -> str:
         """A short token that changes whenever a capture of ``scope`` (see :meth:`scope`) is
-        added to the index or dropped."""
+        added to the index or dropped, and when the index is rebuilt: the tables made again
+        change the schema version of the file, while the rows may come back the same."""
         row = self.db.execute(
             "SELECT count(*), total(mtime_ns), max(rowid) FROM captures "
             "WHERE substr(rel, 1, ?) = ?",
             (len(scope), scope),
         ).fetchone()
-        return hashlib.sha256(repr((scope, *row)).encode()).hexdigest()[:12]
+        schema = self.db.execute("PRAGMA schema_version").fetchone()[0]
+        return hashlib.sha256(repr((scope, *row, schema)).encode()).hexdigest()[:12]
 
     def stats(self) -> SyncStats:
         """The index as it is, without bringing it up to date."""
@@ -772,15 +841,21 @@ class SearchIndex:
         return path if (path / MANIFEST).exists() else None
 
 
-class _Transaction:
-    """``BEGIN IMMEDIATE`` … ``COMMIT``, or a savepoint inside a transaction."""
+class _Unreadable(sqlite3.DatabaseError):
+    """The fts table of the index cannot be opened by this SQLite (:func:`_check_fts`): the
+    index is handled as a damaged one (:func:`damaged_index`)."""
 
-    def __init__(self, db: sqlite3.Connection, *, savepoint: bool = False) -> None:
+
+class _Transaction:
+    """``BEGIN IMMEDIATE`` … ``COMMIT``, or the savepoint ``savepoint`` inside a
+    transaction."""
+
+    def __init__(self, db: sqlite3.Connection, *, savepoint: str | None = None) -> None:
         self.db = db
         self.savepoint = savepoint
 
     def __enter__(self) -> None:
-        self.db.execute("SAVEPOINT entities" if self.savepoint else "BEGIN IMMEDIATE")
+        self.db.execute(f"SAVEPOINT {self.savepoint}" if self.savepoint else "BEGIN IMMEDIATE")
 
     def __exit__(
         self,
@@ -788,10 +863,16 @@ class _Transaction:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        if not self.db.in_transaction:
+            # SQLite rolled the whole transaction back by itself (a full disk, an I/O
+            # error): its error is the one to report, not a ROLLBACK that has nothing to undo
+            if exc_type is None:
+                raise sqlite3.OperationalError("SQLite rolled the transaction back")
+            return
         if self.savepoint:
             if exc_type is not None:
-                self.db.execute("ROLLBACK TO entities")
-            self.db.execute("RELEASE entities")
+                self.db.execute(f"ROLLBACK TO {self.savepoint}")
+            self.db.execute(f"RELEASE {self.savepoint}")
         elif exc_type is None:
             try:
                 self.db.execute("COMMIT")
@@ -801,6 +882,36 @@ class _Transaction:
                 raise
         else:
             self.db.execute("ROLLBACK")
+
+
+def _check_fts(db: sqlite3.Connection) -> str | None:
+    """Whether this SQLite can open the full-text table of the index. An FTS5 table made by
+    a newer SQLite, with an option this one does not know, cannot be read, changed or
+    dropped: such an index is damaged for this SQLite and made again. A SQLite without
+    the module itself (a Python without FTS5) leaves the index for one that has it: the
+    error is returned, for the work that needs the table (:attr:`SearchIndex.fts_missing`)."""
+    try:
+        db.execute("SELECT 1 FROM fts LIMIT 0").fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such module" in str(exc):
+            return str(exc)
+        if _code(exc) != sqlite3.SQLITE_ERROR:
+            raise  # busy, I/O: for the caller
+        raise _Unreadable(str(exc)) from exc
+    return None
+
+
+def _make_schema(db: sqlite3.Connection) -> None:
+    """The tables of the index, in the transaction of the caller."""
+    for statement in SCHEMA:
+        db.execute(statement)
+    try:
+        db.execute(FTS.format(options=CONTENTLESS))
+    except sqlite3.OperationalError as exc:
+        if "fts5" in str(exc) and "no such module" in str(exc):
+            raise
+        db.execute(FTS.format(options=""))
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 def user_cache_root() -> Path:
@@ -865,17 +976,21 @@ def cache_in_use(root: Path) -> bool:
     return (cache_folder(root) / INDEX_FILE).exists()
 
 
-def _storage_takes_writes(root: Path) -> bool:
+def _storage_takes_writes(root: Path, *, wait: bool = False) -> bool:
     """Whether SQLite can change the index in the storage. Asked only while the index lives
     in the user cache, by beginning a change and rolling it back: SQLite opens and closes
     the files itself, so the locks of the process stay, and nothing reaches the disk. An
     index another process is changing (busy) is not taken for a writable one this time; a
     damaged one is, so that the storage builds it again (or, when the folder refuses that,
-    sends the work back to the cache)."""
+    sends the work back to the cache). With ``wait``, a busy index is waited for like any
+    write, and still busy raises the error: work that must reach the index the next search
+    uses (a rebuild) cannot go to a copy that search would drop."""
     folder = root / INDEX_DIR
     try:
         folder.mkdir(exist_ok=True)
-        db = sqlite3.connect(folder / INDEX_FILE, timeout=0, isolation_level=None)
+        db = sqlite3.connect(
+            folder / INDEX_FILE, timeout=BUSY_TIMEOUT if wait else 0, isolation_level=None
+        )
     except (OSError, sqlite3.Error):
         return False
     try:
@@ -883,6 +998,8 @@ def _storage_takes_writes(root: Path) -> bool:
         db.execute("BEGIN IMMEDIATE")
         db.execute(f"PRAGMA user_version = {version}")
     except sqlite3.DatabaseError as exc:
+        if wait and _code(exc) == sqlite3.SQLITE_BUSY:
+            raise
         return damaged_index(exc)
     except sqlite3.Error:
         return False
@@ -899,12 +1016,19 @@ def _code(exc: BaseException) -> int:
 
 
 def damaged_index(exc: sqlite3.DatabaseError) -> bool:
-    """The index file is corrupt or not a database (not a lock or a full disk)."""
+    """The index file is corrupt or not a database (not a lock or a full disk), or holds a
+    table this SQLite cannot open."""
+    if isinstance(exc, _Unreadable):
+        return True
     return _code(exc) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 
 def _using_index[T](
-    storage: Storage, work: Callable[[SearchIndex], T], *, cache: bool = False
+    storage: Storage,
+    work: Callable[[SearchIndex], T],
+    *,
+    cache: bool = False,
+    wait: bool = False,
 ) -> T:
     """Run ``work`` on the index of the storage, or on the one in the user cache.
 
@@ -914,11 +1038,11 @@ def _using_index[T](
     work starts on it, so a storage is not read twice per search; the storage takes over
     again, and the copy is removed, only once SQLite can change the index there. A read-only
     index that needed no change proves nothing: removing the copy then would make the next
-    search build it again from all the captures.
+    search build it again from all the captures. ``wait``: see :func:`_storage_takes_writes`.
     """
     moved_back = False
     if not cache and cache_in_use(storage.root):
-        cache = not _storage_takes_writes(storage.root)
+        cache = not _storage_takes_writes(storage.root, wait=wait)
         moved_back = not cache
     rebuilt = False
     while True:
@@ -1028,7 +1152,8 @@ def search(
     if token is not None and state != token:
         raise UsageError(
             "the search index changed since the first page (a capture in the scope of the "
-            "search was added or removed); search again without a cursor"
+            "search was added or removed, or the index was rebuilt); search again without a "
+            "cursor"
         )
     results = []
     for row in rows:
@@ -1052,6 +1177,30 @@ def search(
         "next_cursor": f"{end}:{state}" if end < total else None,
         "index": stats.to_dict(),
     }
+
+
+def reindex(storage: Storage, *, progress: Progress | None = None) -> dict[str, Any]:
+    """Build the search index again from every finished capture of the storage: the
+    document of ``maruvan reindex --json`` (FR-SRCH-06, FR-STO-08).
+
+    The index in use is rebuilt: the one in the storage, or the copy in the user cache for
+    a storage that cannot be written. Searches running meanwhile read the old index until
+    the new one is committed.
+    """
+    try:
+        stats = _using_index(storage, lambda index: index.rebuild(progress), wait=True)
+    except sqlite3.OperationalError as exc:
+        if _code(exc) == sqlite3.SQLITE_FULL:
+            raise SearchIndexFull(
+                f"no room on the disk to rebuild the search index ({exc}); the index is left "
+                "as it was. A rebuild needs free space of about the size of the index"
+            ) from None
+        if "locked" not in str(exc) and "busy" not in str(exc):
+            raise
+        raise SearchIndexBusy(
+            "another process is updating the search index; run reindex again when it is done"
+        ) from None
+    return {"search": stats.to_dict()}
 
 
 def find_entity(
