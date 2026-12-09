@@ -538,6 +538,30 @@ def test_read_only_index_is_used_until_it_must_change(
 @pytest.mark.skipif(
     sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
 )
+def test_damaged_index_in_the_storage_is_built_again_after_the_cache(
+    storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the index lives in the cache, a damaged index in a storage that can be written
+    again is built again there, not taken for one that cannot be written."""
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    folder = storage.root / "search"
+    folder.mkdir(mode=0o555)
+    try:
+        assert Path(search(storage, "маяк")["index"]["path"]).is_relative_to(cache)
+    finally:
+        folder.chmod(0o755)
+    (folder / "index.sqlite").write_bytes(b"<html>not a database</html>" * 10)
+    document = search(storage, "маяк")
+    assert document["index"]["path"] == str(folder / "index.sqlite")
+    assert document["total"] == 1
+    assert not any(cache.rglob("*.sqlite"))
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+)
 def test_index_in_the_cache_is_the_only_one_brought_up_to_date(
     storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

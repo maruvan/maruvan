@@ -869,7 +869,9 @@ def _storage_takes_writes(root: Path) -> bool:
     """Whether SQLite can change the index in the storage. Asked only while the index lives
     in the user cache, by beginning a change and rolling it back: SQLite opens and closes
     the files itself, so the locks of the process stay, and nothing reaches the disk. An
-    index another process is changing (busy) is not taken for a writable one this time."""
+    index another process is changing (busy) is not taken for a writable one this time; a
+    damaged one is, so that the storage builds it again (or, when the folder refuses that,
+    sends the work back to the cache)."""
     folder = root / INDEX_DIR
     try:
         folder.mkdir(exist_ok=True)
@@ -880,6 +882,8 @@ def _storage_takes_writes(root: Path) -> bool:
         version = int(db.execute("PRAGMA user_version").fetchone()[0])
         db.execute("BEGIN IMMEDIATE")
         db.execute(f"PRAGMA user_version = {version}")
+    except sqlite3.DatabaseError as exc:
+        return damaged_index(exc)
     except sqlite3.Error:
         return False
     finally:
