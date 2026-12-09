@@ -3,6 +3,7 @@ and ``maruvan search``."""
 
 from __future__ import annotations
 
+import errno
 import gzip
 import json
 import os
@@ -938,3 +939,83 @@ def test_cli_reindex_clears_the_progress_line_when_stopped(
     assert result.exit_code != 0
     assert "search index: 0/1" in terminal.getvalue()
     assert terminal.getvalue().endswith(CLEAR_LINE)
+
+
+def test_reindex_on_a_full_disk_says_so_and_keeps_the_old_index(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SQLite rolls the whole transaction back on a full disk: the error said is that one,
+    not a ROLLBACK with nothing left to undo, and the old index stays."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    text = " ".join(f"слово{n}" for n in range(400))
+    capture(
+        storage.root,
+        "channel",
+        [entity(str(n), f"маяк {text}") for n in range(2, 300)],
+        started="2026-05-01T00:00:00Z",
+    )
+    real = SearchIndex._connect
+
+    def no_room(self: SearchIndex) -> sqlite3.Connection:
+        db = real(self)
+        pages = db.execute("PRAGMA page_count").fetchone()[0]
+        db.execute(f"PRAGMA max_page_count = {pages + 5}")
+        return db
+
+    monkeypatch.setattr(SearchIndex, "_connect", no_room)
+    with pytest.raises(search_module.SearchIndexFull, match="no room on the disk") as raised:
+        reindex(storage)
+    assert raised.value.exit_code == ExitCode.ERROR
+    monkeypatch.setattr(SearchIndex, "_connect", real)
+    again = search(storage, "маяк")
+    assert again["index"]["added"] == 1 and again["total"] == 299
+
+
+def test_unreadable_table_that_cannot_be_dropped_sends_the_index_to_the_cache(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A table this SQLite cannot open makes the files again, as a damaged index does; when
+    the storage refuses that, the index is rebuilt in the user cache."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    db = sqlite3.connect(storage.root / INDEX_DIR / INDEX_FILE, isolation_level=None)
+    db.execute("PRAGMA writable_schema = ON")
+    db.execute(
+        "UPDATE sqlite_master SET sql = replace(sql, 'tokenize', 'newer_option = 1, tokenize') "
+        "WHERE name = 'fts'"
+    )
+    db.close()
+    real = SearchIndex._drop
+
+    def refused(self: SearchIndex) -> None:
+        if not self.in_cache:
+            raise PermissionError(errno.EACCES, "in use by another process", str(self.path))
+        real(self)
+
+    monkeypatch.setattr(SearchIndex, "_drop", refused)
+    document = reindex(storage)
+    assert Path(document["search"]["path"]).parent == search_module.cache_folder(storage.root)
+    assert document["search"]["captures"] == 1
+
+
+def test_reindex_without_the_module_of_the_index_leaves_it(storage: Storage) -> None:
+    """A SQLite that lacks the module of the index (a Python built without FTS5) gets exit
+    code 4, and the index stays for the Python that can use it."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    index = storage.root / INDEX_DIR / INDEX_FILE
+    db = sqlite3.connect(index, isolation_level=None)
+    db.execute("PRAGMA writable_schema = ON")
+    db.execute("UPDATE sqlite_master SET sql = replace(sql, 'fts5(', 'fts9(') WHERE name = 'fts'")
+    db.close()
+    inode = index.stat().st_ino
+    with pytest.raises(SearchUnavailable, match="FTS5") as raised:
+        reindex(storage)
+    assert raised.value.exit_code == ExitCode.NEEDS_ACCESS
+    assert index.stat().st_ino == inode
+    db = sqlite3.connect(index, isolation_level=None)
+    try:
+        assert db.execute("SELECT count(*) FROM captures").fetchone()[0] == 1
+    finally:
+        db.close()

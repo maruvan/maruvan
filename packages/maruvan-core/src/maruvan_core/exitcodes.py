@@ -29,10 +29,13 @@ MEANINGS: dict[ExitCode, str] = {
         "Choice needed or invalid arguments, for example several applicable strategies "
         "without --strategy or --policy, or a large batch without --yes"
     ),
-    ExitCode.PARTIAL: "Partial result, see coverage",
+    ExitCode.PARTIAL: "Partial result, see coverage (reindex: captures not indexed, see errors)",
     ExitCode.NEEDS_ACCESS: "Authorization or user input needed",
     ExitCode.INVALID: "Validation failed: project file or verify",
-    ExitCode.CONFLICT: "Conflict: the project is already running or the external file differs",
+    ExitCode.CONFLICT: (
+        "Conflict: the project is already running, the external file differs, or another "
+        "process is changing the search index"
+    ),
     ExitCode.BLOCKED: (
         "The source blocks requests or rate limits hard; a resumable capture keeps its "
         "state, run again later to continue"

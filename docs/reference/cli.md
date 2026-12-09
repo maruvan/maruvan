@@ -442,13 +442,20 @@ The index in use is rebuilt in place: the one in the `search/` folder of the sto
 its copy in the user cache for a storage that cannot be written. The rebuild is one
 transaction: searches running meanwhile, in this or another process, keep reading the old
 index until the new one is complete, and an interrupted rebuild (Ctrl+C) leaves the old
-index. A capture that finishes meanwhile is added by the first search after the rebuild.
-A progress line on stderr names the capture being read.
+index. A capture that finishes meanwhile is added by the first search after the rebuild;
+until then a search (or the MCP tools `search` and `get_entity`) that finds such a capture
+waits up to 10 seconds for the rebuild, then uses the old index and reports `busy`. The
+rebuild needs free disk space of about the size of the index (`search/index.sqlite`)
+beside the old one: the new index is written to the SQLite write-ahead log
+(`index.sqlite-wal`) before it replaces the old. A progress line on stderr names the
+capture being read.
 
 Exit codes: 0 when every capture was indexed; 3 when some captures could not be read
 (listed in `errors`; the others are indexed); 6 when another process was updating the
-index and did not finish within 10 seconds (nothing was changed); 2 for a storage folder
-that does not exist; 4 as in `maruvan search` for an index made by a newer Maruvan.
+index and did not finish within 10 seconds (nothing was changed); 1 when the disk has no
+room for the new index (the old one is kept); 2 for a storage folder that does not exist;
+4 as in `maruvan search` for an index made by a newer Maruvan, or when the SQLite of this
+Python lacks full-text search (the index is left for one that has it).
 
 ## maruvan tools status
 

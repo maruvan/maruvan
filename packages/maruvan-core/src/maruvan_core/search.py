@@ -146,6 +146,18 @@ class SearchUnavailable(MaruvanError):
     exit_code = ExitCode.NEEDS_ACCESS
 
 
+def _no_fts5(detail: str = "") -> SearchUnavailable:
+    where = f" ({detail})" if detail else ""
+    return SearchUnavailable(
+        f"the SQLite of this Python has no full-text search (FTS5){where}; install Python "
+        "from python.org or with uv, which include it"
+    )
+
+
+class SearchIndexFull(MaruvanError):
+    """The disk has no room for the search index; a rebuild left the old one."""
+
+
 class SearchIndexBusy(MaruvanError):
     """Another process holds the search index for a change longer than BUSY_TIMEOUT."""
 
@@ -463,15 +475,14 @@ class SearchIndex:
                 _make_schema(db)
             db.execute("COMMIT")
         except sqlite3.OperationalError as exc:
-            db.execute("ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
             if "fts5" in str(exc):
-                raise SearchUnavailable(
-                    "the SQLite of this Python has no full-text search (FTS5); install "
-                    "Python from python.org or with uv, which include it"
-                ) from None
+                raise _no_fts5() from None
             raise
         except BaseException:
-            db.execute("ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
             raise
 
     def _drop(self) -> None:
@@ -555,18 +566,6 @@ class SearchIndex:
         committed, so their searches neither see it half built nor index the captures
         themselves. An interrupted rebuild leaves the old index.
         """
-        try:
-            return self._rebuild(progress)
-        except _Unreadable:
-            pass
-        # a table this SQLite cannot open, such as an FTS5 table made by a newer SQLite with
-        # an option this one does not know, cannot be dropped either: make the files again
-        self.db.close()
-        self._drop()
-        self.db = self._open()
-        return self._rebuild(progress)
-
-    def _rebuild(self, progress: Progress | None) -> SyncStats:
         with self._writing():
             # virtual tables first: dropping one drops its shadow tables
             tables = self.db.execute(
@@ -581,6 +580,11 @@ class SearchIndex:
                 except sqlite3.OperationalError as exc:
                     if _code(exc) != sqlite3.SQLITE_ERROR:
                         raise  # busy, read-only, I/O: for the caller
+                    if "no such module" in str(exc):
+                        # this SQLite cannot use the index at all: leave it for one that can
+                        raise _no_fts5(str(exc)) from None
+                    # an FTS5 table made by a newer SQLite, with an option this one does not
+                    # know: the files are made again, as for a damaged index
                     raise _Unreadable(str(exc)) from exc
             _make_schema(self.db)
             return self.sync(progress=progress)
@@ -834,8 +838,9 @@ class SearchIndex:
         return path if (path / MANIFEST).exists() else None
 
 
-class _Unreadable(Exception):
-    """A table of the index that this SQLite cannot open, so cannot drop."""
+class _Unreadable(sqlite3.DatabaseError):
+    """A table of the index that this SQLite cannot open, so cannot drop: the index is
+    handled as a damaged one (:func:`damaged_index`)."""
 
 
 class _Transaction:
@@ -855,6 +860,12 @@ class _Transaction:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        if not self.db.in_transaction:
+            # SQLite rolled the whole transaction back by itself (a full disk, an I/O
+            # error): its error is the one to report, not a ROLLBACK that has nothing to undo
+            if exc_type is None:
+                raise sqlite3.OperationalError("SQLite rolled the transaction back")
+            return
         if self.savepoint:
             if exc_type is not None:
                 self.db.execute(f"ROLLBACK TO {self.savepoint}")
@@ -985,7 +996,10 @@ def _code(exc: BaseException) -> int:
 
 
 def damaged_index(exc: sqlite3.DatabaseError) -> bool:
-    """The index file is corrupt or not a database (not a lock or a full disk)."""
+    """The index file is corrupt or not a database (not a lock or a full disk), or holds a
+    table this SQLite cannot open."""
+    if isinstance(exc, _Unreadable):
+        return True
     return _code(exc) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 
@@ -1156,6 +1170,11 @@ def reindex(storage: Storage, *, progress: Progress | None = None) -> dict[str, 
     try:
         stats = _using_index(storage, lambda index: index.rebuild(progress), wait=True)
     except sqlite3.OperationalError as exc:
+        if _code(exc) == sqlite3.SQLITE_FULL:
+            raise SearchIndexFull(
+                f"no room on the disk to rebuild the search index ({exc}); the old index is "
+                "kept. A rebuild needs about as much free space as the index takes"
+            ) from None
         if "locked" not in str(exc) and "busy" not in str(exc):
             raise
         raise SearchIndexBusy(
