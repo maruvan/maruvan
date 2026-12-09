@@ -81,17 +81,20 @@ In the development version already:
   detect, projects, dry runs and captures as jobs after the user's confirmation, verify
   and export. See [MCP server](reference/mcp.md).
 - **Claude Code plugin** `maruvan` ([ADR-0029](adr/0029-claude-code-plugin.md)): the skill,
-  the MCP server and the `/maruvan:archive` and `/maruvan:archive-status` commands. See
+  the MCP server and the `/maruvan:archive`, `/maruvan:archive-status` and
+  `/maruvan:archive-search` commands. See
   [automation and agents](guides/automation-and-agents.md#the-claude-code-plugin).
+- **Search** within the captures ([ADR-0030](adr/0030-search-index-fts5.md)):
+  `maruvan search` and the `search` and `get_entity` tools of the MCP server. Russian and
+  English word forms, phrases, exclusions; a search index in the storage that follows
+  the captures. See [Command line](reference/cli.md#maruvan-search).
 
 Planned:
 
-- A local HTTP transport and the `search` and `get_entity` tools of the MCP server, with
-  `/maruvan:archive-search` in the plugin.
+- A local HTTP transport for the MCP server.
 - A skill archive for Claude.ai.
 - A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
   rebuilding the catalog (`reindex`).
-- **Search** within a project.
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects, a job
   log in the package, one rate limit across processes, `detect --proxy`, strategy choice in
@@ -104,7 +107,8 @@ Planned:
 - A local viewer: `maruvan view`, citation lines for captures.
 - A headless **server**: API and scheduler.
 - **Schedules and incremental captures**, comparison of captures, tracking of deletions.
-- **Full-text search** across the archive.
+- **Full-text search** of web pages and documents (text from WARC, PDF), facets and
+  search fields (`author:`, `site:`), Tantivy as the search engine.
 - Browser crawling of whole sites (`web.site.browser`) and Browsertrix Crawler integration.
 - **Video** through yt-dlp.
 - RSS and Atom feeds; imports of WARC/WACZ and Telegram Desktop exports.

@@ -35,6 +35,7 @@ dependencies = [
     "pydantic>=2.7",
     "ruamel.yaml>=0.18",
     "warcio>=1.7",
+    "snowballstemmer>=2.2",
 ]
 
 [project.urls]

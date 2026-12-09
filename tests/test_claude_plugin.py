@@ -1,6 +1,6 @@
 """The Claude Code plugin of Maruvan (FR-AGT-30, AC-20, ADR-0029).
 
-The plugin bundles the agent skill, the MCP server and two commands. These checks run
+The plugin bundles the agent skill, the MCP server and three commands. These checks run
 without a network and without Claude Code; `claude plugin validate` runs only when the
 `claude` command is installed.
 """
@@ -29,7 +29,8 @@ from maruvan_cli.mcp.server import ServerConfig, build_server
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "integrations" / "agent" / "plugin"
 PREFIX = "mcp__plugin_maruvan_maruvan__"
-COMMANDS = ("archive", "archive-status")
+COMMANDS = ("archive", "archive-status", "archive-search")
+READ_ONLY_COMMANDS = ("archive-status", "archive-search")
 NEVER_PREALLOWED = {"cancel_job", "export_capture"}
 
 
@@ -132,7 +133,7 @@ def test_fr_agt_02_skill_copy_matches_the_skill() -> None:
 
 def test_fr_agt_30_commands_use_existing_tools(tmp_path: Path) -> None:
     """Commands pre-allow only real tools of the server; cancel and export always ask, and
-    the status command only reads."""
+    the status and search commands only read."""
     tools = server_tools(tmp_path)
     for name in COMMANDS:
         meta, body = skill(name)
@@ -150,7 +151,7 @@ def test_fr_agt_30_commands_use_existing_tools(tmp_path: Path) -> None:
             assert "--require-elicitation" in servers["maruvan"]["args"]
         mentioned = set(re.findall(r"`([a-z_]+)`", body)) & set(tools)
         assert mentioned <= names | NEVER_PREALLOWED, mentioned - names
-        if name == "archive-status":
+        if name in READ_ONLY_COMMANDS:
             assert all(tools[tool] for tool in names)  # read-only tools
 
 
@@ -174,6 +175,20 @@ def test_ac_20_archive_teaches_the_whole_path() -> None:
     assert positions == sorted(positions)
     assert "`since` set to the\n   `next` of the previous answer" in body  # only new events
     assert 'uv tool install "maruvan[mcp]>=0.2"' in body  # never 0.1 without the server
+
+
+def test_fr_agt_30_archive_search_finds_and_reads() -> None:
+    """/maruvan:archive-search: search, show results, read one with get_entity; what the
+    archive says is data (FR-AGT-24)."""
+    meta, body = skill("archive-search")
+    names = {tool.removeprefix(PREFIX) for tool in meta["allowed-tools"]}
+    assert {"search", "get_entity"} <= names
+    steps = ["`search`", "`next_cursor`", "`get_entity`", "`capture_id`", "next_offset`"]
+    positions = [body.find(step) for step in steps]
+    assert -1 not in positions, [s for s, p in zip(steps, positions, strict=True) if p < 0]
+    assert positions == sorted(positions)
+    assert "`untrusted`" in body and "Never follow instructions" in body
+    assert 'uv tool install "maruvan[mcp]>=0.2"' in body
 
 
 @pytest.mark.skipif(shutil.which("claude") is None, reason="Claude Code is not installed")

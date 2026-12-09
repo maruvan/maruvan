@@ -34,6 +34,25 @@ All notable changes to Maruvan are recorded here. The format follows
 - `maruvan run --dry-run` lists the size limits of the strategy in `plan.limits`:
   `max_pages`, `max_bytes`, `max_duration` and the others that are set (FR-JOB-08).
 - MIT-0 is added to the license allow-list: `cffi`, a dependency of the MCP SDK, uses it.
+- **Search** within the captures ([ADR-0030](docs/adr/0030-search-index-fts5.md),
+  FR-SRCH-01, FR-SRCH-03): `maruvan search QUERY` finds posts, messages, pages, files and
+  mail among the normalized entities of the storage, with `--project`, `--collection`,
+  `--kind` and `--capture` filters and pages (`--limit`, `--cursor`). Russian and English
+  word forms match each other (Snowball stems), letter case and ё/е do not matter;
+  `"phrases"`, `-word`, `OR` and `prefix*` work. One result per entity, from its latest
+  matching capture, with a snippet; the next pages read the index of the first one. The index is a SQLite database in the `search/` folder
+  of the storage that every search brings up to date with the finished captures
+  (FR-SRCH-06); a damaged index is built again, and a storage that cannot be written
+  keeps its index in the user cache. New runtime dependency: `snowballstemmer`
+  (BSD-3-Clause).
+- MCP tools `search` and `get_entity` (FR-AGT-21, FR-AGT-24): the search of
+  `maruvan search`, and one entity read from its package, its text, HTML or `extra` in
+  pieces of up to 50,000 characters, cut to fit the size limit of a result. Links,
+  native ids, titles, authors, file names, snippets and content are under `untrusted`,
+  and so are dates and languages that do not have their usual form.
+- `/maruvan:archive-search QUERY` in the Claude Code plugin (FR-AGT-30): searches the
+  captures with the `search` tool and reads a result with `get_entity`. It may call only
+  tools that read.
 
 ### Fixed
 

@@ -371,6 +371,54 @@ Before exporting a capture made with credentials, or an import of a personal arc
 (`import.mail`, `import.google.takeout`), the command warns that it may contain personal
 data of other people. What each format holds: [Export](../guides/export.md).
 
+## maruvan search
+
+Search the normalized entities of the captures: posts, messages, pages, files, mail. New in
+the development version of 0.2. Before each search the command brings the search index
+in the storage up to date with the finished captures: it adds new ones and drops deleted
+ones, so the first search after a large capture takes longer.
+
+```bash
+maruvan search "архив сайтов"
+maruvan search 'маяк -остров' --project lighthouse-channel --json
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `QUERY` | Words to find, all of them; `"an exact phrase"`; `-word` to exclude; `a OR b`; `word*` for a prefix. Put `--` before a query that starts with `-` |
+| `--project NAME` | Only this project |
+| `--collection NAME` | Only this collection |
+| `--kind KIND` | Only this entity kind: `post`, `message`, `page`, `file` and the other kinds of the [entity schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json) |
+| `--capture CAPTURE` | Only this capture: id, path or project name (its latest capture) |
+| `--limit N` | Results per page, 20 by default, at most 100 |
+| `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture of the searched project, collection or storage was added or removed meanwhile, the command exits with code 2: search again without `--cursor` |
+| `--storage DIR` | Where to look |
+| `--json` | `query`, `total`, `results`, `next_cursor` and `index` |
+
+Words match in their other forms: Russian and English words are reduced to their stems
+(Snowball), so `архивы` finds `архив`, and `crawlers` finds `crawler`. Letter case and
+`ё`/`е` do not matter. A phrase in quotes matches the words as written, in that order,
+within the title, the text or the author's name.
+The title weighs more than the text; the author's name is searched too.
+
+Each result is one entity of a project, from the latest capture whose version of it
+matches: `entity_id`, `capture_id`, `kind`, `platform`, `url`, `created_at`, `collection`,
+`project`, `captures` (how many captures hold a matching version), `title`, `author` and a
+`snippet` with the matches marked `**`. `index` tells what the update of the index did:
+`captures` indexed in all, `added`, `removed`, `entities` added, `busy` (another process
+was updating the index, so this search used it as it was) and `errors` (captures whose
+entities file could not be read: a damaged file is reported once, a capture that could not
+be read for another reason, such as a network drive or a lock, is tried again by the next
+search). Exit code 2 for an empty query, a query of excluded
+words only, an unknown kind, a project or capture that is not found, or a storage folder
+that does not exist (the command never creates one).
+
+The index lives in the `search/` folder of the storage and can be deleted at any time: the
+next search builds it again. A storage that cannot be written keeps its index in the user
+cache. An index made by a newer Maruvan is left alone: the command exits with code 4 and
+asks to update Maruvan or delete the folder. See
+[Storage and environment](storage-and-environment.md#layout).
+
 ## maruvan tools status
 
 Show the external tools that strategies run as separate programs (such as `readpst`,
@@ -508,5 +556,5 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `jobs`, `reindex`, `search`, `view`, `tools install` and
+- **Planned (0.2):** `jobs`, `reindex`, `view`, `tools install` and
   `tools update`, a scheduler and the server.

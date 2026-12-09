@@ -54,6 +54,7 @@ rsa                        Apache-2.0                  telegram
 ruamel-yaml                MIT
 shellingham                ISC
 six                        MIT
+snowballstemmer            BSD-3-Clause
 socksio                    MIT
 sse-starlette              BSD-3-Clause                mcp
 starlette                  BSD-3-Clause                mcp

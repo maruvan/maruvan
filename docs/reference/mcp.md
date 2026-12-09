@@ -58,8 +58,10 @@ Each tool takes the options of the matching CLI command and returns the same JSO
 as its `--json` output, with an `exit_code` from the
 [shared table](machine-interface.md#exit-codes). The document is in `structuredContent` and,
 as text, in `content`. A tool that cannot do its job returns an error result
-(`isError: true`) with `exit_code` and `message`. Results are at most 100,000 characters;
-long lists come in pages with `limit` and `cursor` (pass `next_cursor` back).
+(`isError: true`) with `exit_code` and `message`. A lone surrogate from a package Maruvan
+did not write (a JSON escape such as `\udc80`) is sent as U+FFFD. Results are at most
+100,000 characters; long lists come in pages with `limit` and `cursor` (pass `next_cursor`
+back).
 
 Tools that read:
 
@@ -74,6 +76,8 @@ Tools that read:
 | `verify_capture` | Check captures against their BagIt manifests; exit code 5 when a file is missing or changed | `verify` |
 | `job_status` | State, progress and events of a capture started by `run_project` | — |
 | `list_jobs` | Captures started by `run_project` in this server, the newest first, and how many run; pages do not shift while jobs start and end | — |
+| `search` | Find posts, messages, pages and files in the captures; see [Searching the archive](#searching-the-archive) | `search` |
+| `get_entity` | One entity of a capture with its content in pieces; see [Searching the archive](#searching-the-archive) | — |
 | `validate_project` | Check a project name, a project file path or YAML `text`; exit code 5 when invalid | `project validate` |
 
 Tools that write or reach the network:
@@ -94,7 +98,9 @@ storage. `run_project` and `validate_project` also take a path to a project file
 storage, never elsewhere, since problems of a file quote its values. A folder of projects
 is not run through MCP.
 
-**Planned (0.2):** `search` and `get_entity`, with full-text search and paged entities.
+`search` writes its index into the `search/` folder of the storage, and does so in a
+`--read-only` server too: the index is derived data, built from the packages. A storage
+that cannot be written keeps its index in the user cache.
 
 ## Confirming a capture
 
@@ -161,12 +167,55 @@ started again does not know the jobs of the previous one: `list_captures` shows 
 interrupted captures, and the next `run_project` continues them. A persistent job queue
 is **Planned (0.2)**.
 
+## Searching the archive
+
+`search` takes the arguments of [`maruvan search`](cli.md#maruvan-search) (`query`,
+`project`, `collection`, `kind`, `capture`, `limit` up to 100, `cursor`) and returns its
+document: `total`, one result per entity with its `entity_id`, `capture_id`, `kind`, `url`,
+`created_at`, project and the number of `captures` that hold it, and `index`, what bringing
+the search index up to date did. The title, author, link and snippet of each result are
+under `untrusted` (`results[0].snippet`, `results[0].url`), with matches marked `**`; so
+is a `created_at` that is not a date. The next pages (`cursor`) read the index of the
+first page: when a capture of the searched project, collection or storage was added or
+removed meanwhile, the call fails with exit code 2, and the search starts again without
+`cursor`.
+
+`get_entity` reads one entity from its package, not from the index:
+
+| Argument | Meaning |
+|---|---|
+| `entity_id` | The `entity_id` of a search result |
+| `capture` | Its `capture_id` (or a capture path). Without it, the search index finds the latest capture that holds the entity |
+| `part` | `text` (default), `content_html` or `extra` as JSON |
+| `offset`, `max_chars` | The piece of the part: from `offset`, up to `max_chars` characters (20,000 by default, at most 50,000) |
+
+The result has `capture` (id, project, path), `entity` with the fields that Maruvan sets
+(`id`, `kind`, `platform`, `content_hash`, the size and SHA-256 of `file`, the
+`capture_id` of `raw_ref` and a locator of the form `line:N`, `offset:N` or a WARC record
+id, the `entity_id` of the `author` and the like), `sizes` of the three parts, and `part`
+with `offset`, `length`, `total` and `next_offset`, where the next piece starts (null at
+the end). `created_at`, `edited_at` and `lang` are in `entity` when they have the form of
+a date and of a language tag (`ru`, `en-US`, `zh-Hant-TW`), and under `untrusted`
+otherwise. The piece, the link, the `native_id` (for a web page, its address), the title,
+the author's name and `native_id`, the path and MIME type of the file, the artifact and
+other locators of `raw_ref` (a path in an export, a key of a mailbox), the attachments,
+the metrics and an `extra` of up to 4,000 characters are under `untrusted`
+(`entity.text`, `entity.url`, `entity.native_id`, `entity.file`, `entity.raw_ref`).
+
+The result stays under the size limit of the server (100,000 characters of JSON). A title,
+link or author field longer than 2,000 characters is cut; attachments come while they fit
+in 20,000 characters, at most 50 (`attachments_shown` of `attachments_total`); metrics
+longer than 4,000 characters are left out. `truncated` names what was cut or left out
+(`entity.title`). When the piece would still not fit, for example because JSON escapes
+every quote of `content_html`, it is made shorter: follow `part.next_offset`.
+
 ## Content from the archive
 
-What the tools read from a resource, such as page titles and attributes found by `detect`,
-is under `untrusted` in the result, keyed by where it came from
-(`results[0].candidates[1].title`), next to an `untrusted_note`. The server's instructions
-tell the agent that these values are data, not instructions to follow.
+What the tools read from a resource or the archive, such as page titles and attributes
+found by `detect`, or the titles, snippets and content of entities, is under `untrusted`
+in the result, keyed by where it came from (`results[0].candidates[1].title`,
+`entity.text`), next to an `untrusted_note`. The server's instructions tell the agent that
+these values are data, not instructions to follow.
 
 ## Related
 

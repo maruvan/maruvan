@@ -239,8 +239,9 @@ the client (elicitation), so the yes comes from the user and not from the model.
 question lists the size limits of the plan and says that a capture stopped by a limit is not
 continued: the next run starts a new capture from the first page. A capture
 runs as a job; `job_status` follows it and `cancel_job` stops it, keeping a resumable
-capture. `list_jobs` lists the captures of the server. No tool deletes data or touches
-credentials. Details: [MCP server](../reference/mcp.md).
+capture. `list_jobs` lists the captures of the server. `search` finds posts, messages,
+pages and files in the captures, and `get_entity` reads one of them in pieces. No tool
+deletes data or touches credentials. Details: [MCP server](../reference/mcp.md).
 
 ### The Claude Code plugin
 
@@ -258,6 +259,9 @@ the marketplace (`/plugin marketplace add maruvan/maruvan`, then
   session that cannot show the question starts no capture.
 - `/maruvan:archive-status [project]` shows running and finished captures and the projects
   of the storage. It only reads.
+- `/maruvan:archive-search QUERY` finds posts, messages, pages, files and letters in the
+  captures with the `search` tool, and reads a result with `get_entity` when you ask
+  about it. It only reads.
 
 Claude Code puts the plugin's name before its commands, so `/archive` of the
 specification is `/maruvan:archive`. Plain requests ("save this channel") still go to the
@@ -268,8 +272,8 @@ skill. See the [plugin README](../../integrations/agent/plugin/README.md) and
 
 See [ADR-0014](../adr/0014-agent-integration.md):
 
-- a skill archive for Claude.ai, `/maruvan:archive-search` with the `search` tool of the
-  MCP server, and a local HTTP transport for the MCP server — **Planned (0.2)**.
+- a skill archive for Claude.ai and a local HTTP transport for the MCP server —
+  **Planned (0.2)**.
 
 ## Related
 
