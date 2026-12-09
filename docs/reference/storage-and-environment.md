@@ -53,7 +53,7 @@ The content of a finished capture is described in
 of 0.2): `index.sqlite`, a SQLite database with full-text search. It is made from the
 captures, so deleting it loses nothing; the next search builds it again. Each search adds
 captures finished since the last one and drops deleted ones. A damaged index is built
-again too. When the storage cannot be written (an archive on a read-only disk or share),
+again too, and [`maruvan reindex`](cli.md#maruvan-reindex) builds it again on request. When the storage cannot be written (an archive on a read-only disk or share),
 an index already in it still serves searches as it is; once it would have to change, or
 when there is none, the index lives in the user cache instead: `search/<key>/index.sqlite`
 under the cache folder of Maruvan (`~/Library/Caches/maruvan` on macOS, `~/.cache/maruvan`

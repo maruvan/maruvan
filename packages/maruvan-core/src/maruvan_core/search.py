@@ -146,6 +146,16 @@ class SearchUnavailable(MaruvanError):
     exit_code = ExitCode.NEEDS_ACCESS
 
 
+class SearchIndexBusy(MaruvanError):
+    """Another process holds the search index for a change longer than BUSY_TIMEOUT."""
+
+    exit_code = ExitCode.CONFLICT
+
+
+Progress = Callable[[dict[str, Any]], None]
+"""Receives ``progress`` events (see machine-interface.md) while captures are indexed."""
+
+
 # --- words ------------------------------------------------------------------------------
 
 
@@ -450,15 +460,7 @@ class SearchIndex:
         try:
             # another process may have made it while this one waited for the lock
             if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                for statement in SCHEMA:
-                    db.execute(statement)
-                try:
-                    db.execute(FTS.format(options=CONTENTLESS))
-                except sqlite3.OperationalError as exc:
-                    if "fts5" in str(exc) and "no such module" in str(exc):
-                        raise
-                    db.execute(FTS.format(options=""))
-                db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                _make_schema(db)
             db.execute("COMMIT")
         except sqlite3.OperationalError as exc:
             db.execute("ROLLBACK")
@@ -478,10 +480,17 @@ class SearchIndex:
 
     # --- bringing it up to date ----------------------------------------------------------
 
-    def sync(self, *, project_dir: Path | None = None, collection: str | None = None) -> SyncStats:
+    def sync(
+        self,
+        *,
+        project_dir: Path | None = None,
+        collection: str | None = None,
+        progress: Progress | None = None,
+    ) -> SyncStats:
         """Add new and changed finished captures, drop deleted ones (FR-SRCH-06).
 
-        ``project_dir`` or ``collection`` limit the work to their captures.
+        ``project_dir`` or ``collection`` limit the work to their captures; ``progress``
+        hears of each capture to index.
         """
         stats = SyncStats(self.path)
         scope = self.scope(project_dir=project_dir, collection=collection)
@@ -505,15 +514,24 @@ class SearchIndex:
                 (len(scope), scope),
             ).fetchall()
         )
+        todo = [rel for rel in sorted(found) if known.get(rel) != found[rel][1]]
         try:
             for rel in sorted(set(known) - set(found)):
                 with self._writing():
                     self._forget(rel)
                 stats.removed += 1
-            for rel in sorted(found):
+            for done, rel in enumerate(todo):
                 capture, mtime = found[rel]
-                if known.get(rel) == mtime:
-                    continue
+                if progress is not None:
+                    progress(
+                        {
+                            "event": "progress",
+                            "phase": "search index",
+                            "done": done,
+                            "total": len(todo),
+                            "current": rel,
+                        }
+                    )
                 try:
                     stats.entities += self._add(rel, capture, mtime, stats)
                 except (OSError, ValueError) as exc:
@@ -528,6 +546,19 @@ class SearchIndex:
             stats.busy = True
         stats.captures = self.db.execute("SELECT count(*) FROM captures").fetchone()[0]
         return stats
+
+    def rebuild(self, progress: Progress | None = None) -> SyncStats:
+        """Empty the index and add every finished capture again (FR-SRCH-06, FR-STO-08).
+
+        The tables are dropped and made in one transaction of this file, not by deleting
+        the file: other processes that have it open go on with the same file under SQLite's
+        locks. Their searches see the index fill again capture by capture.
+        """
+        with self._writing():
+            for table in ("fts", "occurrences", "docs", "captures"):
+                self.db.execute(f"DROP TABLE IF EXISTS {table}")
+            _make_schema(self.db)
+        return self.sync(progress=progress)
 
     def scope(self, *, project_dir: Path | None = None, collection: str | None = None) -> str:
         """The start of the ``rel`` of the captures of a project, a collection or all."""
@@ -803,6 +834,19 @@ class _Transaction:
             self.db.execute("ROLLBACK")
 
 
+def _make_schema(db: sqlite3.Connection) -> None:
+    """The tables of the index, in the transaction of the caller."""
+    for statement in SCHEMA:
+        db.execute(statement)
+    try:
+        db.execute(FTS.format(options=CONTENTLESS))
+    except sqlite3.OperationalError as exc:
+        if "fts5" in str(exc) and "no such module" in str(exc):
+            raise
+        db.execute(FTS.format(options=""))
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
 def user_cache_root() -> Path:
     return platformdirs.user_cache_path("maruvan", appauthor=False)
 
@@ -1052,6 +1096,24 @@ def search(
         "next_cursor": f"{end}:{state}" if end < total else None,
         "index": stats.to_dict(),
     }
+
+
+def reindex(storage: Storage, *, progress: Progress | None = None) -> dict[str, Any]:
+    """Build the search index again from every finished capture of the storage: the
+    document of ``maruvan reindex --json`` (FR-SRCH-06, FR-STO-08).
+
+    The index in use is rebuilt: the one in the storage, or the copy in the user cache for
+    a storage that cannot be written. Searches running meanwhile keep working.
+    """
+    try:
+        stats = _using_index(storage, lambda index: index.rebuild(progress))
+    except sqlite3.OperationalError as exc:
+        if "locked" not in str(exc) and "busy" not in str(exc):
+            raise
+        raise SearchIndexBusy(
+            "another process is updating the search index; run reindex again when it is done"
+        ) from None
+    return {"search": stats.to_dict()}
 
 
 def find_entity(

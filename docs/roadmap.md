@@ -87,14 +87,15 @@ In the development version already:
 - **Search** within the captures ([ADR-0030](adr/0030-search-index-fts5.md)):
   `maruvan search` and the `search` and `get_entity` tools of the MCP server. Russian and
   English word forms, phrases, exclusions; a search index in the storage that follows
-  the captures. See [Command line](reference/cli.md#maruvan-search).
+  the captures, rebuilt on request by `maruvan reindex`. See
+  [Command line](reference/cli.md#maruvan-search).
 
 Planned:
 
 - A local HTTP transport for the MCP server.
 - A skill archive for Claude.ai.
 - A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
-  rebuilding the catalog (`reindex`).
+  rebuilding the catalog with `reindex` (today it rebuilds the search index only).
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects, a job
   log in the package, one rate limit across processes, `detect --proxy`, strategy choice in

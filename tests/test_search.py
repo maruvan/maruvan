@@ -26,10 +26,12 @@ from maruvan_core.search import (
     INDEX_DIR,
     INDEX_FILE,
     SearchIndex,
+    SearchIndexBusy,
     SearchUnavailable,
     find_entity,
     index_path,
     parse_query,
+    reindex,
     search,
     snippet,
 )
@@ -717,3 +719,90 @@ def test_entities_without_text_are_located(storage: Storage) -> None:
     with gzip.open(path / "data/normalized/entities.jsonl.gz", "rt", encoding="utf-8") as fh:
         entity_id = json.loads(fh.readline())["id"]
     assert find_entity(storage, entity_id)[0] == path
+
+
+def test_fr_srch_06_reindex_builds_the_index_again(storage: Storage) -> None:
+    """``reindex`` reads every capture again, also one changed by hand (its manifest kept
+    its time), in the same file, so other connections to the index go on with it."""
+    path = capture(storage.root, "channel", [entity("1", "маяк")])
+    capture(storage.root, "channel", [entity("2", "маяк")], started="2026-05-01T00:00:00Z")
+    search(storage, "маяк")
+    index = storage.root / INDEX_DIR / INDEX_FILE
+    inode = index.stat().st_ino
+    other = sqlite3.connect(index, isolation_level=None)
+    entities = path / "data/normalized/entities.jsonl.gz"
+    with gzip.open(entities, "rt", encoding="utf-8") as fh:
+        text = fh.read().replace("маяк", "маяк смотритель")
+    with gzip.open(entities, "wt", encoding="utf-8") as fh:
+        fh.write(text)
+    assert search(storage, "смотритель")["total"] == 0  # the manifest did not change
+    events: list[dict[str, Any]] = []
+    document = reindex(storage, progress=events.append)
+    assert document["search"]["captures"] == 2 and document["search"]["added"] == 2
+    assert [(e["done"], e["total"]) for e in events] == [(0, 2), (1, 2)]
+    assert search(storage, "смотритель")["total"] == 1
+    assert index.stat().st_ino == inode
+    assert other.execute("SELECT count(*) FROM captures").fetchone()[0] == 2
+    other.close()
+
+
+def test_reindex_waits_for_no_one(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another process changing the index for longer than the busy timeout: exit code 6,
+    and the index is left as it was."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    monkeypatch.setattr(search_module, "BUSY_TIMEOUT", 0.1)
+    writer = sqlite3.connect(storage.root / INDEX_DIR / INDEX_FILE, isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(SearchIndexBusy, match="another process") as raised:
+            reindex(storage)
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+    assert raised.value.exit_code == ExitCode.CONFLICT
+    assert search(storage, "маяк")["total"] == 1
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+)
+def test_reindex_of_a_read_only_storage_builds_the_copy_in_the_cache(
+    storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    index = storage.root / INDEX_DIR / INDEX_FILE
+    index.chmod(0o444)
+    try:
+        document = reindex(storage)
+    finally:
+        for file in index.parent.iterdir():
+            file.chmod(0o644)
+    assert Path(document["search"]["path"]).is_relative_to(cache)
+    assert document["search"]["captures"] == 1
+
+
+def test_cli_reindex(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    good = capture(storage.root, "channel", [entity("1", "маяк")])
+    bad = capture(
+        storage.root,
+        "channel",
+        [entity("2", "маяк"), entity("3", "маяк")],
+        started="2026-05-01T00:00:00Z",
+    )
+    result = runner.invoke(app, ["reindex", "--search-only", "--storage", str(storage.root)])
+    assert result.exit_code == 0, result.output
+    assert "search index: 2 captures, 3 entities" in result.stdout
+    failing_entities(monkeypatch, bad, OSError("network drive is gone"))
+    partial = runner.invoke(app, ["reindex", "--storage", str(storage.root), "--json"])
+    assert partial.exit_code == ExitCode.PARTIAL
+    document = json.loads(partial.stdout)
+    assert document["exit_code"] == ExitCode.PARTIAL
+    assert [e["capture"] for e in document["search"]["errors"]] == [str(bad)]
+    assert document["search"]["captures"] == 1 and good.exists()
+    missing = runner.invoke(app, ["reindex", "--storage", str(storage.root / "typo"), "--json"])
+    assert missing.exit_code == ExitCode.USAGE
+    assert not (storage.root / "typo").exists()

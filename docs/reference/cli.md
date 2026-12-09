@@ -419,6 +419,36 @@ cache. An index made by a newer Maruvan is left alone: the command exits with co
 asks to update Maruvan or delete the folder. See
 [Storage and environment](storage-and-environment.md#layout).
 
+## maruvan reindex
+
+Build the search index of the storage again from its captures. New in the development
+version of 0.2. Every search brings the index up to date by itself, so this is rarely
+needed: use it when results seem wrong, after a capture was changed by hand (its
+`maruvan.json` kept its time) or to read again captures whose damaged entities file was
+fixed. The captures are not changed.
+
+```bash
+maruvan reindex
+maruvan reindex --search-only --json
+```
+
+| Option | Meaning |
+|---|---|
+| `--search-only` | Only the search index. Today it is the only index the command builds; the catalog of projects and captures (planned for 0.2) will be rebuilt too without it |
+| `--storage DIR` | The storage |
+| `--json` | `exit_code` and `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search) |
+
+The index in use is rebuilt in place: the one in the `search/` folder of the storage, or
+its copy in the user cache for a storage that cannot be written. Searches running meanwhile
+keep working and see the index fill again. A progress line on stderr names the capture
+being read.
+
+Exit codes: 0 when every capture was indexed; 3 when some captures could not be read
+(listed in `errors`) or another process took over the index before the end (`busy`; the
+next search adds the captures left); 6 when another process was updating the index and did
+not finish within 10 seconds (nothing was changed); 2 for a storage folder that does not
+exist; 4 as in `maruvan search` for an index made by a newer Maruvan.
+
 ## maruvan tools status
 
 Show the external tools that strategies run as separate programs (such as `readpst`,
@@ -556,5 +586,5 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `jobs`, `reindex`, `view`, `tools install` and
+- **Planned (0.2):** `jobs`, the catalog part of `reindex`, `view`, `tools install` and
   `tools update`, a scheduler and the server.

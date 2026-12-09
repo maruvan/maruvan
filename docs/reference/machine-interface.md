@@ -37,6 +37,7 @@ Every command accepts `--json`. The main documents:
 | `maruvan project import PATH --json` | `storage`, and per file `path`, `valid`, `problems`, `conflict`, `project` |
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (personal data warnings) |
 | `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet` and more), `next_cursor`, `index` |
+| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors` |
 | `maruvan tools status --json` | External tools with their status, version and the strategies that use them |
 
 With `--json`, `maruvan run` keeps stderr quiet unless `--progress` or `--debug` is given.
