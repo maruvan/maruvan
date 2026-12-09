@@ -172,8 +172,9 @@ is **Planned (0.2)**.
 document: `total`, one result per entity with its `entity_id`, `capture_id`, `kind`, `url`,
 `created_at`, project and the number of `captures` that hold it, and `index`, what bringing
 the search index up to date did. The title, author, link and snippet of each result are
-under `untrusted` (`results[0].snippet`, `results[0].url`), with matches marked `**`. The
-next pages (`cursor`) read the index of the first page: when a capture was added or
+under `untrusted` (`results[0].snippet`, `results[0].url`), with matches marked `**`; so
+is a `created_at` that is not a date. The next pages (`cursor`) read the index of the
+first page: when a capture of the searched project, collection or storage was added or
 removed meanwhile, the call fails with exit code 2, and the search starts again without
 `cursor`.
 
@@ -187,12 +188,15 @@ removed meanwhile, the call fails with exit code 2, and the search starts again 
 | `offset`, `max_chars` | The piece of the part: from `offset`, up to `max_chars` characters (20,000 by default, at most 50,000) |
 
 The result has `capture` (id, project, path), `entity` with the fields that Maruvan sets
-(`id`, `kind`, `platform`, `native_id`, dates, `file`, `raw_ref`, `content_hash`, the
+(`id`, `kind`, `platform`, `raw_ref`, `content_hash`, the size and SHA-256 of `file`, the
 `entity_id` of the `author` and the like), `sizes` of the three parts, and `part` with
 `offset`, `length`, `total` and `next_offset`, where the next piece starts (null at the
-end). The piece, the link, the title, the author's name and `native_id`, the
-attachments, the metrics and an `extra` of up to 4,000 characters are under `untrusted`
-(`entity.text`, `entity.url`, `entity.title`).
+end). `created_at`, `edited_at` and `lang` are in `entity` when they have the form of a
+date and of a language tag (`ru-RU`), and under `untrusted` otherwise. The piece, the
+link, the `native_id` (for a web page, its address), the title, the author's name and
+`native_id`, the path and MIME type of the file, the attachments, the metrics and an
+`extra` of up to 4,000 characters are under `untrusted` (`entity.text`, `entity.url`,
+`entity.native_id`, `entity.file`).
 
 The result stays under the size limit of the server (100,000 characters of JSON). A title,
 link or author field longer than 2,000 characters is cut; attachments come while they fit

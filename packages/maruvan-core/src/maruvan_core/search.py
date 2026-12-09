@@ -18,13 +18,13 @@ captures of a project is stored once. A search returns one row per entity of a p
 
 from __future__ import annotations
 
-import contextlib
 import gzip
 import hashlib
 import json
 import os
 import re
 import sqlite3
+import tempfile
 import threading
 import unicodedata
 import zlib
@@ -79,6 +79,7 @@ DAMAGED = (EOFError, ValueError, zlib.error, gzip.BadGzipFile)
 TOKEN = re.compile(r"[^\W_]+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 _SPACE = re.compile(r"\s+")
+_SURROGATE = re.compile("[\ud800-\udfff]")
 _QUERY = re.compile(r'(-?)"([^"]*)"?|(\S+)')
 _CYRILLIC = re.compile("[а-я]")
 _LATIN = re.compile("[a-z]")
@@ -259,7 +260,8 @@ def snippet(text: str | None, query: Query, limit: int = SNIPPET_CHARS) -> str:
     """A piece of ``text`` around its first match, matches marked with ``**``."""
     if not text:
         return ""
-    text = clean(text[:MAX_INDEXED_CHARS])
+    # composed letters, as the index has them: a combining mark is not a word character
+    text = unicodedata.normalize("NFC", clean(text[:MAX_INDEXED_CHARS]))
     candidates, matches = _matcher(query)
     first = next((m for m in candidates.finditer(text) if matches(m.group())), None)
     if first is None:
@@ -355,16 +357,31 @@ class SearchIndex:
     """The search index of a storage. Open it, :meth:`sync`, then :meth:`search`."""
 
     def __init__(self, storage: Storage) -> None:
+        if not storage.root.is_dir():
+            raise UsageError(
+                f"no storage at {storage.root}: nothing was captured there; check --storage "
+                "or MARUVAN_STORAGE"
+            )
         self.root = storage.root
         self.path = index_path(storage.root)
         try:
-            self.db = self._connect()
+            self.db = self._open()
+        except sqlite3.OperationalError as exc:
+            # the write test passed, yet SQLite cannot write there (a share that says yes)
+            if not _cannot_write(exc) or self.path == cache_index_path(self.root):
+                raise
+            self.path = cache_index_path(self.root)
+            self.db = self._open()
+
+    def _open(self) -> sqlite3.Connection:
+        try:
+            return self._connect()
         except sqlite3.DatabaseError as exc:
             if not damaged_index(exc):
                 raise
             # the index is derived from the packages, build it again
             self._drop()
-            self.db = self._connect()
+            return self._connect()
 
     def __enter__(self) -> SearchIndex:
         return self
@@ -442,12 +459,11 @@ class SearchIndex:
         ``project_dir`` or ``collection`` limit the work to their captures.
         """
         stats = SyncStats(self.path)
+        scope = self.scope(project_dir=project_dir, collection=collection)
         if project_dir is not None:
             projects = [project_dir]
-            scope = project_dir.relative_to(self.root).as_posix() + "/"
         else:
             projects = sorted((self.root / "collections").glob(f"{collection or '*'}/projects/*"))
-            scope = f"collections/{collection}/" if collection else "collections/"
         found: dict[str, tuple[Path, int]] = {}
         for directory in projects:
             for capture in capture_dirs(directory):
@@ -487,6 +503,12 @@ class SearchIndex:
             stats.busy = True
         stats.captures = self.db.execute("SELECT count(*) FROM captures").fetchone()[0]
         return stats
+
+    def scope(self, *, project_dir: Path | None = None, collection: str | None = None) -> str:
+        """The start of the ``rel`` of the captures of a project, a collection or all."""
+        if project_dir is not None:
+            return project_dir.relative_to(self.root).as_posix() + "/"
+        return f"collections/{collection}/" if collection else "collections/"
 
     def _writing(self, *, savepoint: bool = False) -> _Transaction:
         return _Transaction(self.db, savepoint=savepoint)
@@ -534,13 +556,14 @@ class SearchIndex:
         entity_id, kind = entity.get("id"), entity.get("kind")
         if not isinstance(entity_id, str) or not isinstance(kind, str):
             return 0
+        entity_id, kind = _storable(entity_id), _storable(kind)
         native = entity.get("native_id")
-        native_id = entity_id if native is None else str(native)
+        native_id = entity_id if native is None else _storable(str(native))
         title, text = _string(entity.get("title")), _string(entity.get("text"))
         author = entity.get("author")
         author_name = _string(author.get("name")) if isinstance(author, dict) else ""
-        content_hash = entity.get("content_hash")
-        if not isinstance(content_hash, str) or not content_hash:
+        content_hash = _optional(entity.get("content_hash"))
+        if not content_hash:
             content_hash = hashlib.sha256(f"{title}\0{text}\0{author_name}".encode()).hexdigest()
         key = (collection, project, kind, native_id, content_hash)
         row = self.db.execute(
@@ -563,7 +586,7 @@ class SearchIndex:
                     title or None,
                     text or None,
                     author_name or None,
-                    created if isinstance(created, str) else None,
+                    _optional(created),
                 ),
             )
             doc = int(cursor.lastrowid or 0)
@@ -623,6 +646,7 @@ class SearchIndex:
         capture_id: str | None = None,
         limit: int = DEFAULT_LIMIT,
         offset: int = 0,
+        scope: str = "collections/",
     ) -> tuple[int, list[dict[str, Any]], str]:
         """The number of matching entities, one page of them, the best first, and the
         :meth:`state` of the index they were read from."""
@@ -671,7 +695,7 @@ class SearchIndex:
                 LIMIT :limit OFFSET :offset""",
                 params,
             ).fetchall()
-            state = self.state()
+            state = self.state(scope)
         except sqlite3.OperationalError as exc:
             if "fts5" in str(exc):
                 raise UsageError(f"cannot search for {query.text!r}: {exc}") from None
@@ -695,12 +719,15 @@ class SearchIndex:
         )
         return total, [dict(zip(names, row, strict=True)) for row in rows], state
 
-    def state(self) -> str:
-        """A short token that changes whenever a capture is added to the index or dropped."""
+    def state(self, scope: str = "collections/") -> str:
+        """A short token that changes whenever a capture of ``scope`` (see :meth:`scope`) is
+        added to the index or dropped."""
         row = self.db.execute(
-            "SELECT count(*), total(mtime_ns), max(rowid) FROM captures"
+            "SELECT count(*), total(mtime_ns), max(rowid) FROM captures "
+            "WHERE substr(rel, 1, ?) = ?",
+            (len(scope), scope),
         ).fetchone()
-        return hashlib.sha256(repr(tuple(row)).encode()).hexdigest()[:12]
+        return hashlib.sha256(repr((scope, *row)).encode()).hexdigest()[:12]
 
     def stats(self) -> SyncStats:
         """The index as it is, without bringing it up to date."""
@@ -741,7 +768,12 @@ class _Transaction:
                 self.db.execute("ROLLBACK TO entities")
             self.db.execute("RELEASE entities")
         elif exc_type is None:
-            self.db.execute("COMMIT")
+            try:
+                self.db.execute("COMMIT")
+            except sqlite3.Error:
+                if self.db.in_transaction:
+                    self.db.execute("ROLLBACK")
+                raise
         else:
             self.db.execute("ROLLBACK")
 
@@ -751,23 +783,46 @@ def user_cache_root() -> Path:
 
 
 def index_path(root: Path) -> Path:
-    """``<storage>/search/index.sqlite``, or a folder in the user cache when the storage
+    """``<storage>/search/index.sqlite``, or :func:`cache_index_path` when the storage
     cannot be written (an archive on a read-only disk or share)."""
     folder = root / INDEX_DIR
-    with contextlib.suppress(OSError):
-        folder.mkdir(parents=True, exist_ok=True)
-    path = folder / INDEX_FILE
-    if os.access(folder, os.W_OK) and (not path.exists() or os.access(path, os.W_OK)):
-        return path
+    return folder / INDEX_FILE if _writable(folder) else cache_index_path(root)
+
+
+def cache_index_path(root: Path) -> Path:
+    """The index of a storage that cannot be written, in the user cache."""
     key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
-    cache_folder = user_cache_root() / INDEX_DIR / key
+    folder = user_cache_root() / INDEX_DIR / key
     try:
-        cache_folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise SearchUnavailable(
-            f"cannot write the search index to {folder} or {cache_folder}: {exc}"
+            f"cannot write the search index to {root / INDEX_DIR} or {folder}: {exc}"
         ) from None
-    return cache_folder / INDEX_FILE
+    return folder / INDEX_FILE
+
+
+def _writable(folder: Path) -> bool:
+    """Whether the index can be written in ``folder``: tried, not asked, because
+    ``os.access`` says yes on Windows and on many network shares that refuse writes."""
+    try:
+        folder.mkdir(exist_ok=True)
+        handle, name = tempfile.mkstemp(prefix=".write-test-", dir=folder)
+        os.close(handle)
+        os.unlink(name)
+        for suffix in ("", "-wal", "-shm"):
+            existing = Path(f"{folder / INDEX_FILE}{suffix}")
+            if existing.exists():
+                with existing.open("r+b"):
+                    pass
+    except OSError:
+        return False
+    return True
+
+
+def _cannot_write(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+    return code in (sqlite3.SQLITE_PERM, sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN)
 
 
 def damaged_index(exc: sqlite3.DatabaseError) -> bool:
@@ -797,11 +852,17 @@ def _describe(exc: BaseException) -> str:
 
 
 def _string(value: Any) -> str:
-    return value[:MAX_INDEXED_CHARS] if isinstance(value, str) else ""
+    return _storable(value[:MAX_INDEXED_CHARS]) if isinstance(value, str) else ""
 
 
 def _optional(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
+    return _storable(value) if isinstance(value, str) and value else None
+
+
+def _storable(text: str) -> str:
+    """Text SQLite can store: a lone surrogate (from a JSON escape such as ``\\udc80``)
+    cannot be encoded as UTF-8, so it becomes U+FFFD."""
+    return _SURROGATE.sub("\ufffd", text) if _SURROGATE.search(text) else text
 
 
 # --- the commands -----------------------------------------------------------------------
@@ -848,6 +909,7 @@ def search(
             stats = index.sync(project_dir=project_dir, collection=collection)
         else:
             stats = index.stats()
+        scope = index.scope(project_dir=project_dir, collection=collection)
         total, rows, state = index.search(
             parsed,
             collection=project_dir.parents[1].name if project_dir else collection,
@@ -856,14 +918,15 @@ def search(
             capture_id=capture_id,
             limit=limit,
             offset=offset,
+            scope=scope,
         )
         return stats, total, rows, state
 
     stats, total, rows, state = _using_index(storage, work)
     if token is not None and state != token:
         raise UsageError(
-            "the search index changed since the first page (a capture was added or removed); "
-            "search again without a cursor"
+            "the search index changed since the first page (a capture in the scope of the "
+            "search was added or removed); search again without a cursor"
         )
     results = []
     for row in rows:

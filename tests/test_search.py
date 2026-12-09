@@ -374,6 +374,82 @@ def test_snippet_of_a_long_text_finds_a_late_match() -> None:
     assert "**" not in snippet(text, parse_query("остров"))
 
 
+def test_pages_of_a_project_ignore_other_projects(storage: Storage) -> None:
+    """The cursor follows the captures in the scope of the search only."""
+    capture(storage.root, "news", [entity(str(n), f"новость номер {n}") for n in range(5)])
+    first = search(storage, "новость", project="news", limit=2)
+    capture(storage.root, "other", [entity("o", "новость")], started="2026-05-01T00:00:00Z")
+    assert search(storage, "новость", project="other")["index"]["added"] == 1
+    second = search(storage, "новость", project="news", limit=2, cursor=first["next_cursor"])
+    assert second["total"] == 5
+    capture(storage.root, "news", [entity("9", "новость")], started="2026-06-01T00:00:00Z")
+    assert search(storage, "новость", project="news")["total"] == 6
+    with pytest.raises(UsageError, match="changed since the first page"):
+        search(storage, "новость", project="news", limit=2, cursor=second["next_cursor"])
+
+
+def test_missing_storage_is_not_created(tmp_path: Path) -> None:
+    missing = Storage(tmp_path / "typo")
+    with pytest.raises(UsageError, match="no storage at"):
+        search(missing, "маяк")
+    with pytest.raises(UsageError, match="no storage at"):
+        find_entity(missing, "ent_x")
+    assert not missing.root.exists()
+
+
+def test_failed_commit_does_not_leave_the_transaction_open() -> None:
+    db = sqlite3.connect(":memory:", isolation_level=None)
+    db.execute("PRAGMA foreign_keys = ON")
+    db.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+    db.execute(
+        "CREATE TABLE child (parent INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED)"
+    )
+    with pytest.raises(sqlite3.IntegrityError), search_module._Transaction(db):
+        db.execute("INSERT INTO child VALUES (1)")  # COMMIT fails on the deferred key
+    assert not db.in_transaction
+    db.close()
+
+
+def test_value_sqlite_cannot_store_does_not_hide_the_capture(storage: Storage) -> None:
+    """A lone surrogate from a JSON escape cannot be encoded as UTF-8; it becomes U+FFFD."""
+    path = capture(storage.root, "channel", [entity("1", "маяк BAD"), entity("2", "маяк")])
+    entities = path / "data/normalized/entities.jsonl.gz"
+    with gzip.open(entities, "rt", encoding="utf-8") as fh:
+        text = fh.read().replace("BAD", "\\udc80")
+    with gzip.open(entities, "wt", encoding="utf-8") as fh:
+        fh.write(text)
+    document = search(storage, "маяк")
+    assert document["total"] == 2 and document["index"]["errors"] == []
+    assert sorted(found(storage, "маяк")) == ["1", "2"]
+
+
+def test_snippet_of_decomposed_letters() -> None:
+    """Text in NFD (mail and files from macOS) gets its matches marked like composed text."""
+    text = "Это мой маяк".replace("й", "и\u0306")
+    assert snippet(text, parse_query("мой")) == "Это **мой** маяк"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+)
+def test_share_that_says_it_can_be_written(
+    storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the write test passes but SQLite cannot open the index there, the index goes
+    to the user cache."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
+    monkeypatch.setattr(search_module, "_writable", lambda folder: True)
+    storage.root.chmod(0o555)
+    try:
+        document = search(storage, "маяк")
+    finally:
+        storage.root.chmod(0o755)
+    assert document["total"] == 1
+    assert Path(document["index"]["path"]).is_relative_to(cache)
+
+
 def test_busy_index_is_searched_as_it_is(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
     capture(storage.root, "channel", [entity("1", "маяк")])
     search(storage, "маяк")

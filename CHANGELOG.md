@@ -48,7 +48,8 @@ All notable changes to Maruvan are recorded here. The format follows
 - MCP tools `search` and `get_entity` (FR-AGT-21, FR-AGT-24): the search of
   `maruvan search`, and one entity read from its package, its text, HTML or `extra` in
   pieces of up to 50,000 characters, cut to fit the size limit of a result. Links,
-  titles, authors, snippets and content are under `untrusted`.
+  native ids, titles, authors, file names, snippets and content are under `untrusted`,
+  and so are dates and languages that do not have their usual form.
 - `/maruvan:archive-search QUERY` in the Claude Code plugin (FR-AGT-30): searches the
   captures with the `search` tool and reads a result with `get_entity`. It may call only
   tools that read.

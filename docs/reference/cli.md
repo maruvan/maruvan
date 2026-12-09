@@ -391,7 +391,7 @@ maruvan search 'маяк -остров' --project lighthouse-channel --json
 | `--kind KIND` | Only this entity kind: `post`, `message`, `page`, `file` and the other kinds of the [entity schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json) |
 | `--capture CAPTURE` | Only this capture: id, path or project name (its latest capture) |
 | `--limit N` | Results per page, 20 by default, at most 100 |
-| `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture was added or removed meanwhile, the command exits with code 2: search again without `--cursor` |
+| `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture of the searched project, collection or storage was added or removed meanwhile, the command exits with code 2: search again without `--cursor` |
 | `--storage DIR` | Where to look |
 | `--json` | `query`, `total`, `results`, `next_cursor` and `index` |
 
@@ -410,7 +410,8 @@ was updating the index, so this search used it as it was) and `errors` (captures
 entities file could not be read: a damaged file is reported once, a capture that could not
 be read for another reason, such as a network drive or a lock, is tried again by the next
 search). Exit code 2 for an empty query, a query of excluded
-words only, an unknown kind, or a project or capture that is not found.
+words only, an unknown kind, a project or capture that is not found, or a storage folder
+that does not exist (the command never creates one).
 
 The index lives in the `search/` folder of the storage and can be deleted at any time: the
 next search builds it again. A storage that cannot be written keeps its index in the user
