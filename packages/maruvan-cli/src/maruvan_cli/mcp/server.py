@@ -102,7 +102,6 @@ ENTITY_SERVICE_FIELDS = (
     "parent_id",
     "thread_id",
     "reply_to_id",
-    "raw_ref",
     "first_seen_capture_id",
     "last_seen_capture_id",
     "deleted_detected_at",
@@ -117,9 +116,13 @@ CHECKED_FIELDS = {
     "edited_at": re.compile(
         r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?(Z|[+-]\d{2}:?\d{2})?"
     ),
-    "lang": re.compile(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}"),
+    "lang": re.compile(r"[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?"),
 }
-"""Source values that are service fields only in this form (a date, a BCP 47 language)."""
+"""Source values that are service fields only in this form: a date, a language tag of
+language, script and region (ru, en-US, zh-Hant-TW), which holds no sentence."""
+RAW_LOCATOR = re.compile(r"(line|offset):[0-9]+|<urn:uuid:[0-9a-fA-F-]{36}>")
+"""Locators of ``raw_ref`` that strategies make; others (a path in an export, a key of a
+mailbox) name what the source named."""
 _SURROGATE = re.compile("[\ud800-\udfff]")
 """A lone surrogate (a JSON escape such as ``\\udc80``) cannot be sent as UTF-8."""
 FILE_SERVICE_FIELDS = ("size", "sha256", "checksum_match")
@@ -1002,6 +1005,16 @@ def _entity_document(
             add(f"entity.{key}", value, ENTITY_FIELD_CHARS)
     if entity.get("native_id") is not None:
         add("entity.native_id", str(entity["native_id"]), ENTITY_FIELD_CHARS)
+    raw_ref = entity.get("raw_ref")
+    if isinstance(raw_ref, dict):
+        ours = {"capture_id": raw_ref.get("capture_id")}
+        locator = raw_ref.get("locator")
+        if isinstance(locator, str) and RAW_LOCATOR.fullmatch(locator):
+            ours["locator"] = locator
+        service["raw_ref"] = ours
+        named = {key: value for key, value in raw_ref.items() if key not in ours}
+        if named:
+            add("entity.raw_ref", named, ENTITY_FIELD_CHARS)
     file = entity.get("file")
     if isinstance(file, dict):
         service["file"] = {key: file[key] for key in FILE_SERVICE_FIELDS if key in file}

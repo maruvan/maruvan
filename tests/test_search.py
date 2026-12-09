@@ -3,12 +3,12 @@ and ``maruvan search``."""
 
 from __future__ import annotations
 
-import errno
 import gzip
 import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import zlib
 from collections.abc import Iterator
@@ -468,33 +468,106 @@ def test_write_check_writes_nothing_once_the_index_exists(storage: Storage) -> N
     assert (folder.stat().st_mtime_ns, sorted(p.name for p in folder.iterdir())) == before
 
 
-def test_write_check_and_files_sqlite_removes(
-    storage: Storage, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A -wal file that SQLite removed between listing and opening does not send the index
-    to the cache; an error other than a refusal is reported, not taken for one."""
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX advisory locks")
+def test_opening_the_index_keeps_the_locks_of_the_process(storage: Storage) -> None:
+    """Closing a file drops every POSIX lock the process holds on it, SQLite's too
+    (sqlite.org/howtocorrupt.html, 2.2): opening the index must not close a file of it
+    behind the back of another connection of the process (an MCP server runs tools in
+    threads)."""
     capture(storage.root, "channel", [entity("1", "маяк")])
     search(storage, "маяк")
+    path = storage.root / "search" / "index.sqlite"
+    writer = sqlite3.connect(path, isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        SearchIndex(storage).close()
+        other = (
+            "import sqlite3, sys\n"
+            "db = sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None)\n"
+            "try:\n"
+            "    db.execute('BEGIN IMMEDIATE')\n"
+            "    print('got the lock')\n"
+            "except sqlite3.OperationalError as exc:\n"
+            "    print(exc)\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", other, str(path)], capture_output=True, text=True, check=True
+        )
+        assert done.stdout.strip() == "database is locked"
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+)
+def test_read_only_index_is_used_until_it_must_change(
+    storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SQLite opens a read-only index for reading: it serves searches as it is, and when a
+    new capture must go in, the index in the user cache takes over, for the next pages
+    too, until the storage can be written again."""
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
+    capture(storage.root, "channel", [entity(str(n), "маяк") for n in range(3)])
+    assert search(storage, "маяк")["total"] == 3
+    path = storage.root / "search" / "index.sqlite"
+    path.chmod(0o444)
+    try:
+        assert search(storage, "маяк")["index"]["path"] == str(path)
+        capture(storage.root, "channel", [entity("9", "маяк")], started="2026-05-01T00:00:00Z")
+        first = search(storage, "маяк", limit=2)
+        assert first["total"] == 4
+        assert Path(first["index"]["path"]).is_relative_to(cache)
+        second = search(storage, "маяк", limit=2, cursor=first["next_cursor"])
+        assert len(second["results"]) == 2
+    finally:
+        for file in path.parent.iterdir():  # SQLite makes -wal and -shm as the file is
+            file.chmod(0o644)
+    assert search(storage, "маяк")["index"]["path"] == str(path)
+    assert not any(cache.rglob("*.sqlite"))
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+)
+def test_index_cannot_be_made_in_a_read_only_folder(
+    storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
+    capture(storage.root, "channel", [entity("1", "маяк")])
     folder = storage.root / "search"
-    (folder / "index.sqlite-wal").touch()
-    real_open = Path.open
+    folder.mkdir(mode=0o555)
+    try:
+        document = search(storage, "маяк")
+    finally:
+        folder.chmod(0o755)
+    assert document["total"] == 1
+    assert Path(document["index"]["path"]).is_relative_to(cache)
+    assert list(folder.iterdir()) == []
 
-    def gone(self: Path, *args: Any, **kwargs: Any) -> Any:
-        if self.name.endswith("-wal"):
-            raise FileNotFoundError(errno.ENOENT, "removed by SQLite", str(self))
-        return real_open(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "open", gone)
-    assert index_path(storage.root) == folder / "index.sqlite"
+def test_passing_error_does_not_send_the_index_to_the_cache(
+    storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SQLITE_CANTOPEN where files can be made (no free file handles) is reported, not
+    taken for a read-only storage that needs a second index."""
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
+    capture(storage.root, "channel", [entity("1", "маяк")])
 
-    def busy(self: Path, *args: Any, **kwargs: Any) -> Any:
-        if self.name == "index.sqlite":
-            raise OSError(errno.EMFILE, "too many open files", str(self))
-        return real_open(self, *args, **kwargs)
+    def cannot_open(self: SearchIndex) -> sqlite3.Connection:
+        exc = sqlite3.OperationalError("unable to open database file")
+        exc.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN  # type: ignore[attr-defined]
+        raise exc
 
-    monkeypatch.setattr(Path, "open", busy)
-    with pytest.raises(SearchUnavailable, match="too many open files"):
-        index_path(storage.root)
+    monkeypatch.setattr(SearchIndex, "_connect", cannot_open)
+    with pytest.raises(SearchUnavailable, match="cannot open the search index"):
+        search(storage, "маяк")
+    assert not cache.exists()
+    assert sorted(p.name for p in (storage.root / "search").iterdir()) == []
 
 
 def test_busy_index_is_searched_as_it_is(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:

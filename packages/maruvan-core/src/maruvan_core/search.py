@@ -18,14 +18,15 @@ captures of a project is stored once. A search returns one row per entity of a p
 
 from __future__ import annotations
 
-import contextlib
 import errno
 import gzip
 import hashlib
 import json
+import os
 import re
 import shutil
 import sqlite3
+import tempfile
 import threading
 import unicodedata
 import zlib
@@ -79,6 +80,8 @@ DAMAGED = (EOFError, ValueError, zlib.error, gzip.BadGzipFile)
 
 REFUSED = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
 """Errors of a folder or file that cannot be written; the index then goes to the cache."""
+REFUSED_BY_SQLITE = (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM)
+"""SQLite's codes for the same: a read-only file, folder or disk."""
 TOKEN = re.compile(r"[^\W_]+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 _SPACE = re.compile(r"\s+")
@@ -359,32 +362,40 @@ class SyncStats:
 class SearchIndex:
     """The search index of a storage. Open it, :meth:`sync`, then :meth:`search`."""
 
-    def __init__(self, storage: Storage) -> None:
+    def __init__(self, storage: Storage, *, cache: bool = False) -> None:
         if not storage.root.is_dir():
             raise UsageError(
                 f"no storage at {storage.root}: nothing was captured there; check --storage "
                 "or MARUVAN_STORAGE"
             )
         self.root = storage.root
-        self.path = index_path(storage.root)
-        in_cache = self.path.parent == cache_folder(self.root)
+        self.path = cache_index_path(self.root) if cache else index_path(self.root)
+        self.in_cache = self.path.parent == cache_folder(self.root)
         try:
             self.db = self._open()
-        except sqlite3.OperationalError as exc:
-            code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
-            if code == sqlite3.SQLITE_CANTOPEN:
-                # the files could be opened a moment ago: no reason to build a second index
-                raise SearchUnavailable(
-                    f"cannot open the search index {self.path}: {exc}"
-                ) from None
-            if code not in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM) or in_cache:
+        except (sqlite3.OperationalError, OSError) as exc:
+            if not self.refused(exc):
+                if _code(exc) == sqlite3.SQLITE_CANTOPEN:
+                    # a passing error (no free file handles): not a reason for a second index
+                    raise SearchUnavailable(
+                        f"cannot open the search index {self.path}: {exc}"
+                    ) from None
                 raise
-            # the files can be written but the folder cannot: SQLite makes -wal and -shm there
-            self.path, in_cache = cache_index_path(self.root), True
+            self.path, self.in_cache = cache_index_path(self.root), True
             self.db = self._open()
-        if not in_cache:
-            # an index left in the cache while the storage could not be written
-            shutil.rmtree(cache_folder(self.root), ignore_errors=True)
+
+    def refused(self, exc: BaseException) -> bool:
+        """Whether ``exc`` means that the storage does not let the index be written in it: a
+        read-only file, folder or disk. The index then lives in the user cache."""
+        if self.in_cache:
+            return False
+        if isinstance(exc, OSError):
+            return exc.errno in REFUSED
+        code = _code(exc)
+        if code in REFUSED_BY_SQLITE:
+            return True
+        # SQLite could not make the file: a folder that refuses it, or a passing error
+        return code == sqlite3.SQLITE_CANTOPEN and _refuses_files(self.path.parent)
 
     def _open(self) -> sqlite3.Connection:
         try:
@@ -797,9 +808,23 @@ def user_cache_root() -> Path:
 
 def index_path(root: Path) -> Path:
     """``<storage>/search/index.sqlite``, or :func:`cache_index_path` when the storage
-    cannot be written (an archive on a read-only disk or share)."""
-    path = root / INDEX_DIR / INDEX_FILE
-    return path if _writable(path) else cache_index_path(root)
+    refuses the ``search`` folder (an archive on a read-only disk or share).
+
+    Whether the index itself can be written there is learned from SQLite
+    (:meth:`SearchIndex.refused`), never by opening a file of the index: closing it would
+    drop the POSIX locks that SQLite holds on that file in this process
+    (https://www.sqlite.org/howtocorrupt.html, 2.2), and a test file on every search is a
+    sync event in Dropbox. ``os.access`` is not asked: on Windows and on many shares it says
+    yes where writes are refused.
+    """
+    folder = root / INDEX_DIR
+    try:
+        folder.mkdir(exist_ok=True)
+    except OSError as exc:
+        if exc.errno in REFUSED:
+            return cache_index_path(root)
+        raise SearchUnavailable(f"cannot make the search index folder {folder}: {exc}") from None
+    return folder / INDEX_FILE
 
 
 def cache_folder(root: Path) -> Path:
@@ -820,45 +845,67 @@ def cache_index_path(root: Path) -> Path:
     return folder / INDEX_FILE
 
 
-def _writable(path: Path) -> bool:
-    """Whether the index can be written at ``path``. Tried, not asked: ``os.access`` says
-    yes on Windows and on many shares that refuse writes. Nothing is written once the index
-    exists: the folder and the file are made when missing, and the files of the index are
-    opened for writing. Only a refusal (:data:`REFUSED`) sends the index to the cache; a
-    ``-wal`` or ``-shm`` file that SQLite removed meanwhile does not."""
+def _refuses_files(folder: Path) -> bool:
+    """Whether ``folder`` refuses a new file. Asked only after SQLite could not make the
+    index there, to tell a read-only folder from a passing error."""
     try:
-        path.parent.mkdir(exist_ok=True)
-        with path.open("ab"):
-            pass
-        for suffix in ("-wal", "-shm"):
-            with contextlib.suppress(FileNotFoundError), Path(f"{path}{suffix}").open("r+b"):
-                pass
+        handle, name = tempfile.mkstemp(prefix=".write-test-", dir=folder)
     except OSError as exc:
-        if exc.errno in REFUSED:
-            return False
-        raise SearchUnavailable(f"cannot open the search index {path}: {exc}") from None
-    return True
+        return exc.errno in REFUSED
+    os.close(handle)
+    os.unlink(name)
+    return False
+
+
+def cache_in_use(root: Path) -> bool:
+    """Whether the last search of the storage used the index in the user cache: a search
+    that can use the index in the storage removes that copy."""
+    return (cache_folder(root) / INDEX_FILE).exists()
+
+
+def _code(exc: BaseException) -> int:
+    return int(getattr(exc, "sqlite_errorcode", 0)) & 0xFF
 
 
 def damaged_index(exc: sqlite3.DatabaseError) -> bool:
     """The index file is corrupt or not a database (not a lock or a full disk)."""
-    code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
-    return code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+    return _code(exc) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 
-def _using_index[T](storage: Storage, work: Callable[[SearchIndex], T]) -> T:
-    """Run ``work`` on the index; an index found damaged on the way is built again once."""
-    index = SearchIndex(storage)
-    try:
-        return work(index)
-    except sqlite3.DatabaseError as exc:
-        if not damaged_index(exc):
-            raise
-    finally:
+def _using_index[T](
+    storage: Storage, work: Callable[[SearchIndex], T], *, cache: bool = False
+) -> T:
+    """Run ``work`` on the index of the storage, or on the one in the user cache.
+
+    An index found damaged on the way is built again once. SQLite opens a file it may not
+    write for reading, so a read-only index shows itself on its first change: then the work
+    runs again on the index in the user cache. A search that could use the index in the
+    storage removes the copy in the cache.
+    """
+    rebuilt = False
+    while True:
+        index = SearchIndex(storage, cache=cache)
+        try:
+            result = work(index)
+        except sqlite3.DatabaseError as exc:
+            index.close()
+            if damaged_index(exc) and not rebuilt:
+                rebuilt = True
+                try:
+                    index._drop()
+                except OSError as error:
+                    if not index.refused(error):
+                        raise
+                    cache = True
+                continue
+            if not (isinstance(exc, sqlite3.OperationalError) and index.refused(exc)):
+                raise
+            cache = True
+            continue
         index.close()
-    index._drop()
-    with SearchIndex(storage) as index:
-        return work(index)
+        if not index.in_cache:
+            shutil.rmtree(cache_folder(storage.root), ignore_errors=True)
+        return result
 
 
 def _describe(exc: BaseException) -> str:
@@ -937,7 +984,9 @@ def search(
         )
         return stats, total, rows, state
 
-    stats, total, rows, state = _using_index(storage, work)
+    # the next pages read the index of the first one, wherever it was
+    later = token is not None and cache_in_use(storage.root)
+    stats, total, rows, state = _using_index(storage, work, cache=later)
     if token is not None and state != token:
         raise UsageError(
             "the search index changed since the first page (a capture in the scope of the "
