@@ -13,7 +13,10 @@ unless asked.
 ## Layout
 
 - `schemas/` — package `maruvan-schemas`: JSON Schemas (public contracts).
-- `packages/maruvan-core/` — data model, project format, plugin API, describe.
+- `packages/maruvan-core/` — data model, project format, plugin API, describe, and
+  `search.py`: the search index (ADR-0030), SQLite FTS5 in `<storage>/search/` (in the user
+  cache for a read-only storage), brought up to date with the finished captures by every
+  first page of `maruvan search` and the MCP tools `search` and `get_entity`.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous
@@ -64,8 +67,9 @@ unless asked.
   id or example project in the skill drifts from the CLI, or when `metadata.version` differs
   from `maruvan_core.__version__`: update the skill together with the CLI. `plugin/` is the
   Claude Code plugin (ADR-0029): `.claude-plugin/plugin.json` (version = the shared
-  version), `.mcp.json` (`maruvan mcp --require-elicitation`), the commands `skills/archive/` and
-  `skills/archive-status/` (MCP tools only, `mcp__plugin_maruvan_maruvan__*`), and
+  version), `.mcp.json` (`maruvan mcp --require-elicitation`), the commands
+  `skills/archive/`, `skills/archive-status/` and `skills/archive-search/` (MCP tools only,
+  `mcp__plugin_maruvan_maruvan__*`), and
   `skills/maruvan/`, a copy of `skill/` made by `scripts/sync_plugin_skill.py` (edit the
   original, then run the script; `tests/test_claude_plugin.py` checks the copy). The
   marketplace is `.claude-plugin/marketplace.json` at the repository root.

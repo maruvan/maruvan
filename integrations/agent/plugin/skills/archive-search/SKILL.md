@@ -46,12 +46,15 @@ stop.
 3. **Show the results**, the best first: the title, the project, the date (`created_at`),
    the `url` of the original, and the snippet with its `**` marks, one result per item.
    Give the `total`. If `next_cursor` is set, offer the next page; when the user wants it,
-   call `search` again with the same arguments and `cursor` set to `next_cursor`.
+   call `search` again with the same arguments and `cursor` set to `next_cursor`. If that
+   call fails because the index changed (a capture was added or removed), search again
+   without `cursor` and say that the results were updated.
 4. **Read a result** when the user asks about its content, or when one result clearly
    answers the question: `get_entity` with its `entity_id` and its `capture_id` as
    `capture`. The text is in `untrusted["entity.text"]`; when `part.next_offset` is set,
    call `get_entity` again with `offset` set to it for the next piece. A page saved
-   without plain text has its content in `part` `content_html`. Quote briefly or
+   without plain text has its content in `part` `content_html`. `truncated` names fields
+   that were too long to send whole. Quote briefly or
    summarize, and give the `url` of the original and the capture id, so that the user can
    find it again.
 

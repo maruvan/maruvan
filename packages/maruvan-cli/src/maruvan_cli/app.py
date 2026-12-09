@@ -87,7 +87,7 @@ from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import MAX_LIMIT as SEARCH_MAX_LIMIT
-from maruvan_core.search import entity_kinds
+from maruvan_core.search import cursor_offset, entity_kinds
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
@@ -873,7 +873,7 @@ def search_command(
         return
     total = document["total"]
     typer.echo(f"{total} result{'' if total == 1 else 's'} for {query!r}")
-    start = int(cursor or 0)
+    start = cursor_offset(cursor)
     for number, item in enumerate(document["results"], start + 1):
         typer.echo(f"{number}. [{item['kind']}] {item['title'] or '(no title)'}")
         when = f" · {item['created_at']}" if item["created_at"] else ""

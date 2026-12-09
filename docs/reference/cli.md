@@ -391,13 +391,14 @@ maruvan search 'маяк -остров' --project lighthouse-channel --json
 | `--kind KIND` | Only this entity kind: `post`, `message`, `page`, `file` and the other kinds of the [entity schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json) |
 | `--capture CAPTURE` | Only this capture: id, path or project name (its latest capture) |
 | `--limit N` | Results per page, 20 by default, at most 100 |
-| `--cursor CURSOR` | `next_cursor` of the previous page: the next page |
+| `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture was added or removed meanwhile, the command exits with code 2: search again without `--cursor` |
 | `--storage DIR` | Where to look |
 | `--json` | `query`, `total`, `results`, `next_cursor` and `index` |
 
 Words match in their other forms: Russian and English words are reduced to their stems
 (Snowball), so `архивы` finds `архив`, and `crawlers` finds `crawler`. Letter case and
-`ё`/`е` do not matter. A phrase in quotes matches the words as written, in that order.
+`ё`/`е` do not matter. A phrase in quotes matches the words as written, in that order,
+within the title, the text or the author's name.
 The title weighs more than the text; the author's name is searched too.
 
 Each result is one entity of a project, from the latest capture whose version of it
@@ -413,7 +414,8 @@ words only, an unknown kind, or a project or capture that is not found.
 
 The index lives in the `search/` folder of the storage and can be deleted at any time: the
 next search builds it again. A storage that cannot be written keeps its index in the user
-cache. See
+cache. An index made by a newer Maruvan is left alone: the command exits with code 4 and
+asks to update Maruvan or delete the folder. See
 [Storage and environment](storage-and-environment.md#layout).
 
 ## maruvan tools status

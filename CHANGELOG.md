@@ -40,15 +40,15 @@ All notable changes to Maruvan are recorded here. The format follows
   `--kind` and `--capture` filters and pages (`--limit`, `--cursor`). Russian and English
   word forms match each other (Snowball stems), letter case and ё/е do not matter;
   `"phrases"`, `-word`, `OR` and `prefix*` work. One result per entity, from its latest
-  matching capture, with a snippet. The index is a SQLite database in the `search/` folder
+  matching capture, with a snippet; the next pages read the index of the first one. The index is a SQLite database in the `search/` folder
   of the storage that every search brings up to date with the finished captures
   (FR-SRCH-06); a damaged index is built again, and a storage that cannot be written
   keeps its index in the user cache. New runtime dependency: `snowballstemmer`
   (BSD-3-Clause).
 - MCP tools `search` and `get_entity` (FR-AGT-21, FR-AGT-24): the search of
   `maruvan search`, and one entity read from its package, its text, HTML or `extra` in
-  pieces of up to 50,000 characters. Titles, authors, snippets and content are under
-  `untrusted`.
+  pieces of up to 50,000 characters, cut to fit the size limit of a result. Links,
+  titles, authors, snippets and content are under `untrusted`.
 - `/maruvan:archive-search QUERY` in the Claude Code plugin (FR-AGT-30): searches the
   captures with the `search` tool and reads a result with `get_entity`. It may call only
   tools that read.

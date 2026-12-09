@@ -47,8 +47,9 @@ from .storage import Storage
 
 INDEX_DIR = "search"
 INDEX_FILE = "index.sqlite"
-SCHEMA_VERSION = 1
-"""Format of the index; an index of another version is built again."""
+SCHEMA_VERSION = 2
+"""Format of the index: an older index is built again, a newer one is refused (another
+Maruvan may still use it)."""
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
 MAX_QUERY_CHARS = 1000
@@ -63,6 +64,13 @@ waiting for it."""
 WEIGHTS = "4.0, 1.0, 1.0"
 """bm25 weights of the columns ``title``, ``body`` and ``exact``."""
 HIGHLIGHT = "**"
+SEPARATOR = "\ue000"
+"""Between title, text and author in the ``exact`` column: a private-use character that
+FTS5 keeps as a token and queries never produce, so a phrase cannot run across them."""
+SEEN_WORDS = 100_000
+"""Words a snippet matcher remembers before it starts again."""
+CLEANED = ("kind", "platform", "created_at")
+"""Other fields of a result that come from the entity: cleaned like its title."""
 UNFINISHED = (".partial", ".abandoned")
 """Suffixes of capture folders that are not finished, even when they hold a manifest."""
 DAMAGED = (EOFError, ValueError, zlib.error, gzip.BadGzipFile)
@@ -252,36 +260,62 @@ def snippet(text: str | None, query: Query, limit: int = SNIPPET_CHARS) -> str:
     if not text:
         return ""
     text = clean(text[:MAX_INDEXED_CHARS])
-    hits = [
-        (m.start(), m.end()) for m in TOKEN.finditer(text) if _matches(normalize(m.group()), query)
-    ]
-    if not hits:
+    candidates, matches = _matcher(query)
+    first = next((m for m in candidates.finditer(text) if matches(m.group())), None)
+    if first is None:
         return text if len(text) <= limit else text[:limit].rstrip() + "…"
-    first = hits[0][0]
-    start = max(0, first - limit // 3)
+    start = max(0, first.start() - limit // 3)
     if start:
-        space = text.find(" ", start, first)
+        space = text.find(" ", start, first.start())
         start = space + 1 if space >= 0 else start
     end = min(len(text), start + limit)
     if end < len(text):
-        space = text.rfind(" ", hits[0][1], end)
+        space = text.rfind(" ", first.end(), end)
         end = space if space > 0 else end
     parts: list[str] = []
     position = start
-    for begin, finish in hits:
-        if finish > end:
-            break
-        parts += [text[position:begin], HIGHLIGHT, text[begin:finish], HIGHLIGHT]
-        position = finish
+    for found in candidates.finditer(text, start, end):
+        if matches(found.group()):
+            parts += [text[position : found.start()], HIGHLIGHT, found.group(), HIGHLIGHT]
+            position = found.end()
     parts.append(text[position:end])
     return ("…" if start else "") + "".join(parts) + ("…" if end < len(text) else "")
 
 
-def _matches(token: str, query: Query) -> bool:
-    root = stem(token)
-    if token in query.words or root in query.words:
-        return True
-    return any(token.startswith(p) or root.startswith(p) for p in query.prefixes)
+@lru_cache(maxsize=8)
+def _matcher(query: Query) -> tuple[re.Pattern[str], Callable[[str], bool]]:
+    """The words of a text that may match, and whether one does, remembered for the words
+    seen with this query (the snippets of one page share it).
+
+    Snowball changes only the ends of words, so a word can match only when it begins like a
+    query word or prefix: the pattern finds those words without Python looking at the others.
+    """
+    words, prefixes = query.words, query.prefixes
+    starts = {word[:3] for word in words} | {prefix[:3] for prefix in prefixes}
+    alternatives = sorted({re.escape(start).replace("е", "[её]") for start in starts if start})
+    candidates = re.compile(
+        r"(?<![^\W_])(?:" + "|".join(alternatives or ["(?!)"]) + r")[^\W_]*", re.IGNORECASE
+    )
+    seen: dict[str, bool] = {}
+
+    def decide(raw: str) -> bool:
+        token = normalize(raw)
+        if token in words or token.startswith(prefixes):
+            return True
+        if token[:3] not in starts:
+            return False
+        root = stem(token)
+        return root in words or root.startswith(prefixes)
+
+    def matches(raw: str) -> bool:
+        answer = seen.get(raw)
+        if answer is None:
+            if len(seen) >= SEEN_WORDS:
+                seen.clear()
+            answer = seen[raw] = decide(raw)
+        return answer
+
+    return candidates, matches
 
 
 @cache
@@ -350,6 +384,11 @@ class SearchIndex:
         db = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT, isolation_level=None)
         try:
             version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > SCHEMA_VERSION:
+                raise SearchUnavailable(
+                    f"the search index {self.path} was made by a newer Maruvan (format "
+                    f"{version}); update Maruvan, or delete {self.path.parent} to build it again"
+                )
             if version not in (0, SCHEMA_VERSION):
                 db.close()
                 self._drop()
@@ -535,7 +574,9 @@ class SearchIndex:
                         doc,
                         terms(title),
                         terms(f"{text} {author_name}"),
-                        " ".join(tokens(f"{title} {text} {author_name}")),
+                        f" {SEPARATOR} ".join(
+                            " ".join(tokens(part)) for part in (title, text, author_name)
+                        ),
                     ),
                 )
         self.db.execute(
@@ -582,8 +623,9 @@ class SearchIndex:
         capture_id: str | None = None,
         limit: int = DEFAULT_LIMIT,
         offset: int = 0,
-    ) -> tuple[int, list[dict[str, Any]]]:
-        """The number of matching entities and one page of them, the best first."""
+    ) -> tuple[int, list[dict[str, Any]], str]:
+        """The number of matching entities, one page of them, the best first, and the
+        :meth:`state` of the index they were read from."""
         params = {
             "match": query.match,
             "collection": collection,
@@ -616,6 +658,7 @@ class SearchIndex:
                        MAX(started_at) AS started_at, COUNT(*) AS captures
                 FROM occ GROUP BY collection, project, kind, native_id
             )"""
+        self.db.execute("BEGIN")  # one snapshot for the count, the page and the state
         try:
             total = int(self.db.execute(best + " SELECT count(*) FROM best", params).fetchone()[0])
             rows = self.db.execute(
@@ -628,10 +671,14 @@ class SearchIndex:
                 LIMIT :limit OFFSET :offset""",
                 params,
             ).fetchall()
+            state = self.state()
         except sqlite3.OperationalError as exc:
             if "fts5" in str(exc):
                 raise UsageError(f"cannot search for {query.text!r}: {exc}") from None
             raise
+        finally:
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
         names = (
             "entity_id",
             "capture_id",
@@ -646,7 +693,19 @@ class SearchIndex:
             "text",
             "author",
         )
-        return total, [dict(zip(names, row, strict=True)) for row in rows]
+        return total, [dict(zip(names, row, strict=True)) for row in rows], state
+
+    def state(self) -> str:
+        """A short token that changes whenever a capture is added to the index or dropped."""
+        row = self.db.execute(
+            "SELECT count(*), total(mtime_ns), max(rowid) FROM captures"
+        ).fetchone()
+        return hashlib.sha256(repr(tuple(row)).encode()).hexdigest()[:12]
+
+    def stats(self) -> SyncStats:
+        """The index as it is, without bringing it up to date."""
+        count = self.db.execute("SELECT count(*) FROM captures").fetchone()[0]
+        return SyncStats(self.path, captures=int(count))
 
     def locate(self, entity_id: str) -> Path | None:
         """The latest capture that holds an entity, if the index knows it."""
@@ -763,12 +822,14 @@ def search(
 
     ``project``, ``collection``, ``kind`` and ``capture`` (an id, a path, or a project
     name for its latest capture) narrow it; ``cursor`` is the ``next_cursor`` of the
-    previous page.
+    previous page. The first page brings the index up to date; the next pages read it as
+    it is, and fail with a usage error when it changed meanwhile, so that a page neither
+    repeats nor skips a result.
     """
     parsed = parse_query(query)
     if kind is not None and kind not in entity_kinds():
         raise UsageError(f"unknown entity kind {kind!r}: use {', '.join(entity_kinds())}")
-    offset = _offset(cursor)
+    offset, token = _cursor(cursor)
     limit = max(1, min(limit, MAX_LIMIT))
     project_dir = find_project(storage, project, collection) if project else None
     capture_id: str | None = None
@@ -782,9 +843,12 @@ def search(
         rel = capture_path.resolve().relative_to(root)
         project_dir = project_dir or storage.root / rel.parents[1]
 
-    def work(index: SearchIndex) -> tuple[SyncStats, int, list[dict[str, Any]]]:
-        stats = index.sync(project_dir=project_dir, collection=collection)
-        total, rows = index.search(
+    def work(index: SearchIndex) -> tuple[SyncStats, int, list[dict[str, Any]], str]:
+        if token is None:
+            stats = index.sync(project_dir=project_dir, collection=collection)
+        else:
+            stats = index.stats()
+        total, rows, state = index.search(
             parsed,
             collection=project_dir.parents[1].name if project_dir else collection,
             project=project_dir.name if project_dir else None,
@@ -793,9 +857,14 @@ def search(
             limit=limit,
             offset=offset,
         )
-        return stats, total, rows
+        return stats, total, rows, state
 
-    stats, total, rows = _using_index(storage, work)
+    stats, total, rows, state = _using_index(storage, work)
+    if token is not None and state != token:
+        raise UsageError(
+            "the search index changed since the first page (a capture was added or removed); "
+            "search again without a cursor"
+        )
     results = []
     for row in rows:
         text, title = row.pop("text"), row.pop("title")
@@ -803,6 +872,7 @@ def search(
         results.append(
             {
                 **row,
+                **{key: clean(row[key]) if row[key] else None for key in CLEANED},
                 "url": clean(url) if url else None,
                 "title": clean(title)[:TITLE_CHARS] if title else None,
                 "author": clean(author)[:TITLE_CHARS] if author else None,
@@ -814,7 +884,7 @@ def search(
         "query": query,
         "total": total,
         "results": results,
-        "next_cursor": str(end) if end < total else None,
+        "next_cursor": f"{end}:{state}" if end < total else None,
         "index": stats.to_dict(),
     }
 
@@ -855,13 +925,20 @@ def _entities(path: Path) -> Iterator[dict[str, Any]]:
         raise MaruvanError(f"cannot read the entities of {path.name}: {exc}") from None
 
 
-def _offset(cursor: str | None) -> int:
+def cursor_offset(cursor: str | None) -> int:
+    """How many results come before the page of a ``next_cursor``."""
+    return _cursor(cursor)[0]
+
+
+def _cursor(cursor: str | None) -> tuple[int, str | None]:
+    """A ``next_cursor``: the offset and the state of the index of the first page."""
     if not cursor:
-        return 0
+        return 0, None
+    number, _, state = cursor.partition(":")
     try:
-        offset = int(cursor)
+        offset = int(number)
     except ValueError:
         offset = -1
-    if offset < 0:
-        raise UsageError(f"invalid cursor {cursor!r}")
-    return offset
+    if offset < 0 or not re.fullmatch("[0-9a-f]{12}", state):
+        raise UsageError(f"invalid cursor {cursor!r}: pass the next_cursor of a search")
+    return offset, state

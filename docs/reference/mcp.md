@@ -171,8 +171,11 @@ is **Planned (0.2)**.
 `project`, `collection`, `kind`, `capture`, `limit` up to 100, `cursor`) and returns its
 document: `total`, one result per entity with its `entity_id`, `capture_id`, `kind`, `url`,
 `created_at`, project and the number of `captures` that hold it, and `index`, what bringing
-the search index up to date did. The title, author and snippet of each result are under
-`untrusted` (`results[0].snippet`), with matches marked `**`.
+the search index up to date did. The title, author, link and snippet of each result are
+under `untrusted` (`results[0].snippet`, `results[0].url`), with matches marked `**`. The
+next pages (`cursor`) read the index of the first page: when a capture was added or
+removed meanwhile, the call fails with exit code 2, and the search starts again without
+`cursor`.
 
 `get_entity` reads one entity from its package, not from the index:
 
@@ -184,12 +187,19 @@ the search index up to date did. The title, author and snippet of each result ar
 | `offset`, `max_chars` | The piece of the part: from `offset`, up to `max_chars` characters (20,000 by default, at most 50,000) |
 
 The result has `capture` (id, project, path), `entity` with the fields that Maruvan sets
-(`id`, `kind`, `platform`, `native_id`, `url`, dates, `file`, `raw_ref`, `content_hash`,
-`author` without its name and the like), `sizes` of the three parts, and `part` with
+(`id`, `kind`, `platform`, `native_id`, dates, `file`, `raw_ref`, `content_hash`, the
+`entity_id` of the `author` and the like), `sizes` of the three parts, and `part` with
 `offset`, `length`, `total` and `next_offset`, where the next piece starts (null at the
-end). The piece, the title, the author name, the first 50 attachments
-(`attachments_total` counts them all), the metrics and an `extra` of up to 4,000
-characters are under `untrusted` (`entity.text`, `entity.title`).
+end). The piece, the link, the title, the author's name and `native_id`, the
+attachments, the metrics and an `extra` of up to 4,000 characters are under `untrusted`
+(`entity.text`, `entity.url`, `entity.title`).
+
+The result stays under the size limit of the server (100,000 characters of JSON). A title,
+link or author field longer than 2,000 characters is cut; attachments come while they fit
+in 20,000 characters, at most 50 (`attachments_shown` of `attachments_total`); metrics
+longer than 4,000 characters are left out. `truncated` names what was cut or left out
+(`entity.title`). When the piece would still not fit, for example because JSON escapes
+every quote of `content_html`, it is made shorter: follow `part.next_offset`.
 
 ## Content from the archive
 

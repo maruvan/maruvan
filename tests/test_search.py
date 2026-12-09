@@ -129,13 +129,28 @@ def test_filters_and_paging(storage: Storage) -> None:
     assert found(storage, "новость", collection="work") == ["o"]
     first = search(storage, "новость", project="news", limit=2)
     second = search(storage, "новость", project="news", limit=2, cursor=first["next_cursor"])
-    last = search(storage, "новость", project="news", limit=2, cursor="4")
+    last = search(storage, "новость", project="news", limit=2, cursor=second["next_cursor"])
     seen = [r["entity_id"] for r in first["results"] + second["results"] + last["results"]]
     assert len(set(seen)) == 5 and last["next_cursor"] is None
     with pytest.raises(UsageError):
         search(storage, "новость", kind="tweet")
-    with pytest.raises(UsageError):
-        search(storage, "новость", cursor="minus")
+    for cursor in ("minus", "4", "4:zz", "-1:" + "0" * 12):
+        with pytest.raises(UsageError, match="invalid cursor"):
+            search(storage, "новость", cursor=cursor)
+
+
+def test_pages_read_the_index_of_the_first_page(storage: Storage) -> None:
+    """A page never repeats or skips a result: when a capture lands between pages, the next
+    page fails instead of reading a changed index."""
+    capture(storage.root, "news", [entity(str(n), f"новость номер {n}") for n in range(5)])
+    first = search(storage, "новость", limit=2)
+    capture(storage.root, "news", [entity("9", "новость")], started="2026-05-01T00:00:00Z")
+    # the next pages do not bring the index up to date, so this one still matches
+    second = search(storage, "новость", limit=2, cursor=first["next_cursor"])
+    assert second["total"] == 5 and second["index"]["added"] == 0
+    assert search(storage, "новость")["total"] == 6  # a first page brings it up to date
+    with pytest.raises(UsageError, match="changed since the first page"):
+        search(storage, "новость", limit=2, cursor=second["next_cursor"])
 
 
 def test_one_result_per_entity_across_captures(storage: Storage) -> None:
@@ -312,6 +327,51 @@ def test_read_only_storage_keeps_the_index_in_the_user_cache(
         folder.chmod(0o755)
     assert document["total"] == 1
     assert Path(document["index"]["path"]).is_relative_to(cache)
+
+
+def test_newer_index_is_left_alone(storage: Storage) -> None:
+    """An index of a newer Maruvan is refused, not dropped: that Maruvan may still use it."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    index = storage.root / INDEX_DIR / INDEX_FILE
+    db = sqlite3.connect(index)
+    db.execute(f"PRAGMA user_version = {search_module.SCHEMA_VERSION + 1}")
+    db.close()
+    with pytest.raises(search_module.SearchUnavailable, match="newer Maruvan") as info:
+        search(storage, "маяк")
+    assert info.value.exit_code == ExitCode.NEEDS_ACCESS
+    db = sqlite3.connect(index)
+    assert db.execute("SELECT count(*) FROM captures").fetchone()[0] == 1
+    db.close()
+
+
+def test_phrase_does_not_run_across_title_text_and_author(storage: Storage) -> None:
+    capture(
+        storage.root,
+        "channel",
+        [entity("1", "архив обновлён смотритель", title="Новости веб", author="Смотритель маяка")],
+    )
+    assert found(storage, '"новости веб"') == ["1"]
+    assert found(storage, '"смотритель маяка"') == ["1"]
+    assert found(storage, '"веб архив"') == []
+    assert found(storage, '"смотритель смотритель"') == []
+
+
+def test_result_fields_from_the_entity_are_cleaned(storage: Storage) -> None:
+    capture(
+        storage.root,
+        "channel",
+        [entity("1", "маяк", created_at="2026-01-01\x1b]0;title\x07", platform="tg\u202e")],
+    )
+    [result] = search(storage, "маяк")["results"]
+    assert result["created_at"] == "2026-01-01 ]0;title" and result["platform"] == "tg"
+
+
+def test_snippet_of_a_long_text_finds_a_late_match() -> None:
+    text = "обычное слово " * 70_000 + "маяки светят"
+    assert snippet(text, parse_query("маяк")).endswith("**маяки** светят")
+    assert snippet(text, parse_query("свет*")).endswith("маяки **светят**")
+    assert "**" not in snippet(text, parse_query("остров"))
 
 
 def test_busy_index_is_searched_as_it_is(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:

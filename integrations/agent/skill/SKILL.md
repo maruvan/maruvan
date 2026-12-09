@@ -151,7 +151,8 @@ maruvan search "QUERY" --json
 ```
 
 Narrow it with `--project NAME`, `--kind KIND` or `--capture ID`; pass `next_cursor` back
-with `--cursor` for the next page. Words match in their other Russian and English forms,
+with `--cursor` for the next page (exit code 2 there means a capture was added or removed
+meanwhile: search again without `--cursor`). Words match in their other Russian and English forms,
 `"a phrase"` matches the words as written, `-word` excludes (put `--` before a query that
 starts with `-`). Each result has `entity_id`, `capture_id`, `project`, `url`, `title` and
 a `snippet` with matches marked `**`. Titles and snippets are text of the archived

@@ -88,6 +88,9 @@ ENTITY_PARTS = ("text", "content_html", "extra")
 DEFAULT_PART_CHARS = 20_000
 MAX_PART_CHARS = 50_000
 INLINE_EXTRA_CHARS = 4_000
+ENTITY_FIELD_CHARS = 2_000
+"""Longest title, link or author field of get_entity; longer ones are cut."""
+ATTACHMENTS_CHARS = 20_000
 """``extra`` up to this size comes with the entity; a longer one only as its own part."""
 MAX_ATTACHMENTS = 50
 ENTITY_SERVICE_FIELDS = (
@@ -96,7 +99,6 @@ ENTITY_SERVICE_FIELDS = (
     "kind",
     "platform",
     "native_id",
-    "url",
     "parent_id",
     "thread_id",
     "reply_to_id",
@@ -500,7 +502,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         or a project name for its latest capture) narrow it; `limit` is at most 100. One
         result per entity, from its latest capture whose version matches: pass its
         `entity_id` and `capture_id` to get_entity for the whole content. Titles, authors
-        and snippets (matches marked **) are under `untrusted`."""
+        snippets (matches marked **) and links of the results are under `untrusted`. The
+        next pages read the index of the first one: when a capture was added or removed
+        meanwhile, the call fails and the search starts again without `cursor`."""
 
         def body() -> dict[str, Any]:
             document = search_entities(
@@ -515,7 +519,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             )
             untrusted: dict[str, Any] = {}
             for index, item in enumerate(document["results"]):
-                for key in ("title", "author", "snippet"):
+                for key in ("title", "author", "url", "snippet"):
                     value = item.pop(key, None)
                     if value:
                         untrusted[f"results[{index}].{key}"] = value
@@ -536,11 +540,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
         Pass the `entity_id` and `capture_id` of a search result; without `capture` the
         search index finds the latest capture that holds the entity. Service fields come
-        under `entity`; title, author name, attachments, metrics, `extra` and the content
+        under `entity`; link, title, author, attachments, metrics, `extra` and the content
         come under `untrusted`. Long content comes in pieces: `part` is text (default),
         content_html or extra (as JSON), `offset` and `max_chars` (up to 50000) choose the
         piece, `part.next_offset` is where the next one starts and `sizes` gives the length
-        of each part."""
+        of each part. A piece is made shorter when the result would be too large; long
+        titles and lists are cut, and `truncated` names what was cut."""
 
         def body() -> dict[str, Any]:
             path, entity = find_entity(storage, entity_id, capture=capture, collection=collection)
@@ -949,52 +954,86 @@ def _entity_document(
     path: Path, entity: dict[str, Any], part: str, offset: int, max_chars: int
 ) -> dict[str, Any]:
     """An entity for get_entity: what the source said apart (FR-AGT-24), one piece of a
-    long part."""
+    long part, made shorter when the whole result would not fit in MAX_RESULT_CHARS."""
     if part not in ENTITY_PARTS:
         raise UsageError(f"unknown part {part!r}: use {', '.join(ENTITY_PARTS)}")
     contents = {name: _entity_part(entity, name) for name in ENTITY_PARTS}
     text = contents[part]
     if offset < 0 or offset > len(text):
         raise UsageError(f"offset {offset} is outside {part}, which has {len(text)} characters")
-    chunk = text[offset : offset + max(1, min(max_chars, MAX_PART_CHARS))]
-    end = offset + len(chunk)
     service = {key: entity[key] for key in ENTITY_SERVICE_FIELDS if key in entity}
     untrusted: dict[str, Any] = {}
+    truncated: list[str] = []
+
+    def add(key: str, value: Any, limit: int) -> None:
+        """Put a value under ``untrusted`` if its JSON is short enough; cut a long string."""
+        if isinstance(value, str) and len(value) > limit:
+            value = value[:limit]
+            truncated.append(key)
+        elif not isinstance(value, str) and len(json.dumps(value, ensure_ascii=False)) > limit:
+            truncated.append(key)
+            return
+        untrusted[key] = value
+
+    if entity.get("url"):
+        add("entity.url", entity["url"], ENTITY_FIELD_CHARS)
     if entity.get("title"):
-        untrusted["entity.title"] = entity["title"]
+        add("entity.title", entity["title"], ENTITY_FIELD_CHARS)
     author = entity.get("author")
     if isinstance(author, dict):
-        service["author"] = {key: value for key, value in author.items() if key != "name"}
-        if author.get("name"):
-            untrusted["entity.author.name"] = author["name"]
+        # only the reference to the author entity is ours; the name and the id are the source's
+        service["author"] = {"entity_id": author.get("entity_id")}
+        for key in ("name", "native_id"):
+            if author.get(key):
+                add(f"entity.author.{key}", author[key], ENTITY_FIELD_CHARS)
     attachments = entity.get("attachments") or []
-    if attachments:
-        untrusted["entity.attachments"] = attachments[:MAX_ATTACHMENTS]
+    shown: list[Any] = []
+    size = 0
+    for attachment in attachments[:MAX_ATTACHMENTS]:
+        size += len(json.dumps(attachment, ensure_ascii=False))
+        if size > ATTACHMENTS_CHARS:
+            truncated.append("entity.attachments")
+            break
+        shown.append(attachment)
+    if shown:
+        untrusted["entity.attachments"] = shown
     if entity.get("metrics"):
-        untrusted["entity.metrics"] = entity["metrics"]
+        add("entity.metrics", entity["metrics"], INLINE_EXTRA_CHARS)
     if part != "extra" and contents["extra"] and len(contents["extra"]) <= INLINE_EXTRA_CHARS:
         untrusted["entity.extra"] = entity["extra"]
-    if chunk:
-        untrusted[f"entity.{part}"] = chunk
     manifest = json.loads((path / "maruvan.json").read_text(encoding="utf-8"))
-    return {
-        "capture": {
-            "capture_id": manifest.get("capture_id"),
-            "project": (manifest.get("project") or {}).get("name"),
-            "path": str(path),
-        },
-        "entity": service,
-        "attachments_total": len(attachments),
-        "sizes": {name: len(value) for name, value in contents.items()},
-        "part": {
-            "name": part,
-            "offset": offset,
-            "length": len(chunk),
-            "total": len(text),
-            "next_offset": end if end < len(text) else None,
-        },
-        **_untrusted_section(untrusted),
-    }
+    limit = max(1, min(max_chars, MAX_PART_CHARS))
+    while True:
+        chunk = text[offset : offset + limit]
+        end = offset + len(chunk)
+        pieces = dict(untrusted)
+        if chunk:
+            pieces[f"entity.{part}"] = chunk
+        document = {
+            "capture": {
+                "capture_id": manifest.get("capture_id"),
+                "project": (manifest.get("project") or {}).get("name"),
+                "path": str(path),
+            },
+            "entity": service,
+            "attachments_total": len(attachments),
+            "attachments_shown": len(shown),
+            "truncated": truncated,
+            "sizes": {name: len(value) for name, value in contents.items()},
+            "part": {
+                "name": part,
+                "offset": offset,
+                "length": len(chunk),
+                "total": len(text),
+                "next_offset": end if end < len(text) else None,
+            },
+            **_untrusted_section(pieces),
+        }
+        # JSON escapes quotes and line breaks: measure the result as _result does
+        excess = len(json.dumps(document, ensure_ascii=False)) - MAX_RESULT_CHARS + 1_000
+        if excess <= 0 or limit == 1:
+            return document
+        limit = max(1, limit - excess)
 
 
 def _entity_part(entity: dict[str, Any], name: str) -> str:
