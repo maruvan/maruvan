@@ -1061,3 +1061,17 @@ def test_search_without_the_module_of_the_index_says_so(storage: Storage) -> Non
         search(storage, "маяк")
     assert raised.value.exit_code == ExitCode.NEEDS_ACCESS
     assert index.stat().st_ino == inode
+
+
+def test_get_entity_without_the_module_of_the_index_reads_what_it_knows(
+    storage: Storage,
+) -> None:
+    """Without the FTS5 module the index still says where an entity is, as long as nothing
+    has to change in it; a new capture to index needs the module (exit code 4)."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    entity_id = search(storage, "маяк")["results"][0]["entity_id"]
+    _rewrite_fts(storage.root / INDEX_DIR / INDEX_FILE, "fts5(", "fts9(")
+    assert find_entity(storage, entity_id)[1]["id"] == entity_id
+    capture(storage.root, "channel", [entity("2", "маяк")], started="2026-05-01T00:00:00Z")
+    with pytest.raises(SearchUnavailable, match="FTS5"):
+        find_entity(storage, entity_id)

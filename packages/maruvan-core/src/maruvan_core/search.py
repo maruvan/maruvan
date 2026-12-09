@@ -385,6 +385,10 @@ class SyncStats:
 class SearchIndex:
     """The search index of a storage. Open it, :meth:`sync`, then :meth:`search`."""
 
+    fts_missing: str | None = None
+    """Why this SQLite cannot use the fts table (no FTS5 module), if it cannot: searches and
+    changes of the index then fail, reading what it knows (:meth:`locate`) does not."""
+
     def __init__(self, storage: Storage, *, cache: bool = False) -> None:
         if not storage.root.is_dir():
             raise UsageError(
@@ -462,7 +466,7 @@ class SearchIndex:
             if version != SCHEMA_VERSION:
                 self._create(db)
             db.execute("SELECT count(*) FROM captures").fetchone()
-            _check_fts(db)
+            self.fts_missing = _check_fts(db)
         except BaseException:
             db.close()
             raise
@@ -587,9 +591,15 @@ class SearchIndex:
             return project_dir.relative_to(self.root).as_posix() + "/"
         return f"collections/{collection}/" if collection else "collections/"
 
+    def _needs_fts(self) -> None:
+        if self.fts_missing is not None:
+            raise _no_fts5(self.fts_missing)
+
     def _writing(self, savepoint: str | None = None) -> _Transaction:
         """A write transaction, or a savepoint when ``savepoint`` is named or a transaction is
-        open already (:meth:`rebuild` holds one for all the captures)."""
+        open already (:meth:`rebuild` holds one for all the captures). Changes of the index
+        may touch the fts table, so they need its module."""
+        self._needs_fts()
         if savepoint is None and self.db.in_transaction:
             savepoint = "capture"
         return _Transaction(self.db, savepoint=savepoint)
@@ -731,6 +741,7 @@ class SearchIndex:
     ) -> tuple[int, list[dict[str, Any]], str]:
         """The number of matching entities, one page of them, the best first, and the
         :meth:`state` of the index they were read from."""
+        self._needs_fts()
         params = {
             "match": query.match,
             "collection": collection,
@@ -873,19 +884,21 @@ class _Transaction:
             self.db.execute("ROLLBACK")
 
 
-def _check_fts(db: sqlite3.Connection) -> None:
+def _check_fts(db: sqlite3.Connection) -> str | None:
     """Whether this SQLite can open the full-text table of the index. An FTS5 table made by
     a newer SQLite, with an option this one does not know, cannot be read, changed or
     dropped: such an index is damaged for this SQLite and made again. A SQLite without
-    the module itself (a Python without FTS5) leaves the index for one that has it."""
+    the module itself (a Python without FTS5) leaves the index for one that has it: the
+    error is returned, for the work that needs the table (:attr:`SearchIndex.fts_missing`)."""
     try:
         db.execute("SELECT 1 FROM fts LIMIT 0").fetchall()
     except sqlite3.OperationalError as exc:
         if "no such module" in str(exc):
-            raise _no_fts5(str(exc)) from None
+            return str(exc)
         if _code(exc) != sqlite3.SQLITE_ERROR:
             raise  # busy, I/O: for the caller
         raise _Unreadable(str(exc)) from exc
+    return None
 
 
 def _make_schema(db: sqlite3.Connection) -> None:
