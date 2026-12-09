@@ -3,6 +3,7 @@ and ``maruvan search``."""
 
 from __future__ import annotations
 
+import errno
 import gzip
 import json
 import os
@@ -25,7 +26,9 @@ from maruvan_core.search import (
     INDEX_DIR,
     INDEX_FILE,
     SearchIndex,
+    SearchUnavailable,
     find_entity,
+    index_path,
     parse_query,
     search,
     snippet,
@@ -432,22 +435,66 @@ def test_snippet_of_decomposed_letters() -> None:
 @pytest.mark.skipif(
     sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
 )
-def test_share_that_says_it_can_be_written(
+def test_index_folder_that_cannot_be_written(
     storage: Storage, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """When the write test passes but SQLite cannot open the index there, the index goes
-    to the user cache."""
+    """The index file can be written but its folder cannot, so SQLite cannot make -wal
+    there: the index goes to the user cache, and is removed from it once the storage can
+    be written again."""
     capture(storage.root, "channel", [entity("1", "маяк")])
     cache = tmp_path / "cache"
     monkeypatch.setattr(search_module, "user_cache_root", lambda: cache)
-    monkeypatch.setattr(search_module, "_writable", lambda folder: True)
-    storage.root.chmod(0o555)
+    folder = storage.root / "search"
+    assert search(storage, "маяк")["total"] == 1
+    folder.chmod(0o555)
     try:
         document = search(storage, "маяк")
     finally:
-        storage.root.chmod(0o755)
+        folder.chmod(0o755)
     assert document["total"] == 1
     assert Path(document["index"]["path"]).is_relative_to(cache)
+    again = search(storage, "маяк")
+    assert again["index"]["path"] == str(folder / "index.sqlite")
+    assert not any(cache.rglob("*.sqlite"))
+
+
+def test_write_check_writes_nothing_once_the_index_exists(storage: Storage) -> None:
+    """No file is made or removed in search/ to learn whether it can be written."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    folder = storage.root / "search"
+    before = (folder.stat().st_mtime_ns, sorted(p.name for p in folder.iterdir()))
+    assert index_path(storage.root) == folder / "index.sqlite"
+    assert (folder.stat().st_mtime_ns, sorted(p.name for p in folder.iterdir())) == before
+
+
+def test_write_check_and_files_sqlite_removes(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A -wal file that SQLite removed between listing and opening does not send the index
+    to the cache; an error other than a refusal is reported, not taken for one."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    folder = storage.root / "search"
+    (folder / "index.sqlite-wal").touch()
+    real_open = Path.open
+
+    def gone(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name.endswith("-wal"):
+            raise FileNotFoundError(errno.ENOENT, "removed by SQLite", str(self))
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", gone)
+    assert index_path(storage.root) == folder / "index.sqlite"
+
+    def busy(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == "index.sqlite":
+            raise OSError(errno.EMFILE, "too many open files", str(self))
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", busy)
+    with pytest.raises(SearchUnavailable, match="too many open files"):
+        index_path(storage.root)
 
 
 def test_busy_index_is_searched_as_it_is(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:

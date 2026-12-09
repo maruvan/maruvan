@@ -54,10 +54,12 @@ of 0.2): `index.sqlite`, a SQLite database with full-text search. It is made fro
 captures, so deleting it loses nothing; the next search builds it again. Each search adds
 captures finished since the last one and drops deleted ones. A damaged index is built
 again too. When the storage cannot be written (an archive on a read-only disk or share;
-Maruvan tries to write a test file in `search/` rather than trust the permissions a share
+Maruvan opens the index files for writing rather than trust the permissions a share
 reports), the index lives in the user cache instead: `search/<key>/index.sqlite` under the cache
 folder of Maruvan (`~/Library/Caches/maruvan` on macOS, `~/.cache/maruvan` on Linux,
-`%LOCALAPPDATA%\maruvan\Cache` on Windows), with a key made from the storage path.
+`%LOCALAPPDATA%\maruvan\Cache` on Windows), with a key made from the storage path. The
+first search after the storage can be written again removes that copy; the cache folder
+can be deleted at any time.
 
 **Planned (0.2):** the full layout of the
 [specification](../02-technical-specification.md) (section 9.1, in Russian) adds a catalog

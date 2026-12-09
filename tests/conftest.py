@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from capture_contract import check_capture
+from maruvan_core import search as search_module
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 
@@ -62,6 +63,15 @@ def _capture_contract(monkeypatch: pytest.MonkeyPatch) -> None:
         return final
 
     monkeypatch.setattr(PackageWriter, "finalize", finalize)
+
+
+@pytest.fixture(autouse=True)
+def _user_cache(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Search indexes of storages that cannot be written go to a temporary folder, never to
+    the user's cache (ADR-0030)."""
+    folder = tmp_path_factory.mktemp("user-cache")
+    monkeypatch.setattr(search_module, "user_cache_root", lambda: folder)
+    return folder
 
 
 @pytest.fixture

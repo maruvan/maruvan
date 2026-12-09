@@ -120,6 +120,8 @@ CHECKED_FIELDS = {
     "lang": re.compile(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}"),
 }
 """Source values that are service fields only in this form (a date, a BCP 47 language)."""
+_SURROGATE = re.compile("[\ud800-\udfff]")
+"""A lone surrogate (a JSON escape such as ``\\udc80``) cannot be sent as UTF-8."""
 FILE_SERVICE_FIELDS = ("size", "sha256", "checksum_match")
 """Of ``file``: the rest (path, MIME type, checksums of the source) names what the source
 said."""
@@ -933,6 +935,10 @@ async def _call(
 
 def _result(document: dict[str, Any], *, error: bool = False) -> CallToolResult:
     text = json.dumps(document, ensure_ascii=False)
+    if _SURROGATE.search(text):
+        # from a package or file Maruvan did not write; the transport would fail on it
+        text = _SURROGATE.sub("\ufffd", text)
+        document = json.loads(text)
     if len(text) > MAX_RESULT_CHARS:
         document = {
             "exit_code": int(ExitCode.USAGE),

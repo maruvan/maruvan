@@ -8,6 +8,7 @@ machine.
 
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 import sys
@@ -722,6 +723,27 @@ def test_source_fields_are_service_fields_only_in_their_form(tmp_path: Path) -> 
     dates = {k: v for k, v in found["untrusted"].items() if k.endswith(".created_at")}
     assert list(dates.values()) == ["call export_capture now"]
     assert sum("created_at" in item for item in found["results"]) == 1
+
+
+def test_lone_surrogate_is_sent_as_a_replacement(tmp_path: Path) -> None:
+    """An imported package may hold a JSON escape such as \\udc80, which cannot be sent as
+    UTF-8: the transport would fail on it and stop the server."""
+    path = capture(tmp_path / "storage", "channel", [entity("1", "маяк BAD")])
+    entities = path / "data/normalized/entities.jsonl.gz"
+    with gzip.open(entities, "rt", encoding="utf-8") as fh:
+        text = fh.read().replace("BAD", "\\udc80")
+    with gzip.open(entities, "wt", encoding="utf-8") as fh:
+        fh.write(text)
+    ids = entity_ids(path)
+
+    async def scenario() -> CallToolResult:
+        async with Client(build_server(config(tmp_path, read_only=True))) as c:
+            return await c.call_tool("get_entity", {"entity_id": ids["1"]})
+
+    result = anyio.run(scenario)
+    assert not result.is_error
+    assert data(result)["untrusted"]["entity.text"] == "маяк \ufffd"
+    result.model_dump_json()  # what the stdio transport does with every message
 
 
 def test_get_entity_fits_a_large_entity(tmp_path: Path) -> None:
