@@ -155,7 +155,7 @@ def _no_fts5(detail: str = "") -> SearchUnavailable:
 
 
 class SearchIndexFull(MaruvanError):
-    """The disk has no room for the search index; a rebuild left the old one."""
+    """The disk has no room for the search index; a rebuild left the index as it was."""
 
 
 class SearchIndexBusy(MaruvanError):
@@ -462,6 +462,7 @@ class SearchIndex:
             if version != SCHEMA_VERSION:
                 self._create(db)
             db.execute("SELECT count(*) FROM captures").fetchone()
+            _check_fts(db)
         except BaseException:
             db.close()
             raise
@@ -574,18 +575,9 @@ class SearchIndex:
                 "ORDER BY sql LIKE 'CREATE VIRTUAL TABLE%' DESC, name"
             ).fetchall()
             for (table,) in tables:
+                # the index was opened, so this SQLite can open (and drop) its fts table
                 quoted = str(table).replace('"', '""')
-                try:
-                    self.db.execute(f'DROP TABLE IF EXISTS "{quoted}"')
-                except sqlite3.OperationalError as exc:
-                    if _code(exc) != sqlite3.SQLITE_ERROR:
-                        raise  # busy, read-only, I/O: for the caller
-                    if "no such module" in str(exc):
-                        # this SQLite cannot use the index at all: leave it for one that can
-                        raise _no_fts5(str(exc)) from None
-                    # an FTS5 table made by a newer SQLite, with an option this one does not
-                    # know: the files are made again, as for a damaged index
-                    raise _Unreadable(str(exc)) from exc
+                self.db.execute(f'DROP TABLE IF EXISTS "{quoted}"')
             _make_schema(self.db)
             return self.sync(progress=progress)
 
@@ -839,8 +831,8 @@ class SearchIndex:
 
 
 class _Unreadable(sqlite3.DatabaseError):
-    """A table of the index that this SQLite cannot open, so cannot drop: the index is
-    handled as a damaged one (:func:`damaged_index`)."""
+    """The fts table of the index cannot be opened by this SQLite (:func:`_check_fts`): the
+    index is handled as a damaged one (:func:`damaged_index`)."""
 
 
 class _Transaction:
@@ -879,6 +871,21 @@ class _Transaction:
                 raise
         else:
             self.db.execute("ROLLBACK")
+
+
+def _check_fts(db: sqlite3.Connection) -> None:
+    """Whether this SQLite can open the full-text table of the index. An FTS5 table made by
+    a newer SQLite, with an option this one does not know, cannot be read, changed or
+    dropped: such an index is damaged for this SQLite and made again. A SQLite without
+    the module itself (a Python without FTS5) leaves the index for one that has it."""
+    try:
+        db.execute("SELECT 1 FROM fts LIMIT 0").fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such module" in str(exc):
+            raise _no_fts5(str(exc)) from None
+        if _code(exc) != sqlite3.SQLITE_ERROR:
+            raise  # busy, I/O: for the caller
+        raise _Unreadable(str(exc)) from exc
 
 
 def _make_schema(db: sqlite3.Connection) -> None:
@@ -1172,8 +1179,8 @@ def reindex(storage: Storage, *, progress: Progress | None = None) -> dict[str, 
     except sqlite3.OperationalError as exc:
         if _code(exc) == sqlite3.SQLITE_FULL:
             raise SearchIndexFull(
-                f"no room on the disk to rebuild the search index ({exc}); the old index is "
-                "kept. A rebuild needs about as much free space as the index takes"
+                f"no room on the disk to rebuild the search index ({exc}); the index is left "
+                "as it was. A rebuild needs free space of about the size of the index"
             ) from None
         if "locked" not in str(exc) and "busy" not in str(exc):
             raise

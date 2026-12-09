@@ -51,7 +51,7 @@ All notable changes to Maruvan are recorded here. The format follows
   rebuild leaves the old index, and the next pages of a search made before it are refused.
   It needs free disk space of about the size of the index. Exit code 3 when some
   captures could not be read, 6 when another process holds the index, 1 when the disk is
-  full (the old index is kept). The catalog of projects and captures it will also rebuild
+  full (the index is left as it was). The catalog of projects and captures it will also rebuild
   is not built yet.
 - MCP tools `search` and `get_entity` (FR-AGT-21, FR-AGT-24): the search of
   `maruvan search`, and one entity read from its package, its text, HTML or `extra` in

@@ -416,7 +416,9 @@ that does not exist (the command never creates one).
 The index lives in the `search/` folder of the storage and can be deleted at any time: the
 next search builds it again. A storage that cannot be written keeps its index in the user
 cache. An index made by a newer Maruvan is left alone: the command exits with code 4 and
-asks to update Maruvan or delete the folder. See
+asks to update Maruvan or delete the folder. So is an index under a Python whose SQLite has
+no full-text search (FTS5): code 4, and the index stays for a Python that has it. An index
+whose full-text table this SQLite cannot open (made by a newer SQLite) is built again. See
 [Storage and environment](storage-and-environment.md#layout).
 
 ## maruvan reindex
@@ -453,7 +455,7 @@ capture being read.
 Exit codes: 0 when every capture was indexed; 3 when some captures could not be read
 (listed in `errors`; the others are indexed); 6 when another process was updating the
 index and did not finish within 10 seconds (nothing was changed); 1 when the disk has no
-room for the new index (the old one is kept); 2 for a storage folder that does not exist;
+room for the new index (the index is left as it was); 2 for a storage folder that does not exist;
 4 as in `maruvan search` for an index made by a newer Maruvan, or when the SQLite of this
 Python lacks full-text search (the index is left for one that has it).
 

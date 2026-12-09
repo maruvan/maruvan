@@ -966,6 +966,7 @@ def test_reindex_on_a_full_disk_says_so_and_keeps_the_old_index(
     monkeypatch.setattr(SearchIndex, "_connect", no_room)
     with pytest.raises(search_module.SearchIndexFull, match="no room on the disk") as raised:
         reindex(storage)
+    assert "left as it was" in str(raised.value)
     assert raised.value.exit_code == ExitCode.ERROR
     monkeypatch.setattr(SearchIndex, "_connect", real)
     again = search(storage, "маяк")
@@ -997,6 +998,11 @@ def test_unreadable_table_that_cannot_be_dropped_sends_the_index_to_the_cache(
     document = reindex(storage)
     assert Path(document["search"]["path"]).parent == search_module.cache_folder(storage.root)
     assert document["search"]["captures"] == 1
+    # the storage takes writes again, but its index is still unreadable: searches keep to
+    # the copy instead of failing on the storage index
+    found = search(storage, "маяк")
+    assert found["total"] == 1
+    assert Path(found["index"]["path"]).parent == search_module.cache_folder(storage.root)
 
 
 def test_reindex_without_the_module_of_the_index_leaves_it(storage: Storage) -> None:
@@ -1019,3 +1025,39 @@ def test_reindex_without_the_module_of_the_index_leaves_it(storage: Storage) -> 
         assert db.execute("SELECT count(*) FROM captures").fetchone()[0] == 1
     finally:
         db.close()
+
+
+def _rewrite_fts(index: Path, old: str, new: str) -> None:
+    db = sqlite3.connect(index, isolation_level=None)
+    try:
+        db.execute("PRAGMA writable_schema = ON")
+        db.execute(
+            "UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE name = 'fts'", (old, new)
+        )
+    finally:
+        db.close()
+
+
+def test_search_builds_again_an_index_this_sqlite_cannot_read(storage: Storage) -> None:
+    """An FTS5 table made by a newer SQLite, with an option this one does not know, is
+    found when the index is opened: the index is made again, not a failed search."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    index = storage.root / INDEX_DIR / INDEX_FILE
+    _rewrite_fts(index, "tokenize", "newer_option = 1, tokenize")
+    found = search(storage, "маяк")
+    assert found["total"] == 1 and found["index"]["added"] == 1
+
+
+def test_search_without_the_module_of_the_index_says_so(storage: Storage) -> None:
+    """A SQLite without the module of the index (a Python without FTS5): exit code 4 with
+    the way out, and the index is left for a Python that has it."""
+    capture(storage.root, "channel", [entity("1", "маяк")])
+    search(storage, "маяк")
+    index = storage.root / INDEX_DIR / INDEX_FILE
+    _rewrite_fts(index, "fts5(", "fts9(")
+    inode = index.stat().st_ino
+    with pytest.raises(SearchUnavailable, match="FTS5") as raised:
+        search(storage, "маяк")
+    assert raised.value.exit_code == ExitCode.NEEDS_ACCESS
+    assert index.stat().st_ino == inode
