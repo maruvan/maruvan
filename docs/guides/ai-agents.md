@@ -34,7 +34,7 @@ Which one to choose:
 Chats in a browser, such as claude.ai and chatgpt.com, cannot use Maruvan today. They run
 tools in the cloud, not on your computer, and connect only to MCP servers reachable by an
 HTTPS address, while `maruvan mcp` is a program on your computer that talks over its
-standard input and output. Use a desktop or command-line agent of the same vendor instead:
+standard input and output or [on a local address](#one-server-for-several-clients). Use a desktop or command-line agent of the same vendor instead:
 Claude Code or Claude Desktop, Codex, Kimi Code. A skill archive for Claude.ai is
 **Planned (0.2)**, see the [roadmap](../roadmap.md).
 
@@ -189,6 +189,28 @@ expanded. Maruvan expands `~` in `--storage` itself. Every option of the server 
 Check the connection by asking the agent "Which Maruvan strategies are installed?". It
 calls the `describe` tool and lists them.
 
+### One server for several clients
+
+A client that starts `maruvan mcp` stops it, and its running captures with it, when it
+exits. To keep captures going between sessions, or to share one server between several
+clients, start the server yourself over HTTP:
+
+```bash
+maruvan mcp --transport http --storage ~/archive
+```
+
+It listens on `http://127.0.0.1:6786/mcp`, only on your computer, and every request needs
+the token of this run, which changes on each start. Claude Code reads it with a headers
+helper:
+
+```bash
+claude mcp add-json maruvan '{"type": "http", "url": "http://127.0.0.1:6786/mcp", "headersHelper": "maruvan mcp --print-headers --port 6786"}'
+```
+
+Other clients that take an address and headers need
+`Authorization: Bearer TOKEN`, where `maruvan mcp --print-headers` prints the token; set it
+again after each restart of the server. See [MCP over HTTP](../reference/mcp.md#over-http).
+
 ### Claude Code
 
 The plugin brings the skill, the MCP server and three commands. It needs the development
@@ -270,8 +292,8 @@ Install the skill into `~/.agents/skills/maruvan`, see
 ### ChatGPT
 
 ChatGPT connects only to remote MCP servers, by an HTTPS address or through a tunnel of its
-business plans, not to programs on your computer. `maruvan mcp` has no network transport
-today, so ChatGPT cannot use it; see [chats in a browser](#chats-in-a-browser). Use
+business plans, not to programs on your computer. `maruvan mcp` listens only on your
+computer, even over HTTP, so ChatGPT cannot use it; see [chats in a browser](#chats-in-a-browser). Use
 [Codex](#openai-codex) instead.
 
 ### Kimi Code
