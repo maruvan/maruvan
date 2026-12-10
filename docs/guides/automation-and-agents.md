@@ -1,5 +1,7 @@
 # Automation and AI agents
 
+[Русская версия](../ru/guides/automation-and-agents.md)
+
 Maruvan is built to run without a person at the keyboard: from cron, from CI, from a
 script of an archiving campaign or from an AI agent. The rules are the same everywhere:
 
@@ -250,7 +252,7 @@ deletes data or touches credentials. Details: [MCP server](../reference/mcp.md).
 ### The Claude Code plugin
 
 The `maruvan` plugin for Claude Code (development version of 0.2) bundles the skill, the
-MCP server and two commands. It needs Maruvan 0.2 or newer with the `mcp` extra on `PATH`
+MCP server and three commands. It needs Maruvan 0.2 or newer with the `mcp` extra on `PATH`
 and does not install it. Until 0.2 is on PyPI, try it from a checkout: `uv sync`, then
 `. .venv/bin/activate`, so that the checkout's `maruvan` comes first on `PATH`, then
 `claude --plugin-dir integrations/agent/plugin` from the same shell. Installing it from

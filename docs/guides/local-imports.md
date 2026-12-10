@@ -1,5 +1,7 @@
 # Local imports: Google Takeout and mail
 
+[Русская версия](../ru/guides/local-imports.md)
+
 Two strategies read files you already have instead of a link:
 
 - `import.google.takeout` imports a Google account export (Google Takeout).

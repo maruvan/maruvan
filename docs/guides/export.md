@@ -1,5 +1,7 @@
 # Export
 
+[Русская версия](../ru/guides/export.md)
+
 Every capture is already a BagIt bag in open formats: you can copy its folder from the
 storage as it is. `maruvan export` packs a capture into one file for sharing, for a web
 archive player or for data analysis, or builds a static HTML view that opens in any
