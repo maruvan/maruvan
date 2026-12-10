@@ -11,7 +11,7 @@ The documentation follows release `0.1.2`. Features that are not released yet ar
 | I want to… | Read |
 |---|---|
 | Install Maruvan and save my first resource | [Installation](getting-started/installation.md), then [Quickstart](getting-started/quickstart.md) |
-| Save a particular kind of resource | [Guides](guides/README.md) |
+| Save a particular kind of resource | [Guides](guides/README.md) ([in Russian](ru/guides/README.md)) |
 | Look up a command, an option or a field | [Reference](reference/README.md) |
 | Understand how Maruvan thinks about resources and archives | [Concepts](#concepts) |
 | Connect Maruvan to Claude, Codex, Kimi, MiniMax, ZCode or another AI agent | [Connect Maruvan to AI agents](guides/ai-agents.md) ([in Russian](ru/guides/ai-agents.md)) |
@@ -31,7 +31,8 @@ The documentation follows release `0.1.2`. Features that are not released yet ar
 ### Guides
 
 Task-oriented pages, one per kind of source. Each says which strategy to choose, shows a
-project file, the options that matter and what ends up in the package.
+project file, the options that matter and what ends up in the package. All guides are also
+[in Russian](ru/guides/README.md).
 
 - [Websites and web pages](guides/websites.md) — `web.site.http`, `web.page.browser`,
   `cms.wordpress.api`

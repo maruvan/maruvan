@@ -1,5 +1,7 @@
 # Websites and web pages
 
+[Русская версия](../ru/guides/websites.md)
+
 Two strategies save the web, and a third saves the data of WordPress sites:
 
 - `web.site.http` crawls a website over HTTP, without JavaScript. It follows links and

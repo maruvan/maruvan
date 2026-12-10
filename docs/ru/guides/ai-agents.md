@@ -1,5 +1,9 @@
 # Подключение Maruvan к ИИ-агентам
 
+Это перевод английской страницы [Connect Maruvan to AI agents](../../guides/ai-agents.md),
+она — источник. Ссылки на руководства ведут на их переводы, на остальные страницы — на
+английские.
+
 Это руководство подключает Maruvan к ИИ-агентам: Claude (Claude Code, Claude Desktop),
 OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому другому агенту, который
 запускает команды или работает по протоколу [Model Context Protocol](https://modelcontextprotocol.io/)
@@ -7,11 +11,8 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 с Maruvan за вас: распознаёт ссылку, показывает варианты и оценку, ждёт вашего «да»,
 делает снимок и говорит, где лежит пакет.
 
-Это перевод английской страницы [Connect Maruvan to AI agents](../../guides/ai-agents.md),
-она — источник. Остальные ссылки ведут на английские страницы документации.
-
 Машинный интерфейс, на котором всё держится (вывод JSON, события, коды выхода), описан
-в [Automation and AI agents](../../guides/automation-and-agents.md) и в
+в руководстве [Автоматизация и ИИ-агенты](automation-and-agents.md) и в
 [справке по машинному интерфейсу](../../reference/machine-interface.md).
 
 ## Три способа подключения
@@ -168,7 +169,7 @@ MCP-клиент запускает `maruvan mcp` и общается с ним 
   сервера, а многие клиенты запускают серверы без переменных вашей оболочки. Если проект
   использует пароль приложения или API-ключ, задайте в настройках клиента
   `MARUVAN_CRED_<NAME>_FILE` — путь к файлу с секретом. Сам секрет в настройки клиента
-  не пишите; см. [Logins and client certificates](../../guides/logins-and-certificates.md).
+  не пишите; см. [Вход в аккаунты и клиентские сертификаты](logins-and-certificates.md).
 
 Большинство клиентов принимает такой стандартный блок:
 
@@ -445,7 +446,7 @@ Claude Code работает с их моделями. Maruvan не зависи
 вход, агент называет команду, и вы запускаете её в своём терминале, например
 `maruvan auth login browser --label work --url https://example.org/login`. Затем проект
 ссылается на учётные данные (`browser_profile:work`). См.
-[Logins and client certificates](../../guides/logins-and-certificates.md).
+[Вход в аккаунты и клиентские сертификаты](logins-and-certificates.md).
 
 **Только поиск и чтение.** Для агента, который должен только искать и читать по архиву,
 запустите сервер с `--read-only`. Вторая запись, например `maruvan-read` с
@@ -486,7 +487,7 @@ Claude Code работает с их моделями. Maruvan не зависи
 
 ## См. также
 
-- [Automation and AI agents](../../guides/automation-and-agents.md) — вывод JSON, события,
+- [Автоматизация и ИИ-агенты](automation-and-agents.md) — вывод JSON, события,
   коды выхода, скрипты и CI.
 - [MCP server](../../reference/mcp.md) — инструменты, подтверждение, задания, поиск.
 - [Command line: `maruvan mcp`](../../reference/cli.md#maruvan-mcp)

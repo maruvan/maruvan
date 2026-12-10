@@ -1,5 +1,7 @@
 # Interrupted and large captures
 
+[Русская версия](../ru/guides/large-captures.md)
+
 A big site, a bucket with millions of keys or a channel with years of messages takes hours
 or days. This page covers how to estimate a capture, stop and resume it, limit it, look
 inside a running crawl and keep big files manageable.
