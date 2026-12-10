@@ -174,7 +174,9 @@ checkout into your skills folder:
 cp -r integrations/agent/skill ~/.claude/skills/maruvan
 ```
 
-See [Automation and AI agents](../guides/automation-and-agents.md#the-agent-skill).
+See [Automation and AI agents](../guides/automation-and-agents.md#the-agent-skill). Skill
+folders of other agents (Codex, Kimi Code, ZCode, Gemini CLI) and the MCP server are in
+[connect Maruvan to AI agents](../guides/ai-agents.md).
 
 ## Where Maruvan keeps data
 

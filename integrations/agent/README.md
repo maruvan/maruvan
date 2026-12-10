@@ -33,7 +33,9 @@ cp -r integrations/agent/skill ~/.claude/skills/maruvan
 ```
 
 Поле `name` в `SKILL.md` — `maruvan`, поэтому папка установленного скилла называется так же.
-Архив для Claude.ai появится в релизе 0.2 (FR-AGT-31).
+Архив для Claude.ai появится в релизе 0.2 (FR-AGT-31). Папки скиллов других агентов
+(Codex, Kimi Code, ZCode, Gemini CLI) и подключение MCP-сервера к ним описаны в
+[Подключение Maruvan к ИИ-агентам](../../docs/ru/guides/ai-agents.md).
 
 ## Плагин Claude Code
 

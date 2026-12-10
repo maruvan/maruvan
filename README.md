@@ -154,7 +154,9 @@ The **agent skill** in [`integrations/agent/skill/`](integrations/agent/skill/SK
 teaches Claude and other agents that support Agent Skills to archive on request in plain
 words: recognize the link, show the options and the estimate, wait for a yes, run the
 capture and report what was saved. The skill reads strategies from `describe` instead of
-listing them, and tests keep it in step with the CLI.
+listing them, and tests keep it in step with the CLI. How to connect Claude Code, Claude
+Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI and other agents:
+[Connect Maruvan to AI agents](docs/guides/ai-agents.md).
 
 ### External tools
 

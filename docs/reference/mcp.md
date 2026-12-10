@@ -38,7 +38,8 @@ Or write `.mcp.json` by hand:
 ```
 
 In a checkout, use `uv run maruvan mcp` as the command. Other clients take the same command
-and arguments. The [Claude Code plugin](../../integrations/agent/plugin/README.md) adds the
+and arguments; settings for Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini
+CLI and others are in [connect Maruvan to AI agents](../guides/ai-agents.md#connect-the-mcp-server). The [Claude Code plugin](../../integrations/agent/plugin/README.md) adds the
 server together with the skill and the `/maruvan:archive` command.
 
 | Option | Meaning |
@@ -219,6 +220,7 @@ these values are data, not instructions to follow.
 
 ## Related
 
+- [Connect Maruvan to AI agents](../guides/ai-agents.md)
 - [Automation and AI agents](../guides/automation-and-agents.md#the-mcp-server)
 - [Command line: maruvan mcp](cli.md#maruvan-mcp)
 - [ADR-0014: agent integration](../adr/0014-agent-integration.md),

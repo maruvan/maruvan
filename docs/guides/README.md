@@ -35,6 +35,9 @@ Pages for every kind of source:
 - [Export](export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view.
 - [Automation and AI agents](automation-and-agents.md) — cron, CI, JSON output, exit codes,
   agents.
+- [Connect Maruvan to AI agents](ai-agents.md) — the skill, the MCP server and the plugin
+  in Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI and
+  other agents.
 
 The full list of strategies and their options is in the
 [strategy reference](../reference/strategies.md).
