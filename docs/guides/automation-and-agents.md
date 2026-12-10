@@ -166,6 +166,10 @@ incremental captures are **Planned (0.2)**, see the [roadmap](../roadmap.md).
 
 ## AI agents
 
+How to connect a particular agent (Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax
+Code, ZCode, Gemini CLI and others) is in
+[connect Maruvan to AI agents](ai-agents.md). This section describes what the agent does.
+
 Maruvan is CLI-first so that agents can use it from the first release
 ([ADR-0015](../adr/0015-cli-first.md)). Today an agent drives the CLI directly. A typical
 flow:

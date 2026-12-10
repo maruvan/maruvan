@@ -14,6 +14,7 @@ The documentation follows release `0.1.2`. Features that are not released yet ar
 | Save a particular kind of resource | [Guides](guides/README.md) |
 | Look up a command, an option or a field | [Reference](reference/README.md) |
 | Understand how Maruvan thinks about resources and archives | [Concepts](#concepts) |
+| Connect Maruvan to Claude, Codex, Kimi, MiniMax, ZCode or another AI agent | [Connect Maruvan to AI agents](guides/ai-agents.md) |
 | Drive Maruvan from a script, CI or an AI agent | [Automation and AI agents](guides/automation-and-agents.md), [Machine interface](reference/machine-interface.md) |
 | Fix a bug, add a strategy or write a plugin | [Development](development/README.md) |
 | Know what comes next | [Roadmap](roadmap.md) |
@@ -48,6 +49,9 @@ project file, the options that matter and what ends up in the package.
 - [Export](guides/export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view
 - [Automation and AI agents](guides/automation-and-agents.md) — cron, CI, JSON output,
   exit codes, the agent skill
+- [Connect Maruvan to AI agents](guides/ai-agents.md) — the skill, the MCP server and the
+  plugin in Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI
+  and other agents
 
 ### Concepts
 
