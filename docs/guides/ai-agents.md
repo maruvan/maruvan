@@ -17,7 +17,7 @@ The machine interface behind it (JSON output, events, exit codes) is described i
 
 | Way | What the agent gets | Works in | Release |
 |---|---|---|---|
-| [Agent skill](#install-the-agent-skill) and the CLI | Instructions in the [Agent Skills](https://agentskills.io/) format; the agent runs `maruvan` commands in a shell and reads their `--json` output | Agents with a shell on your computer: Claude Code, Codex, Kimi Code, ZCode, Gemini CLI and others | 0.1 |
+| [Agent skill](#install-the-agent-skill) and the CLI | Instructions in the [Agent Skills](https://agentskills.io/) format; the agent runs `maruvan` commands in a shell and reads their `--json` output | Agents with a shell on your computer: Claude Code, Codex, Kimi Code, ZCode, Gemini CLI and others; [Claude.ai](#claudeai) in its sandbox | 0.1; Claude.ai: development version of 0.2 |
 | [MCP server](#connect-the-mcp-server) | Tools: `describe`, `detect`, `create_project`, `run_project`, `job_status`, `search` and [more](../reference/mcp.md#tools). The server enforces the order of steps and asks you before a capture | MCP clients that start local servers: Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI, Cursor and others | Development version of 0.2 |
 | [Claude Code plugin](#claude-code) | The skill, the MCP server and the `/maruvan:archive`, `/maruvan:archive-status` and `/maruvan:archive-search` commands in one install | Claude Code | Development version of 0.2 |
 
@@ -31,12 +31,16 @@ Which one to choose:
 
 ### Chats in a browser
 
-Chats in a browser, such as claude.ai and chatgpt.com, cannot use Maruvan today. They run
-tools in the cloud, not on your computer, and connect only to MCP servers reachable by an
-HTTPS address, while `maruvan mcp` is a program on your computer that talks over its
-standard input and output. Use a desktop or command-line agent of the same vendor instead:
-Claude Code or Claude Desktop, Codex, Kimi Code. A skill archive for Claude.ai is
-**Planned (0.2)**, see the [roadmap](../roadmap.md).
+Chats in a browser, such as claude.ai and chatgpt.com, cannot reach Maruvan on your
+computer. They run tools in the cloud and connect only to MCP servers reachable by an HTTPS
+address, while `maruvan mcp` is a program on your computer that talks over its standard
+input and output. Two ways remain:
+
+- **Claude.ai with code execution** runs the skill in its own sandbox in the cloud: Claude
+  installs Maruvan there, saves what the sandbox can reach and gives you the file to
+  download. Small public captures only, see [Claude.ai](#claudeai).
+- For anything else, use a desktop or command-line agent of the same vendor: Claude Code
+  or Claude Desktop, Codex, Kimi Code.
 
 ## Before you start
 
@@ -146,6 +150,45 @@ With the skill, the CLI does not ask before a download: `maruvan run` starts at 
 agent asks you because the skill tells it to. Keep your agent's approval of commands on for
 `maruvan run`, or add the MCP server, which asks you itself (see
 [confirmation before a capture](#confirmation-before-a-capture)).
+
+### Claude.ai
+
+Claude.ai takes a skill as a ZIP archive with the skill folder inside. Build it from the
+checkout:
+
+```bash
+uv run python scripts/build_skill_archive.py
+```
+
+It writes `build/maruvan-skill-VERSION.zip`. The archive holds the same files as the
+folder, with a shorter description, because Claude.ai takes up to 200 characters.
+Archives attached to the releases on GitHub are **Planned (0.2)**.
+
+1. Turn on code execution and network access in Claude.ai: Settings, Capabilities. On Team
+   and Enterprise plans, the owner of the organization sets them. With access to package
+   managers only, Claude can install Maruvan but cannot reach the sites you want to save:
+   add their domains or allow all domains.
+2. Upload the archive: Customize, Skills. Turn the skill on.
+3. Ask in a chat, for example "save this page" with a link. Claude installs Maruvan from
+   PyPI in its sandbox, shows the plan, waits for your yes, captures, verifies and gives
+   you a WACZ or a ZIP to download.
+
+The sandbox is not your computer, and the skill knows it
+([`references/sandbox.md`](../../integrations/agent/skill/references/sandbox.md)):
+
+- Claude.ai lets you download files of up to 30 MB, so Claude limits the size of every
+  capture. Large captures belong on your computer.
+- Logins do not work: the sandbox has no browser profiles, Telegram sessions or passwords.
+  Never paste a password, a code or cookies into the chat.
+- Browser recording, PST mailboxes and Telegram through an account need your computer.
+  Files you upload to the chat, such as an mbox or a Google Takeout export, can be imported.
+- The sandbox and its copy of the capture disappear: the downloaded file is your archive.
+  An interrupted capture cannot be continued in another chat.
+
+The [Skills API](https://platform.claude.com/docs/en/build-with-claude/skills-guide) of
+the Claude API takes the same archive. Its code execution has no network access, so there
+the skill can only write a project file for you to run on your computer. For captures,
+use Claude Managed Agents with an environment that reaches PyPI and the sites.
 
 ## Connect the MCP server
 

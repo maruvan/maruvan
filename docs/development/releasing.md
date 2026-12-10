@@ -169,7 +169,14 @@ keyring. Never put a token in a project file, a script or a commit.
    uv export --package maruvan --all-extras --no-dev --format cyclonedx1.5 --preview-features sbom-export -q -o /tmp/maruvan-0.1.1.cdx.json
    ```
 
-   After step 3, attach it to a GitHub release of the tag.
+   Build the archive of the agent skill for Claude.ai and the Claude API (FR-AGT-31) the
+   same way:
+
+   ```bash
+   uv run python scripts/build_skill_archive.py -o /tmp/maruvan-skill-0.1.1.zip
+   ```
+
+   After step 3, attach both files to a GitHub release of the tag.
 
 2. Upload the packages in the order of their dependencies, so that every pin can be
    resolved as soon as its package appears:
@@ -209,6 +216,11 @@ keyring. Never put a token in a project file, a script or a commit.
    ```bash
    maruvan describe --json
    ```
+
+   Check the skill archive of the release on Claude.ai (AC-18, FR-AGT-31): upload it with
+   code execution and network access on, and ask to save a small public page. Claude must
+   install this version from PyPI in its sandbox, ask before the download and give a file
+   to download.
 
 5. Start the next development version, for example `0.2.0.dev0`, in a new pull request
    (step 1 of the preparation).
