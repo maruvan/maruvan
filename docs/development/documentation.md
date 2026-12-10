@@ -44,6 +44,15 @@ guide.
 User pages may link to the design documents for background; mark such links
 "in Russian".
 
+Russian translations of user pages live under `docs/ru/` at the same path as the English
+page: `docs/ru/guides/ai-agents.md` translates `docs/guides/ai-agents.md`. The English page
+is the source. A translation says so at the top, links to its source and to English pages
+for everything not translated. Change both pages in the same change; when you cannot
+translate a change, mark the outdated part of the translation. The English page links to
+its translation under its H1. Translated pages today:
+
+- [Connect Maruvan to AI agents](../ru/guides/ai-agents.md)
+
 ## Generated pages
 
 Some pages are built from the code, so they cannot drift from it.
@@ -149,6 +158,6 @@ not commitments:
 - **More generated reference.** The CLI reference can be generated from the Typer app, and
   the project file reference from the `project` schema, the way the strategy reference is
   generated today.
-- **Translations.** A Russian translation can mirror the tree under `docs/ru/`, with the
-  English pages as the source. Generated pages would be generated for each language from
-  the `ru` and `en` texts of the strategies.
+- **Translations.** The Russian translation under `docs/ru/` (see [Language](#language))
+  can grow to mirror the whole tree, with the English pages as the source. Generated pages
+  would be generated for each language from the `ru` and `en` texts of the strategies.

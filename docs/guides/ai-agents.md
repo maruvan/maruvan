@@ -1,5 +1,7 @@
 # Connect Maruvan to AI agents
 
+[Русская версия](../ru/guides/ai-agents.md)
+
 This guide connects Maruvan to AI agents: Claude (Claude Code, Claude Desktop), OpenAI
 Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI and any other agent that runs commands or
 speaks the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP). Then you ask in

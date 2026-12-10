@@ -14,7 +14,7 @@ The documentation follows release `0.1.2`. Features that are not released yet ar
 | Save a particular kind of resource | [Guides](guides/README.md) |
 | Look up a command, an option or a field | [Reference](reference/README.md) |
 | Understand how Maruvan thinks about resources and archives | [Concepts](#concepts) |
-| Connect Maruvan to Claude, Codex, Kimi, MiniMax, ZCode or another AI agent | [Connect Maruvan to AI agents](guides/ai-agents.md) |
+| Connect Maruvan to Claude, Codex, Kimi, MiniMax, ZCode or another AI agent | [Connect Maruvan to AI agents](guides/ai-agents.md) ([in Russian](ru/guides/ai-agents.md)) |
 | Drive Maruvan from a script, CI or an AI agent | [Automation and AI agents](guides/automation-and-agents.md), [Machine interface](reference/machine-interface.md) |
 | Fix a bug, add a strategy or write a plugin | [Development](development/README.md) |
 | Know what comes next | [Roadmap](roadmap.md) |
@@ -109,6 +109,7 @@ docs/
 ├── reference/             exact facts: CLI, project file, strategies, machine interface
 ├── development/           for contributors and plugin authors
 ├── roadmap.md             what is built and what is planned
+├── ru/                    Russian translations of user pages, same paths as in English
 ├── 01-concept.md          design documents (Russian)
 ├── 02-technical-specification.md
 ├── 03-strategies.md
