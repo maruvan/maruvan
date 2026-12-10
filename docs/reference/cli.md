@@ -486,8 +486,10 @@ with code 4 and the install hint.
 
 ## maruvan mcp
 
-Run the MCP server for AI agents over stdio: an MCP client such as Claude Code starts the
-command and talks to it on stdin and stdout. New in the development version of 0.2; needs
+Run the MCP server for AI agents. Over stdio, an MCP client such as Claude Code starts the
+command and talks to it on stdin and stdout; over HTTP, the server listens on a loopback
+address until Ctrl+C and every request needs the token of the run. New in the development
+version of 0.2; needs
 the `mcp` extra (in a checkout, `uv sync` installs it; from PyPI
 `uv tool install "maruvan[mcp]>=0.2"` once 0.2 is released, **Planned (0.2)**). Tools,
 confirmation of captures and jobs: [MCP server](mcp.md).
@@ -496,14 +498,22 @@ confirmation of captures and jobs: [MCP server](mcp.md).
 maruvan mcp --storage ~/archive
 ```
 
+```bash
+maruvan mcp --transport http --port 6786 --storage ~/archive
+```
+
 | Option | Meaning |
 |---|---|
 | `--storage DIR` | Storage root (or `MARUVAN_STORAGE`) |
 | `--read-only` | Only the tools that read |
 | `--max-jobs N` | Captures that run at the same time (default 2) |
 | `--require-elicitation` | Start a capture only after the user answers the server's own question; refuse in a client without elicitation |
-| `--transport stdio` | The only transport; `http` exits with code 2 (**Planned (0.2)**) |
-| `--json` | Errors before the server starts as JSON |
+| `--transport stdio\|http` | `stdio` (default) or `http` on a local address; see [MCP over HTTP](mcp.md#over-http) |
+| `--host ADDRESS` | `http`: loopback address, `127.0.0.1` (default) or `::1`; others exit with code 2 |
+| `--port N` | `http`: port, default 6786; `0` picks a free one; a port in use exits with code 6 |
+| `--token-file PATH` | `http`: file for the token of the run (mode 0600, removed on stop); default `mcp-http-PORT.token` in the user runtime folder |
+| `--print-headers` | Print `{"Authorization": "Bearer TOKEN"}` of the HTTP server on `--port` (or of `--token-file`) and exit, for a client's headers helper; exit code 8 when it does not run |
+| `--json` | Errors before the server starts as JSON; with `http`, one line with `url`, `token_file`, `headers_command` and `pid` when the server is ready |
 
 Without the `mcp` extra the command exits with code 4 and the install hint.
 

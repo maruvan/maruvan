@@ -276,8 +276,10 @@ skill. See the [plugin README](../../integrations/agent/plugin/README.md) and
 
 See [ADR-0014](../adr/0014-agent-integration.md):
 
-- a skill archive for Claude.ai and a local HTTP transport for the MCP server —
-  **Planned (0.2)**.
+- a skill archive for Claude.ai — **Planned (0.2)**.
+
+The MCP server also runs [over HTTP](../reference/mcp.md#over-http) on a local address,
+for clients that share one server.
 
 ## Related
 

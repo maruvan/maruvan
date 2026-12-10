@@ -20,8 +20,8 @@ server):
 uv tool install "maruvan[mcp]>=0.2"
 ```
 
-An MCP client starts the server and talks to it on stdin and stdout. Add it to Claude Code
-for the current project:
+An MCP client starts the server and talks to it on stdin and stdout (or connects to it
+[over HTTP](#over-http)). Add it to Claude Code for the current project:
 
 ```bash
 claude mcp add --scope project maruvan -- maruvan mcp
@@ -48,10 +48,73 @@ server together with the skill and the `/maruvan:archive` command.
 | `--read-only` | Only the tools that read: no detection, no new projects, no captures, no exports |
 | `--max-jobs N` | Captures that run at the same time; 2 by default |
 | `--require-elicitation` | Start a capture only after the user answers the server's own question: a client without elicitation gets exit code 2 instead of its approval of the call counting (the Claude Code plugin starts the server so) |
-| `--transport stdio` | The only transport today. A local HTTP transport with a token is **Planned (0.2)** |
-| `--json` | Errors before the server starts as JSON on stdout |
+| `--transport stdio\|http` | `stdio` (default): the client starts the server. `http`: the server listens on a local address; see [Over HTTP](#over-http) |
+| `--host ADDRESS` | `http`: a loopback address, `127.0.0.1` (default) or `::1`; any other address is refused with exit code 2 |
+| `--port N` | `http`: the port, 6786 by default; `0` picks a free one |
+| `--token-file PATH` | `http`: where the token of the run is written; see [Over HTTP](#over-http) |
+| `--print-headers` | Print the `Authorization` header of the HTTP server on `--port` (or of `--token-file`) as JSON and exit; exit code 8 when no such server runs |
+| `--json` | Errors before the server starts as JSON on stdout; with `http`, also the address of the server |
 
 Without the extra, `maruvan mcp` exits with code 4 and says how to install it.
+
+### Over HTTP
+
+With `--transport http` the server runs on its own, in a terminal or as a service, until
+Ctrl+C or SIGTERM. Clients connect to it by its address, and several clients can share it:
+a capture started from one session goes on after the session ends, and `list_jobs` and
+`job_status` show it to the next one.
+
+```bash
+maruvan mcp --transport http --storage ~/archive
+```
+
+```text
+MCP server at http://127.0.0.1:6786/mcp (Ctrl+C stops it)
+token of this run: /run/user/1000/maruvan/mcp-http-6786.token (only you can read it)
+headers for a client: maruvan mcp --print-headers --port 6786
+```
+
+The server listens only on this computer and checks every request:
+
+- **Token.** Every start makes a new random token and writes it to a file only you can
+  read (mode 0600): in the user runtime folder, `mcp-http-PORT.token`, or at
+  `--token-file`. A request needs `Authorization: Bearer TOKEN`, or gets 401. The file is
+  removed when the server stops; the next start makes a new token.
+- **Host.** The `Host` header must name the server, by its address (`127.0.0.1:PORT`) or
+  as `localhost:PORT`, or the request gets 421: a web page whose domain points to your computer (DNS
+  rebinding) cannot reach the server.
+- **Origin.** A request from a web page (`Origin` of any other site or port) gets 403.
+
+With `--json`, the server prints one line on stdout when it is ready, for a program that
+starts it:
+
+```json
+{"transport": "http", "url": "http://127.0.0.1:6786/mcp", "token_file": "/run/user/1000/maruvan/mcp-http-6786.token", "headers_command": "maruvan mcp --print-headers --port 6786", "pid": 4242}
+```
+
+Since the token changes on every start, give the client a command that reads it rather
+than the token itself. Claude Code runs such a command (`headersHelper`) on every
+connection:
+
+```json
+{
+  "mcpServers": {
+    "maruvan": {
+      "type": "http",
+      "url": "http://127.0.0.1:6786/mcp",
+      "headersHelper": "maruvan mcp --print-headers --port 6786"
+    }
+  }
+}
+```
+
+Claude Code runs the helper in a shell, so `maruvan` must be on `PATH`, or give its full
+path. For a `.mcp.json` of a project, it runs the helper after you trust the project
+folder. A client that takes only fixed headers needs the token again after each restart of
+the server: `maruvan mcp --print-headers` prints it.
+
+Plans, jobs and the question before a capture work as over stdio. When the server stops, it
+cancels the running captures, which keep their resumable state.
 
 ## Tools
 
@@ -161,8 +224,9 @@ masking as the command line.
   ended keeps its own state: `completed` stays `completed`.
 - One run per project of a collection at a time; a second one gets exit code 6.
 
-Jobs live in the memory of the server. When the client closes the connection, the server
-cancels running captures, which keep their resumable state. When the server ends without
+Jobs live in the memory of the server. Over stdio, when the client closes the connection,
+the server cancels running captures, which keep their resumable state; over HTTP, jobs
+live until the server stops, whatever the sessions of the clients do. When the server ends without
 that, killed or crashed, each capture notices it and stops the same way. A server
 started again does not know the jobs of the previous one: `list_captures` shows their
 interrupted captures, and the next `run_project` continues them. A persistent job queue
