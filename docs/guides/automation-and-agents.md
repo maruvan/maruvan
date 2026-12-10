@@ -225,6 +225,11 @@ or strategy the CLI does not have. Test requests with the acceptance criteria ar
 [`integrations/agent/evals/evals.yaml`](../../integrations/agent/evals/evals.yaml); see
 [`integrations/agent/README.md`](../../integrations/agent/README.md) (in Russian).
 
+For Claude.ai and the Claude API, build the skill as a ZIP with
+`uv run python scripts/build_skill_archive.py` and upload it (development version of 0.2,
+see [AI agents](ai-agents.md#claudeai) and [ADR-0031](../adr/0031-skill-archive.md), in
+Russian).
+
 ### The MCP server
 
 Agents without a command line, and clients that prefer tools to shell commands, use the
@@ -276,8 +281,7 @@ skill. See the [plugin README](../../integrations/agent/plugin/README.md) and
 
 See [ADR-0014](../adr/0014-agent-integration.md):
 
-- a skill archive for Claude.ai and a local HTTP transport for the MCP server —
-  **Planned (0.2)**.
+- a local HTTP transport for the MCP server — **Planned (0.2)**.
 
 ## Related
 

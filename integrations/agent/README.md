@@ -33,7 +33,18 @@ cp -r integrations/agent/skill ~/.claude/skills/maruvan
 ```
 
 Поле `name` в `SKILL.md` — `maruvan`, поэтому папка установленного скилла называется так же.
-Архив для Claude.ai появится в релизе 0.2 (FR-AGT-31). Папки скиллов других агентов
+Для Claude.ai и Claude API скилл собирается в архив ZIP
+([ADR-0031](../../docs/adr/0031-skill-archive.md), FR-AGT-31):
+
+```bash
+uv run python scripts/build_skill_archive.py
+```
+
+Архив `build/maruvan-skill-ВЕРСИЯ.zip` содержит папку `maruvan/` с файлами скилла, которые
+хранит git. Отличие одно: `description` в `SKILL.md` архива — это
+`metadata.short-description` (Claude.ai принимает до 200 символов). Как вести себя в
+песочнице Claude.ai или Managed Agents, скилл читает в `references/sandbox.md`.
+`tests/test_skill_archive.py` проверяет архив. Папки скиллов других агентов
 (Codex, Kimi Code, ZCode, Gemini CLI) и подключение MCP-сервера к ним описаны в
 [Подключение Maruvan к ИИ-агентам](../../docs/ru/guides/ai-agents.md).
 
