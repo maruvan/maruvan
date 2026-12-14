@@ -35,11 +35,23 @@ class Emitter:
 
     def __init__(self, sink: Sink | None = None, *, job_id: str | None = None) -> None:
         self._sink = sink
+        self._listeners: list[Sink] = []
         self.job_id = job_id
         self.project: str | None = None
 
+    def listen(self, sink: Sink) -> Callable[[], None]:
+        """Pass every event to ``sink`` too, such as the job record of the catalog; returns
+        the function that stops it."""
+        self._listeners.append(sink)
+
+        def stop() -> None:
+            if sink in self._listeners:
+                self._listeners.remove(sink)
+
+        return stop
+
     def emit(self, event: str, **fields: Any) -> None:
-        if self._sink is None:
+        if self._sink is None and not self._listeners:
             return
         record: dict[str, Any] = {"ts": utc_now(), "event": event}
         if self.job_id is not None:
@@ -47,7 +59,10 @@ class Emitter:
         if self.project is not None:
             record["project"] = self.project
         record.update({key: value for key, value in fields.items() if value is not None})
-        self._sink(record)
+        if self._sink is not None:
+            self._sink(record)
+        for listener in list(self._listeners):
+            listener(record)
 
     def progress(
         self,

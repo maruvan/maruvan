@@ -21,6 +21,7 @@ and the capture folder when it starts.
 
 ```text
 <storage-root>/
+├── maruvan.db                             catalog: projects, captures, jobs (SQLite)
 ├── search/                                search index, built again when deleted
 └── collections/
     └── <collection>/                      default: "default"
@@ -64,10 +65,23 @@ share reports. While that copy exists, searches use it; once SQLite can change t
 the storage again (Maruvan begins a change and rolls it back, writing nothing), the storage
 takes over and the copy is removed. The cache folder can be deleted at any time.
 
+`maruvan.db` is the catalog of the storage (development version of 0.2,
+[ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian): a SQLite database in WAL mode,
+with `maruvan.db-wal` and `maruvan.db-shm` beside it while it is open. It lists the
+projects and captures, made from the folders, and keeps the jobs: every registered
+`maruvan run`, with its state and events (see [`maruvan jobs`](cli.md#maruvan-jobs-list)).
+The projects and captures are built again by [`maruvan reindex`](cli.md#maruvan-reindex);
+the jobs are history that the folders do not hold, so deleting the file loses them, and
+nothing else. A damaged catalog is moved to `maruvan.db.damaged-<time>` and made again.
+When the storage cannot be written, the catalog lives in the user cache, as the search
+index does: `catalog/<key>/maruvan.db` under the cache folder of Maruvan. A catalog made
+by a newer Maruvan is not opened: commands that need it exit with code 8, and a run warns
+and captures without recording its job.
+
 **Planned (0.2):** the full layout of the
-[specification](../02-technical-specification.md) (section 9.1, in Russian) adds a catalog
-database `maruvan.db` with backups and shared `blobs/` for deduplication across captures,
-and `trash/`. See the [roadmap](../roadmap.md).
+[specification](../02-technical-specification.md) (section 9.1, in Russian) adds backups of
+the catalog, shared `blobs/` for deduplication across captures, and `trash/`. See the
+[roadmap](../roadmap.md).
 
 `exports/` holds the exports made by the `export_capture` tool of the
 [MCP server](mcp.md); `maruvan export` writes where `-o` says, or in the current folder.

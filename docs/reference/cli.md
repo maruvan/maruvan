@@ -251,6 +251,11 @@ What `run` does:
    choice into the stored copy.
 4. Resumes an interrupted capture of the project if there is one, or starts a new one.
 5. Writes the package to a `.partial` folder and renames it when done.
+6. Records the run as a job in the catalog of the storage, `maruvan.db` (development
+   version of 0.2): its state, events and capture, see [`maruvan jobs`](#maruvan-jobs-list).
+   With `--progress json` the events carry its `job_id`. A catalog that cannot be written is
+   a warning; the capture goes on without it. Dry runs and runs with `--no-register` are not
+   jobs.
 
 Exit codes: 0 complete; 3 partial (the capture stopped early, for example at a limit; see
 `coverage` in the manifest); 4 a required external tool is missing; 5 invalid project;
@@ -275,6 +280,61 @@ estimate, then run again with `--yes`. `--yes` also skips the dry runs. Projects
 size estimate, such as most websites, do not count towards the bytes.
 
 `--dry-run` on a folder prints one plan per project in `runs` and never asks.
+
+## maruvan jobs list
+
+List the jobs of the storage, the newest first. New in the development version of 0.2
+([ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian). Every `maruvan run` that
+registers its project is a job, also the captures started by the [MCP server](mcp.md),
+under the same `job_id` as there.
+
+```bash
+maruvan jobs list
+maruvan jobs list --state running --json
+```
+
+| Option | Meaning |
+|---|---|
+| `--state STATE` | Only jobs in this state; repeat for several: `running`, `completed`, `partial`, `failed`, `cancelled`, `interrupted` (`queued` is planned) |
+| `--project NAME` | Only jobs of this project, by name or `prj_` id |
+| `--limit N` | At most N jobs (default 50) |
+| `--storage DIR` | Storage root |
+| `--json` | `catalog` (the path of `maruvan.db`) and `jobs`: `job_id`, `kind`, `state`, `project`, `project_id`, `collection`, `exit_code`, `message`, `capture_id`, `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` and more |
+
+A running job holds a lease that its process renews every 10 seconds. When the process
+ends without finishing the job (it was killed, the computer was turned off), the job
+becomes `interrupted` 60 seconds after its last heartbeat. Run the same command again to
+resume the capture.
+
+## maruvan jobs show
+
+Show a job and its last events: state changes, warnings, errors, `info` messages and the
+progress, at most one record every 5 seconds.
+
+```bash
+maruvan jobs show job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `JOB_ID` | The job |
+| `--events N` | How many of the last events to show (default 20) |
+| `--storage DIR` | Storage root |
+| `--json` | The job as in `jobs list`, its `events` (oldest first) and `events_total` |
+
+Exit code 2 when there is no such job.
+
+## maruvan jobs cancel
+
+Stop a running job from another terminal, process or computer that shares the storage.
+
+```bash
+maruvan jobs cancel job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
+```
+
+The run sees the request at its next heartbeat, within about 10 seconds, and stops as on
+Ctrl+C: a resumable capture keeps its state, and the same `maruvan run` continues it. The
+job becomes `cancelled`. Exit code 6 when the job is not running.
 
 ## maruvan captures list
 
@@ -423,11 +483,13 @@ whose full-text table this SQLite cannot open (made by a newer SQLite) is built 
 
 ## maruvan reindex
 
-Build the search index of the storage again from its captures. New in the development
-version of 0.2. Every search brings the index up to date by itself, so this is rarely
-needed: use it when results seem wrong, after a capture was changed by hand (its
-`maruvan.json` kept its time) or to read again captures whose damaged entities file was
-fixed. The captures are not changed.
+Build the catalog and the search index of the storage again from its folders. New in the
+development version of 0.2. The catalog `maruvan.db` lists the projects and captures
+again from the project files and packages; its history of jobs stays, and captures find
+their jobs again. Every search brings the index up to date by itself, so this is rarely
+needed: use it when the catalog or the results seem wrong, after a capture was changed by
+hand (its `maruvan.json` kept its time) or to read again captures whose damaged entities
+file was fixed. The captures are not changed.
 
 ```bash
 maruvan reindex
@@ -436,9 +498,9 @@ maruvan reindex --search-only --json
 
 | Option | Meaning |
 |---|---|
-| `--search-only` | Only the search index. Today it is the only index the command builds; the catalog of projects and captures (planned for 0.2) will be rebuilt too without it |
+| `--search-only` | Only the search index, not the catalog |
 | `--storage DIR` | The storage |
-| `--json` | `exit_code` and `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search) |
+| `--json` | `exit_code`; `catalog`: its `path`, `projects`, `captures` and `errors` (folders it could not read, each with `path` and `error`); `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search) |
 
 The index in use is rebuilt in place: the one in the `search/` folder of the storage, or
 its copy in the user cache for a storage that cannot be written. The rebuild is one
@@ -452,8 +514,10 @@ beside the old one: the new index is written to the SQLite write-ahead log
 (`index.sqlite-wal`) before it replaces the old. A progress line on stderr names the
 capture being read.
 
-Exit codes: 0 when every capture was indexed; 3 when some captures could not be read
-(listed in `errors`; the others are indexed); 6 when another process was updating the
+Exit codes: 0 when every project and capture was read; 3 when some could not be read
+(listed in `errors` of `catalog` or `search`; the others are listed and indexed); 8 when
+the catalog cannot be opened (made by a newer Maruvan, locked by another process for more
+than 30 seconds); 6 when another process was updating the
 index and did not finish within 10 seconds (nothing was changed); 1 when the disk has no
 room for the new index (the index is left as it was); 2 for a storage folder that does not exist;
 4 as in `maruvan search` for an index made by a newer Maruvan, or when the SQLite of this
@@ -596,5 +660,5 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `jobs`, the catalog part of `reindex`, `view`, `tools install` and
-  `tools update`, a scheduler and the server.
+- **Planned (0.2):** the job queue (`run --queue`, `worker`, `jobs watch`, `jobs pause`,
+  `jobs resume`), `view`, `tools install` and `tools update`, a scheduler and the server.

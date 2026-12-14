@@ -17,7 +17,13 @@ unless asked.
   `search.py`: the search index (ADR-0030), SQLite FTS5 in `<storage>/search/` (in the user
   cache for a read-only storage), brought up to date with the finished captures by every
   first page of `maruvan search` and the MCP tools `search` and `get_entity`, rebuilt in
-  place by `maruvan reindex`.
+  place by `maruvan reindex`. `catalog/`: the catalog `<storage>/maruvan.db` (ADR-0032),
+  SQLite through SQLAlchemy 2 Core (no ORM, portable SQL, ADR-0008), Alembic migrations in
+  `catalog/migrations/versions/` applied on open (a new revision also goes into
+  `REVISIONS` of `db.py`; `tests/test_catalog.py` compares migrations and `schema.py`);
+  `jobs.py` records every registered run as a job (`JobRecorder`: an event sink plus a
+  thread for events, heartbeat and cancel), `index.py` the projects and captures, rebuilt
+  by `maruvan reindex`. A catalog error never stops a capture.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous
