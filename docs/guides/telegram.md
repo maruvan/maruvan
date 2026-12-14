@@ -1,5 +1,7 @@
 # Telegram
 
+[Русская версия](../ru/guides/telegram.md)
+
 Two strategies save Telegram:
 
 - `telegram.channel.preview` saves a public channel **without a Telegram account**. It

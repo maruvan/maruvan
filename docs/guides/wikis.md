@@ -1,5 +1,7 @@
 # Wikis
 
+[Русская версия](../ru/guides/wikis.md)
+
 A web copy shows how a wiki looked. A wiki strategy saves what the wiki is made of: the
 source text of every page, its old revisions with authors and dates, uploaded files and,
 where the engine has them, comments. Maruvan talks to the API of the engine as an anonymous

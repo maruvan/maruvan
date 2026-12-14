@@ -46,12 +46,11 @@ User pages may link to the design documents for background; mark such links
 
 Russian translations of user pages live under `docs/ru/` at the same path as the English
 page: `docs/ru/guides/ai-agents.md` translates `docs/guides/ai-agents.md`. The English page
-is the source. A translation says so at the top, links to its source and to English pages
-for everything not translated. Change both pages in the same change; when you cannot
+is the source. A translation says so under its H1, links to its source, to other
+translations, and to English pages for everything not translated; anchors of translated
+pages follow their Russian headings. Change both pages in the same change; when you cannot
 translate a change, mark the outdated part of the translation. The English page links to
-its translation under its H1. Translated pages today:
-
-- [Connect Maruvan to AI agents](../ru/guides/ai-agents.md)
+its translation under its H1. Translated today: all [guides](../ru/guides/README.md).
 
 ## Generated pages
 
