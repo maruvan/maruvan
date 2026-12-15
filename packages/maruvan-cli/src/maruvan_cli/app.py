@@ -30,6 +30,7 @@ from maruvan_core.batch import (
     estimate_batch,
     resolve_run_target,
 )
+from maruvan_core.cite import CITE_FORMATS, as_bibtex, as_csl, as_text, citation, render
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.credentials import (
     BROWSER_PROFILE,
@@ -1142,6 +1143,57 @@ def project_import(
         raise typer.Exit(int(ExitCode.INVALID))
     if any(item["conflict"] for item in items):
         raise typer.Exit(int(ExitCode.CONFLICT))
+
+
+@app.command("cite")
+def cite_command(
+    captures: Annotated[
+        list[str], typer.Argument(help="Capture ids, project names (latest) or paths.")
+    ],
+    fmt: Annotated[str, typer.Option("--format", help=f"{', '.join(CITE_FORMATS)}.")] = "text",
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Citation lines for captures (FR-CLI-10).
+
+    Each names the source address, the capture date, the capture id and the SHA-256 of
+    the capture's manifest, so a reader can check the package is the one cited. Formats:
+    one line of text, BibTeX entries, or a CSL-JSON array for reference managers.
+    """
+    try:
+        if fmt not in CITE_FORMATS:
+            raise UsageError(f"unknown citation format {fmt!r}: use {', '.join(CITE_FORMATS)}")
+        root = Storage(storage or default_storage_root())
+        items = [citation(find_capture(root, ref, collection)) for ref in captures]
+    except MaruvanError as exc:
+        if json_output:
+            _print_json({"error": str(exc)})
+        else:
+            typer.echo(str(exc), err=True)
+        raise typer.Exit(int(exc.exit_code)) from None
+    if json_output:
+        _print_json(
+            {
+                "citations": [
+                    {
+                        "capture_id": item.capture_id,
+                        "path": str(item.path),
+                        "title": item.title,
+                        "url": item.url,
+                        "captured_at": item.captured_at,
+                        "status": item.status,
+                        "manifest_sha256": item.manifest_sha256,
+                        "text": as_text(item),
+                        "bibtex": as_bibtex(item),
+                        "csl": as_csl(item),
+                    }
+                    for item in items
+                ]
+            }
+        )
+        return
+    typer.echo(render(items, fmt))
 
 
 @app.command("verify")

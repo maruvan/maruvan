@@ -9,6 +9,10 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **`maruvan cite`** (FR-CLI-10): citation lines for one or more captures, with the source
+  address, the capture date, the capture id and the SHA-256 of `maruvan.json`. Formats:
+  `text` (one line per capture), `bibtex` (`@misc` entries keyed by the capture id) and
+  `csl-json` (one array for reference managers); `--json` gives all three with the fields.
 - **MCP server** `maruvan mcp` for AI agents, over stdio, with the new `mcp` extra
   ([ADR-0028](docs/adr/0028-mcp-server.md), FR-AGT-20…25). Its tools describe the
   installation, detect links, create and validate projects, make dry runs, run captures as
