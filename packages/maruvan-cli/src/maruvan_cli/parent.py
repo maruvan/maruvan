@@ -19,7 +19,10 @@ STOP_ON_STDIN_EOF = "MARUVAN_STOP_ON_STDIN_EOF"
 """Set to ``1`` by the MCP server for the runs it starts; nobody else sets it."""
 JOB_ID = "MARUVAN_JOB_ID"
 """The id the MCP server gave the job of a run it starts: the job in the catalog gets the
-same id (ADR-0032). Read once, so the children of the run do not inherit it."""
+same id (ADR-0032). Read once, so the children of the run do not inherit it. Set by
+``maruvan worker`` too, with :data:`JOB_OWNER`, for the queued job the run carries out."""
+JOB_OWNER = "MARUVAN_JOB_OWNER"
+"""The worker that took the queued job :data:`JOB_ID` (``maruvan worker``, ADR-0032)."""
 STOP_GRACE = 60.0
 """Seconds the run gets to stop cleanly after the end of stdin before it is ended."""
 INTERRUPTED = 130
@@ -57,6 +60,11 @@ def _watch() -> None:
 def job_id_from_environment() -> str | None:
     """The job id the MCP server chose for this run, taken out of the environment."""
     return os.environ.pop(JOB_ID, None) or None
+
+
+def job_owner_from_environment() -> str | None:
+    """The worker that took the queued job of this run, taken out of the environment."""
+    return os.environ.pop(JOB_OWNER, None) or None
 
 
 def stop_main() -> None:

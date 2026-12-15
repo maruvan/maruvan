@@ -93,13 +93,14 @@ In the development version already:
   projects, captures and jobs. Every registered run is a job: `maruvan jobs list`, `show`
   and `cancel`; `maruvan reindex` builds the catalog again. See
   [Command line](reference/cli.md#maruvan-jobs-list).
+- A persistent **job queue**: `maruvan run --queue` and `maruvan worker` with one limit
+  over all workers, `maruvan jobs watch`. See [Command line](reference/cli.md#maruvan-worker).
 
 Planned:
 
 - A local HTTP transport for the MCP server.
 - A skill archive for Claude.ai.
-- A persistent **job queue** on the catalog: `maruvan run --queue`, `maruvan worker` with
-  global concurrency, the MCP server's jobs in the catalog, `jobs watch`.
+- The MCP server's jobs in the queue of the catalog.
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects, a job
   log in the package, one rate limit across processes, `detect --proxy`, strategy choice in

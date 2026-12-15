@@ -150,6 +150,13 @@ with its last events. `maruvan jobs cancel JOB_ID` stops a run within about 10 s
 Ctrl+C would: only when the user asks for it. A job `interrupted` ended without finishing
 (its process died); the same `maruvan run` continues a resumable capture.
 
+**Captures for later.** When the user wants captures to run in the background, add
+`--queue` to `maruvan run` (with the same confirmation rules): the project is checked and
+registered, and the result has a `job_id` instead of a capture. Queued jobs run only while
+`maruvan worker` runs. Start `maruvan worker --exit-when-idle --json` only when the user
+agrees: it runs until the queue is empty. `maruvan jobs watch JOB_ID --json` follows a job
+until it ends and exits with its exit code.
+
 **Searching saved captures.** When the user looks for something archived before (a post, a
 message, a page, a file, a letter), search the storage instead of reading packages:
 

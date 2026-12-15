@@ -5,6 +5,12 @@ of :data:`LEASE` seconds that a :class:`JobRecorder` thread renews every :data:`
 seconds. A job whose lease ran out (the process was killed) becomes ``interrupted`` when
 the catalog is next asked. ``maruvan jobs cancel`` marks a job; the thread of its owner
 sees the mark and stops the run as Ctrl+C would.
+
+``maruvan run --queue`` adds a ``queued`` job of origin ``queue`` (:func:`enqueue`).
+``maruvan worker`` takes it (:func:`claim`): the job becomes ``running`` under the lease
+of the worker, and the ``maruvan run`` process the worker starts records it under the
+same lease (``claimed_by``). A queued job whose lease ran out goes back to the queue, at
+most :data:`MAX_ATTEMPTS` times in all (FR-JOB-07, FR-JOB-13).
 """
 
 from __future__ import annotations
@@ -41,6 +47,9 @@ EVENTS_SHOWN = 50
 STATES = ("queued", "running", "completed", "partial", "failed", "cancelled", "interrupted")
 ACTIVE = ("queued", "running")
 KINDS = ("capture",)
+ORIGINS = ("run", "queue")
+MAX_ATTEMPTS = 3
+"""Starts of a queued job in all, counting those that ended with an expired lease."""
 JOB_ID = re.compile(r"^job_[0-9A-HJKMNP-TV-Z]{26}$")
 RECORDED = frozenset({"state", "warning", "error", "wait", "finished"})
 """Event types kept in ``job_events``; ``log`` only from ``info`` up, ``progress`` sampled."""
@@ -53,23 +62,228 @@ def owner() -> str:
 
 
 def reap(conn: Connection, now: dt.datetime | None = None) -> int:
-    """Running jobs whose lease ran out become ``interrupted``; returns how many."""
+    """Running jobs whose lease ran out: a direct run becomes ``interrupted``, a queued job
+    goes back to the queue, or fails after :data:`MAX_ATTEMPTS` starts; returns how many."""
     now = now or utc_now()
     expired = conn.execute(
-        update(jobs)
-        .where(jobs.c.state == "running", jobs.c.lease_expires_at < now)
-        .values(
-            state="interrupted",
-            finished_at=now,
-            lease_owner=None,
-            lease_expires_at=None,
-            message="the process of the job ended without finishing it (lease expired)",
+        select(jobs.c.id, jobs.c.origin, jobs.c.attempts, jobs.c.options_json).where(
+            jobs.c.state == "running", jobs.c.lease_expires_at < now
         )
-        .returning(jobs.c.id)
     ).all()
-    for (job_id,) in expired:
-        _event(conn, job_id, "state", None, {"state": "interrupted"}, now)
+    gone = "the process of the job ended without finishing it (lease expired)"
+    for row in expired:
+        values: dict[str, Any]
+        if row.origin == "queue" and row.attempts < MAX_ATTEMPTS:
+            values = {
+                "state": "queued",
+                "options_json": _resumed(row.options_json),
+                "message": f"{gone}; back in the queue after {row.attempts} of "
+                f"{MAX_ATTEMPTS} attempts",
+            }
+        elif row.origin == "queue":
+            values = {
+                "state": "failed",
+                "finished_at": now,
+                "message": f"{gone} {MAX_ATTEMPTS} times; not queued again",
+            }
+        else:
+            values = {"state": "interrupted", "finished_at": now, "message": gone}
+        conn.execute(
+            update(jobs)
+            .where(jobs.c.id == row.id, jobs.c.state == "running")
+            .values(lease_owner=None, lease_expires_at=None, **values)
+        )
+        _event(conn, row.id, "state", None, {"state": values["state"]}, now)
     return len(expired)
+
+
+def enqueue(
+    catalog: Catalog,
+    *,
+    project_id: str,
+    project_name: str,
+    collection: str,
+    options: Mapping[str, Any],
+    priority: int = 0,
+) -> dict[str, Any]:
+    """Add a queued job for ``maruvan worker`` (FR-JOB-01, FR-JOB-04).
+
+    A project waits in the queue once: a second job while one is queued is a conflict.
+    """
+    now = utc_now()
+    job_id = new_id("job")
+    with catalog.write() as conn:
+        reap(conn, now)
+        waiting = conn.execute(
+            select(jobs.c.id).where(jobs.c.project_id == project_id, jobs.c.state == "queued")
+        ).first()
+        if waiting is not None:
+            raise ConflictError(
+                f"project {project_name} is already in the queue as job {waiting.id}; "
+                f"cancel it with `maruvan jobs cancel {waiting.id}` to queue it again"
+            )
+        conn.execute(
+            insert(jobs).values(
+                id=job_id,
+                kind="capture",
+                origin="queue",
+                options_json=dict(options),
+                project_id=project_id,
+                project_name=project_name,
+                collection=collection,
+                state="queued",
+                priority=priority,
+                attempts=0,
+                created_at=now,
+            )
+        )
+        _event(conn, job_id, "state", None, {"state": "queued", "priority": priority}, now)
+        row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
+    return job_dict(row)
+
+
+def claim(
+    catalog: Catalog, holder: str, *, limit: int, lease: float | None = None
+) -> dict[str, Any] | None:
+    """Take the next queued job for the worker ``holder``, or None.
+
+    The highest priority first, then the oldest. Nothing is taken while ``limit`` queued
+    jobs already run, whichever worker runs them (FR-JOB-03), and a job waits while its
+    project runs. One ``BEGIN IMMEDIATE`` transaction: two workers never take one job.
+    """
+    now = utc_now()
+    with catalog.write() as conn:
+        reap(conn, now)
+        running = conn.execute(
+            select(func.count())
+            .select_from(jobs)
+            .where(jobs.c.state == "running", jobs.c.origin == "queue")
+        ).scalar_one()
+        if running >= limit:
+            return None
+        busy = select(jobs.c.project_id).where(
+            jobs.c.state == "running", jobs.c.project_id.is_not(None)
+        )
+        row = conn.execute(
+            select(jobs.c.id)
+            .where(
+                jobs.c.state == "queued",
+                jobs.c.origin == "queue",
+                or_(jobs.c.project_id.is_(None), jobs.c.project_id.not_in(busy)),
+            )
+            .order_by(desc(jobs.c.priority), jobs.c.created_at, jobs.c.id)
+            .limit(1)
+        ).first()
+        if row is None:
+            return None
+        conn.execute(
+            update(jobs)
+            .where(jobs.c.id == row.id, jobs.c.state == "queued")
+            .values(
+                state="running",
+                lease_owner=holder,
+                lease_expires_at=now + dt.timedelta(seconds=LEASE if lease is None else lease),
+                attempts=jobs.c.attempts + 1,
+                started_at=now,
+                message=None,
+            )
+        )
+        _event(conn, row.id, "state", None, {"state": "running", "worker": holder}, now)
+        claimed = conn.execute(select(jobs).where(jobs.c.id == row.id)).one()
+    return job_dict(claimed)
+
+
+def hold(catalog: Catalog, holder: str, *, lease: float | None = None) -> int:
+    """Renew the leases of the jobs that the worker ``holder`` runs; returns how many."""
+    now = utc_now()
+    with catalog.write() as conn:
+        renewed = conn.execute(
+            update(jobs)
+            .where(jobs.c.state == "running", jobs.c.lease_owner == holder)
+            .values(lease_expires_at=now + dt.timedelta(seconds=LEASE if lease is None else lease))
+        )
+    return int(renewed.rowcount or 0)
+
+
+def settle(
+    catalog: Catalog,
+    job_id: str,
+    holder: str,
+    *,
+    exit_code: int | None,
+    message: str | None,
+    stopped: bool = False,
+    signalled: bool = False,
+) -> dict[str, Any] | None:
+    """The end of the run that the worker ``holder`` started for a queued job.
+
+    The run records the end of its job itself; this covers a run that could not: one that
+    failed before it reached the catalog (an invalid project, a missing tool), one killed
+    by a signal (``signalled``: back to the queue, as on an expired lease) or one the worker
+    stopped because the worker stops (``stopped``: back to the queue, the attempt not
+    counted). Returns the job, or None when it is gone.
+    """
+    now = utc_now()
+    with catalog.write() as conn:
+        row = conn.execute(select(jobs).where(jobs.c.id == job_id)).first()
+        if row is None:
+            return None
+        values: dict[str, Any] | None = None
+        unfinished = row.state == "running" and row.lease_owner == holder
+        cancelled = row.cancel_requested_at is not None
+        if stopped and not cancelled and (unfinished or row.state == "cancelled"):
+            values = {
+                "state": "queued",
+                "attempts": max(0, row.attempts - 1),
+                "message": "the worker stopped before the end; back in the queue",
+            }
+        elif unfinished and signalled and not cancelled and row.attempts < MAX_ATTEMPTS:
+            values = {
+                "state": "queued",
+                "message": f"{message or 'the run was killed'}; back in the queue after "
+                f"{row.attempts} of {MAX_ATTEMPTS} attempts",
+            }
+        elif unfinished:
+            values = {
+                "state": _state_of(exit_code, cancelled),
+                "exit_code": exit_code,
+                "message": message,
+                "finished_at": now,
+            }
+        if values is not None:
+            if values["state"] == "queued":
+                values.update(
+                    exit_code=None,
+                    finished_at=None,
+                    capture_id=None,
+                    options_json=_resumed(row.options_json),
+                )
+            conn.execute(
+                update(jobs)
+                .where(jobs.c.id == job_id)
+                .values(lease_owner=None, lease_expires_at=None, **values)
+            )
+            _event(conn, job_id, "state", None, {"state": values["state"]}, now)
+            row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
+    return job_dict(row)
+
+
+def _resumed(options: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The options of a job that goes back to the queue: without ``fresh``, so the next
+    start continues the capture of this one instead of starting it again."""
+    if options is None:
+        return None
+    return {key: value for key, value in options.items() if key != "fresh"}
+
+
+def _state_of(exit_code: int | None, cancelled: bool) -> str:
+    if exit_code == 0:
+        return "completed"
+    if exit_code == CANCELLED_EXIT or cancelled:
+        return "cancelled"
+    if exit_code == 3:
+        return "partial"
+    return "failed"
 
 
 def list_jobs(
@@ -117,6 +331,25 @@ def get_job(catalog: Catalog, job_id: str, *, events: int = EVENTS_SHOWN) -> dic
     return document
 
 
+def events_after(
+    catalog: Catalog, job_id: str, after: int = 0, *, limit: int = 1000
+) -> tuple[dict[str, Any], list[tuple[int, dict[str, Any]]]]:
+    """A job and its events newer than the event number ``after``, for following a job."""
+    with catalog.write() as conn:
+        reap(conn)
+    with catalog.read() as conn:
+        row = conn.execute(select(jobs).where(jobs.c.id == job_id)).first()
+        if row is None:
+            raise UsageError(f"no job {job_id!r} in the catalog {catalog.path}")
+        rows = conn.execute(
+            select(job_events)
+            .where(job_events.c.job_id == job_id, job_events.c.id > after)
+            .order_by(job_events.c.id)
+            .limit(limit)
+        ).all()
+    return job_dict(row), [(r.id, event_dict(r)) for r in rows]
+
+
 def request_cancel(catalog: Catalog, job_id: str) -> dict[str, Any]:
     """Mark a job to stop (FR-JOB-05); its owner stops it at the next heartbeat."""
     now = utc_now()
@@ -126,8 +359,23 @@ def request_cancel(catalog: Catalog, job_id: str) -> dict[str, Any]:
         if row is None:
             raise UsageError(f"no job {job_id!r} in the catalog {catalog.path}")
         if row.state not in ACTIVE:
-            raise ConflictError(f"job {job_id} is {row.state}: only a running job is cancelled")
-        if row.cancel_requested_at is None:
+            raise ConflictError(
+                f"job {job_id} is {row.state}: only a queued or running job is cancelled"
+            )
+        if row.state == "queued":
+            # nobody runs it yet: it ends here
+            conn.execute(
+                update(jobs)
+                .where(jobs.c.id == job_id)
+                .values(
+                    state="cancelled",
+                    cancel_requested_at=now,
+                    finished_at=now,
+                    message="cancelled before it started",
+                )
+            )
+            _event(conn, job_id, "state", None, {"state": "cancelled"}, now)
+        elif row.cancel_requested_at is None:
             conn.execute(update(jobs).where(jobs.c.id == job_id).values(cancel_requested_at=now))
             _event(conn, job_id, "log", "info", {"message": "cancel requested"}, now)
         row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
@@ -139,6 +387,7 @@ def job_dict(row: Row[Any]) -> dict[str, Any]:
     return {
         "job_id": data["id"],
         "kind": data["kind"],
+        "origin": data["origin"],
         "state": data["state"],
         "project": data["project_name"],
         "project_id": data["project_id"],
@@ -150,6 +399,7 @@ def job_dict(row: Row[Any]) -> dict[str, Any]:
         "error": data["error_json"],
         "progress": data["progress_json"],
         "capture_id": data["capture_id"],
+        "options": data["options_json"],
         "lease_owner": data["lease_owner"],
         "lease_expires_at": _iso(data["lease_expires_at"]),
         "cancel_requested_at": _iso(data["cancel_requested_at"]),
@@ -211,13 +461,24 @@ class JobRecorder:
         collection: str,
         job_id: str | None = None,
         kind: str = "capture",
+        claimed_by: str | None = None,
         **options: Any,
     ) -> JobRecorder:
-        """Create a running job held by this process and start its thread."""
+        """Create a running job held by this process and start its thread.
+
+        With ``claimed_by``, the job is a queued one that the worker ``claimed_by`` took:
+        the run records it under the lease of that worker instead of creating it, and a
+        job no longer held by that worker is a conflict.
+        """
         job_id = job_id or new_id("job")
         if not JOB_ID.match(job_id):
             raise UsageError(f"not a job id: {job_id!r}")
         recorder = cls(catalog, job_id, **options)
+        if claimed_by is not None:
+            recorder.owner = claimed_by
+            recorder._adopt(project_id)
+            recorder._thread.start()
+            return recorder
         now = utc_now()
         try:
             with catalog.write() as conn:
@@ -243,6 +504,33 @@ class JobRecorder:
             raise ConflictError(f"job {job_id} is already in the catalog") from None
         recorder._thread.start()
         return recorder
+
+    def _adopt(self, project_id: str) -> None:
+        now = utc_now()
+        with self.catalog.write() as conn:
+            row = conn.execute(select(jobs).where(jobs.c.id == self.job_id)).first()
+            if row is None or row.state != "running" or row.lease_owner != self.owner:
+                state = "not in the catalog" if row is None else f"{row.state}"
+                raise ConflictError(
+                    f"job {self.job_id} is no longer held by the worker {self.owner} "
+                    f"({state}); this run stops"
+                )
+            conn.execute(
+                update(jobs)
+                .where(jobs.c.id == self.job_id)
+                .values(
+                    project_id=project_id,
+                    lease_expires_at=now + dt.timedelta(seconds=self._lease),
+                )
+            )
+            _event(
+                conn,
+                self.job_id,
+                "log",
+                "info",
+                {"message": f"run started in process {os.getpid()}"},
+                now,
+            )
 
     def __call__(self, record: dict[str, Any]) -> None:
         """The event sink: called on the thread of the run, never blocks it."""
