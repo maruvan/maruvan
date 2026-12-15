@@ -72,6 +72,22 @@ may be added; ignore the ones you do not know.
 | `log` | A log record: `info` milestones, `debug` details. A closed WARC segment comes as a `log` event with `data.warc_segment` (path, size, sha256) | `level`, `message`, `data` |
 | `finished` | The run ended | `exit_code` (required), `state` |
 
+### The job log in the package
+
+Every capture keeps the events of its runs in `data/logs/maruvan.jsonl`, one event per
+line in the same schema (FR-JOB-10). It has the events from the start of the run, before
+the package opened, up to the sealing of the package, so the bag manifests cover it:
+
+- `debug` messages are left out: they come per request;
+- `progress` is kept once every 10 seconds per phase, plus the last event of each phase;
+- secret URL parameters and URL passwords are masked, the capture folder becomes
+  `<capture>` and the home folder `~`, as in the logs of external tools;
+- the final `finished` event comes after the sealing and is not in the log; the status is
+  in the manifest. A partial capture kept for a resume gets the `error` and `finished`
+  events of the stopped run, and the next run appends to the same file.
+
+The manifest lists the file with the role `log`.
+
 ## Exit codes
 
 | Code | Name | Meaning | What to do |
