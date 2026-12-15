@@ -86,7 +86,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `source/` | mbox and PST files kept whole | `import.mail` (with `keep_source`) |
 | `raw/<tool>/` | Native output of an external tool | strategies that run external tools |
 | `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: every listed file with the result of its checksum check | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
-| `logs/` | Strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, strategies that run external tools |
+| `logs/` | `maruvan.jsonl`, the job log: the events of the runs, secrets masked; strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | every capture (`maruvan.jsonl`); `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, strategies that run external tools |
 | `normalized/` | `entities.jsonl.gz`: normalized entities | all strategies that produce entities |
 
 What each strategy saves, in detail: [guides](../guides/README.md).

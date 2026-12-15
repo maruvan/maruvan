@@ -73,9 +73,10 @@ fixtures (FR-AUTH-04).
   WordPress application password and an API key are not stored: they come from
   `MARUVAN_CRED_<NAME>` at run time.
 - **URL masking.** Secret query parameters (`access_token`, `key`, `token`, `api_key`,
-  `apikey`) and URL passwords become `<masked>` in WARC target URIs, URL headers
+  `apikey`), URL passwords and the hash of Telegram invite links (`t.me/+…`,
+  `t.me/joinchat/…`) become `<masked>` in WARC target URIs, URL headers
   (`Referer`, `Location`, `Content-Location`), the manifest, the project copy, the README,
-  events and log messages. `${VAR}` references stay as they are.
+  events, log messages and the job log. `${VAR}` references stay as they are.
 - **Header masking.** `Authorization`, `Proxy-Authorization` and `X-Api-Key` are always
   masked in WARC. A project masks more headers with `network.mask_headers`, for a token
   header of a site.
