@@ -1,5 +1,7 @@
 # Safety and ethics
 
+[Русская версия](../ru/concepts/safety-and-ethics.md)
+
 Maruvan saves other people's resources. It should do that politely, without leaking the
 user's secrets and without breaking the protections of a source. These rules are enforced
 in the code, not left to the user or to an AI agent that drives the tool (requirement

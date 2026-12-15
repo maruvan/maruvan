@@ -1,5 +1,7 @@
 # Files, FTP, S3 and cloud drives
 
+[Русская версия](../ru/guides/files-and-storage.md)
+
 Six strategies save files and folders that a server hands out without a login:
 
 | Source | Strategy | Link |

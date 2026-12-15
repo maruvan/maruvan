@@ -1,5 +1,7 @@
 # Releasing
 
+[Русская версия](../ru/development/releasing.md)
+
 How a version of Maruvan is prepared and published on PyPI. Maintainers prepare the
 release in a pull request; the owner of the PyPI projects publishes it with their own
 token and pushes the tag. Coding agents prepare releases but never publish, tag or handle
@@ -51,7 +53,7 @@ runtime dependencies and their licenses (NFR-LIC-02).
 
 Do these steps in one pull request from `main`.
 
-1. Set the new version, for example `0.1.1`, in the six places listed above, then update
+1. Set the new version, for example `0.1.1`, in the seven places listed above, then update
    the lock file:
 
    ```bash
