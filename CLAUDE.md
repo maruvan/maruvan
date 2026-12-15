@@ -51,8 +51,9 @@ unless asked.
   and never downloads a browser by itself.
 - `packages/maruvan-cli/` — package `maruvan`, the CLI (Typer). Thin layer over the core.
   Human output goes to stderr through `console.py` (events, progress line, logging);
-  results go to stdout. Emit `log` events (`info` milestones, `debug` details) from the
-  core and strategies instead of printing. `mcp/` is the MCP server `maruvan mcp`
+  results go to stdout. `choice.py` is the strategy choice card of `project new` in a
+  terminal (FR-CLI-12); without a TTY or with `--json` nothing asks. Emit `log` events
+  (`info` milestones, `debug` details) from the core and strategies instead of printing. `mcp/` is the MCP server `maruvan mcp`
   (ADR-0028) on the official `mcp` SDK, optional extra `maruvan[mcp]`: `server.py` has the
   tools (names of FR-AGT-21/22, documents of the CLI `--json`), without
   `from __future__ import annotations` because the run confirmation is an

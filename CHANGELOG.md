@@ -9,6 +9,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Strategy choice in the terminal** (FR-CLI-12): when several strategies apply and
+  neither `--strategy` nor a policy picks one, `maruvan project new` in a terminal shows a
+  choice card (the resource, its size, each strategy with pros, cons, warnings, needs and
+  estimate) and asks; Enter takes the recommended one. With `--from-file` it asks for each
+  such link, and `s` skips one. `--policy ask` asks too. Without a terminal or with
+  `--json`, the command still stops with exit code 2 and the list (FR-CLI-02).
 - **MCP server** `maruvan mcp` for AI agents, over stdio, with the new `mcp` extra
   ([ADR-0028](docs/adr/0028-mcp-server.md), FR-AGT-20…25). Its tools describe the
   installation, detect links, create and validate projects, make dry runs, run captures as
