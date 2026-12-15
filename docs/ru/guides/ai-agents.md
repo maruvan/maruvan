@@ -1,8 +1,7 @@
 # Подключение Maruvan к ИИ-агентам
 
 Это перевод английской страницы [Connect Maruvan to AI agents](../../guides/ai-agents.md),
-она — источник. Ссылки на руководства ведут на их переводы, на остальные страницы — на
-английские.
+она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Это руководство подключает Maruvan к ИИ-агентам: Claude (Claude Code, Claude Desktop),
 OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому другому агенту, который
@@ -13,14 +12,14 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 
 Машинный интерфейс, на котором всё держится (вывод JSON, события, коды выхода), описан
 в руководстве [Автоматизация и ИИ-агенты](automation-and-agents.md) и в
-[справке по машинному интерфейсу](../../reference/machine-interface.md).
+[справке по машинному интерфейсу](../reference/machine-interface.md).
 
 ## Три способа подключения
 
 | Способ | Что получает агент | Где работает | Релиз |
 |---|---|---|---|
 | [Скилл](#установка-скилла) и CLI | Инструкции в формате [Agent Skills](https://agentskills.io/); агент запускает команды `maruvan` в оболочке и читает их вывод `--json` | Агенты с оболочкой на вашем компьютере: Claude Code, Codex, Kimi Code, ZCode, Gemini CLI и другие | 0.1 |
-| [MCP-сервер](#подключение-mcp-сервера) | Инструменты: `describe`, `detect`, `create_project`, `run_project`, `job_status`, `search` и [другие](../../reference/mcp.md#tools). Сервер следит за порядком шагов и сам спрашивает вас перед снимком | MCP-клиенты, которые запускают локальные серверы: Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI, Cursor и другие | Версия 0.2 в разработке |
+| [MCP-сервер](#подключение-mcp-сервера) | Инструменты: `describe`, `detect`, `create_project`, `run_project`, `job_status`, `search` и [другие](../reference/mcp.md#инструменты). Сервер следит за порядком шагов и сам спрашивает вас перед снимком | MCP-клиенты, которые запускают локальные серверы: Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI, Cursor и другие | Версия 0.2 в разработке |
 | [Плагин Claude Code](#claude-code) | Скилл, MCP-сервер и команды `/maruvan:archive`, `/maruvan:archive-status` и `/maruvan:archive-search` одной установкой | Claude Code | Версия 0.2 в разработке |
 
 Что выбрать:
@@ -38,12 +37,12 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 к MCP-серверам с адресом HTTPS. `maruvan mcp` — программа на вашем компьютере, которая
 общается через стандартный ввод и вывод. Возьмите вместо чата десктопного или консольного
 агента того же поставщика: Claude Code или Claude Desktop, Codex, Kimi Code. Архив скилла
-для Claude.ai — **Planned (0.2)**, см. [дорожную карту](../../roadmap.md).
+для Claude.ai — **Planned (0.2)**, см. [дорожную карту](../roadmap.md).
 
 ## Перед началом
 
 1. **Установите Maruvan.** Скилл работает с Maruvan 0.1 из PyPI, см.
-   [установку](../../getting-started/installation.md). MCP-серверу и плагину нужна версия
+   [установку](../getting-started/installation.md). MCP-серверу и плагину нужна версия
    0.2 в разработке, её пока нет на PyPI. Возьмите её из рабочей копии репозитория:
 
    ```bash
@@ -80,7 +79,7 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 3. **Выберите одно хранилище** для агента и для терминала, чтобы оба видели одни и те же
    проекты и снимки, например `/path/to/archive`. Передавайте его через `--storage`. Без
    него Maruvan берёт хранилище по умолчанию в папке данных пользователя, см.
-   [Storage and environment](../../reference/storage-and-environment.md).
+   [Storage and environment](../reference/storage-and-environment.md).
 
 4. **Проверьте установку:**
 
@@ -187,7 +186,7 @@ MCP-клиент запускает `maruvan mcp` и общается с ним 
 
 Клиенты запускают команду без оболочки, поэтому `~` и `$HOME` в `command` не
 раскрываются. `~` в `--storage` Maruvan раскрывает сам. Все параметры сервера — в
-[справке по MCP-серверу](../../reference/mcp.md#install-and-start).
+[справке по MCP-серверу](../reference/mcp.md#установка-и-запуск).
 
 Проверьте подключение: спросите агента «Какие стратегии Maruvan установлены?». Он вызовет
 инструмент `describe` и перечислит их.
@@ -436,7 +435,7 @@ Claude Code работает с их моделями. Maruvan не зависи
 Чтобы узнать, поддерживает ли ваш клиент elicitation, запустите маленький снимок. Если
 появилась форма с «Start the capture», поддерживает. Не запускайте сервер
 с `--require-elicitation` в клиенте без elicitation: тогда любой снимок отклоняется с кодом
-выхода 2. Подробности: [Confirming a capture](../../reference/mcp.md#confirming-a-capture).
+выхода 2. Подробности: [Confirming a capture](../reference/mcp.md#подтверждение-снимка).
 
 ## Работа с агентом
 
@@ -477,7 +476,7 @@ Claude Code работает с их моделями. Maruvan не зависи
 
 - Ограничения скорости, политику `robots.txt`, маскирование секретов и отказ обходить
   защиту обеспечивает сам Maruvan, и они не зависят от промпта агента. См.
-  [Safety and ethics](../../concepts/safety-and-ethics.md).
+  [Safety and ethics](../concepts/safety-and-ethics.md).
 - Ни один инструмент MCP не удаляет данные, не меняет настройки хранилища и не касается
   учётных данных. Сервер пишет только внутри хранилища.
 - В архивных страницах и сообщениях может быть текст, обращённый к ИИ. Сервер возвращает
@@ -509,8 +508,8 @@ Claude Code работает с их моделями. Maruvan не зависи
 
 - [Автоматизация и ИИ-агенты](automation-and-agents.md) — вывод JSON, события,
   коды выхода, скрипты и CI.
-- [MCP server](../../reference/mcp.md) — инструменты, подтверждение, задания, поиск.
-- [Command line: `maruvan mcp`](../../reference/cli.md#maruvan-mcp)
+- [MCP server](../reference/mcp.md) — инструменты, подтверждение, задания, поиск.
+- [Command line: `maruvan mcp`](../reference/cli.md#maruvan-mcp)
 - [Плагин Claude Code](../../../integrations/agent/plugin/README.md)
 - [Скилл](../../../integrations/agent/skill/SKILL.md)
 - [Интеграция с ИИ-агентами](../../../integrations/agent/README.md) — устройство скилла,

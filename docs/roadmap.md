@@ -1,5 +1,7 @@
 # Roadmap
 
+[Русская версия](ru/roadmap.md)
+
 What Maruvan can do today and what comes next. The order of releases follows
 [ADR-0015](adr/0015-cli-first.md): the command line and AI agents first, the graphical
 interface later. The authoritative plan, with requirement IDs and priorities, is the

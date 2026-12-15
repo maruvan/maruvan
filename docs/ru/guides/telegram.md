@@ -1,7 +1,7 @@
 # Telegram
 
 Это перевод английской страницы [Telegram](../../guides/telegram.md), она — источник.
-Ссылки на руководства ведут на их переводы, на остальные страницы — на английские.
+Ссылки на другие страницы документации ведут на их переводы.
 
 Telegram сохраняют две стратегии:
 
@@ -84,7 +84,7 @@ strategy:
 - `max_file_bytes` (по умолчанию 500 МБ): медиафайлы больше этого размера обрезаются.
 - `page_delay` (по умолчанию 1,5 с): пауза между страницами ленты.
 
-Все параметры: [справка по стратегиям](../../reference/strategies.md#telegramchannelpreview).
+Все параметры: [справка по стратегиям](../reference/strategies.md#telegramchannelpreview).
 
 `robots.txt` сайта `t.me` соблюдается при `network.robots_policy: pages` по умолчанию. Если
 он запрещает ленту, запуск останавливается и сообщает об этом; с `robots_policy: ignore`
@@ -121,7 +121,7 @@ data/
 ## Через ваш аккаунт: `telegram.channel.mtproto`
 
 Ей нужна библиотека Telegram: `pip install "maruvan[telegram]"` (см.
-[установку](../../getting-started/installation.md#optional-telegram-with-an-account)).
+[установку](../getting-started/installation.md#необязательно-telegram-через-аккаунт)).
 
 **Перед началом.** Работа идёт через ваш аккаунт. Telegram может ограничить или
 заблокировать аккаунт, который много читает, поэтому безопаснее завести аккаунт для
@@ -193,7 +193,7 @@ strategy:
 - `incremental`: следующий запуск сохраняет только сообщения новее последнего снимка.
 - `batch_delay` (по умолчанию 1 с) и `max_flood_wait` (по умолчанию 3600 с), см. ниже.
 
-Все параметры: [справка по стратегиям](../../reference/strategies.md#telegramchannelmtproto).
+Все параметры: [справка по стратегиям](../reference/strategies.md#telegramchannelmtproto).
 
 ### Ограничения скорости (FloodWait)
 
@@ -225,7 +225,7 @@ data/
 - Пока проверено только на имитации Telegram. Проверка на настоящем тестовом аккаунте
   отложена, пока my.telegram.org снова не начнёт выдавать API-ключи
   ([ADR-0025](../../adr/0025-telegram-live-check-after-0-1-0.md)); её шаги описаны
-  в [проверке Telegram на настоящем аккаунте](../../development/telegram-live-check.md).
+  в [проверке Telegram на настоящем аккаунте](../development/telegram-live-check.md).
 - Правки и удаления старых сообщений между инкрементальными запусками пока не
   отслеживаются.
 - Каналы, которые запрещают сохранять контент, могут не отдавать медиафайлы.

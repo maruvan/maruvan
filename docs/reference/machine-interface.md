@@ -1,5 +1,7 @@
 # Machine interface
 
+[Русская версия](../ru/reference/machine-interface.md)
+
 Maruvan is meant to be driven by scripts, CI jobs and AI agents as much as by people. This
 page is the contract they can rely on: JSON output, the event stream, exit codes, the
 self-description and the JSON Schemas. Changes to any of them go together with the schemas

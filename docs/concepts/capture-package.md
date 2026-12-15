@@ -1,5 +1,7 @@
 # The capture package
 
+[Русская версия](../ru/concepts/capture-package.md)
+
 Every run of a project writes one *capture*. A capture is a folder in the
 [BagIt 1.0](https://www.rfc-editor.org/rfc/rfc8493) format: payload files under `data/`,
 checksums for all of them and a few tag files that describe the capture. The package is

@@ -1,13 +1,12 @@
 # Руководства
 
-Это перевод английской страницы [Guides](../../guides/README.md), она — источник. Ссылки на
-руководства ведут на их переводы, на остальные страницы — на английские.
+Это перевод английской страницы [Guides](../../guides/README.md), она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Страницы под задачи: по одной на каждый вид источника, плюс страницы о входе на сайты,
 долгих снимках, экспорте и автоматизации. Каждое руководство говорит, какую стратегию
 выбрать, и показывает файл проекта, важные параметры и то, что попадает в пакет снимка.
 
-Впервые с Maruvan? Начните с [быстрого старта](../../getting-started/quickstart.md).
+Впервые с Maruvan? Начните с [быстрого старта](../getting-started/quickstart.md).
 
 ## Выбор руководства
 
@@ -42,7 +41,7 @@
   Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и других агентах.
 
 Полный список стратегий и их параметров — в
-[справке по стратегиям](../../reference/strategies.md).
+[справке по стратегиям](../reference/strategies.md).
 
 ## Как Maruvan выбирает стратегию
 
@@ -60,11 +59,11 @@ maruvan detect https://example.org/
 `page`, `channel`, `folder`…), уверенность и подходящие стратегии; одна из них помечена
 `recommended`. Команда принимает сразу несколько ссылок, имена доменов и `@telegram_names`.
 Добавьте `--json`, чтобы получить машиночитаемый результат. См.
-[`maruvan detect`](../../reference/cli.md#maruvan-detect).
+[`maruvan detect`](../reference/cli.md#maruvan-detect).
 
 У некоторых кандидатов нет стратегии: отдельный пост Telegram распознаётся как пост и как
 его канал, а сохранить можно только канал. Что появится дальше, см. в
-[дорожной карте](../../roadmap.md).
+[дорожной карте](../roadmap.md).
 
 ### 2. Составьте черновик файла проекта
 
@@ -95,7 +94,7 @@ maruvan project new https://wiki.example.org/ --policy recommended -o project.ya
   Значения читаются как YAML: `--set max_pages=500`, `--set history=false`.
 - `--name`, `--title`, `--description`, `--collection` заполняют поля проекта.
 
-См. [`maruvan project new`](../../reference/cli.md#maruvan-project-new).
+См. [`maruvan project new`](../reference/cli.md#maruvan-project-new).
 
 ### 3. Запустите проект
 
@@ -112,6 +111,6 @@ maruvan run project.yaml
 
 ## См. также
 
-- [How Maruvan works](../../concepts/how-it-works.md)
-- [Project file reference](../../reference/project-file.md)
+- [How Maruvan works](../concepts/how-it-works.md)
+- [Project file reference](../reference/project-file.md)
 - [Каталог стратегий](../../03-strategies.md) (проектный документ)

@@ -1,5 +1,7 @@
 # Project file
 
+[Русская версия](../ru/reference/project-file.md)
+
 A project file, usually named `project.yaml`, describes one export: what to save, with
 which strategy and options, and how to reach the source. `maruvan run` takes it as input,
 and every capture keeps a copy of it.

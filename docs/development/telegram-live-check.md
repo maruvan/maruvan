@@ -1,5 +1,7 @@
 # Telegram check on a real account
 
+[Русская версия](../ru/development/telegram-live-check.md)
+
 `telegram.channel.mtproto` is tested against a simulated Telegram (`tests/telegram_fake.py`).
 This page is the manual check on the real Telegram servers that acceptance scenario AC-08
 asks for. Release 0.1 ships without it, because my.telegram.org did not issue API keys

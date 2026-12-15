@@ -1,8 +1,7 @@
 # Прерванные и большие снимки
 
 Это перевод английской страницы [Interrupted and large captures](../../guides/large-captures.md),
-она — источник. Ссылки на руководства ведут на их переводы, на остальные страницы — на
-английские.
+она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Большой сайт, бакет с миллионами ключей или канал с сообщениями за годы сохраняются часами
 или днями. Эта страница рассказывает, как оценить снимок, остановить и продолжить его,
@@ -53,7 +52,7 @@ maruvan run project.yaml
   с последнего ключа из списка, со страницы ленты, с уже скопированных файлов, с полученной
   части файла, которую `file.http` докачивает через HTTP `Range`. Большинство стратегий
   умеют продолжать; `web.page.browser` не умеет и начинает заново. Возможности стратегий
-  перечислены в [справке по стратегиям](../../reference/strategies.md).
+  перечислены в [справке по стратегиям](../reference/strategies.md).
 - После перезапуска в файлы WARC никогда не дописывают. Продолженный снимок начинает новый
   сегмент WARC, а сегмент с повреждённым хвостом обрезается до последней целой записи.
 - Снимок продолжается только с той же стратегией и теми же параметрами. Если вы изменили
@@ -120,7 +119,7 @@ maruvan captures show example-news
 Размеры задаются в байтах или строками вида `500MB` и `5 GB`; длительности — как `30s`,
 `90m`, `12h`. Формат принимает раздел `limits` в `project.yaml`, но пока не применяет его:
 задавайте ограничения в `strategy.options`. См.
-[справку по файлу проекта](../../reference/project-file.md).
+[справку по файлу проекта](../reference/project-file.md).
 
 Кроме того, `web.site.http` делает паузу, пока свободной памяти меньше `min_free_memory`
 (по умолчанию 200 МБ; `0` выключает проверку), а стратегии импорта проверяют свободное
@@ -178,7 +177,7 @@ maruvan captures queue example-news --status queued --host example.org --limit 1
 
 ## См. также
 
-- [`maruvan run`](../../reference/cli.md#maruvan-run)
-- [`maruvan captures queue`](../../reference/cli.md#maruvan-captures-queue)
-- [Exit codes](../../reference/machine-interface.md#exit-codes)
-- [The capture package](../../concepts/capture-package.md)
+- [`maruvan run`](../reference/cli.md#maruvan-run)
+- [`maruvan captures queue`](../reference/cli.md#maruvan-captures-queue)
+- [Exit codes](../reference/machine-interface.md#коды-выхода)
+- [The capture package](../concepts/capture-package.md)

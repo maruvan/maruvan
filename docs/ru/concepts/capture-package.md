@@ -1,0 +1,292 @@
+# Пакет снимка
+
+Это перевод английской страницы [The capture package](../../concepts/capture-package.md),
+она — источник. Ссылки на другие страницы документации ведут на их переводы.
+
+Каждый запуск проекта создаёт один *снимок*. Снимок — это папка в формате
+[BagIt 1.0](https://www.rfc-editor.org/rfc/rfc8493): файлы содержимого (payload) в `data/`,
+контрольные суммы всех этих файлов и несколько служебных файлов (tag files), которые
+описывают снимок. Пакет задуман так, чтобы его можно было понять и проверить без Maruvan.
+
+Эта страница описывает, что внутри. Как выгрузить снимок из хранилища в файл — в
+руководстве [Экспорт](../guides/export.md).
+
+## Структура
+
+```
+20261203T073108Z-cap_01M8XD0VM8EYA7FJSX008WZ8Q4/
+├── bagit.txt                BagIt version and tag file encoding
+├── bag-info.txt             capture id, title, project id, status, payload size
+├── manifest-sha256.txt      sha256 of every payload file
+├── tagmanifest-sha256.txt   sha256 of the tag files
+├── maruvan.json             provenance manifest
+├── project.yaml             the project file used for this run
+├── README.txt               a short description for people
+└── data/                    payload: what was saved
+```
+
+Имя папки — время начала в UTC и идентификатор снимка. Идентификаторы снимков, проектов
+и сущностей — это ULID с префиксом типа: `cap_…`, `prj_…`, `ent_…`.
+
+## Служебные файлы
+
+**`bag-info.txt`** содержит:
+
+- `Bagging-Date`, `Bag-Software-Agent` (`Maruvan/<version>`) и `Payload-Oxum` (байты
+  и число файлов содержимого);
+- `External-Identifier` — идентификатор снимка;
+- `External-Description` — название проекта;
+- `Maruvan-Project-ID` — постоянный идентификатор проекта;
+- `Maruvan-Status` — `complete` или `partial`;
+- `Source-Organization` — `operator` проекта, если проект его задаёт.
+
+**`maruvan.json`** — манифест происхождения. Он следует
+[схеме `manifest`](../../../schemas/src/maruvan_schemas/json/manifest-1.0.schema.json)
+и записывает:
+
+- проект: идентификатор, имя, название, коллекцию, sha256 копии проекта, входной URL
+  или путь, канонический URL, тип ресурса и охват;
+- стратегию: идентификатор, версию и параметры в том виде, в каком они применялись;
+- программы: Maruvan, Python, пакет стратегии и библиотеки, браузер и внешние
+  инструменты, которые запускались, с их версиями;
+- `started_at`, `finished_at` и `status`;
+- `stats` (запросы, байты, сущности) и `coverage` (что сохранено полностью и почему снимок
+  остановился раньше);
+- окружение: ОС, использовался ли прокси, User-Agent, политику `robots.txt` (`n/a` для
+  стратегий, где она неприменима), проверку TLS, маскированные заголовки, подмены адресов
+  хостов и привязки клиентских сертификатов, если они использовались;
+- `artifacts`: каждый файл содержимого с путём, ролью, размером, sha256 и MIME-типом,
+  а также схему его формата, если MIME-тип её не сообщает (см.
+  [схемы данных](#схемы-данных)).
+
+URL в манифесте проходят маскирование секретов (см.
+[Безопасность и этика](safety-and-ethics.md#секреты)).
+
+**`project.yaml`** — копия сохранённого файла проекта на момент начала запуска. Секреты
+в URL (секретные параметры запроса, пароль в `user:password@`) заменены на `<masked>`.
+Ссылки на переменные окружения, например `${MARUVAN_PROXY}`, остаются как есть: копия
+говорит, откуда взялось значение, но не раскрывает его.
+
+**`README.txt`** простым текстом рассказывает, что это за снимок, откуда он, когда и какой
+стратегией сделан и где что искать внутри.
+
+## Папки содержимого
+
+Какие папки появятся, зависит от стратегии. Все они лежат в `data/`.
+
+| Папка | Содержимое | Кто пишет |
+|---|---|---|
+| `web/` | Веб-снимок в структуре WACZ (см. ниже) | `web.site.http`, `web.page.browser`, `telegram.channel.preview` |
+| `api/` | Файлы WARC с запросами и ответами стратегий API и протоколов | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
+| `files/` | Скачанные или импортированные файлы в структуре папок источника | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (медиафайлы), `wiki.*` (загруженные файлы), `import.google.takeout` (по сервисам), `web.page.browser` (PDF и слепок DOM) |
+| `screenshots/` | PNG всей страницы и миниатюра WebP каждой страницы | `web.page.browser` |
+| `media/<message id>/` | Фото, видео, голосовые сообщения и стикеры | `telegram.channel.preview` |
+| `raw/telegram_preview/` | Сведения о канале и сообщения в JSON | `telegram.channel.preview` |
+| `wiki/` | `site.json`, `pages.jsonl`, `revisions.jsonl.gz`, `files.jsonl`; у MediaWiki также `dump.xml.gz` и `logs.jsonl.gz` | `wiki.*` |
+| `mail/<folder>/` | Один файл EML на письмо, в структуре почтовых папок | `import.mail` |
+| `source/` | Файлы mbox и PST целиком | `import.mail` (с `keep_source`) |
+| `raw/<tool>/` | Собственный вывод внешнего инструмента | стратегии, которые запускают внешние инструменты |
+| `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: каждый файл из списка с результатом проверки его контрольной суммы | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
+| `logs/` | Журналы стратегий, например `skipped.tsv`, и `<tool>.log` каждого запуска внешнего инструмента | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, стратегии, которые запускают внешние инструменты |
+| `normalized/` | `entities.jsonl.gz`: нормализованные сущности | все стратегии, которые создают сущности |
+
+Что именно сохраняет каждая стратегия — в [руководствах](../guides/README.md).
+
+### Веб-часть: структура WACZ
+
+Папка `data/web/` устроена по [WACZ 1.1.1](https://specs.webrecorder.net/wacz/1.1.1/), поэтому
+её можно упаковать в ZIP и воспроизвести без переупаковки:
+
+```
+data/web/
+├── archive/*.warc.gz        WARC files
+├── indexes/index.cdxj       CDXJ index of the WARC records
+├── pages/pages.jsonl        list of pages
+├── logs/                    crawl.log.tsv and skipped.tsv
+├── datapackage.json         WACZ package descriptor with sha256 of every file
+└── datapackage-digest.json  digest of datapackage.json
+```
+
+`maruvan export CAPTURE --format wacz` упаковывает эту папку в файл `.wacz`.
+
+### Нормализованные сущности
+
+Файл `data/normalized/entities.jsonl.gz` хранит по одному объекту JSON в строке и сжат
+gzip. Каждая сущность следует
+[схеме `entity`](../../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json):
+`id`, `kind` (`file`, `page`, `message`, …), `url`, `title`, даты, автор, сведения
+о файле с sha256 и `raw_ref` — артефакт и запись исходного слоя, из которых построена
+сущность. Сущности всегда можно построить заново из исходного слоя.
+
+`maruvan export CAPTURE --format jsonl` записывает их в обычный файл `.jsonl`.
+
+`kind` и общие поля одинаковы у всех стратегий. Поля, которые есть только у одной
+платформы, например подписчики канала Telegram или заголовок `From` письма, лежат
+в `extra`; их схема зависит от стратегии (см. ниже).
+
+## Схемы данных
+
+Снимок называет схемы своих данных, поэтому просмотрщик или скрипт может прочитать его,
+не угадывая формат по именам папок. Начиная с версии манифеста 1.1
+(`maruvan_manifest_version: "1.1"`) у артефакта в `maruvan.json` могут быть ещё два поля:
+
+- `schema` — формат файла, когда MIME-тип его не сообщает:
+  - `urn:maruvan:schema:NAME:VERSION` — JSON Schema из пакета
+    [`maruvan-schemas`](../../../schemas/README.md);
+  - `urn:maruvan:format:NAME:VERSION` — формат, описанный в таблице ниже;
+- `extra_schema` — для `normalized/entities.jsonl.gz`: JSON Schema поля `extra` его
+  сущностей, по одному определению на вид сущности в `$defs`.
+
+```json
+{
+  "path": "data/normalized/entities.jsonl.gz",
+  "role": "normalized",
+  "mime": "application/gzip",
+  "schema": "urn:maruvan:schema:entity:1.0",
+  "extra_schema": "urn:maruvan:schema:extra:telegram.channel.preview:1.0"
+}
+```
+
+Схемы `extra` лежат в `maruvan-schemas` как `extra/<strategy id>-1.0.schema.json`. Чтобы
+проверить `extra` сущности, сверьте его с `#/$defs/<kind>` этой схемы. В Python
+`maruvan_schemas.by_id(schema_id)` загружает схему по её идентификатору. У файлов
+стандартных форматов (WARC, CDXJ, файлы структуры WACZ, EML, mbox, скачанные файлы) нет
+`schema`: формат понятен из их роли и MIME-типа.
+
+Форматы исходных файлов:
+
+| Формат | Файлы в `data/` | Стратегия | Содержимое |
+|---|---|---|---|
+| `urn:maruvan:format:telegram-preview-channel:1.0` | `raw/telegram_preview/channel.json` | `telegram.channel.preview` | Канал, каким его показывает страница веб-превью |
+| `urn:maruvan:format:telegram-preview-messages:1.0` | `raw/telegram_preview/messages.jsonl` | `telegram.channel.preview` | По строке на сообщение, разобранное со страниц веб-превью |
+| `urn:maruvan:format:telegram-mtproto-channel:1.0` | `raw/telegram/channel.json` | `telegram.channel.mtproto` | Чат, каким его отдаёт Telegram: название, описание, счётчики, сохранённое фото |
+| `urn:maruvan:format:telegram-mtproto-messages:1.0` | `raw/telegram/messages.jsonl` | `telegram.channel.mtproto` | По строке на сообщение с его медиа и сохранёнными файлами |
+| `urn:maruvan:format:telegram-mtproto-comments:1.0` | `raw/telegram/comments.jsonl` | `telegram.channel.mtproto` | По строке на комментарий: `post_id` и поля сообщения |
+| `urn:maruvan:format:telegram-mtproto-accounts:1.0` | `raw/telegram/accounts.jsonl` | `telegram.channel.mtproto` | По строке на пользователя, бота или чат, которые писали сообщения |
+| `urn:maruvan:format:wiki-site:1.0` | `wiki/site.json` | `wiki.*` | Вики: название, версия, язык, ограничения |
+| `urn:maruvan:format:wiki-pages:1.0` | `wiki/pages.jsonl` | `wiki.*` | По строке на страницу: её поля в вики и статус |
+| `urn:maruvan:format:wiki-revisions:1.0` | `wiki/revisions.jsonl.gz` | `wiki.*` | По строке на сохранённую правку с её исходным текстом |
+| `urn:maruvan:format:wiki-files:1.0` | `wiki/files.jsonl` | `wiki.*` | По строке на файл или вложение: данные из списка, статус, путь сохранения |
+| `urn:maruvan:format:mediawiki-logs:1.0` | `wiki/logs.jsonl.gz` | `wiki.mediawiki.api` | События журналов вики в том виде, в каком их отдаёт API |
+| `urn:maruvan:format:mediawiki-export-xml:1.0` | `wiki/dump.xml.gz` | `wiki.mediawiki.api` | Страницы в XML `Special:Export`; корневой элемент называет свою версию |
+| `urn:maruvan:format:gdrive-inventory:1.0` | `raw/gdrive/inventory.jsonl` | `cloud.gdrive.public` | По строке на элемент списка с результатом его скачивания и проверки контрольной суммы |
+| `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public` | То же для Яндекс Диска |
+| `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public` | `_metadata.json` от ydiskarc: ответ API для папки |
+| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api` | Собственный вывод `wparc dump`: JSONL на каждый маршрут REST API; версия wparc — в `software` |
+
+Изменение структуры формата или схемы получает новую версию в идентификаторе. Программа,
+которая не знает версию, должна показать файл как есть.
+
+### Как показать снимок
+
+Просмотрщик может выбрать способ показа по одному `maruvan.json`, не читая сущности:
+
+1. `project.resource_type` задаёт семейство: `telegram.*` — лента сообщений, `cloud.*`,
+   `storage.*` и `ftp` — дерево файлов, `website.wordpress` — записи и страницы,
+   `website.<wiki>` — страницы вики, `website` и `web.page` — воспроизведение веб-копии
+   из `data/web/`.
+2. `stats.entities` (число сущностей по видам) уточняет выбор или заменяет неизвестный тип
+   ресурса: `message` вместе с `channel` — лента, `file` вместе с `folder` — дерево файлов.
+3. Если нет ни того, ни другого, для любого снимка подходит общий список сущностей по
+   `kind`, как в [статическом HTML-просмотре](../guides/export.md#статический-html-просмотр).
+
+`strategy.id` и `strategy.version` важны только для подробностей одной стратегии:
+`extra_schema` её сущностей и форматов её исходных файлов. Две стратегии одного типа
+ресурса, например `telegram.channel.preview` и `telegram.channel.mtproto`, показывает один
+и тот же просмотрщик. `maruvan describe --json` перечисляет те же сведения для каждой
+установленной стратегии в `produces` (см.
+[машинный интерфейс](../reference/machine-interface.md)).
+
+## Файлы WARC
+
+Запросы и ответы HTTP записываются в файлы
+[WARC 1.1](https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/),
+каждая запись сжата gzip отдельно.
+
+- **Имена файлов** следуют рекомендации IIPC `prefix-timestamp-serial-suffix.warc.gz`,
+  например `maruvan-20261203073108-00000-cap_01m8xd0vm8eya7fjsx008wz8q4.warc.gz`.
+  Идентификатор снимка стоит на месте имени хоста, поэтому имя файла не говорит, кто
+  сделал архив.
+- **Ротация**: новый файл начинается после 1 ГиБ.
+- **`warcinfo`** открывает каждый файл: программы, формат, идентификатор снимка
+  (`isPartOf`), название проекта, `operator`, если он задан, политика `robots.txt`,
+  User-Agent, стратегия и её параметры в JSON (`maruvan-strategy-options`, секреты в URL
+  замаскированы), дополнительные заголовки запросов и подмены адресов хостов, список
+  маскированных заголовков и параметров URL.
+- **Запросы** отправляются с `Accept-Encoding: identity`, поэтому размеры и дайджесты
+  описывают сам файл. Заголовки `Transfer-Encoding` удаляются, а тела хранятся без
+  chunked-кодирования.
+- **Дедупликация**: `web.site.http` пишет запись `revisit` вместо тела, если такое же тело
+  уже сохранено в этом снимке.
+- **Большие файлы**: стратегии с параметром `payload_policy` могут хранить большое тело
+  только в `files/` и писать запись WARC `metadata`, которая на него указывает.
+  По умолчанию (`auto`) до 100 МБ хранится и то и другое, а выше — только файл.
+- **После прерывания** в файлы WARC никогда не дописывают. Продолженный снимок сначала
+  обрезает незаконченную последнюю запись, которую оставил убитый процесс (`repair_warc`),
+  а потом продолжает в новом файле со следующим порядковым номером.
+
+Когда файл WARC закрыт, Maruvan выдаёт событие `log` с `data.warc_segment`: путь, размер
+и sha256 файла. По нему скрипт может копировать готовые сегменты в другое место; см.
+[события](../reference/machine-interface.md#события).
+
+## Как пишется снимок
+
+1. Запуск создаёт `<capture folder>.partial` с `maruvan-resume.json` (стратегия,
+   параметры, время начала) и рабочей папкой `.tmp/`.
+2. Стратегия пишет содержимое в `data/` и хранит своё состояние, например очередь обхода,
+   в `.tmp/`.
+3. В конце запуск записывает сущности, удаляет `.tmp/` и `maruvan-resume.json`, считает
+   контрольные суммы, пишет служебные файлы и одним атомарным шагом переименовывает папку
+   из `.partial` в окончательное имя.
+
+Папка без `.partial` — всегда законченный пакет. Если запуск стратегии, которая умеет
+продолжать, прерван или заблокирован источником (код выхода 7), папка `.partial`
+остаётся, и следующий запуск её продолжает. Другие стратегии выбрасывают прерванный
+снимок. Если папку `.partial` нельзя продолжить (другая стратегия или другие параметры)
+или запуск идёт с `--fresh`, Maruvan переименовывает папку в `.abandoned` и начинает
+новый снимок. Подробности — в руководстве
+[Прерванные и большие снимки](../guides/large-captures.md).
+
+## Полные и частичные снимки
+
+Снимок получает статус `partial`, если стратегия остановилась, не сохранив всё, например
+потому что достигнуто ограничение вроде `max_pages` или `max_duration`. Частичный снимок
+всё равно завершается как корректный пакет. В `bag-info.txt` стоит
+`Maruvan-Status: partial`, `maruvan.json` объясняет причину в `coverage`, а `maruvan run`
+завершается с кодом 3 (`partial`). См. [коды выхода](../reference/machine-interface.md#коды-выхода).
+
+## Проверка пакета
+
+`maruvan verify` заново считает sha256 каждого файла и сравнивает его с манифестами.
+Команда также проверяет `Payload-Oxum` и сообщает о файлах в `data/`, которых нет ни
+в одном манифесте:
+
+```bash
+maruvan verify example-org
+```
+
+С именем проекта команда проверяет все его законченные снимки, с `--all` — все снимки
+в хранилище, а с путём — любой пакет BagIt. Код выхода 5 значит, что файла нет, он изменён
+или не указан в манифесте; см. [справку по командной строке](../reference/cli.md#maruvan-verify).
+
+Снимок можно проверить и любым другим инструментом для BagIt. С
+[bagit-python](https://github.com/LibraryOfCongress/bagit-python):
+
+```bash
+bagit.py --validate path/to/capture
+```
+
+Пути в манифестах следуют RFC 8493: `%`, CR и LF в имени файла записываются как `%25`,
+`%0D` и `%0A`. bagit-python 1.8 не декодирует `%25`, поэтому считает отсутствующим файл,
+в имени которого есть `%`; `maruvan verify` читает обе формы.
+
+Выгруженный файл WACZ можно проверить через [py-wacz](https://github.com/webrecorder/py-wacz):
+
+```bash
+wacz validate -f capture.wacz
+```
+
+Оба инструмента входят в зависимости разработки этого репозитория, поэтому в рабочей
+копии работают `uv run bagit.py` и `uv run wacz`.
+
+Обоснование и подробности: [техническое задание, раздел 9](../../02-technical-specification.md).

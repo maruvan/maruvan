@@ -1,8 +1,7 @@
 # Автоматизация и ИИ-агенты
 
 Это перевод английской страницы [Automation and AI agents](../../guides/automation-and-agents.md),
-она — источник. Ссылки на руководства ведут на их переводы, на остальные страницы — на
-английские.
+она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Maruvan сделан так, чтобы работать без человека за клавиатурой: из cron, из CI, из скрипта
 кампании архивирования или из ИИ-агента. Правила везде одни:
@@ -12,7 +11,7 @@ Maruvan сделан так, чтобы работать без человека
 - коды выхода стабильны и описаны в документации;
 - `maruvan describe --json` сообщает программе, что умеет эта установка.
 
-Полный контракт описан в [справке по машинному интерфейсу](../../reference/machine-interface.md).
+Полный контракт описан в [справке по машинному интерфейсу](../reference/machine-interface.md).
 
 ## Коды выхода
 
@@ -30,7 +29,7 @@ Maruvan сделан так, чтобы работать без человека
 
 Запуск, остановленный через Ctrl+C или `SIGTERM`, завершается с кодом 130. Стратегия, которая
 умеет продолжать, продолжит при следующем запуске; остальные начнут заново. См.
-[коды выхода](../../reference/machine-interface.md#exit-codes).
+[коды выхода](../reference/machine-interface.md#коды-выхода).
 
 ## Вывод JSON и поток событий
 
@@ -59,7 +58,7 @@ maruvan run project.yaml --json --progress json 2> events.jsonl
 ```
 
 `--progress text` — вывод для человека по умолчанию, `--progress none` выключает события.
-См. [события](../../reference/machine-interface.md#events).
+См. [события](../reference/machine-interface.md#события).
 
 Другие команды с `--json` тоже печатают результаты в JSON: `maruvan detect --json` следует
 схеме `detection`, `maruvan captures show --json` печатает манифест, `maruvan export --json`
@@ -81,7 +80,7 @@ export MARUVAN_STORAGE=/srv/maruvan/storage
 maruvan run project.yaml --no-register --output /srv/out/example
 ```
 
-См. [Storage and environment](../../reference/storage-and-environment.md).
+См. [Storage and environment](../reference/storage-and-environment.md).
 
 ## Файлы проектов в git
 
@@ -168,7 +167,7 @@ exit $code
 ```
 
 Формат принимает раздел `schedule` в `project.yaml`, но планировщик и инкрементальные
-снимки — **Planned (0.2)**, см. [дорожную карту](../../roadmap.md).
+снимки — **Planned (0.2)**, см. [дорожную карту](../roadmap.md).
 
 ## ИИ-агенты
 
@@ -209,7 +208,7 @@ Maruvan начинается с CLI, чтобы агенты могли рабо
 Безопасность обеспечивает инструмент, а не промпт (FR-AGT-07). Ограничения скорости,
 политика `robots.txt`, маскирование секретов и отказ обходить защиту работают одинаково,
 кто бы ни запускал команду — человек или агент. См.
-[Safety and ethics](../../concepts/safety-and-ethics.md).
+[Safety and ethics](../concepts/safety-and-ethics.md).
 
 ### Скилл агента
 
@@ -255,7 +254,7 @@ claude mcp add --scope project maruvan -- maruvan mcp
 и снимок, который умеет продолжаться, сохраняется. `list_jobs` перечисляет снимки сервера.
 `search` находит посты, сообщения, страницы и файлы в снимках, а `get_entity` читает один из
 них по частям. Ни один инструмент не удаляет данные и не касается учётных данных.
-Подробности: [MCP server](../../reference/mcp.md).
+Подробности: [MCP server](../reference/mcp.md).
 
 ### Плагин Claude Code
 
@@ -291,9 +290,9 @@ Claude Code ставит имя плагина перед его команда�
 
 ## См. также
 
-- [Machine interface](../../reference/machine-interface.md)
-- [MCP server](../../reference/mcp.md)
-- [Command line reference](../../reference/cli.md)
+- [Machine interface](../reference/machine-interface.md)
+- [MCP server](../reference/mcp.md)
+- [Command line reference](../reference/cli.md)
 - [Прерванные и большие снимки](large-captures.md)
 - [ADR-0014: интеграция с агентами](../../adr/0014-agent-integration.md),
   [ADR-0015: сначала CLI](../../adr/0015-cli-first.md)
