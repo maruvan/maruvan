@@ -191,6 +191,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `resume` | `True` when the runner reopened an interrupted capture: load your state from `package.tmp` and continue |
 | `credentials` | Only the credentials the project lists: `browser_profile(ref)`, `client_certs()`. A reference that the project does not list is refused |
 | `network` | The project's `network` section, for settings such as `per_host_rps` and `robots_policy` |
+| `pace(url, interval)` | Wait for the turn of the host of `url` before a request: at most one request every `interval` seconds (`1 / per_host_rps`, or a `Crawl-delay`) to that host from all of Maruvan on the computer, shared with other captures and processes through `pacer` (FR-NET-15) |
 | `project_dir` | Folder of the project file: resolve relative paths in options against it |
 | `project_id`, `capture_id` | Ids for entities and `raw_ref` |
 
@@ -255,7 +256,8 @@ Strategies enforce safety in code (FR-AGT-07); see
 [safety and ethics](../concepts/safety-and-ethics.md):
 
 - respect `network.per_host_rps`, `per_host_connections` and `robots_policy` where they
-  apply, and set `RunOutput.robots_policy`;
+  apply, and set `RunOutput.robots_policy`; pace requests with `ctx.pace`, not with a
+  counter of your own, so captures that run at the same time share the rate;
 - do not bypass logins, paywalls, CAPTCHA or bot checks: stop with `AccessDenied` or
   `Blocked`;
 - use only credentials from `ctx.credentials`;

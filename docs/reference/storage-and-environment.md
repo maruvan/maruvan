@@ -66,6 +66,14 @@ share reports. While that copy exists, searches use it; once SQLite can change t
 the storage again (Maruvan begins a change and rolls it back, writing nothing), the storage
 takes over and the copy is removed. The cache folder can be deleted at any time.
 
+The same cache folder holds `pacing.sqlite`, the turns of requests to each host that all
+Maruvan processes of the computer share (FR-NET-15): a capture waits for the turn of a host
+another capture has taken, so the rate of `network.per_host_rps` holds however many
+captures run at the same time. The file is small and can be deleted while nothing runs.
+`MARUVAN_PACING_FILE` names another file, for example one on a disk shared by the
+machines that capture the same sites. When the file cannot be used, Maruvan warns and
+each process paces its requests by itself.
+
 **Planned (0.2):** the full layout of the
 [specification](../02-technical-specification.md) (section 9.1, in Russian) adds a catalog
 database `maruvan.db` with backups and shared `blobs/` for deduplication across captures,
@@ -127,6 +135,7 @@ tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
 | `MARUVAN_STORAGE` | Storage root; same as `--storage` |
 | `MARUVAN_CREDENTIALS_DIR` | Credentials folder. Meant for tests and isolated setups; tests never use the real one |
 | `MARUVAN_TOOLS_DIR` | Managed tools folder, for tests and portable installations |
+| `MARUVAN_PACING_FILE` | The file of the turns of hosts shared by Maruvan processes (FR-NET-15); by default `pacing.sqlite` in the cache folder. Empty: each process paces itself |
 | `MARUVAN_CRED_<NAME>` | The secret of a credential: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
 | `MARUVAN_CRED_<NAME>_FILE` | Path to a file with the secret of `app_password:<name>` or `api_key:<name>`, used when `MARUVAN_CRED_<NAME>` is not set |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | The Telegram application keys `maruvan auth login telegram` uses instead of asking for them |

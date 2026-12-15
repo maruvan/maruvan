@@ -15,7 +15,6 @@ with the pages and files that are not saved yet (FR-JOB-06).
 
 from __future__ import annotations
 
-import asyncio
 import gzip
 import hashlib
 import json
@@ -152,16 +151,12 @@ class WikiApi:
     def __init__(self, ctx: JobContext, *, rps: float = DEFAULT_RPS) -> None:
         self.ctx = ctx
         self.interval = 1.0 / rps if rps > 0 else 0.0
-        self._next = 0.0
         self.bytes = 0
         self.requests = 0
 
-    async def _turn(self) -> None:
-        now = time.monotonic()
-        if now < self._next:
-            await asyncio.sleep(self._next - now)
-            now = time.monotonic()
-        self._next = now + self.interval
+    async def _turn(self, url: str) -> None:
+        """The turn of the host of ``url``, shared with all of Maruvan (FR-NET-15)."""
+        await self.ctx.pace(url, self.interval)
 
     async def _capture(
         self,
@@ -172,7 +167,7 @@ class WikiApi:
         headers: dict[str, str] | None = None,
         max_bytes: int = MAX_RESPONSE_BYTES,
     ) -> Captured:
-        await self._turn()
+        await self._turn(url)
         captured = await self.ctx.http.capture(
             url, method=method, content=body, headers=headers, max_bytes=max_bytes
         )

@@ -9,6 +9,7 @@ from typing import Any
 from .credentials import Credentials
 from .events import Emitter
 from .http import HttpSession
+from .pacing import HostPacer
 from .package import PackageWriter, sha256_file
 from .warc import MASKED_HEADERS, WarcRecorder, repair_warc
 
@@ -38,6 +39,15 @@ class JobContext:
     software: list[dict[str, str]] = field(default_factory=list)
     """External tools run in this job with their versions; they go to ``software`` of the
     manifest (FR-TOOL-05). :class:`maruvan_core.tools.Tool` adds itself here."""
+    pacer: HostPacer = field(default_factory=HostPacer)
+    """Turns of requests to each host, shared with the other jobs and processes of Maruvan
+    on this computer (FR-NET-15); the runner gives the shared one."""
+
+    async def pace(self, target: str, interval: float) -> None:
+        """Wait for the turn of the host of ``target`` (a URL or ``host[:port]``): at most
+        one request every ``interval`` seconds to it from all of Maruvan (FR-NET-05,
+        FR-NET-15)."""
+        await self.pacer.wait(target, interval)
 
     def start_warc(self, subdir: str, prefix: str = "maruvan") -> WarcRecorder:
         """Open the WARC recorder in ``data/<subdir>/`` and attach it to the HTTP session."""

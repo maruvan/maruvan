@@ -10,13 +10,11 @@ not fetched again. Password-protected shares need the secret store and come late
 
 from __future__ import annotations
 
-import asyncio
 import fnmatch
 import hashlib
 import json
 import posixpath
 import sqlite3
-import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -380,14 +378,10 @@ class DavClient:
         self.record_enabled = record
         rps = float(ctx.network.get("per_host_rps") or DEFAULT_RPS)
         self.interval = 1.0 / rps if rps > 0 else 0.0
-        self._next = 0.0
 
-    async def _turn(self) -> None:
-        now = time.monotonic()
-        if now < self._next:
-            await asyncio.sleep(self._next - now)
-            now = time.monotonic()
-        self._next = now + self.interval
+    async def _turn(self, url: str) -> None:
+        """The turn of the host of ``url``, shared with all of Maruvan (FR-NET-15)."""
+        await self.ctx.pace(url, self.interval)
 
     def record(self, captured: Captured) -> dict[str, str] | None:
         recorder = self.ctx.recorder
@@ -422,7 +416,7 @@ class DavClient:
         """One request following redirects; hops are recorded, the answer when ``record``."""
         target = url
         for _ in range(MAX_REDIRECTS + 1):
-            await self._turn()
+            await self._turn(target)
             captured = await self.ctx.http.capture(
                 target, method=method, content=body, headers=headers, max_bytes=max_bytes
             )

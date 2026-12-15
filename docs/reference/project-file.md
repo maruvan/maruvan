@@ -142,7 +142,7 @@ Options of every strategy: [Strategy reference](strategies.md).
 | Field | Default | Meaning |
 |---|---|---|
 | `robots_policy` | `pages` | `pages`: follow `robots.txt` for HTML pages, always load the resources of allowed pages; `all`: follow it for everything; `ignore`. `Crawl-delay` is honored with `pages` and `all` ([ADR-0006](../adr/0006-robots-policy.md)) |
-| `per_host_rps` | `2` | Requests per second to one host |
+| `per_host_rps` | `2` | Requests per second to one host, from all of Maruvan on this computer: captures that run at the same time share the turns of a host (FR-NET-15) |
 | `per_host_connections` | `2` | Parallel connections to one host |
 | `jitter` | `0` | Random share (0 to 1) of the interval between requests to a host |
 | `proxy` | none | HTTP, HTTPS or SOCKS5 proxy URL, such as `http://proxy.example.org:3128` or `socks5://127.0.0.1:1080` |

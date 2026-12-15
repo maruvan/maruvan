@@ -9,6 +9,13 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **One rate per host for all of Maruvan** (FR-NET-15): the turns of requests to each host
+  live in `pacing.sqlite` in the user cache, shared by every Maruvan process of the
+  computer, so captures that run at the same time (workers of the queue, MCP servers,
+  terminals) take turns for a host instead of adding up their rates of
+  `network.per_host_rps` and `Crawl-delay`. `MARUVAN_PACING_FILE` names another file; when
+  the file cannot be used, Maruvan warns and each process paces itself. External tools
+  keep their own rate.
 - **Job log in the package** (FR-JOB-10): every capture keeps the events of its runs in
   `data/logs/maruvan.jsonl` (role `log` in the manifest), from before the package opens up
   to its sealing. `debug` messages are left out, progress is kept once every 10 seconds per

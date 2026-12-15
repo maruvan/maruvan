@@ -92,6 +92,9 @@ Core flow of `maruvan run` (direct mode): `runner.py` validates the project, reg
 a `JobContext` (HTTP session with WARC recording, events), writes entities and `maruvan.json`.
 The job log (`joblog.py`, FR-JOB-10) taps the events of the run into
 `data/logs/maruvan.jsonl` and is closed before the package is sealed.
+Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, interval)` (or
+`HostLimiter`, which uses `ctx.pacer`); the turns are shared by all processes through
+`pacing.sqlite` in the user cache (`MARUVAN_PACING_FILE`, a temporary file in tests).
 Web captures go to `data/web/` in WACZ layout (`web.py`: SURT, CDXJ, pages, datapackage).
 Resume: a capture starts as `<dir>.partial` with `maruvan-resume.json`; a strategy with the
 `resumable` capability keeps its state under `.tmp/` and continues when `ctx.resume` is true.

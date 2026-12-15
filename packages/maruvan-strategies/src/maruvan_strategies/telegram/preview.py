@@ -246,7 +246,7 @@ class PreviewCapture:
         self.opts = opts
         network = ctx.network or {}
         self.robots_policy: str = network.get("robots_policy") or "pages"
-        self.limiter = HostLimiter(float(network.get("per_host_rps") or 2.0), 1)
+        self.limiter = HostLimiter(float(network.get("per_host_rps") or 2.0), 1, pacer=ctx.pacer)
         self._last_page = 0.0
         self.bytes = 0
         self.errors = 0
