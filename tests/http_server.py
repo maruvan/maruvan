@@ -19,6 +19,8 @@ from urllib.parse import parse_qsl
 
 import telegram_fixture as tg
 
+SESSION_HEADER_SECRET = "sessionheadersecret"
+UPLOAD_TOKEN_SECRET = "uploadtokensecret"
 FILE_BODY = bytes(range(256)) * 800  # 204 800 bytes
 SESSION_SECRET = "sess-marker-7f3c9a1e"
 """Value of the login cookie of /auth/: it must never reach WARC (FR-AUTH-04, AC-13)."""
@@ -163,6 +165,19 @@ class Handler(BaseHTTPRequestHandler):
                         "attachment; filename*=UTF-8''%D0%BE%D1%82%D1%87%D1%91%D1%82%202024.pdf"
                     ),
                     "Last-Modified": "Wed, 01 May 2024 10:00:00 GMT",
+                    "Set-Cookie": "session=supersecret",
+                },
+            )
+        elif path == "/session.bin":  # FR-REC-05: a secret header each way
+            if self.headers.get("X-Session") != SESSION_HEADER_SECRET:
+                self._send(403, b"no session", {"Content-Type": "text/plain"})
+                return
+            self._send(
+                200,
+                FILE_BODY,
+                {
+                    "Content-Type": "application/octet-stream",
+                    "X-Upload-Token": UPLOAD_TOKEN_SECRET,
                     "Set-Cookie": "session=supersecret",
                 },
             )

@@ -99,7 +99,7 @@ does not have to guess:
 |---|---|
 | `schema` | `maruvan.describe/1` |
 | `maruvan_version` | Version of Maruvan |
-| `project_formats` | Project file versions this release reads: `["1.0", "1.1"]` |
+| `project_formats` | Project file versions this release reads: `["1.0", "1.1", "1.2"]` |
 | `plugin_api` | Plugin API version |
 | `strategies` | Each installed strategy: `id`, `version`, `title` and `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires` and `optional_requires` (`browser`, `tool:NAME`), `options_schema` (JSON Schema of `strategy.options`), `available` with `unavailable_reason` when a required tool is missing on this computer, `plugin` (distribution), `produces` (see below) |
 | `tools` | External tools: status on this computer, version, license, install hint and `used_by` (strategy, required or not); the same data as `maruvan tools status --json` |

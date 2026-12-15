@@ -158,6 +158,7 @@ def validate_project(
         problems.append(Problem(error.message, _format_path(path), line, column))
 
     problems.extend(_check_secrets(project))
+    problems.extend(_check_masked_headers(project))
     problems.extend(_check_format_version(project))
     problems.extend(_check_not_applied(project))
     if strategies is not None:
@@ -316,6 +317,46 @@ def _check_secrets(project: ProjectFile) -> list[Problem]:
     return problems
 
 
+def _check_masked_headers(project: ProjectFile) -> list[Problem]:
+    """A header of ``network.mask_headers`` is a secret: ``network.headers`` takes it from the
+    environment, never from the file (FR-REC-05)."""
+    network = project.data.get("network")
+    if not isinstance(network, dict):
+        return []
+    listed, headers = network.get("mask_headers"), network.get("headers")
+    if not isinstance(listed, list) or not isinstance(headers, dict):
+        return []
+    secret = {name.lower() for name in listed if isinstance(name, str)}
+    problems: list[Problem] = []
+    for name, value in headers.items():
+        if str(name).lower() not in secret or not isinstance(value, str):
+            continue
+        references = list(_ENV_PATTERN.finditer(value))
+        if any(m.group(1) for m in references) and not any(m.group(2) for m in references):
+            continue
+        variable = re.sub(r"[^A-Z0-9]+", "_", str(name).upper()).strip("_")
+        line, column = project.position(("network", "headers", name))
+        problems.append(
+            Problem(
+                f"{name} is in network.mask_headers, so its value is a secret and cannot be "
+                f'in a project file: take it from the environment, like "${{{variable}}}", '
+                "without a default",
+                _format_path(("network", "headers", name)),
+                line,
+                column,
+            )
+        )
+    return problems
+
+
+_NEEDS_FORMAT: tuple[tuple[str, str, tuple[int, int]], ...] = (
+    ("target", "path", (1, 1)),
+    ("network", "mask_headers", (1, 2)),
+)
+"""Optional fields and the minor format that added them: a reader of an older format rejects
+the unknown field, so the file must say which format it uses."""
+
+
 def _check_format_version(project: ProjectFile) -> list[Problem]:
     version = project.data.get("maruvan")
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+", version):
@@ -335,19 +376,21 @@ def _check_format_version(project: ProjectFile) -> list[Problem]:
                 "warning",
             )
         ]
-    target = project.data.get("target")
-    if (major, minor) < (1, 1) and isinstance(target, dict) and "path" in target:
-        # a reader of format 1.0 would reject the unknown field: the file must say so
-        line, column = project.position(("target", "path"))
-        return [
-            Problem(
-                'target.path needs format 1.1: write maruvan: "1.1"',
-                "target.path",
-                line,
-                column,
+    problems: list[Problem] = []
+    for section, key, needed in _NEEDS_FORMAT:
+        value = project.data.get(section)
+        if (major, minor) < needed and isinstance(value, dict) and key in value:
+            line, column = project.position((section, key))
+            format_ = f"{needed[0]}.{needed[1]}"
+            problems.append(
+                Problem(
+                    f'{section}.{key} needs format {format_}: write maruvan: "{format_}"',
+                    f"{section}.{key}",
+                    line,
+                    column,
+                )
             )
-        ]
-    return []
+    return problems
 
 
 # Sections of the format that this release validates but does not act on yet: a

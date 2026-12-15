@@ -7,7 +7,7 @@
   "required": ["maruvan", "kind", "name", "title", "description", "target"],
   "properties": {
     "maruvan": {
-      "description": "Version of the project file format. Minor versions only add optional fields: 1.1 adds target.path.",
+      "description": "Version of the project file format. Minor versions only add optional fields: 1.1 adds target.path, 1.2 adds network.mask_headers.",
       "type": "string",
       "pattern": "^1\\.[0-9]+$"
     },
@@ -166,6 +166,12 @@
           "description": "auto: mask Cookie and Set-Cookie only when the capture uses credentials or a URL with a secret; always: mask them in every capture (ADR-0016).",
           "type": "string",
           "enum": ["auto", "always"]
+        },
+        "mask_headers": {
+          "description": "More request and response headers to mask in WARC and the package, as Authorization is (FR-REC-05); a value of one in headers comes from the environment. Format 1.2.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" },
+          "uniqueItems": true
         }
       },
       "patternProperties": { "^x-": true },

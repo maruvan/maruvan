@@ -9,6 +9,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Secret headers** (FR-REC-05): `network.mask_headers` lists more request and response
+  headers to mask in WARC (requests, responses, metadata records of files), in the
+  `warcinfo` list of request headers, and in the masked headers of `warcinfo` and the
+  manifest. A listed header set in `network.headers` must take its value from `${VAR}`
+  without a default, and a capture that sends one masks cookies under
+  `mask_cookies: auto`. The field needs project format 1.2, which this release reads.
 - **MCP server** `maruvan mcp` for AI agents, over stdio, with the new `mcp` extra
   ([ADR-0028](docs/adr/0028-mcp-server.md), FR-AGT-20…25). Its tools describe the
   installation, detect links, create and validate projects, make dry runs, run captures as

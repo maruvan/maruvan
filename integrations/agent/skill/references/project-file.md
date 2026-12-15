@@ -54,6 +54,8 @@ Leave `network` out unless the user needs something specific; defaults are in `d
   `bind_address`, `ip_family`: only when the user asks or a problem calls for it. Headers
   must not carry secrets.
 - `mask_cookies`: `auto` (default) or `always`.
+- `mask_headers`: headers to mask in WARC (format `1.2`), for a token header a site
+  wants. Its value in `headers` is a `${VAR}` the user sets; never write the token itself.
 
 A value may refer to the environment as `${VAR}` or `${VAR:-default}`. This is how a proxy
 address can stay out of the file. Never put a secret value in the file itself.
