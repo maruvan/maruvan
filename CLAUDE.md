@@ -91,6 +91,8 @@ Planned, not created yet: `packages/maruvan-server`, `ui/`, `desktop/`. The MCP 
 Core flow of `maruvan run` (direct mode): `runner.py` validates the project, registers it in
 `storage.py`, opens a `PackageWriter` (BagIt, `.partial` then atomic rename), gives the strategy
 a `JobContext` (HTTP session with WARC recording, events), writes entities and `maruvan.json`.
+The job log (`joblog.py`, FR-JOB-10) taps the events of the run into
+`data/logs/maruvan.jsonl` and is closed before the package is sealed.
 Web captures go to `data/web/` in WACZ layout (`web.py`: SURT, CDXJ, pages, datapackage).
 Resume: a capture starts as `<dir>.partial` with `maruvan-resume.json`; a strategy with the
 `resumable` capability keeps its state under `.tmp/` and continues when `ctx.resume` is true.

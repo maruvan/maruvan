@@ -21,6 +21,9 @@ MASKED_HEADERS = ALWAYS_MASKED | COOKIE_HEADERS
 SECRET_PARAMS = frozenset({"access_token", "key", "token", "api_key", "apikey"})
 DROPPED_RESPONSE_HEADERS = frozenset({"transfer-encoding"})
 URL_HEADERS = frozenset({"referer", "location", "content-location"})
+INVITE_HOSTS = frozenset({"t.me", "telegram.me", "telegram.dog"})
+"""Hosts of Telegram links: the hash of an invite link is the key to a chat."""
+_INVITE_PATH = re.compile(r"^/(\+|joinchat/)([^/?#]+)")
 """Headers that carry a URL: a secret parameter in it is masked as in the target URI."""
 DEFAULT_MAX_FILE_SIZE = 1024**3
 _PLACEHOLDER = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}$")
@@ -77,12 +80,19 @@ def response_header_fields(
 
 
 def mask_url(url: str) -> str:
-    """Secret query parameters and the password of ``user:password@`` become ``<masked>``."""
+    """Secret query parameters, the password of ``user:password@`` and the hash of a
+    Telegram invite link (``t.me/+…``, ``t.me/joinchat/…``) become ``<masked>``."""
     parts = urlsplit(url)
     if parts.password and not _PLACEHOLDER.match(parts.password):
         userinfo, _, hostport = parts.netloc.rpartition("@")
         parts = parts._replace(netloc=f"{userinfo.split(':', 1)[0]}:{MASK}@{hostport}")
         url = urlunsplit(parts)
+    if (parts.hostname or "").lower() in INVITE_HOSTS:
+        invite = _INVITE_PATH.match(parts.path)
+        if invite and not _PLACEHOLDER.match(invite.group(2)):
+            path = f"/{invite.group(1)}{MASK}{parts.path[invite.end() :]}"
+            parts = parts._replace(path=path)
+            url = urlunsplit(parts)
     if not parts.query:
         return url
     query = parse_qsl(parts.query, keep_blank_values=True)
