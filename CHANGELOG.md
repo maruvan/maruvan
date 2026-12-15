@@ -13,6 +13,15 @@ All notable changes to Maruvan are recorded here. The format follows
   address, the capture date, the capture id and the SHA-256 of `maruvan.json`. Formats:
   `text` (one line per capture), `bibtex` (`@misc` entries keyed by the capture id) and
   `csl-json` (one array for reference managers); `--json` gives all three with the fields.
+- **Job log in the package** (FR-JOB-10): every capture keeps the events of its runs in
+  `data/logs/maruvan.jsonl` (role `log` in the manifest), from before the package opens up
+  to its sealing. `debug` messages are left out, progress is kept once every 10 seconds per
+  phase plus the last one, URL secrets are masked and the capture and home folders become
+  `<capture>` and `~`. A partial capture kept for a resume gets the error that stopped it,
+  and the next run appends to the same log.
+- The hash of a **Telegram invite link** (`t.me/+…`, `t.me/joinchat/…`) is masked like a
+  secret URL parameter: in events, the job log, the manifest, the README and the project
+  copy of a package (FR-REC-02). It was shown in the run's events and tag files before.
 - **MCP server** `maruvan mcp` for AI agents, over stdio, with the new `mcp` extra
   ([ADR-0028](docs/adr/0028-mcp-server.md), FR-AGT-20…25). Its tools describe the
   installation, detect links, create and validate projects, make dry runs, run captures as
