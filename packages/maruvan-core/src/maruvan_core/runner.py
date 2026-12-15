@@ -36,6 +36,7 @@ from .events import Emitter, utc_now
 from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
+from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .package import RESUME_FILE, Artifact, PackageWriter
 from .plugin_api import Produces, ResourceCandidate, RunOutput, Strategy, produces_of
@@ -103,16 +104,21 @@ class RunResult:
 
 def run_project(request: RunRequest) -> RunResult:
     """Run a project file and return the result; never raises for expected failures."""
+    job_log = JobLog()  # FR-JOB-10: the events of the run go into the package
     try:
-        result = asyncio.run(_run(request))
-    except MaruvanError as exc:
-        request.events.error(str(exc))
-        request.events.finished(int(exc.exit_code), "failed", str(exc))
-        return RunResult(int(exc.exit_code), str(exc))
-    return result
+        with request.events.tapped(job_log):
+            try:
+                return asyncio.run(_run(request, job_log))
+            except MaruvanError as exc:
+                request.events.error(str(exc))
+                request.events.finished(int(exc.exit_code), "failed", str(exc))
+                return RunResult(int(exc.exit_code), str(exc))
+    finally:
+        job_log.close()
 
 
-async def _run(request: RunRequest) -> RunResult:
+async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
+    job_log = job_log or JobLog()
     if not request.register and request.output_dir is None:
         raise UsageError("--no-register needs --output DIR")
     try:
@@ -293,6 +299,8 @@ async def _run(request: RunRequest) -> RunResult:
         package, capture_id, started_iso, resume = _open_capture(
             captures_dir, cls, masked_options, request
         )
+        job_log.open(package.path(JOB_LOG), package.root)
+        package.register(JOB_LOG, "log", JOB_LOG_MIME)
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
         request.events.emit(
             "log",
@@ -395,6 +403,7 @@ async def _run(request: RunRequest) -> RunResult:
                         ),
                     )
                 else:
+                    job_log.close()
                     package.discard()
                 raise
             # FR-TOOL-05: tools the job ran, besides those the strategy reported itself
@@ -436,6 +445,7 @@ async def _run(request: RunRequest) -> RunResult:
             manifest_holder["manifest"] = manifest
             return manifest
 
+        job_log.close()  # before the bag manifests, which cover it
         final_dir = package.finalize(
             build_manifest=build_manifest,
             project_text=package_text,

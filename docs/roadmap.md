@@ -95,6 +95,9 @@ In the development version already:
   the per-host rate and `Retry-After` of a capture, the proxy and User-Agent of the project.
   Short links are matched where they lead, and the same candidate from several detectors
   keeps the evidence of all. See [Command line](reference/cli.md#through-a-proxy).
+- A **job log in the package**: `data/logs/maruvan.jsonl` with the events of the runs,
+  secrets masked. See
+  [Machine interface](reference/machine-interface.md#the-job-log-in-the-package).
 
 Planned:
 
@@ -103,9 +106,9 @@ Planned:
 - A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
   rebuilding the catalog with `reindex` (today it rebuilds the search index only).
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
-  `awaiting_input`, the project `limits` section, a trash and renaming of projects, a job
-  log in the package, one rate limit across processes, strategy choice in
-  the terminal, plugin API versions and permissions, benchmarks and CI on three systems.
+  `awaiting_input`, the project `limits` section, a trash and renaming of projects, one
+  rate limit across processes, strategy choice in the terminal, plugin API versions and
+  permissions, benchmarks and CI on three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.
 - Installing and updating external tools: `maruvan tools install|update`.
