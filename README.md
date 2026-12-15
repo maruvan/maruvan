@@ -1,5 +1,7 @@
 # Maruvan
 
+[Русская версия](README.ru.md)
+
 > *Sinome maruvan ar Hildinyar tenn' Ambar-metta* —
 > "Here I and my heirs shall abide until the end of the world."
 

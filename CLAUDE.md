@@ -151,7 +151,8 @@ uv run python scripts/check_licenses.py --write
 - Docs change with the code (`docs/development/documentation.md`): a new strategy or option
   means regenerating `docs/reference/strategies.md` (tests check it) and updating its guide;
   a CLI change updates `docs/reference/cli.md`. Every docs page changes together with its
-  Russian translation in `docs/ru/`. Mark unreleased features "Planned (0.x)".
+  Russian translation in `docs/ru/`, and `README.md` with `README.ru.md`. Mark unreleased
+  features "Planned (0.x)".
 - Python 3.12+, `mypy --strict` must pass, ruff must pass. Do not run ruff on `docs/`.
 - Reference requirement IDs (`FR-PRJ-05`, `FR-AGT-01`) in commits and test names where useful.
 - Schemas in `schemas/` are contracts: keep examples in `tests/fixtures/` valid, bump the

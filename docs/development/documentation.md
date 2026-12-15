@@ -48,7 +48,8 @@ User pages may link to the design documents for background; mark such links
 
 Every page in `docs/` outside the design documents has a Russian translation under
 `docs/ru/`, at the same path as the English page: `docs/ru/guides/ai-agents.md` translates
-`docs/guides/ai-agents.md`. The Russian home is [`docs/ru/README.md`](../ru/README.md).
+`docs/guides/ai-agents.md`. The Russian home is [`docs/ru/README.md`](../ru/README.md);
+`README.ru.md` translates the `README.md` of the repository the same way.
 The English page is the source and links to its translation under its H1. A translation
 says so under its H1 and links to its source; its other links lead to translations, and to
 an English page only when the link text says so. Translations do not mark links to the
