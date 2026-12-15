@@ -95,7 +95,8 @@ Resume: a capture starts as `<dir>.partial` with `maruvan-resume.json`; a strate
 `resumable` capability keeps its state under `.tmp/` and continues when `ctx.resume` is true.
 WARC files are never appended to after a restart; `repair_warc` cuts a broken tail.
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
-budget, then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
+budget, at the per-host rate and through the `network` settings of a capture (`netconfig.py`,
+FR-DET-17), then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
 `--policy` is exit code 2) and drafts `project.yaml`.
 Browser recording (`web_page_browser.py`, ADR-0017): Playwright `response` events are written
 to WARC as they arrive; bodies come decoded, so `Content-Encoding` is dropped; ranges and large

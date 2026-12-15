@@ -145,7 +145,7 @@ Options of every strategy: [Strategy reference](strategies.md).
 | `per_host_rps` | `2` | Requests per second to one host |
 | `per_host_connections` | `2` | Parallel connections to one host |
 | `jitter` | `0` | Random share (0 to 1) of the interval between requests to a host |
-| `proxy` | none | HTTP, HTTPS or SOCKS5 proxy URL, such as `http://proxy.example.org:3128` or `socks5://127.0.0.1:1080` |
+| `proxy` | none | HTTP, HTTPS or SOCKS5 proxy URL, such as `http://proxy.example.org:3128` or `socks5://127.0.0.1:1080`. `project new --proxy` writes it, as `${MARUVAN_PROXY}` for a URL with a password ([CLI](cli.md#through-a-proxy)) |
 | `user_agent` | `Maruvan/<version> (+https://github.com/maruvan/maruvan)` | `User-Agent` header. Browser strategies use the browser's own |
 | `tls_verify` | `true` | `false` turns off certificate checks, for a site with an expired, self-signed or otherwise broken certificate: validation and every run warn, and the manifest records it. `project new --no-tls-verify` writes it for a site that fails the check ([CLI](cli.md#sites-with-a-broken-certificate)) |
 | `ca_bundle` | none | Path to a CA bundle for corporate networks |

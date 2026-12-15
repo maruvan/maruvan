@@ -14,7 +14,7 @@ import ssl
 import tempfile
 import time
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.cookiejar import LWPCookieJar
 from pathlib import Path
@@ -169,11 +169,15 @@ class HttpSession:
         host_overrides: dict[str, str] | None = None,
         local_address: str | None = None,
         client_certs: Sequence[ClientCertificate] | None = None,
+        max_retry_wait: float = MAX_RETRY_AFTER,
     ) -> None:
         self.recorder = recorder
         self.events = events or Emitter()
         self.retries = retries
         self.backoff = backoff
+        self.max_retry_wait = max_retry_wait
+        """A 429 or 503 that asks to wait longer is returned instead of retried: detection
+        cannot wait, and does not ask again before the time either (FR-DET-17)."""
         self.temp_dir = temp_dir
         self.requests = 0
         self.response_timeout = response_timeout
@@ -639,6 +643,8 @@ class HttpSession:
                 continue
             if response.status_code in RETRY_STATUSES and attempt <= max_retries:
                 delay = _retry_after(response) or self.backoff * 2 ** (attempt - 1)
+                if delay > self.max_retry_wait:
+                    return response
                 await response.aclose()
                 await self._pause(
                     delay, f"HTTP {response.status_code} for {mask_url(str(request.url))}"
@@ -1007,7 +1013,12 @@ def _raise_for_status(response: httpx.Response, url: str) -> None:
 
 
 def _retry_after(response: httpx.Response) -> float | None:
-    value = response.headers.get("retry-after")
+    return retry_after(response.headers)
+
+
+def retry_after(headers: Mapping[str, str]) -> float | None:
+    """Seconds of a ``Retry-After`` header in seconds; ``None`` if absent or a date."""
+    value = headers.get("retry-after")
     if value is None:
         return None
     try:
