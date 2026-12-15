@@ -1,5 +1,7 @@
 # Quickstart
 
+[Русская версия](../ru/getting-started/quickstart.md)
+
 This walk-through saves a small website, checks the result and exports it as a WACZ file.
 It takes five steps. You need Maruvan installed: see [Installation](installation.md).
 

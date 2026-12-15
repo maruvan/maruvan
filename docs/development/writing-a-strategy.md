@@ -1,5 +1,7 @@
 # Writing a strategy
 
+[Русская версия](../ru/development/writing-a-strategy.md)
+
 A *strategy* is one way to save one kind of resource: a website by HTTP crawl, a wiki
 through its API, a public S3 bucket by listing. Built-in strategies live in
 `packages/maruvan-strategies/`. A third-party strategy is the same kind of class in its own
@@ -74,7 +76,7 @@ class FileHttp:
 |---|---|
 | `id` | Dotted lowercase id, `<family>.<platform>.<method>` style: `web.site.http`, `wiki.mediawiki.api`, `storage.s3.public`. It must match `^[a-z0-9_]+(\.[a-z0-9_]+)+$` (the `describe` schema). Projects refer to it in `strategy.id` |
 | `version` | Version of the strategy, recorded in `maruvan.json` and in WARC `warcinfo`. The project field `strategy.version` is accepted by the schema but not checked yet |
-| `title`, `description` | Human texts in Russian (`ru`) and English (`en`). The English ones go into the [strategy reference](../reference/strategies.md) |
+| `title`, `description` | Human texts in Russian (`ru`) and English (`en`). The English ones go into the [strategy reference](../reference/strategies.md), the Russian ones into [its translation](../ru/reference/strategies.md) |
 | `resource_types` | Resource types the strategy can save. A type also covers its subtypes: `website` applies to `website.wordpress` |
 | `capabilities` | A subset of `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Declare only what the strategy really does: `resumable` changes how the runner treats an interrupted capture |
 | `experimental` | `True` when options or output may still change |

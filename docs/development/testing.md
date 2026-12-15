@@ -1,5 +1,7 @@
 # Testing
 
+[Русская версия](../ru/development/testing.md)
+
 Maruvan is tested with [pytest](https://docs.pytest.org/). All tests live in `tests/` at the
 root of the repository and run offline: they start local servers or use fake transports
 and never touch real sites.

@@ -1,5 +1,7 @@
 # How Maruvan works
 
+[Русская версия](../ru/concepts/how-it-works.md)
+
 Maruvan archives *resources*, not URLs. A link can point to a website, a single page, a
 file, a Telegram channel, a wiki or a public folder of a file storage. Each kind of
 resource has its own best way to be saved. Maruvan finds out what is behind the link and

@@ -12,6 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [
     ROOT / "README.md",
+    ROOT / "README.ru.md",
     ROOT / "CONTRIBUTING.md",
     ROOT / "CLAUDE.md",
     *sorted((ROOT / "docs").rglob("*.md")),

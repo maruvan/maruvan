@@ -5,7 +5,8 @@ from __future__ import annotations
 import datetime as dt
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import IO, Any
 
 from .warc import mask_urls
@@ -40,8 +41,8 @@ class Emitter:
         self.project: str | None = None
 
     def listen(self, sink: Sink) -> Callable[[], None]:
-        """Pass every event to ``sink`` too, such as the job record of the catalog; returns
-        the function that stops it."""
+        """Pass every event to ``sink`` too, even without a sink of the emitter, such as the
+        job record of the catalog; returns the function that stops it."""
         self._listeners.append(sink)
 
         def stop() -> None:
@@ -49,6 +50,15 @@ class Emitter:
                 self._listeners.remove(sink)
 
         return stop
+
+    @contextmanager
+    def tapped(self, sink: Sink) -> Iterator[None]:
+        """:meth:`listen` while the block runs (the job log of a capture, FR-JOB-10)."""
+        stop = self.listen(sink)
+        try:
+            yield
+        finally:
+            stop()
 
     def emit(self, event: str, **fields: Any) -> None:
         if self._sink is None and not self._listeners:
@@ -61,8 +71,8 @@ class Emitter:
         record.update({key: value for key, value in fields.items() if value is not None})
         if self._sink is not None:
             self._sink(record)
-        for listener in list(self._listeners):
-            listener(record)
+        for listener in tuple(self._listeners):
+            listener(dict(record))
 
     def progress(
         self,
