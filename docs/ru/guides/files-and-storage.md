@@ -1,7 +1,7 @@
 # Файлы, FTP, S3 и облачные диски
 
 Это перевод английской страницы [Files, FTP, S3 and cloud drives](../../guides/files-and-storage.md),
-она — источник. Ссылки на руководства ведут на их переводы, на остальные страницы — на английские.
+она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Шесть стратегий сохраняют файлы и папки, которые сервер отдаёт без входа:
 
@@ -108,7 +108,7 @@ HTTP-ответ. Поэтому WARC хранит для каждой части
 Распознавание считает ссылку файлом, когда сервер отдаёт её как вложение или как что-то
 кроме HTML. Известное расширение файла лишь повышает уверенность распознавания.
 
-Параметры: [справка](../../reference/strategies.md#filehttp).
+Параметры: [справка](../reference/strategies.md#filehttp).
 
 ## FTP-сервер: `storage.ftp`
 
@@ -149,7 +149,7 @@ strategy:
 
 Поддерживается только анонимный вход. Учётные записи FTP, FTPS и SFTP пока не сделаны.
 
-Параметры: [справка](../../reference/strategies.md#storageftp).
+Параметры: [справка](../reference/strategies.md#storageftp).
 
 ## Публичный бакет S3: `storage.s3.public`
 
@@ -188,7 +188,7 @@ strategy:
 Адреса сайтов бакетов (`*.s3-website-*`) отдают индексные страницы, а не списки:
 используйте REST-адрес бакета.
 
-Параметры: [справка](../../reference/strategies.md#storages3public).
+Параметры: [справка](../reference/strategies.md#storages3public).
 
 ## Общая папка Nextcloud или ownCloud: `cloud.nextcloud.public`
 
@@ -218,7 +218,7 @@ strategy:
 Общие папки с паролем пока не поддерживаются: распознавание отмечает их, а запуск
 останавливается с объяснением.
 
-Параметры: [справка](../../reference/strategies.md#cloudnextcloudpublic).
+Параметры: [справка](../reference/strategies.md#cloudnextcloudpublic).
 
 ## Файл или папка Яндекс Диска: `cloud.yandex_disk.public`
 
@@ -275,7 +275,7 @@ maruvan tools status ydiskarc
 ydiskarc не сохранил, перечислены в `data/logs/skipped.tsv`, и снимок получается частичным
 (код выхода 3).
 
-Параметры: [справка](../../reference/strategies.md#cloudyandex_diskpublic).
+Параметры: [справка](../reference/strategies.md#cloudyandex_diskpublic).
 
 ## Папка, файл или документ Google Drive: `cloud.gdrive.public`
 
@@ -322,7 +322,7 @@ strategy:
   которые нельзя выгрузить, не сохраняются. `logs/skipped.tsv` перечисляет их с причиной.
   Если стартовая ссылка просит войти, запуск завершается с кодом выхода 4.
 
-Параметры: [справка](../../reference/strategies.md#cloudgdrivepublic).
+Параметры: [справка](../reference/strategies.md#cloudgdrivepublic).
 
 ## Что получается
 

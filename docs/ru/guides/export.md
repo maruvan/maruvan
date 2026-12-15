@@ -1,7 +1,6 @@
 # Экспорт
 
-Это перевод английской страницы [Export](../../guides/export.md), она — источник. Ссылки на
-руководства ведут на их переводы, на остальные страницы — на английские.
+Это перевод английской страницы [Export](../../guides/export.md), она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Каждый снимок — уже пакет BagIt в открытых форматах: его папку можно скопировать из
 хранилища как есть. `maruvan export` упаковывает снимок в один файл, чтобы им поделиться,
@@ -60,7 +59,7 @@ WACZ доступен для снимков с веб-частью: `web.site.ht
 
 Чтобы посмотреть файл, откройте его в [ReplayWeb.page](https://replayweb.page): сайт
 откроется в вашем браузере таким, каким был, без сети. Локальный просмотрщик
-`maruvan view` — **Planned (0.2)**; см. [дорожную карту](../../roadmap.md).
+`maruvan view` — **Planned (0.2)**; см. [дорожную карту](../roadmap.md).
 
 Чтобы проверить файл, возьмите py-wacz, эталонный валидатор:
 
@@ -104,8 +103,8 @@ maruvan export example-news --format jsonl -o example-news.jsonl
 
 Это распакованный `data/normalized/entities.jsonl.gz`: по одной сущности в строке —
 страницы, файлы, папки, сообщения, медиафайлы, в зависимости от стратегии. Сущности
-соответствуют JSON Schema `entity`; см. [машинный интерфейс](../../reference/machine-interface.md)
-и [пакет снимка](../../concepts/capture-package.md).
+соответствуют JSON Schema `entity`; см. [машинный интерфейс](../reference/machine-interface.md)
+и [пакет снимка](../concepts/capture-package.md).
 
 ## CSV
 
@@ -171,6 +170,6 @@ maruvan export example-news --format wacz --json
 
 ## См. также
 
-- [The capture package](../../concepts/capture-package.md)
-- [`maruvan export`](../../reference/cli.md#maruvan-export)
+- [The capture package](../concepts/capture-package.md)
+- [`maruvan export`](../reference/cli.md#maruvan-export)
 - [Автоматизация и ИИ-агенты](automation-and-agents.md)

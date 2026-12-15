@@ -1,8 +1,7 @@
 # Вход в аккаунты и клиентские сертификаты
 
 Это перевод английской страницы [Logins and client certificates](../../guides/logins-and-certificates.md),
-она — источник. Ссылки на руководства ведут на их переводы, на остальные страницы — на
-английские.
+она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Большинство стратегий сохраняет то, что любой видит без входа. Пять видов учётных данных
 позволяют Maruvan пойти дальше:
@@ -51,7 +50,7 @@
 ### Вход на сайт
 
 Для входа нужны дополнение `browser`, установленный Chrome, Edge или Chromium и сеанс
-рабочего стола с видимым окном. См. [установку](../../getting-started/installation.md).
+рабочего стола с видимым окном. См. [установку](../getting-started/installation.md).
 
 ```bash
 maruvan auth login browser --label work --url https://example.org/login
@@ -137,7 +136,7 @@ credentials:
 ## Сессии Telegram
 
 `telegram.channel.mtproto` работает через ваш собственный аккаунт Telegram. Ей нужна
-[библиотека Telegram](../../getting-started/installation.md#optional-telegram-with-an-account).
+[библиотека Telegram](../getting-started/installation.md#необязательно-telegram-через-аккаунт).
 Войдите один раз, в своём терминале:
 
 ```bash
@@ -261,18 +260,18 @@ maruvan auth logout telegram:main
 
 По умолчанию — в папке `credentials` внутри папки данных пользователя Maruvan; переменная
 `MARUVAN_CREDENTIALS_DIR` переносит её в другое место. См.
-[хранилище и окружение](../../reference/storage-and-environment.md).
+[хранилище и окружение](../reference/storage-and-environment.md).
 
 ## Что пока не поддерживается
 
 Токены OAuth, API-ключи других сервисов, импорт `cookies.txt` и вход для других стратегий
 (аккаунты FTP, защищённые паролем общие папки Nextcloud) описаны
 в [техническом задании](../../02-technical-specification.md). Они ещё не сделаны, см.
-[дорожную карту](../../roadmap.md).
+[дорожную карту](../roadmap.md).
 
 ## См. также
 
 - [Сайты и веб-страницы](websites.md)
-- [Safety and ethics](../../concepts/safety-and-ethics.md)
-- [Project file: `credentials`](../../reference/project-file.md#credentials)
-- [`maruvan auth login`](../../reference/cli.md#maruvan-auth-login)
+- [Safety and ethics](../concepts/safety-and-ethics.md)
+- [Project file: `credentials`](../reference/project-file.md#credentials)
+- [`maruvan auth login`](../reference/cli.md#maruvan-auth-login)

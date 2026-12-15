@@ -1,7 +1,7 @@
 # Локальный импорт: Google Takeout и почта
 
 Это перевод английской страницы [Local imports: Google Takeout and mail](../../guides/local-imports.md),
-она — источник. Ссылки на руководства ведут на их переводы, на остальные страницы — на английские.
+она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Две стратегии читают не ссылку, а файлы, которые у вас уже есть:
 
@@ -32,7 +32,7 @@ maruvan project validate project.yaml
 
 `maruvan run project.yaml --dry-run` читает источник и выводит оценку, не записывая пакет.
 
-См. [файл проекта: `target`](../../reference/project-file.md#target).
+См. [файл проекта: `target`](../reference/project-file.md#target).
 
 ## Google Takeout: `import.google.takeout`
 
@@ -83,7 +83,7 @@ data/
 Исходные архивы не копируются: манифест перечисляет каждый архив с размером и sha256,
 поэтому пакет доказывает, из чего он сделан.
 
-Параметры: [справка](../../reference/strategies.md#importgoogletakeout).
+Параметры: [справка](../reference/strategies.md#importgoogletakeout).
 
 ## Почта: `import.mail`
 
@@ -123,7 +123,7 @@ strategy:
 ### Файлы PST и OST
 
 Файлы PST и OST преобразует `readpst` из libpst. Maruvan ищет его в
-[папке управляемых инструментов](../../reference/storage-and-environment.md#tools-folder),
+[папке управляемых инструментов](../reference/storage-and-environment.md#папка-инструментов),
 затем на `PATH`. `readpst` распространяется по лицензии GPL, поэтому Maruvan запускает его
 как отдельную программу и никогда не включает в свой состав и не устанавливает. Установите
 его одной из команд:
@@ -163,20 +163,20 @@ data/
                                  text, thread and the list of attachments
 ```
 
-Параметры: [справка](../../reference/strategies.md#importmail).
+Параметры: [справка](../reference/strategies.md#importmail).
 
 ## Ограничения
 
 - Импорт читает только локальные файлы. Скачивание выгрузки из самого аккаунта не сделано.
 - Выгрузки других аккаунтов (Facebook, VK, Telegram Desktop и другие) описаны
   в [каталоге стратегий](../../03-strategies.md); импорт выгрузок Telegram Desktop —
-  **Planned (0.2)**, см. [дорожную карту](../../roadmap.md).
+  **Planned (0.2)**, см. [дорожную карту](../roadmap.md).
 - В выгрузке аккаунта есть персональные данные других людей: собеседников по переписке,
   людей на фото. Проверьте пакет, прежде чем делиться им.
 
 ## См. также
 
 - [Прерванные и большие снимки](large-captures.md)
-- [Пакет снимка](../../concepts/capture-package.md)
+- [Пакет снимка](../concepts/capture-package.md)
 - [ADR-0020: цель локального импорта](../../adr/0020-local-import-target.md)
 - [Каталог стратегий, разделы 1.14 и 1.15](../../03-strategies.md)

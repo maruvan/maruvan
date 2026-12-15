@@ -1,7 +1,6 @@
 # Вики
 
-Это перевод английской страницы [Wikis](../../guides/wikis.md), она — источник. Ссылки на
-руководства ведут на их переводы, на остальные страницы — на английские.
+Это перевод английской страницы [Wikis](../../guides/wikis.md), она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Веб-копия показывает, как вики выглядела. Стратегия для вики сохраняет то, из чего вики
 состоит: исходный текст каждой страницы, её старые версии с авторами и датами, загруженные
@@ -84,25 +83,25 @@ strategy:
 
 ## Параметры отдельных движков
 
-- **MediaWiki** ([справка](../../reference/strategies.md#wikimediawikiapi)): `api_url`
+- **MediaWiki** ([справка](../reference/strategies.md#wikimediawikiapi)): `api_url`
   (если пуст, находится по начальной странице), `namespaces` номерами, `xml_dump`
   (включён по умолчанию) — XML-дамп MediaWiki, который загружает `importDump.php`,
   `logs` — публичный журнал переименований, удалений, загрузок и блокировок.
-- **DokuWiki** ([справка](../../reference/strategies.md#wikidokuwikiapi)): `base_url`
+- **DokuWiki** ([справка](../reference/strategies.md#wikidokuwikiapi)): `base_url`
   (папка с `doku.php`), `namespaces` вроде `wiki` или `projects:2024`. Удалённый API
   DokuWiki по умолчанию закрыт для анонимных пользователей, поэтому стратегия использует
   действия индекса, версий, сырого экспорта и медиа, которые может вызвать любой читатель.
-- **Confluence** ([справка](../../reference/strategies.md#wikiconfluenceapi)): `base_url`
+- **Confluence** ([справка](../reference/strategies.md#wikiconfluenceapi)): `base_url`
   с путём контекста, например `https://example.atlassian.net/wiki`; `spaces` по ключу
   (если пусто — пространство начального URL, иначе все); `blog_posts`, `comments`;
   `api_version` (`auto` берёт v2 для Atlassian Cloud, иначе v1). Страницы сохраняются
   в формате хранения (storage format, XHTML) с версиями, метками и вложениями. Видны
   только пространства, открытые для анонимных пользователей.
-- **XWiki** ([справка](../../reference/strategies.md#wikixwikiapi)): `rest_url`, `wiki`,
+- **XWiki** ([справка](../reference/strategies.md#wikixwikiapi)): `rest_url`, `wiki`,
   `spaces` с вложенными пространствами, `objects` (включён по умолчанию) — записи блога,
   комментарии, метки и данные приложений, которые многие приложения XWiki хранят вне
   текста страницы.
-- **Wiki.js** ([справка](../../reference/strategies.md#wikiwikijsgraphql)): `base_url`,
+- **Wiki.js** ([справка](../reference/strategies.md#wikiwikijsgraphql)): `base_url`,
   `comments`, `rendered`. Что может читать гость, зависит от группы Guests: без
   `read:source` вместо исходника сохраняется отрисованный HTML; без `read:history`
   сохраняется только текущая версия. Недостающее право один раз отмечается в `site.json`.

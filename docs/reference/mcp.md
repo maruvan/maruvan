@@ -1,5 +1,7 @@
 # MCP server
 
+[Русская версия](../ru/reference/mcp.md)
+
 `maruvan mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. It
 lets an AI agent without a command line archive resources through Maruvan: detect a link,
 create a project, make a dry run, run the capture after the user confirms it, then verify

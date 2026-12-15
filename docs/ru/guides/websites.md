@@ -1,7 +1,7 @@
 # Сайты и веб-страницы
 
 Это перевод английской страницы [Websites and web pages](../../guides/websites.md), она —
-источник. Ссылки на руководства ведут на их переводы, на остальные страницы — на английские.
+источник. Ссылки на другие страницы документации ведут на их переводы.
 
 Веб сохраняют две стратегии, а третья сохраняет данные сайтов WordPress:
 
@@ -87,7 +87,7 @@ network:
 ```
 
 Все параметры и их значения по умолчанию — в
-[справке по стратегиям](../../reference/strategies.md#websitehttp).
+[справке по стратегиям](../reference/strategies.md#websitehttp).
 
 ### Охват
 
@@ -145,7 +145,7 @@ network:
 `retry_statuses` (по умолчанию 429, 500, 502, 503, 504) запрос повторяется позже в ходе
 обхода — после `Retry-After` (до 10 минут) или после растущей паузы. `network.jitter`
 добавляет к интервалу между запросами случайную долю. Подробнее — в разделе
-о [безопасности и этике](../../concepts/safety-and-ethics.md).
+о [безопасности и этике](../concepts/safety-and-ethics.md).
 
 Если хост отвечал, а потом перестал (таймауты, отказы или обрывы соединения на двух разных
 URL подряд), обход не бросает его сразу: его URL ждут с паузами, которые растут от
@@ -271,7 +271,7 @@ data/
 └── normalized/entities.jsonl.gz
 ```
 
-См. [пакет снимка](../../concepts/capture-package.md) и [экспорт](export.md).
+См. [пакет снимка](../concepts/capture-package.md) и [экспорт](export.md).
 
 ### Ограничения
 
@@ -331,7 +331,7 @@ network:
 Стратегии нужны необязательное дополнение `browser` (Playwright) и браузер. Она берёт
 установленный Chrome, затем Edge, затем Chromium для Playwright и никогда сама не скачивает
 браузер. Без них стратегия остаётся в списке и говорит, что установить. См.
-[установку](../../getting-started/installation.md).
+[установку](../getting-started/installation.md).
 
 ### Файл проекта
 
@@ -355,7 +355,7 @@ strategy:
     expand_selectors: ["button.show-more"]
 ```
 
-Все параметры — в [справке по стратегиям](../../reference/strategies.md#webpagebrowser).
+Все параметры — в [справке по стратегиям](../reference/strategies.md#webpagebrowser).
 
 ### Важные параметры
 
@@ -472,14 +472,14 @@ data/
   маршруты и несохранённые медиафайлы делают снимок частичным (код выхода 3).
 - `robots.txt` не применяется к API ([ADR-0006](../../adr/0006-robots-policy.md)).
 
-Параметры: [справка](../../reference/strategies.md#cmswordpressapi).
+Параметры: [справка](../reference/strategies.md#cmswordpressapi).
 
 ## См. также
 
 - [Вход на сайты и клиентские сертификаты](logins-and-certificates.md)
 - [Прерванные и большие снимки](large-captures.md)
 - [Экспорт](export.md)
-- [Project file: `network`](../../reference/project-file.md#network)
+- [Project file: `network`](../reference/project-file.md#network)
 - [Каталог стратегий, разделы 1.1–1.3](../../03-strategies.md)
 - [ADR-0005: обход в браузере](../../adr/0005-browser-crawling.md),
   [ADR-0017: запись в браузере](../../adr/0017-browser-recording.md)

@@ -231,6 +231,8 @@ see [installation](docs/getting-started/installation.md). The full walk-through 
 
 ## Documentation
 
+The documentation is also [in Russian](docs/ru/README.md).
+
 | | |
 |---|---|
 | [Documentation home](docs/README.md) | Map of all documentation |
