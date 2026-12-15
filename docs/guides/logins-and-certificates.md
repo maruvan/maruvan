@@ -1,5 +1,7 @@
 # Logins and client certificates
 
+[Русская версия](../ru/guides/logins-and-certificates.md)
+
 Most strategies save what anyone can see without a login. Five kinds of credentials let
 Maruvan go further:
 

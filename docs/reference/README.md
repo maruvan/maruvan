@@ -1,5 +1,7 @@
 # Reference
 
+[Русская версия](../ru/reference/README.md)
+
 Exact facts about the current development version. The guides explain how to do things;
 these pages say precisely what each command, field and option does.
 

@@ -1,5 +1,7 @@
 # Installation
 
+[Русская версия](../ru/getting-started/installation.md)
+
 Maruvan is a Python program. It runs on macOS, Linux and Windows and needs
 **Python 3.12 or newer**.
 

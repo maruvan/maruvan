@@ -1,5 +1,7 @@
 # Roadmap
 
+[Русская версия](ru/roadmap.md)
+
 What Maruvan can do today and what comes next. The order of releases follows
 [ADR-0015](adr/0015-cli-first.md): the command line and AI agents first, the graphical
 interface later. The authoritative plan, with requirement IDs and priorities, is the
@@ -98,15 +100,18 @@ In the development version already:
 - The **MCP server's jobs in the catalog**: a capture over the limit waits in the queue,
   `list_jobs` and `job_status` show the jobs of the storage and outlive the server. See
   [MCP server](reference/mcp.md#jobs).
+- A **job log in the package**: `data/logs/maruvan.jsonl` with the events of the runs,
+  secrets masked. See
+  [Machine interface](reference/machine-interface.md#the-job-log-in-the-package).
 
 Planned:
 
 - A local HTTP transport for the MCP server.
 - A skill archive for Claude.ai.
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
-  `awaiting_input`, the project `limits` section, a trash and renaming of projects, a job
-  log in the package, one rate limit across processes, `detect --proxy`, strategy choice in
-  the terminal, plugin API versions and permissions, benchmarks and CI on three systems.
+  `awaiting_input`, the project `limits` section, a trash and renaming of projects, one
+  rate limit across processes, `detect --proxy`, strategy choice in the terminal, plugin
+  API versions and permissions, benchmarks and CI on three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.
 - Installing and updating external tools: `maruvan tools install|update`.

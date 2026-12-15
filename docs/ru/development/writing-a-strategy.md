@@ -1,0 +1,407 @@
+# Как написать стратегию
+
+Это перевод английской страницы [Writing a strategy](../../development/writing-a-strategy.md),
+она — источник. Ссылки на другие страницы документации ведут на их переводы.
+
+*Стратегия* — это один способ сохранить один вид ресурса: сайт обходом по HTTP, вики через
+её API, публичный бакет S3 по листингу. Встроенные стратегии лежат в
+`packages/maruvan-strategies/`. Сторонняя стратегия — такой же класс в собственном
+дистрибутиве Python. И те и другие находятся через группу точек входа `maruvan.strategies`.
+
+Эта страница разбирает API плагинов на примере настоящей стратегии `file.http`
+(`packages/maruvan-strategies/src/maruvan_strategies/file_http.py`).
+
+> У API плагинов версия `0.1` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). Он изменится
+> до 1.0. Закрепите версию `maruvan-core` в стороннем плагине и будьте готовы следовать за
+> изменениями.
+
+Прежде чем писать код, загляните в [каталог стратегий](../../03-strategies.md): возможно,
+нужная вам стратегия там уже описана, с типом ресурса, параметрами и результатом.
+
+## Устройство стратегии
+
+Ядро ожидает класс, который удовлетворяет протоколу `Strategy` из
+`maruvan_core.plugin_api`. У него есть атрибуты класса, модель параметров и три метода.
+
+```python
+from typing import Any, ClassVar, Literal
+
+from pydantic import BaseModel, ByteSize, ConfigDict, Field
+
+from maruvan_core.context import JobContext
+from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+
+
+class FileHttpOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_bytes: ByteSize | None = Field(default=None, description="Refuse files larger than this.")
+    payload_policy: Literal["auto", "files-only", "warc-only", "both"] = "auto"
+    payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
+    expected_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class FileHttp:
+    id: ClassVar[str] = "file.http"
+    version: ClassVar[str] = "0.1.0"
+    title: ClassVar[dict[str, str]] = {"ru": "Файл по ссылке", "en": "File by URL"}
+    description: ClassVar[dict[str, str]] = {
+        "ru": "Загрузка файла по прямой ссылке с записью обмена в WARC и проверкой sha256",
+        "en": "Download a file by direct URL, record the exchange in WARC and check sha256",
+    }
+    resource_types: ClassVar[frozenset[str]] = frozenset({"file"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
+    experimental: ClassVar[bool] = False
+    requires: ClassVar[tuple[str, ...]] = ()
+    produces: ClassVar[Produces] = Produces(
+        kinds=frozenset({"file"}),
+        platform=None,
+        extra_schema="urn:maruvan:schema:extra:file.http:1.0",
+    )
+    Options: ClassVar[type[BaseModel]] = FileHttpOptions
+
+    def assess(self, candidate: ResourceCandidate) -> Assessment: ...
+
+    async def estimate(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> dict[str, Any]: ...
+
+    async def run(
+        self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
+    ) -> RunOutput: ...
+```
+
+### Атрибуты класса
+
+| Атрибут | Значение |
+|---|---|
+| `id` | Идентификатор из строчных слов через точку, в стиле `<family>.<platform>.<method>`: `web.site.http`, `wiki.mediawiki.api`, `storage.s3.public`. Он должен соответствовать `^[a-z0-9_]+(\.[a-z0-9_]+)+$` (схема `describe`). Проекты ссылаются на него в `strategy.id` |
+| `version` | Версия стратегии, записывается в `maruvan.json` и в `warcinfo` WARC. Поле проекта `strategy.version` схема принимает, но пока не проверяет |
+| `title`, `description` | Тексты для людей на русском (`ru`) и английском (`en`). Английские попадают в [английскую справку по стратегиям](../../reference/strategies.md), русские — в [её перевод](../reference/strategies.md) |
+| `resource_types` | Типы ресурсов, которые стратегия умеет сохранять. Тип охватывает и свои подтипы: `website` относится и к `website.wordpress` |
+| `capabilities` | Подмножество `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Объявляйте только то, что стратегия действительно делает: `resumable` меняет то, как раннер обращается с прерванным снимком |
+| `experimental` | `True`, если параметры или результат ещё могут измениться |
+| `requires` | Жёсткие зависимости: `browser` (Playwright и браузер, как у `web.page.browser`) или `tool:NAME` (внешний инструмент). Без обязательного инструмента стратегия показывается в `describe` как недоступная, а `maruvan run` отказывается её запускать с кодом выхода 4 |
+| `optional_requires` | Необязательный атрибут, не входит в протокол `Strategy`: инструменты, которые используются, если они установлены, например `("tool:readpst",)` у `import.mail` |
+| `produces` | Что пишет стратегия (ниже). Необязателен в протоколе, обязателен для встроенных стратегий |
+| `Options` | Модель параметров на pydantic (ниже) |
+
+### Что пишет стратегия: `produces`
+
+`produces` позволяет программе просмотра или скрипту читать снимок, не зная кода стратегии
+([ADR-0024](../../adr/0024-data-schemas.md)). У `Produces` (`maruvan_core.plugin_api`) есть:
+
+- `kinds` — виды сущностей, которые пишет стратегия;
+- `platform` — `platform` её сущностей, `None` для открытого веба;
+- `extra_schema` — `$id` схемы JSON Schema для `extra`, с одним определением на каждый вид
+  в `$defs`. Встроенная стратегия добавляет
+  `schemas/src/maruvan_schemas/json/extra/<strategy id>-1.0.schema.json`; плагин публикует
+  свою схему под своим идентификатором;
+- `formats` — `ArtifactFormat(pattern, schema, description)` для каждого сырого файла, чью
+  структуру не выдаёт его тип MIME, например `raw/telegram/messages.jsonl`. Шаблон — путь
+  внутри `data/`, где `*` совпадает и с `/`. Встроенный формат получает идентификатор из
+  `maruvan_strategies.formats.format_id` и строку в таблице
+  [схем данных](../concepts/capture-package.md#схемы-данных).
+
+Раннер записывает идентификаторы в `schema` и `extra_schema` артефактов в `maruvan.json`,
+а `describe` показывает `produces`. Каждый снимок, который завершает тест, проверяется по
+нему (`tests/capture_contract.py`): необъявленный вид, поле `extra`, которого нет в схеме,
+или сырой файл без объявленной схемы роняют тест. Поэтому новое поле означает изменение
+схемы: минорное изменение добавляет поле, несовместимое получает новую версию.
+
+### Параметры
+
+`Options` — модель pydantic. Её JSON Schema (`Options.model_json_schema()`) становится
+`options_schema` стратегии в `maruvan describe --json`, и `maruvan project validate`
+проверяет по ней `strategy.options` проекта.
+
+- Задайте `model_config = ConfigDict(extra="forbid")`, чтобы параметр с опечаткой был
+  ошибкой.
+- Дайте каждому параметру значение по умолчанию, чтобы работал пустой `strategy.options`.
+- Дайте параметрам `description`: его показывают пользователям и агентам и печатают
+  в справке по стратегиям.
+- Используйте `pydantic.ByteSize` для размеров (принимает `500MB`) и существующие имена
+  параметров, где они подходят: `max_file_bytes`, `max_pages`, `max_bytes`, `max_duration`,
+  `include`, `exclude`, `skip_types`, `accept_types`, `payload_policy`, `payload_threshold`.
+
+### `assess`
+
+```python
+def assess(self, candidate: ResourceCandidate) -> Assessment:
+    applicable = candidate.resource_type == "file" or candidate.scope == "file"
+    return Assessment(applicable=applicable, score=0.9 if applicable else 0.0)
+```
+
+Распознавание вызывает `assess` для каждого кандидата, чей `resource_type` совпадает
+с одним из `resource_types` стратегии. Метод работает без сети. Верните `Assessment` с
+такими полями:
+
+- `applicable` и `score` от 0 до 1 — стратегию с лучшим баллом помечают как рекомендуемую;
+- `pros`, `cons` и `warnings` — короткие тексты, которые показывают рядом с выбором;
+- `requires` и `estimate`, если они известны.
+
+Для своего типа ресурса конкретная стратегия должна получать больший балл, чем общая,
+чтобы `--policy recommended` выбрал её.
+
+### `estimate`
+
+`maruvan run --dry-run` вызывает `estimate`. Метод может делать лёгкие запросы через
+`ctx.http` и возвращает план: что будет запрошено, ожидаемый размер, предупреждения. Он не
+должен писать артефакты: при пробном запуске `ctx.package` равен `None`, а
+`ctx.require_package()` выбрасывает исключение.
+
+`file.http` отправляет один запрос `HEAD` и возвращает итоговый URL, перенаправления, тип
+содержимого, имя файла, оценку (`requests`, `bytes`) и предупреждения вроде
+«size is unknown».
+
+### `run`
+
+`run` делает работу. Он пишет содержимое через `ctx.package`, записывает HTTP через
+`ctx.http`, сообщает о ходе работы через `ctx.events` и возвращает `RunOutput`.
+
+`run` стратегии `file.http` в сокращённом виде:
+
+```python
+async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel) -> RunOutput:
+    opts = FileHttpOptions.model_validate(options.model_dump())
+    package = ctx.require_package()
+    recorder = ctx.start_warc("api", prefix="file")       # WARC files in data/api/
+    part = package.tmp / "file.http/body.part"           # kept between runs
+    exchange = await ctx.http.download(candidate.canonical_url, max_bytes=..., part=part)
+    ...
+    relpath = f"files/{name}"
+    store_body(exchange, package.path(relpath))          # data/files/<name>
+    package.register(relpath, "file", mime)
+    recorder.write_exchange(method="GET", url=exchange.url, ...)
+    ...
+    return RunOutput(
+        entities=[entity],
+        stats={"entities": {"file": 1}, "bytes": exchange.size, "errors": 0},
+        coverage={"complete": True, "payload_policy": policy},
+    )
+```
+
+## Контекст задания
+
+`JobContext` (`maruvan_core.context`) — это всё, что стратегия получает от раннера:
+
+| Поле или метод | Назначение |
+|---|---|
+| `http` | `HttpSession`: запросы с повторными попытками, `Retry-After`, прокси проекта, тайм-ауты, User-Agent, дополнительные заголовки и клиентские сертификаты. `download(url, max_bytes=…, part=…)` пишет тело во временный файл или в `part`, чтобы оно осталось между запусками, продолжает оборванное тело через `Range` и возвращает `Exchange` с `sha256`, `size`, `body_path` и `parts` (ответы, из которых склеено продолженное тело, уже записанные в WARC; пусто, если ответ один); `capture(url, …)` — один запрос обхода, где любой статус считается результатом; `head(url)` и `fetch(url)` — вспомогательные методы без записи, для оценок |
+| `start_warc(subdir, prefix)` | Открывает `WarcRecorder` в `data/<subdir>/` и подключает его к `http`, чтобы обмены записывались. Используйте `"api"` для стратегий API и протоколов и `"web/archive"` для веб-снимков в структуре WACZ. При продолжении сначала чинит повреждённую последнюю запись |
+| `recorder` | Открытый `WarcRecorder`: `write_exchange`, `write_revisit`, `write_metadata`, `write_resource`, `write_request_and_metadata`. Секретные заголовки маскируются согласно `masked_headers` |
+| `package` / `require_package()` | `PackageWriter`. `package.path("files/a.pdf")` даёт абсолютный путь внутри `data/` и отклоняет пути, которые выходят за его пределы; `package.register(relpath, role, mime)` задаёт роль и тип MIME артефакта в манифесте; `package.tmp` — рабочая папка для состояния, её удаляют в конце |
+| `events` | `Emitter`: `progress(phase, done=, total=, bytes_=, current=)`, `warning(message)`, `wait(seconds, message)`, `emit("log", level="info" or "debug", message=…)` |
+| `resume` | `True`, когда раннер заново открыл прерванный снимок: загрузите своё состояние из `package.tmp` и продолжайте |
+| `credentials` | Только учётные данные, которые перечислены в проекте: `browser_profile(ref)`, `client_certs()`. Ссылка, которой нет в проекте, отклоняется |
+| `network` | Раздел `network` проекта, для настроек вроде `per_host_rps` и `robots_policy` |
+| `project_dir` | Папка файла проекта: относительные пути в параметрах разрешайте от неё |
+| `project_id`, `capture_id` | Идентификаторы для сущностей и `raw_ref` |
+
+Никогда не печатайте. Вместо этого отправляйте события `log`; что увидят люди, решает CLI.
+
+## Что возвращает стратегия
+
+`RunOutput` (`maruvan_core.plugin_api`):
+
+| Поле | Значение |
+|---|---|
+| `entities` | Нормализованные сущности. Список или генератор, если их слишком много, чтобы держать в памяти: раннер пишет их в `data/normalized/entities.jsonl.gz` по мере поступления |
+| `stats` | Счётчики для манифеста. `requests` прибавляется к числу запросов HTTP — для протоколов, которых сессия не видит (команды FTP) |
+| `coverage` | Что сохранено и что нет; по умолчанию `{"complete": True}`. Сюда кладите `stopped_by` и похожие факты |
+| `status` | `complete` или `partial`. Частичный снимок завершается с кодом 3 |
+| `exit_code`, `message` | Особый код выхода и сообщение, например `ExitCode.INVALID`, когда `file.http` находит несовпадение sha256 |
+| `robots_policy` | Применённая политика `robots.txt` или `None`, если она неприменима (записывается как `n/a`) |
+| `software`, `environment` | Дополнительные инструменты (браузер и его версия) и факты об окружении для манифеста |
+
+Каждая сущность должна проходить проверку по
+[схеме `entity`](../../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json).
+Обязательные поля: `id` (`maruvan_core.ids.new_id("ent")`), `project_id`, `kind` (одно из
+`page`, `post`, `message`, `comment`, `media`, `file`, `folder`, `account`, `channel`,
+`video`, `playlist`, `taxonomy`), `native_id`, `raw_ref` (`capture_id`, `artifact`,
+`locator` — откуда в исходном слое взята сущность), `first_seen_capture_id`,
+`last_seen_capture_id` и `content_hash`. URL в сущностях проходят через
+`maruvan_core.warc.mask_url`.
+
+## Ошибки и коды выхода
+
+Выбрасывайте исключения из `maruvan_core.errors`; CLI сопоставляет их с кодами выхода:
+
+| Исключение | Код выхода |
+|---|---|
+| `UsageError` | 2 `usage` — неверные параметры или выбор, который должен сделать пользователь |
+| `AccessDenied` | 4 `needs_access` — нужен вход или доступ |
+| `ConflictError` | 6 `conflict` |
+| `Blocked` | 7 `blocked` — источник ограничивает частоту запросов или блокирует |
+| `Unavailable` | 8 `unavailable` — удалено, не найдено, закрыто |
+| `MaruvanError` | 1 `error` |
+
+Ожидаемая ошибка (`MaruvanError` и её подклассы) отбрасывает снимок. Прерывание или
+неожиданное исключение оставляет снимок `.partial` у стратегии с `resumable` для
+следующего запуска.
+
+## Стратегии с продолжением
+
+Стратегия с возможностью `resumable` должна продолжать прерванный снимок:
+
+1. Храните состояние в `package.tmp`, обычно в файле SQLite: `web.site.http` использует
+   `frontier.sqlite`, `storage.ftp` — `ftp.sqlite`, `import.mail` — `mail.sqlite`.
+2. Когда `ctx.resume` истинно, загрузите состояние и пропустите то, что уже сделано.
+3. Никогда не дописывайте в старый файл WARC. `ctx.start_warc` чинит последний файл
+   и открывает новый со следующим порядковым номером.
+
+Раннер продолжает снимок, только если идентификатор стратегии и параметры те же, что
+в прерванном запуске.
+
+## Правила безопасности
+
+Стратегии обеспечивают безопасность в коде (FR-AGT-07); см.
+[Безопасность и этика](../concepts/safety-and-ethics.md):
+
+- соблюдайте `network.per_host_rps`, `per_host_connections` и `robots_policy`, где они
+  применимы, и задавайте `RunOutput.robots_policy`;
+- не обходите входы, платный доступ, CAPTCHA и проверки на ботов: останавливайтесь
+  с `AccessDenied` или `Blocked`;
+- используйте только учётные данные из `ctx.credentials`;
+- не пускайте секреты в WARC, сущности, логи и сообщения: пропускайте через `mask_url`
+  каждый URL, который вы куда-либо кладёте.
+
+## Детектор
+
+Если ни один существующий детектор не распознаёт ваш ресурс, добавьте свой. Детектор
+удовлетворяет протоколу `Detector`:
+
+```python
+from typing import ClassVar
+
+from maruvan_core.detect import ProbeContext, make_candidate
+from maruvan_core.plugin_api import ResourceCandidate
+
+
+class FileDetector:
+    id: ClassVar[str] = "file"
+    priority: ClassVar[int] = 90      # higher runs first
+    generic: ClassVar[bool] = False   # True only for fallbacks such as plain websites
+
+    def match_url(self, url: str) -> float:
+        """No network: 0 means not mine, 1.0 means the URL surely belongs to my platform."""
+        ...
+
+    async def probe(self, url: str, ctx: ProbeContext) -> list[ResourceCandidate]:
+        response = await ctx.try_get(url, max_bytes=64 * 1024)
+        if response is None or response.status >= 400:
+            return []
+        ...
+        return [make_candidate("file", "file", response.url, confidence=0.95, title=name)]
+```
+
+- `match_url` должен быть дешёвым и работать без сети. Балл `1.0` вместе с найденными
+  кандидатами делает распознавание исключительным: общие кандидаты страницы и сайта не
+  добавляются.
+- `probe` должен использовать `ctx` (`get`, `try_get`, `head`) и никогда — собственный
+  HTTP-клиент. Контекст следит за общим бюджетом в 20 запросов и 15 секунд и кеширует
+  ответы.
+- Неудачная проба ничего не возвращает; она не должна ломать распознавание.
+
+Настоящие детекторы лежат в `maruvan_strategies/detectors.py` и в подпакетах
+(`wiki/detectors.py`, `ftp/detectors.py`, `s3/detectors.py`, `nextcloud/detectors.py`).
+
+## Внешние инструменты
+
+Стратегия может запускать проверенный инструмент как отдельную программу, а не
+реализовывать его заново ([ADR-0009](../../adr/0009-external-tools.md)). Инструменты
+с копилефтной лицензией всегда запускаются так ([ADR-0001](../../adr/0001-license.md)).
+Адаптер — `maruvan_core.tools`:
+
+1. Опишите инструмент через `ToolSpec`: имя, поддерживаемые версии (`">=1.0.8,<2"`), как
+   узнать его версию, лицензию, домашнюю страницу, подсказку по установке и таблицу его
+   кодов выхода. Зарегистрируйте его в группе точек входа `maruvan.tools`; встроенные
+   описания лежат в `maruvan_strategies/external_tools.py`.
+2. Назовите его в стратегии: `requires = ("tool:wparc",)` — для инструмента, без которого
+   стратегия не может работать, или `optional_requires = ("tool:readpst",)` — для того,
+   который она использует, если он есть.
+3. Во время запуска `find_tool(spec)` ищет в папке управляемых инструментов, затем на
+   `PATH`, и проверяет версию; `status.tool()` даёт `Tool`. `Tool.run` (async) или
+   `run_sync` запускает его без оболочки, пишет его вывод в `data/logs/<tool>.log`
+   с замаскированными секретами, сопоставляет коды выхода с ошибками, останавливает его
+   при отмене и добавляет в `software` манифеста. `Tool.raw_dir(ctx)` — это
+   `data/raw/<tool>/` для собственного вывода инструмента.
+
+Maruvan никогда не устанавливает инструменты. Если обязательного инструмента нет,
+стратегия недоступна в `describe`, а `maruvan run` завершается с кодом 4 и подсказкой по
+установке. Настоящий пример — `maruvan_strategies/mail/readpst.py`. Тесты используют
+поддельный инструмент из `tests/tool_fixture.py` и никогда — настоящий.
+
+## Регистрация
+
+Добавьте точки входа в `pyproject.toml` дистрибутива. Встроенные стратегии
+регистрируются в `packages/maruvan-strategies/pyproject.toml`:
+
+```toml
+[project.entry-points."maruvan.strategies"]
+"file.http" = "maruvan_strategies.file_http:FileHttp"
+
+[project.entry-points."maruvan.detectors"]
+file = "maruvan_strategies.detectors:FileDetector"
+```
+
+После `uv sync` (или `pip install` стороннего плагина) стратегия появляется в выводе:
+
+```bash
+uv run maruvan describe --json
+```
+
+Реестр пропускает с предупреждением класс, который не удаётся загрузить или у которого нет
+обязательного атрибута. Если два дистрибутива регистрируют один и тот же идентификатор
+стратегии, побеждает первый.
+
+## Тестирование
+
+Тестируйте стратегию целиком на локальном сервере, никогда — на настоящих сайтах.
+Типичный тест пишет файл проекта, вызывает `run_project` и проверяет пакет:
+
+```python
+from http_server import serve
+from maruvan_core.events import Emitter
+from maruvan_core.runner import RunRequest, run_project
+
+
+def test_download_creates_valid_package(tmp_path):
+    with serve() as base_url:
+        # write_project is a helper of the test module: it writes a project.yaml
+        project = write_project(tmp_path, f"{base_url}/file.bin")
+        result = run_project(
+            RunRequest(path=project, storage_root=tmp_path / "storage",
+                       events=Emitter(), http_backoff=0.0)
+        )
+    assert result.exit_code == 0
+    # validate the bag, the manifest schema, WARC records, entities…
+```
+
+`tests/test_run_file_http.py` — полный пример.
+
+Проверьте как минимум: код выхода, валидный пакет BagIt (`bagit`), `maruvan.json` по схеме
+`manifest`, сущности по схеме `entity`, записи WARC, маскирование секретов и продолжение
+после прерывания для стратегии с `resumable`. Фикстура в `tests/conftest.py` к тому же
+проверяет каждый законченный снимок по `produces` его стратегии. Локальные серверы
+и правила описаны на странице [Тестирование](testing.md).
+
+## Документация
+
+Когда стратегия работает:
+
+1. Опишите `extra` в схеме стратегии в `maruvan-schemas`, а её сырые форматы — на странице
+   [Пакет снимка](../concepts/capture-package.md#схемы-данных).
+2. Заново сгенерируйте справку по стратегиям из кода:
+
+   ```bash
+   uv run python scripts/gen_strategy_reference.py
+   ```
+
+3. Добавьте или дополните страницу в [руководствах](../guides/README.md).
+4. Добавьте стратегию в список источников в README и обновите
+   [дорожную карту](../roadmap.md).
+5. Если стратегия есть в каталоге, приведите её раздел в
+   [`03-strategies.md`](../../03-strategies.md) в соответствие с тем, что построено.
+
+Полный список проверок: [Документация](documentation.md#когда-вы-меняете-код).

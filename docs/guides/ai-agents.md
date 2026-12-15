@@ -112,11 +112,12 @@ your agent:
 | Claude Code | `~/.claude/skills/maruvan` | `.claude/skills/maruvan` |
 | OpenAI Codex | `~/.agents/skills/maruvan` | `.agents/skills/maruvan` |
 | Kimi Code | `~/.kimi-code/skills/maruvan` or `~/.agents/skills/maruvan` | `.kimi-code/skills/maruvan` or `.agents/skills/maruvan` |
+| MiniMax Code | `~/.agents/skills/maruvan` or `~/.claude/skills/maruvan` | `.minimax/skills/maruvan` or `.agents/skills/maruvan` |
 | ZCode | `~/.zcode/skills/maruvan` | `.zcode/skills/maruvan` or `.agents/skills/maruvan` |
 | Gemini CLI | `~/.gemini/skills/maruvan` or `~/.agents/skills/maruvan` | `.gemini/skills/maruvan` or `.agents/skills/maruvan` |
 
-Codex, Kimi Code and Gemini CLI all read `~/.agents/skills`, so one copy serves them all.
-From the root of the checkout:
+Codex, Kimi Code, MiniMax Code and Gemini CLI all read `~/.agents/skills`, so one copy
+serves them all. From the root of the checkout:
 
 ```bash
 mkdir -p ~/.agents/skills
@@ -134,9 +135,9 @@ cp -r integrations/agent/skill ~/.claude/skills/maruvan
 
 Start a new session of the agent. It uses the skill when your request matches the skill's
 description ("archive", "save", "preserve", "snapshot" a link, a channel, a folder). You
-can also call it by name: `/maruvan` in Claude Code, `/skill:maruvan` in Kimi Code, `$` and
-the skill name in ZCode. ZCode can also import the skills of Claude Code: Settings →
-Skills → … → Import.
+can also call it by name: `/maruvan` in Claude Code and MiniMax Code, `/skill:maruvan` in
+Kimi Code, `$` and the skill name in ZCode. ZCode can also import the skills of Claude
+Code: Settings → Skills → … → Import.
 
 An agent without Agent Skills support can follow the same text: point it to `SKILL.md`
 from its rules file or from `AGENTS.md` of your project. `SKILL.md` links to the files in
@@ -265,6 +266,10 @@ seconds for a capture to end, and `detect` of a slow site can take longer. Codex
 only some variables of its environment to a server; name others in `env_vars`, or set
 them in a `[mcp_servers.maruvan.env]` table. See [MCP in Codex](https://developers.openai.com/codex/mcp).
 
+In an interactive session, Codex shows you the server's question before a capture
+(elicitation), so `--require-elicitation` works there. `codex exec` runs without you and
+cannot answer it: start captures from an interactive session.
+
 Install the skill into `~/.agents/skills/maruvan`, see
 [install the agent skill](#install-the-agent-skill).
 
@@ -320,6 +325,10 @@ for example `~/.minimax/mcp.json`:
 `mcode mcp tools maruvan` lists the tools of the server, so you can check it without a
 chat. See [MCP in MiniMax Code](https://code.minimax.io/docs/code/agents/mcp).
 
+Install the skill into `~/.agents/skills/maruvan`; `/skills` in a new MiniMax Code session
+lists it. MiniMax Code also reads `~/.claude/skills`, so a copy made for Claude Code works
+too. See the skill folders in [MCode Stack](https://github.com/MiniMax-AI/mcode-stack).
+
 ### ZCode
 
 ZCode, the desktop agent of Z.ai, adds servers in Settings → MCP Servers → New. Choose the
@@ -333,13 +342,20 @@ JSON tab, paste the [standard block](#what-every-client-needs) and choose the sc
     "servers": {
       "maruvan": {
         "command": "/path/to/maruvan",
-        "args": ["mcp", "--storage", "/path/to/archive"]
+        "args": ["mcp", "--storage", "/path/to/archive"],
+        "timeoutMs": 600000
       }
     }
   }
 }
 ```
 
+- Raise the timeout: ZCode gives a tool call 30 seconds by default (**Timeout MS** in the
+  form, `timeoutMs` in the file). `job_status` alone waits up to 60 seconds, and ZCode
+  counts the time you take to answer the server's question before a capture toward it
+  too. 600000 is 10 minutes.
+- ZCode shows the server's question before a capture (elicitation), so
+  `--require-elicitation` works there.
 - A server of the Workspace scope connects only after you trust the folder in Settings →
   MCP Servers.
 - Send `/reload` in an open task, or start a new one, to pick up the change.
@@ -400,7 +416,7 @@ decides when it may start, not the agent:
    `plan_id`. Nothing is downloaded.
 2. `run_project` with `dry_run=false` needs that `plan_id` and an unchanged project file.
 3. The server gets your yes in one of two ways:
-   - **The client supports elicitation** (Claude Code does): the server shows you a
+   - **The client supports elicitation:** the server shows you a
      question with the source, the estimate, the limits and a "Start the capture" field.
      Your answer goes to the server past the model. Start the server with
      `--require-elicitation` to refuse captures in any client that cannot ask.
@@ -411,6 +427,10 @@ decides when it may start, not the agent:
      size is not known, such as a crawl without `max_bytes` or `max_total_bytes`. Set a
      byte limit in the project and make a new dry run, or run the capture with
      `maruvan run` in a terminal.
+
+As of December 2026, Claude Code, Codex in an interactive session and ZCode support
+elicitation. The documentation of Kimi Code, MiniMax Code, Gemini CLI and Claude Desktop
+does not mention it.
 
 To find out whether your client supports elicitation, start a small capture. If a form
 with "Start the capture" appears, it does. Do not start the server with
@@ -477,7 +497,7 @@ server.
 | `run_project` is refused with exit code 2: the client "cannot ask the user" | The server runs with `--require-elicitation` in a client without elicitation. Remove the flag, or run the capture with `maruvan run` in a terminal |
 | `run_project` is refused: the size is not known or above the threshold | The client has no elicitation. Set `max_bytes` in the project and make a new dry run, or run the capture in a terminal |
 | `run_project` is refused: the `plan_id` is of another project, or the project changed | Make a new dry run and use its `plan_id` |
-| `job_status` ends with a timeout of the client | Raise the tool timeout of the client above 60 seconds, or ask the agent to call `job_status` with a smaller `wait_seconds` |
+| `job_status`, or the question before a capture, ends with a timeout of the client | Raise the tool timeout of the client above 60 seconds; ZCode gives 30 seconds by default and counts your answer to the question toward them. Or ask the agent to call `job_status` with a smaller `wait_seconds` |
 | The agent and your terminal see different projects | They use different storages. Pass the same `--storage` to both, or set `MARUVAN_STORAGE` for both |
 | A capture with an application password or an API key stops with exit code 4 | The server does not see `MARUVAN_CRED_<NAME>` or `MARUVAN_CRED_<NAME>_FILE`. Set the `_FILE` variable in the client's settings for the server |
 | The agent does not use the skill | The folder must be named `maruvan` and hold `SKILL.md`. Start a new session, or call the skill by name |
