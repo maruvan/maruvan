@@ -100,6 +100,9 @@ class RunRequest:
     ``maruvan worker`` passes to ``maruvan run``. The project is checked and registered."""
     priority: int = 0
     """Priority of a queued run: higher runs first (FR-JOB-04)."""
+    queue_for: str | None = None
+    """With ``queue``: the MCP server that runs the queued job itself and holds it from
+    now on (origin ``mcp``); no ``maruvan worker`` takes it."""
 
 
 @dataclass
@@ -276,8 +279,10 @@ def _enqueue(
             collection=str(data.get("collection") or DEFAULT_COLLECTION),
             options=request.queue,
             priority=request.priority,
+            holder=request.queue_for,
         )
-    message = f"queued as job {job['job_id']}; `maruvan worker` runs it"
+    runs = "this MCP server runs it" if request.queue_for else "`maruvan worker` runs it"
+    message = f"queued as job {job['job_id']}; {runs}"
     return RunResult(int(ExitCode.OK), message, project_dir=project_dir, job_id=job["job_id"])
 
 

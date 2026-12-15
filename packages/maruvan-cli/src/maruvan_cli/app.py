@@ -2032,7 +2032,12 @@ def mcp_command(
         bool, typer.Option("--read-only", help="Only the tools that read (FR-AGT-25).")
     ] = False,
     max_jobs: Annotated[
-        int, typer.Option("--max-jobs", min=1, help="Captures running at the same time.")
+        int,
+        typer.Option(
+            "--max-jobs",
+            min=1,
+            help="Captures running at the same time, under one limit with maruvan worker.",
+        ),
     ] = 2,
     require_elicitation: Annotated[
         bool,

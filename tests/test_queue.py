@@ -32,6 +32,7 @@ from maruvan_core.catalog import (
     claim,
     enqueue,
     get_job,
+    hold,
     list_jobs,
     request_cancel,
     settle,
@@ -244,6 +245,61 @@ def test_the_run_records_a_claimed_job_under_the_lease_of_the_worker(tmp_path: P
     with Catalog.open(tmp_path) as catalog:
         after = settle(catalog, job["job_id"], WORKER, exit_code=0, message=None)
     assert after is not None and after["state"] == "completed"
+
+
+def test_captures_of_an_mcp_server_are_its_own(tmp_path: Path) -> None:
+    """ADR-0032: an MCP server holds the jobs it queues, waiting ones too; a worker never
+    takes them, the server takes each by id under the limit it shares with workers."""
+    server = "host:7:mcp-1"
+    with Catalog.open(tmp_path) as catalog:
+        mine = enqueue(
+            catalog,
+            project_id="prj_mine",
+            project_name="mine",
+            collection="default",
+            options={"target": "/nowhere/mine.yaml"},
+            holder=server,
+        )
+        assert mine["origin"] == "mcp" and mine["lease_owner"] == server
+        assert claim(catalog, WORKER, limit=2) is None  # not for workers
+        assert claim(catalog, "host:8:mcp-2", limit=2, job_id=mine["job_id"]) is None
+        busy = queue(catalog, "busy")
+        assert claim(catalog, WORKER, limit=1) is not None  # the shared place is taken
+        assert claim(catalog, server, limit=1, job_id=mine["job_id"]) is None
+        settle(catalog, busy["job_id"], WORKER, exit_code=0, message=None)
+        taken = claim(catalog, server, limit=1, job_id=mine["job_id"])
+        assert taken is not None and taken["state"] == "running"
+        with pytest.raises(ConflictError, match="already running"):
+            enqueue(
+                catalog,
+                project_id="prj_mine",
+                project_name="mine",
+                collection="default",
+                options={},
+                holder=server,
+            )
+        assert hold(catalog, server) == 1
+        killed = settle(
+            catalog, mine["job_id"], server, exit_code=137, message=None, signalled=True
+        )
+        assert killed is not None and killed["state"] == "failed"  # never queued again
+
+
+def test_a_waiting_capture_of_a_gone_mcp_server_is_interrupted(tmp_path: Path) -> None:
+    with Catalog.open(tmp_path) as catalog:
+        job = enqueue(
+            catalog,
+            project_id="prj_orphan",
+            project_name="orphan",
+            collection="default",
+            options={},
+            holder="host:7:mcp-1",
+            lease=0.2,
+        )
+        time.sleep(1.2)  # the server is gone: nobody holds the job
+        after = get_job(catalog, job["job_id"])
+    assert after["state"] == "interrupted" and after["lease_owner"] is None
+    assert "ended before it started" in after["message"]
 
 
 # --- maruvan worker -----------------------------------------------------------------------

@@ -159,7 +159,8 @@ An MCP client starts `maruvan mcp` and talks to it over standard input and outpu
   - `--storage DIR`, the storage of the captures;
   - `--read-only`, only the tools that read: search, projects, captures, jobs; no
     detection, no new projects, no captures, no exports;
-  - `--max-jobs N`, how many captures run at the same time (2 by default);
+  - `--max-jobs N`, how many captures run at the same time (2 by default; a capture over
+    the limit waits in the queue);
   - `--require-elicitation`, only for clients that support elicitation, see
     [confirmation before a capture](#confirmation-before-a-capture).
 - **Environment** (optional): captures started by the server see only the environment
