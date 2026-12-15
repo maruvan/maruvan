@@ -87,7 +87,7 @@ URL в манифесте проходят маскирование секрет
 | `source/` | Файлы mbox и PST целиком | `import.mail` (с `keep_source`) |
 | `raw/<tool>/` | Собственный вывод внешнего инструмента | стратегии, которые запускают внешние инструменты |
 | `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: каждый файл из списка с результатом проверки его контрольной суммы | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
-| `logs/` | Журналы стратегий, например `skipped.tsv`, и `<tool>.log` каждого запуска внешнего инструмента | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, стратегии, которые запускают внешние инструменты |
+| `logs/` | `maruvan.jsonl`, журнал задания: события запусков с замаскированными секретами; журналы стратегий, например `skipped.tsv`, и `<tool>.log` каждого запуска внешнего инструмента | каждый снимок (`maruvan.jsonl`); `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, стратегии, которые запускают внешние инструменты |
 | `normalized/` | `entities.jsonl.gz`: нормализованные сущности | все стратегии, которые создают сущности |
 
 Что именно сохраняет каждая стратегия — в [руководствах](../guides/README.md).

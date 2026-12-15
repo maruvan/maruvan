@@ -76,9 +76,11 @@ FR-AGT-07): агент не может уговорить Maruvan их нару�
   пароль приложения WordPress и API-ключ не хранятся: они берутся из
   `MARUVAN_CRED_<NAME>` во время запуска.
 - **Маскирование URL.** Секретные параметры запроса (`access_token`, `key`, `token`,
-  `api_key`, `apikey`) и пароли в URL становятся `<masked>` в целевых URI записей WARC,
+  `api_key`, `apikey`), пароли в URL и хеш ссылок-приглашений Telegram (`t.me/+…`,
+  `t.me/joinchat/…`) становятся `<masked>` в целевых URI записей WARC,
   в заголовках с URL (`Referer`, `Location`, `Content-Location`), в манифесте, в копии
-  проекта, в README, в событиях и в сообщениях журнала. Ссылки `${VAR}` остаются как есть.
+  проекта, в README, в событиях, в сообщениях журнала и в журнале задания. Ссылки `${VAR}`
+  остаются как есть.
 - **Маскирование заголовков.** `Authorization`, `Proxy-Authorization` и `X-Api-Key`
   в WARC маскируются всегда.
 - **Маскирование cookie** ([ADR-0016](../../adr/0016-cookie-masking.md)). В анонимном

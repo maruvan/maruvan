@@ -57,7 +57,9 @@ against the `event` JSON Schema. Each has `ts` and `event`; the event types are
 ```
 
 `--progress text` is the default human output, `--progress none` turns events off. See
-[events](../reference/machine-interface.md#events).
+[events](../reference/machine-interface.md#events). Whatever you choose, the capture keeps
+its own job log in `data/logs/maruvan.jsonl`, without `debug` messages and with progress
+thinned; see [the job log](../reference/machine-interface.md#the-job-log-in-the-package).
 
 Other commands print their results as JSON with `--json` too: `maruvan detect --json`
 follows the `detection` schema, `maruvan captures show --json` prints the manifest,
