@@ -1,5 +1,7 @@
 # Architecture
 
+[Русская версия](../ru/development/architecture.md)
+
 Maruvan is a Python monorepo managed as a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/).
 One core library serves every form of the product. Today that form is the command line;
 the server, the agent integrations and the graphical interface will be thin layers over the

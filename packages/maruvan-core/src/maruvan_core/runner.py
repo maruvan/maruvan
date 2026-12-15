@@ -41,6 +41,7 @@ from .events import Emitter, utc_now
 from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
+from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
 from .package import RESUME_FILE, Artifact, PackageWriter
 from .plugin_api import Produces, ResourceCandidate, RunOutput, Strategy, produces_of
 from .project import (
@@ -113,28 +114,31 @@ class RunResult:
 def run_project(request: RunRequest) -> RunResult:
     """Run a project file and return the result; never raises for expected failures."""
     job = _Job(request)
+    job_log = JobLog()  # FR-JOB-10: the events of the run go into the package
     try:
-        try:
-            result = asyncio.run(_run(request, job))
-        except MaruvanError as exc:
-            request.events.error(str(exc))
-            request.events.finished(int(exc.exit_code), "failed", str(exc))
-            job.finish("failed", int(exc.exit_code), str(exc))
-            return RunResult(int(exc.exit_code), str(exc))
-        except KeyboardInterrupt:
-            job.finish("cancelled", CANCELLED_EXIT, "stopped before the end")
-            raise
-        except BaseException as exc:
-            job.finish(
-                "failed",
-                int(ExitCode.ERROR),
-                f"unexpected error: {type(exc).__name__}",
-                error={"type": type(exc).__name__, "message": str(exc)},
-            )
-            raise
-        job.finish_result(result)
-        return result
+        with request.events.tapped(job_log):
+            try:
+                result = asyncio.run(_run(request, job, job_log))
+            except MaruvanError as exc:
+                request.events.error(str(exc))
+                request.events.finished(int(exc.exit_code), "failed", str(exc))
+                job.finish("failed", int(exc.exit_code), str(exc))
+                return RunResult(int(exc.exit_code), str(exc))
+            except KeyboardInterrupt:
+                job.finish("cancelled", CANCELLED_EXIT, "stopped before the end")
+                raise
+            except BaseException as exc:
+                job.finish(
+                    "failed",
+                    int(ExitCode.ERROR),
+                    f"unexpected error: {type(exc).__name__}",
+                    error={"type": type(exc).__name__, "message": str(exc)},
+                )
+                raise
+            job.finish_result(result)
+            return result
     finally:
+        job_log.close()
         job.close()
 
 
@@ -236,7 +240,8 @@ class _Job:
         )
 
 
-async def _run(request: RunRequest, job: _Job) -> RunResult:
+async def _run(request: RunRequest, job: _Job, job_log: JobLog | None = None) -> RunResult:
+    job_log = job_log or JobLog()
     if not request.register and request.output_dir is None:
         raise UsageError("--no-register needs --output DIR")
     try:
@@ -416,6 +421,8 @@ async def _run(request: RunRequest, job: _Job) -> RunResult:
         package, capture_id, started_iso, resume = _open_capture(
             captures_dir, cls, masked_options, request
         )
+        job_log.open(package.path(JOB_LOG), package.root)
+        package.register(JOB_LOG, "log", JOB_LOG_MIME)
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
         request.events.emit(
             "log",
@@ -518,6 +525,7 @@ async def _run(request: RunRequest, job: _Job) -> RunResult:
                         ),
                     )
                 else:
+                    job_log.close()
                     package.discard()
                 raise
             # FR-TOOL-05: tools the job ran, besides those the strategy reported itself
@@ -559,6 +567,7 @@ async def _run(request: RunRequest, job: _Job) -> RunResult:
             manifest_holder["manifest"] = manifest
             return manifest
 
+        job_log.close()  # before the bag manifests, which cover it
         final_dir = package.finalize(
             build_manifest=build_manifest,
             project_text=package_text,

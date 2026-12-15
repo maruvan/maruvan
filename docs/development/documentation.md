@@ -1,5 +1,7 @@
 # Documentation
 
+[Русская версия](../ru/development/documentation.md)
+
 This page explains how the Maruvan documentation is organized, how to keep it accurate,
 and how it is meant to grow. Read it before you add or change a page.
 
@@ -44,14 +46,17 @@ guide.
 User pages may link to the design documents for background; mark such links
 "in Russian".
 
-Russian translations of user pages live under `docs/ru/` at the same path as the English
-page: `docs/ru/guides/ai-agents.md` translates `docs/guides/ai-agents.md`. The English page
-is the source. A translation says so at the top, links to its source and to English pages
-for everything not translated. Change both pages in the same change; when you cannot
-translate a change, mark the outdated part of the translation. The English page links to
-its translation under its H1. Translated pages today:
-
-- [Connect Maruvan to AI agents](../ru/guides/ai-agents.md)
+Every page in `docs/` outside the design documents has a Russian translation under
+`docs/ru/`, at the same path as the English page: `docs/ru/guides/ai-agents.md` translates
+`docs/guides/ai-agents.md`. The Russian home is [`docs/ru/README.md`](../ru/README.md);
+`README.ru.md` translates the `README.md` of the repository the same way.
+The English page is the source and links to its translation under its H1. A translation
+says so under its H1 and links to its source; its other links lead to translations, and to
+an English page only when the link text says so. Translations do not mark links to the
+design documents. Anchors of translated pages follow their Russian headings. Change both
+pages in the same change; when you cannot translate a change, mark the outdated part of
+the translation. The Russian strategy reference is generated together with the English
+one (see [generated pages](#generated-pages)).
 
 ## Generated pages
 
@@ -59,7 +64,7 @@ Some pages are built from the code, so they cannot drift from it.
 
 | Page | Generator | Source |
 |---|---|---|
-| [`reference/strategies.md`](../reference/strategies.md) | `scripts/gen_strategy_reference.py` | `maruvan describe --json`: strategy classes and their options models |
+| [`reference/strategies.md`](../reference/strategies.md) and its translation [`ru/reference/strategies.md`](../ru/reference/strategies.md) | `scripts/gen_strategy_reference.py` | `maruvan describe --json`: strategy classes and their options models; the translation takes the `ru` titles and descriptions of the strategies, the descriptions of options stay in English |
 | [`THIRD_PARTY_LICENSES`](../../packages/maruvan-cli/THIRD_PARTY_LICENSES) of the `maruvan` package | `scripts/check_licenses.py --write` | metadata of the installed runtime dependencies |
 
 Never edit a generated page by hand. Change the code (for example the `description` of an
@@ -158,6 +163,5 @@ not commitments:
 - **More generated reference.** The CLI reference can be generated from the Typer app, and
   the project file reference from the `project` schema, the way the strategy reference is
   generated today.
-- **Translations.** The Russian translation under `docs/ru/` (see [Language](#language))
-  can grow to mirror the whole tree, with the English pages as the source. Generated pages
-  would be generated for each language from the `ru` and `en` texts of the strategies.
+- **More languages.** Another translation can live under `docs/<lang>/` the way the
+  Russian one does (see [Language](#language)), with the English pages as the source.

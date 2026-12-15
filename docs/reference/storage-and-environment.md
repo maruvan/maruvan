@@ -1,5 +1,7 @@
 # Storage and environment
 
+[Русская версия](../ru/reference/storage-and-environment.md)
+
 Where Maruvan keeps projects, captures and credentials, and the environment variables it
 reads.
 

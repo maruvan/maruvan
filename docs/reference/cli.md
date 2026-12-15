@@ -1,5 +1,7 @@
 # Command line
 
+[Русская версия](../ru/reference/cli.md)
+
 The `maruvan` command is the main interface of Maruvan in release 0.1. This page lists every
 command and option of the current development version. `maruvan COMMAND --help` prints the
 same from the installed version.

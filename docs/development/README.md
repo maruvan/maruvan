@@ -1,5 +1,7 @@
 # Contributing to Maruvan
 
+[Русская версия](../ru/development/README.md)
+
 This section is for people who change Maruvan: fix bugs, add strategies, write plugins or
 improve the documentation. The short version of the rules is in
 [CONTRIBUTING.md](../../CONTRIBUTING.md); instructions for AI coding agents are in
