@@ -724,7 +724,7 @@ class Tool:
         directory.mkdir(parents=True, exist_ok=True)
         if self.software() not in ctx.software:
             ctx.software.append(self.software())
-        masker = _Masker(secrets, package.root)
+        masker = LogMasker(secrets, package.root)
         command = [self.executable, *(os.fspath(a) for a in args)]
         shown = " ".join([self.name, *(masker(os.fspath(a)) for a in args)])
         ctx.events.emit("log", level="info", message=f"running {shown}")
@@ -744,7 +744,7 @@ class Tool:
         )
 
 
-class _Masker:
+class LogMasker:
     """Secrets become ``***``; the capture folder and the home folder are not disclosed."""
 
     def __init__(self, secrets: Sequence[str], capture: Path) -> None:
@@ -779,7 +779,7 @@ class _Run:
         log_path: Path,
         log_rel: str,
         shown: str,
-        masker: _Masker,
+        masker: LogMasker,
         on_line: LineHandler | None,
         watch: Path | None,
         timeout: float | None,

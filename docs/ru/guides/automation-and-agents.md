@@ -58,7 +58,10 @@ maruvan run project.yaml --json --progress json 2> events.jsonl
 ```
 
 `--progress text` — вывод для человека по умолчанию, `--progress none` выключает события.
-См. [события](../reference/machine-interface.md#события).
+См. [события](../reference/machine-interface.md#события). Что бы вы ни выбрали, снимок
+хранит свой журнал задания в `data/logs/maruvan.jsonl`, без сообщений `debug`
+и с прореженным ходом работы; см.
+[журнал задания](../reference/machine-interface.md#журнал-задания-в-пакете).
 
 Другие команды с `--json` тоже печатают результаты в JSON: `maruvan detect --json` следует
 схеме `detection`, `maruvan captures show --json` печатает манифест, `maruvan export --json`
