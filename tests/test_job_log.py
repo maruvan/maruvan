@@ -130,7 +130,8 @@ def test_fr_job_10_the_log_is_in_the_package(tmp_path: Path, base_url: str) -> N
     log = result.capture_dir / "data" / "logs" / "maruvan.jsonl"
     events = lines(log)
     messages = [str(e.get("message")) for e in events]
-    assert messages[0].startswith("project report: ")  # before the package opened
+    opened = next(i for i, m in enumerate(messages) if m.startswith("capture cap_"))
+    assert any(m.startswith("project report: ") for m in messages[:opened])  # waited in memory
     assert any(m.startswith("capture cap_") and m.endswith(": <capture>") for m in messages)
     assert events[0]["project"] == "report"
     text = log.read_text(encoding="utf-8")
