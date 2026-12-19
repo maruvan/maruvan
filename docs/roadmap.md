@@ -98,6 +98,9 @@ In the development version already:
 - A **job log in the package**: `data/logs/maruvan.jsonl` with the events of the runs,
   secrets masked. See
   [Machine interface](reference/machine-interface.md#the-job-log-in-the-package).
+- **Free disk space**: the dry run compares its estimate with the disk, and a capture
+  pauses while the disk is below a reserve of max(5 GB, 5%). See
+  [Large captures](guides/large-captures.md#a-disk-that-runs-low).
 
 Planned:
 
