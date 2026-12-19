@@ -15,6 +15,13 @@ All notable changes to Maruvan are recorded here. The format follows
   manifest. A listed header set in `network.headers` must take its value from `${VAR}`
   without a default, and a capture that sends one masks cookies under
   `mask_cookies: auto`. The field needs project format 1.2, which this release reads.
+- **Free disk space** (FR-JOB-09): every capture keeps a reserve free on the disk of its
+  package, the larger of 5 GB and 5% of the disk. The dry run warns when its estimate in
+  bytes does not fit above the reserve. A capture does not start below it, and pauses when
+  the disk runs low (before requests, while a large file arrives, before an external
+  tool): a `wait` event and the state `waiting`, a check every 30 seconds, and it goes on
+  once there is space. `MARUVAN_MIN_FREE_SPACE` sets another reserve, `0` turns the check
+  off.
 - **Job log in the package** (FR-JOB-10): every capture keeps the events of its runs in
   `data/logs/maruvan.jsonl` (role `log` in the manifest), from before the package opens up
   to its sealing. `debug` messages are left out, progress is kept once every 10 seconds per
