@@ -127,6 +127,7 @@ tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
 | `MARUVAN_STORAGE` | Storage root; same as `--storage` |
 | `MARUVAN_CREDENTIALS_DIR` | Credentials folder. Meant for tests and isolated setups; tests never use the real one |
 | `MARUVAN_TOOLS_DIR` | Managed tools folder, for tests and portable installations |
+| `MARUVAN_MIN_FREE_SPACE` | The free space a capture keeps on the disk of its package, such as `2GB`; below it the capture pauses (FR-JOB-09). By default the larger of 5 GB and 5% of the disk; `0` turns the check off |
 | `MARUVAN_CRED_<NAME>` | The secret of a credential: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
 | `MARUVAN_CRED_<NAME>_FILE` | Path to a file with the secret of `app_password:<name>` or `api_key:<name>`, used when `MARUVAN_CRED_<NAME>` is not set |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | The Telegram application keys `maruvan auth login telegram` uses instead of asking for them |
