@@ -91,6 +91,8 @@ In the development version already:
   English word forms, phrases, exclusions; a search index in the storage that follows
   the captures, rebuilt on request by `maruvan reindex`. See
   [Command line](reference/cli.md#maruvan-search).
+- **Citation lines** of captures: `maruvan cite` as text, BibTeX or CSL-JSON, with the
+  SHA-256 of the manifest. See [Command line](reference/cli.md#maruvan-cite).
 - A **job log in the package**: `data/logs/maruvan.jsonl` with the events of the runs,
   secrets masked. See
   [Machine interface](reference/machine-interface.md#the-job-log-in-the-package).
@@ -113,7 +115,7 @@ Planned:
 - Installing and updating external tools: `maruvan tools install|update`.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - A **Docker image**.
-- A local viewer: `maruvan view`, citation lines for captures.
+- A local viewer: `maruvan view`.
 - A headless **server**: API and scheduler.
 - **Schedules and incremental captures**, comparison of captures, tracking of deletions.
 - **Full-text search** of web pages and documents (text from WARC, PDF), facets and

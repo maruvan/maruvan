@@ -9,6 +9,10 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **`maruvan cite`** (FR-CLI-10): citation lines for one or more captures, with the source
+  address, the capture date, the capture id and the SHA-256 of `maruvan.json`. Formats:
+  `text` (one line per capture), `bibtex` (`@misc` entries keyed by the capture id) and
+  `csl-json` (one array for reference managers); `--json` gives all three with the fields.
 - **Free disk space** (FR-JOB-09): every capture keeps a reserve free on the disk of its
   package, the larger of 5 GB and 5% of the disk. The dry run warns when its estimate in
   bytes does not fit above the reserve. A capture does not start below it, and pauses when
