@@ -676,6 +676,9 @@ class Tool:
         has no JSON progress. A non-zero exit code is not raised: call
         :meth:`ToolResult.check` or look at :attr:`ToolResult.exit_code`.
         """
+        guard = getattr(ctx, "disk_guard", None)
+        if guard is not None:
+            await guard.wait(now=True)  # FR-JOB-09: a tool does not start on a full disk
         run = self._prepare(args, ctx, cwd, env, secrets, on_line, watch, timeout, log)
         try:
             returncode = await run.wait_async()
