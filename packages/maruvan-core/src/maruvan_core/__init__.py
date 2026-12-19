@@ -2,7 +2,7 @@
 
 __version__ = "0.2.0.dev0"
 
-PROJECT_FORMATS: tuple[str, ...] = ("1.0", "1.1")
+PROJECT_FORMATS: tuple[str, ...] = ("1.0", "1.1", "1.2")
 """Versions of the project file format this release reads."""
 
 PROJECT_URL = "https://github.com/maruvan/maruvan"

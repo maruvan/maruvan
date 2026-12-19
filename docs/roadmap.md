@@ -91,6 +91,9 @@ In the development version already:
   English word forms, phrases, exclusions; a search index in the storage that follows
   the captures, rebuilt on request by `maruvan reindex`. See
   [Command line](reference/cli.md#maruvan-search).
+- **Secret headers**: `network.mask_headers` masks more headers in WARC and the package
+  (project format 1.2). See
+  [Logins and certificates](guides/logins-and-certificates.md#secret-headers).
 - A **job log in the package**: `data/logs/maruvan.jsonl` with the events of the runs,
   secrets masked. See
   [Machine interface](reference/machine-interface.md#the-job-log-in-the-package).

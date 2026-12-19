@@ -53,7 +53,7 @@ from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .tools import ToolMissing, ToolSpec, unusable_tools
 from .units import parse_duration
-from .warc import MASKED_HEADERS, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
+from .warc import MASK, MASKED_HEADERS, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
 MANIFEST_VERSION = "1.1"
 """``maruvan_manifest_version``: 1.1 adds ``schema`` and ``extra_schema`` of artifacts."""
@@ -219,10 +219,14 @@ async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
     )
     client_certs = credentials.client_certs()  # ADR-0021: each for its own hosts
     cert_bindings = [{"credential": c.ref, "hosts": c.hosts} for c in client_certs]
+    # FR-REC-05: headers the project masks; sending one is like using credentials (ADR-0016)
+    secret_headers = [str(name).lower() for name in network.get("mask_headers") or ()]
+    sends_secret = any(str(name).lower() in secret_headers for name in network.get("headers") or {})
     masked_headers = headers_to_mask(
         mask_cookies=str(network.get("mask_cookies") or "auto"),
-        credentials=bool(credentials.refs),
+        credentials=bool(credentials.refs) or sends_secret,
         urls=[str(target.get("url") or ""), *_strings(options.model_dump(mode="json"))],
+        extra=secret_headers,
     )
     user_agent = network.get("user_agent") or USER_AGENT
     verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
@@ -350,7 +354,8 @@ async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
                     **(
                         {
                             "maruvan-request-headers": "; ".join(
-                                f"{name}: {value}" for name, value in extra_headers.items()
+                                f"{name}: {MASK if name.lower() in masked_headers else value}"
+                                for name, value in extra_headers.items()
                             )
                         }
                         if extra_headers

@@ -38,17 +38,25 @@ def has_secret_param(url: str) -> bool:
     )
 
 
-def headers_to_mask(*, mask_cookies: str, credentials: bool, urls: Iterable[str]) -> frozenset[str]:
-    """Headers a capture masks in WARC (FR-REC-02, ADR-0016).
+def headers_to_mask(
+    *,
+    mask_cookies: str,
+    credentials: bool,
+    urls: Iterable[str],
+    extra: Iterable[str] = (),
+) -> frozenset[str]:
+    """Headers a capture masks in WARC (FR-REC-02, FR-REC-05, ADR-0016), in lower case.
 
     ``Cookie`` and ``Set-Cookie`` of an anonymous capture are server cookies of the
     crawler's own session and are recorded as they are. With credentials, or a URL that
     carries a secret (a link that works as a login), they are masked, as with
-    ``mask_cookies: always``.
+    ``mask_cookies: always``. ``extra`` are the headers the project adds
+    (``network.mask_headers``).
     """
+    added = frozenset(name.lower() for name in extra)
     if mask_cookies == "always" or credentials or any(has_secret_param(url) for url in urls):
-        return MASKED_HEADERS
-    return ALWAYS_MASKED
+        return MASKED_HEADERS | added
+    return ALWAYS_MASKED | added
 
 
 def mask_headers(
