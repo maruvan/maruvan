@@ -143,6 +143,20 @@ created with (`maruvan captures list NAME --json`, `maruvan run NAME`), a projec
 path. Run only the commands this skill names; before an option you have not used, read the
 command's `--help`.
 
+**Runs in progress.** Every registered run is a job of the storage, also one started in
+another terminal or by the MCP server: `maruvan jobs list --state running --json` lists
+them (`job_id`, `project`, `progress`), and `maruvan jobs show JOB_ID --json` gives one
+with its last events. `maruvan jobs cancel JOB_ID` stops a run within about 10 seconds, as
+Ctrl+C would: only when the user asks for it. A job `interrupted` ended without finishing
+(its process died); the same `maruvan run` continues a resumable capture.
+
+**Captures for later.** When the user wants captures to run in the background, add
+`--queue` to `maruvan run` (with the same confirmation rules): the project is checked and
+registered, and the result has a `job_id` instead of a capture. Queued jobs run only while
+`maruvan worker` runs. Start `maruvan worker --exit-when-idle --json` only when the user
+agrees: it runs until the queue is empty. `maruvan jobs watch JOB_ID --json` follows a job
+until it ends and exits with its exit code.
+
 **Searching saved captures.** When the user looks for something archived before (a post, a
 message, a page, a file, a letter), search the storage instead of reading packages:
 
@@ -225,9 +239,9 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 3 | `partial` | The capture is finished but incomplete: report what is missing (`coverage`, errors). It is not continued: the same command starts a new capture from the beginning, so say that when you offer another run. After `reindex`: report the captures in `errors`, which are not searchable |
 | 4 | `needs_access` | Explain what is missing: a login or access the user confirms, or an external tool or extra the user installs (`maruvan tools status --json` shows tools and install hints). Never log in or install for them |
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
-| 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force`. After `reindex`: another process is changing the search index; run it again later (it has no `--force`) |
+| 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force`. After `reindex`: another process is changing the search index; run it again later (it has no `--force`). After `jobs cancel`: the job is not running |
 | 7 | `blocked` | The source blocks or rate limits hard. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`) |
-| 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong) |
+| 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong). For `jobs` and `reindex`: the catalog of the storage cannot be opened (made by a newer Maruvan, or locked); report the message |
 | 1 | `error` | Report the message; rerun with `--debug` only to diagnose. If it says to run the same command later (a broken download, a site that stopped answering), the partial capture is kept: offer to run it again later |
 
 ## 5. Reference files

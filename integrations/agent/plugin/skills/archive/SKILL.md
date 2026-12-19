@@ -65,7 +65,8 @@ Follow them in order. Do not skip the dry run, even when the user is in a hurry.
    started over.
 6. **Follow.** Call `job_status` with the `job_id`, `wait_seconds=60` and `since` set to the
    `next` of the previous answer (of `run_project` the first time), until `state` is no
-   longer `running`. Each answer then brings only new events; when `more_events` is true,
+   longer `queued` or `running`. A `queued` capture waits for a free place and starts by
+   itself. Each answer then brings only new events; when `more_events` is true,
    call again at once. Report milestones, warnings and errors, not every event.
 7. **Check.** Call `verify_capture` with `targets` set to the `capture` path of the job,
    then `get_capture_manifest` with the same path.
