@@ -11,13 +11,14 @@ import json
 import os
 import platform
 import re
+import shlex
 import signal
 import sys
 import time
 import traceback
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 import typer
 
@@ -110,6 +111,9 @@ from .console import (
     reset_logging,
 )
 from .parent import stop_when_stdin_closes
+
+if TYPE_CHECKING:
+    from .mcp.http import Endpoint
 
 app = typer.Typer(
     name="maruvan",
@@ -1696,8 +1700,34 @@ def tools_status(
 @app.command("mcp")
 def mcp_command(
     transport: Annotated[
-        str, typer.Option("--transport", help="stdio; http is planned for 0.2.")
+        str,
+        typer.Option(
+            "--transport",
+            help="stdio (the client starts the server) or http (a local address with a token).",
+        ),
     ] = "stdio",
+    host: Annotated[
+        str, typer.Option("--host", help="http: loopback address to listen on.")
+    ] = "127.0.0.1",
+    port: Annotated[
+        int, typer.Option("--port", min=0, max=65535, help="http: port; 0 picks a free one.")
+    ] = 6786,
+    token_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--token-file",
+            help="http: where the token of this run is written (0600); by default the "
+            "user runtime folder.",
+        ),
+    ] = None,
+    print_headers: Annotated[
+        bool,
+        typer.Option(
+            "--print-headers",
+            help="Print the Authorization header of the HTTP server on --port as JSON and "
+            "exit: a headersHelper for Claude Code.",
+        ),
+    ] = False,
     read_only: Annotated[
         bool, typer.Option("--read-only", help="Only the tools that read (FR-AGT-25).")
     ] = False,
@@ -1717,33 +1747,80 @@ def mcp_command(
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Run the MCP server for AI agents over stdio (FR-AGT-20, ADR-0028).
+    """Run the MCP server for AI agents (FR-AGT-20, ADR-0028).
 
-    An MCP client (Claude Code, Claude Desktop, another agent) starts this command and
-    talks to it on stdin and stdout. Its tools detect links, create projects, make dry
-    runs, run captures as jobs after a dry run and the user's confirmation, and verify
-    and export captures; nothing deletes data or handles credentials. Needs the extra:
-    maruvan[mcp]. --json applies only to errors before the server starts.
+    Over stdio an MCP client (Claude Code, Claude Desktop, another agent) starts this
+    command and talks to it on stdin and stdout. Over http the server listens on a
+    loopback address until Ctrl+C; every request needs the token of this run, written to
+    a file only you can read. Its tools detect links, create projects, make dry runs, run
+    captures as jobs after a dry run and the user's confirmation, and verify and export
+    captures; nothing deletes data or handles credentials. Needs the extra: maruvan[mcp].
+    With --json, errors before the server starts, and the address of an http server, are
+    JSON on stdout.
     """
     from .mcp import INSTALL_HINT, sdk_available
+    from .mcp import http as mcp_http
 
-    if transport != "stdio":
-        problem = "--transport accepts only stdio; the local HTTP transport is planned for 0.2"
+    if print_headers:
+        try:
+            typer.echo(json.dumps(mcp_http.headers(port, token_file)))
+        except MaruvanError as exc:
+            raise _fail(exc, json_output) from None
+        return
+    if transport not in ("stdio", "http"):
+        problem = f"--transport {transport!r}: use stdio or http"
         raise _fail(UsageError(problem), json_output)
+    if transport == "http":
+        try:
+            mcp_http.loopback_host(host)
+        except MaruvanError as exc:
+            raise _fail(exc, json_output) from None
     if not sdk_available():
         problem = f"the MCP server needs the mcp extra: {INSTALL_HINT}"
         raise _fail(ExtraMissing(problem), json_output)
     from .mcp.server import ServerConfig, serve
 
     root = (storage or default_storage_root()).expanduser().resolve()
-    serve(
-        ServerConfig(
-            storage_root=root,
-            read_only=read_only,
-            max_jobs=max_jobs,
-            require_elicitation=require_elicitation,
-        )
+    config = ServerConfig(
+        storage_root=root,
+        read_only=read_only,
+        max_jobs=max_jobs,
+        require_elicitation=require_elicitation,
     )
+    if transport == "stdio":
+        serve(config)
+        return
+
+    def ready(endpoint: mcp_http.Endpoint) -> None:
+        if json_output:
+            document = {
+                "transport": "http",
+                "url": endpoint.url,
+                "token_file": str(endpoint.token_file),
+                "headers_command": _headers_command(endpoint, token_file is not None),
+                "pid": os.getpid(),
+            }
+            typer.echo(json.dumps(document, ensure_ascii=False))
+            return
+        typer.echo(f"MCP server at {endpoint.url} (Ctrl+C stops it)", err=True)
+        typer.echo(f"token of this run: {endpoint.token_file} (only you can read it)", err=True)
+        typer.echo(
+            "headers for a client: " + _headers_command(endpoint, token_file is not None),
+            err=True,
+        )
+
+    try:
+        mcp_http.serve_http(config, host=host, port=port, token_file=token_file, on_ready=ready)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+
+
+def _headers_command(endpoint: Endpoint, explicit_file: bool) -> str:
+    """The command that prints the Authorization header of this HTTP server."""
+    parts = ["maruvan", "mcp", "--print-headers", "--port", str(endpoint.port)]
+    if explicit_file:
+        parts += ["--token-file", shlex.quote(str(endpoint.token_file))]
+    return " ".join(parts)
 
 
 class ExtraMissing(MaruvanError):

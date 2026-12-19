@@ -11,17 +11,25 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import signal
+import socket
+import stat
+import subprocess
 import sys
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import anyio
+import httpx
+import httpx2
 import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.context import ClientRequestContext
+from mcp.client.streamable_http import streamable_http_client
 from mcp.server import request_state
 from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult
@@ -30,6 +38,7 @@ from typer.testing import CliRunner
 from http_server import FILE_BODY, Handler, RangeRule, serve
 from maruvan_cli.app import app
 from maruvan_cli.console import human_bytes
+from maruvan_cli.mcp import http as mcp_http
 from maruvan_cli.mcp import server as server_module
 from maruvan_cli.mcp.server import Plan, ServerConfig, build_server
 from maruvan_core import describe as describe_module
@@ -867,10 +876,186 @@ def test_fr_auth_04_request_urls_stay_off_stderr(tmp_path: Path) -> None:
 
 def test_command_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = CliRunner()
-    http = runner.invoke(app, ["mcp", "--transport", "http", "--json"])
-    assert http.exit_code == ExitCode.USAGE
-    assert "planned" in json.loads(http.stdout)["message"]
+    unknown = runner.invoke(app, ["mcp", "--transport", "websocket", "--json"])
+    assert unknown.exit_code == ExitCode.USAGE
+    assert "stdio or http" in json.loads(unknown.stdout)["message"]
     monkeypatch.setattr("maruvan_cli.mcp.sdk_available", lambda: False)
     missing = runner.invoke(app, ["mcp", "--json"])
     assert missing.exit_code == ExitCode.NEEDS_ACCESS
     assert "maruvan[mcp]" in json.loads(missing.stdout)["message"]
+
+
+# --- the local HTTP transport (FR-AGT-20) ----------------------------------------------
+
+
+@contextmanager
+def http_server(tmp_path: Path, *args: str) -> Iterator[tuple[dict[str, Any], Path]]:
+    """``maruvan mcp --transport http`` as a process, with its ready document."""
+    token_file = tmp_path / "run" / "mcp.token"
+    command = [
+        sys.executable,
+        "-m",
+        "maruvan_cli",
+        "mcp",
+        "--transport",
+        "http",
+        "--port",
+        "0",
+        "--token-file",
+        str(token_file),
+        "--storage",
+        str(tmp_path / "storage"),
+        "--json",
+        *args,
+    ]
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=flags
+    )
+    try:
+        assert process.stdout is not None
+        line = process.stdout.readline()
+        assert line, process.communicate(timeout=30)[1]
+        yield json.loads(line), token_file
+    finally:
+        if process.poll() is None:
+            process.send_signal(
+                signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT
+            )
+        stderr = process.communicate(timeout=90)[1]
+        assert process.returncode == 0, stderr
+        assert not token_file.exists()  # the token dies with the server
+
+
+@asynccontextmanager
+async def http_client(
+    ready: dict[str, Any], token_file: Path, **kwargs: Any
+) -> AsyncIterator[Client]:
+    """A client with the token of the run, as a headers helper gives it to Claude Code."""
+    token = token_file.read_text(encoding="utf-8").strip()
+    async with (
+        httpx2.AsyncClient(
+            headers={"Authorization": f"Bearer {token}"}, timeout=httpx2.Timeout(30, read=300)
+        ) as http,
+        Client(streamable_http_client(ready["url"], http_client=http), **kwargs) as c,
+    ):
+        yield c
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_http_transport(tmp_path: Path, base_url: str, mode: str) -> None:
+    """FR-AGT-20 over HTTP: the whole flow with the token of the run; a capture started in
+    one session is seen from the next one, since jobs live as long as the server."""
+    asked: list[str] = []
+
+    async def scenario(ready: dict[str, Any], token_file: Path) -> None:
+        reply = answer("accept", asked=asked)
+        async with http_client(ready, token_file, mode=mode, elicitation_callback=reply) as c:
+            assert (await call(c, "describe"))["maruvan_version"]
+            await file_project(c, base_url)
+            plan = await call(c, "run_project", project="report", dry_run=True)
+            started = await call(c, "run_project", project="report", plan_id=plan["plan_id"])
+            assert started["confirmed_by"] == "user" and len(asked) == 1
+        async with http_client(ready, token_file, mode=mode) as c:
+            status = await wait_job(c, started["job_id"])
+            assert status["state"] == "completed", status
+            jobs = await call(c, "list_jobs")
+            assert [j["job_id"] for j in jobs["items"]] == [started["job_id"]]
+            assert (await call(c, "verify_capture", targets=["report"]))["valid"] is True
+
+    with http_server(tmp_path, "--require-elicitation") as (ready, token_file):
+        assert ready["transport"] == "http" and ready["url"].startswith("http://127.0.0.1:")
+        assert ready["url"].endswith("/mcp") and ready["token_file"] == str(token_file)
+        if sys.platform != "win32":
+            assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+        anyio.run(scenario, ready, token_file)
+
+
+def test_http_rejects_other_hosts_pages_and_tokens(tmp_path: Path) -> None:
+    """FR-AGT-20: DNS rebinding (Host), web pages (Origin) and requests without the token of
+    this run are refused before the MCP SDK sees them."""
+    with http_server(tmp_path, "--read-only") as (ready, token_file):
+        url = ready["url"]
+        port = url.split(":")[2].split("/")[0]
+        token = token_file.read_text(encoding="utf-8").strip()
+        good = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        body = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+
+        def status(**headers: str) -> int:
+            return httpx.post(url, json=body, headers={**good, **headers}, timeout=30).status_code
+
+        assert status(Authorization="") == 401
+        assert status(Authorization=f"Bearer {token}x") == 401
+        assert status(Authorization=token) == 401
+        assert status(Host=f"attacker.example:{port}") == 421  # a name resolved to 127.0.0.1
+        assert status(Host="127.0.0.1:1") == 421
+        assert status(Origin="https://attacker.example") == 403
+        assert status(Origin="http://localhost:1") == 403  # another local page
+        # the server's own names pass the checks and reach the SDK
+        assert status(Host=f"localhost:{port}") not in (401, 403, 421)
+        assert status(Origin=f"http://127.0.0.1:{port}") not in (401, 403, 421)
+        headers = CliRunner().invoke(
+            app, ["mcp", "--print-headers", "--port", port, "--token-file", str(token_file)]
+        )
+        assert headers.exit_code == 0
+        assert json.loads(headers.stdout) == {"Authorization": f"Bearer {token}"}
+
+
+def test_http_command_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = CliRunner()
+    for host in ("0.0.0.0", "192.168.1.10", "localhost", "example.org"):
+        result = runner.invoke(app, ["mcp", "--transport", "http", "--host", host, "--json"])
+        assert result.exit_code == ExitCode.USAGE, host
+        assert "loopback" in json.loads(result.stdout)["message"]
+    assert mcp_http.loopback_host("::1") == "::1"
+    assert mcp_http.loopback_host("127.0.0.2") == "127.0.0.2"
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = str(taken.getsockname()[1])
+        busy = runner.invoke(
+            app,
+            [
+                "mcp",
+                "--transport",
+                "http",
+                "--port",
+                port,
+                "--token-file",
+                str(tmp_path / "t"),
+                "--storage",
+                str(tmp_path / "s"),
+                "--json",
+            ],
+        )
+    assert busy.exit_code == ExitCode.CONFLICT, busy.output
+    assert "--port" in json.loads(busy.stdout)["message"]
+    assert not (tmp_path / "t").exists()
+
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    unwritable = runner.invoke(
+        app,
+        [
+            "mcp",
+            "--transport",
+            "http",
+            "--port",
+            "0",
+            "--token-file",
+            str(tmp_path / "file" / "t"),
+            "--storage",
+            str(tmp_path / "s"),
+            "--json",
+        ],
+    )
+    assert unwritable.exit_code == ExitCode.ERROR
+    assert "--token-file" in json.loads(unwritable.stdout)["message"]
+
+    monkeypatch.setattr(mcp_http.platformdirs, "user_runtime_path", lambda *a, **k: tmp_path)
+    missing = runner.invoke(app, ["mcp", "--print-headers", "--port", "7001", "--json"])
+    assert missing.exit_code == ExitCode.UNAVAILABLE
+    assert "--port 7001" in json.loads(missing.stdout)["message"]
+    (tmp_path / "mcp-http-7001.token").write_text("secret\n", encoding="utf-8")
+    found = runner.invoke(app, ["mcp", "--print-headers", "--port", "7001"])
+    assert json.loads(found.stdout) == {"Authorization": "Bearer secret"}
