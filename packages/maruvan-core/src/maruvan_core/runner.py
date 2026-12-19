@@ -10,7 +10,6 @@ import asyncio
 import datetime as dt
 import gzip
 import hashlib
-import ipaddress
 import json
 import math
 import os
@@ -30,7 +29,6 @@ import maruvan_schemas
 from . import USER_AGENT, __version__
 from .context import JobContext
 from .credentials import Credentials, CredentialStore
-from .describe import DEFAULTS
 from .detect import detect
 from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
@@ -40,6 +38,7 @@ from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
+from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .package import RESUME_FILE, Artifact, PackageWriter
 from .plugin_api import Produces, ResourceCandidate, RunOutput, Strategy, produces_of
 from .project import (
@@ -53,7 +52,7 @@ from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .tools import ToolMissing, ToolSpec, unusable_tools
 from .units import parse_duration
-from .warc import MASKED_HEADERS, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
+from .warc import headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
 MANIFEST_VERSION = "1.1"
 """``maruvan_manifest_version``: 1.1 adds ``schema`` and ``extra_schema`` of artifacts."""
@@ -161,6 +160,8 @@ async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
             strategies=strategies,
             # the project already turned the check off, with a warning above (FR-NET-03)
             tls_verify=network_section.get("tls_verify", True) is not False,
+            # the proxy, User-Agent and rate of the capture (FR-DET-17)
+            network=network_section,
         )
         choice = choose(
             detection,
@@ -227,9 +228,9 @@ async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
     user_agent = network.get("user_agent") or USER_AGENT
     verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
     timeouts = {**DEFAULT_TIMEOUTS, **(network.get("timeouts") or {})}
-    extra_headers = _extra_headers(network)
-    overrides = _host_overrides(network)
-    local_address = _local_address(network)
+    headers = extra_headers(network)
+    overrides = host_overrides(network)
+    local = local_address(network)
     request.events.project = project.data["name"]
 
     def session() -> HttpSession:
@@ -242,9 +243,9 @@ async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
                 parse_duration(timeouts["read"]), connect=parse_duration(timeouts["connect"])
             ),
             response_timeout=parse_duration(timeouts["response"]),
-            headers=extra_headers,
+            headers=headers,
             host_overrides=overrides,
-            local_address=local_address,
+            local_address=local,
             client_certs=client_certs,
             retries=request.http_retries,
             backoff=request.http_backoff,
@@ -350,10 +351,10 @@ async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
                     **(
                         {
                             "maruvan-request-headers": "; ".join(
-                                f"{name}: {value}" for name, value in extra_headers.items()
+                                f"{name}: {value}" for name, value in headers.items()
                             )
                         }
-                        if extra_headers
+                        if headers
                         else {}
                     ),
                     # FR-NET-12: connections went to these addresses instead of DNS answers
@@ -667,50 +668,9 @@ def _with_time_estimate(plan: dict[str, Any], network: Mapping[str, Any]) -> dic
         ),
         None,
     )
-    rps = float(network.get("per_host_rps") or DEFAULTS["per_host_rps"])
+    rps = per_host_rps(network)
     seconds = None if count is None else math.ceil(count / rps)
     return {**plan, "estimate": {**estimate, "seconds": seconds}}
-
-
-def _extra_headers(network: Mapping[str, Any]) -> dict[str, str]:
-    """``network.headers`` without secrets: those come only from credentials (FR-NET-10)."""
-    headers = {str(k): str(v) for k, v in (network.get("headers") or {}).items()}
-    forbidden = sorted(name for name in headers if name.lower() in MASKED_HEADERS)
-    if forbidden:
-        raise UsageError(
-            f"network.headers must not set {', '.join(forbidden)}: secrets go to credentials"
-        )
-    return headers
-
-
-def _host_overrides(network: Mapping[str, Any]) -> dict[str, str]:
-    """``network.host_overrides``: host name to IP address (FR-NET-12)."""
-    overrides = {str(k).lower(): str(v) for k, v in (network.get("host_overrides") or {}).items()}
-    for host, address in overrides.items():
-        try:
-            ipaddress.ip_address(address)
-        except ValueError:
-            raise UsageError(
-                f"network.host_overrides: {address!r} for {host} is not an IP"
-            ) from None
-    if overrides and network.get("proxy"):
-        raise UsageError("network.host_overrides cannot be used with network.proxy")
-    return overrides
-
-
-def _local_address(network: Mapping[str, Any]) -> str | None:
-    """``network.bind_address`` and ``network.ip_family`` as one local address (FR-NET-13)."""
-    family = str(network.get("ip_family") or "auto")
-    bind = network.get("bind_address")
-    if bind is None:
-        return {"ipv4": "0.0.0.0", "ipv6": "::"}.get(family)
-    try:
-        address = ipaddress.ip_address(str(bind))
-    except ValueError:
-        raise UsageError(f"network.bind_address: {bind!r} is not an IP address") from None
-    if family != "auto" and f"ipv{address.version}" != family:
-        raise UsageError(f"network.bind_address {bind} does not match ip_family {family}")
-    return str(address)
 
 
 def _strings(value: Any) -> list[str]:

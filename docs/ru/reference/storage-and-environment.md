@@ -137,7 +137,9 @@ tools/
 | `MARUVAN_CRED_<NAME>_FILE` | Путь к файлу с секретом `app_password:<name>` или `api_key:<name>`; используется, когда `MARUVAN_CRED_<NAME>` не задана |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | Ключи приложения Telegram, которые `maruvan auth login telegram` использует вместо того, чтобы спрашивать их |
 | `MARUVAN_STOP_ON_STDIN_EOF` | Внутренняя: значение `1` задаёт [MCP-сервер](mcp.md) для снимков, которые он запускает. Тогда `maruvan run` останавливается, как при отмене, когда закрывается его stdin, то есть когда сервера больше нет. Не задавайте её сами |
+| `MARUVAN_PROXY` | URL прокси с паролем для проекта, созданного `project new --proxy`: в таком проекте `proxy: ${MARUVAN_PROXY}`, а не сам пароль ([командная строка](cli.md#через-прокси)) |
 | Любая `VAR` в `${VAR}` | Подставляется в строковые значения файла проекта во время запуска; см. [Файл проекта](project-file.md#переменные-окружения) |
 
 Стандартные переменные прокси (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) действуют на
-запросы HTTP, если проект не задаёт `network.proxy` или `network.host_overrides`.
+запросы HTTP, в том числе при распознавании, если проект не задаёт `network.proxy` или
+`network.host_overrides` и `detect` не получил `--proxy`.

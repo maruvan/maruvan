@@ -46,6 +46,7 @@ from maruvan_core.detect import (
     AVAILABILITY_HINTS,
     DETECT_CONCURRENCY,
     DETECT_PER_HOST,
+    PROXY_FAILED_HINT,
     PROXY_HINT,
     TLS_VERIFY_HINT,
     detect_many_sync,
@@ -53,11 +54,13 @@ from maruvan_core.detect import (
 )
 from maruvan_core.drafts import (
     POLICIES,
+    PROXY_PASSWORD_NOTE,
     Policy,
     choose,
     draft_project,
     draft_projects,
     parse_set_options,
+    project_proxy,
 )
 from maruvan_core.errors import ConflictError, MaruvanError, Unavailable, UsageError
 from maruvan_core.events import Emitter, json_lines_sink, utc_now
@@ -75,6 +78,7 @@ from maruvan_core.export import (
     personal_data_warnings,
 )
 from maruvan_core.linklists import read_links
+from maruvan_core.netconfig import check_proxy
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.project import (
     Problem,
@@ -147,6 +151,16 @@ NoTlsVerifyOption = Annotated[
         help=(
             "If a site's certificate fails the check (expired, self-signed, another name), "
             "go on without the check; its project gets network.tls_verify: false."
+        ),
+    ),
+]
+ProxyOption = Annotated[
+    str | None,
+    typer.Option(
+        "--proxy",
+        help=(
+            "Detect through this proxy (http://, https:// or socks5://HOST:PORT), as a "
+            "capture would; project new writes it to network.proxy."
         ),
     ),
 ]
@@ -465,14 +479,17 @@ def detect_command(
         int, typer.Option("--per-host", min=1, help="Links of one host detected at a time.")
     ] = DETECT_PER_HOST,
     no_tls_verify: NoTlsVerifyOption = False,
+    proxy: ProxyOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Recognize what is behind links: resource candidates and applicable strategies.
 
     Several links, or a list from --from-file, are detected in parallel with a limit per
-    host (FR-DET-11). Certificates are checked; --no-tls-verify goes on without the check
-    for sites whose certificate fails it, and says so (FR-NET-03).
+    host (FR-DET-11) and the per-host rate of a capture (FR-DET-17). Certificates are
+    checked; --no-tls-verify goes on without the check for sites whose certificate fails
+    it, and says so (FR-NET-03). --proxy detects through a proxy.
     """
+    network = _proxy_network(proxy, json_output)
     values = list(urls or [])
     if from_file is not None:
         try:
@@ -482,7 +499,11 @@ def detect_command(
     if not values:
         raise _fail(UsageError("give links or --from-file"), json_output)
     results = detect_many_sync(
-        values, concurrency=concurrency, per_host=per_host, tls_verify=not no_tls_verify
+        values,
+        concurrency=concurrency,
+        per_host=per_host,
+        tls_verify=not no_tls_verify,
+        network=network,
     )
     failed = any("error" in result for result in results)
     if json_output:
@@ -493,11 +514,25 @@ def detect_command(
     raise typer.Exit(int(ExitCode.USAGE) if failed else 0)
 
 
+def _proxy_network(proxy: str | None, json_output: bool) -> dict[str, Any] | None:
+    """``--proxy`` as the ``network`` settings of detection (FR-DET-17)."""
+    if proxy is None:
+        return None
+    try:
+        return {"proxy": check_proxy(proxy)}
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+
+
 def _print_detection(result: dict[str, Any]) -> None:
     if "error" in result:
         typer.echo(f"{result['input']}: {result['error']}", err=True)
         return
     typer.echo(f"{result['normalized_url']}  [{result['availability']}]")
+    if result.get("final_url") and result["final_url"] != result["normalized_url"]:
+        typer.echo(f"  leads to {result['final_url']}")
+    if result.get("proxy"):
+        typer.echo("  detected through the proxy")
     hint = AVAILABILITY_HINTS.get(result["availability"])
     problem = result.get("tls_problem")
     if result.get("tls_verify") is False:
@@ -510,7 +545,7 @@ def _print_detection(result: dict[str, Any]) -> None:
         if problem and result["availability"] == "tls_error":
             typer.echo(f"  the certificate: {problem}; {TLS_VERIFY_HINT}")
         if result["availability"] in ("blocked", "unreachable", "tls_error"):
-            typer.echo(f"  {PROXY_HINT}")
+            typer.echo(f"  {PROXY_FAILED_HINT if result.get('proxy') else PROXY_HINT}")
     if not result["candidates"]:
         typer.echo("  nothing recognized")
     for index, candidate in enumerate(result["candidates"], 1):
@@ -562,6 +597,7 @@ def project_new(
     ] = None,
     force: Annotated[bool, typer.Option("--force", help="Overwrite the output file.")] = False,
     no_tls_verify: NoTlsVerifyOption = False,
+    proxy: ProxyOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Create a project file from a link: detect, choose a strategy, write project.yaml.
@@ -569,8 +605,11 @@ def project_new(
     With --from-file, create one project file per link of a list in the folder given by
     -o (FR-PRJ-09). Links with several strategies get no file unless --policy picks one.
     With --no-tls-verify, a site whose certificate fails the check is detected without it
-    and its project turns the check off (FR-NET-03).
+    and its project turns the check off (FR-NET-03). With --proxy, detection goes through
+    the proxy and the project keeps it in network.proxy; a proxy with a password is written
+    as ${MARUVAN_PROXY}, to set before the run (FR-DET-17).
     """
+    network = _proxy_network(proxy, json_output)
     if policy not in (None, *POLICIES):
         typer.echo(f"--policy accepts only: {', '.join(POLICIES)}", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
@@ -594,13 +633,20 @@ def project_new(
             )
             raise _fail(UsageError(problem), json_output)
         _project_new_batch(
-            from_file, output, chosen, collection, force, json_output, not no_tls_verify
+            from_file,
+            output,
+            chosen,
+            collection,
+            force,
+            json_output,
+            not no_tls_verify,
+            network,
         )
         return
     if url is None:
         raise _fail(UsageError("give a link or --from-file"), json_output)
     try:
-        detection = detect_sync(url, tls_verify=not no_tls_verify)
+        detection = detect_sync(url, tls_verify=not no_tls_verify, network=network)
         choice = choose(detection, strategy=strategy, scope=scope, policy=chosen)
         text = draft_project(
             detection,
@@ -610,6 +656,7 @@ def project_new(
             description=description,
             collection=collection,
             options={**choice.options, **parse_set_options(set_options or [])} or None,
+            proxy=network["proxy"] if network else None,
         )
     except ValueError as exc:
         typer.echo(str(exc), err=True)
@@ -662,6 +709,8 @@ def project_new(
             typer.echo(text, nl=False)
         else:
             typer.echo(f"written: {output} (strategy {choice.strategy_id})")
+        if network and project_proxy(network["proxy"]) != network["proxy"]:
+            typer.echo(PROXY_PASSWORD_NOTE, err=True)
     if any(p.severity == "error" for p in problems):
         raise typer.Exit(int(ExitCode.INVALID))
 
@@ -674,6 +723,7 @@ def _project_new_batch(
     force: bool,
     json_output: bool,
     tls_verify: bool = True,
+    network: dict[str, Any] | None = None,
 ) -> None:
     """``project new --from-file``: detect the links, then write one file per link."""
     try:
@@ -684,7 +734,9 @@ def _project_new_batch(
         raise _fail(UsageError(f"no links in {source}"), json_output)
     if not json_output:
         typer.echo(f"detecting {len(links)} links", err=True)
-    detections = detect_many_sync([link.url for link in links], tls_verify=tls_verify)
+    detections = detect_many_sync(
+        [link.url for link in links], tls_verify=tls_verify, network=network
+    )
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     try:
         batch = draft_projects(
@@ -695,6 +747,7 @@ def _project_new_batch(
             policy=policy,
             collection=collection,
             force=force,
+            proxy=network["proxy"] if network else None,
         )
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
@@ -719,6 +772,8 @@ def _project_new_batch(
                 "pass --policy recommended or warc-only, or create those projects one by one",
                 err=True,
             )
+        if batch.created and network and project_proxy(network["proxy"]) != network["proxy"]:
+            typer.echo(PROXY_PASSWORD_NOTE, err=True)
     raise typer.Exit(batch.exit_code)
 
 
