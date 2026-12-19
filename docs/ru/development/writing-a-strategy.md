@@ -196,6 +196,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `credentials` | Только учётные данные, которые перечислены в проекте: `browser_profile(ref)`, `client_certs()`. Ссылка, которой нет в проекте, отклоняется |
 | `network` | Раздел `network` проекта, для настроек вроде `per_host_rps` и `robots_policy` |
 | `pace(url, interval)` | Дождаться очереди к хосту `url` перед запросом: не больше одного запроса раз в `interval` секунд (`1 / per_host_rps` или `Crawl-delay`) к этому хосту от всего Maruvan на компьютере, общей с другими снимками и процессами через `pacer` (FR-NET-15) |
+| `disk_guard` | Ставит задание на паузу, пока на диске пакета меньше запаса (FR-JOB-09). Запросы `http` и внешние инструменты уже ждут его; стратегия, которая много пишет без них, например импорт, может вызывать `await ctx.disk_guard.wait()` между файлами |
 | `project_dir` | Папка файла проекта: относительные пути в параметрах разрешайте от неё |
 | `project_id`, `capture_id` | Идентификаторы для сущностей и `raw_ref` |
 

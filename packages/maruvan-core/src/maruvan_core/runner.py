@@ -32,6 +32,7 @@ from .context import JobContext
 from .credentials import Credentials, CredentialStore
 from .describe import DEFAULTS
 from .detect import detect
+from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
 from .errors import Blocked, ConnectionLost, MaruvanError, Unavailable, UsageError
 from .events import Emitter, utc_now
@@ -271,7 +272,13 @@ async def _run(
                 pacer=pacer,
             )
             plan = await strategy.estimate(ctx, candidate, options)
-        extra = [*warnings, *(s.message for s in unusable)]
+        # FR-JOB-09: the estimate against the free space of the disk the capture goes to
+        place = request.output_dir or request.storage_root or default_storage_root()
+        estimate = plan.get("estimate")
+        disk = estimate_warning(
+            disk_space(place), estimate.get("bytes") if isinstance(estimate, dict) else None
+        )
+        extra = [*warnings, *(s.message for s in unusable), *([disk] if disk else [])]
         if extra:
             plan = {**plan, "warnings": [*plan.get("warnings", []), *extra]}
         return RunResult(
@@ -321,6 +328,8 @@ async def _run(
             cert.update_info(last_used_at=utc_now())
         async with session() as http:
             http.temp_dir = package.tmp
+            guard = DiskGuard(package.root, request.events)  # FR-JOB-09
+            http.disk_guard = guard
             ctx = JobContext(
                 project_id,
                 capture_id,
@@ -384,12 +393,14 @@ async def _run(
                 credentials=credentials,
                 captures_dir=captures_dir,
                 pacer=pacer,
+                disk_guard=guard,
             )
             cookies = "masked" if "set-cookie" in masked_headers else "recorded as they are"
             request.events.emit(
                 "log", level="debug", message=f"WARC: cookies are {cookies} (ADR-0016)"
             )
             try:
+                await guard.wait(now=True)  # a capture does not start on a full disk
                 output = await strategy.run(ctx, candidate, options)
             except BaseException as exc:
                 if ctx.recorder is not None:

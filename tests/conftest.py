@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from capture_contract import check_capture
 from maruvan_core import search as search_module
+from maruvan_core.diskspace import RESERVE_ENV
 from maruvan_core.pacing import PACING_ENV
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
@@ -82,6 +83,13 @@ def _pacing_file(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.M
     path = tmp_path_factory.mktemp("pacing") / "pacing.sqlite"
     monkeypatch.setenv(PACING_ENV, str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def _disk_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Captures in tests do not pause on a nearly full disk of the machine; the tests of
+    FR-JOB-09 remove this and give a disk of their own."""
+    monkeypatch.setenv(RESERVE_ENV, "0")
 
 
 @pytest.fixture

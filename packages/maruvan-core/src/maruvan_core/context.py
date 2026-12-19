@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .credentials import Credentials
+from .diskspace import DiskGuard
 from .events import Emitter
 from .http import HttpSession
 from .pacing import HostPacer
@@ -42,6 +43,10 @@ class JobContext:
     pacer: HostPacer = field(default_factory=HostPacer)
     """Turns of requests to each host, shared with the other jobs and processes of Maruvan
     on this computer (FR-NET-15); the runner gives the shared one."""
+    disk_guard: DiskGuard | None = None
+    """Pauses the job while the disk of the package is below its reserve (FR-JOB-09); the
+    HTTP session and external tools wait on it, and a strategy that writes much without
+    them can ``await ctx.disk_guard.wait()`` too."""
 
     async def pace(self, target: str, interval: float) -> None:
         """Wait for the turn of the host of ``target`` (a URL or ``host[:port]``): at most

@@ -95,6 +95,9 @@ The job log (`joblog.py`, FR-JOB-10) taps the events of the run into
 Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, interval)` (or
 `HostLimiter`, which uses `ctx.pacer`); the turns are shared by all processes through
 `pacing.sqlite` in the user cache (`MARUVAN_PACING_FILE`, a temporary file in tests).
+Free disk space (`diskspace.py`, FR-JOB-09): `DiskGuard` pauses a capture below a reserve of
+max(5 GB, 5%) (`MARUVAN_MIN_FREE_SPACE`, `0` in tests); `HttpSession`, tools and
+`ctx.disk_guard` wait on it, and the dry run warns when the estimate does not fit.
 Web captures go to `data/web/` in WACZ layout (`web.py`: SURT, CDXJ, pages, datapackage).
 Resume: a capture starts as `<dir>.partial` with `maruvan-resume.json`; a strategy with the
 `resumable` capability keeps its state under `.tmp/` and continues when `ctx.resume` is true.

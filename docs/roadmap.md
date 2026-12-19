@@ -97,6 +97,9 @@ In the development version already:
 - **One rate per host** for all captures of the computer: workers, MCP servers and
   terminals take turns for a host. See
   [Storage and environment](reference/storage-and-environment.md).
+- **Free disk space**: the dry run compares its estimate with the disk, and a capture
+  pauses while the disk is below a reserve of max(5 GB, 5%). See
+  [Large captures](guides/large-captures.md#a-disk-that-runs-low).
 
 Planned:
 

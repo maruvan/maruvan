@@ -26,6 +26,7 @@ import httpcore
 import httpx
 
 from .credentials import ClientCertificate
+from .diskspace import DiskGuard
 from .errors import (
     AccessDenied,
     Blocked,
@@ -191,6 +192,8 @@ class HttpSession:
         elif local_address and transport is None:
             transport = httpx.AsyncHTTPTransport(verify=tls, local_address=local_address)
         self.client_certs = list(client_certs or [])
+        self.disk_guard: DiskGuard | None = None
+        """Pauses requests while the disk of the capture is low (FR-JOB-09)."""
         self._client = httpx.AsyncClient(
             headers={"User-Agent": user_agent, **(headers or {})},
             proxy=self.proxy,
@@ -576,6 +579,8 @@ class HttpSession:
                     )
                 body.write(chunk)
                 self.events.progress("download", bytes_=body.size, total=body.total, current=shown)
+                if self.disk_guard is not None:
+                    await self.disk_guard.wait()  # a large file pauses on a low disk
         except httpx.TransportError as exc:
             return describe_error(exc)
         return None
@@ -622,6 +627,8 @@ class HttpSession:
         self, request: httpx.Request, *, stream: bool, retries: int | None = None
     ) -> httpx.Response:
         max_retries = self.retries if retries is None else retries
+        if self.disk_guard is not None:
+            await self.disk_guard.wait()
         attempt = 0
         while True:
             attempt += 1
