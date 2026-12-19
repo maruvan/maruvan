@@ -191,6 +191,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `resume` | `True` when the runner reopened an interrupted capture: load your state from `package.tmp` and continue |
 | `credentials` | Only the credentials the project lists: `browser_profile(ref)`, `client_certs()`. A reference that the project does not list is refused |
 | `network` | The project's `network` section, for settings such as `per_host_rps` and `robots_policy` |
+| `disk_guard` | Pauses the job while the disk of the package is below its reserve (FR-JOB-09). Requests of `http` and external tools wait on it already; a strategy that writes much without them, such as an import, can `await ctx.disk_guard.wait()` between files |
 | `project_dir` | Folder of the project file: resolve relative paths in options against it |
 | `project_id`, `capture_id` | Ids for entities and `raw_ref` |
 
