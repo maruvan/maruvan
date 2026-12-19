@@ -73,9 +73,10 @@ matching strategy to *assess* it: is it applicable, how well does it fit (a scor
 are the pros and cons. The strategy with the best score is marked as recommended.
 
 Maruvan never switches strategies silently. When several strategies apply and the user did
-not choose one, `maruvan project new` and `maruvan run` stop with exit code 2 (`usage`)
-and list the options. Pass `--strategy ID` to choose, or `--policy recommended` to accept
-the recommendation. When a resource is recognized but no installed strategy can save it
+not choose one, `maruvan project new` in a terminal shows them as a choice card and asks.
+Without a terminal, and in `maruvan run`, the command stops with exit code 2 (`usage`) and
+lists the options. Pass `--strategy ID` to choose, or `--policy recommended` to accept the
+recommendation. When a resource is recognized but no installed strategy can save it
 (for example a Telegram user account today), Maruvan says so instead of falling back
 to something else.
 

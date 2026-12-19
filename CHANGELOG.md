@@ -9,6 +9,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Strategy choice in the terminal** (FR-CLI-12): when several strategies apply and
+  neither `--strategy` nor a policy picks one, `maruvan project new` in a terminal shows a
+  choice card (the resource, its size, each strategy with pros, cons, warnings, needs and
+  estimate) and asks; Enter takes the recommended one. With `--from-file` it asks for each
+  such link, and `s` skips one. `--policy ask` asks too. Without a terminal or with
+  `--json`, the command still stops with exit code 2 and the list (FR-CLI-02).
 - **Free disk space** (FR-JOB-09): every capture keeps a reserve free on the disk of its
   package, the larger of 5 GB and 5% of the disk. The dry run warns when its estimate in
   bytes does not fit above the reserve. A capture does not start below it, and pauses when

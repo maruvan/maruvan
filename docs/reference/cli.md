@@ -131,14 +131,42 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `--strategy ID` | Use this strategy |
 | `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page` |
 | `--set KEY=VALUE` | A strategy option; repeat for several. Values are parsed as YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
-| `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, stops with the list |
+| `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, asks in a terminal and stops with the list elsewhere; see [Choosing in the terminal](#choosing-in-the-terminal) |
 | `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout. With `--from-file`, the folder for the project files |
 | `--force` | Overwrite the output file |
 | `--no-tls-verify` | If the site's certificate fails the check, detect it without the check and write `network.tls_verify: false` into the project; see [Sites with a broken certificate](#sites-with-a-broken-certificate) |
 | `--json` | Print the path, the text, the strategy, the chosen candidate and problems |
 
 When several strategies apply and neither `--strategy` nor `--policy` is given, the command
-lists them and exits with code 2. An existing output file without `--force` is exit code 6.
+asks in a terminal, as below. Elsewhere it lists them and exits with code 2. An existing
+output file without `--force` is exit code 6.
+
+### Choosing in the terminal
+
+When stdin and stderr are a terminal, `project new` shows the strategies as a choice card
+on stderr: the resource and its size, then each strategy with its pros (`+`), cons (`-`),
+warnings (`!`), needs and estimate, the recommended one marked. Answer with a number or a
+strategy id; Enter takes the recommended one, and `q` chooses none (exit code 2, as without
+a terminal).
+
+```text
+Detected: website.wordpress (site), Example Blog
+  https://example.org/ · posts 1240 · pages 80 · media 3391
+
+  1. cms.wordpress.api: WordPress through the REST API (recommended)
+     + Fast
+     - No page layout
+     needs: tool:wparc
+     estimate: requests 120, size 6.2 GB, time 40m00s
+  2. web.site.http: Website copy (HTTP crawl)
+     ! ~25 000 pages expected
+Choose a strategy, 1-2 or q to choose none [1]:
+```
+
+The command never asks with `--json`, `--strategy` or `--policy recommended|warc-only`,
+or without a terminal: scripts and agents get exit code 2 and the list, as before
+(FR-CLI-02). `maruvan run` of a project without `strategy.id` does not ask either: pass
+`--policy`, or set `strategy.id` in the project.
 
 ### Projects from a list of links
 
@@ -148,9 +176,10 @@ to use. Only `--collection`, `--policy`, `--force` and `--json` go with it.
 
 - The name comes from the `name` column of a CSV list, or from the title or the link. A
   name used twice gets `-2`, `-3`.
-- A link with several strategies gets no file unless `--policy` picks one. The result lists
-  it under `ambiguous` with its candidates, so you can choose and create it with
-  `maruvan project new URL --strategy ID`.
+- A link with several strategies gets no file unless `--policy` picks one. In a terminal,
+  the command shows the card of each such link and asks; `s` skips the link. The result
+  lists the links left under `ambiguous` with their candidates, so you can choose and
+  create them with `maruvan project new URL --strategy ID`.
 - A link that cannot be detected, or whose file exists without `--force`, is listed under
   `failed`.
 
