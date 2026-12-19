@@ -327,7 +327,9 @@ class BrowserCapture:
         self.opts = opts
         network = ctx.network or {}
         self.proxy: str | None = network.get("proxy") or None
-        self.limiter = HostLimiter(float(network.get("per_host_rps") or 2.0), 1)
+        self.limiter = HostLimiter(
+            float(network.get("per_host_rps") or 2.0), 1, pacer=self.ctx.pacer
+        )
         pages = [urldefrag(url.strip())[0] for url in (candidate.canonical_url, *opts.urls)]
         self.pages: list[str] = list(dict.fromkeys(pages))
         self.robots = Robots(self)
