@@ -9,12 +9,16 @@ description: >-
   captures.
 license: Apache-2.0 OR MIT
 compatibility: >-
-  Needs shell access and the maruvan CLI 0.1 on PATH. Browser recording also needs the browser
-  extra and an installed Chrome or Edge; WordPress through its REST API needs the wparc tool;
-  Telegram through an account needs the telegram extra.
+  Needs shell access and the maruvan CLI on PATH, or a hosted sandbox (Claude.ai, Claude
+  Managed Agents) with network access to PyPI and the sources. Browser recording also needs
+  the browser extra and an installed Chrome or Edge; WordPress through its REST API needs the
+  wparc tool; Telegram through an account needs the telegram extra.
 metadata:
   version: "0.2.0.dev0"
   describe-schema: "maruvan.describe/1"
+  short-description: >-
+    Archive websites, Telegram channels, wikis, cloud folders, files and mailboxes into
+    WARC/WACZ, BagIt and JSON with the maruvan CLI. Use to archive, save or snapshot a link.
 ---
 
 # Maruvan
@@ -40,6 +44,8 @@ maruvan describe --json
 
 - If the command is not found, tell the user that Maruvan is not installed and stop. They
   install it themselves, for example with `uv tool install maruvan` or `pipx install maruvan`.
+  Only in a hosted sandbox (Claude.ai, Claude Managed Agents), not on the user's computer,
+  you install it there yourself: see [references/sandbox.md](references/sandbox.md).
 - Compare `maruvan_version` with `metadata.version` of this skill. If the major or minor
   number differs, tell the user once, then trust `describe` over this text.
 - `strategies` is the only list of what this installation can do: `id`, `title`,
@@ -246,6 +252,9 @@ Load the one that matches the resource, when you need it:
   public Google Drive.
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports and
   mailboxes from local files.
+- [references/sandbox.md](references/sandbox.md): running in a hosted sandbox such as
+  Claude.ai or Claude Managed Agents: installing Maruvan there, what it can reach, size,
+  and handing the result to the user.
 - [references/credentials.md](references/credentials.md): logins through browser profiles,
   Telegram accounts, client certificates, WordPress application passwords, API keys, what
   to tell the user.

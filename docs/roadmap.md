@@ -91,6 +91,10 @@ In the development version already:
   English word forms, phrases, exclusions; a search index in the storage that follows
   the captures, rebuilt on request by `maruvan reindex`. See
   [Command line](reference/cli.md#maruvan-search).
+- A **skill archive for Claude.ai** and the Claude API
+  ([ADR-0031](adr/0031-skill-archive.md)): `scripts/build_skill_archive.py` builds the ZIP;
+  the skill knows how to work in a hosted sandbox. See
+  [AI agents](guides/ai-agents.md#claudeai).
 - A **job log in the package**: `data/logs/maruvan.jsonl` with the events of the runs,
   secrets masked. See
   [Machine interface](reference/machine-interface.md#the-job-log-in-the-package).
@@ -101,7 +105,6 @@ In the development version already:
 Planned:
 
 - A local HTTP transport for the MCP server.
-- A skill archive for Claude.ai.
 - A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
   rebuilding the catalog with `reindex` (today it rebuilds the search index only).
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
