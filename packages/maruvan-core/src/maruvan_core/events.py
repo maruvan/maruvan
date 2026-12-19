@@ -36,22 +36,32 @@ class Emitter:
 
     def __init__(self, sink: Sink | None = None, *, job_id: str | None = None) -> None:
         self._sink = sink
-        self._taps: list[Sink] = []
+        self._listeners: list[Sink] = []
         self.job_id = job_id
         self.project: str | None = None
 
+    def listen(self, sink: Sink) -> Callable[[], None]:
+        """Pass every event to ``sink`` too, even without a sink of the emitter, such as the
+        job record of the catalog; returns the function that stops it."""
+        self._listeners.append(sink)
+
+        def stop() -> None:
+            if sink in self._listeners:
+                self._listeners.remove(sink)
+
+        return stop
+
     @contextmanager
     def tapped(self, sink: Sink) -> Iterator[None]:
-        """Pass every event to ``sink`` too while the block runs, even without a sink of
-        the emitter (the job log of a capture, FR-JOB-10)."""
-        self._taps.append(sink)
+        """:meth:`listen` while the block runs (the job log of a capture, FR-JOB-10)."""
+        stop = self.listen(sink)
         try:
             yield
         finally:
-            self._taps.remove(sink)
+            stop()
 
     def emit(self, event: str, **fields: Any) -> None:
-        if self._sink is None and not self._taps:
+        if self._sink is None and not self._listeners:
             return
         record: dict[str, Any] = {"ts": utc_now(), "event": event}
         if self.job_id is not None:
@@ -61,8 +71,8 @@ class Emitter:
         record.update({key: value for key, value in fields.items() if value is not None})
         if self._sink is not None:
             self._sink(record)
-        for tap in tuple(self._taps):
-            tap(dict(record))
+        for listener in tuple(self._listeners):
+            listener(dict(record))
 
     def progress(
         self,

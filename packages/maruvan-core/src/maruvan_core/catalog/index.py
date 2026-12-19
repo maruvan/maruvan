@@ -1,0 +1,248 @@
+"""Projects and captures in the catalog, derived from the folders of the storage (FR-STO-08).
+
+``maruvan run`` records its project and capture at the end (:func:`record_run`);
+``maruvan reindex`` builds both tables again from the folders (:func:`rebuild`). Upserts
+are an update, then an insert when nothing was updated: portable SQL (ADR-0008).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from ruamel.yaml import YAML
+from sqlalchemy import Connection, Table, delete, insert, select, update
+
+from ..storage import read_id
+from ..warc import mask_url
+from .db import Catalog, utc_now
+from .schema import captures, collections, jobs, projects
+
+MANIFEST = "maruvan.json"
+PROJECT_FILE = "project.yaml"
+
+
+class _Skip(Exception):
+    """A folder that is not a project or capture the catalog can hold."""
+
+
+def record_run(
+    catalog: Catalog,
+    root: Path,
+    project_dir: Path,
+    capture_dir: Path | None,
+    *,
+    job_id: str | None,
+) -> None:
+    """Bring the project of a run, and its new capture, into the catalog."""
+    now = utc_now()
+    project = project_row(root, project_dir, now)
+    capture = None
+    if capture_dir is not None and (capture_dir / MANIFEST).is_file():
+        capture = capture_row(root, capture_dir, project["id"])
+        capture["job_id"] = job_id
+    with catalog.write() as conn:
+        _ensure_collection(conn, project["collection_id"], now)
+        latest = _latest_capture(project_dir)
+        if latest is not None:
+            project.update(latest)
+        # a project folder made again under the same name holds a new project id
+        conn.execute(
+            delete(projects).where(
+                projects.c.collection_id == project["collection_id"],
+                projects.c.name == project["name"],
+                projects.c.id != project["id"],
+            )
+        )
+        _upsert(conn, projects, project)
+        if capture is not None:
+            _upsert(conn, captures, capture)
+
+
+def rebuild(catalog: Catalog, root: Path) -> dict[str, Any]:
+    """Build ``projects`` and ``captures`` again from the folders; jobs stay."""
+    now = utc_now()
+    errors: list[dict[str, str]] = []
+    found_projects: list[dict[str, Any]] = []
+    found_captures: list[dict[str, Any]] = []
+    seen: dict[str, str] = {}
+    for project_dir in _project_dirs(root):
+        try:
+            project = project_row(root, project_dir, now)
+        except _Skip as exc:
+            errors.append({"path": str(project_dir), "error": str(exc)})
+            continue
+        if project["id"] in seen:
+            errors.append(
+                {
+                    "path": str(project_dir),
+                    "error": f"project id {project['id']} is also in {seen[project['id']]}",
+                }
+            )
+            continue
+        seen[project["id"]] = str(project_dir)
+        latest = _latest_capture(project_dir)
+        if latest is not None:
+            project.update(latest)
+        found_projects.append(project)
+        for capture_dir in _capture_dirs(project_dir):
+            try:
+                found_captures.append(capture_row(root, capture_dir, project["id"]))
+            except _Skip as exc:
+                errors.append({"path": str(capture_dir), "error": str(exc)})
+    by_id: dict[str, dict[str, Any]] = {}
+    for capture in found_captures:
+        if capture["id"] in by_id:
+            errors.append(
+                {
+                    "path": str(root / capture["package_path"]),
+                    "error": f"capture id {capture['id']} is also in "
+                    f"{root / by_id[capture['id']]['package_path']}",
+                }
+            )
+            continue
+        by_id[capture["id"]] = capture
+    with catalog.write() as conn:
+        job_of = {
+            capture_id: job_id
+            for job_id, capture_id in conn.execute(
+                select(jobs.c.id, jobs.c.capture_id).where(jobs.c.capture_id.is_not(None))
+            )
+        }
+        conn.execute(delete(captures))
+        conn.execute(delete(projects))
+        conn.execute(delete(collections))
+        for slug in sorted({p["collection_id"] for p in found_projects}):
+            conn.execute(insert(collections).values(id=slug, slug=slug, created_at=now))
+        for project in found_projects:
+            conn.execute(insert(projects).values(**project))
+        for capture in by_id.values():
+            capture["job_id"] = job_of.get(capture["id"])
+            conn.execute(insert(captures).values(**capture))
+    return {
+        "path": str(catalog.path),
+        "projects": len(found_projects),
+        "captures": len(by_id),
+        "errors": errors,
+    }
+
+
+def project_row(root: Path, project_dir: Path, now: dt.datetime) -> dict[str, Any]:
+    path = project_dir / PROJECT_FILE
+    try:
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise _Skip(f"cannot read {PROJECT_FILE}: {exc}") from None
+    project_id = read_id(text)
+    if project_id is None:
+        raise _Skip(f"{PROJECT_FILE} has no project id: it was not registered by maruvan run")
+    try:
+        loaded = YAML(typ="safe", pure=True).load(text)
+    except Exception:  # any YAML error: the project is still listed by its folder
+        loaded = None
+    data: dict[str, Any] = loaded if isinstance(loaded, dict) else {}
+    target: dict[str, Any] = data["target"] if isinstance(data.get("target"), dict) else {}
+    strategy: dict[str, Any] = data["strategy"] if isinstance(data.get("strategy"), dict) else {}
+    source = target.get("url") or target.get("path")
+    return {
+        "id": project_id,
+        "collection_id": project_dir.parents[1].name,
+        "name": project_dir.name,
+        "title": str(data["title"]) if data.get("title") else None,
+        "input_url": mask_url(str(source)) if source else None,
+        "canonical_url": None,
+        "resource_type": None,
+        "strategy_id": str(strategy["id"]) if strategy.get("id") else None,
+        "file_path": _relative(root, path),
+        "file_sha256": hashlib.sha256(raw).hexdigest(),
+        "last_capture_at": None,
+        "updated_at": now,
+    }
+
+
+def capture_row(root: Path, capture_dir: Path, project_id: str) -> dict[str, Any]:
+    try:
+        raw = (capture_dir / MANIFEST).read_bytes()
+        manifest = json.loads(raw)
+        strategy = manifest.get("strategy") or {}
+        return {
+            "id": str(manifest["capture_id"]),
+            "project_id": project_id,
+            "job_id": None,
+            "status": str(manifest["status"]),
+            "strategy_id": strategy.get("id"),
+            "strategy_version": strategy.get("version"),
+            "tool_versions_json": manifest.get("software"),
+            "parent_capture_id": manifest.get("parent_capture_id"),
+            "started_at": _time(manifest.get("started_at")),
+            "finished_at": _time(manifest.get("finished_at")),
+            "stats_json": manifest.get("stats"),
+            "coverage_json": manifest.get("coverage"),
+            "bytes": sum(int(a.get("bytes") or 0) for a in manifest.get("artifacts") or []),
+            "package_path": _relative(root, capture_dir),
+            "manifest_sha256": hashlib.sha256(raw).hexdigest(),
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise _Skip(f"cannot read {MANIFEST}: {exc}") from None
+
+
+def _latest_capture(project_dir: Path) -> dict[str, Any] | None:
+    """What the newest capture tells about the project: URL, type, when."""
+    for capture_dir in reversed(_capture_dirs(project_dir)):
+        try:
+            manifest = json.loads((capture_dir / MANIFEST).read_bytes())
+            project = manifest.get("project") or {}
+            return {
+                "canonical_url": project.get("canonical_url"),
+                "resource_type": project.get("resource_type"),
+                "last_capture_at": _time(manifest.get("finished_at")),
+            }
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
+
+
+def _project_dirs(root: Path) -> Iterator[Path]:
+    for path in sorted((root / "collections").glob(f"*/projects/*/{PROJECT_FILE}")):
+        yield path.parent
+
+
+def _capture_dirs(project_dir: Path) -> list[Path]:
+    folder = project_dir / "captures"
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.iterdir() if p.is_dir() and (p / MANIFEST).is_file())
+
+
+def _ensure_collection(conn: Connection, slug: str, now: dt.datetime) -> None:
+    if conn.execute(select(collections.c.id).where(collections.c.id == slug)).first() is None:
+        conn.execute(insert(collections).values(id=slug, slug=slug, created_at=now))
+
+
+def _upsert(conn: Connection, table: Table, row: dict[str, Any]) -> None:
+    values = {k: v for k, v in row.items() if k != "id"}
+    result = conn.execute(update(table).where(table.c.id == row["id"]).values(**values))
+    if result.rowcount == 0:
+        conn.execute(insert(table).values(**row))
+
+
+def _relative(root: Path, path: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _time(value: Any) -> dt.datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.UTC)
