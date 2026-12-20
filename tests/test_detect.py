@@ -217,6 +217,33 @@ def test_generic_website() -> None:
     assert strategy["strategy_id"] == "web.site.http" and strategy["recommended"]
 
 
+TITLE_RU = 'ФЭБ: Фундаментальная электронная библиотека "Русская литература"'
+
+
+@pytest.mark.parametrize(
+    ("content_type", "head"),
+    [
+        # charset only in <meta http-equiv>, after the title, as on many old sites
+        (
+            "text/html",
+            f"<TITLE>{TITLE_RU}</TITLE>\n"
+            '<META http-equiv="Content-Type" content="text/html; charset=windows-1251">',
+        ),
+        ("text/html", f'<meta charset="windows-1251"><title>{TITLE_RU}</title>'),
+        ("text/html; charset=windows-1251", f"<title>{TITLE_RU}</title>"),
+        ("text/html", f"<title>{TITLE_RU}</title>"),  # no declaration: a guess
+    ],
+    ids=["meta-http-equiv", "meta-charset", "header", "guess"],
+)
+def test_title_of_a_page_in_a_legacy_encoding(content_type: str, head: str) -> None:
+    body = f"<html><head>{head}</head><body></body></html>".encode("cp1251")
+    result = run_detect(
+        "https://example.org/",
+        lambda r: httpx.Response(200, content=body, headers={"content-type": content_type}),
+    )
+    assert [c["title"] for c in result["candidates"]] == [TITLE_RU]
+
+
 def test_unreachable_and_not_found() -> None:
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("nodename nor servname provided", request=request)
