@@ -23,6 +23,7 @@ from urllib.robotparser import RobotFileParser
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
+from maruvan_core.encoding import css_encoding, decode, encode_url, html_encoding, normalize
 from maruvan_core.errors import ConnectionLost, Unavailable, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import (
@@ -51,7 +52,6 @@ from maruvan_core.web import WebIndex, index_entry, page_entry
 
 from . import seeds as seed_lists
 from .dupes import fingerprint
-from .encoding import css_encoding, decode, encode_url, html_encoding, normalize
 from .filetypes import URL_CLASSES, TypeFilter, check_rule, url_class
 from .formats import extra_schema
 from .htmlparse import js_urls, parse_css, parse_html, parse_sitemap, robots_sitemaps
