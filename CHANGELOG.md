@@ -9,6 +9,13 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Free disk space** (FR-JOB-09): every capture keeps a reserve free on the disk of its
+  package, the larger of 5 GB and 5% of the disk. The dry run warns when its estimate in
+  bytes does not fit above the reserve. A capture does not start below it, and pauses when
+  the disk runs low (before requests, while a large file arrives, before an external
+  tool): a `wait` event and the state `waiting`, a check every 30 seconds, and it goes on
+  once there is space. `MARUVAN_MIN_FREE_SPACE` sets another reserve, `0` turns the check
+  off.
 - **Job log in the package** (FR-JOB-10): every capture keeps the events of its runs in
   `data/logs/maruvan.jsonl` (role `log` in the manifest), from before the package opens up
   to its sealing. `debug` messages are left out, progress is kept once every 10 seconds per
@@ -44,8 +51,44 @@ All notable changes to Maruvan are recorded here. The format follows
   such as Claude.ai or Claude Managed Agents, Claude installs Maruvan there, keeps captures
   small enough to download, says when the sandbox cannot reach a site, and hands over the
   exported file. See [AI agents](docs/guides/ai-agents.md#claudeai).
+- `maruvan mcp --transport http`: the MCP server on a loopback address (`--host`, `--port`,
+  6786 by default), for clients that share one server; its captures go on between client
+  sessions (FR-AGT-20). Every request needs the random token of the run, kept in a file
+  only the user can read (`--token-file`) and removed on stop; `Host` and `Origin` are
+  checked against DNS rebinding and web pages. `--print-headers` prints the header for the
+  `headersHelper` of Claude Code. See [MCP over HTTP](docs/reference/mcp.md#over-http).
 - MCP tool `list_jobs`: the captures started by the server, the newest first, in pages
   that do not shift while jobs start and end.
+- **Catalog** of the storage, `maruvan.db` ([ADR-0032](docs/adr/0032-catalog-and-jobs.md),
+  FR-JOB-01, FR-JOB-02, FR-JOB-05, FR-JOB-13, FR-STO-08): SQLite through SQLAlchemy 2 with
+  Alembic migrations, holding projects, captures and jobs. Every `maruvan run` that
+  registers its project is a job with a lease and a heartbeat; its state changes,
+  warnings, errors and sampled progress are kept, secret URL parameters masked. The new
+  commands `maruvan jobs list`, `maruvan jobs show` and `maruvan jobs cancel` (which stops
+  a run from another process at its next heartbeat, as Ctrl+C would). A job whose process
+  died becomes `interrupted`. `maruvan reindex` builds the projects and captures of the
+  catalog again (`--search-only` skips it). Captures started by the MCP server are jobs
+  under the same id. A catalog that cannot be used never stops a capture. New runtime
+  dependencies: SQLAlchemy and Alembic (MIT), with Mako (MIT) and MarkupSafe (BSD-3-Clause).
+- **Job queue** on the catalog ([ADR-0032](docs/adr/0032-catalog-and-jobs.md), item 9;
+  FR-JOB-01, FR-JOB-03, FR-JOB-04, FR-JOB-07, FR-JOB-13): `maruvan run --queue
+  [--priority N]` checks and registers a project and queues it; `maruvan worker
+  [--workers N] [--exit-when-idle]` runs the queue, each job as a `maruvan run` process, at
+  most N at a time over all workers of the storage and one job of a project at a time. A
+  queued job whose worker and run died goes back to the queue, at most three starts in all;
+  a stopped worker puts its jobs back. `maruvan jobs cancel` cancels a queued job at once,
+  `maruvan jobs watch` follows a job until it ends. `run --json` documents carry `job_id`.
+  The catalog gets migration `0002` (the job columns `origin` and `options_json`).
+- The MCP server keeps its jobs in the catalog ([ADR-0032](docs/adr/0032-catalog-and-jobs.md),
+  item 10; FR-JOB-01, FR-JOB-03): `run_project` checks, registers and queues the capture as
+  a job of origin `mcp` that the server runs itself, under the `--max-jobs` limit it shares
+  with `maruvan worker`; a capture over the limit waits as `queued` instead of being
+  refused. `job_status` and `list_jobs` read the catalog: they show every job of the
+  storage, also those of a terminal, and outlive the server; `cancel_job` reaches jobs of
+  other processes through the catalog. A queued capture of a killed server ends as
+  `interrupted` when its lease runs out.
+- MCP tool `list_jobs`: the jobs, the newest first, in pages that do not shift while jobs
+  start and end.
 - `maruvan mcp --require-elicitation`: the server starts a capture only after the user's
   answer to its own question and refuses clients without elicitation. The plugin starts
   the server so.

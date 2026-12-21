@@ -34,7 +34,8 @@ Which one to choose:
 Chats in a browser, such as claude.ai and chatgpt.com, cannot reach Maruvan on your
 computer. They run tools in the cloud and connect only to MCP servers reachable by an HTTPS
 address, while `maruvan mcp` is a program on your computer that talks over its standard
-input and output. Two ways remain:
+input and output or [on a local address](#one-server-for-several-clients). Two ways
+remain:
 
 - **Claude.ai with code execution** runs the skill in its own sandbox in the cloud: Claude
   installs Maruvan there, saves what the sandbox can reach and gives you the file to
@@ -203,7 +204,8 @@ An MCP client starts `maruvan mcp` and talks to it over standard input and outpu
   - `--storage DIR`, the storage of the captures;
   - `--read-only`, only the tools that read: search, projects, captures, jobs; no
     detection, no new projects, no captures, no exports;
-  - `--max-jobs N`, how many captures run at the same time (2 by default);
+  - `--max-jobs N`, how many captures run at the same time (2 by default; a capture over
+    the limit waits in the queue);
   - `--require-elicitation`, only for clients that support elicitation, see
     [confirmation before a capture](#confirmation-before-a-capture).
 - **Environment** (optional): captures started by the server see only the environment
@@ -232,6 +234,28 @@ expanded. Maruvan expands `~` in `--storage` itself. Every option of the server 
 
 Check the connection by asking the agent "Which Maruvan strategies are installed?". It
 calls the `describe` tool and lists them.
+
+### One server for several clients
+
+A client that starts `maruvan mcp` stops it, and its running captures with it, when it
+exits. To keep captures going between sessions, or to share one server between several
+clients, start the server yourself over HTTP:
+
+```bash
+maruvan mcp --transport http --storage ~/archive
+```
+
+It listens on `http://127.0.0.1:6786/mcp`, only on your computer, and every request needs
+the token of this run, which changes on each start. Claude Code reads it with a headers
+helper:
+
+```bash
+claude mcp add-json maruvan '{"type": "http", "url": "http://127.0.0.1:6786/mcp", "headersHelper": "maruvan mcp --print-headers --port 6786"}'
+```
+
+Other clients that take an address and headers need
+`Authorization: Bearer TOKEN`, where `maruvan mcp --print-headers` prints the token; set it
+again after each restart of the server. See [MCP over HTTP](../reference/mcp.md#over-http).
 
 ### Claude Code
 
@@ -318,8 +342,8 @@ Install the skill into `~/.agents/skills/maruvan`, see
 ### ChatGPT
 
 ChatGPT connects only to remote MCP servers, by an HTTPS address or through a tunnel of its
-business plans, not to programs on your computer. `maruvan mcp` has no network transport
-today, so ChatGPT cannot use it; see [chats in a browser](#chats-in-a-browser). Use
+business plans, not to programs on your computer. `maruvan mcp` listens only on your
+computer, even over HTTP, so ChatGPT cannot use it; see [chats in a browser](#chats-in-a-browser). Use
 [Codex](#openai-codex) instead.
 
 ### Kimi Code

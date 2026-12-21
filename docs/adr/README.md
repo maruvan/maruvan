@@ -37,6 +37,7 @@
 | [0029](0029-claude-code-plugin.md) | Плагин Claude Code: скилл, MCP-сервер и команды `/maruvan:archive`, `/maruvan:archive-status` | Принято | 2026-12-07 |
 | [0030](0030-search-index-fts5.md) | Поиск в 0.2: индекс SQLite FTS5 в `search/`, обновление при поиске, Snowball до индексации | Принято | 2026-12-09 |
 | [0031](0031-skill-archive.md) | Архив скилла для Claude.ai и Claude API: один скилл со справкой о песочницах, короткое описание в метаданных, сборщик архива | Принято | 2026-12-10 |
+| [0032](0032-catalog-and-jobs.md) | Каталог 0.2: проекты, снимки и задания в `maruvan.db` (SQLAlchemy Core, Alembic), аренда и отмена задания | Принято | 2026-12-14 |
 
 ## Шаблон
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .credentials import Credentials
+from .diskspace import DiskGuard
 from .events import Emitter
 from .http import HttpSession
 from .package import PackageWriter, sha256_file
@@ -38,6 +39,10 @@ class JobContext:
     software: list[dict[str, str]] = field(default_factory=list)
     """External tools run in this job with their versions; they go to ``software`` of the
     manifest (FR-TOOL-05). :class:`maruvan_core.tools.Tool` adds itself here."""
+    disk_guard: DiskGuard | None = None
+    """Pauses the job while the disk of the package is below its reserve (FR-JOB-09); the
+    HTTP session and external tools wait on it, and a strategy that writes much without
+    them can ``await ctx.disk_guard.wait()`` too."""
 
     def start_warc(self, subdir: str, prefix: str = "maruvan") -> WarcRecorder:
         """Open the WARC recorder in ``data/<subdir>/`` and attach it to the HTTP session."""

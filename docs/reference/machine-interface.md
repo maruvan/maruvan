@@ -65,7 +65,7 @@ may be added; ignore the ones you do not know.
 | `progress` | Work advanced | `phase`, `done`, `total`, `bytes`, `current` |
 | `warning` | Something to look at; the run goes on | `message` |
 | `error` | An item or the run failed | `message` |
-| `wait` | A pause: `Retry-After`, a lagging wiki database, a reconnect, low memory | `seconds` (required) |
+| `wait` | A pause: `Retry-After`, a lagging wiki database, a reconnect, low memory, a disk below its reserve (then also `state` `waiting`, and `running` when the capture goes on) | `seconds` (required) |
 | `blocked` | The source blocks requests or limits them hard. Reserved: the current strategies end such a run with exit code 7 instead | `message` |
 | `awaiting_input` | User input is needed. Reserved for interactive logins | `message` |
 | `state` | The job changed state | `state` (required): `queued`, `running`, `paused`, `waiting`, `awaiting_input`, `completed`, `partial`, `failed`, `cancelled` |
