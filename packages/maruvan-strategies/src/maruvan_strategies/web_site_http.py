@@ -8,8 +8,10 @@ import fnmatch
 import gzip
 import json
 import logging
+import os
 import random
 import re
+import shutil
 import sqlite3
 import time
 import zlib
@@ -23,8 +25,9 @@ from urllib.robotparser import RobotFileParser
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
+from maruvan_core.diskspace import disk_space, gigabytes
 from maruvan_core.encoding import css_encoding, decode, encode_url, html_encoding, normalize
-from maruvan_core.errors import ConnectionLost, Unavailable, UsageError
+from maruvan_core.errors import ConnectionLost, MaruvanError, Unavailable, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import (
     DEFAULT_TIMEOUTS,
@@ -36,6 +39,7 @@ from maruvan_core.http import (
 )
 from maruvan_core.ids import new_id
 from maruvan_core.pacing import HostPacer
+from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
     Assessment,
     Capability,
@@ -49,6 +53,7 @@ from maruvan_core.registry import discover_crawl_hooks
 from maruvan_core.system import available_memory
 from maruvan_core.units import parse_duration
 from maruvan_core.warc import mask_url
+from maruvan_core.warcread import Saved, saved_at, saved_responses
 from maruvan_core.web import WebIndex, index_entry, page_entry
 
 from . import seeds as seed_lists
@@ -94,6 +99,9 @@ DEAD_HOST_FAILURES = 2
 HOST_PAUSE_FIRST = 30.0  # the first wait for a host that stopped answering (FR-CRW-09)
 HOST_PAUSE_MAX = 300.0
 COOKIE_SAVE_EVERY = 20
+CONTINUED = "continued"  # frontier state of a capture that continues another (FR-JOB-08)
+REPLAY_BATCH = 500  # saved responses read back between two checkpoints
+MAX_SITEMAPS = 10
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 JS_TYPES = (
     "application/javascript",
@@ -129,6 +137,14 @@ class WebSiteHttpOptions(BaseModel):
     max_bytes: ByteSize = Field(default=ByteSize(5_000_000_000))
     max_duration: str = Field(default="12h", pattern=r"^[0-9]+(s|m|h|d)$")
     max_file_bytes: ByteSize = Field(default=ByteSize(500_000_000))
+    continue_partial: bool = Field(
+        default=False,
+        description=(
+            "Continue the latest capture of the project when a limit or an outage cut it "
+            "short: its responses are copied, not downloaded again, and the crawl goes on "
+            "with the rest (FR-JOB-08)."
+        ),
+    )
     max_query_variants: int = Field(
         default=100, ge=1, description="Trap guard: query variants per path."
     )
@@ -354,7 +370,7 @@ class WebSiteHttp:
         pages = min(len(sitemap_urls), opts.max_pages) if sitemap_urls else None
         if pages is None:
             warnings.append("page count is unknown: no sitemap")
-        return {
+        plan: dict[str, Any] = {
             "url": mask_url(seed),
             "scope": crawl.scope,
             "robots_policy": crawl.robots_policy,
@@ -363,6 +379,11 @@ class WebSiteHttp:
             "rules": crawl.rules(),
             "warnings": warnings,
         }
+        earlier = crawl.earlier_capture() if opts.continue_partial else None
+        if earlier is not None:
+            # FR-JOB-08: the run takes what this capture saved instead of downloading it
+            plan["continues"] = crawl.continued_plan(earlier[1], warnings)
+        return plan
 
     async def run(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
@@ -441,6 +462,9 @@ class Frontier:
         "CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY, url TEXT, kind TEXT,"
         " status INTEGER, bytes INTEGER, record_type TEXT, ts TEXT, mime TEXT, ip TEXT,"
         " truncated TEXT)",
+        "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)",
+        # where the payload of a digest is in the WARC files read back (FR-JOB-08)
+        "CREATE TABLE IF NOT EXISTS payloads (digest TEXT PRIMARY KEY, file TEXT, offset INTEGER)",
     )
     # columns added after the first release: a frontier of an earlier version gets them
     COLUMNS: ClassVar[dict[str, dict[str, str]]] = {
@@ -477,6 +501,60 @@ class Frontier:
             "UPDATE urls SET state = 'queued', reason = NULL, not_before = NULL"
             " WHERE state = 'skipped' AND reason = 'host_unreachable'"
         )
+
+    def meta(self, key: str) -> Any:
+        """A value kept with the crawl state, or ``None``."""
+        row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def set_meta(self, key: str, value: Any) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, json.dumps(value))
+        )
+
+    def begin(self) -> None:
+        """Start a batch: its changes reach the disk together, or not at all."""
+        self.db.execute("BEGIN")
+
+    def commit(self) -> None:
+        self.db.execute("COMMIT")
+
+    def rollback(self) -> None:
+        if self.db.in_transaction:
+            self.db.execute("ROLLBACK")
+
+    def find(self, url: str) -> tuple[Item, str] | None:
+        """A URL the crawl knows, with its state."""
+        row = self.db.execute(
+            "SELECT url, kind, depth, hops, redirects, attempts, cls, state FROM urls"
+            " WHERE url = ?",
+            (url,),
+        ).fetchone()
+        if row is None:
+            return None
+        item = Item(
+            row[0],
+            row[1],
+            int(row[2]),
+            int(row[3] or 0),
+            int(row[4] or 0),
+            int(row[5] or 0),
+            row[6] or ("page" if row[1] == "page" else "other"),
+        )
+        return item, str(row[7])
+
+    def add_payload(self, digest: str, file: str, offset: int) -> None:
+        self.db.execute(
+            "INSERT OR IGNORE INTO payloads (digest, file, offset) VALUES (?, ?, ?)",
+            (digest, file, offset),
+        )
+
+    def payload(self, digest: str) -> tuple[str, int] | None:
+        """The WARC file and the offset of the response record with this payload."""
+        row = self.db.execute(
+            "SELECT file, offset FROM payloads WHERE digest = ?", (digest,)
+        ).fetchone()
+        return (str(row[0]), int(row[1])) if row else None
 
     def add_cdx(self, entry: tuple[str, str, dict[str, str]]) -> None:
         key, ts, data = entry
@@ -809,6 +887,7 @@ class Crawl:
             pacer=ctx.pacer,
         )
         self._memory_checked = 0.0
+        self.target_url = candidate.canonical_url
         raw_seeds = [candidate.canonical_url, *opts.seeds]
         if opts.seeds_file:
             raw_seeds += seed_lists.read_file(ctx.project_dir, opts.seeds_file)
@@ -867,6 +946,11 @@ class Crawl:
         """Hosts that answered, then stayed silent for ``max_host_outage``."""
         self._host_errors: dict[str, str] = {}  # the last failure of each host, for messages
         self._variants: Counter[tuple[str, str]] = Counter()
+        # sitemaps read back from an earlier capture (FR-JOB-08): the ones other sitemaps
+        # name, how many were read and how many pages they listed
+        self._saved_nested: set[str] = set()
+        self._saved_sitemaps = 0
+        self._saved_sitemap_pages = 0
         self.stats = Stats()
 
     # --- URL rules ---------------------------------------------------------------------
@@ -1035,14 +1119,7 @@ class Crawl:
                 body = result[0].body_path.read_bytes() if result else b""
                 if result:
                     result[0].body_path.unlink(missing_ok=True)
-            if status == 200:
-                text = body.decode("utf-8", errors="replace")
-                parser = RobotFileParser()
-                parser.parse(text.splitlines())
-                self._robots_texts[origin] = text
-            elif status in (401, 403):
-                parser = RobotFileParser()
-                parser.parse(["User-agent: *", "Disallow: /"])
+            parser = self._read_robots(origin, status, body)
         except Exception:
             parser = None
         self._robots[origin] = parser
@@ -1050,6 +1127,20 @@ class Crawl:
         if delay and self.robots_policy != "ignore":
             self.limiter.delays[parts.netloc.lower()] = min(float(delay), MAX_CRAWL_DELAY)
         return parser
+
+    def _read_robots(self, origin: str, status: int, body: bytes) -> RobotFileParser | None:
+        """The rules of a robots.txt response; ``None`` when the site has none."""
+        if status == 200:
+            text = body.decode("utf-8", errors="replace")
+            parser = RobotFileParser()
+            parser.parse(text.splitlines())
+            self._robots_texts[origin] = text
+            return parser
+        if status in (401, 403):
+            parser = RobotFileParser()
+            parser.parse(["User-agent: *", "Disallow: /"])
+            return parser
+        return None
 
     def crawl_delay(self, url: str) -> float:
         parser = self._robots.get(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}")
@@ -1071,7 +1162,7 @@ class Crawl:
         candidates = list(dict.fromkeys([*listed, origin + "/sitemap.xml"]))
         found: list[str] = []
         visited = 0
-        while candidates and visited < 10 and len(found) < self.opts.max_pages:
+        while candidates and visited < MAX_SITEMAPS and len(found) < self.opts.max_pages:
             sitemap = candidates.pop(0)
             visited += 1
             data = await self._fetch_bytes(sitemap)
@@ -1341,8 +1432,15 @@ class Crawl:
                     ip_address=captured.ip,
                 )
             record_type = "response"
-            if captured.status == 200 and captured.size > 0:
-                self.frontier.add_digest(digest, captured.url, ids["date"])
+        self._index(captured, kind, ids, digest, record_type)
+        return ids
+
+    def _index(
+        self, captured: Captured, kind: str, ids: dict[str, str], digest: str, record_type: str
+    ) -> None:
+        """Enter a recorded response into the index, the crawl log and the totals."""
+        if record_type == "response" and captured.status == 200 and captured.size > 0:
+            self.frontier.add_digest(digest, captured.url, ids["date"])
         self.stats.bytes += captured.size
         self.frontier.add_cdx(
             index_entry(
@@ -1370,7 +1468,6 @@ class Crawl:
             captured.truncated,
         )
         ids["record_type"] = record_type
-        return ids
 
     # --- main loop ------------------------------------------------------------------------
 
@@ -1379,6 +1476,17 @@ class Crawl:
         frontier = Frontier(package.tmp / "frontier.sqlite")
         self.frontier = frontier
         resuming = frontier.resumed
+        # FR-JOB-08: a capture that continues an earlier one keeps here how far it has
+        # read the responses of that capture back
+        continued: dict[str, Any] | None = frontier.meta(CONTINUED)
+        if continued is None and not resuming and self.opts.continue_partial:
+            try:
+                continued = await self._adopt(frontier, package)
+            except BaseException:
+                frontier.close()
+                raise
+        replaying = continued is not None and not continued["done"]
+        starting = not resuming or replaying  # start URLs, robots.txt and sitemaps are due
         if resuming:
             self.stats = frontier.totals()
             self.ctx.events.emit(
@@ -1407,7 +1515,17 @@ class Crawl:
             for url in frontier.seed_rows():  # targets of seed redirects of an earlier run
                 self._extend_scope(url)
             self.ignore.compile(self.scope_netlocs)
-            for seed in [] if resuming else self.seeds:
+            if continued is not None and replaying:
+                # the earlier capture holds the responses of the start URLs: they are queued
+                # before it is read, and robots.txt is asked after it, as the site has it now
+                for seed in self.seeds:
+                    frontier.add_seed(seed)
+                    cls = url_class(seed, "page")
+                    frontier.add(seed, "page", 0, None, cls=cls, rank=self._rank("page", cls))
+                await self._replay(frontier, package, continued)
+                pages_before = self.stats.pages
+                limits.deadline = time.monotonic() + parse_duration(self.opts.max_duration)
+            for seed in self.seeds if starting else []:
                 frontier.add_seed(seed)
                 await self.robots_for(seed)
                 if not self.allowed(seed, "page") and not self.opts.save_disallowed_seeds:
@@ -1418,7 +1536,7 @@ class Crawl:
                     )
                 cls = url_class(seed, "page")
                 frontier.add(seed, "page", 0, None, cls=cls, rank=self._rank("page", cls))
-            if not resuming:
+            if starting:
                 self.ctx.events.emit(
                     "log",
                     level="info",
@@ -1430,7 +1548,7 @@ class Crawl:
                         f"{self.opts.max_duration})"
                     ),
                 )
-            if self.opts.use_sitemaps and self.scope != "page" and not resuming:
+            if self.opts.use_sitemaps and self.scope != "page" and starting:
                 from_sitemaps = await self.sitemap_urls(self.seeds[0])
                 for url in from_sitemaps:
                     self._enqueue(frontier, url, "page", 1, "sitemap")
@@ -1502,6 +1620,14 @@ class Crawl:
             coverage["queued_left"] = queued_left
         if unreachable:
             coverage["unreachable_hosts"] = unreachable
+        if continued is not None:
+            # FR-JOB-08: the WARC files of that capture are part of this one
+            coverage["continues"] = {
+                "capture_id": continued["capture_id"],
+                "responses": continued["records"],
+            }
+            for name in continued["files"]:
+                package.register(f"web/archive/{name}", "warc", "application/warc")
         output = RunOutput(
             entities=entities,
             stats={
@@ -1516,6 +1642,7 @@ class Crawl:
             coverage=coverage,
             status="partial" if partial else "complete",
             robots_policy=self.robots_policy,
+            parent_capture_id=continued["capture_id"] if continued is not None else None,
         )
         messages = []
         if unreachable:
@@ -1524,13 +1651,261 @@ class Crawl:
                 + self._failures(unreachable)
             )
         if limits.stop_reason is not None:
+            again = (
+                "the next run goes on from this capture (continue_partial)"
+                if self.opts.continue_partial
+                else "with continue_partial: true the next run goes on from this capture "
+                "instead of downloading it again"
+            )
             messages.append(
                 f"stopped: {limits.stop_reason} reached, {queued_left} URLs left in the queue; "
-                "raise the limit in the strategy options to save more"
+                f"raise the limit in the strategy options to save more; {again}"
             )
         if messages:
             output.message = "; ".join(messages)
         return output
+
+    # --- continuing a capture that stopped early (FR-JOB-08) -----------------------------
+
+    def _note(self, message: str) -> None:
+        self.ctx.events.emit("log", level="info", message=message)
+
+    def earlier_capture(self) -> tuple[Path, dict[str, Any]] | None:
+        """The latest finished capture of the project, if it stopped before the end."""
+        folder = self.ctx.captures_dir
+        found: tuple[Path, dict[str, Any]] | None = None
+        for path in sorted(folder.iterdir(), reverse=True) if folder and folder.is_dir() else []:
+            if not path.is_dir() or path.name.endswith((".partial", ".abandoned")):
+                continue
+            try:
+                manifest = json.loads((path / "maruvan.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(manifest, dict):
+                found = (path, manifest)
+                break
+        if found is None:
+            self._note("continue_partial: the project has no earlier capture, starting a new one")
+            return None
+        path, manifest = found
+        if (manifest.get("strategy") or {}).get("id") != WebSiteHttp.id:
+            reason = "was made by another strategy"
+        elif manifest.get("status") != "partial":
+            reason = "is complete"
+        elif (manifest.get("project") or {}).get("canonical_url") != mask_url(self.target_url):
+            reason = "has another start URL"
+        elif not any((path / "data" / "web" / "archive").glob("*.warc.gz")):
+            reason = "has no WARC files"
+        else:
+            return found
+        self._note(
+            f"continue_partial: the latest capture {manifest.get('capture_id') or path.name} "
+            f"{reason}, starting a new one"
+        )
+        return None
+
+    def _reached(self, manifest: dict[str, Any]) -> str | None:
+        """Why a capture cannot be continued under the limits of this run."""
+        stats = manifest.get("stats") or {}
+        for option, limit, saved, unit in (
+            ("max_pages", self.opts.max_pages, stats.get("pages"), "pages"),
+            ("max_bytes", int(self.opts.max_bytes), stats.get("bytes"), "bytes"),
+        ):
+            if isinstance(saved, int) and saved >= limit:
+                return (
+                    f"capture {manifest.get('capture_id')} has {saved} {unit} and {option} "
+                    f"is {limit}; raise {option} in the strategy options to save more"
+                )
+        return None
+
+    def continued_plan(self, manifest: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
+        """What a dry run says about the capture the run would continue."""
+        stats, coverage = manifest.get("stats") or {}, manifest.get("coverage") or {}
+        reached = self._reached(manifest)
+        if reached:
+            warnings.append(f"continue_partial: {reached}")
+        return {
+            "capture_id": manifest.get("capture_id"),
+            "pages": stats.get("pages"),
+            "bytes": stats.get("bytes"),
+            "stopped_by": coverage.get("stopped_by"),
+            "queued_left": coverage.get("queued_left"),
+        }
+
+    async def _adopt(self, frontier: Frontier, package: PackageWriter) -> dict[str, Any] | None:
+        """Copy the WARC files of the capture to continue into this one.
+
+        Returns the state of reading them back, which the frontier keeps, or ``None`` when
+        there is nothing to continue. The earlier capture is only read.
+        """
+        earlier = self.earlier_capture()
+        if earlier is None:
+            return None
+        path, manifest = earlier
+        capture_id = str(manifest.get("capture_id") or path.name)
+        reached = self._reached(manifest)
+        if reached:
+            # the crawl would stop at once, with one more copy of what is saved
+            raise UsageError(f"continue_partial: {reached}")
+        files = sorted((path / "data" / "web" / "archive").glob("*.warc.gz"))
+        size = sum(file.stat().st_size for file in files)
+        space = disk_space(package.root)
+        if size > space.usable:
+            raise MaruvanError(
+                f"continue_partial: the WARC files of capture {capture_id} take "
+                f"{gigabytes(size)}, but the disk of {space.path} has {gigabytes(space.free)} "
+                f"free and keeps {gigabytes(space.reserve)} free (FR-JOB-09); free space or "
+                "use another storage"
+            )
+        self._note(
+            f"continuing capture {capture_id}: copying {len(files)} WARC files ({size} bytes)"
+        )
+        archive = package.path("web/archive/.keep").parent
+        for file in files:
+            target = archive / file.name
+            if target.exists() and target.stat().st_size == file.stat().st_size:
+                continue  # copied by a run that was interrupted
+            part = package.tmp / f"{file.name}.copy"
+            await asyncio.to_thread(shutil.copyfile, file, part)
+            os.replace(part, target)
+        state: dict[str, Any] = {
+            "capture_id": capture_id,
+            "files": [file.name for file in files],
+            "file": 0,
+            "offset": 0,
+            "records": 0,
+            "done": False,
+        }
+        frontier.set_meta(CONTINUED, state)
+        return state
+
+    async def _replay(
+        self, frontier: Frontier, package: PackageWriter, state: dict[str, Any]
+    ) -> None:
+        """Read the copied WARC files back instead of asking the site again.
+
+        The records go through the crawl in the order they were written, so links are
+        found, and the queue is filled, as in the capture that is continued. Nothing is
+        requested here. The position is saved with every batch: an interrupted run goes on
+        from it.
+        """
+        archive = package.data / "web" / "archive"
+        names: list[str] = state["files"]
+        first, start, records = int(state["file"]), int(state["offset"]), int(state["records"])
+        self._note(
+            f"continuing capture {state['capture_id']}: reading its saved responses "
+            f"({len(names) - first} WARC files)"
+        )
+        frontier.begin()
+        try:
+            for number in range(first, len(names)):
+                path = archive / names[number]
+                for saved in saved_responses(path, package.tmp, start=start):
+                    captured = saved.captured
+                    try:
+                        self._take(frontier, saved, archive, package.tmp)
+                    except Exception as exc:
+                        # a response the parser cannot handle: note it and go on
+                        self.stats.errors += 1
+                        frontier.done(captured.url, "failed", "error")
+                        self.ctx.events.warning(f"{mask_url(captured.url)}: {describe_error(exc)}")
+                        log.debug("failed to read back %s", mask_url(captured.url), exc_info=exc)
+                    finally:
+                        captured.body_path.unlink(missing_ok=True)
+                    records += 1
+                    if records % REPLAY_BATCH == 0:
+                        state.update(file=number, offset=saved.end, records=records)
+                        frontier.set_meta(CONTINUED, state)
+                        frontier.commit()
+                        self.ctx.events.progress(
+                            "continue",
+                            done=self.stats.pages,
+                            bytes_=self.stats.bytes,
+                            current=mask_url(captured.url),
+                        )
+                        await asyncio.sleep(0)  # a cancel gets in between two batches
+                        frontier.begin()
+                start = 0
+                state.update(file=number + 1, offset=0, records=records)
+            state["done"] = True
+            frontier.set_meta(CONTINUED, state)
+            frontier.commit()
+        except BaseException:
+            frontier.rollback()
+            raise
+        # the live crawl asks robots.txt again: the rules read back may be out of date
+        self._robots.clear()
+        self._robots_texts.clear()
+        self.stats = frontier.totals()
+        self._note(
+            f"capture {state['capture_id']} continued: {records} saved responses taken "
+            f"({self.stats.pages} pages), {frontier.queued()} URLs in the queue"
+        )
+
+    def _take(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
+        """One saved record: into the index, and through the crawl when its URL is queued."""
+        captured = saved.captured
+        if saved.record_type == "revisit":
+            # the body is in the response record with the same payload
+            place = frontier.payload(saved.digest)
+            original = saved_at(archive / place[0], place[1], tmp) if place else None
+            if original is not None:
+                captured.body_path.unlink(missing_ok=True)
+                captured.body_path = original.captured.body_path
+                captured.size = original.captured.size
+                captured.sha1, captured.sha256 = original.captured.sha1, original.captured.sha256
+        elif captured.status == 200 and captured.size > 0 and saved.digest:
+            frontier.add_payload(saved.digest, saved.file, saved.offset)
+        # WARC keeps URLs with secret parameters masked: such a URL is not found here and
+        # stays in the queue, so the crawl asks for it again
+        found = frontier.find(captured.url)
+        kind = found[0].kind if found else "requisite"
+        digest = saved.digest or "sha1:" + base64.b32encode(bytes.fromhex(captured.sha1)).decode()
+        ids = saved.ids()
+        self._index(captured, kind, ids, digest, saved.record_type)
+        if found is None:
+            self._saved_aux(frontier, captured)
+            return
+        item, state = found
+        if state != "queued":
+            return  # saved twice, or left out by the options of this run: only indexed
+        if kind == "page":
+            self.stats.pages += 1
+        else:
+            self.stats.requisites += 1
+        self._follow(frontier, item, captured, ids)
+
+    def _saved_aux(self, frontier: Frontier, captured: Captured) -> None:
+        """A saved robots.txt or sitemap: they were fetched outside the queue.
+
+        The links of the capture read back are judged by the robots.txt it was made with,
+        and the pages its sitemaps list are queued before its pages come.
+        """
+        parts = urlsplit(captured.url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        if parts.path == "/robots.txt" and not parts.query:
+            body = captured.body_path.read_bytes()
+            self._robots[origin] = self._read_robots(origin, captured.status, body)
+            return
+        if not self.opts.use_sitemaps or self.scope == "page" or captured.status != 200:
+            return
+        seed = urlsplit(self.seeds[0])
+        site = f"{seed.scheme}://{seed.netloc}"
+        known = {
+            *robots_sitemaps(self._robots_texts.get(site, "")),
+            site + "/sitemap.xml",
+            *self._saved_nested,
+        }
+        if captured.url not in known or self._saved_sitemaps >= MAX_SITEMAPS:
+            return
+        self._saved_sitemaps += 1
+        pages, nested = parse_sitemap(captured.body_path.read_bytes())
+        self._saved_nested.update(nested)
+        for page in pages:
+            if self._saved_sitemap_pages >= self.opts.max_pages:
+                break
+            self._saved_sitemap_pages += 1
+            self._enqueue(frontier, page, "page", 1, "sitemap")
 
     async def _worker(self, frontier: Frontier, limits: Limits) -> None:
         idle_rounds = 0
@@ -1626,28 +2001,31 @@ class Crawl:
             self.ctx.events.progress(
                 "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=shown
             )
-            note = None
-            location = captured.location if 300 <= captured.status < 400 else None
-            if location:
-                self._redirect(frontier, item, location)
-            elif captured.status == 200 and captured.mime in HTML_TYPES:
-                note = self._html(frontier, item, captured, ids)
-            elif captured.status == 200 and captured.mime == "text/css":
-                data = _decoded(captured)
-                css = decode(data, css_encoding(data, captured.header("content-type")))
-                for link in parse_css(css, captured.url):
-                    self._enqueue(frontier, link, "requisite", item.depth, url, hops=item.hops + 1)
-            elif (
-                captured.status == 200
-                and captured.mime in JS_TYPES
-                and self.opts.js_link_extraction
-            ):
-                script = _decoded(captured).decode("utf-8", errors="replace")
-                self._js_links(frontier, item, [script])
-            self._after_response(frontier, item, captured)
-            frontier.done(url, reason=note)
+            self._follow(frontier, item, captured, ids)
         finally:
             captured.body_path.unlink(missing_ok=True)
+
+    def _follow(
+        self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
+    ) -> None:
+        """Queue what a recorded response links to, then settle its URL."""
+        url = item.url
+        note = None
+        location = captured.location if 300 <= captured.status < 400 else None
+        if location:
+            self._redirect(frontier, item, location)
+        elif captured.status == 200 and captured.mime in HTML_TYPES:
+            note = self._html(frontier, item, captured, ids)
+        elif captured.status == 200 and captured.mime == "text/css":
+            data = _decoded(captured)
+            css = decode(data, css_encoding(data, captured.header("content-type")))
+            for link in parse_css(css, captured.url):
+                self._enqueue(frontier, link, "requisite", item.depth, url, hops=item.hops + 1)
+        elif captured.status == 200 and captured.mime in JS_TYPES and self.opts.js_link_extraction:
+            script = _decoded(captured).decode("utf-8", errors="replace")
+            self._js_links(frontier, item, [script])
+        self._after_response(frontier, item, captured)
+        frontier.done(url, reason=note)
 
     def _after_response(self, frontier: Frontier, item: Item, captured: Captured) -> None:
         """Hooks see the recorded response; their URLs pass the usual checks (FR-CRW-15)."""
@@ -1867,7 +2245,8 @@ class Crawl:
                 "artifact": f"data/web/archive/{ids['file']}",
                 "locator": f"offset:{ids['offset']}",
             },
-            "first_seen_capture_id": self.ctx.capture_id,
+            # a response read back from an earlier capture was first seen there (FR-JOB-08)
+            "first_seen_capture_id": ids.get("capture_id") or self.ctx.capture_id,
             "last_seen_capture_id": self.ctx.capture_id,
             "deleted_detected_at": None,
             "content_hash": f"sha256:{captured.sha256}",

@@ -349,6 +349,7 @@ Requirements:
 | `max_bytes` | size \| integer | `5000000000` | — |
 | `max_duration` | string | `"12h"` | — |
 | `max_file_bytes` | size \| integer | `500000000` | — |
+| `continue_partial` | boolean | `false` | Continue the latest capture of the project when a limit or an outage cut it short: its responses are copied, not downloaded again, and the crawl goes on with the rest (FR-JOB-08). |
 | `max_query_variants` | integer | `100` | Trap guard: query variants per path. |
 | `use_sitemaps` | boolean | `true` | — |
 | `external_requisites` | boolean | `true` | — |
