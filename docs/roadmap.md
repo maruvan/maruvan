@@ -79,9 +79,10 @@ limits of the strategy options), and crawls of about a million URLs are not guar
 
 In the development version already:
 
-- **MCP server** `maruvan mcp` over stdio ([ADR-0028](adr/0028-mcp-server.md)): describe,
-  detect, projects, dry runs and captures as jobs after the user's confirmation, verify
-  and export. See [MCP server](reference/mcp.md).
+- **MCP server** `maruvan mcp` over stdio, or over HTTP on a local address with a token
+  of the run ([ADR-0028](adr/0028-mcp-server.md)): describe, detect, projects, dry runs
+  and captures as jobs after the user's confirmation, verify and export. See
+  [MCP server](reference/mcp.md).
 - **Claude Code plugin** `maruvan` ([ADR-0029](adr/0029-claude-code-plugin.md)): the skill,
   the MCP server and the `/maruvan:archive`, `/maruvan:archive-status` and
   `/maruvan:archive-search` commands. See
@@ -95,6 +96,19 @@ In the development version already:
   the per-host rate and `Retry-After` of a capture, the proxy and User-Agent of the project.
   Short links are matched where they lead, and the same candidate from several detectors
   keeps the evidence of all. See [Command line](reference/cli.md#through-a-proxy).
+- A **skill archive for Claude.ai** and the Claude API
+  ([ADR-0031](adr/0031-skill-archive.md)): `scripts/build_skill_archive.py` builds the ZIP;
+  the skill knows how to work in a hosted sandbox. See
+  [AI agents](guides/ai-agents.md#claudeai).
+- A **catalog** of the storage, `maruvan.db` ([ADR-0032](adr/0032-catalog-and-jobs.md)):
+  projects, captures and jobs. Every registered run is a job: `maruvan jobs list`, `show`
+  and `cancel`; `maruvan reindex` builds the catalog again. See
+  [Command line](reference/cli.md#maruvan-jobs-list).
+- A persistent **job queue**: `maruvan run --queue` and `maruvan worker` with one limit
+  over all workers, `maruvan jobs watch`. See [Command line](reference/cli.md#maruvan-worker).
+- The **MCP server's jobs in the catalog**: a capture over the limit waits in the queue,
+  `list_jobs` and `job_status` show the jobs of the storage and outlive the server. See
+  [MCP server](reference/mcp.md#jobs).
 - A **job log in the package**: `data/logs/maruvan.jsonl` with the events of the runs,
   secrets masked. See
   [Machine interface](reference/machine-interface.md#the-job-log-in-the-package).
@@ -104,10 +118,6 @@ In the development version already:
 
 Planned:
 
-- A local HTTP transport for the MCP server.
-- A skill archive for Claude.ai.
-- A **catalog** of projects and captures with a persistent **job queue**: `maruvan jobs`,
-  rebuilding the catalog with `reindex` (today it rebuilds the search index only).
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects, one
   rate limit across processes, strategy choice in the terminal, plugin API versions and
