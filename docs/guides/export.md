@@ -165,8 +165,23 @@ maruvan export example-news --format wacz --json
 
 The Ruarxive profile of BagIt from the specification is not built yet.
 
+## Cite a capture
+
+To refer to a capture in a paper, a report or a court filing, print its citation line:
+
+```bash
+maruvan cite example-news
+maruvan cite example-news --format bibtex >> references.bib
+```
+
+The line names the source address, the capture date, the capture id and the SHA-256 of
+`maruvan.json`. Whoever gets the package later can compare the checksum and run
+`maruvan verify` to check every file. `--format csl-json` gives an array for Zotero or
+Pandoc. See [`maruvan cite`](../reference/cli.md#maruvan-cite).
+
 ## Related
 
 - [The capture package](../concepts/capture-package.md)
 - [`maruvan export`](../reference/cli.md#maruvan-export)
+- [`maruvan cite`](../reference/cli.md#maruvan-cite)
 - [Automation and AI agents](automation-and-agents.md)

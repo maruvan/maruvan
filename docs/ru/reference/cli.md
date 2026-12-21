@@ -571,6 +571,37 @@ maruvan export example-org --format wacz -o example-org.wacz
 (`import.mail`, `import.google.takeout`) команда предупреждает, что в нём могут быть
 персональные данные других людей. Что содержит каждый формат: [Экспорт](../guides/export.md).
 
+## maruvan cite
+
+Печатает строки цитирования снимков: исходный адрес, дату снимка (время его начала),
+идентификатор снимка и SHA-256 его манифеста `maruvan.json`, чтобы читатель мог
+проверить, что у него тот самый пакет, на который ссылаются (FR-CLI-10).
+
+```bash
+maruvan cite example-org
+maruvan cite cap_01JDX0A1B2C3D4E5F6G7H8J9KM --format bibtex
+maruvan cite example-org example-news --format csl-json > sources.json
+```
+
+| Аргумент или параметр | Значение |
+|---|---|
+| `CAPTURE...` | Один или несколько идентификаторов снимков, имён проектов (их последний снимок) или путей |
+| `--format FORMAT` | `text` (по строке на снимок, по умолчанию), `bibtex` (записи `@misc` с идентификатором снимка в качестве ключа, с `url` и `urldate` для biblatex) или `csl-json` (один массив для Zotero, Pandoc и других менеджеров библиографии) |
+| `--storage DIR`, `--collection NAME` | Где искать |
+| `--json` | `citations`: для каждого снимка `capture_id`, `path`, `title`, `url`, `captured_at`, `status`, `manifest_sha256` и все три формата (`text`, `bibtex`, `csl`) |
+
+Строка текста выглядит так:
+
+```text
+Блог Example. https://example.org/. Archived by Проект «Блоги региона» on 2026-11-27 10:00 UTC with Maruvan 0.1.0. Capture cap_01JDX0A1B2C3D4E5F6G7H8J9KM, maruvan.json sha256 b8d36efbf194….
+```
+
+Название — это название проекта. «Archived by» называет оператора из манифеста, если он
+указан. Незавершённый снимок помечается `(partial capture)` или `(failed capture)`.
+У локального импорта адреса нет. В CSL-JSON дата снимка — `accessed`, оператор —
+`archive`, идентификатор снимка — `archive_location`. Цитируются только завершённые
+снимки. Строки пока на английском.
+
 ## maruvan search
 
 Ищет по нормализованным сущностям снимков: постам, сообщениям, страницам, файлам, почте.

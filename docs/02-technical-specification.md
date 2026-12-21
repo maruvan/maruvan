@@ -1064,7 +1064,7 @@ maruvan verify [--all | PROJECT | CAPTURE_ID]
 maruvan reindex [--search-only]            # 0.2 (FR-STO-08)
 maruvan search QUERY [--project P] [--collection C]   # 0.2 (FR-SRCH-01)
 maruvan view PROJECT|CAPTURE_ID           # локальный просмотр (FR-EXP-11)
-maruvan cite CAPTURE_ID [--format text|bibtex|csl-json]
+maruvan cite PROJECT|CAPTURE_ID... [--format text|bibtex|csl-json]
 
 # Доступы, LLM, расширения
 maruvan auth login telegram|browser|google|microsoft --label NAME [--url URL]

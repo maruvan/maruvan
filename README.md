@@ -141,7 +141,8 @@ address and IP family, and random jitter between requests.
   runs no scripts and loads nothing from other hosts.
 
 Captures made with credentials and imports of mail and Google Takeout are exported with a
-warning about personal data of other people.
+warning about personal data of other people. `maruvan cite` prints a citation line of a
+capture with the SHA-256 of its manifest, as text, BibTeX or CSL-JSON.
 
 ### Built for scripts and AI agents
 

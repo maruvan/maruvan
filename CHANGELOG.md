@@ -9,6 +9,10 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **`maruvan cite`** (FR-CLI-10): citation lines for one or more captures, with the source
+  address, the capture date, the capture id and the SHA-256 of `maruvan.json`. Formats:
+  `text` (one line per capture), `bibtex` (`@misc` entries keyed by the capture id) and
+  `csl-json` (one array for reference managers); `--json` gives all three with the fields.
 - **Secret headers** (FR-REC-05): `network.mask_headers` lists more request and response
   headers to mask in WARC (requests, responses, metadata records of files), in the
   `warcinfo` list of request headers, and in the masked headers of `warcinfo` and the

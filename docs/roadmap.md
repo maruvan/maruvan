@@ -92,6 +92,8 @@ In the development version already:
   English word forms, phrases, exclusions; a search index in the storage that follows
   the captures, rebuilt on request by `maruvan reindex`. See
   [Command line](reference/cli.md#maruvan-search).
+- **Citation lines** of captures: `maruvan cite` as text, BibTeX or CSL-JSON, with the
+  SHA-256 of the manifest. See [Command line](reference/cli.md#maruvan-cite).
 - **Secret headers**: `network.mask_headers` masks more headers in WARC and the package
   (project format 1.2). See
   [Logins and certificates](guides/logins-and-certificates.md#secret-headers).
@@ -133,7 +135,7 @@ Planned:
 - Installing and updating external tools: `maruvan tools install|update`.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - A **Docker image**.
-- A local viewer: `maruvan view`, citation lines for captures.
+- A local viewer: `maruvan view`.
 - A headless **server**: API and scheduler.
 - **Schedules and incremental captures**, comparison of captures, tracking of deletions.
 - **Full-text search** of web pages and documents (text from WARC, PDF), facets and

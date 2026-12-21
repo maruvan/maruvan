@@ -563,6 +563,37 @@ Before exporting a capture made with credentials, or an import of a personal arc
 (`import.mail`, `import.google.takeout`), the command warns that it may contain personal
 data of other people. What each format holds: [Export](../guides/export.md).
 
+## maruvan cite
+
+Print citation lines for captures: the source address, the capture date (when it started),
+the capture id and the SHA-256 of the capture's manifest `maruvan.json`, so a reader can
+check that the package they get is the one cited (FR-CLI-10).
+
+```bash
+maruvan cite example-org
+maruvan cite cap_01JDX0A1B2C3D4E5F6G7H8J9KM --format bibtex
+maruvan cite example-org example-news --format csl-json > sources.json
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `CAPTURE...` | One or more capture ids, project names (their latest capture) or paths |
+| `--format FORMAT` | `text` (one line per capture, the default), `bibtex` (`@misc` entries keyed by the capture id, with `url` and `urldate` for biblatex) or `csl-json` (one array for Zotero, Pandoc and other reference managers) |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `citations`: for each capture `capture_id`, `path`, `title`, `url`, `captured_at`, `status`, `manifest_sha256` and all three formats (`text`, `bibtex`, `csl`) |
+
+A text line looks like this:
+
+```text
+Example Blog. https://example.org/. Archived by Regional Blogs Project on 2026-11-27 10:00 UTC with Maruvan 0.1.0. Capture cap_01JDX0A1B2C3D4E5F6G7H8J9KM, maruvan.json sha256 b8d36efbf194….
+```
+
+The title is the project title. "Archived by" names the operator of the manifest, when
+there is one. A capture that is not complete says `(partial capture)` or
+`(failed capture)`. A local import has no address. In CSL-JSON, the capture date is
+`accessed`, the operator is `archive` and the capture id is `archive_location`. Only
+finished captures are cited.
+
 ## maruvan search
 
 Search the normalized entities of the captures: posts, messages, pages, files, mail. New in

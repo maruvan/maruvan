@@ -133,7 +133,10 @@ user is in a hurry or says "just do it".
    `csv` or `jsonl` for the entities as a table, `bagit` for the whole package as a ZIP. The
    export result lists `warnings` about personal data of other people: pass them to the user
    before they share the file. Report the project name, the capture path, the status, counts
-   and size, errors, warnings and the export path.
+   and size, errors, warnings and the export path. When the user needs to refer to the
+   capture (a paper, a report, a list of sources), `maruvan cite NAME --json` gives a
+   citation line with the capture id and the sha256 of its manifest; `--format bibtex` or
+   `--format csl-json` for a bibliography.
 
 A project is registered in the storage by default (`--storage PATH` or `MARUVAN_STORAGE`
 choose where; pass the same storage to `verify`, `captures` and `export`). If the user wants
