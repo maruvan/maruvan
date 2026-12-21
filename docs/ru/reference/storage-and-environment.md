@@ -150,6 +150,7 @@ tools/
 | `MARUVAN_CRED_<NAME>` | Секрет учётных данных: парольная фраза зашифрованного ключа `client_cert:<name>`, `LOGIN:PASSWORD` для `app_password:<name>` или ключ `api_key:<name>`. Имя переводится в верхний регистр, а символы, кроме `A–Z` и `0–9`, заменяются на `_`: `client_cert:portal-2` читает `MARUVAN_CRED_PORTAL_2` |
 | `MARUVAN_CRED_<NAME>_FILE` | Путь к файлу с секретом `app_password:<name>` или `api_key:<name>`; используется, когда `MARUVAN_CRED_<NAME>` не задана |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | Ключи приложения Telegram, которые `maruvan auth login telegram` использует вместо того, чтобы спрашивать их |
+| `MARUVAN_JOB_ID`, `MARUVAN_JOB_OWNER` | Внутренние: их задают [MCP-сервер](mcp.md) и [`maruvan worker`](cli.md#maruvan-worker) для запусков, которые они начинают, чтобы запуск записал в каталог выбранное ими задание. Не задавайте их сами |
 | `MARUVAN_STOP_ON_STDIN_EOF` | Внутренняя: значение `1` задаёт [MCP-сервер](mcp.md) для снимков, которые он запускает. Тогда `maruvan run` останавливается, как при отмене, когда закрывается его stdin, то есть когда сервера больше нет. Не задавайте её сами |
 | Любая `VAR` в `${VAR}` | Подставляется в строковые значения файла проекта во время запуска; см. [Файл проекта](project-file.md#переменные-окружения) |
 

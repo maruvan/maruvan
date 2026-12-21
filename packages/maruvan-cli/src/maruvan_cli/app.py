@@ -33,7 +33,14 @@ from maruvan_core.batch import (
     resolve_run_target,
 )
 from maruvan_core.catalog import STATES as JOB_STATES
-from maruvan_core.catalog import Catalog, get_job, list_jobs, rebuild, request_cancel
+from maruvan_core.catalog import (
+    Catalog,
+    events_after,
+    get_job,
+    list_jobs,
+    rebuild,
+    request_cancel,
+)
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.credentials import (
     BROWSER_PROFILE,
@@ -113,7 +120,13 @@ from .console import (
     human_duration,
     reset_logging,
 )
-from .parent import job_id_from_environment, stop_main, stop_when_stdin_closes
+from .parent import (
+    job_id_from_environment,
+    job_owner_from_environment,
+    stop_main,
+    stop_when_stdin_closes,
+)
+from .worker import Worker
 
 app = typer.Typer(
     name="maruvan",
@@ -295,6 +308,18 @@ def run(
         str | None,
         typer.Option("--policy", help="When several strategies apply: recommended."),
     ] = None,
+    queue: Annotated[
+        bool,
+        typer.Option(
+            "--queue", help="Check and register the project, then queue it for maruvan worker."
+        ),
+    ] = False,
+    priority: Annotated[
+        int,
+        typer.Option(
+            "--priority", min=-100, max=100, help="With --queue: higher runs first (default 0)."
+        ),
+    ] = 0,
     verbose: VerboseOption = False,
     quiet: QuietOption = False,
     debug: DebugOption = False,
@@ -307,16 +332,23 @@ def run(
     estimate than the thresholds of `maruvan describe` asks for confirmation at a
     terminal and needs --yes otherwise. Progress, warnings and the storage path are
     printed to stderr; -v shows every saved URL, --debug also HTTP requests and
-    tracebacks, -q only errors.
+    tracebacks, -q only errors. With --queue nothing is downloaded: the project is
+    checked, registered and queued, and `maruvan worker` runs it.
     """
     stop_when_stdin_closes()  # only under the MCP server (ADR-0028)
     job_id = job_id_from_environment()
+    claimed_by = job_owner_from_environment()  # only under `maruvan worker`
     if progress not in (None, "text", "json", "none"):
         typer.echo("--progress accepts only: text, json, none", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
     if policy not in (None, "recommended"):
         typer.echo("--policy accepts only: recommended", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
+    if queue and (dry_run or no_register or output is not None):
+        message = "--queue cannot go with --dry-run, --no-register or --output"
+        raise _fail(UsageError(message), json_output)
+    if priority and not queue:
+        raise _fail(UsageError("--priority goes with --queue"), json_output)
     try:
         targets = resolve_run_target(target, Storage(storage or default_storage_root()), collection)
     except MaruvanError as exc:
@@ -344,7 +376,9 @@ def run(
         fresh=fresh,
         # one job id for one run: a folder of projects gets a new job for each
         job_id=None if targets.batch else job_id,
+        claimed_by=None if targets.batch else claimed_by,
         on_cancel=stop_main,  # `maruvan jobs cancel` stops the run like SIGTERM
+        priority=priority,
     )
     runs: list[tuple[Path, RunResult]] = []
     try:
@@ -352,7 +386,8 @@ def run(
             _confirm_batch(targets.files, base, level=level, json_output=json_output)
         for path in targets.files:
             started = time.monotonic()
-            result = run_project(replace(base, path=path))
+            options = _queue_options(path, fresh=fresh, force=force, policy=policy)
+            result = run_project(replace(base, path=path, queue=options if queue else None))
             runs.append((path, result))
             if not json_output:
                 _print_run(path, result, level, time.monotonic() - started)
@@ -379,6 +414,19 @@ def run(
         passed = sum(1 for result in results if result.exit_code == 0)
         typer.echo(f"{passed} of {len(results)} projects passed", err=True)
     raise typer.Exit(exit_code)
+
+
+def _queue_options(path: Path, *, fresh: bool, force: bool, policy: str | None) -> dict[str, Any]:
+    """What `maruvan worker` passes to `maruvan run` for a queued project: the same file
+    (or the stored copy of a project given by name), as an absolute path."""
+    options: dict[str, Any] = {"target": str(path.resolve())}
+    if fresh:
+        options["fresh"] = True
+    if force:
+        options["force"] = True
+    if policy:
+        options["policy"] = policy
+    return options
 
 
 def _confirm_batch(files: list[Path], base: RunRequest, *, level: int, json_output: bool) -> None:
@@ -440,6 +488,8 @@ def _print_run(path: Path, result: RunResult, level: int, seconds: float) -> Non
         typer.echo(_summary(result.manifest, seconds), err=True)
     if result.capture_dir is not None:
         typer.echo(f"saved: {result.capture_dir}")
+    elif result.exit_code == 0 and result.job_id and result.plan is None:
+        typer.echo(f"queued: {result.job_id}")
 
 
 def _summary(manifest: dict[str, Any], seconds: float) -> str:
@@ -922,11 +972,61 @@ def jobs_show(
     if shown:
         typer.echo(f"events ({shown} of {total}):" if shown < total else "events:")
     for event in document["events"]:
-        details = {k: v for k, v in event.items() if k not in ("ts", "event", "level")}
-        text = details.pop("message", None) or details.pop("state", None) or ""
-        extra = json.dumps(details, ensure_ascii=False) if details else ""
-        level = event.get("level") or ""
-        typer.echo(f"  {event['ts']}  {event['event']:<8} {level:<7} {text} {extra}".rstrip())
+        typer.echo(f"  {_event_line(event)}")
+
+
+def _event_line(event: dict[str, Any]) -> str:
+    details = {k: v for k, v in event.items() if k not in ("ts", "event", "level")}
+    text = details.pop("message", None) or details.pop("state", None) or ""
+    extra = json.dumps(details, ensure_ascii=False) if details else ""
+    level = event.get("level") or ""
+    return f"{event['ts']}  {event['event']:<8} {level:<7} {text} {extra}".rstrip()
+
+
+WATCH_POLL = 1.0
+"""Seconds between looks at the catalog in `maruvan jobs watch`."""
+
+
+@jobs_app.command("watch")
+def jobs_watch(
+    job_id: Annotated[str, typer.Argument(help="Job id (job_...).")],
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Follow a job: print its events as they come, until it ends (FR-JOB-02).
+
+    With --json, one JSON object per line: each event, then the exit code and the job.
+    The exit code is that of the job: 0 when it completed, its own code otherwise (1 when
+    it has none, 130 when it was cancelled). Ctrl+C stops watching, not the job.
+    """
+    after = 0
+    with _catalog(storage, json_output) as catalog:
+        try:
+            while True:
+                job, events = events_after(catalog, job_id, after)
+                for number, event in events:
+                    after = number
+                    if json_output:
+                        typer.echo(json.dumps(event, ensure_ascii=False))
+                    else:
+                        typer.echo(_event_line(event))
+                if job["state"] not in ("queued", "running") and not events:
+                    break
+                if not events:
+                    time.sleep(WATCH_POLL)
+        except KeyboardInterrupt:
+            raise typer.Exit(130) from None
+    if job["state"] == "completed":
+        code = 0
+    elif job["exit_code"] is not None:
+        code = int(job["exit_code"])
+    else:
+        code = 130 if job["state"] == "cancelled" else int(ExitCode.ERROR)
+    if json_output:  # JSON Lines: the events, then this last line
+        typer.echo(json.dumps({"exit_code": code, "job": job}, ensure_ascii=False))
+    else:
+        typer.echo(f"{job_id}: {job['state']}" + (f": {job['message']}" if job["message"] else ""))
+    raise typer.Exit(code)
 
 
 @jobs_app.command("cancel")
@@ -935,18 +1035,92 @@ def jobs_cancel(
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Stop a running job, from any process or computer that shares the storage (FR-JOB-05).
+    """Stop a job, from any process or computer that shares the storage (FR-JOB-05).
 
-    The run of the job sees the request at its next heartbeat, within 10 s, and stops as on
-    Ctrl+C: a resumable capture keeps its state, and the same command continues it. Exit
-    code 6 when the job is not running.
+    A queued job is cancelled at once. The run of a running job sees the request at its
+    next heartbeat, within 10 s, and stops as on Ctrl+C: a resumable capture keeps its
+    state, and the same command continues it. Exit code 6 when the job has ended.
     """
     with _catalog(storage, json_output) as catalog:
         document = request_cancel(catalog, job_id)
     if json_output:
         _print_json(document)
         return
-    typer.echo(f"cancel requested: {job_id}; its run stops within about 10 s")
+    if document["state"] == "cancelled":
+        typer.echo(f"cancelled: {job_id}")
+    else:
+        typer.echo(f"cancel requested: {job_id}; its run stops within about 10 s")
+
+
+@app.command("worker")
+def worker_command(
+    workers: Annotated[
+        int,
+        typer.Option(
+            "--workers",
+            min=1,
+            max=64,
+            help="Jobs run at the same time, over all workers of the storage (default 2).",
+        ),
+    ] = 2,
+    exit_when_idle: Annotated[
+        bool,
+        typer.Option("--exit-when-idle", help="Stop once nothing is left to take and to run."),
+    ] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Run the queued jobs of the storage (FR-JOB-01, FR-JOB-03).
+
+    Jobs added by `maruvan run --queue` are taken by priority, then in order, each run as
+    a `maruvan run` process with the environment of the worker (for ${VAR} in project
+    files). At most --workers jobs run at the same time, however many workers share the
+    storage, and one job of a project at a time. Ctrl+C or SIGTERM stops the runs as
+    Ctrl+C would and puts their jobs back in the queue; a second Ctrl+C kills them. Exit
+    code 0, or 130 when stopped.
+    """
+    root = storage or default_storage_root()
+
+    def report(kind: str, item: dict[str, Any]) -> None:
+        if json_output and kind != "warning":
+            return
+        if kind == "started":
+            typer.echo(
+                f"started {item['job_id']}: {item['project']} ({item['collection']})", err=True
+            )
+        elif kind == "finished":
+            code = "" if item["exit_code"] is None else f", exit {item['exit_code']}"
+            typer.echo(f"{item['state']} {item['job_id']}: {item['project']}{code}", err=True)
+        else:
+            typer.echo(f"warning: {item['message']}", err=True)
+
+    with _catalog(storage, json_output) as catalog:
+        worker = Worker(root, workers=workers, exit_when_idle=exit_when_idle, report=report)
+
+        def on_signal(signum: int, frame: object) -> None:
+            if worker.stops == 0 and not json_output:
+                typer.echo("stopping: the runs go back to the queue", err=True)
+            worker.stop()
+
+        handled = [signal.SIGINT, signal.SIGTERM]
+        if sys.platform == "win32":
+            handled.append(signal.SIGBREAK)
+        previous = {signum: signal.signal(signum, on_signal) for signum in handled}
+        try:
+            if not json_output:
+                typer.echo(
+                    f"worker {worker.holder}: up to {workers} jobs at a time ({catalog.path})",
+                    err=True,
+                )
+            worker.run(catalog)
+        finally:
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
+        path = catalog.path
+    code = 130 if worker.stopping else int(ExitCode.OK)
+    if json_output:
+        _print_json({"exit_code": code, "catalog": str(path), "jobs": worker.finished})
+    raise typer.Exit(code)
 
 
 @app.command("search")

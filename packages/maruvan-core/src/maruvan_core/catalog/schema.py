@@ -108,6 +108,10 @@ jobs = Table(
     Column("project_name", String),
     Column("collection", String),
     Column("state", String, nullable=False),
+    # run: a direct `maruvan run`; queue: `maruvan run --queue`, run by `maruvan worker`
+    Column("origin", String, nullable=False, default="run", server_default="run"),
+    # what the worker passes to `maruvan run` for a queued job (target, fresh, force, policy)
+    Column("options_json", JSON),
     Column("priority", Integer, nullable=False, default=0),
     Column("progress_json", JSON),
     Column("attempts", Integer, nullable=False, default=0),

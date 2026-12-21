@@ -53,6 +53,15 @@ All notable changes to Maruvan are recorded here. The format follows
   catalog again (`--search-only` skips it). Captures started by the MCP server are jobs
   under the same id. A catalog that cannot be used never stops a capture. New runtime
   dependencies: SQLAlchemy and Alembic (MIT), with Mako (MIT) and MarkupSafe (BSD-3-Clause).
+- **Job queue** on the catalog ([ADR-0032](docs/adr/0032-catalog-and-jobs.md), item 9;
+  FR-JOB-01, FR-JOB-03, FR-JOB-04, FR-JOB-07, FR-JOB-13): `maruvan run --queue
+  [--priority N]` checks and registers a project and queues it; `maruvan worker
+  [--workers N] [--exit-when-idle]` runs the queue, each job as a `maruvan run` process, at
+  most N at a time over all workers of the storage and one job of a project at a time. A
+  queued job whose worker and run died goes back to the queue, at most three starts in all;
+  a stopped worker puts its jobs back. `maruvan jobs cancel` cancels a queued job at once,
+  `maruvan jobs watch` follows a job until it ends. `run --json` documents carry `job_id`.
+  The catalog gets migration `0002` (the job columns `origin` and `options_json`).
 - MCP tool `list_jobs`: the captures started by the server, the newest first, in pages
   that do not shift while jobs start and end.
 - `maruvan mcp --require-elicitation`: the server starts a capture only after the user's
