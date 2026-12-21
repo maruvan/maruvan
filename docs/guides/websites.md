@@ -186,7 +186,10 @@ See [interrupted and large captures](large-captures.md#look-inside-the-crawl-que
 - `max_file_bytes` (default 500 MB): a larger body is cut and marked truncated in WARC.
 - `stream_limit` (default `60s`): endless audio and video streams are cut after this time.
 - `js_link_extraction` (on by default) takes URL-like strings from JavaScript that fall
-  inside the scope.
+  inside the scope: absolute URLs and paths from the root in inline scripts and script
+  files. In an event handler such as `onclick="showimg('../pictures/a.jpg')"` and in a
+  `javascript:` link, a path relative to the page counts too, when it ends in a known
+  file extension. A name that the code builds from parts is not found.
 - `escaped_fragment`: for old AJAX sites, fetches `#!` URLs as `?_escaped_fragment_=`.
 - `max_retries` (default 2) and `retry_statuses`: timeouts, network errors and the listed
   statuses are retried later in the crawl.
