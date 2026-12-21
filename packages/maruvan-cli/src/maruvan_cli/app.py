@@ -11,13 +11,16 @@ import json
 import os
 import platform
 import re
+import shlex
 import signal
 import sys
 import time
 import traceback
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 import typer
 
@@ -29,6 +32,15 @@ from maruvan_core.batch import (
     confirmation_reason,
     estimate_batch,
     resolve_run_target,
+)
+from maruvan_core.catalog import STATES as JOB_STATES
+from maruvan_core.catalog import (
+    Catalog,
+    events_after,
+    get_job,
+    list_jobs,
+    rebuild,
+    request_cancel,
 )
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.credentials import (
@@ -46,6 +58,7 @@ from maruvan_core.detect import (
     AVAILABILITY_HINTS,
     DETECT_CONCURRENCY,
     DETECT_PER_HOST,
+    PROXY_FAILED_HINT,
     PROXY_HINT,
     TLS_VERIFY_HINT,
     detect_many_sync,
@@ -53,6 +66,7 @@ from maruvan_core.detect import (
 )
 from maruvan_core.drafts import (
     POLICIES,
+    PROXY_PASSWORD_NOTE,
     Asker,
     Policy,
     choose,
@@ -60,6 +74,7 @@ from maruvan_core.drafts import (
     draft_projects,
     locale_language,
     parse_set_options,
+    project_proxy,
 )
 from maruvan_core.errors import ConflictError, MaruvanError, Unavailable, UsageError
 from maruvan_core.events import Emitter, json_lines_sink, utc_now
@@ -77,6 +92,7 @@ from maruvan_core.export import (
     personal_data_warnings,
 )
 from maruvan_core.linklists import read_links
+from maruvan_core.netconfig import check_proxy
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.project import (
     Problem,
@@ -112,7 +128,16 @@ from .console import (
     human_duration,
     reset_logging,
 )
-from .parent import stop_when_stdin_closes
+from .parent import (
+    job_id_from_environment,
+    job_owner_from_environment,
+    stop_main,
+    stop_when_stdin_closes,
+)
+from .worker import Worker
+
+if TYPE_CHECKING:
+    from .mcp.http import Endpoint
 
 app = typer.Typer(
     name="maruvan",
@@ -137,6 +162,11 @@ tools_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(tools_app, name="tools")
+jobs_app = typer.Typer(
+    help="Jobs: every run registered in the storage, from the catalog maruvan.db (ADR-0032).",
+    no_args_is_help=True,
+)
+app.add_typer(jobs_app, name="jobs")
 StorageOption = Annotated[
     Path | None, typer.Option("--storage", envvar="MARUVAN_STORAGE", help="Storage root.")
 ]
@@ -150,6 +180,16 @@ NoTlsVerifyOption = Annotated[
         help=(
             "If a site's certificate fails the check (expired, self-signed, another name), "
             "go on without the check; its project gets network.tls_verify: false."
+        ),
+    ),
+]
+ProxyOption = Annotated[
+    str | None,
+    typer.Option(
+        "--proxy",
+        help=(
+            "Detect through this proxy (http://, https:// or socks5://HOST:PORT), as a "
+            "capture would; project new writes it to network.proxy."
         ),
     ),
 ]
@@ -289,6 +329,18 @@ def run(
         str | None,
         typer.Option("--policy", help="When several strategies apply: recommended."),
     ] = None,
+    queue: Annotated[
+        bool,
+        typer.Option(
+            "--queue", help="Check and register the project, then queue it for maruvan worker."
+        ),
+    ] = False,
+    priority: Annotated[
+        int,
+        typer.Option(
+            "--priority", min=-100, max=100, help="With --queue: higher runs first (default 0)."
+        ),
+    ] = 0,
     verbose: VerboseOption = False,
     quiet: QuietOption = False,
     debug: DebugOption = False,
@@ -301,15 +353,23 @@ def run(
     estimate than the thresholds of `maruvan describe` asks for confirmation at a
     terminal and needs --yes otherwise. Progress, warnings and the storage path are
     printed to stderr; -v shows every saved URL, --debug also HTTP requests and
-    tracebacks, -q only errors.
+    tracebacks, -q only errors. With --queue nothing is downloaded: the project is
+    checked, registered and queued, and `maruvan worker` runs it.
     """
     stop_when_stdin_closes()  # only under the MCP server (ADR-0028)
+    job_id = job_id_from_environment()
+    claimed_by = job_owner_from_environment()  # only under `maruvan worker`
     if progress not in (None, "text", "json", "none"):
         typer.echo("--progress accepts only: text, json, none", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
     if policy not in (None, "recommended"):
         typer.echo("--policy accepts only: recommended", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
+    if queue and (dry_run or no_register or output is not None):
+        message = "--queue cannot go with --dry-run, --no-register or --output"
+        raise _fail(UsageError(message), json_output)
+    if priority and not queue:
+        raise _fail(UsageError("--priority goes with --queue"), json_output)
     try:
         targets = resolve_run_target(target, Storage(storage or default_storage_root()), collection)
     except MaruvanError as exc:
@@ -335,6 +395,11 @@ def run(
         events=events,
         policy="recommended" if policy else None,
         fresh=fresh,
+        # one job id for one run: a folder of projects gets a new job for each
+        job_id=None if targets.batch else job_id,
+        claimed_by=None if targets.batch else claimed_by,
+        on_cancel=stop_main,  # `maruvan jobs cancel` stops the run like SIGTERM
+        priority=priority,
     )
     runs: list[tuple[Path, RunResult]] = []
     try:
@@ -342,7 +407,8 @@ def run(
             _confirm_batch(targets.files, base, level=level, json_output=json_output)
         for path in targets.files:
             started = time.monotonic()
-            result = run_project(replace(base, path=path))
+            options = _queue_options(path, fresh=fresh, force=force, policy=policy)
+            result = run_project(replace(base, path=path, queue=options if queue else None))
             runs.append((path, result))
             if not json_output:
                 _print_run(path, result, level, time.monotonic() - started)
@@ -369,6 +435,19 @@ def run(
         passed = sum(1 for result in results if result.exit_code == 0)
         typer.echo(f"{passed} of {len(results)} projects passed", err=True)
     raise typer.Exit(exit_code)
+
+
+def _queue_options(path: Path, *, fresh: bool, force: bool, policy: str | None) -> dict[str, Any]:
+    """What `maruvan worker` passes to `maruvan run` for a queued project: the same file
+    (or the stored copy of a project given by name), as an absolute path."""
+    options: dict[str, Any] = {"target": str(path.resolve())}
+    if fresh:
+        options["fresh"] = True
+    if force:
+        options["force"] = True
+    if policy:
+        options["policy"] = policy
+    return options
 
 
 def _confirm_batch(files: list[Path], base: RunRequest, *, level: int, json_output: bool) -> None:
@@ -430,6 +509,8 @@ def _print_run(path: Path, result: RunResult, level: int, seconds: float) -> Non
         typer.echo(_summary(result.manifest, seconds), err=True)
     if result.capture_dir is not None:
         typer.echo(f"saved: {result.capture_dir}")
+    elif result.exit_code == 0 and result.job_id and result.plan is None:
+        typer.echo(f"queued: {result.job_id}")
 
 
 def _summary(manifest: dict[str, Any], seconds: float) -> str:
@@ -468,14 +549,17 @@ def detect_command(
         int, typer.Option("--per-host", min=1, help="Links of one host detected at a time.")
     ] = DETECT_PER_HOST,
     no_tls_verify: NoTlsVerifyOption = False,
+    proxy: ProxyOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Recognize what is behind links: resource candidates and applicable strategies.
 
     Several links, or a list from --from-file, are detected in parallel with a limit per
-    host (FR-DET-11). Certificates are checked; --no-tls-verify goes on without the check
-    for sites whose certificate fails it, and says so (FR-NET-03).
+    host (FR-DET-11) and the per-host rate of a capture (FR-DET-17). Certificates are
+    checked; --no-tls-verify goes on without the check for sites whose certificate fails
+    it, and says so (FR-NET-03). --proxy detects through a proxy.
     """
+    network = _proxy_network(proxy, json_output)
     values = list(urls or [])
     if from_file is not None:
         try:
@@ -485,7 +569,11 @@ def detect_command(
     if not values:
         raise _fail(UsageError("give links or --from-file"), json_output)
     results = detect_many_sync(
-        values, concurrency=concurrency, per_host=per_host, tls_verify=not no_tls_verify
+        values,
+        concurrency=concurrency,
+        per_host=per_host,
+        tls_verify=not no_tls_verify,
+        network=network,
     )
     failed = any("error" in result for result in results)
     if json_output:
@@ -496,11 +584,25 @@ def detect_command(
     raise typer.Exit(int(ExitCode.USAGE) if failed else 0)
 
 
+def _proxy_network(proxy: str | None, json_output: bool) -> dict[str, Any] | None:
+    """``--proxy`` as the ``network`` settings of detection (FR-DET-17)."""
+    if proxy is None:
+        return None
+    try:
+        return {"proxy": check_proxy(proxy)}
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+
+
 def _print_detection(result: dict[str, Any]) -> None:
     if "error" in result:
         typer.echo(f"{result['input']}: {result['error']}", err=True)
         return
     typer.echo(f"{result['normalized_url']}  [{result['availability']}]")
+    if result.get("final_url") and result["final_url"] != result["normalized_url"]:
+        typer.echo(f"  leads to {result['final_url']}")
+    if result.get("proxy"):
+        typer.echo("  detected through the proxy")
     hint = AVAILABILITY_HINTS.get(result["availability"])
     problem = result.get("tls_problem")
     if result.get("tls_verify") is False:
@@ -513,7 +615,7 @@ def _print_detection(result: dict[str, Any]) -> None:
         if problem and result["availability"] == "tls_error":
             typer.echo(f"  the certificate: {problem}; {TLS_VERIFY_HINT}")
         if result["availability"] in ("blocked", "unreachable", "tls_error"):
-            typer.echo(f"  {PROXY_HINT}")
+            typer.echo(f"  {PROXY_FAILED_HINT if result.get('proxy') else PROXY_HINT}")
     if not result["candidates"]:
         typer.echo("  nothing recognized")
     for index, candidate in enumerate(result["candidates"], 1):
@@ -565,6 +667,7 @@ def project_new(
     ] = None,
     force: Annotated[bool, typer.Option("--force", help="Overwrite the output file.")] = False,
     no_tls_verify: NoTlsVerifyOption = False,
+    proxy: ProxyOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Create a project file from a link: detect, choose a strategy, write project.yaml.
@@ -572,10 +675,13 @@ def project_new(
     With --from-file, create one project file per link of a list in the folder given by
     -o (FR-PRJ-09). Links with several strategies get no file unless --policy picks one.
     With --no-tls-verify, a site whose certificate fails the check is detected without it
-    and its project turns the check off (FR-NET-03). In a terminal, without --json,
+    and its project turns the check off (FR-NET-03). With --proxy, detection goes through
+    the proxy and the project keeps it in network.proxy; a proxy with a password is written
+    as ${MARUVAN_PROXY}, to set before the run (FR-DET-17). In a terminal, without --json,
     --strategy and a policy that picks one, several strategies are shown as a choice card
     to answer (FR-CLI-12); elsewhere the command stops with the list (exit code 2).
     """
+    network = _proxy_network(proxy, json_output)
     if policy not in (None, *POLICIES):
         typer.echo(f"--policy accepts only: {', '.join(POLICIES)}", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
@@ -607,13 +713,21 @@ def project_new(
             )
             raise _fail(UsageError(problem), json_output)
         _project_new_batch(
-            from_file, output, chosen, collection, force, json_output, not no_tls_verify, ask
+            from_file,
+            output,
+            chosen,
+            collection,
+            force,
+            json_output,
+            not no_tls_verify,
+            network,
+            ask,
         )
         return
     if url is None:
         raise _fail(UsageError("give a link or --from-file"), json_output)
     try:
-        detection = detect_sync(url, tls_verify=not no_tls_verify)
+        detection = detect_sync(url, tls_verify=not no_tls_verify, network=network)
         choice = choose(detection, strategy=strategy, scope=scope, policy=chosen, ask=ask)
         text = draft_project(
             detection,
@@ -623,6 +737,7 @@ def project_new(
             description=description,
             collection=collection,
             options={**choice.options, **parse_set_options(set_options or [])} or None,
+            proxy=network["proxy"] if network else None,
         )
     except ValueError as exc:
         typer.echo(str(exc), err=True)
@@ -672,6 +787,8 @@ def project_new(
             typer.echo(text, nl=False)
         else:
             typer.echo(f"written: {output} (strategy {choice.strategy_id})")
+        if network and project_proxy(network["proxy"]) != network["proxy"]:
+            typer.echo(PROXY_PASSWORD_NOTE, err=True)
     if any(p.severity == "error" for p in problems):
         raise typer.Exit(int(ExitCode.INVALID))
 
@@ -684,6 +801,7 @@ def _project_new_batch(
     force: bool,
     json_output: bool,
     tls_verify: bool = True,
+    network: dict[str, Any] | None = None,
     ask: Asker | None = None,
 ) -> None:
     """``project new --from-file``: detect the links, then write one file per link."""
@@ -695,7 +813,9 @@ def _project_new_batch(
         raise _fail(UsageError(f"no links in {source}"), json_output)
     if not json_output:
         typer.echo(f"detecting {len(links)} links", err=True)
-    detections = detect_many_sync([link.url for link in links], tls_verify=tls_verify)
+    detections = detect_many_sync(
+        [link.url for link in links], tls_verify=tls_verify, network=network
+    )
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     try:
         batch = draft_projects(
@@ -706,6 +826,7 @@ def _project_new_batch(
             policy=policy,
             collection=collection,
             force=force,
+            proxy=network["proxy"] if network else None,
             ask=ask,
         )
     except MaruvanError as exc:
@@ -731,6 +852,8 @@ def _project_new_batch(
                 "pass --policy recommended or warc-only, or create those projects one by one",
                 err=True,
             )
+        if batch.created and network and project_proxy(network["proxy"]) != network["proxy"]:
+            typer.echo(PROXY_PASSWORD_NOTE, err=True)
     raise typer.Exit(batch.exit_code)
 
 
@@ -820,6 +943,258 @@ def captures_queue(
         typer.echo(f"{item['state']:<8} {item['kind']:<9} {item['url']}{note}")
 
 
+@contextmanager
+def _catalog(storage: Path | None, json_output: bool) -> Iterator[Catalog]:
+    """The catalog of the storage; its errors end the command with their exit code."""
+    try:
+        catalog = Catalog.open(storage or default_storage_root())
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    try:
+        if catalog.recovered is not None:
+            typer.echo(
+                f"warning: the catalog was damaged and was moved to {catalog.recovered}; "
+                "the history of jobs is lost. Run maruvan reindex to list projects again",
+                err=True,
+            )
+        yield catalog
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    finally:
+        catalog.close()
+
+
+@jobs_app.command("list")
+def jobs_list(
+    state: Annotated[
+        list[str] | None,
+        typer.Option("--state", help=f"Only jobs in this state (repeat): {', '.join(JOB_STATES)}."),
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Only jobs of this project (name or id).")
+    ] = None,
+    limit: Annotated[
+        int, typer.Option("--limit", min=1, max=10_000, help="At most this many jobs.")
+    ] = 50,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List jobs, the newest first (FR-JOB-01).
+
+    A job whose process ended without finishing it (killed, the computer turned off) is
+    shown as interrupted once its lease runs out, 60 s after the last heartbeat.
+    """
+    root = storage or default_storage_root()
+    if not root.is_dir():
+        items: list[dict[str, Any]] = []  # no storage yet, so no jobs
+        path = root / "maruvan.db"
+    else:
+        with _catalog(storage, json_output) as catalog:
+            items = list_jobs(catalog, states=tuple(state or ()), project=project, limit=limit)
+            path = catalog.path
+    if json_output:
+        _print_json({"catalog": str(path), "jobs": items})
+        return
+    if not items:
+        typer.echo("no jobs yet")
+    for item in items:
+        code = "" if item["exit_code"] is None else f"exit {item['exit_code']}"
+        typer.echo(
+            f"{item['job_id']}  {item['state']:<11} {item['created_at'] or '':<20} "
+            f"{item['project'] or item['project_id'] or '':<24} {code:<8} "
+            f"{item['capture_id'] or ''}".rstrip()
+        )
+
+
+@jobs_app.command("show")
+def jobs_show(
+    job_id: Annotated[str, typer.Argument(help="Job id (job_...).")],
+    events: Annotated[
+        int, typer.Option("--events", min=0, max=10_000, help="How many last events to show.")
+    ] = 20,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show a job and its last events (FR-JOB-02)."""
+    with _catalog(storage, json_output) as catalog:
+        document = get_job(catalog, job_id, events=events)
+    if json_output:
+        _print_json(document)
+        return
+    for key in (
+        "job_id",
+        "state",
+        "project",
+        "collection",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "exit_code",
+        "message",
+        "capture_id",
+        "lease_owner",
+        "lease_expires_at",
+        "cancel_requested_at",
+    ):
+        if document.get(key) is not None:
+            typer.echo(f"{key}: {document[key]}")
+    if document.get("progress"):
+        typer.echo(f"progress: {json.dumps(document['progress'], ensure_ascii=False)}")
+    shown, total = len(document["events"]), document["events_total"]
+    if shown:
+        typer.echo(f"events ({shown} of {total}):" if shown < total else "events:")
+    for event in document["events"]:
+        typer.echo(f"  {_event_line(event)}")
+
+
+def _event_line(event: dict[str, Any]) -> str:
+    details = {k: v for k, v in event.items() if k not in ("ts", "event", "level")}
+    text = details.pop("message", None) or details.pop("state", None) or ""
+    extra = json.dumps(details, ensure_ascii=False) if details else ""
+    level = event.get("level") or ""
+    return f"{event['ts']}  {event['event']:<8} {level:<7} {text} {extra}".rstrip()
+
+
+WATCH_POLL = 1.0
+"""Seconds between looks at the catalog in `maruvan jobs watch`."""
+
+
+@jobs_app.command("watch")
+def jobs_watch(
+    job_id: Annotated[str, typer.Argument(help="Job id (job_...).")],
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Follow a job: print its events as they come, until it ends (FR-JOB-02).
+
+    With --json, one JSON object per line: each event, then the exit code and the job.
+    The exit code is that of the job: 0 when it completed, its own code otherwise (1 when
+    it has none, 130 when it was cancelled). Ctrl+C stops watching, not the job.
+    """
+    after = 0
+    with _catalog(storage, json_output) as catalog:
+        try:
+            while True:
+                job, events = events_after(catalog, job_id, after)
+                for number, event in events:
+                    after = number
+                    if json_output:
+                        typer.echo(json.dumps(event, ensure_ascii=False))
+                    else:
+                        typer.echo(_event_line(event))
+                if job["state"] not in ("queued", "running") and not events:
+                    break
+                if not events:
+                    time.sleep(WATCH_POLL)
+        except KeyboardInterrupt:
+            raise typer.Exit(130) from None
+    if job["state"] == "completed":
+        code = 0
+    elif job["exit_code"] is not None:
+        code = int(job["exit_code"])
+    else:
+        code = 130 if job["state"] == "cancelled" else int(ExitCode.ERROR)
+    if json_output:  # JSON Lines: the events, then this last line
+        typer.echo(json.dumps({"exit_code": code, "job": job}, ensure_ascii=False))
+    else:
+        typer.echo(f"{job_id}: {job['state']}" + (f": {job['message']}" if job["message"] else ""))
+    raise typer.Exit(code)
+
+
+@jobs_app.command("cancel")
+def jobs_cancel(
+    job_id: Annotated[str, typer.Argument(help="Job id (job_...).")],
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Stop a job, from any process or computer that shares the storage (FR-JOB-05).
+
+    A queued job is cancelled at once. The run of a running job sees the request at its
+    next heartbeat, within 10 s, and stops as on Ctrl+C: a resumable capture keeps its
+    state, and the same command continues it. Exit code 6 when the job has ended.
+    """
+    with _catalog(storage, json_output) as catalog:
+        document = request_cancel(catalog, job_id)
+    if json_output:
+        _print_json(document)
+        return
+    if document["state"] == "cancelled":
+        typer.echo(f"cancelled: {job_id}")
+    else:
+        typer.echo(f"cancel requested: {job_id}; its run stops within about 10 s")
+
+
+@app.command("worker")
+def worker_command(
+    workers: Annotated[
+        int,
+        typer.Option(
+            "--workers",
+            min=1,
+            max=64,
+            help="Jobs run at the same time, over all workers of the storage (default 2).",
+        ),
+    ] = 2,
+    exit_when_idle: Annotated[
+        bool,
+        typer.Option("--exit-when-idle", help="Stop once nothing is left to take and to run."),
+    ] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Run the queued jobs of the storage (FR-JOB-01, FR-JOB-03).
+
+    Jobs added by `maruvan run --queue` are taken by priority, then in order, each run as
+    a `maruvan run` process with the environment of the worker (for ${VAR} in project
+    files). At most --workers jobs run at the same time, however many workers share the
+    storage, and one job of a project at a time. Ctrl+C or SIGTERM stops the runs as
+    Ctrl+C would and puts their jobs back in the queue; a second Ctrl+C kills them. Exit
+    code 0, or 130 when stopped.
+    """
+    root = storage or default_storage_root()
+
+    def report(kind: str, item: dict[str, Any]) -> None:
+        if json_output and kind != "warning":
+            return
+        if kind == "started":
+            typer.echo(
+                f"started {item['job_id']}: {item['project']} ({item['collection']})", err=True
+            )
+        elif kind == "finished":
+            code = "" if item["exit_code"] is None else f", exit {item['exit_code']}"
+            typer.echo(f"{item['state']} {item['job_id']}: {item['project']}{code}", err=True)
+        else:
+            typer.echo(f"warning: {item['message']}", err=True)
+
+    with _catalog(storage, json_output) as catalog:
+        worker = Worker(root, workers=workers, exit_when_idle=exit_when_idle, report=report)
+
+        def on_signal(signum: int, frame: object) -> None:
+            if worker.stops == 0 and not json_output:
+                typer.echo("stopping: the runs go back to the queue", err=True)
+            worker.stop()
+
+        handled = [signal.SIGINT, signal.SIGTERM]
+        if sys.platform == "win32":
+            handled.append(signal.SIGBREAK)
+        previous = {signum: signal.signal(signum, on_signal) for signum in handled}
+        try:
+            if not json_output:
+                typer.echo(
+                    f"worker {worker.holder}: up to {workers} jobs at a time ({catalog.path})",
+                    err=True,
+                )
+            worker.run(catalog)
+        finally:
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
+        path = catalog.path
+    code = 130 if worker.stopping else int(ExitCode.OK)
+    if json_output:
+        _print_json({"exit_code": code, "catalog": str(path), "jobs": worker.finished})
+    raise typer.Exit(code)
+
+
 @app.command("search")
 def search_command(
     query: Annotated[
@@ -906,38 +1281,53 @@ def search_command(
 def reindex_command(
     search_only: Annotated[
         bool,
-        typer.Option(
-            "--search-only",
-            help="Only the search index. Today it is the only index the command builds.",
-        ),
+        typer.Option("--search-only", help="Only the search index, not the catalog."),
     ] = False,
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Build the search index of the storage again from its captures (FR-SRCH-06, FR-STO-08).
+    """Build the catalog and the search index of the storage again from its folders
+    (FR-STO-08, FR-SRCH-06).
 
-    Every search brings the index up to date by itself; rebuild it when it seems wrong or
-    after captures were changed by hand. The captures are not changed. Exit code 3 when
-    some captures could not be indexed, 6 when another process is updating the index.
+    The catalog lists projects and captures again from the project files and packages; its
+    history of jobs stays. Every search brings the index up to date by itself; rebuild both
+    when they seem wrong or after captures were changed by hand. The captures are not
+    changed. Exit code 3 when some projects or captures could not be read, 6 when another
+    process is updating the index.
     """
-    # the catalog of projects and captures (planned) will be rebuilt too without --search-only
-    del search_only
+    root = storage or default_storage_root()
+    catalog_document: dict[str, Any] | None = None
+    if not search_only:
+        with _catalog(storage, json_output) as catalog:
+            catalog_document = rebuild(catalog, root)
     level = OUTPUT.level()
     console = Console(verbosity=QUIET if json_output and level <= NORMAL else level)
     try:
-        document = reindex_storage(Storage(storage or default_storage_root()), progress=console)
+        document = reindex_storage(Storage(root), progress=console)
     except MaruvanError as exc:
         console.close()
         raise _fail(exc, json_output) from None
     finally:
         console.close()  # also on Ctrl+C: the old index stays, and so must not the line
     index = document["search"]
+    if catalog_document is not None:
+        document = {"catalog": catalog_document, **document}
     # one transaction: another process cannot take the index midway, so no `busy` here
-    code = ExitCode.PARTIAL if index["errors"] else ExitCode.OK
+    failed = bool(index["errors"]) or bool(catalog_document and catalog_document["errors"])
+    code = ExitCode.PARTIAL if failed else ExitCode.OK
     document = {"exit_code": int(code), **document}
     if json_output:
         _print_json(document)
     else:
+        if catalog_document is not None:
+            for error in catalog_document["errors"]:
+                typer.echo(
+                    f"warning: not in the catalog: {error['path']}: {error['error']}", err=True
+                )
+            typer.echo(
+                f"catalog: {catalog_document['projects']} projects, "
+                f"{catalog_document['captures']} captures ({catalog_document['path']})"
+            )
         for error in index["errors"]:
             typer.echo(f"warning: not indexed: {error['capture']}: {error['error']}", err=True)
         typer.echo(
@@ -1708,13 +2098,44 @@ def tools_status(
 @app.command("mcp")
 def mcp_command(
     transport: Annotated[
-        str, typer.Option("--transport", help="stdio; http is planned for 0.2.")
+        str,
+        typer.Option(
+            "--transport",
+            help="stdio (the client starts the server) or http (a local address with a token).",
+        ),
     ] = "stdio",
+    host: Annotated[
+        str, typer.Option("--host", help="http: loopback address to listen on.")
+    ] = "127.0.0.1",
+    port: Annotated[
+        int, typer.Option("--port", min=0, max=65535, help="http: port; 0 picks a free one.")
+    ] = 6786,
+    token_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--token-file",
+            help="http: where the token of this run is written (0600); by default the "
+            "user runtime folder.",
+        ),
+    ] = None,
+    print_headers: Annotated[
+        bool,
+        typer.Option(
+            "--print-headers",
+            help="Print the Authorization header of the HTTP server on --port as JSON and "
+            "exit: a headersHelper for Claude Code.",
+        ),
+    ] = False,
     read_only: Annotated[
         bool, typer.Option("--read-only", help="Only the tools that read (FR-AGT-25).")
     ] = False,
     max_jobs: Annotated[
-        int, typer.Option("--max-jobs", min=1, help="Captures running at the same time.")
+        int,
+        typer.Option(
+            "--max-jobs",
+            min=1,
+            help="Captures running at the same time, under one limit with maruvan worker.",
+        ),
     ] = 2,
     require_elicitation: Annotated[
         bool,
@@ -1729,33 +2150,80 @@ def mcp_command(
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Run the MCP server for AI agents over stdio (FR-AGT-20, ADR-0028).
+    """Run the MCP server for AI agents (FR-AGT-20, ADR-0028).
 
-    An MCP client (Claude Code, Claude Desktop, another agent) starts this command and
-    talks to it on stdin and stdout. Its tools detect links, create projects, make dry
-    runs, run captures as jobs after a dry run and the user's confirmation, and verify
-    and export captures; nothing deletes data or handles credentials. Needs the extra:
-    maruvan[mcp]. --json applies only to errors before the server starts.
+    Over stdio an MCP client (Claude Code, Claude Desktop, another agent) starts this
+    command and talks to it on stdin and stdout. Over http the server listens on a
+    loopback address until Ctrl+C; every request needs the token of this run, written to
+    a file only you can read. Its tools detect links, create projects, make dry runs, run
+    captures as jobs after a dry run and the user's confirmation, and verify and export
+    captures; nothing deletes data or handles credentials. Needs the extra: maruvan[mcp].
+    With --json, errors before the server starts, and the address of an http server, are
+    JSON on stdout.
     """
     from .mcp import INSTALL_HINT, sdk_available
+    from .mcp import http as mcp_http
 
-    if transport != "stdio":
-        problem = "--transport accepts only stdio; the local HTTP transport is planned for 0.2"
+    if print_headers:
+        try:
+            typer.echo(json.dumps(mcp_http.headers(port, token_file)))
+        except MaruvanError as exc:
+            raise _fail(exc, json_output) from None
+        return
+    if transport not in ("stdio", "http"):
+        problem = f"--transport {transport!r}: use stdio or http"
         raise _fail(UsageError(problem), json_output)
+    if transport == "http":
+        try:
+            mcp_http.loopback_host(host)
+        except MaruvanError as exc:
+            raise _fail(exc, json_output) from None
     if not sdk_available():
         problem = f"the MCP server needs the mcp extra: {INSTALL_HINT}"
         raise _fail(ExtraMissing(problem), json_output)
     from .mcp.server import ServerConfig, serve
 
     root = (storage or default_storage_root()).expanduser().resolve()
-    serve(
-        ServerConfig(
-            storage_root=root,
-            read_only=read_only,
-            max_jobs=max_jobs,
-            require_elicitation=require_elicitation,
-        )
+    config = ServerConfig(
+        storage_root=root,
+        read_only=read_only,
+        max_jobs=max_jobs,
+        require_elicitation=require_elicitation,
     )
+    if transport == "stdio":
+        serve(config)
+        return
+
+    def ready(endpoint: mcp_http.Endpoint) -> None:
+        if json_output:
+            document = {
+                "transport": "http",
+                "url": endpoint.url,
+                "token_file": str(endpoint.token_file),
+                "headers_command": _headers_command(endpoint, token_file is not None),
+                "pid": os.getpid(),
+            }
+            typer.echo(json.dumps(document, ensure_ascii=False))
+            return
+        typer.echo(f"MCP server at {endpoint.url} (Ctrl+C stops it)", err=True)
+        typer.echo(f"token of this run: {endpoint.token_file} (only you can read it)", err=True)
+        typer.echo(
+            "headers for a client: " + _headers_command(endpoint, token_file is not None),
+            err=True,
+        )
+
+    try:
+        mcp_http.serve_http(config, host=host, port=port, token_file=token_file, on_ready=ready)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+
+
+def _headers_command(endpoint: Endpoint, explicit_file: bool) -> str:
+    """The command that prints the Authorization header of this HTTP server."""
+    parts = ["maruvan", "mcp", "--print-headers", "--port", str(endpoint.port)]
+    if explicit_file:
+        parts += ["--token-file", shlex.quote(str(endpoint.token_file))]
+    return " ".join(parts)
 
 
 class ExtraMissing(MaruvanError):
