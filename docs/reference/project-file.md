@@ -82,7 +82,7 @@ also accept a plain number of bytes for sizes.
 | `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is. A newer minor version than the installed Maruvan reads gives a warning |
 | `kind` | yes | Always `project` |
 | `id` | no | Permanent identifier `prj_…`, assigned on registration. Files kept outside the storage may omit it |
-| `name` | yes | Machine name: lowercase Latin letters, digits and hyphens, up to 100 characters. Unique within the collection; it names the project folder in the storage |
+| `name` | yes | Machine name: lowercase Latin letters, digits and hyphens, up to 100 characters. Unique within the collection; it names the project folder in the storage. Change it with [`maruvan project rename`](cli.md#maruvan-project-rename): a name changed only in the file makes a new project |
 | `title` | yes | Human title; goes into the package description |
 | `description` | yes | What is saved and why |
 | `tags` | no | List of strings |

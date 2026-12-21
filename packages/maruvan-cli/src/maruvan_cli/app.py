@@ -41,6 +41,7 @@ from maruvan_core.catalog import (
     get_job,
     list_jobs,
     rebuild,
+    rename_project_jobs,
     request_cancel,
     sync_project,
 )
@@ -105,6 +106,7 @@ from maruvan_core.project import (
     validate_project,
 )
 from maruvan_core.registry import discover_strategies, plugin_report
+from maruvan_core.rename import rename_project
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import MAX_LIMIT as SEARCH_MAX_LIMIT
@@ -964,6 +966,49 @@ def captures_delete(
         _report_trashed(trashed, json_output)
         raise _fail(exc, json_output) from None
     _report_trashed(trashed, json_output, final=True)
+
+
+@project_app.command("rename")
+def project_rename(
+    name: Annotated[str, typer.Argument(help="Current project name.")],
+    new_name: Annotated[str, typer.Argument(help="New name: lowercase letters, digits, hyphens.")],
+    file: Annotated[
+        Path | None,
+        typer.Option("--file", help="Your own project file: write the new name there too."),
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Rename a project of the storage; its id and its captures stay (FR-PRJ-12).
+
+    The project folder takes the new name and the stored copy of the project file gets it.
+    With --file your own project file gets it too. A file that still has the old name stops
+    with exit code 6 and the new name, instead of making an empty project of that name; use
+    --force of `maruvan run` to make a new project on purpose. A project that runs now is
+    refused (exit code 6).
+    """
+    root = Storage(storage or default_storage_root())
+    try:
+        done = rename_project(root, find_project(root, name, collection), new_name, external=file)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    try:
+        with Catalog.open(root.root) as catalog:
+            sync_project(catalog, root.root, done.directory)
+            if done.project_id:
+                rename_project_jobs(catalog, done.project_id, done.new)
+    except Exception as exc:  # the catalog never blocks a rename (ADR-0032)
+        typer.echo(f"warning: the catalog was not updated: {exc}; run `maruvan reindex`", err=True)
+    if json_output:
+        _print_json({"exit_code": 0, **done.to_dict()})
+        return
+    typer.echo(f"project {done.old} is now {done.new}: {done.directory}")
+    if done.file is None:
+        typer.echo(
+            f"write `name: {done.new}` in your own project file too, or rename with --file",
+            err=True,
+        )
 
 
 @project_app.command("delete")

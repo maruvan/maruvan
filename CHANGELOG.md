@@ -9,6 +9,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Renaming projects** (FR-PRJ-12): `maruvan project rename NAME NEW_NAME [--file PATH]`
+  moves the project folder to its new name under the lock of the project and writes the
+  name into the stored copy (and your file with `--file`); the id, the captures, the jobs
+  of the catalog and items of the trash follow. The collection remembers the old name in
+  `renamed.json`: a file that still has it stops with exit code 6 and the new name instead
+  of making an empty project; `maruvan run --force` makes a new project of the old name.
 - **Trash** (FR-STO-09): `maruvan captures delete` (capture ids or folders, finished or
   interrupted) and `maruvan project delete` move packages as they are to
   `<storage>/trash/`, with a record of where each was, when and how large; a project that

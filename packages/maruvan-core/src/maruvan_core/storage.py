@@ -20,7 +20,8 @@ from .package import PackageWriter
 
 DEFAULT_COLLECTION = "default"
 _KIND_LINE = re.compile(r"^kind:[ \t]*[\"']?project[\"']?[ \t]*(#.*)?$", re.MULTILINE)
-_SYNC_FILE = ".maruvan-sync.json"
+SYNC_FILE = ".maruvan-sync.json"
+_SYNC_FILE = SYNC_FILE
 
 
 def default_storage_root() -> Path:
@@ -57,6 +58,20 @@ class Storage:
         sync_path = directory / _SYNC_FILE
         external_sha = _sha(text)
 
+        if not stored_path.exists():
+            # FR-PRJ-12: a former name of a renamed project leads to its new name
+            from .rename import forget_name, renamed_to
+
+            renamed = renamed_to(self, collection, name)
+            if renamed is not None and not force:
+                raise ConflictError(
+                    f"project {name} of collection {collection} was renamed to "
+                    f"{renamed['name']}: write `name: {renamed['name']}` in the file (or run "
+                    f"`maruvan project rename` with --file), or use --force to make a new "
+                    f"project {name}"
+                )
+            if renamed is not None:
+                forget_name(self, collection, name)
         if stored_path.exists():
             stored_text = stored_path.read_text(encoding="utf-8")
             stored_id = read_id(stored_text)
@@ -156,6 +171,10 @@ def _strip_id(text: str) -> str:
 
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+file_sha = _sha
+"""SHA-256 of the text of a project file, as the sync record keeps it."""
 
 
 def _atomic_write(path: Path, text: str) -> None:

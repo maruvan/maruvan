@@ -29,6 +29,7 @@
 ├── trash/                                 deleted captures and projects, until emptied
 └── collections/
     └── <collection>/                      default: "default"
+        ├── renamed.json                   former names of renamed projects
         └── projects/
             └── <project-name>/
                 ├── project.yaml           stored copy of the project file, with its id
