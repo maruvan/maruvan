@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from maruvan_core.encoding import css_encoding, encode_url, guess, html_encoding
 from maruvan_strategies import ignoresets
-from maruvan_strategies.encoding import css_encoding, encode_url, guess, html_encoding
 from maruvan_strategies.htmlparse import parse_html
 
 RUSSIAN = "<p>Русский текст на странице без объявления кодировки, много слов подряд</p>"

@@ -27,6 +27,7 @@ import httpx
 
 from .credentials import ClientCertificate
 from .diskspace import DiskGuard
+from .encoding import decode, header_charset, html_encoding
 from .errors import (
     AccessDenied,
     Blocked,
@@ -48,6 +49,7 @@ MAX_RETRY_AFTER = 600.0
 CHUNK = 64 * 1024
 PART_STATE_VERSION = 1
 _CONTENT_RANGE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
+_HTML_TYPES = ("text/html", "application/xhtml+xml")
 
 
 @dataclass
@@ -128,14 +130,13 @@ class Fetched:
 
     @property
     def text(self) -> str:
-        charset = "utf-8"
+        """The body decoded: HTML by the encoding sniffing of browsers, the rest by header."""
         content_type = self.headers.get("content-type", "")
-        if "charset=" in content_type:
-            charset = content_type.split("charset=", 1)[1].split(";", 1)[0].strip() or "utf-8"
-        try:
-            return self.body.decode(charset, errors="replace")
-        except LookupError:
-            return self.body.decode("utf-8", errors="replace")
+        if any(kind in content_type.lower() for kind in _HTML_TYPES):
+            encoding = html_encoding(self.body, content_type)
+        else:
+            encoding = header_charset(content_type) or "utf-8"
+        return decode(self.body, encoding)
 
     def json(self) -> object:
         return json.loads(self.body.decode("utf-8", errors="replace"))
