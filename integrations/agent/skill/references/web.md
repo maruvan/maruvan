@@ -113,12 +113,15 @@ Choose the caps for the whole job; a crawl that a cap stopped can still go on:
   back instead of downloading, and crawls only the rest. `max_pages` and `max_bytes` count
   what was read back, so they must be above what the stopped capture has. The dry run
   names the capture under `continues`.
-- An interrupted crawl continues only with the same options. After any change of them (a
-  cap, `exclude`, `goal`) the next run keeps the interrupted capture as `.abandoned` and
-  starts a new one from the first page.
+- An interrupted crawl continues with the same options, or with new values of the options
+  that `describe` lists under `adjustable_options` of the strategy, such as `max_bytes`
+  and `max_duration`: stop the crawl, change the option and run the same command. After a
+  change of any other option (`max_pages`, `exclude`, `goal`) the next run keeps the
+  interrupted capture as `.abandoned` and starts a new one from the first page.
 
-Never promise "raise the cap and continue". Before you change the options of an interrupted
-crawl, tell the user that its progress will not be continued, and ask.
+Before you change an option of an interrupted crawl, read `adjustable_options` of its
+strategy. Promise "raise the cap and continue" only for an option listed there. For any
+other option tell the user that the progress will not be continued, and ask.
 
 ## What the capture is for
 
@@ -159,10 +162,25 @@ maruvan captures queue NAME --status queued --host HOST --json
 ```
 
 Show the user the prefixes that grow, propose `exclude` patterns or a lower cap, and apply
-them only after they agree. Say what the change costs: a crawl does not continue with
-changed options, so the next run keeps this capture as `.abandoned` and starts a new one
-from the first page (see [Scope and size](#scope-and-size)). A crawl that is still running
-must be stopped first: a second run of the same project exits with code 6.
+them only after they agree. Say what the change costs: `exclude` is not an adjustable
+option, so the next run keeps this capture as `.abandoned` and starts a new one from the
+first page (see [Scope and size](#scope-and-size)). A crawl that is still running must be
+stopped first: a second run of the same project exits with code 6.
+
+The guard can also cut real pages. `max_query_variants` limits the URLs of one path that
+differ only in the query, and a site that serves its pages from one script (`item?id=N`)
+has more of them than the default allows. The signs: the log says
+`trap guard: N URLs of URL with different queries are taken, the next ones are skipped`, and
+the queue or `coverage` has many URLs skipped as `trap:query_variants`:
+
+```bash
+maruvan captures queue NAME --status skipped --group-by prefix --json
+```
+
+Show the user the path and a few of the skipped URLs. If they are pages the user wants,
+raise `max_query_variants` and run the same command: the option is adjustable, so an
+interrupted crawl continues and queues the URLs it had skipped. A finished capture is not
+reopened; there a new run is a new capture.
 
 ## Browser recording
 

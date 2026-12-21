@@ -46,7 +46,8 @@ and the capture folder when it starts.
   after it was interrupted, the name ends with `.partial`; the folder holds
   `maruvan-resume.json` and the strategy's working state in `.tmp/`. When the capture ends,
   the folder is finalized and renamed atomically. An interrupted capture that cannot be
-  resumed (other options, or `--fresh`) is renamed to `.abandoned` and kept.
+  resumed (other options, apart from the ones the strategy declares adjustable, or
+  `--fresh`) is renamed to `.abandoned` and kept.
 - Only one run of a project can be active at a time. A second run exits with code 6. If a
   run died and left `.lock` behind, Maruvan removes the stale lock when the process that
   held it is gone.

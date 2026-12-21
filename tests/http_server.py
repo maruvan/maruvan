@@ -228,6 +228,8 @@ class Handler(BaseHTTPRequestHandler):
             self._continued(path)
         elif path.startswith("/hid/"):
             self._hidden(path)
+        elif path.startswith("/var/"):
+            self._one_script(path)
         elif path.startswith("/crw/"):
             self._crawl_rules(path)
         elif path.startswith("/js/"):
@@ -479,6 +481,33 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif path in files:
             self._send(200, path.encode(), {"Content-Type": files[path]})
+        else:
+            self._send(404, b"", {})
+
+    def _one_script(self, path: str) -> None:
+        """A site that serves its pages from one script, ``item?id=N`` (FR-JOB-17): the
+        start page links to the first item six times, the last page is ``c.htm``."""
+        Handler.hits[self.path] += 1
+        names = ("", "alder", "birch", "cedar", "dogwood", "elm", "fir", "ginkgo", "hazel")
+
+        def items(*ids: int) -> str:
+            return " ".join(f"<a href='item?id={n}'>{names[n]}</a>" for n in ids)
+
+        query = self.path.split("?", 1)[1] if "?" in self.path else ""
+        if path == "/var/":
+            links = items(1, 1, 1, 1, 1, 1, 2, 3, 4, 5) + " <a href='b.htm'>b</a>"
+            self._html(f"<html><head><title>Trees</title></head><body>{links}</body></html>")
+        elif path == "/var/b.htm":
+            links = items(6, 7) + " <a href='c.htm'>c</a>"
+            self._html(f"<html><head><title>More</title></head><body>{links}</body></html>")
+        elif path == "/var/c.htm":
+            self._html(f"<html><head><title>Last</title></head><body>{items(8)}</body></html>")
+        elif path == "/var/item" and query.removeprefix("id=").isdigit():
+            name = names[int(query.removeprefix("id="))]
+            self._html(
+                f"<html><head><title>{name}</title></head><body><p>A tree: {name}.</p>"
+                "</body></html>"
+            )
         else:
             self._send(404, b"", {})
 

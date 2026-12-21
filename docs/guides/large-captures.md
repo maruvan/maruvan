@@ -51,6 +51,12 @@ with "run the same command later"). How it works:
   segment, and a segment with a broken tail is cut back to its last complete record.
 - A capture resumes only with the same strategy and the same options. If you changed the
   options, the interrupted capture is kept as `<capture>.abandoned/` and a new one starts.
+- The exception is the options a strategy declares adjustable: an interrupted capture
+  takes their new values and goes on. For `web.site.http` they are `concurrency`,
+  `max_bytes`, `max_duration` and `max_query_variants`, so you can stop a crawl, raise a
+  cap and run the same command. `maruvan describe` and the
+  [strategy reference](../reference/strategies.md) list them for each strategy, and the
+  log of the run names the options that changed. `max_pages` is not adjustable.
 - A newer version of Maruvan may find links that the version which started the crawl did
   not see, for example in event handlers. When such a version resumes a `web.site.http`
   capture, it first reads the saved pages again for links, once: a URL the crawl knows

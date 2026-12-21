@@ -173,6 +173,17 @@ def permissions_of(cls: object) -> frozenset[str]:
     return frozenset(declared) if declared is not None else DEFAULT_PERMISSIONS
 
 
+def adjustable_options_of(cls: object) -> frozenset[str]:
+    """Options an interrupted capture of a strategy takes a new value of (FR-JOB-17).
+
+    Any other option that differs starts a new capture. A strategy that does not declare
+    ``adjustable_options`` has none; a name that is not an option of it is left out.
+    """
+    declared = getattr(cls, "adjustable_options", None) or ()
+    fields = getattr(getattr(cls, "Options", None), "model_fields", {})
+    return frozenset(str(name) for name in declared if name in fields)
+
+
 def credential_kinds(cls: object) -> frozenset[str]:
     """Kinds of credentials a strategy may use: its ``credentials:<kind>`` (FR-PLG-04)."""
     return frozenset(
@@ -215,7 +226,13 @@ class Strategy(Protocol):
     (FR-PLG-02), and ``permissions``: ``network``, ``browser``, ``docker`` and
     ``credentials:<kind>`` for each kind of credentials it uses (FR-PLG-03). A project that
     lists credentials of a kind the strategy does not declare is refused (FR-PLG-04); a
-    strategy without ``permissions`` gets ``network`` only."""
+    strategy without ``permissions`` gets ``network`` only.
+
+    A ``resumable`` strategy may define ``adjustable_options``: the names of the options
+    that an interrupted capture can be resumed with a new value of, such as its size
+    limits (FR-JOB-17). Declare only options the strategy reads again in every run and
+    that do not change what is already saved; a change of any other option starts a new
+    capture."""
     Options: ClassVar[type[BaseModel]]
 
     def assess(self, candidate: ResourceCandidate) -> Assessment: ...
