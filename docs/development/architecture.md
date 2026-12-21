@@ -127,7 +127,9 @@ break the CLI.
 | `maruvan.crawl_hooks` | `CrawlHook` subclasses for `web.site.http` (`hooks` option) | — |
 | `maruvan.tools` | `ToolSpec` objects of external tools that strategies run as separate programs | `readpst`, `wparc`, `ydiskarc` in `maruvan_strategies/external_tools.py` |
 
-The plugin API version is `0.1` (`PLUGIN_API_VERSION`). It is not stable until 1.0.
+The plugin API version is `0.2` (`PLUGIN_API_VERSION`); plugins written for `0.1`
+(`OLDEST_PLUGIN_API`) to `0.2` load, the others are disabled with the reason
+(`registry.py`, FR-PLG-02). It is not stable until 1.0.
 How to write a strategy: [writing a strategy](writing-a-strategy.md).
 
 ## Output and events

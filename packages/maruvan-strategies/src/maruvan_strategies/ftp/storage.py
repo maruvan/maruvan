@@ -35,7 +35,14 @@ from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreach
 from maruvan_core.http import DEFAULT_TIMEOUTS
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
-from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    PLUGIN_API_VERSION,
+    Assessment,
+    Capability,
+    Produces,
+    ResourceCandidate,
+    RunOutput,
+)
 from maruvan_core.units import parse_duration
 from maruvan_core.warc import WarcRecorder
 
@@ -343,6 +350,8 @@ class StorageFtp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    permissions: ClassVar[frozenset[str]] = frozenset({"network"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file", "folder"}),
         platform="ftp",

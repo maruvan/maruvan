@@ -33,7 +33,14 @@ from maruvan_core.context import JobContext
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    PLUGIN_API_VERSION,
+    Assessment,
+    Capability,
+    Produces,
+    ResourceCandidate,
+    RunOutput,
+)
 from maruvan_core.tools import ToolResult
 
 from ..file_http import safe_filename
@@ -195,6 +202,8 @@ class CloudYandexDiskPublic:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("tool:ydiskarc",)
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file", "folder"}),
         platform="yandex_disk",

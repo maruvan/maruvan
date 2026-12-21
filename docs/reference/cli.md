@@ -686,6 +686,34 @@ room for the new index (the index is left as it was); 2 for a storage folder tha
 4 as in `maruvan search` for an index made by a newer Maruvan, or when the SQLite of this
 Python lacks full-text search (the index is left for one that has it).
 
+## maruvan plugins list
+
+List the installed plugins: strategies, detectors and crawl hooks of Python packages,
+built-in ones included. New in the development version of 0.2.
+
+```bash
+maruvan plugins list
+maruvan plugins list --json
+```
+
+For each plugin: its group, name, package with version, author, license and address, the
+plugin API it is written for, and for a strategy its `id`, version, `requires` and
+`permissions` (`network`, `browser`, `docker`, `credentials:KIND`, FR-PLG-03). A plugin
+written for a plugin API this Maruvan does not support, or one that fails to load, is
+disabled and listed with the reason (FR-PLG-02):
+
+```text
+disabled  strategy example.forum (maruvan-forum): written for plugin API 0.9, newer than the 0.2 of this Maruvan: update maruvan
+```
+
+| Option | Meaning |
+|---|---|
+| `--json` | `plugin_api`, `plugin_api_oldest`, `plugins` (`group`, `name`, `distribution` with `name`, `version`, `author`, `license`, `url`, `plugin_api`; for strategies also `id`, `version`, `requires`, `permissions`) and `disabled` (`group`, `name`, `distribution`, `reason`) |
+
+A strategy gets only the kinds of credentials its `permissions` declare: `maruvan run` of a
+project that lists other kinds for it stops with exit code 2 (FR-PLG-04). Installing and
+removing plugins from Maruvan (`plugins install`, `plugins remove`) is **Planned**.
+
 ## maruvan tools status
 
 Show the external tools that strategies run as separate programs (such as `readpst`,

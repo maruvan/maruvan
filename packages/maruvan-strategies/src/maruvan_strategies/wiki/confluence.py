@@ -18,7 +18,14 @@ from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
 from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
-from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    PLUGIN_API_VERSION,
+    Assessment,
+    Capability,
+    Produces,
+    ResourceCandidate,
+    RunOutput,
+)
 
 from ..formats import WIKI_FORMATS, extra_schema
 from .base import (
@@ -496,6 +503,8 @@ class ConfluenceApi:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file", "page"}),
         platform="confluence",

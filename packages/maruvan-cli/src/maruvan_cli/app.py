@@ -94,7 +94,7 @@ from maruvan_core.export import (
 )
 from maruvan_core.linklists import read_links
 from maruvan_core.netconfig import check_proxy
-from maruvan_core.plugin_api import PLUGIN_API_VERSION
+from maruvan_core.plugin_api import OLDEST_PLUGIN_API, PLUGIN_API_VERSION
 from maruvan_core.project import (
     Problem,
     ProjectFileError,
@@ -102,7 +102,7 @@ from maruvan_core.project import (
     parse_project_text,
     validate_project,
 )
-from maruvan_core.registry import discover_strategies
+from maruvan_core.registry import discover_strategies, plugin_report
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import MAX_LIMIT as SEARCH_MAX_LIMIT
@@ -168,6 +168,11 @@ jobs_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(jobs_app, name="jobs")
+plugins_app = typer.Typer(
+    help="Plugins: strategies, detectors and crawl hooks of installed packages.",
+    no_args_is_help=True,
+)
+app.add_typer(plugins_app, name="plugins")
 StorageOption = Annotated[
     Path | None, typer.Option("--storage", envvar="MARUVAN_STORAGE", help="Storage root.")
 ]
@@ -2083,6 +2088,50 @@ def _telegram_logout(name: str, local_only: bool) -> bool:
         ended = True
     store.remove_telegram_session(name)
     return ended
+
+
+@plugins_app.command("list")
+def plugins_list(json_output: JsonOption = False) -> None:
+    """List installed plugins: their package, version, author, license and address, the
+    plugin API they are written for and the permissions of each strategy (FR-PLG-03).
+
+    A plugin written for a plugin API this Maruvan does not support, or one that fails to
+    load, is disabled and listed with the reason (FR-PLG-02). A strategy gets only the
+    kinds of credentials its permissions declare (FR-PLG-04).
+    """
+    enabled, disabled = plugin_report()
+    if json_output:
+        _print_json(
+            {
+                "plugin_api": PLUGIN_API_VERSION,
+                "plugin_api_oldest": OLDEST_PLUGIN_API,
+                "plugins": enabled,
+                "disabled": [plugin.to_dict() for plugin in disabled],
+            }
+        )
+        return
+    typer.echo(f"plugin API {PLUGIN_API_VERSION} (plugins for {OLDEST_PLUGIN_API} and later load)")
+    for item in enabled:
+        dist = item["distribution"] or {}
+        package = f"{dist.get('name')} {dist.get('version')}" if dist else "no package"
+        line = (
+            f"{_GROUP_NAMES[item['group']]:9} {item['name']:28} {package}  API {item['plugin_api']}"
+        )
+        if "permissions" in item:
+            line += f"  permissions: {', '.join(item['permissions']) or 'none'}"
+        typer.echo(line)
+    for plugin in disabled:
+        package = plugin.distribution.name if plugin.distribution else "no package"
+        typer.echo(
+            f"disabled  {_GROUP_NAMES[plugin.group]} {plugin.name} ({package}): {plugin.reason}"
+        )
+
+
+_GROUP_NAMES = {
+    "maruvan.strategies": "strategy",
+    "maruvan.detectors": "detector",
+    "maruvan.crawl_hooks": "hook",
+}
 
 
 @tools_app.command("status")

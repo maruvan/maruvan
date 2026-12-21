@@ -695,6 +695,35 @@ maruvan reindex --search-only --json
 в `maruvan search`: индекс создан более новой версией Maruvan или в SQLite этого Python нет
 полнотекстового поиска (индекс остаётся для Python, где он есть).
 
+## maruvan plugins list
+
+Показывает установленные плагины: стратегии, распознаватели и хуки обходчика из
+Python-пакетов, включая встроенные. Новое в версии 0.2 в разработке.
+
+```bash
+maruvan plugins list
+maruvan plugins list --json
+```
+
+Для каждого плагина: группа, имя, пакет с версией, автором, лицензией и адресом, версия API
+плагинов, для которой он написан, а для стратегии — её `id`, версия, `requires`
+и `permissions` (`network`, `browser`, `docker`, `credentials:KIND`, FR-PLG-03). Плагин,
+написанный для версии API плагинов, которую этот Maruvan не поддерживает, или плагин,
+который не загружается, отключается и показывается с причиной (FR-PLG-02):
+
+```text
+disabled  strategy example.forum (maruvan-forum): written for plugin API 0.9, newer than the 0.2 of this Maruvan: update maruvan
+```
+
+| Параметр | Значение |
+|---|---|
+| `--json` | `plugin_api`, `plugin_api_oldest`, `plugins` (`group`, `name`, `distribution` с `name`, `version`, `author`, `license`, `url`, `plugin_api`; у стратегий ещё `id`, `version`, `requires`, `permissions`) и `disabled` (`group`, `name`, `distribution`, `reason`) |
+
+Стратегия получает только те виды учётных данных, которые объявлены в её `permissions`:
+`maruvan run` проекта, который перечисляет для неё другие виды, завершается с кодом выхода 2
+(FR-PLG-04). Установка и удаление плагинов из Maruvan (`plugins install`, `plugins remove`) —
+**Planned**.
+
 ## maruvan tools status
 
 Показывает внешние инструменты, которые стратегии запускают как отдельные программы

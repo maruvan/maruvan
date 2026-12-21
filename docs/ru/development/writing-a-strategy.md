@@ -11,9 +11,11 @@
 Эта страница разбирает API плагинов на примере настоящей стратегии `file.http`
 (`packages/maruvan-strategies/src/maruvan_strategies/file_http.py`).
 
-> У API плагинов версия `0.1` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). Он изменится
-> до 1.0. Закрепите версию `maruvan-core` в стороннем плагине и будьте готовы следовать за
-> изменениями.
+> У API плагинов версия `0.2` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). Он изменится
+> до 1.0. Укажите в `plugin_api` версию, для которой написан ваш плагин: Maruvan загружает
+> плагины для версий от `0.1` (`OLDEST_PLUGIN_API`) до `0.2` и отключает остальные
+> с причиной, которую показывает `maruvan plugins list` (FR-PLG-02). Закрепите версию
+> `maruvan-core` в стороннем плагине и будьте готовы следовать за изменениями.
 
 Прежде чем писать код, загляните в [каталог стратегий](../../03-strategies.md): возможно,
 нужная вам стратегия там уже описана, с типом ресурса, параметрами и результатом.
@@ -53,6 +55,8 @@ class FileHttp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    plugin_api: ClassVar[str] = "0.2"
+    permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file"}),
         platform=None,
@@ -83,6 +87,8 @@ class FileHttp:
 | `experimental` | `True`, если параметры или результат ещё могут измениться |
 | `requires` | Жёсткие зависимости: `browser` (Playwright и браузер, как у `web.page.browser`) или `tool:NAME` (внешний инструмент). Без обязательного инструмента стратегия показывается в `describe` как недоступная, а `maruvan run` отказывается её запускать с кодом выхода 4 |
 | `optional_requires` | Необязательный атрибут, не входит в протокол `Strategy`: инструменты, которые используются, если они установлены, например `("tool:readpst",)` у `import.mail` |
+| `plugin_api` | Версия API плагинов, для которой написана стратегия, например `"0.2"`. Без него стратегия считается написанной для `0.1` (FR-PLG-02) |
+| `permissions` | Что делает стратегия: `network`, `browser`, `docker` и `credentials:KIND` для каждого вида учётных данных, которыми она пользуется (`browser_profile`, `client_cert`, `app_password`, `api_key`, `telegram`). Проект, который перечисляет учётные данные необъявленного вида, отклоняется, и `ctx.credentials` тоже их не выдаёт (FR-PLG-04). Без атрибута — только `network`. Импорт без сети объявляет `frozenset()` (FR-PLG-03) |
 | `produces` | Что пишет стратегия (ниже). Необязателен в протоколе, обязателен для встроенных стратегий |
 | `Options` | Модель параметров на pydantic (ниже) |
 
@@ -265,7 +271,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
   а не своим счётчиком, чтобы снимки, которые идут одновременно, делили скорость;
 - не обходите входы, платный доступ, CAPTCHA и проверки на ботов: останавливайтесь
   с `AccessDenied` или `Blocked`;
-- используйте только учётные данные из `ctx.credentials`;
+- используйте только учётные данные из `ctx.credentials` тех видов, что объявлены в `permissions`;
 - не пускайте секреты в WARC, сущности, логи и сообщения: пропускайте через `mask_url`
   каждый URL, который вы куда-либо кладёте.
 

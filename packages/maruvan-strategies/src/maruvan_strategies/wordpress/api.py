@@ -34,7 +34,14 @@ from maruvan_core.context import JobContext
 from maruvan_core.credentials import APP_PASSWORD, NAME_PATTERN, AppPassword
 from maruvan_core.errors import MaruvanError, UsageError
 from maruvan_core.package import PackageWriter
-from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    PLUGIN_API_VERSION,
+    Assessment,
+    Capability,
+    Produces,
+    ResourceCandidate,
+    RunOutput,
+)
 from maruvan_core.tools import ToolMissing
 
 from ..formats import WPARC_FORMATS, extra_schema
@@ -177,6 +184,14 @@ class CmsWordpressApi:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("tool:wparc",)
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    permissions: ClassVar[frozenset[str]] = frozenset(
+        {
+            "network",
+            "credentials:app_password",
+            "credentials:client_cert",
+        }
+    )
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"account", "comment", "media", "page", "post", "taxonomy"}),
         platform="wordpress",

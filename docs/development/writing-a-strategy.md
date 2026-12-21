@@ -10,9 +10,11 @@ Python distribution. Both are found through the `maruvan.strategies` entry point
 This page walks through the plugin API with the real `file.http` strategy
 (`packages/maruvan-strategies/src/maruvan_strategies/file_http.py`) as the example.
 
-> The plugin API is version `0.1` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). It will
-> change before 1.0. Pin `maruvan-core` in a third-party plugin and expect to follow
-> changes.
+> The plugin API is version `0.2` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). It will
+> change before 1.0. Name the version your plugin is written for in `plugin_api`: Maruvan
+> loads plugins for `0.1` (`OLDEST_PLUGIN_API`) to `0.2` and disables the others with the
+> reason, which `maruvan plugins list` shows (FR-PLG-02). Pin `maruvan-core` in a
+> third-party plugin and expect to follow changes.
 
 Before you write code, check the [strategy catalog](../03-strategies.md) (in Russian): it
 may already specify the strategy you need, with its resource type, options and output.
@@ -52,6 +54,8 @@ class FileHttp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    plugin_api: ClassVar[str] = "0.2"
+    permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file"}),
         platform=None,
@@ -82,6 +86,8 @@ class FileHttp:
 | `experimental` | `True` when options or output may still change |
 | `requires` | Hard dependencies: `browser` (Playwright and a browser, as in `web.page.browser`) or `tool:NAME` (an external tool). Without a required tool the strategy is shown as unavailable in `describe` and `maruvan run` refuses it with exit code 4 |
 | `optional_requires` | Optional, not part of the `Strategy` protocol: tools used when they are installed, such as `("tool:readpst",)` of `import.mail` |
+| `plugin_api` | The plugin API the strategy is written for, such as `"0.2"`. Without it the strategy counts as written for `0.1` (FR-PLG-02) |
+| `permissions` | What the strategy does: `network`, `browser`, `docker`, and `credentials:KIND` for each kind of credentials it uses (`browser_profile`, `client_cert`, `app_password`, `api_key`, `telegram`). A project that lists credentials of an undeclared kind is refused, and `ctx.credentials` refuses them too (FR-PLG-04). Without the attribute: `network` only. An offline import declares `frozenset()` (FR-PLG-03) |
 | `produces` | What the strategy writes (below). Optional in the protocol, required for built-in strategies |
 | `Options` | A pydantic model of the options (below) |
 
@@ -261,7 +267,7 @@ Strategies enforce safety in code (FR-AGT-07); see
   counter of your own, so captures that run at the same time share the rate;
 - do not bypass logins, paywalls, CAPTCHA or bot checks: stop with `AccessDenied` or
   `Blocked`;
-- use only credentials from `ctx.credentials`;
+- use only credentials from `ctx.credentials`, of the kinds declared in `permissions`;
 - keep secrets out of WARC, entities, logs and messages: use `mask_url` for URLs you put
   anywhere.
 

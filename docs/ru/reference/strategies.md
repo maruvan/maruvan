@@ -64,6 +64,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `cloud.gdrive`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:api_key`, `credentials:client_cert`, `network`
 - Сущности: `file`, `folder`; платформа `google_drive`
 - Схема `extra`: `urn:maruvan:schema:extra:cloud.gdrive.public:1.0`
 - Исходные форматы: `raw/gdrive/inventory.jsonl` (`urn:maruvan:format:gdrive-inventory:1.0`)
@@ -95,6 +96,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `cloud.nextcloud`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `folder`; платформа `nextcloud`
 - Схема `extra`: `urn:maruvan:schema:extra:cloud.nextcloud.public:1.0`
 
@@ -120,6 +122,7 @@
 - Типы ресурсов: `cloud.yandex_disk`
 - Возможности: `resumable`, `warc_output`
 - Требует: `tool:ydiskarc`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `folder`; платформа `yandex_disk`
 - Схема `extra`: `urn:maruvan:schema:extra:cloud.yandex_disk.public:1.0`
 - Исходные форматы: `raw/yadisk/inventory.jsonl` (`urn:maruvan:format:yandex-disk-inventory:1.0`), `raw/ydiskarc/_metadata.json` (`urn:maruvan:format:ydiskarc-metadata:1.0`), `raw/ydiskarc/*/_metadata.json` (`urn:maruvan:format:ydiskarc-metadata:1.0`)
@@ -140,6 +143,7 @@
 - Типы ресурсов: `website.wordpress`
 - Возможности: `resumable`
 - Требует: `tool:wparc`
+- Разрешения: `credentials:app_password`, `credentials:client_cert`, `network`
 - Сущности: `account`, `comment`, `media`, `page`, `post`, `taxonomy`; платформа `wordpress`
 - Схема `extra`: `urn:maruvan:schema:extra:cms.wordpress.api:1.0`
 - Исходные форматы: `raw/wparc/*` (`urn:maruvan:format:wparc-dump:1.0`)
@@ -161,6 +165,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `file`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`; платформа нет (открытый веб)
 - Схема `extra`: `urn:maruvan:schema:extra:file.http:1.0`
 
@@ -178,6 +183,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `export.google_takeout`
 - Возможности: `resumable`
+- Разрешения: нет (работает без сети)
 - Сущности: `file`, `folder`, `media`; платформа `google_takeout`
 - Схема `extra`: `urn:maruvan:schema:extra:import.google.takeout:1.0`
 
@@ -196,6 +202,7 @@
 - Типы ресурсов: `export.mail`
 - Возможности: `resumable`
 - Использует, если установлено: `tool:readpst`
+- Разрешения: нет (работает без сети)
 - Сущности: `file`, `folder`, `message`; платформа `mail`
 - Схема `extra`: `urn:maruvan:schema:extra:import.mail:1.0`
 
@@ -213,6 +220,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `ftp`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `network`
 - Сущности: `file`, `folder`; платформа `ftp`
 - Схема `extra`: `urn:maruvan:schema:extra:storage.ftp:1.0`
 
@@ -238,6 +246,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `storage.s3`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `folder`; платформа `s3`
 - Схема `extra`: `urn:maruvan:schema:extra:storage.s3.public:1.0`
 
@@ -263,6 +272,7 @@
 - Типы ресурсов: `telegram.channel`, `telegram.chat`, `telegram.group`
 - Возможности: `incremental`, `needs_auth`, `resumable`
 - Требует: `telethon`, `credential:telegram`
+- Разрешения: `credentials:telegram`, `network`
 - Сущности: `account`, `channel`, `comment`, `media`, `message`; платформа `telegram`
 - Схема `extra`: `urn:maruvan:schema:extra:telegram.channel.mtproto:1.0`
 - Исходные форматы: `raw/telegram/channel.json` (`urn:maruvan:format:telegram-mtproto-channel:1.0`), `raw/telegram/messages.jsonl` (`urn:maruvan:format:telegram-mtproto-messages:1.0`), `raw/telegram/comments.jsonl` (`urn:maruvan:format:telegram-mtproto-comments:1.0`), `raw/telegram/accounts.jsonl` (`urn:maruvan:format:telegram-mtproto-accounts:1.0`)
@@ -289,6 +299,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `telegram.channel`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `channel`, `media`, `message`; платформа `telegram`
 - Схема `extra`: `urn:maruvan:schema:extra:telegram.channel.preview:1.0`
 - Исходные форматы: `raw/telegram_preview/channel.json` (`urn:maruvan:format:telegram-preview-channel:1.0`), `raw/telegram_preview/messages.jsonl` (`urn:maruvan:format:telegram-preview-messages:1.0`)
@@ -310,6 +321,7 @@
 - Типы ресурсов: `web.page`
 - Возможности: `needs_browser`, `warc_output`
 - Требует: `browser`
+- Разрешения: `browser`, `credentials:browser_profile`, `credentials:client_cert`, `network`
 - Сущности: `page`; платформа нет (открытый веб)
 - Схема `extra`: `urn:maruvan:schema:extra:web.page.browser:1.0`
 
@@ -338,6 +350,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `web.page`, `website`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `page`; платформа нет (открытый веб)
 - Схема `extra`: `urn:maruvan:schema:extra:web.site.http:1.0`
 
@@ -387,6 +400,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.confluence`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `page`; платформа `confluence`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.confluence.api:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -415,6 +429,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.dokuwiki`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `page`; платформа `dokuwiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.dokuwiki.api:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -440,6 +455,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.mediawiki`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `page`; платформа `mediawiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.mediawiki.api:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`), `wiki/logs.jsonl.gz` (`urn:maruvan:format:mediawiki-logs:1.0`), `wiki/dump.xml.gz` (`urn:maruvan:format:mediawiki-export-xml:1.0`)
@@ -467,6 +483,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.wikijs`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `page`; платформа `wikijs`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.wikijs.graphql:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -493,6 +510,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.xwiki`
 - Возможности: `resumable`, `warc_output`
+- Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `page`; платформа `xwiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.xwiki.api:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)

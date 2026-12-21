@@ -61,6 +61,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `cloud.gdrive`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:api_key`, `credentials:client_cert`, `network`
 - Entities: `file`, `folder`; platform `google_drive`
 - Schema of `extra`: `urn:maruvan:schema:extra:cloud.gdrive.public:1.0`
 - Raw formats: `raw/gdrive/inventory.jsonl` (`urn:maruvan:format:gdrive-inventory:1.0`)
@@ -92,6 +93,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `cloud.nextcloud`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `folder`; platform `nextcloud`
 - Schema of `extra`: `urn:maruvan:schema:extra:cloud.nextcloud.public:1.0`
 
@@ -117,6 +119,7 @@ Requirements:
 - Resource types: `cloud.yandex_disk`
 - Capabilities: `resumable`, `warc_output`
 - Requires: `tool:ydiskarc`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `folder`; platform `yandex_disk`
 - Schema of `extra`: `urn:maruvan:schema:extra:cloud.yandex_disk.public:1.0`
 - Raw formats: `raw/yadisk/inventory.jsonl` (`urn:maruvan:format:yandex-disk-inventory:1.0`), `raw/ydiskarc/_metadata.json` (`urn:maruvan:format:ydiskarc-metadata:1.0`), `raw/ydiskarc/*/_metadata.json` (`urn:maruvan:format:ydiskarc-metadata:1.0`)
@@ -137,6 +140,7 @@ Requirements:
 - Resource types: `website.wordpress`
 - Capabilities: `resumable`
 - Requires: `tool:wparc`
+- Permissions: `credentials:app_password`, `credentials:client_cert`, `network`
 - Entities: `account`, `comment`, `media`, `page`, `post`, `taxonomy`; platform `wordpress`
 - Schema of `extra`: `urn:maruvan:schema:extra:cms.wordpress.api:1.0`
 - Raw formats: `raw/wparc/*` (`urn:maruvan:format:wparc-dump:1.0`)
@@ -158,6 +162,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `file`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`; platform none (open web)
 - Schema of `extra`: `urn:maruvan:schema:extra:file.http:1.0`
 
@@ -175,6 +180,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `export.google_takeout`
 - Capabilities: `resumable`
+- Permissions: none (works offline)
 - Entities: `file`, `folder`, `media`; platform `google_takeout`
 - Schema of `extra`: `urn:maruvan:schema:extra:import.google.takeout:1.0`
 
@@ -193,6 +199,7 @@ Requirements:
 - Resource types: `export.mail`
 - Capabilities: `resumable`
 - Uses when installed: `tool:readpst`
+- Permissions: none (works offline)
 - Entities: `file`, `folder`, `message`; platform `mail`
 - Schema of `extra`: `urn:maruvan:schema:extra:import.mail:1.0`
 
@@ -210,6 +217,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `ftp`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `network`
 - Entities: `file`, `folder`; platform `ftp`
 - Schema of `extra`: `urn:maruvan:schema:extra:storage.ftp:1.0`
 
@@ -235,6 +243,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `storage.s3`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `folder`; platform `s3`
 - Schema of `extra`: `urn:maruvan:schema:extra:storage.s3.public:1.0`
 
@@ -260,6 +269,7 @@ Requirements:
 - Resource types: `telegram.channel`, `telegram.chat`, `telegram.group`
 - Capabilities: `incremental`, `needs_auth`, `resumable`
 - Requires: `telethon`, `credential:telegram`
+- Permissions: `credentials:telegram`, `network`
 - Entities: `account`, `channel`, `comment`, `media`, `message`; platform `telegram`
 - Schema of `extra`: `urn:maruvan:schema:extra:telegram.channel.mtproto:1.0`
 - Raw formats: `raw/telegram/channel.json` (`urn:maruvan:format:telegram-mtproto-channel:1.0`), `raw/telegram/messages.jsonl` (`urn:maruvan:format:telegram-mtproto-messages:1.0`), `raw/telegram/comments.jsonl` (`urn:maruvan:format:telegram-mtproto-comments:1.0`), `raw/telegram/accounts.jsonl` (`urn:maruvan:format:telegram-mtproto-accounts:1.0`)
@@ -286,6 +296,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `telegram.channel`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `channel`, `media`, `message`; platform `telegram`
 - Schema of `extra`: `urn:maruvan:schema:extra:telegram.channel.preview:1.0`
 - Raw formats: `raw/telegram_preview/channel.json` (`urn:maruvan:format:telegram-preview-channel:1.0`), `raw/telegram_preview/messages.jsonl` (`urn:maruvan:format:telegram-preview-messages:1.0`)
@@ -307,6 +318,7 @@ Requirements:
 - Resource types: `web.page`
 - Capabilities: `needs_browser`, `warc_output`
 - Requires: `browser`
+- Permissions: `browser`, `credentials:browser_profile`, `credentials:client_cert`, `network`
 - Entities: `page`; platform none (open web)
 - Schema of `extra`: `urn:maruvan:schema:extra:web.page.browser:1.0`
 
@@ -335,6 +347,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `web.page`, `website`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `page`; platform none (open web)
 - Schema of `extra`: `urn:maruvan:schema:extra:web.site.http:1.0`
 
@@ -384,6 +397,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `website.confluence`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `page`; platform `confluence`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.confluence.api:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -412,6 +426,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `website.dokuwiki`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `page`; platform `dokuwiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.dokuwiki.api:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -437,6 +452,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `website.mediawiki`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `page`; platform `mediawiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.mediawiki.api:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`), `wiki/logs.jsonl.gz` (`urn:maruvan:format:mediawiki-logs:1.0`), `wiki/dump.xml.gz` (`urn:maruvan:format:mediawiki-export-xml:1.0`)
@@ -464,6 +480,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `website.wikijs`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `page`; platform `wikijs`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.wikijs.graphql:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -490,6 +507,7 @@ Requirements:
 - Version: `0.1.0`
 - Resource types: `website.xwiki`
 - Capabilities: `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `page`; platform `xwiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.xwiki.api:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)

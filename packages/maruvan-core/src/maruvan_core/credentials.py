@@ -48,6 +48,9 @@ KEY_FILE = "key.pem"
 CERT_INFO = "maruvan-credential.json"
 """Non-secret metadata of a client certificate: hosts, subject, issuer, expiry, dates."""
 TELEGRAM = "telegram"
+KINDS = frozenset({BROWSER_PROFILE, CLIENT_CERT, APP_PASSWORD, API_KEY, TELEGRAM})
+"""Kinds of credentials this release resolves; a strategy declares those it uses as
+``credentials:<kind>`` in its permissions (FR-PLG-04)."""
 TELEGRAM_API_FILE = "api.json"
 """api_id and api_hash of the Telegram application the session was created with (secret)."""
 TELEGRAM_INFO = "maruvan-credential.json"
@@ -615,12 +618,19 @@ class Credentials:
 
     refs: tuple[str, ...] = ()
     store: CredentialStore = field(default_factory=CredentialStore)
+    allowed: frozenset[str] | None = None
+    """Kinds the strategy declares in its permissions; ``None``: any (FR-PLG-04)."""
 
     def require(self, ref: str, kind: str) -> str:
         """The name of a listed reference of ``kind``."""
         ref_kind, name = parse_ref(ref)
         if ref_kind != kind:
             raise UsageError(f"{ref} is not a credential of kind {kind}")
+        if self.allowed is not None and kind not in self.allowed:
+            raise UsageError(
+                f"{ref}: the strategy does not declare credentials:{kind} in its permissions "
+                "(FR-PLG-04)"
+            )
         if ref not in self.refs:
             raise UsageError(
                 f"{ref} is not listed in the project's credentials; add `credentials: [{ref}]` "
