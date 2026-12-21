@@ -62,8 +62,16 @@ All notable changes to Maruvan are recorded here. The format follows
   a stopped worker puts its jobs back. `maruvan jobs cancel` cancels a queued job at once,
   `maruvan jobs watch` follows a job until it ends. `run --json` documents carry `job_id`.
   The catalog gets migration `0002` (the job columns `origin` and `options_json`).
-- MCP tool `list_jobs`: the captures started by the server, the newest first, in pages
-  that do not shift while jobs start and end.
+- The MCP server keeps its jobs in the catalog ([ADR-0032](docs/adr/0032-catalog-and-jobs.md),
+  item 10; FR-JOB-01, FR-JOB-03): `run_project` checks, registers and queues the capture as
+  a job of origin `mcp` that the server runs itself, under the `--max-jobs` limit it shares
+  with `maruvan worker`; a capture over the limit waits as `queued` instead of being
+  refused. `job_status` and `list_jobs` read the catalog: they show every job of the
+  storage, also those of a terminal, and outlive the server; `cancel_job` reaches jobs of
+  other processes through the catalog. A queued capture of a killed server ends as
+  `interrupted` when its lease runs out.
+- MCP tool `list_jobs`: the jobs, the newest first, in pages that do not shift while jobs
+  start and end.
 - `maruvan mcp --require-elicitation`: the server starts a capture only after the user's
   answer to its own question and refuses clients without elicitation. The plugin starts
   the server so.

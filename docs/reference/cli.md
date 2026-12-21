@@ -297,7 +297,8 @@ size estimate, such as most websites, do not count towards the bytes.
 List the jobs of the storage, the newest first. New in the development version of 0.2
 ([ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian). Every `maruvan run` that
 registers its project is a job, also the captures started by the [MCP server](mcp.md),
-under the same `job_id` as there.
+under the same `job_id` as there: the server queues them in the catalog and runs them
+itself.
 
 ```bash
 maruvan jobs list
@@ -310,7 +311,7 @@ maruvan jobs list --state running --json
 | `--project NAME` | Only jobs of this project, by name or `prj_` id |
 | `--limit N` | At most N jobs (default 50) |
 | `--storage DIR` | Storage root |
-| `--json` | `catalog` (the path of `maruvan.db`) and `jobs`: `job_id`, `kind`, `origin` (`run` for a direct run, `queue` for a queued one), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `capture_id`, `options` (what the worker passes to `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` and more |
+| `--json` | `catalog` (the path of `maruvan.db`) and `jobs`: `job_id`, `kind`, `origin` (`run` for a direct run, `queue` for a queued one, `mcp` for a capture of an MCP server), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `capture_id`, `options` (what the worker passes to `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` and more |
 
 A running job holds a lease that its process renews every 10 seconds. When the process
 ends without finishing the job (it was killed, the computer was turned off), the lease
@@ -386,7 +387,8 @@ maruvan worker --workers 4 --exit-when-idle
 The worker takes the jobs added by `maruvan run --queue`, the highest `--priority` first,
 then the oldest, and runs each as a `maruvan run` process of its own. The limit is common:
 at most `--workers` queued jobs run at the same time however many workers share the
-storage, and a job waits while another job of its project runs. The runs get the
+storage, the captures of [MCP servers](mcp.md#jobs) included, and a job waits while another
+job of its project runs. The jobs of an MCP server are its own: a worker never takes them. The runs get the
 environment of the worker: set the variables of `${VAR}` in the project files there.
 Their progress goes to the catalog; follow it with `maruvan jobs watch` or `maruvan jobs
 list`. On stderr the worker prints a line when a job starts and when it ends.
@@ -629,7 +631,7 @@ maruvan mcp --storage ~/archive
 |---|---|
 | `--storage DIR` | Storage root (or `MARUVAN_STORAGE`) |
 | `--read-only` | Only the tools that read |
-| `--max-jobs N` | Captures that run at the same time (default 2) |
+| `--max-jobs N` | Captures that run at the same time (default 2), under one limit with `maruvan worker` |
 | `--require-elicitation` | Start a capture only after the user answers the server's own question; refuse in a client without elicitation |
 | `--transport stdio` | The only transport; `http` exits with code 2 (**Planned (0.2)**) |
 | `--json` | Errors before the server starts as JSON |
@@ -725,5 +727,4 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `jobs pause` and `jobs resume`, the MCP server's jobs in the queue,
-  `view`, `tools install` and `tools update`, a scheduler and the server.
+- **Planned (0.2):** `jobs pause` and `jobs resume`, `view`, `tools install` and `tools update`, a scheduler and the server.

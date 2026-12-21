@@ -97,6 +97,9 @@ In the development version already:
   [Command line](reference/cli.md#maruvan-jobs-list).
 - A persistent **job queue**: `maruvan run --queue` and `maruvan worker` with one limit
   over all workers, `maruvan jobs watch`. See [Command line](reference/cli.md#maruvan-worker).
+- The **MCP server's jobs in the catalog**: a capture over the limit waits in the queue,
+  `list_jobs` and `job_status` show the jobs of the storage and outlive the server. See
+  [MCP server](reference/mcp.md#jobs).
 - A **job log in the package**: `data/logs/maruvan.jsonl` with the events of the runs,
   secrets masked. See
   [Machine interface](reference/machine-interface.md#the-job-log-in-the-package).
@@ -108,7 +111,6 @@ Planned:
 
 - A local HTTP transport for the MCP server.
 - A skill archive for Claude.ai.
-- The MCP server's jobs in the queue of the catalog.
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects, one
   rate limit across processes, `detect --proxy`, strategy choice in the terminal, plugin

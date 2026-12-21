@@ -303,7 +303,7 @@ maruvan run example-org
 Показывает задания хранилища, новые сначала. Новое в версии 0.2 в разработке
 ([ADR-0032](../../adr/0032-catalog-and-jobs.md)). Каждый `maruvan run`, который
 регистрирует свой проект, — задание, в том числе снимки, запущенные [MCP-сервером](mcp.md),
-под тем же `job_id`, что и там.
+под тем же `job_id`, что и там: сервер ставит их в очередь каталога и выполняет сам.
 
 ```bash
 maruvan jobs list
@@ -316,7 +316,7 @@ maruvan jobs list --state running --json
 | `--project NAME` | Только задания этого проекта, по имени или id `prj_` |
 | `--limit N` | Не больше N заданий (по умолчанию 50) |
 | `--storage DIR` | Корень хранилища |
-| `--json` | `catalog` (путь к `maruvan.db`) и `jobs`: `job_id`, `kind`, `origin` (`run` для прямого запуска, `queue` для задания из очереди), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `capture_id`, `options` (что воркер передаёт в `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` и другое |
+| `--json` | `catalog` (путь к `maruvan.db`) и `jobs`: `job_id`, `kind`, `origin` (`run` для прямого запуска, `queue` для задания из очереди, `mcp` для снимка MCP-сервера), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `capture_id`, `options` (что воркер передаёт в `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` и другое |
 
 Идущее задание держит аренду, которую его процесс продлевает каждые 10 секунд. Если процесс
 завершился, не закончив задание (его убили, компьютер выключили), аренда истекает через
@@ -393,7 +393,9 @@ maruvan worker --workers 4 --exit-when-idle
 Воркер берёт задания, добавленные `maruvan run --queue`, сначала с наибольшим
 `--priority`, затем самые старые, и запускает каждое отдельным процессом `maruvan run`.
 Ограничение общее: одновременно идёт не больше `--workers` заданий из очереди, сколько бы
-воркеров ни работало с хранилищем, а задание ждёт, пока идёт другое задание его проекта.
+воркеров ни работало с хранилищем, включая снимки [MCP-серверов](mcp.md#задания), а задание
+ждёт, пока идёт другое задание его проекта. Задания MCP-сервера принадлежат ему: воркер их
+никогда не берёт.
 Запуски получают окружение воркера: задайте там переменные `${VAR}` из файлов проектов.
 Их ход работы попадает в каталог; следите за ним через `maruvan jobs watch` или
 `maruvan jobs list`. В stderr воркер печатает строку, когда задание начинается и когда
@@ -638,7 +640,7 @@ maruvan mcp --storage ~/archive
 |---|---|
 | `--storage DIR` | Корень хранилища (или `MARUVAN_STORAGE`) |
 | `--read-only` | Только инструменты, которые читают |
-| `--max-jobs N` | Сколько снимков идёт одновременно (по умолчанию 2) |
+| `--max-jobs N` | Сколько снимков идёт одновременно (по умолчанию 2), под одним ограничением с `maruvan worker` |
 | `--require-elicitation` | Начинать снимок только после того, как пользователь ответит на собственный вопрос сервера; отказывать в клиенте без elicitation |
 | `--transport stdio` | Единственный транспорт; `http` завершается с кодом 2 (**Planned (0.2)**) |
 | `--json` | Ошибки до запуска сервера — в JSON |
@@ -735,5 +737,5 @@ maruvan auth logout browser_profile:work
 [Техническое задание](../../02-technical-specification.md) (раздел 15.3) описывает больше
 команд. Они ещё не сделаны; см. [дорожную карту](../roadmap.md):
 
-- **Planned (0.2):** `jobs pause` и `jobs resume`, задания MCP-сервера в очереди,
-  `view`, `tools install` и `tools update`, планировщик и сервер.
+- **Planned (0.2):** `jobs pause` и `jobs resume`, `view`, `tools install`
+  и `tools update`, планировщик и сервер.
