@@ -182,19 +182,19 @@ def test_fr_cli_04_dry_run_estimates_time_from_the_rate(tmp_path: Path, base_url
 
 
 def test_fr_net_03_warnings_reach_the_plan_and_the_events(tmp_path: Path, base_url: str) -> None:
-    extra = "network:\n  tls_verify: false\nlimits:\n  max_bytes: 1GB\n"
+    extra = "network:\n  tls_verify: false\nschedule:\n  every: 7d\n"
     project = write_project(tmp_path, f"{base_url}/file.bin", extra=extra)
     plan = run(project, tmp_path / "storage", dry_run=True).plan
     assert plan is not None
     assert any("TLS certificate checks are off" in w for w in plan["warnings"])
-    assert any(w.startswith("limits is not applied") for w in plan["warnings"])
+    assert any(w.startswith("schedule is not applied") for w in plan["warnings"])
 
     events: list[dict[str, Any]] = []
     result = run(project, tmp_path / "storage", events)
     assert result.exit_code == 0, result.message
     warnings = [e["message"] for e in events if e["event"] == "warning"]
     assert any("TLS certificate checks are off" in w for w in warnings)
-    assert any(w.startswith("limits is not applied") for w in warnings)
+    assert any(w.startswith("schedule is not applied") for w in warnings)
     assert result.manifest is not None
     assert result.manifest["environment"]["tls_verify"] is False
 

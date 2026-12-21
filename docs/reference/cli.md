@@ -372,7 +372,7 @@ maruvan jobs list --state running --json
 
 | Option | Meaning |
 |---|---|
-| `--state STATE` | Only jobs in this state; repeat for several: `queued`, `running`, `completed`, `partial`, `failed`, `cancelled`, `paused`, `interrupted` |
+| `--state STATE` | Only jobs in this state; repeat for several: `queued`, `running`, `completed`, `partial`, `failed`, `cancelled`, `paused`, `awaiting_input`, `interrupted` |
 | `--project NAME` | Only jobs of this project, by name or `prj_` id |
 | `--limit N` | At most N jobs (default 50) |
 | `--storage DIR` | Storage root |
@@ -444,7 +444,8 @@ when the job is not queued or running.
 
 ## maruvan jobs resume
 
-Queue a paused job again (FR-JOB-14).
+Queue a paused job, or one that waits as `awaiting_input` after a size limit stopped its
+capture, again (FR-JOB-14, FR-JOB-16). Raise the limit first.
 
 ```bash
 maruvan jobs resume job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
@@ -455,7 +456,7 @@ maruvan worker --exit-when-idle
 stopped. A job of the queue keeps its options, without `--fresh`; a paused direct run or
 capture of an MCP server becomes a job of the queue that runs the stored copy of its
 project. `--storage DIR` and `--json` (the job) as in `jobs cancel`. Exit code 6 when the job
-is not paused or its project is no longer in the storage.
+is not paused or awaiting input, or its project is no longer in the storage.
 
 ## maruvan jobs watch
 

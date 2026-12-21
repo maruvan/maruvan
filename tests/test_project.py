@@ -39,19 +39,24 @@ def test_minimal_project_is_valid() -> None:
 def test_example_is_valid_with_strategy(fixtures: Path) -> None:
     project = load_project(fixtures / "project-example.yaml")
     problems = validate_project(project, {DummyStrategy.id: DummyStrategy})  # type: ignore[dict-item]
-    # the sections of later releases are valid and kept, with a warning each
+    # the sections of later releases are valid and kept, with a warning each; the limits
+    # this strategy has no option for are not applied (FR-JOB-16)
     assert all(p.severity == "warning" for p in problems)
-    assert [p.path for p in problems] == ["limits", "schedule", "export", "llm"]
+    assert [p.path for p in problems] == [
+        "limits.max_bytes",
+        "limits.max_duration",
+        "schedule",
+        "export",
+        "llm",
+    ]
+    assert "does not apply to strategy cms.wordpress.hybrid" in problems[0].message
 
 
 def test_fr_str_05_not_applied_sections_and_tls_verify_warn() -> None:
     text = MINIMAL + "network:\n  tls_verify: false\nlimits:\n  max_bytes: 1GB\n"
     problems = validate_project(parse_project_text(text))
-    assert [(p.severity, p.path) for p in problems] == [
-        ("warning", "network.tls_verify"),
-        ("warning", "limits"),
-    ]
-    assert "strategy.options" in problems[1].message
+    # limits are applied now (FR-JOB-16): no warning without a strategy to check them
+    assert [(p.severity, p.path) for p in problems] == [("warning", "network.tls_verify")]
     assert validate_project(parse_project_text(MINIMAL)) == []
 
 

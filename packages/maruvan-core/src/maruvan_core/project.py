@@ -396,8 +396,6 @@ def _check_format_version(project: ProjectFile) -> list[Problem]:
 # Sections of the format that this release validates but does not act on yet: a
 # project keeps them for later releases, and a warning says so (FR-STR-05, FR-JOB-08)
 _NOT_APPLIED = {
-    "limits": "limits is not applied by this release; set the limits in strategy.options "
-    "(such as max_bytes, max_pages, max_duration)",
     "schedule": "schedule is not applied by this release: runs start only on request",
     "export": "export is not applied by this release; use `maruvan export` after the run",
     "llm": "llm is not applied by this release",
@@ -446,13 +444,31 @@ def _check_strategy(
                 "warning",
             )
         ]
+    problems: list[Problem] = []
+    limits = project.data.get("limits")
+    if isinstance(limits, dict):
+        # FR-JOB-16: a limit the strategy has no option for is not applied
+        from .limits import LIMIT_OPTIONS, skipped_limits
+
+        for key in skipped_limits(cls.Options, limits):
+            line, column = project.position(("limits", key))
+            names = " or ".join(LIMIT_OPTIONS[key])
+            problems.append(
+                Problem(
+                    f"limits.{key} does not apply to strategy {strategy_id}: it has no "
+                    f"{names} option",
+                    f"limits.{key}",
+                    line,
+                    column,
+                    "warning",
+                )
+            )
     options = strategy.get("options", {})
     if not isinstance(options, dict):
-        return []
+        return problems
     try:
         cls.Options.model_validate(options)
     except ValidationError as exc:
-        problems = []
         for err in exc.errors():
             path: PathKey = (
                 "strategy",
@@ -461,8 +477,7 @@ def _check_strategy(
             )
             line, column = project.position(path)
             problems.append(Problem(str(err["msg"]), _format_path(path), line, column))
-        return problems
-    return []
+    return problems
 
 
 def _problem_from_mark(exc: MarkedYAMLError) -> Problem:

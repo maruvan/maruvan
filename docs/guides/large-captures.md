@@ -111,9 +111,10 @@ nothing is saved.
 | `file.http` | `max_bytes` |
 
 Sizes accept bytes or strings such as `500MB` and `5 GB`; durations accept `30s`, `90m`,
-`12h`. The `limits` section of `project.yaml` is accepted by the format but not applied
-yet: set limits in `strategy.options`. See the
-[project file reference](../reference/project-file.md).
+`12h`. The `limits` section of `project.yaml` sets `max_items`, `max_bytes` and
+`max_duration` once for any strategy; when `strategy.options` sets the same limit, the
+stricter one applies. A capture stopped by a limit waits for you as `awaiting_input`: raise
+the limit and run again. See the [project file reference](../reference/project-file.md#limits).
 
 `web.site.http` also pauses while free memory is below `min_free_memory` (default 200 MB;
 `0` turns the check off), and the import strategies check free disk space before they copy.

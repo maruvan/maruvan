@@ -223,7 +223,7 @@ MCP не запустить.
 секретов, что и командная строка.
 
 - `job_status` возвращает `state` (`queued`, `running`, `completed`, `partial`, `failed`,
-  `cancelled`, `paused`, `interrupted`), `origin` (`mcp` для снимка MCP-сервера, `run` для запуска
+  `cancelled`, `paused`, `awaiting_input`, `interrupted`), `origin` (`mcp` для снимка MCP-сервера, `run` для запуска
   в терминале, `queue` для задания `maruvan worker`), последний `progress`, до 100
   [событий](machine-interface.md#события) после курсора `since` и `next` — курсор для
   следующего вызова (первый возвращает `run_project`). События берутся из каталога: смены

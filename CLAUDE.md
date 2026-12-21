@@ -119,6 +119,9 @@ Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, inte
 Free disk space (`diskspace.py`, FR-JOB-09): `DiskGuard` pauses a capture below a reserve of
 max(5 GB, 5%) (`MARUVAN_MIN_FREE_SPACE`, `0` in tests); `HttpSession`, tools and
 `ctx.disk_guard` wait on it, and the dry run warns when the estimate does not fit.
+Limits (`limits.py`, FR-JOB-16): the runner maps `limits` onto the strategy's own options
+(`max_items` to `max_pages`/`max_files`/`max_messages`, the stricter of an explicit option
+wins); a capture whose `coverage.stopped_by` is a stop limit makes its job `awaiting_input`.
 Pause (FR-JOB-14): `jobs pause` and `jobs cancel --discard` set `cancel_requested_at` and
 `stop_mode` (`pause`, `discard`) in the catalog; the run stops at its heartbeat, the job ends
 `paused`, or the runner moves the partial capture to the trash; `jobs resume` queues it.

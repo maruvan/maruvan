@@ -58,9 +58,12 @@ STATES = (
     "failed",
     "cancelled",
     "paused",
+    "awaiting_input",
     "interrupted",
 )
 STOP_MODES = ("pause", "discard")
+WAITING = ("paused", "awaiting_input")
+"""Ended runs that wait for the user: ``jobs resume`` queues them again (FR-JOB-14, FR-JOB-16)."""
 """How a requested stop ends a job: ``pause`` (the job is ``paused`` and ``resume`` queues it
 again) or ``discard`` (cancelled, its partial capture moved to the trash) (FR-JOB-14)."""
 ACTIVE = ("queued", "running")
@@ -473,12 +476,13 @@ def request_cancel(catalog: Catalog, job_id: str, *, discard: bool = False) -> d
         row = conn.execute(select(jobs).where(jobs.c.id == job_id)).first()
         if row is None:
             raise UsageError(f"no job {job_id!r} in the catalog {catalog.path}")
-        if row.state not in (*ACTIVE, "paused"):
+        if row.state not in (*ACTIVE, *WAITING):
             raise ConflictError(
-                f"job {job_id} is {row.state}: only a queued, running or paused job is cancelled"
+                f"job {job_id} is {row.state}: only a queued, running, paused or "
+                "awaiting_input job is cancelled"
             )
         mode = "discard" if discard else None
-        if row.state in ("queued", "paused"):
+        if row.state in ("queued", *WAITING):
             # nobody runs it now: it ends here
             conn.execute(
                 update(jobs)
@@ -489,7 +493,7 @@ def request_cancel(catalog: Catalog, job_id: str, *, discard: bool = False) -> d
                     stop_mode=mode,
                     finished_at=now,
                     message=f"cancelled while {row.state}"
-                    if row.state == "paused"
+                    if row.state in WAITING
                     else "cancelled before it started",
                     lease_owner=None,
                     lease_expires_at=None,
@@ -557,8 +561,10 @@ def request_resume(catalog: Catalog, job_id: str, root: Path) -> dict[str, Any]:
         row = conn.execute(select(jobs).where(jobs.c.id == job_id)).first()
         if row is None:
             raise UsageError(f"no job {job_id!r} in the catalog {catalog.path}")
-        if row.state != "paused":
-            raise ConflictError(f"job {job_id} is {row.state}: only a paused job is resumed")
+        if row.state not in WAITING:
+            raise ConflictError(
+                f"job {job_id} is {row.state}: only a paused or awaiting_input job is resumed"
+            )
         if row.origin == "queue" and row.options_json:
             options = _resumed(row.options_json)
         else:
