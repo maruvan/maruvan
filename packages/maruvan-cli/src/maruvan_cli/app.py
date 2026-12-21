@@ -43,6 +43,8 @@ from maruvan_core.catalog import (
     rebuild,
     rename_project_jobs,
     request_cancel,
+    request_pause,
+    request_resume,
     sync_project,
 )
 from maruvan_core.cite import CITE_FORMATS, as_bibtex, as_csl, as_text, citation, render
@@ -120,6 +122,7 @@ from maruvan_core.trash import (
     TrashItem,
     find_items,
     list_trash,
+    partial_captures,
     purge,
     restore,
     trash_capture,
@@ -1376,24 +1379,83 @@ def jobs_watch(
 @jobs_app.command("cancel")
 def jobs_cancel(
     job_id: Annotated[str, typer.Argument(help="Job id (job_...).")],
+    discard: Annotated[
+        bool,
+        typer.Option(
+            "--discard",
+            help="Move what the run saved to the trash instead of keeping it for a resume.",
+        ),
+    ] = False,
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Stop a job, from any process or computer that shares the storage (FR-JOB-05).
 
-    A queued job is cancelled at once. The run of a running job sees the request at its
-    next heartbeat, within 10 s, and stops as on Ctrl+C: a resumable capture keeps its
-    state, and the same command continues it. Exit code 6 when the job has ended.
+    A queued or paused job is cancelled at once. The run of a running job sees the request
+    at its next heartbeat, within 10 s, and stops as on Ctrl+C: a resumable capture keeps
+    its state, and the same command continues it. With --discard the partial capture goes
+    to the trash instead (FR-JOB-14). Exit code 6 when the job has ended.
     """
+    root = Storage(storage or default_storage_root())
+    trashed: list[TrashItem] = []
     with _catalog(storage, json_output) as catalog:
-        document = request_cancel(catalog, job_id)
+        document = request_cancel(catalog, job_id, discard=discard)
+    if discard and document["state"] == "cancelled" and document.get("project"):
+        # nobody runs it: the partial capture kept for it goes to the trash now
+        project_dir = root.project_dir(document["collection"] or "default", document["project"])
+        try:
+            trashed = [trash_capture(root, path) for path in partial_captures(project_dir)]
+        except MaruvanError as exc:
+            raise _fail(exc, json_output) from None
     if json_output:
-        _print_json(document)
+        _print_json({**document, "trashed": [item.to_dict() for item in trashed]})
         return
     if document["state"] == "cancelled":
         typer.echo(f"cancelled: {job_id}")
+        for item in trashed:
+            typer.echo(f"moved to the trash: {item.original}, id {item.id}")
     else:
-        typer.echo(f"cancel requested: {job_id}; its run stops within about 10 s")
+        later = " and moves its partial capture to the trash" if discard else ""
+        typer.echo(f"cancel requested: {job_id}; its run stops within about 10 s{later}")
+
+
+@jobs_app.command("pause")
+def jobs_pause(
+    job_id: Annotated[str, typer.Argument(help="Job id (job_...).")],
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Pause a job (FR-JOB-14): a queued one at once; a running one stops at its next
+    heartbeat, within 10 s, as on Ctrl+C, and a resumable capture keeps its state. `maruvan
+    jobs resume` queues it again. Exit code 6 when the job is not queued or running.
+    """
+    with _catalog(storage, json_output) as catalog:
+        document = request_pause(catalog, job_id)
+    if json_output:
+        _print_json(document)
+        return
+    if document["state"] == "paused":
+        typer.echo(f"paused: {job_id}; `maruvan jobs resume {job_id}` queues it again")
+    else:
+        typer.echo(f"pause requested: {job_id}; its run stops within about 10 s")
+
+
+@jobs_app.command("resume")
+def jobs_resume(
+    job_id: Annotated[str, typer.Argument(help="Job id (job_...).")],
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Queue a paused job again (FR-JOB-14). `maruvan worker` runs it, and a resumable
+    capture continues where it stopped. Exit code 6 when the job is not paused.
+    """
+    root = storage or default_storage_root()
+    with _catalog(storage, json_output) as catalog:
+        document = request_resume(catalog, job_id, root)
+    if json_output:
+        _print_json(document)
+        return
+    typer.echo(f"queued again: {job_id}; `maruvan worker` runs it")
 
 
 @app.command("worker")

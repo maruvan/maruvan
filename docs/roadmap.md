@@ -123,6 +123,9 @@ In the development version already:
 - **One rate per host** for all captures of the computer: workers, MCP servers and
   terminals take turns for a host. See
   [Storage and environment](reference/storage-and-environment.md).
+- **Pause and resume of jobs**: `maruvan jobs pause` and `jobs resume`, and
+  `jobs cancel --discard` sends the partial capture to the trash. See
+  [Command line](reference/cli.md#maruvan-jobs-pause).
 - **Renaming projects**: `maruvan project rename` keeps the id and the captures, and a
   file with the old name stops with the new one. See
   [Command line](reference/cli.md#maruvan-project-rename).
@@ -139,8 +142,8 @@ In the development version already:
 
 Planned:
 
-- Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
-  `awaiting_input`, the project `limits` section, benchmarks and CI on three systems.
+- Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): `awaiting_input`,
+  the project `limits` section, benchmarks and CI on three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.
 - Installing and updating external tools: `maruvan tools install|update`.

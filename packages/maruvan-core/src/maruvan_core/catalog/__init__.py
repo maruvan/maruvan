@@ -18,6 +18,8 @@ from .jobs import (
     owner,
     page_jobs,
     request_cancel,
+    request_pause,
+    request_resume,
     settle,
 )
 
@@ -42,6 +44,8 @@ __all__ = [
     "record_run",
     "rename_project_jobs",
     "request_cancel",
+    "request_pause",
+    "request_resume",
     "settle",
     "sync_project",
 ]

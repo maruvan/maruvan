@@ -13,6 +13,7 @@ the catalog follows each move; the search index drops and finds captures by itse
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -81,11 +82,12 @@ class TrashItem:
         }
 
 
-def trash_capture(storage: Storage, capture_dir: Path) -> TrashItem:
-    """Move a capture of the storage, finished or interrupted, into the trash."""
+def trash_capture(storage: Storage, capture_dir: Path, *, locked: bool = False) -> TrashItem:
+    """Move a capture of the storage, finished or interrupted, into the trash; ``locked``
+    when the caller holds the lock of the project already (a run that discards)."""
     capture_dir = capture_dir.resolve()
     project_dir = _project_of(storage, capture_dir)
-    with Storage.lock(project_dir):
+    with contextlib.nullcontext() if locked else Storage.lock(project_dir):
         if not capture_dir.is_dir():
             raise UsageError(f"{capture_dir} is not there any more")
         project_id, project_name, collection = _project_info(project_dir)
@@ -99,6 +101,14 @@ def trash_capture(storage: Storage, capture_dir: Path) -> TrashItem:
             collection=collection,
             capture_id=_capture_id(capture_dir),
         )
+
+
+def partial_captures(project_dir: Path) -> list[Path]:
+    """Interrupted captures of a project, kept for a resume."""
+    folder = project_dir / "captures"
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.glob("*.partial") if p.is_dir())
 
 
 def trash_project(storage: Storage, project_dir: Path) -> TrashItem:

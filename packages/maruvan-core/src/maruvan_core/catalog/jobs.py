@@ -29,6 +29,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Connection, Row, and_, desc, func, insert, or_, select, update
@@ -49,7 +50,19 @@ HEARTBEAT = 10.0
 PROGRESS_EVERY = 5.0
 """Seconds between progress records of a job (spec 4.3)."""
 EVENTS_SHOWN = 50
-STATES = ("queued", "running", "completed", "partial", "failed", "cancelled", "interrupted")
+STATES = (
+    "queued",
+    "running",
+    "completed",
+    "partial",
+    "failed",
+    "cancelled",
+    "paused",
+    "interrupted",
+)
+STOP_MODES = ("pause", "discard")
+"""How a requested stop ends a job: ``pause`` (the job is ``paused`` and ``resume`` queues it
+again) or ``discard`` (cancelled, its partial capture moved to the trash) (FR-JOB-14)."""
 ACTIVE = ("queued", "running")
 KINDS = ("capture",)
 ORIGINS = ("run", "queue", "mcp")
@@ -279,7 +292,8 @@ def settle(
         values: dict[str, Any] | None = None
         unfinished = row.state == "running" and row.lease_owner == holder
         cancelled = cancelled or row.cancel_requested_at is not None
-        requeue = row.origin == "queue"
+        paused = row.stop_mode == "pause"
+        requeue = row.origin == "queue" and not paused
         if requeue and stopped and not cancelled and (unfinished or row.state == "cancelled"):
             values = {
                 "state": "queued",
@@ -294,7 +308,7 @@ def settle(
             }
         elif unfinished:
             values = {
-                "state": _state_of(exit_code, cancelled),
+                "state": "paused" if paused and exit_code != 0 else _state_of(exit_code, cancelled),
                 "exit_code": exit_code,
                 "message": message,
                 "finished_at": now,
@@ -448,8 +462,59 @@ def _with_path(row: Row[Any]) -> dict[str, Any]:
     return {**job_dict(row), "capture_path": row.package_path}
 
 
-def request_cancel(catalog: Catalog, job_id: str) -> dict[str, Any]:
-    """Mark a job to stop (FR-JOB-05); its owner stops it at the next heartbeat."""
+def request_cancel(catalog: Catalog, job_id: str, *, discard: bool = False) -> dict[str, Any]:
+    """Mark a job to stop (FR-JOB-05); its owner stops it at the next heartbeat.
+
+    With ``discard``, the partial capture of the run goes to the trash instead of being kept
+    for a resume (FR-JOB-14). A queued or paused job ends at once."""
+    now = utc_now()
+    with catalog.write() as conn:
+        reap(conn, now)
+        row = conn.execute(select(jobs).where(jobs.c.id == job_id)).first()
+        if row is None:
+            raise UsageError(f"no job {job_id!r} in the catalog {catalog.path}")
+        if row.state not in (*ACTIVE, "paused"):
+            raise ConflictError(
+                f"job {job_id} is {row.state}: only a queued, running or paused job is cancelled"
+            )
+        mode = "discard" if discard else None
+        if row.state in ("queued", "paused"):
+            # nobody runs it now: it ends here
+            conn.execute(
+                update(jobs)
+                .where(jobs.c.id == job_id)
+                .values(
+                    state="cancelled",
+                    cancel_requested_at=now,
+                    stop_mode=mode,
+                    finished_at=now,
+                    message=f"cancelled while {row.state}"
+                    if row.state == "paused"
+                    else "cancelled before it started",
+                    lease_owner=None,
+                    lease_expires_at=None,
+                )
+            )
+            _event(conn, job_id, "state", None, {"state": "cancelled"}, now)
+        elif row.cancel_requested_at is None or (discard and row.stop_mode != "discard"):
+            conn.execute(
+                update(jobs)
+                .where(jobs.c.id == job_id)
+                .values(cancel_requested_at=row.cancel_requested_at or now, stop_mode=mode)
+            )
+            what = (
+                "cancel requested, the partial capture to the trash"
+                if discard
+                else ("cancel requested")
+            )
+            _event(conn, job_id, "log", "info", {"message": what}, now)
+        row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
+    return job_dict(row)
+
+
+def request_pause(catalog: Catalog, job_id: str) -> dict[str, Any]:
+    """Pause a job (FR-JOB-14): a queued one at once, a running one at its next heartbeat,
+    where it stops as on a cancel and keeps its resumable state; ``resume`` queues it again."""
     now = utc_now()
     with catalog.write() as conn:
         reap(conn, now)
@@ -458,26 +523,74 @@ def request_cancel(catalog: Catalog, job_id: str) -> dict[str, Any]:
             raise UsageError(f"no job {job_id!r} in the catalog {catalog.path}")
         if row.state not in ACTIVE:
             raise ConflictError(
-                f"job {job_id} is {row.state}: only a queued or running job is cancelled"
+                f"job {job_id} is {row.state}: only a queued or running job is paused"
             )
         if row.state == "queued":
-            # nobody runs it yet: it ends here
             conn.execute(
                 update(jobs)
                 .where(jobs.c.id == job_id)
                 .values(
-                    state="cancelled",
-                    cancel_requested_at=now,
-                    finished_at=now,
-                    message="cancelled before it started",
+                    state="paused",
+                    stop_mode="pause",
+                    message="paused before it started",
                     lease_owner=None,
                     lease_expires_at=None,
                 )
             )
-            _event(conn, job_id, "state", None, {"state": "cancelled"}, now)
+            _event(conn, job_id, "state", None, {"state": "paused"}, now)
         elif row.cancel_requested_at is None:
-            conn.execute(update(jobs).where(jobs.c.id == job_id).values(cancel_requested_at=now))
-            _event(conn, job_id, "log", "info", {"message": "cancel requested"}, now)
+            conn.execute(
+                update(jobs)
+                .where(jobs.c.id == job_id)
+                .values(cancel_requested_at=now, stop_mode="pause")
+            )
+            _event(conn, job_id, "log", "info", {"message": "pause requested"}, now)
+        row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
+    return job_dict(row)
+
+
+def request_resume(catalog: Catalog, job_id: str, root: Path) -> dict[str, Any]:
+    """Queue a paused job again (FR-JOB-14). ``maruvan worker`` runs it and a resumable
+    capture continues; a paused direct run or MCP capture runs from the stored project."""
+    now = utc_now()
+    with catalog.write() as conn:
+        row = conn.execute(select(jobs).where(jobs.c.id == job_id)).first()
+        if row is None:
+            raise UsageError(f"no job {job_id!r} in the catalog {catalog.path}")
+        if row.state != "paused":
+            raise ConflictError(f"job {job_id} is {row.state}: only a paused job is resumed")
+        if row.origin == "queue" and row.options_json:
+            options = _resumed(row.options_json)
+        else:
+            stored = (
+                root
+                / "collections"
+                / str(row.collection or "default")
+                / "projects"
+                / str(row.project_name)
+                / "project.yaml"
+            )
+            if not stored.is_file():
+                raise ConflictError(f"the project of job {job_id} is not in the storage: {stored}")
+            options = {"target": str(stored)}
+        conn.execute(
+            update(jobs)
+            .where(jobs.c.id == job_id)
+            .values(
+                state="queued",
+                origin="queue",
+                options_json=options,
+                cancel_requested_at=None,
+                stop_mode=None,
+                exit_code=None,
+                finished_at=None,
+                capture_id=None,
+                lease_owner=None,
+                lease_expires_at=None,
+                message="resumed; `maruvan worker` runs it",
+            )
+        )
+        _event(conn, job_id, "state", None, {"state": "queued", "resumed": True}, now)
         row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
     return job_dict(row)
 
@@ -503,6 +616,7 @@ def job_dict(row: Row[Any]) -> dict[str, Any]:
         "lease_owner": data["lease_owner"],
         "lease_expires_at": _iso(data["lease_expires_at"]),
         "cancel_requested_at": _iso(data["cancel_requested_at"]),
+        "stop_mode": data.get("stop_mode"),
         "created_at": _iso(data["created_at"]),
         "started_at": _iso(data["started_at"]),
         "finished_at": _iso(data["finished_at"]),
@@ -542,6 +656,8 @@ class JobRecorder:
         self.owner = owner()
         self.on_cancel = on_cancel
         self.cancel_requested = False
+        self.stop_mode: str | None = None
+        """``pause`` or ``discard`` when the stop asked for one (FR-JOB-14)."""
         self.broken: str | None = None
         self._heartbeat = HEARTBEAT if heartbeat is None else heartbeat
         self._lease = LEASE if lease is None else lease
@@ -651,7 +767,7 @@ class JobRecorder:
         if self.broken is not None:
             return
         if self.cancel_requested and state != "completed":
-            state = "cancelled"
+            state = "paused" if self.stop_mode == "pause" else "cancelled"
         now = utc_now()
         try:
             with self.catalog.write() as conn:
@@ -737,11 +853,12 @@ class JobRecorder:
                     update(jobs)
                     .where(jobs.c.id == self.job_id, jobs.c.lease_owner == self.owner)
                     .values(lease_expires_at=now + dt.timedelta(seconds=self._lease))
-                    .returning(jobs.c.cancel_requested_at)
+                    .returning(jobs.c.cancel_requested_at, jobs.c.stop_mode)
                 ).first()
                 if row is None:
                     raise _LeaseLost(f"job {self.job_id} is no longer held by this process")
                 cancel = row.cancel_requested_at is not None
+                self.stop_mode = row.stop_mode
         if cancel and not self.cancel_requested:
             self.cancel_requested = True
             if self.on_cancel is not None:
