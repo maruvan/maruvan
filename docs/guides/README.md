@@ -1,5 +1,7 @@
 # Guides
 
+[Русская версия](../ru/guides/README.md)
+
 Task-oriented pages: one per kind of source, plus pages for logins, long captures, export
 and automation. Each guide says which strategy to choose, shows a project file, the options
 that matter and what ends up in the capture package.

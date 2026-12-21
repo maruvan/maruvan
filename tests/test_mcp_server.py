@@ -115,7 +115,7 @@ async def wait_job(client: Client, job_id: str, timeout: float = 60) -> dict[str
     deadline = time.monotonic() + timeout
     while True:
         status = await call(client, "job_status", job_id=job_id, wait_seconds=5)
-        if status["state"] != "running" or time.monotonic() > deadline:
+        if status["state"] not in ("queued", "running") or time.monotonic() > deadline:
             return status
 
 
@@ -341,7 +341,9 @@ def test_fr_agt_23_question_waits_for_a_late_answer(
             plan = await call(c, "run_project", project="report", dry_run=True)
             with pytest.raises(MCPError, match="expired requestState"):
                 await c.call_tool("run_project", {"project": "report", "plan_id": plan["plan_id"]})
-            assert (await call(c, "list_jobs"))["total"] == 0
+            # no new job; the one of the first server stays in the catalog (ADR-0032)
+            listed = await call(c, "list_jobs")
+            assert [i["job_id"] for i in listed["items"]] == [started["job_id"]]
 
     anyio.run(scenario)
 

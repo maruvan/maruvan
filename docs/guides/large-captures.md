@@ -1,5 +1,7 @@
 # Interrupted and large captures
 
+[Русская версия](../ru/guides/large-captures.md)
+
 A big site, a bucket with millions of keys or a channel with years of messages takes hours
 or days. This page covers how to estimate a capture, stop and resume it, limit it, look
 inside a running crawl and keep big files manageable.
@@ -13,7 +15,8 @@ maruvan run project.yaml --dry-run
 `--dry-run` downloads nothing and prints the plan as JSON: the project, the strategy, an
 estimate where the strategy can make one (pages from sitemaps, files and bytes of an
 export) and warnings. For `web.site.http` the plan includes the crawl rules after expansion:
-scope, hosts, ignore sets, robots policy and limits.
+scope, hosts, ignore sets, robots policy and limits. When the estimate in bytes does not
+fit on the disk of the storage above its reserve, the plan warns.
 
 ## Stop and resume
 
@@ -112,6 +115,18 @@ yet: set limits in `strategy.options`. See the
 
 `web.site.http` also pauses while free memory is below `min_free_memory` (default 200 MB;
 `0` turns the check off), and the import strategies check free disk space before they copy.
+
+### A disk that runs low
+
+Every capture keeps a reserve free on the disk of its package: the larger of 5 GB and 5%
+of the disk (FR-JOB-09). It does not start below the reserve, and when the disk runs low
+while it runs, before a request, while a large file arrives or before an external tool
+starts, it pauses: a `wait` event, the job state `waiting`, and a check every 30 seconds.
+Once there is space again, the capture goes on by itself. To stop instead, press Ctrl+C;
+the same command continues a resumable capture later.
+
+`MARUVAN_MIN_FREE_SPACE` sets another reserve, such as `2GB` for a small disk; `0` turns
+the check off. See [Storage and environment](../reference/storage-and-environment.md).
 
 ## Look inside the crawl queue
 

@@ -1,5 +1,7 @@
 # Telegram
 
+[Русская версия](../ru/guides/telegram.md)
+
 Two strategies save Telegram:
 
 - `telegram.channel.preview` saves a public channel **without a Telegram account**. It
@@ -179,7 +181,8 @@ yourself.
   saves text only) and `max_media_bytes` (default 100 MB).
 - `join_invite`: for an invite link to a chat you are not in. The account joins the chat,
   and its members can see that. Without it, the run stops with exit code 4; the dry run
-  shows the chat title without joining.
+  shows the chat title without joining. The invite hash is the key to the chat: it stays
+  in your project file and is masked everywhere else, in events and in the package.
 - `incremental`: the next run saves only messages newer than the last capture.
 - `batch_delay` (default 1 s) and `max_flood_wait` (default 3600 s), see below.
 

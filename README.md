@@ -1,5 +1,7 @@
 # Maruvan
 
+[Русская версия](README.ru.md)
+
 > *Sinome maruvan ar Hildinyar tenn' Ambar-metta* —
 > "Here I and my heirs shall abide until the end of the world."
 
@@ -230,6 +232,8 @@ see [installation](docs/getting-started/installation.md). The full walk-through 
 [quickstart](docs/getting-started/quickstart.md).
 
 ## Documentation
+
+The documentation is also [in Russian](docs/ru/README.md).
 
 | | |
 |---|---|

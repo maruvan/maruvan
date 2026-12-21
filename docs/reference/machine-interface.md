@@ -1,5 +1,7 @@
 # Machine interface
 
+[Русская версия](../ru/reference/machine-interface.md)
+
 Maruvan is meant to be driven by scripts, CI jobs and AI agents as much as by people. This
 page is the contract they can rely on: JSON output, the event stream, exit codes, the
 self-description and the JSON Schemas. Changes to any of them go together with the schemas
@@ -63,12 +65,28 @@ may be added; ignore the ones you do not know.
 | `progress` | Work advanced | `phase`, `done`, `total`, `bytes`, `current` |
 | `warning` | Something to look at; the run goes on | `message` |
 | `error` | An item or the run failed | `message` |
-| `wait` | A pause: `Retry-After`, a lagging wiki database, a reconnect, low memory | `seconds` (required) |
+| `wait` | A pause: `Retry-After`, a lagging wiki database, a reconnect, low memory, a disk below its reserve (then also `state` `waiting`, and `running` when the capture goes on) | `seconds` (required) |
 | `blocked` | The source blocks requests or limits them hard. Reserved: the current strategies end such a run with exit code 7 instead | `message` |
 | `awaiting_input` | User input is needed. Reserved for interactive logins | `message` |
 | `state` | The job changed state | `state` (required): `queued`, `running`, `paused`, `waiting`, `awaiting_input`, `completed`, `partial`, `failed`, `cancelled` |
 | `log` | A log record: `info` milestones, `debug` details. A closed WARC segment comes as a `log` event with `data.warc_segment` (path, size, sha256) | `level`, `message`, `data` |
 | `finished` | The run ended | `exit_code` (required), `state` |
+
+### The job log in the package
+
+Every capture keeps the events of its runs in `data/logs/maruvan.jsonl`, one event per
+line in the same schema (FR-JOB-10). It has the events from the start of the run, before
+the package opened, up to the sealing of the package, so the bag manifests cover it:
+
+- `debug` messages are left out: they come per request;
+- `progress` is kept once every 10 seconds per phase, plus the last event of each phase;
+- secret URL parameters and URL passwords are masked, the capture folder becomes
+  `<capture>` and the home folder `~`, as in the logs of external tools;
+- the final `finished` event comes after the sealing and is not in the log; the status is
+  in the manifest. A partial capture kept for a resume gets the `error` and `finished`
+  events of the stopped run, and the next run appends to the same file.
+
+The manifest lists the file with the role `log`.
 
 ## Exit codes
 

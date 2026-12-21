@@ -1,5 +1,7 @@
 # Writing a strategy
 
+[Русская версия](../ru/development/writing-a-strategy.md)
+
 A *strategy* is one way to save one kind of resource: a website by HTTP crawl, a wiki
 through its API, a public S3 bucket by listing. Built-in strategies live in
 `packages/maruvan-strategies/`. A third-party strategy is the same kind of class in its own
@@ -74,7 +76,7 @@ class FileHttp:
 |---|---|
 | `id` | Dotted lowercase id, `<family>.<platform>.<method>` style: `web.site.http`, `wiki.mediawiki.api`, `storage.s3.public`. It must match `^[a-z0-9_]+(\.[a-z0-9_]+)+$` (the `describe` schema). Projects refer to it in `strategy.id` |
 | `version` | Version of the strategy, recorded in `maruvan.json` and in WARC `warcinfo`. The project field `strategy.version` is accepted by the schema but not checked yet |
-| `title`, `description` | Human texts in Russian (`ru`) and English (`en`). The English ones go into the [strategy reference](../reference/strategies.md) |
+| `title`, `description` | Human texts in Russian (`ru`) and English (`en`). The English ones go into the [strategy reference](../reference/strategies.md), the Russian ones into [its translation](../ru/reference/strategies.md) |
 | `resource_types` | Resource types the strategy can save. A type also covers its subtypes: `website` applies to `website.wordpress` |
 | `capabilities` | A subset of `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Declare only what the strategy really does: `resumable` changes how the runner treats an interrupted capture |
 | `experimental` | `True` when options or output may still change |
@@ -189,6 +191,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `resume` | `True` when the runner reopened an interrupted capture: load your state from `package.tmp` and continue |
 | `credentials` | Only the credentials the project lists: `browser_profile(ref)`, `client_certs()`. A reference that the project does not list is refused |
 | `network` | The project's `network` section, for settings such as `per_host_rps` and `robots_policy` |
+| `disk_guard` | Pauses the job while the disk of the package is below its reserve (FR-JOB-09). Requests of `http` and external tools wait on it already; a strategy that writes much without them, such as an import, can `await ctx.disk_guard.wait()` between files |
 | `project_dir` | Folder of the project file: resolve relative paths in options against it |
 | `project_id`, `capture_id` | Ids for entities and `raw_ref` |
 

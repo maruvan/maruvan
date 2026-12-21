@@ -3,6 +3,8 @@
 
 # Strategy reference
 
+[Русская версия](../ru/reference/strategies.md)
+
 Every built-in strategy with its resource types, capabilities and options. The options go
 under `strategy.options` in [`project.yaml`](project-file.md) or into
 `maruvan project new --set KEY=VALUE`. Sizes accept a number of bytes or a string such as
