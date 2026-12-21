@@ -42,6 +42,14 @@ All notable changes to Maruvan are recorded here. The format follows
   with the `mcp` extra; until the release, try it from a checkout with
   `claude --plugin-dir integrations/agent/plugin`. See
   [the plugin README](integrations/agent/plugin/README.md).
+- `maruvan mcp --transport http`: the MCP server on a loopback address (`--host`, `--port`,
+  6786 by default), for clients that share one server; its captures go on between client
+  sessions (FR-AGT-20). Every request needs the random token of the run, kept in a file
+  only the user can read (`--token-file`) and removed on stop; `Host` and `Origin` are
+  checked against DNS rebinding and web pages. `--print-headers` prints the header for the
+  `headersHelper` of Claude Code. See [MCP over HTTP](docs/reference/mcp.md#over-http).
+- MCP tool `list_jobs`: the captures started by the server, the newest first, in pages
+  that do not shift while jobs start and end.
 - **Catalog** of the storage, `maruvan.db` ([ADR-0032](docs/adr/0032-catalog-and-jobs.md),
   FR-JOB-01, FR-JOB-02, FR-JOB-05, FR-JOB-13, FR-STO-08): SQLite through SQLAlchemy 2 with
   Alembic migrations, holding projects, captures and jobs. Every `maruvan run` that

@@ -79,9 +79,10 @@ limits of the strategy options), and crawls of about a million URLs are not guar
 
 In the development version already:
 
-- **MCP server** `maruvan mcp` over stdio ([ADR-0028](adr/0028-mcp-server.md)): describe,
-  detect, projects, dry runs and captures as jobs after the user's confirmation, verify
-  and export. See [MCP server](reference/mcp.md).
+- **MCP server** `maruvan mcp` over stdio, or over HTTP on a local address with a token
+  of the run ([ADR-0028](adr/0028-mcp-server.md)): describe, detect, projects, dry runs
+  and captures as jobs after the user's confirmation, verify and export. See
+  [MCP server](reference/mcp.md).
 - **Claude Code plugin** `maruvan` ([ADR-0029](adr/0029-claude-code-plugin.md)): the skill,
   the MCP server and the `/maruvan:archive`, `/maruvan:archive-status` and
   `/maruvan:archive-search` commands. See
@@ -109,7 +110,6 @@ In the development version already:
 
 Planned:
 
-- A local HTTP transport for the MCP server.
 - A skill archive for Claude.ai.
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects, one

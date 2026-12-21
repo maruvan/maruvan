@@ -68,12 +68,16 @@ unless asked.
   `from __future__ import annotations` because the run confirmation is an
   `Annotated[..., Resolve(closure)]`; `jobs.py` runs captures as
   `python -m maruvan_cli run --json --progress json` processes and cancels them with
-  SIGTERM. A run needs a dry run `plan_id` of the unchanged file and the user's yes through
-  elicitation. The captures are jobs of origin `mcp` in the catalog: `run_project` queues
-  one through `RunRequest(queue_for=holder)`, the server claims it by id under the limit
-  shared with `maruvan worker`, and `job_status`/`list_jobs` read the catalog. Tests
-  (`tests/test_mcp_server.py`, `tests/test_mcp_jobs.py`) use the SDK client in process, in
-  both protocol eras, and real capture processes against `tests/http_server.py`.
+  SIGTERM; `http.py` is the local Streamable HTTP transport (`--transport http`): loopback
+  only, a random token per run in a 0600 file, Host, Origin and token checked by its own
+  ASGI layer, `--print-headers` for a headers helper. A run needs a dry run `plan_id` of
+  the unchanged file and the user's yes through elicitation. The captures are jobs of
+  origin `mcp` in the catalog: `run_project` queues one through
+  `RunRequest(queue_for=holder)`, the server claims it by id under the limit shared with
+  `maruvan worker`, and `job_status`/`list_jobs` read the catalog; over HTTP they live
+  until the server stops. Tests (`tests/test_mcp_server.py`, `tests/test_mcp_jobs.py`) use
+  the SDK client in process, in both protocol eras, real capture processes against
+  `tests/http_server.py`, and a real `maruvan mcp --transport http` process on a free port.
 - `integrations/agent/` — `skill/` is the `maruvan` agent skill (Agent Skills format, English;
   `SKILL.md`, `references/` per resource class, `examples/`), `evals/evals.yaml` the AC-18 test
   requests (kept outside `skill/`). The skill reads strategies and options from `describe`,
