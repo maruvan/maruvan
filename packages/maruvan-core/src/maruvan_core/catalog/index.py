@@ -63,6 +63,45 @@ def record_run(
             _upsert(conn, captures, capture)
 
 
+def sync_project(catalog: Catalog, root: Path, project_dir: Path) -> None:
+    """Bring a project and its captures in the catalog in line with its folder after
+    captures left it or came back (the trash, FR-STO-09); jobs stay."""
+    now = utc_now()
+    project = project_row(root, project_dir, now)
+    rows = []
+    for capture_dir in _capture_dirs(project_dir):
+        try:
+            rows.append(capture_row(root, capture_dir, project["id"]))
+        except _Skip:
+            continue
+    with catalog.write() as conn:
+        _ensure_collection(conn, project["collection_id"], now)
+        latest = _latest_capture(project_dir)
+        project.update(latest or {"last_capture_at": None})
+        _upsert(conn, projects, project)
+        present = {row["id"] for row in rows}
+        stale = select(captures.c.id).where(captures.c.project_id == project["id"])
+        for (capture_id,) in conn.execute(stale).all():
+            if capture_id not in present:
+                conn.execute(delete(captures).where(captures.c.id == capture_id))
+        job_of = {
+            capture_id: job_id
+            for job_id, capture_id in conn.execute(
+                select(jobs.c.id, jobs.c.capture_id).where(jobs.c.capture_id.in_(present))
+            )
+        }
+        for row in rows:
+            row["job_id"] = job_of.get(row["id"])
+            _upsert(conn, captures, row)
+
+
+def forget_project(catalog: Catalog, project_id: str) -> None:
+    """Take a project and its captures out of the catalog (moved to the trash); jobs stay."""
+    with catalog.write() as conn:
+        conn.execute(delete(captures).where(captures.c.project_id == project_id))
+        conn.execute(delete(projects).where(projects.c.id == project_id))
+
+
 def rebuild(catalog: Catalog, root: Path) -> dict[str, Any]:
     """Build ``projects`` and ``captures`` again from the folders; jobs stay."""
     now = utc_now()

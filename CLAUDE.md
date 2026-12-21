@@ -119,6 +119,10 @@ Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, inte
 Free disk space (`diskspace.py`, FR-JOB-09): `DiskGuard` pauses a capture below a reserve of
 max(5 GB, 5%) (`MARUVAN_MIN_FREE_SPACE`, `0` in tests); `HttpSession`, tools and
 `ctx.disk_guard` wait on it, and the dry run warns when the estimate does not fit.
+Trash (`trash.py`, FR-STO-09): `captures delete` and `project delete` move folders under
+the project lock to `<storage>/trash/<deleted>-<id>/` with `maruvan-trash.json`;
+`trash restore` moves them back, `trash empty` deletes after a confirmation (`--yes`
+without a terminal); the catalog follows through `sync_project` and `forget_project`.
 Plugins (`registry.py`, FR-PLG-02..04): each declares `plugin_api` (0.1 when missing),
 checked against `PLUGIN_API_VERSION` and `OLDEST_PLUGIN_API`; an incompatible one is
 disabled with the reason (`maruvan plugins list`, `describe`). Strategies declare

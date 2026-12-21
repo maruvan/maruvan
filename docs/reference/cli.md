@@ -520,6 +520,102 @@ maruvan captures queue example-org --group-by prefix
 | `--storage DIR`, `--collection NAME` | Where to look |
 | `--json` | Machine-readable output |
 
+## maruvan captures delete
+
+Move captures to the trash of the storage. New in the development version of 0.2
+(FR-STO-09).
+
+```bash
+maruvan captures delete cap_01JDX0A1B2C3D4E5F6G7H8J9KM
+maruvan captures delete ~/maruvan/storage/collections/default/projects/example-org/captures/20261127T100005Z-cap_01JDX0A1B2C3D4E5F6G7H8J9KM.partial
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `CAPTURE...` | Capture ids (`cap_...`) or capture folders, finished or interrupted. A project name is refused: `maruvan project delete` moves a whole project |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `trashed`: each item as in `trash list` |
+
+The package moves as it is to `<storage>/trash/<deleted>-<capture id>/`, with
+`maruvan-trash.json` beside it: where it was, when it was deleted, its size. Nothing is
+deleted for good until you run [`maruvan trash empty`](#maruvan-trash-empty). A capture of a
+project that runs now is refused with exit code 6. The catalog follows the move, and
+searches stop finding the capture.
+
+## maruvan project delete
+
+Move a project with all its captures to the trash of the storage (FR-STO-09).
+
+```bash
+maruvan project delete example-org
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | Project name |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `trashed`: the item as in `trash list` |
+
+Your own project file outside the storage is not touched: running it again makes a new
+project. A project that runs now is refused with exit code 6. The history of its jobs stays
+in the catalog.
+
+## maruvan trash list
+
+List the trash: each item with its id, kind (`capture` or `project`), where it was, its
+size and when it was deleted (FR-STO-09).
+
+```bash
+maruvan trash list
+```
+
+| Option | Meaning |
+|---|---|
+| `--storage DIR` | Storage root |
+| `--json` | `items` (`id`, `kind`, `path`, `original`, `deleted_at`, `expires_at`, `expired`, `bytes`, `files`, `project_id`, `project_name`, `collection`, `capture_id`) and `bytes`, the total |
+
+An item is `expired` once it has been in the trash for 30 days. Maruvan never deletes it by
+itself: `maruvan trash empty --expired` does, when you ask.
+
+## maruvan trash restore
+
+Move items of the trash back where they were (FR-STO-09).
+
+```bash
+maruvan trash restore cap_01JDX0A1B2C3D4E5F6G7H8J9KM
+maruvan trash restore example-org
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `ITEM...` | Trash ids, capture ids, project ids, or names of deleted projects |
+| `--storage DIR` | Storage root |
+| `--json` | `restored`: each item with its new `path` |
+
+A place that is taken again, such as a new project of the same name, is refused with exit
+code 6. A capture needs its project in the storage: restore the project first.
+
+## maruvan trash empty
+
+Delete items of the trash for good (FR-STO-09). This cannot be undone.
+
+```bash
+maruvan trash empty --expired
+maruvan trash empty 20261221T074522Z-cap_01JDX0A1B2C3D4E5F6G7H8J9KM --yes
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `ITEM...` | Only these items; all items by default |
+| `--expired` | Only items kept for 30 days or longer |
+| `--yes` | Delete without asking |
+| `--storage DIR` | Storage root |
+| `--json` | `deleted` (ids) and `bytes` freed; without `--yes`, exit code 2 with `message`, `items` and `bytes` |
+
+In a terminal the command lists the items and asks to confirm their count and size.
+Without a terminal, or with `--json`, it deletes nothing, prints what it would delete and
+exits with code 2 until you run it again with `--yes` (FR-AGT-08).
+
 ## maruvan verify
 
 Check captures against their BagIt manifests: the sha256 of every payload and tag file,

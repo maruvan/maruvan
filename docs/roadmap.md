@@ -123,6 +123,9 @@ In the development version already:
 - **One rate per host** for all captures of the computer: workers, MCP servers and
   terminals take turns for a host. See
   [Storage and environment](reference/storage-and-environment.md).
+- A **trash**: `maruvan captures delete` and `project delete` move to `trash/`,
+  `trash restore` brings back, and only `trash empty` deletes for good, after a
+  confirmation. See [Command line](reference/cli.md#maruvan-trash-list).
 - **Plugin API versions and permissions**: a plugin names the API it is written for and
   what it does; an incompatible one is disabled with the reason, and a strategy gets only
   the kinds of credentials it declares. See
@@ -134,7 +137,7 @@ In the development version already:
 Planned:
 
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
-  `awaiting_input`, the project `limits` section, a trash and renaming of projects,
+  `awaiting_input`, the project `limits` section, renaming of projects,
   benchmarks and CI on three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.

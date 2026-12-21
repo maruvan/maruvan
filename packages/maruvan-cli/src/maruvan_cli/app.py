@@ -37,10 +37,12 @@ from maruvan_core.catalog import STATES as JOB_STATES
 from maruvan_core.catalog import (
     Catalog,
     events_after,
+    forget_project,
     get_job,
     list_jobs,
     rebuild,
     request_cancel,
+    sync_project,
 )
 from maruvan_core.cite import CITE_FORMATS, as_bibtex, as_csl, as_text, citation, render
 from maruvan_core.crawlstate import find_crawl, read_queue
@@ -112,6 +114,15 @@ from maruvan_core.search import search as search_entities
 from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
 from maruvan_core.transfer import export_project, import_project
+from maruvan_core.trash import (
+    TrashItem,
+    find_items,
+    list_trash,
+    purge,
+    restore,
+    trash_capture,
+    trash_project,
+)
 from maruvan_core.verify import capture_targets, verify_capture
 from maruvan_core.warc import mask_urls_in_text
 from maruvan_strategies import browser as browsers
@@ -168,6 +179,11 @@ jobs_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(jobs_app, name="jobs")
+trash_app = typer.Typer(
+    help="The trash: deleted captures and projects, until you empty it (FR-STO-09).",
+    no_args_is_help=True,
+)
+app.add_typer(trash_app, name="trash")
 plugins_app = typer.Typer(
     help="Plugins: strategies, detectors and crawl hooks of installed packages.",
     no_args_is_help=True,
@@ -909,6 +925,211 @@ def captures_show(
     summary = capture_summary(path)
     for key, value in summary.items():
         typer.echo(f"{key}: {value}")
+
+
+@captures_app.command("delete")
+def captures_delete(
+    captures: Annotated[
+        list[str],
+        typer.Argument(help="Capture ids (cap_...) or capture folders, finished or interrupted."),
+    ],
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Move captures to the trash of the storage (FR-STO-09).
+
+    The package moves as it is to <storage>/trash/, with a record of where it was; `maruvan
+    trash restore` brings it back, and only `maruvan trash empty` deletes it for good. A
+    capture of a project that runs now is refused (exit code 6).
+    """
+    root = Storage(storage or default_storage_root())
+    trashed: list[TrashItem] = []
+    try:
+        for ref in captures:
+            as_path = Path(ref)
+            if as_path.is_dir():
+                capture_dir = as_path
+            elif ref.startswith("cap_"):
+                capture_dir = find_capture(root, ref, collection)
+            else:
+                raise UsageError(
+                    f"{ref!r}: give a capture id (cap_...) or the folder of a capture; "
+                    "`maruvan project delete` moves a whole project"
+                )
+            item = trash_capture(root, capture_dir)
+            trashed.append(item)
+            _sync_catalog(root.root, project_dir=Path(capture_dir).resolve().parent.parent)
+    except MaruvanError as exc:
+        _report_trashed(trashed, json_output)
+        raise _fail(exc, json_output) from None
+    _report_trashed(trashed, json_output, final=True)
+
+
+@project_app.command("delete")
+def project_delete(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Move a project with all its captures to the trash of the storage (FR-STO-09).
+
+    `maruvan trash restore NAME` brings it back. A project that runs now is refused (exit
+    code 6). Your own project file outside the storage is not touched.
+    """
+    root = Storage(storage or default_storage_root())
+    try:
+        item = trash_project(root, find_project(root, name, collection))
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if item.project_id:
+        _sync_catalog(root.root, forget=item.project_id)
+    _report_trashed([item], json_output, final=True)
+
+
+def _report_trashed(items: list[TrashItem], json_output: bool, *, final: bool = False) -> None:
+    if json_output:
+        if final:
+            _print_json({"exit_code": 0, "trashed": [item.to_dict() for item in items]})
+        return
+    for item in items:
+        typer.echo(f"moved to the trash: {item.original} ({human_bytes(item.bytes)}), id {item.id}")
+
+
+def _sync_catalog(
+    root: Path, *, project_dir: Path | None = None, forget: str | None = None
+) -> None:
+    """Keep the catalog in line with a move of the trash; a catalog error only warns."""
+    try:
+        with Catalog.open(root) as catalog:
+            if forget is not None:
+                forget_project(catalog, forget)
+            if project_dir is not None and (project_dir / "project.yaml").is_file():
+                sync_project(catalog, root, project_dir)
+    except Exception as exc:  # the catalog never blocks the trash (ADR-0032)
+        typer.echo(f"warning: the catalog was not updated: {exc}; run `maruvan reindex`", err=True)
+
+
+@trash_app.command("list")
+def trash_list(storage: StorageOption = None, json_output: JsonOption = False) -> None:
+    """List the trash: what each item was, when it was deleted, its size, and whether it has
+    been kept for 30 days (expired)."""
+    items = list_trash(Storage(storage or default_storage_root()))
+    total = sum(item.bytes for item in items)
+    if json_output:
+        _print_json({"items": [item.to_dict() for item in items], "bytes": total})
+        return
+    if not items:
+        typer.echo("the trash is empty", err=True)
+        return
+    for item in items:
+        mark = "  expired" if item.expired() else ""
+        typer.echo(
+            f"{item.id}  {item.kind:7}  {item.original}  {human_bytes(item.bytes)}  "
+            f"deleted {item.to_dict()['deleted_at']}{mark}"
+        )
+    typer.echo(f"{len(items)} items, {human_bytes(total)}", err=True)
+
+
+@trash_app.command("restore")
+def trash_restore(
+    items: Annotated[
+        list[str],
+        typer.Argument(help="Trash ids, capture ids, project ids or names of deleted projects."),
+    ],
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Move items of the trash back where they were (FR-STO-09).
+
+    A place that is taken again (a new project of the same name) is refused with exit code
+    6; a capture needs its project in the storage."""
+    root = Storage(storage or default_storage_root())
+    restored: list[dict[str, Any]] = []
+    try:
+        for item in find_items(root, items):
+            target = restore(root, item)
+            restored.append({**item.to_dict(), "path": str(target)})
+            project_dir = target if item.kind == "project" else target.parent.parent
+            _sync_catalog(root.root, project_dir=project_dir)
+            if not json_output:
+                typer.echo(f"restored: {target}")
+    except MaruvanError as exc:
+        if json_output:
+            _print_json(
+                {"exit_code": int(exc.exit_code), "message": str(exc), "restored": restored}
+            )
+            raise typer.Exit(int(exc.exit_code)) from None
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json({"exit_code": 0, "restored": restored})
+
+
+@trash_app.command("empty")
+def trash_empty(
+    items: Annotated[
+        list[str] | None, typer.Argument(help="Only these items; all of them by default.")
+    ] = None,
+    expired: Annotated[
+        bool, typer.Option("--expired", help="Only items kept for 30 days or longer.")
+    ] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Delete without asking, after reading the count and size.")
+    ] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Delete items of the trash for good, after a confirmation that names their count and
+    size (FR-STO-09). This cannot be undone.
+
+    In a terminal the command asks; without a terminal, or with --json, it stops with exit
+    code 2 and the list until --yes is given (FR-AGT-08).
+    """
+    root = Storage(storage or default_storage_root())
+    try:
+        chosen = find_items(root, items) if items else list_trash(root)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if expired:
+        chosen = [item for item in chosen if item.expired()]
+    total = sum(item.bytes for item in chosen)
+    summary = f"{len(chosen)} items, {human_bytes(total)}"
+    if not chosen:
+        if json_output:
+            _print_json({"exit_code": 0, "deleted": [], "bytes": 0})
+        else:
+            typer.echo("nothing to delete", err=True)
+        return
+    if not yes:
+        asked = not json_output and sys.stdin.isatty() and sys.stderr.isatty()
+        if asked:
+            for item in chosen:
+                typer.echo(f"  {item.id}  {item.original}  {human_bytes(item.bytes)}", err=True)
+        if not asked or not typer.confirm(
+            f"Delete {summary} for good? This cannot be undone", default=False, err=True
+        ):
+            message = f"{summary} would be deleted for good; run again with --yes to delete them"
+            if json_output:
+                _print_json(
+                    {
+                        "exit_code": int(ExitCode.USAGE),
+                        "message": message,
+                        "items": [item.to_dict() for item in chosen],
+                        "bytes": total,
+                    }
+                )
+            else:
+                typer.echo(message, err=True)
+            raise typer.Exit(int(ExitCode.USAGE))
+    try:
+        freed = purge(chosen)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json({"exit_code": 0, "deleted": [i.id for i in chosen], "bytes": freed})
+    else:
+        typer.echo(f"deleted for good: {summary}")
 
 
 @captures_app.command("queue")
