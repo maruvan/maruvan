@@ -168,8 +168,24 @@ maruvan export example-news --format wacz --json
 
 Профиль BagIt Ruarxive из спецификации пока не сделан.
 
+## Цитирование снимка
+
+Чтобы сослаться на снимок в статье, отчёте или судебном документе, напечатайте строку
+цитирования:
+
+```bash
+maruvan cite example-news
+maruvan cite example-news --format bibtex >> references.bib
+```
+
+Строка называет исходный адрес, дату снимка, идентификатор снимка и SHA-256
+`maruvan.json`. Тот, кто позже получит пакет, сравнит контрольную сумму и проверит все
+файлы командой `maruvan verify`. `--format csl-json` даёт массив для Zotero или Pandoc.
+См. [`maruvan cite`](../reference/cli.md#maruvan-cite).
+
 ## См. также
 
 - [The capture package](../concepts/capture-package.md)
 - [`maruvan export`](../reference/cli.md#maruvan-export)
+- [`maruvan cite`](../reference/cli.md#maruvan-cite)
 - [Автоматизация и ИИ-агенты](automation-and-agents.md)

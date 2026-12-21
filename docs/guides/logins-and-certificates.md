@@ -24,15 +24,18 @@ never go into project files, logs, WARC or packages.
 1. **No secrets in project files.** A project lists references such as
    `browser_profile:work` in `credentials`. A URL with a password in `target.url` or in an
    option is refused. Headers with secrets (`Authorization`, `Proxy-Authorization`,
-   `X-Api-Key`, `Cookie`, `Set-Cookie`) are refused in `network.headers`.
+   `X-Api-Key`, `Cookie`, `Set-Cookie`) are refused in `network.headers`. A token header
+   of another name takes its value from the environment, see
+   [Secret headers](#secret-headers).
 2. **Environment variables are fine.** String fields accept `${VAR}` and
    `${VAR:-default}`. The copy of the project kept in each package has `${VAR}` as written,
    not the value.
 3. **Only listed credentials are used.** A strategy gets only the references the project
    lists in `credentials`.
 4. **Cookies are masked when credentials are used.** Under `network.mask_cookies: auto`
-   (the default), a capture that lists credentials, or uses a URL with a secret, masks the
-   values of `Cookie` and `Set-Cookie` in WARC. `always` masks them in every capture. A
+   (the default), a capture that lists credentials, sends a header of
+   `network.mask_headers`, or uses a URL with a secret, masks the values of `Cookie` and
+   `Set-Cookie` in WARC. `always` masks them in every capture. A
    capture without credentials keeps cookies as they are, so the archive replays like the
    original ([ADR-0016](../adr/0016-cookie-masking.md)).
 5. **Use an account made for archiving.** A capture contains what the account sees,
@@ -219,6 +222,32 @@ listings, sizes before the run and checked checksums. Maruvan does not store the
 
 The key goes to Google as the `key=` query parameter and is masked in WARC and messages.
 When the variable is not set, `maruvan run` exits with code 4 and names the variable.
+
+## Secret headers
+
+Some sites and APIs want a token in a header of their own, such as `X-Auth-Token`.
+Maruvan has no kind of credentials for it: send it with `network.headers`, take the value
+from the environment and list the header in `network.mask_headers` (project format 1.2):
+
+```yaml
+maruvan: "1.2"
+# ...
+network:
+  headers:
+    X-Auth-Token: "${SITE_TOKEN}"
+  mask_headers: [X-Auth-Token]
+```
+
+- **The value stays out of the file.** A listed header whose value is written in the file,
+  or comes from `${VAR:-default}`, is refused by `maruvan project validate` and
+  `maruvan run`.
+- **Masked everywhere.** The header becomes `<masked>` in WARC requests and responses, in
+  the metadata records of files and in the `warcinfo` list of request headers. Its name is
+  added to the masked headers of `warcinfo` and the manifest.
+- **Cookies are masked too.** Under `mask_cookies: auto`, a capture that sends a listed
+  header counts as one with credentials.
+- **Response headers too.** List a header the server returns, such as `X-Upload-Token`,
+  and it is masked in responses.
 
 ## List and remove
 

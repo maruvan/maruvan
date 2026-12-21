@@ -23,6 +23,7 @@ and the capture folder when it starts.
 
 ```text
 <storage-root>/
+├── maruvan.db                             catalog: projects, captures, jobs (SQLite)
 ├── search/                                search index, built again when deleted
 └── collections/
     └── <collection>/                      default: "default"
@@ -74,10 +75,23 @@ captures run at the same time. The file is small and can be deleted while nothin
 machines that capture the same sites. When the file cannot be used, Maruvan warns and
 each process paces its requests by itself.
 
+`maruvan.db` is the catalog of the storage (development version of 0.2,
+[ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian): a SQLite database in WAL mode,
+with `maruvan.db-wal` and `maruvan.db-shm` beside it while it is open. It lists the
+projects and captures, made from the folders, and keeps the jobs: every registered
+`maruvan run`, with its state and events (see [`maruvan jobs`](cli.md#maruvan-jobs-list)).
+The projects and captures are built again by [`maruvan reindex`](cli.md#maruvan-reindex);
+the jobs are history that the folders do not hold, so deleting the file loses them, and
+nothing else. A damaged catalog is moved to `maruvan.db.damaged-<time>` and made again.
+When the storage cannot be written, the catalog lives in the user cache, as the search
+index does: `catalog/<key>/maruvan.db` under the cache folder of Maruvan. A catalog made
+by a newer Maruvan is not opened: commands that need it exit with code 8, and a run warns
+and captures without recording its job.
+
 **Planned (0.2):** the full layout of the
-[specification](../02-technical-specification.md) (section 9.1, in Russian) adds a catalog
-database `maruvan.db` with backups and shared `blobs/` for deduplication across captures,
-and `trash/`. See the [roadmap](../roadmap.md).
+[specification](../02-technical-specification.md) (section 9.1, in Russian) adds backups of
+the catalog, shared `blobs/` for deduplication across captures, and `trash/`. See the
+[roadmap](../roadmap.md).
 
 `exports/` holds the exports made by the `export_capture` tool of the
 [MCP server](mcp.md); `maruvan export` writes where `-o` says, or in the current folder.
@@ -140,8 +154,11 @@ tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
 | `MARUVAN_CRED_<NAME>` | The secret of a credential: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
 | `MARUVAN_CRED_<NAME>_FILE` | Path to a file with the secret of `app_password:<name>` or `api_key:<name>`, used when `MARUVAN_CRED_<NAME>` is not set |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | The Telegram application keys `maruvan auth login telegram` uses instead of asking for them |
+| `MARUVAN_JOB_ID`, `MARUVAN_JOB_OWNER` | Internal: set by the [MCP server](mcp.md) and by [`maruvan worker`](cli.md#maruvan-worker) for the runs they start, so the run records the job they chose in the catalog. Do not set them yourself |
 | `MARUVAN_STOP_ON_STDIN_EOF` | Internal: `1` is set by the [MCP server](mcp.md) for the captures it starts. `maruvan run` then stops like a cancel when its stdin closes, that is when the server is gone. Do not set it yourself |
+| `MARUVAN_PROXY` | The proxy URL with a password for a project made by `project new --proxy`: such a project has `proxy: ${MARUVAN_PROXY}`, never the password itself ([CLI](cli.md#through-a-proxy)) |
 | Any `VAR` in `${VAR}` | Substituted into string values of the project file at run time; see [Project file](project-file.md#environment-variables) |
 
 The standard proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) apply to HTTP
-requests unless the project sets `network.proxy` or `network.host_overrides`.
+requests, detection included, unless the project sets `network.proxy` or
+`network.host_overrides`, or `detect` gets `--proxy`.

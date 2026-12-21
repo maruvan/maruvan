@@ -1064,7 +1064,7 @@ maruvan verify [--all | PROJECT | CAPTURE_ID]
 maruvan reindex [--search-only]            # 0.2 (FR-STO-08)
 maruvan search QUERY [--project P] [--collection C]   # 0.2 (FR-SRCH-01)
 maruvan view PROJECT|CAPTURE_ID           # локальный просмотр (FR-EXP-11)
-maruvan cite CAPTURE_ID [--format text|bibtex|csl-json]
+maruvan cite PROJECT|CAPTURE_ID... [--format text|bibtex|csl-json]
 
 # Доступы, LLM, расширения
 maruvan auth login telegram|browser|google|microsoft --label NAME [--url URL]
@@ -1815,7 +1815,7 @@ x-campaign: blogs-2026            # поля расширений начинаю
 
 | Поле | Обязательно | Описание |
 |---|---|---|
-| `maruvan` | да | Версия формата файла: `1.0` или `1.1` (добавлен `target.path`) |
+| `maruvan` | да | Версия формата файла: `1.0`, `1.1` (добавлен `target.path`) или `1.2` (добавлен `network.mask_headers`) |
 | `kind` | да | Всегда `project` |
 | `id` | нет | Постоянный идентификатор. Присваивается при регистрации и хранится в копии файла в хранилище. Внешний файл без `id` сопоставляется по паре `collection` и `name` |
 | `name` | да | Машинное имя: строчные латинские буквы, цифры, дефис |
@@ -1824,7 +1824,7 @@ x-campaign: blogs-2026            # поля расширений начинаю
 | `collection` | нет | Коллекция. По умолчанию — коллекция из настроек |
 | `target` | да | Ресурс: `url` или, для стратегий импорта, `path` — локальный файл или папка, относительно папки проекта (формат 1.1, [ADR-0020](adr/0020-local-import-target.md)); необязательные `type` и `scope`. Дополнительные адреса затравки для веб-стратегий — в `strategy.options.seeds` |
 | `strategy` | да* | `id`, допустимые версии, `options` по схеме стратегии. *Можно не указывать при `--policy recommended`: стратегия выбирается при первом запуске и записывается в сохранённую копию |
-| `network` | нет | `robots_policy`, лимиты частоты, прокси, User-Agent, проверка TLS, таймауты `timeouts`, дополнительные заголовки `headers`, подмена адресов `host_overrides`, локальный адрес `bind_address` и семейство `ip_family`, разброс интервала `jitter`, маскирование cookie `mask_cookies` (`auto` или `always`, [ADR-0016](adr/0016-cookie-masking.md)) |
+| `network` | нет | `robots_policy`, лимиты частоты, прокси, User-Agent, проверка TLS, таймауты `timeouts`, дополнительные заголовки `headers`, подмена адресов `host_overrides`, локальный адрес `bind_address` и семейство `ip_family`, разброс интервала `jitter`, маскирование cookie `mask_cookies` (`auto` или `always`, [ADR-0016](adr/0016-cookie-masking.md)), дополнительные маскируемые заголовки `mask_headers` (FR-REC-05) |
 | `credentials` | нет | Ссылки на учётные данные по имени. Секреты в файле запрещены |
 | `limits` | нет | `max_bytes`, `max_items`, `max_duration` |
 | `schedule` | нет | `every` или `cron`, `mode`, временное окно |

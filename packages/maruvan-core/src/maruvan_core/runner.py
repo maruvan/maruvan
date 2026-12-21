@@ -1,7 +1,8 @@
 """Running a project: validation, registration, capture package, manifest.
 
-This is the direct mode of ``maruvan run``: the strategy runs in the calling process.
-The job queue and workers (spec section 8) build on the same steps later.
+This is the direct mode of ``maruvan run``: the strategy runs in the calling process. A run
+registered in the storage is recorded as a job in the catalog (ADR-0032); the job queue and
+workers build on the same steps later.
 """
 
 from __future__ import annotations
@@ -10,12 +11,11 @@ import asyncio
 import datetime as dt
 import gzip
 import hashlib
-import ipaddress
 import json
 import math
 import os
 import platform
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -28,18 +28,27 @@ from pydantic import BaseModel
 import maruvan_schemas
 
 from . import USER_AGENT, __version__
+from .catalog import Catalog, JobRecorder, enqueue, record_run
+from .catalog.jobs import CANCELLED_EXIT
 from .context import JobContext
 from .credentials import Credentials, CredentialStore
-from .describe import DEFAULTS
 from .detect import detect
 from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
-from .errors import Blocked, ConnectionLost, MaruvanError, Unavailable, UsageError
+from .errors import (
+    Blocked,
+    ConflictError,
+    ConnectionLost,
+    MaruvanError,
+    Unavailable,
+    UsageError,
+)
 from .events import Emitter, utc_now
 from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
+from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .pacing import HostPacer, pacing_path
 from .package import RESUME_FILE, Artifact, PackageWriter
 from .plugin_api import Produces, ResourceCandidate, RunOutput, Strategy, produces_of
@@ -54,7 +63,7 @@ from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .tools import ToolMissing, ToolSpec, unusable_tools
 from .units import parse_duration
-from .warc import MASKED_HEADERS, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
+from .warc import MASK, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
 MANIFEST_VERSION = "1.1"
 """``maruvan_manifest_version``: 1.1 adds ``schema`` and ``extra_schema`` of artifacts."""
@@ -80,6 +89,22 @@ class RunRequest:
     """Where credentials of this machine live; by default the user data folder (ADR-0018)."""
     tools: Mapping[str, ToolSpec] | None = None
     """Specs of external tools; by default the ``maruvan.tools`` entry points."""
+    job_id: str | None = None
+    """Id of the job of this run in the catalog; a new one by default (ADR-0032)."""
+    on_cancel: Callable[[], None] | None = None
+    """Stops the run when its job is cancelled from another process (``maruvan jobs
+    cancel``); called from another thread. Without it, such a cancel is not obeyed."""
+    claimed_by: str | None = None
+    """The worker that took the queued job ``job_id``; the run records it under the lease
+    of that worker (``maruvan worker``, ADR-0032)."""
+    queue: Mapping[str, Any] | None = None
+    """Queue the run instead of running it (``maruvan run --queue``): the options that
+    ``maruvan worker`` passes to ``maruvan run``. The project is checked and registered."""
+    priority: int = 0
+    """Priority of a queued run: higher runs first (FR-JOB-04)."""
+    queue_for: str | None = None
+    """With ``queue``: the MCP server that runs the queued job itself and holds it from
+    now on (origin ``mcp``); no ``maruvan worker`` takes it."""
 
 
 @dataclass
@@ -92,11 +117,14 @@ class RunResult:
     """Where the project lives in the storage (None with --no-register)."""
     plan: dict[str, Any] | None = None
     problems: list[Problem] = field(default_factory=list)
+    job_id: str | None = None
+    """The job of the run in the catalog, or the queued job (ADR-0032)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "exit_code": self.exit_code,
             "message": self.message,
+            "job_id": self.job_id,
             "capture": str(self.capture_dir) if self.capture_dir else None,
             "project_dir": str(self.project_dir) if self.project_dir else None,
             "manifest": self.manifest,
@@ -107,6 +135,7 @@ class RunResult:
 
 def run_project(request: RunRequest) -> RunResult:
     """Run a project file and return the result; never raises for expected failures."""
+    job = _Job(request)
     job_log = JobLog()  # FR-JOB-10: the events of the run go into the package
     pacer: HostPacer | None = None
     try:
@@ -114,19 +143,164 @@ def run_project(request: RunRequest) -> RunResult:
             # FR-NET-15: the turns of each host are shared with the other processes
             pacer = HostPacer(pacing_path(), warn=request.events.warning)
             try:
-                return asyncio.run(_run(request, job_log, pacer))
+                result = asyncio.run(_run(request, job, job_log, pacer))
             except MaruvanError as exc:
                 request.events.error(str(exc))
                 request.events.finished(int(exc.exit_code), "failed", str(exc))
-                return RunResult(int(exc.exit_code), str(exc))
+                job.finish("failed", int(exc.exit_code), str(exc))
+                return RunResult(int(exc.exit_code), str(exc), job_id=job.job_id)
+            except KeyboardInterrupt:
+                job.finish("cancelled", CANCELLED_EXIT, "stopped before the end")
+                raise
+            except BaseException as exc:
+                job.finish(
+                    "failed",
+                    int(ExitCode.ERROR),
+                    f"unexpected error: {type(exc).__name__}",
+                    error={"type": type(exc).__name__, "message": str(exc)},
+                )
+                raise
+            job.finish_result(result)
+            if result.job_id is None:
+                result.job_id = job.job_id
+            return result
     finally:
         job_log.close()
         if pacer is not None:
             pacer.close()
+        job.close()
+
+
+class _Job:
+    """The job of a registered run in the catalog (ADR-0032). A catalog that cannot be
+    used is reported once as a warning; the run goes on without it."""
+
+    def __init__(self, request: RunRequest) -> None:
+        self.request = request
+        self.catalog: Catalog | None = None
+        self.recorder: JobRecorder | None = None
+        self.root: Path | None = None
+        self.project_dir: Path | None = None
+        self._stop_listening: Callable[[], None] | None = None
+        self._job_id_before = request.events.job_id
+
+    @property
+    def job_id(self) -> str | None:
+        return None if self.recorder is None else self.recorder.job_id
+
+    def start(self, root: Path, project_id: str, project_dir: Path, data: dict[str, Any]) -> None:
+        self.root, self.project_dir = root, project_dir
+        try:
+            self.catalog = Catalog.open(root)
+            self.recorder = JobRecorder.start(
+                self.catalog,
+                project_id=project_id,
+                project_name=str(data["name"]),
+                collection=str(data.get("collection") or DEFAULT_COLLECTION),
+                job_id=self.request.job_id,
+                on_cancel=self.request.on_cancel,
+                claimed_by=self.request.claimed_by,
+            )
+        except Exception as exc:  # the catalog never stops a capture (ADR-0032, item 5)
+            if isinstance(exc, ConflictError) and self.request.claimed_by is not None:
+                raise  # ...but the queue took its job back: cancelled, or another worker
+            self._unavailable(exc)
+            return
+        self.request.events.job_id = self.recorder.job_id
+        self._stop_listening = self.request.events.listen(self.recorder)
+        if self.catalog.recovered is not None:
+            self.request.events.warning(
+                f"the catalog was damaged and was moved to {self.catalog.recovered}; the "
+                "history of jobs is lost. Run maruvan reindex to list projects again"
+            )
+        self.request.events.emit(
+            "log", level="info", message=f"job {self.recorder.job_id} in {self.catalog.path}"
+        )
+
+    def finish(
+        self,
+        state: str,
+        exit_code: int,
+        message: str | None,
+        capture_dir: Path | None = None,
+        capture_id: str | None = None,
+        error: dict[str, Any] | None = None,
+    ) -> None:
+        if self.recorder is None or self.catalog is None:
+            return
+        if self._stop_listening is not None:
+            self._stop_listening()
+        self.recorder.finish(
+            state, exit_code=exit_code, message=message, capture_id=capture_id, error=error
+        )
+        assert self.root is not None and self.project_dir is not None
+        try:
+            record_run(
+                self.catalog,
+                self.root,
+                self.project_dir,
+                capture_dir,
+                job_id=self.recorder.job_id,
+            )
+        except Exception as exc:
+            self._unavailable(exc)
+
+    def finish_result(self, result: RunResult) -> None:
+        manifest = result.manifest or {}
+        if result.exit_code == 0:
+            state = "completed"
+        elif manifest.get("status") == "partial":
+            state = "partial"
+        else:
+            state = "failed"
+        self.finish(
+            state,
+            result.exit_code,
+            result.message,
+            capture_dir=result.capture_dir,
+            capture_id=manifest.get("capture_id"),
+        )
+
+    def close(self) -> None:
+        if self._stop_listening is not None:
+            self._stop_listening()
+        if self.recorder is not None:
+            self.recorder.close()
+        if self.catalog is not None:
+            self.catalog.close()
+        self.request.events.job_id = self._job_id_before
+
+    def _unavailable(self, exc: BaseException) -> None:
+        self.request.events.warning(
+            f"the catalog cannot record this run as a job: {exc}; the capture goes on"
+        )
+
+
+def _enqueue(
+    request: RunRequest, root: Path, project_id: str, project_dir: Path, data: dict[str, Any]
+) -> RunResult:
+    """Add the checked and registered project to the queue of ``maruvan worker``."""
+    assert request.queue is not None
+    with Catalog.open(root) as catalog:
+        job = enqueue(
+            catalog,
+            project_id=project_id,
+            project_name=str(data["name"]),
+            collection=str(data.get("collection") or DEFAULT_COLLECTION),
+            options=request.queue,
+            priority=request.priority,
+            holder=request.queue_for,
+        )
+    runs = "this MCP server runs it" if request.queue_for else "`maruvan worker` runs it"
+    message = f"queued as job {job['job_id']}; {runs}"
+    return RunResult(int(ExitCode.OK), message, project_dir=project_dir, job_id=job["job_id"])
 
 
 async def _run(
-    request: RunRequest, job_log: JobLog | None = None, pacer: HostPacer | None = None
+    request: RunRequest,
+    job: _Job,
+    job_log: JobLog | None = None,
+    pacer: HostPacer | None = None,
 ) -> RunResult:
     job_log = job_log or JobLog()
     pacer = pacer or HostPacer()
@@ -170,6 +344,8 @@ async def _run(
             strategies=strategies,
             # the project already turned the check off, with a warning above (FR-NET-03)
             tls_verify=network_section.get("tls_verify", True) is not False,
+            # the proxy, User-Agent and rate of the capture (FR-DET-17)
+            network=network_section,
         )
         choice = choose(
             detection,
@@ -228,17 +404,21 @@ async def _run(
     )
     client_certs = credentials.client_certs()  # ADR-0021: each for its own hosts
     cert_bindings = [{"credential": c.ref, "hosts": c.hosts} for c in client_certs]
+    # FR-REC-05: headers the project masks; sending one is like using credentials (ADR-0016)
+    secret_headers = [str(name).lower() for name in network.get("mask_headers") or ()]
+    sends_secret = any(str(name).lower() in secret_headers for name in network.get("headers") or {})
     masked_headers = headers_to_mask(
         mask_cookies=str(network.get("mask_cookies") or "auto"),
-        credentials=bool(credentials.refs),
+        credentials=bool(credentials.refs) or sends_secret,
         urls=[str(target.get("url") or ""), *_strings(options.model_dump(mode="json"))],
+        extra=secret_headers,
     )
     user_agent = network.get("user_agent") or USER_AGENT
     verify: bool | str = network.get("ca_bundle") or network.get("tls_verify", True)
     timeouts = {**DEFAULT_TIMEOUTS, **(network.get("timeouts") or {})}
-    extra_headers = _extra_headers(network)
-    overrides = _host_overrides(network)
-    local_address = _local_address(network)
+    headers = extra_headers(network)
+    overrides = host_overrides(network)
+    local = local_address(network)
     request.events.project = project.data["name"]
 
     def session() -> HttpSession:
@@ -251,9 +431,9 @@ async def _run(
                 parse_duration(timeouts["read"]), connect=parse_duration(timeouts["connect"])
             ),
             response_timeout=parse_duration(timeouts["response"]),
-            headers=extra_headers,
+            headers=headers,
             host_overrides=overrides,
-            local_address=local_address,
+            local_address=local,
             client_certs=client_certs,
             retries=request.http_retries,
             backoff=request.http_backoff,
@@ -294,6 +474,9 @@ async def _run(
         storage = Storage(request.storage_root or default_storage_root())
         registered = storage.register(project.data, text, force=request.force)
         project_id, lock_dir, stored_text = registered.id, registered.directory, registered.text
+        if request.queue is not None:
+            return _enqueue(request, storage.root, project_id, registered.directory, project.data)
+        job.start(storage.root, project_id, registered.directory, project.data)
         captures_dir = registered.directory / "captures"
         project_dir: Path | None = registered.directory
         request.events.emit(
@@ -360,10 +543,11 @@ async def _run(
                     **(
                         {
                             "maruvan-request-headers": "; ".join(
-                                f"{name}: {value}" for name, value in extra_headers.items()
+                                f"{name}: {MASK if name.lower() in masked_headers else value}"
+                                for name, value in headers.items()
                             )
                         }
-                        if extra_headers
+                        if headers
                         else {}
                     ),
                     # FR-NET-12: connections went to these addresses instead of DNS answers
@@ -678,50 +862,9 @@ def _with_time_estimate(plan: dict[str, Any], network: Mapping[str, Any]) -> dic
         ),
         None,
     )
-    rps = float(network.get("per_host_rps") or DEFAULTS["per_host_rps"])
+    rps = per_host_rps(network)
     seconds = None if count is None else math.ceil(count / rps)
     return {**plan, "estimate": {**estimate, "seconds": seconds}}
-
-
-def _extra_headers(network: Mapping[str, Any]) -> dict[str, str]:
-    """``network.headers`` without secrets: those come only from credentials (FR-NET-10)."""
-    headers = {str(k): str(v) for k, v in (network.get("headers") or {}).items()}
-    forbidden = sorted(name for name in headers if name.lower() in MASKED_HEADERS)
-    if forbidden:
-        raise UsageError(
-            f"network.headers must not set {', '.join(forbidden)}: secrets go to credentials"
-        )
-    return headers
-
-
-def _host_overrides(network: Mapping[str, Any]) -> dict[str, str]:
-    """``network.host_overrides``: host name to IP address (FR-NET-12)."""
-    overrides = {str(k).lower(): str(v) for k, v in (network.get("host_overrides") or {}).items()}
-    for host, address in overrides.items():
-        try:
-            ipaddress.ip_address(address)
-        except ValueError:
-            raise UsageError(
-                f"network.host_overrides: {address!r} for {host} is not an IP"
-            ) from None
-    if overrides and network.get("proxy"):
-        raise UsageError("network.host_overrides cannot be used with network.proxy")
-    return overrides
-
-
-def _local_address(network: Mapping[str, Any]) -> str | None:
-    """``network.bind_address`` and ``network.ip_family`` as one local address (FR-NET-13)."""
-    family = str(network.get("ip_family") or "auto")
-    bind = network.get("bind_address")
-    if bind is None:
-        return {"ipv4": "0.0.0.0", "ipv6": "::"}.get(family)
-    try:
-        address = ipaddress.ip_address(str(bind))
-    except ValueError:
-        raise UsageError(f"network.bind_address: {bind!r} is not an IP address") from None
-    if family != "auto" and f"ipv{address.version}" != family:
-        raise UsageError(f"network.bind_address {bind} does not match ip_family {family}")
-    return str(address)
 
 
 def _strings(value: Any) -> list[str]:

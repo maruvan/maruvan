@@ -117,7 +117,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 |---|---|
 | `schema` | `maruvan.describe/1` |
 | `maruvan_version` | Версия Maruvan |
-| `project_formats` | Версии файла проекта, которые читает этот релиз: `["1.0", "1.1"]` |
+| `project_formats` | Версии файла проекта, которые читает этот релиз: `["1.0", "1.1", "1.2"]` |
 | `plugin_api` | Версия API плагинов |
 | `strategies` | Каждая установленная стратегия: `id`, `version`, `title` и `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires` и `optional_requires` (`browser`, `tool:NAME`), `options_schema` (JSON Schema для `strategy.options`), `available` с `unavailable_reason`, когда обязательного инструмента нет на этом компьютере, `plugin` (дистрибутив), `produces` (см. ниже) |
 | `tools` | Внешние инструменты: статус на этом компьютере, версия, лицензия, подсказка по установке и `used_by` (стратегия, обязателен инструмент или нет); те же данные, что в `maruvan tools status --json` |
