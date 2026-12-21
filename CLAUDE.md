@@ -148,7 +148,14 @@ The rules that find links have a version (`LINK_RULES` of `web_site_http.py`, ke
 frontier): a resumed crawl that other rules started reads its saved pages again for links
 only (`Crawl._reread`, FR-CRW-14). Raise `LINK_RULES` when the rules find more links. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
-captures of the version before `.abandoned`.
+captures of the version before `.abandoned`. The exception is `adjustable_options` of a
+strategy (FR-JOB-17, `plugin_api.adjustable_options_of`): options it reads again in every
+run and that do not change what is saved; the runner lets them differ, logs the change and
+writes the new values into `maruvan-resume.json`. `web.site.http` declares `concurrency`,
+`max_bytes`, `max_duration` and `max_query_variants`. Its trap guard counts the queued URLs
+of a path that have a query (rebuilt from the frontier on resume, `Frontier.with_query`),
+and `Crawl._retake` queues the URLs skipped as `trap:query_variants` that the limit has room
+for. A URL skipped before it was queued keeps `cls` NULL in the frontier.
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
 budget, at the per-host rate and through the `network` settings of a capture (`netconfig.py`,
 FR-DET-17), then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without

@@ -88,6 +88,7 @@ class FileHttp:
 | `optional_requires` | Optional, not part of the `Strategy` protocol: tools used when they are installed, such as `("tool:readpst",)` of `import.mail` |
 | `plugin_api` | The plugin API the strategy is written for, such as `"0.2"`. Without it the strategy counts as written for `0.1` (FR-PLG-02) |
 | `permissions` | What the strategy does: `network`, `browser`, `docker`, and `credentials:KIND` for each kind of credentials it uses (`browser_profile`, `client_cert`, `app_password`, `api_key`, `telegram`). A project that lists credentials of an undeclared kind is refused, and `ctx.credentials` refuses them too (FR-PLG-04). Without the attribute: `network` only. An offline import declares `frozenset()` (FR-PLG-03) |
+| `adjustable_options` | Optional, for a `resumable` strategy: the names of the options an interrupted capture can be resumed with a new value of, such as its size limits (FR-JOB-17). A change of any other option makes the next run keep the interrupted capture as `.abandoned` and start a new one. Declare only options the strategy reads again in every run and that do not change what is already saved; `describe` and the strategy reference list them |
 | `produces` | What the strategy writes (below). Optional in the protocol, required for built-in strategies |
 | `Options` | A pydantic model of the options (below) |
 

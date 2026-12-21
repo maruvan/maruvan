@@ -351,6 +351,7 @@
 - Типы ресурсов: `web.page`, `website`
 - Возможности: `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `network`
+- Параметры, которые можно изменить у прерванного снимка: `concurrency`, `max_bytes`, `max_duration`, `max_query_variants`
 - Сущности: `page`; платформа нет (открытый веб)
 - Схема `extra`: `urn:maruvan:schema:extra:web.site.http:1.0`
 
@@ -366,7 +367,7 @@
 | `max_duration` | string | `"12h"` | — |
 | `max_file_bytes` | размер \| integer | `500000000` | — |
 | `continue_partial` | boolean | `false` | Continue the latest capture of the project when a limit or an outage cut it short: its responses are copied, not downloaded again, and the crawl goes on with the rest (FR-JOB-08). |
-| `max_query_variants` | integer | `100` | Trap guard: query variants per path. |
+| `max_query_variants` | integer | `100` | Trap guard: the URLs of one path that differ only in the query. The crawl takes this many, the next ones are skipped. Raise it for a site that serves its pages from one script; a resumed capture then queues the skipped URLs. |
 | `use_sitemaps` | boolean | `true` | — |
 | `external_requisites` | boolean | `true` | — |
 | `requisites_depth` | integer | `5` | Hops from a page to its requisites: CSS imports, fonts, frames (FR-CRW-02). |

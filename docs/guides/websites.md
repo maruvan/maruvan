@@ -151,7 +151,13 @@ Maruvan guards against that:
 
 - URLs longer than 2048 characters, paths deeper than 20 segments and a segment repeated
   three times in a row are skipped as traps.
-- `max_query_variants` (default 100) limits the query strings of one path.
+- `max_query_variants` (default 100) limits the URLs of one path that differ only in the
+  query: the crawl takes that many, and the next ones are skipped with the reason
+  `trap:query_variants`. A site that serves its pages from one script, such as
+  `index.php?id=N`, needs a higher value; the log names the path when the guard starts to
+  skip. You can raise the value for an interrupted crawl: stop it, change the option and
+  run the same command. The resumed capture queues the URLs it had skipped, in the order
+  they were found.
 - `ignore_sets` are named lists of URL patterns that are never fetched. The default is
   `[global, nosortedindex]`. Built-in sets, taken from grab-site: `coppermine`, `facebook`,
   `forums`, `global`, `imdb`, `mediawiki`, `meetupeverywhere`, `nogravatar`, `noonion`,

@@ -16,7 +16,7 @@ import sqlite3
 import time
 import zlib
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -103,6 +103,8 @@ HOST_PAUSE_MAX = 300.0
 COOKIE_SAVE_EVERY = 20
 CONTINUED = "continued"  # frontier state of a capture that continues another (FR-JOB-08)
 REPLAY_BATCH = 500  # saved responses read back between two checkpoints
+QUERY_TRAP = "trap:query_variants"  # skipped: its path has max_query_variants queries
+TRAP_NOTES = 20  # paths the log names when the guard starts to skip their queries
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
 LINK_RULES = 2
 """Version of the rules that find links in a saved response (FR-CRW-14).
@@ -157,7 +159,13 @@ class WebSiteHttpOptions(BaseModel):
         ),
     )
     max_query_variants: int = Field(
-        default=100, ge=1, description="Trap guard: query variants per path."
+        default=100,
+        ge=1,
+        description=(
+            "Trap guard: the URLs of one path that differ only in the query. The crawl "
+            "takes this many, the next ones are skipped. Raise it for a site that serves "
+            "its pages from one script; a resumed capture then queues the skipped URLs."
+        ),
     )
     use_sitemaps: bool = True
     external_requisites: bool = True
@@ -335,6 +343,11 @@ class WebSiteHttp:
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
     permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
+    # FR-JOB-17: how fast and how far, read again in every run. max_pages is not one of
+    # them: it also cuts the start URLs and the sitemap list, which are read once
+    adjustable_options: ClassVar[frozenset[str]] = frozenset(
+        {"concurrency", "max_bytes", "max_duration", "max_query_variants"}
+    )
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"page"}),
         platform=None,
@@ -680,11 +693,13 @@ class Frontier:
         """Rank the queue for ``priority`` (FR-CRW-18): ``None`` is ``replay``.
 
         A queue of an earlier version, or of a run with another ``priority``, continues in
-        the new order; URLs queued before classes existed are ``page`` or ``other``.
+        the new order; URLs queued before classes existed are ``page`` or ``other``. A URL
+        that was skipped before it was queued stays without a class: :meth:`with_query`
+        tells it by that.
         """
         self.db.execute(
             "UPDATE urls SET cls = CASE kind WHEN 'page' THEN 'page' ELSE 'other' END"
-            " WHERE cls IS NULL"
+            " WHERE cls IS NULL AND state != 'skipped'"
         )
         if order is None:
             self.db.execute(
@@ -705,11 +720,63 @@ class Frontier:
     def seed_rows(self) -> list[str]:
         return [str(row[0]) for row in self.db.execute("SELECT url FROM seeds")]
 
-    def skip(self, url: str, kind: str, depth: int, via: str | None, reason: str) -> None:
+    def skip(
+        self,
+        url: str,
+        kind: str,
+        depth: int,
+        via: str | None,
+        reason: str,
+        hops: int = 0,
+        redirects: int = 0,
+    ) -> bool:
+        """Note a URL that is not queued; false when the crawl knows the URL already."""
+        cursor = self.db.execute(
+            "INSERT OR IGNORE INTO urls (url, kind, depth, via, hops, redirects, state, reason,"
+            " ts) VALUES (?, ?, ?, ?, ?, ?, 'skipped', ?, ?)",
+            (url, kind, depth, via, hops, redirects, reason, utc_now()),
+        )
+        return cursor.rowcount > 0
+
+    # reasons that only a URL which was never queued has: a queue of an earlier version
+    # gave such URLs a class when it was resumed, so there the class does not tell
+    NEVER_QUEUED = (
+        "trap:%",
+        "ignore:%",
+        "hook:%",
+        "max_depth",
+        "requisites_depth",
+        "max_redirects",
+    )
+
+    def with_query(self) -> Iterator[str]:
+        """URLs with a query that were queued, whatever became of them.
+
+        The trap guard counts them (FR-JOB-17). A URL that was skipped before it was
+        queued has no class.
+        """
+        never = " OR ".join("reason LIKE ?" for _ in self.NEVER_QUEUED)
+        rows = self.db.execute(
+            "SELECT url FROM urls WHERE instr(url, '?') > 0"
+            f" AND NOT (state = 'skipped' AND (cls IS NULL OR {never}))",
+            self.NEVER_QUEUED,
+        )
+        return (str(row[0]) for row in rows)
+
+    def skipped_for(self, reason: str) -> list[tuple[str, str]]:
+        """URLs skipped for a reason, with their kinds, in the order they were found."""
+        rows = self.db.execute(
+            "SELECT url, kind FROM urls WHERE state = 'skipped' AND reason = ? ORDER BY id",
+            (reason,),
+        )
+        return [(str(url), str(kind)) for url, kind in rows]
+
+    def unskip(self, url: str, cls: str, rank: int) -> None:
+        """Queue a URL that was skipped before it was queued."""
         self.db.execute(
-            "INSERT OR IGNORE INTO urls (url, kind, depth, via, state, reason, ts)"
-            " VALUES (?, ?, ?, ?, 'skipped', ?, ?)",
-            (url, kind, depth, via, reason, utc_now()),
+            "UPDATE urls SET state = 'queued', reason = NULL, ts = NULL, not_before = NULL,"
+            " cls = ?, rank = ? WHERE url = ? AND state = 'skipped'",
+            (cls, rank, url),
         )
 
     def offsite(self, url: str, via: str | None, reason: str) -> None:
@@ -958,7 +1025,10 @@ class Crawl:
         self.lost_hosts: set[str] = set()
         """Hosts that answered, then stayed silent for ``max_host_outage``."""
         self._host_errors: dict[str, str] = {}  # the last failure of each host, for messages
+        # trap guard: the queued URLs of each host and path that have a query, and the
+        # paths the log has named
         self._variants: Counter[tuple[str, str]] = Counter()
+        self._trapped: set[tuple[str, str]] = set()
         # sitemaps read back from an earlier capture (FR-JOB-08): the ones other sitemaps
         # name, how many were read and how many pages they listed
         self._saved_nested: set[str] = set()
@@ -1106,12 +1176,79 @@ class Crawl:
         for i in range(len(segments) - 2):
             if segments[i] == segments[i + 1] == segments[i + 2]:
                 return "trap:repeated_segments"
+        # distinct URLs count, not links: the crawl takes max_query_variants of a path
+        taken = self._variants[parts.netloc, parts.path] if parts.query else 0
+        return QUERY_TRAP if taken >= self.opts.max_query_variants else None
+
+    def _queue(
+        self,
+        frontier: Frontier,
+        url: str,
+        kind: str,
+        depth: int,
+        via: str | None,
+        hops: int = 0,
+        redirects: int = 0,
+        cls: str | None = None,
+    ) -> None:
+        """Queue a URL the rules have let through; a new one counts for the trap guard."""
+        cls = cls or url_class(url, kind)
+        if frontier.add(url, kind, depth, via, hops, redirects, cls, self._rank(kind, cls)):
+            self._count_variant(url)
+
+    def _count_variant(self, url: str) -> None:
+        parts = urlsplit(url)
         if parts.query:
-            key = (parts.netloc, parts.path)
-            self._variants[key] += 1
-            if self._variants[key] > self.opts.max_query_variants:
-                return "trap:query_variants"
-        return None
+            self._variants[parts.netloc, parts.path] += 1
+
+    def _trap_note(self, url: str) -> None:
+        """Say once that the queries of a path are skipped from now on."""
+        parts = urlsplit(url)
+        key = (parts.netloc, parts.path)
+        if key in self._trapped:
+            return
+        self._trapped.add(key)
+        if len(self._trapped) > TRAP_NOTES:
+            return
+        more = " (further paths are not named, see logs/skipped.tsv)"
+        self._note(
+            f"trap guard: {self.opts.max_query_variants} URLs of "
+            f"{mask_url(f'{parts.scheme}://{parts.netloc}{parts.path}')} with different "
+            "queries are taken, the next ones are skipped; if they are pages of the site, "
+            "raise max_query_variants: a resumed capture takes the new value and queues them"
+            + (more if len(self._trapped) == TRAP_NOTES else "")
+        )
+
+    def _retake(self, frontier: Frontier) -> None:
+        """Queue the URLs the trap guard skipped that the limit has room for (FR-JOB-17).
+
+        ``max_query_variants`` may be raised when a capture is resumed, and a version that
+        counted links, not URLs, skipped more than the limit says. The URLs go in the
+        order they were found, as in a crawl that had this limit from its start; their
+        class in the queue comes from the URL alone, the tag that linked them is not kept.
+        """
+        for url in frontier.with_query():
+            self._count_variant(url)
+        limit, taken = self.opts.max_query_variants, 0
+        frontier.begin()
+        try:
+            for url, kind in frontier.skipped_for(QUERY_TRAP):
+                parts = urlsplit(url)
+                if self._variants[parts.netloc, parts.path] >= limit:
+                    continue
+                cls = url_class(url, kind)
+                frontier.unskip(url, cls, self._rank(kind, cls))
+                self._variants[parts.netloc, parts.path] += 1
+                taken += 1
+            frontier.commit()
+        except BaseException:
+            frontier.rollback()
+            raise
+        if taken:
+            self._note(
+                f"trap guard: {taken} URLs skipped as query variants are queued now "
+                f"(max_query_variants {limit})"
+            )
 
     # --- robots.txt and sitemaps -----------------------------------------------------------
 
@@ -1520,6 +1657,11 @@ class Crawl:
         rereading = not links["done"]
         if resuming:
             self.stats = frontier.totals()
+            try:
+                self._retake(frontier)
+            except BaseException:
+                frontier.close()
+                raise
             self.ctx.events.emit(
                 "log",
                 level="info",
@@ -1551,8 +1693,7 @@ class Crawl:
                 # before it is read, and robots.txt is asked after it, as the site has it now
                 for seed in self.seeds:
                     frontier.add_seed(seed)
-                    cls = url_class(seed, "page")
-                    frontier.add(seed, "page", 0, None, cls=cls, rank=self._rank("page", cls))
+                    self._queue(frontier, seed, "page", 0, None)
                 await self._replay(frontier, package, continued)
                 pages_before = self.stats.pages
             if rereading:
@@ -1569,8 +1710,7 @@ class Crawl:
                         "save_disallowed_seeds: true to save it anyway, "
                         "or network.robots_policy: ignore (ADR-0006)"
                     )
-                cls = url_class(seed, "page")
-                frontier.add(seed, "page", 0, None, cls=cls, rank=self._rank("page", cls))
+                self._queue(frontier, seed, "page", 0, None)
             if starting:
                 self.ctx.events.emit(
                     "log",
@@ -2334,17 +2474,22 @@ class Crawl:
         if ignored:
             frontier.skip(url, kind, depth, via, f"ignore:{ignored}")
             return
-        if urlsplit(url).netloc.lower() in self.dead_hosts:
-            frontier.skip(url, kind, depth, via, "host_unreachable")
-            return
         reason = self.trap(url)
         if reason:
-            frontier.skip(url, kind, depth, via, reason)
+            if frontier.skip(url, kind, depth, via, reason, hops, redirects) and (
+                reason == QUERY_TRAP
+            ):
+                self._trap_note(url)
+            return
+        if urlsplit(url).netloc.lower() in self.dead_hosts:
+            # the next run queues it (FR-CRW-09), so the trap guard counts it as queued
+            if frontier.skip(url, kind, depth, via, "host_unreachable", hops, redirects):
+                self._count_variant(url)
             return
         if not self.allowed(url, kind):
             frontier.skip(url, kind, depth, via, "robots.txt")
             return
-        frontier.add(url, kind, depth, via, hops, redirects, cls, self._rank(kind, cls))
+        self._queue(frontier, url, kind, depth, via, hops, redirects, cls)
 
     def _rank(self, kind: str, cls: str) -> int:
         """Place of a URL in the queue (FR-CRW-18); ``replay`` puts requisites first."""

@@ -193,6 +193,14 @@
               "pattern": "^(network|browser|docker|credentials:[a-z][a-z0-9_]*)$"
             }
           },
+          "adjustable_options": {
+            "description": "Options an interrupted capture can be resumed with a new value of (FR-JOB-17); a change of any other option starts a new capture.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
           "distribution": {
             "$ref": "#/$defs/distribution"
           }

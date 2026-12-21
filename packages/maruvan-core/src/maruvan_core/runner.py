@@ -57,6 +57,7 @@ from .plugin_api import (
     ResourceCandidate,
     RunOutput,
     Strategy,
+    adjustable_options_of,
     credential_kinds,
     produces_of,
 )
@@ -758,19 +759,36 @@ def _open_capture(
 ) -> tuple[PackageWriter, str, str, bool]:
     """Resume the latest interrupted capture of this strategy, or start a new one."""
     partials = sorted(captures_dir.glob("*.partial")) if captures_dir.exists() else []
+    # FR-JOB-17: the options a strategy declares adjustable may differ, the others may not
+    adjustable = adjustable_options_of(cls)
     for partial in reversed(partials):
         state_path = partial / RESUME_FILE
         state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+        stored: dict[str, Any] = state.get("options") or {}
         resumable = (
             "resumable" in cls.capabilities
             and state.get("strategy") == cls.id
-            and state.get("options") == options
+            and "options" in state
+            and _fixed(stored, adjustable) == _fixed(options, adjustable)
         )
         if resumable and not request.fresh:
             request.events.emit(
                 "log", level="info", message=f"resuming interrupted capture {state['capture_id']}"
             )
-            return PackageWriter.reopen(partial), state["capture_id"], state["started_at"], True
+            package = PackageWriter.reopen(partial)
+            changed = sorted(name for name in adjustable if stored.get(name) != options.get(name))
+            if changed:
+                shown = ", ".join(
+                    f"{name} {json.dumps(stored.get(name))} -> {json.dumps(options.get(name))}"
+                    for name in changed
+                )
+                request.events.emit(
+                    "log",
+                    level="info",
+                    message=f"options changed since the capture was interrupted: {shown}",
+                )
+                package.write_resume_state({**state, "options": options})
+            return package, state["capture_id"], state["started_at"], True
         abandoned = partial.with_name(partial.name.removesuffix(".partial") + ".abandoned")
         partial.rename(abandoned)
         request.events.warning(f"interrupted capture kept as {abandoned.name}; starting a new one")
@@ -788,6 +806,11 @@ def _open_capture(
         }
     )
     return package, capture_id, started_iso, False
+
+
+def _fixed(options: Mapping[str, Any], adjustable: frozenset[str]) -> dict[str, Any]:
+    """The options that an interrupted capture and the run that resumes it must share."""
+    return {name: value for name, value in options.items() if name not in adjustable}
 
 
 def _write_entities(

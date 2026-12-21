@@ -116,6 +116,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "requires": "Requires",
         "uses_when_installed": "Uses when installed",
         "permissions": "Permissions",
+        "adjustable_options": "Options an interrupted capture can be resumed with a new value of",
         "no_permissions": "none (works offline)",
         "experimental": "Experimental: the options and the output may change",
         "option_columns": "| Option | Type | Default | Description |",
@@ -139,6 +140,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "requires": "Требует",
         "uses_when_installed": "Использует, если установлено",
         "permissions": "Разрешения",
+        "adjustable_options": "Параметры, которые можно изменить у прерванного снимка",
         "no_permissions": "нет (работает без сети)",
         "experimental": "Экспериментальная: параметры и результат могут измениться",
         "option_columns": "| Параметр | Тип | По умолчанию | Описание |",
@@ -198,6 +200,9 @@ def _strategy(s: dict[str, Any], lang: str) -> list[str]:
     if "permissions" in s:  # FR-PLG-03: what the strategy does, its kinds of credentials
         granted = ", ".join(f"`{p}`" for p in s["permissions"]) or tx["no_permissions"]
         facts.append(f"- {tx['permissions']}: {granted}")
+    if s.get("adjustable_options"):  # FR-JOB-17
+        adjustable = ", ".join(f"`{name}`" for name in s["adjustable_options"])
+        facts.append(f"- {tx['adjustable_options']}: {adjustable}")
     if s.get("experimental"):
         facts.append(f"- {tx['experimental']}")
     facts.extend(_produces(s.get("produces"), tx))

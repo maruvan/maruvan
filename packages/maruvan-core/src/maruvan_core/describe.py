@@ -14,6 +14,7 @@ from .plugin_api import (
     OLDEST_PLUGIN_API,
     PLUGIN_API_VERSION,
     Produces,
+    adjustable_options_of,
     permissions_of,
     plugin_api_of,
     produces_of,
@@ -139,6 +140,8 @@ def _strategy_info(entry: StrategyEntry, statuses: Mapping[str, ToolStatus]) -> 
     # FR-PLG-02, FR-PLG-03: the API it is written for, what it does, where it comes from
     info["plugin_api"] = plugin_api_of(cls)
     info["permissions"] = sorted(permissions_of(cls))
+    # FR-JOB-17: the options an interrupted capture can be resumed with a new value of
+    info["adjustable_options"] = sorted(adjustable_options_of(cls))
     if entry.package is not None:
         info["distribution"] = entry.package.to_dict()
     return info
