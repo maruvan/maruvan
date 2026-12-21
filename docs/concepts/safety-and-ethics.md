@@ -78,11 +78,12 @@ fixtures (FR-AUTH-04).
   (`Referer`, `Location`, `Content-Location`), the manifest, the project copy, the README,
   events, log messages and the job log. `${VAR}` references stay as they are.
 - **Header masking.** `Authorization`, `Proxy-Authorization` and `X-Api-Key` are always
-  masked in WARC.
+  masked in WARC. A project masks more headers with `network.mask_headers`, for a token
+  header of a site.
 - **Cookie masking** ([ADR-0016](../adr/0016-cookie-masking.md), in Russian). In an
   anonymous capture, `Cookie` and `Set-Cookie` are the crawler's own session cookies and are
-  recorded as they are. When the project lists credentials, or a URL carries a secret
-  parameter, cookies are masked too. `network.mask_cookies: always` masks them in every
+  recorded as they are. When the project lists credentials, sends a header of
+  `network.mask_headers`, or a URL carries a secret parameter, cookies are masked too. `network.mask_cookies: always` masks them in every
   capture.
 - **No host names.** WARC file names and `warcinfo` do not contain the name of the
   computer. The manifest records which client certificate went to which hosts, but never

@@ -9,6 +9,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Secret headers** (FR-REC-05): `network.mask_headers` lists more request and response
+  headers to mask in WARC (requests, responses, metadata records of files), in the
+  `warcinfo` list of request headers, and in the masked headers of `warcinfo` and the
+  manifest. A listed header set in `network.headers` must take its value from `${VAR}`
+  without a default, and a capture that sends one masks cookies under
+  `mask_cookies: auto`. The field needs project format 1.2, which this release reads.
 - **Strategy choice in the terminal** (FR-CLI-12): when several strategies apply and
   neither `--strategy` nor a policy picks one, `maruvan project new` in a terminal shows a
   choice card (the resource, its size, each strategy with pros, cons, warnings, needs and
