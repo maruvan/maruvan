@@ -9,6 +9,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Strategy choice in the terminal** (FR-CLI-12): when several strategies apply and
+  neither `--strategy` nor a policy picks one, `maruvan project new` in a terminal shows a
+  choice card (the resource, its size, each strategy with pros, cons, warnings, needs and
+  estimate) and asks; Enter takes the recommended one. With `--from-file` it asks for each
+  such link, and `s` skips one. `--policy ask` asks too. Without a terminal or with
+  `--json`, the command still stops with exit code 2 and the list (FR-CLI-02).
 - **Detection on the network of the capture** (FR-DET-17): `maruvan detect --proxy URL`
   and `maruvan project new --proxy URL` detect through an HTTP, HTTPS or SOCKS5 proxy; the
   result has `proxy: configured`, and `project new` writes the proxy into `network.proxy`,

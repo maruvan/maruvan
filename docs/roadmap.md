@@ -92,6 +92,9 @@ In the development version already:
   English word forms, phrases, exclusions; a search index in the storage that follows
   the captures, rebuilt on request by `maruvan reindex`. See
   [Command line](reference/cli.md#maruvan-search).
+- **Strategy choice in the terminal**: `project new` shows a choice card and asks when
+  several strategies apply. See
+  [Command line](reference/cli.md#choosing-in-the-terminal).
 - **Detection** on the network of the capture: `detect --proxy` and `project new --proxy`,
   the per-host rate and `Retry-After` of a capture, the proxy and User-Agent of the project.
   Short links are matched where they lead, and the same candidate from several detectors
@@ -120,8 +123,8 @@ Planned:
 
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects, one
-  rate limit across processes, strategy choice in the terminal, plugin API versions and
-  permissions, benchmarks and CI on three systems.
+  rate limit across processes, plugin API versions and permissions, benchmarks and CI on
+  three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.
 - Installing and updating external tools: `maruvan tools install|update`.

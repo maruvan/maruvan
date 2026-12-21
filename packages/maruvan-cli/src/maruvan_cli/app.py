@@ -67,10 +67,12 @@ from maruvan_core.detect import (
 from maruvan_core.drafts import (
     POLICIES,
     PROXY_PASSWORD_NOTE,
+    Asker,
     Policy,
     choose,
     draft_project,
     draft_projects,
+    locale_language,
     parse_set_options,
     project_proxy,
 )
@@ -114,6 +116,7 @@ from maruvan_core.warc import mask_urls_in_text
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.telegram import client as telegram
 
+from .choice import asker, can_ask
 from .console import (
     DEBUG,
     NORMAL,
@@ -674,13 +677,23 @@ def project_new(
     With --no-tls-verify, a site whose certificate fails the check is detected without it
     and its project turns the check off (FR-NET-03). With --proxy, detection goes through
     the proxy and the project keeps it in network.proxy; a proxy with a password is written
-    as ${MARUVAN_PROXY}, to set before the run (FR-DET-17).
+    as ${MARUVAN_PROXY}, to set before the run (FR-DET-17). In a terminal, without --json,
+    --strategy and a policy that picks one, several strategies are shown as a choice card
+    to answer (FR-CLI-12); elsewhere the command stops with the list (exit code 2).
     """
     network = _proxy_network(proxy, json_output)
     if policy not in (None, *POLICIES):
         typer.echo(f"--policy accepts only: {', '.join(POLICIES)}", err=True)
         raise typer.Exit(int(ExitCode.USAGE))
     chosen = cast(Policy, policy)
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    ask = None
+    if strategy is None and chosen in (None, "ask") and not json_output and can_ask():
+        ask = asker(
+            strategies,
+            language=locale_language(),
+            skip="s to skip this link" if from_file is not None else "q to choose none",
+        )
     if from_file is not None:
         single = {
             "URL": url,
@@ -708,13 +721,14 @@ def project_new(
             json_output,
             not no_tls_verify,
             network,
+            ask,
         )
         return
     if url is None:
         raise _fail(UsageError("give a link or --from-file"), json_output)
     try:
         detection = detect_sync(url, tls_verify=not no_tls_verify, network=network)
-        choice = choose(detection, strategy=strategy, scope=scope, policy=chosen)
+        choice = choose(detection, strategy=strategy, scope=scope, policy=chosen, ask=ask)
         text = draft_project(
             detection,
             choice,
@@ -737,10 +751,7 @@ def project_new(
 
     problems: list[Problem] = []
     try:
-        problems = validate_project(
-            parse_project_text(text),
-            {entry.strategy.id: entry.strategy for entry in discover_strategies()},
-        )
+        problems = validate_project(parse_project_text(text), strategies)
     except ProjectFileError as exc:
         problems = exc.problems
     if output is not None:
@@ -791,6 +802,7 @@ def _project_new_batch(
     json_output: bool,
     tls_verify: bool = True,
     network: dict[str, Any] | None = None,
+    ask: Asker | None = None,
 ) -> None:
     """``project new --from-file``: detect the links, then write one file per link."""
     try:
@@ -815,6 +827,7 @@ def _project_new_batch(
             collection=collection,
             force=force,
             proxy=network["proxy"] if network else None,
+            ask=ask,
         )
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
