@@ -95,6 +95,12 @@ def sync_project(catalog: Catalog, root: Path, project_dir: Path) -> None:
             _upsert(conn, captures, row)
 
 
+def rename_project_jobs(catalog: Catalog, project_id: str, name: str) -> None:
+    """Jobs of a renamed project carry its new name, so they are found by it (FR-PRJ-12)."""
+    with catalog.write() as conn:
+        conn.execute(update(jobs).where(jobs.c.project_id == project_id).values(project_name=name))
+
+
 def forget_project(catalog: Catalog, project_id: str) -> None:
     """Take a project and its captures out of the catalog (moved to the trash); jobs stay."""
     with catalog.write() as conn:

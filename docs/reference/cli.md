@@ -542,6 +542,32 @@ deleted for good until you run [`maruvan trash empty`](#maruvan-trash-empty). A 
 project that runs now is refused with exit code 6. The catalog follows the move, and
 searches stop finding the capture.
 
+## maruvan project rename
+
+Rename a project of the storage. New in the development version of 0.2 (FR-PRJ-12).
+
+```bash
+maruvan project rename example-org example-org-site --file example-org.yaml
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | The current name |
+| `NEW_NAME` | The new name: lowercase Latin letters, digits and hyphens |
+| `--file PATH` | Your own project file: write the new name there too. A file of another project is refused |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `project_id`, `collection`, `old_name`, `name`, `project_dir`, `file`, `trash_items` |
+
+The project keeps its `id` and its captures. Its folder takes the new name, the stored copy
+of the project file gets it, comments and all, and so does your file with `--file`. The
+catalog follows, its jobs included, and captures of the project waiting in the trash return
+to it under the new name.
+
+A file that still has the old name, run later, stops with exit code 6 and names the new
+name, instead of making an empty project of the old name. `maruvan run --force` makes a new
+project of the old name on purpose. Exit code 6 also when the new name is taken in the
+collection or the project runs now; 2 for a name that is not valid.
+
 ## maruvan project delete
 
 Move a project with all its captures to the trash of the storage (FR-STO-09).
