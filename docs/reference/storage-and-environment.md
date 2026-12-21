@@ -25,6 +25,7 @@ and the capture folder when it starts.
 <storage-root>/
 ├── maruvan.db                             catalog: projects, captures, jobs (SQLite)
 ├── search/                                search index, built again when deleted
+├── trash/                                 deleted captures and projects, until emptied
 └── collections/
     └── <collection>/                      default: "default"
         └── projects/
@@ -90,8 +91,13 @@ and captures without recording its job.
 
 **Planned (0.2):** the full layout of the
 [specification](../02-technical-specification.md) (section 9.1, in Russian) adds backups of
-the catalog, shared `blobs/` for deduplication across captures, and `trash/`. See the
+the catalog and shared `blobs/` for deduplication across captures. See the
 [roadmap](../roadmap.md).
+
+`trash/` holds deleted captures and projects (development version of 0.2, FR-STO-09):
+each in a folder `<deleted>-<id>/` with `maruvan-trash.json` and the moved folder as it was.
+See [`maruvan trash list`](cli.md#maruvan-trash-list). Nothing leaves the trash until
+`maruvan trash empty` after a confirmation.
 
 `exports/` holds the exports made by the `export_capture` tool of the
 [MCP server](mcp.md); `maruvan export` writes where `-o` says, or in the current folder.

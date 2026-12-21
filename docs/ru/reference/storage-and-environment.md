@@ -26,6 +26,7 @@
 <storage-root>/
 ├── maruvan.db                             catalog: projects, captures, jobs (SQLite)
 ├── search/                                search index, built again when deleted
+├── trash/                                 deleted captures and projects, until emptied
 └── collections/
     └── <collection>/                      default: "default"
         └── projects/
@@ -93,8 +94,13 @@ Maruvan, не открывается: команды, которым он нуж
 предупреждает и делает снимок, не записывая своё задание.
 
 **Planned (0.2):** полное устройство из [спецификации](../../02-technical-specification.md)
-(раздел 9.1) добавляет резервные копии каталога, общие `blobs/` для дедупликации между
-снимками и `trash/`. См. [дорожную карту](../roadmap.md).
+(раздел 9.1) добавляет резервные копии каталога и общие `blobs/` для дедупликации между
+снимками. См. [дорожную карту](../roadmap.md).
+
+`trash/` хранит удалённые снимки и проекты (версия 0.2 в разработке, FR-STO-09): каждый
+в папке `<время удаления>-<id>/` с `maruvan-trash.json` и перенесённой папкой как она была.
+См. [`maruvan trash list`](cli.md#maruvan-trash-list). Из корзины ничего не уходит, пока
+не запущен `maruvan trash empty` с подтверждением.
 
 `exports/` хранит файлы экспорта, сделанные инструментом `export_capture`
 [MCP-сервера](mcp.md); `maruvan export` пишет туда, куда указывает `-o`, или в текущую

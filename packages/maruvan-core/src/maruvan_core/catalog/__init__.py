@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .db import CATALOG_FILE, Catalog, CatalogUnavailable
-from .index import rebuild, record_run
+from .index import forget_project, rebuild, record_run, sync_project
 from .jobs import (
     MAX_ATTEMPTS,
     STATES,
@@ -31,6 +31,7 @@ __all__ = [
     "claim",
     "enqueue",
     "events_after",
+    "forget_project",
     "get_job",
     "hold",
     "list_jobs",
@@ -41,4 +42,5 @@ __all__ = [
     "record_run",
     "request_cancel",
     "settle",
+    "sync_project",
 ]

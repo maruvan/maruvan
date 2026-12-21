@@ -9,6 +9,14 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Trash** (FR-STO-09): `maruvan captures delete` (capture ids or folders, finished or
+  interrupted) and `maruvan project delete` move packages as they are to
+  `<storage>/trash/`, with a record of where each was, when and how large; a project that
+  runs is refused (exit code 6), and the catalog follows. `maruvan trash list` shows the
+  items and which have been kept for 30 days, `trash restore` moves them back (exit code 6
+  when the place is taken again), and only `trash empty [ITEM...] [--expired]` deletes for
+  good, after a confirmation of the count and the size; without a terminal it needs
+  `--yes`.
 - **Plugin API versions and permissions** (FR-PLG-02, FR-PLG-03, FR-PLG-04): the plugin
   API is 0.2; a plugin names the version it is written for in `plugin_api` (0.1 when it
   does not), and one for an API this release does not support, or one that fails to
