@@ -304,6 +304,21 @@ network:
   tls_verify: false
 ```
 
+### Sites that block your network
+
+Some sites refuse requests from some networks or countries: detection says `blocked` or
+`unreachable`. Detect the site through a proxy you trust, and make the project the same
+way: the project keeps the proxy in `network.proxy`, and the capture goes through it too.
+
+```bash
+maruvan detect example.org --proxy socks5://127.0.0.1:1080
+maruvan project new example.org --proxy socks5://127.0.0.1:1080 -o example/project.yaml
+```
+
+A proxy URL with a password does not go into the project: it gets
+`proxy: ${MARUVAN_PROXY}`, and you set `MARUVAN_PROXY` before the run. See
+[Through a proxy](../reference/cli.md#through-a-proxy).
+
 ## Record pages in a browser: `web.page.browser`
 
 ### Setup

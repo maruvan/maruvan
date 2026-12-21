@@ -209,8 +209,14 @@ def draft_project(
     collection: str | None = None,
     options: dict[str, Any] | None = None,
     language: str | None = None,
+    proxy: str | None = None,
 ) -> str:
-    """YAML text of a new project file with a header comment."""
+    """YAML text of a new project file with a header comment.
+
+    ``proxy`` is the proxy detection went through: the capture uses it too, from
+    ``network.proxy`` (FR-DET-17). A proxy with a password is written as
+    ``${MARUVAN_PROXY}``: a project file never keeps a password.
+    """
     candidate = choice.candidate
     lang = language or _locale_language()
     fallback = (candidate["resource_type"], candidate["resource_type"])
@@ -248,19 +254,24 @@ def draft_project(
         strategy["options"] = CommentedMap(options)
     doc["strategy"] = strategy
     stamp = dt.datetime.now(dt.UTC).date().isoformat()
+    network = CommentedMap()
+    notes: list[str] = []
     if detection.get("tls_verify") is False:
         # detected with --no-tls-verify on a certificate that failed the check (FR-NET-03)
-        network = CommentedMap()
         network["tls_verify"] = False
-        doc["network"] = network
         problem = detection.get("tls_problem") or "the certificate check failed"
-        doc.yaml_set_comment_before_after_key(
-            "network",
-            before=(
-                f"The certificate of {host} failed the check on {stamp}: {problem}.\n"
-                "The check is off, so the capture cannot prove it came from the real site."
-            ),
-        )
+        notes += [
+            f"The certificate of {host} failed the check on {stamp}: {problem}.",
+            "The check is off, so the capture cannot prove it came from the real site.",
+        ]
+    if proxy:
+        network["proxy"] = project_proxy(proxy)
+        if network["proxy"] != proxy:
+            notes.append(PROXY_PASSWORD_NOTE)
+    if network:
+        doc["network"] = network
+        if notes:
+            doc.yaml_set_comment_before_after_key("network", before="\n".join(notes))
     doc.yaml_set_start_comment(
         f"Created by `maruvan project new` on {stamp} from {detection['input']}.\n"
         "Check the title and description before the first run."
@@ -271,6 +282,18 @@ def draft_project(
     buffer = io.StringIO()
     yaml.dump(doc, buffer)
     return buffer.getvalue()
+
+
+PROXY_ENV = "MARUVAN_PROXY"
+PROXY_PASSWORD_NOTE = (
+    f"The proxy has a password, which a project file must not keep: set {PROXY_ENV} "
+    "to the proxy URL before the run."
+)
+
+
+def project_proxy(proxy: str) -> str:
+    """The proxy as a project keeps it: ``${MARUVAN_PROXY}`` for one with a password."""
+    return f"${{{PROXY_ENV}}}" if urlsplit(proxy).password else proxy
 
 
 def parse_set_options(items: list[str]) -> dict[str, Any]:
@@ -342,6 +365,7 @@ def draft_projects(
     collection: str | None = None,
     force: bool = False,
     language: str | None = None,
+    proxy: str | None = None,
 ) -> DraftBatch:
     """Write ``DIRECTORY/<name>.yaml`` for every link that has one strategy to use.
 
@@ -401,6 +425,7 @@ def draft_projects(
             collection=collection,
             options=choice.options or None,
             language=language,
+            proxy=proxy,
         )
         try:
             problems = validate_project(parse_project_text(text), strategies)

@@ -72,10 +72,23 @@ maruvan detect --from-file links.txt --json
 | `--concurrency N` | Links detected at the same time (default 8) |
 | `--per-host N` | Links of one host detected at the same time (default 2) |
 | `--no-tls-verify` | If a site's certificate fails the check, detect it again without the check; see [Sites with a broken certificate](#sites-with-a-broken-certificate) |
+| `--proxy URL` | Detect through this proxy: `http://`, `https://` or `socks5://HOST:PORT`; see [Through a proxy](#through-a-proxy) |
 | `--json` | The detection result (schema `detection`); a list when several links or `--from-file` are given. A link that cannot be checked gives `input` and `error` instead |
 
-Detection makes a small, bounded number of requests per link. Several links are detected in
-parallel, within both limits. The command exits with code 2 if a link cannot be checked.
+Detection makes a small, bounded number of requests per link: at most 20 in 15 seconds.
+It is as polite as a capture:
+
+- Requests to one host keep its rate: the first 4 go at once, then 2 a second
+  (`per_host_rps`). Several links are detected in parallel, within both limits, and the
+  links of one host share its rate.
+- A host that answers 429 or 503 with `Retry-After` is not asked again before that time.
+  Detection does not wait longer than 2 seconds: the link gets availability `blocked`, and
+  so do the next links of that host.
+
+A link that redirects is matched again at the address it leads to, and `final_url` shows
+that address: a short link to `t.me` is detected as a Telegram channel. Candidates that
+several detectors find are one candidate with the evidence of all of them. The command
+exits with code 2 if a link cannot be checked.
 
 ### Sites with a broken certificate
 
@@ -96,6 +109,28 @@ prove that it came from the real site. For a site of a private CA, set
 maruvan detect old.example.org --no-tls-verify
 maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml
 ```
+
+### Through a proxy
+
+A site that blocks your network, or answers only in some countries, gives availability
+`blocked` or `unreachable`. Detect it through a proxy with `--proxy`: HTTP, HTTPS and
+SOCKS5 proxies work (`socks5h://` resolves host names at the proxy). The result has
+`"proxy": "configured"`; the proxy URL is not shown, as it may hold a password.
+
+`project new --proxy` writes the proxy into `network.proxy`, so the capture goes the same
+way. A proxy URL with a password is not written into the file: the project gets
+`proxy: ${MARUVAN_PROXY}` with a comment, and you set `MARUVAN_PROXY` to the URL before
+`maruvan run`.
+
+```bash
+maruvan detect example.org --proxy socks5://127.0.0.1:1080
+maruvan project new example.org --proxy socks5://127.0.0.1:1080 -o example/project.yaml
+```
+
+Without `--proxy`, detection uses the standard proxy variables (`HTTPS_PROXY` and others),
+like any HTTP request of Maruvan. A project without `strategy.id` is detected at its first
+run with its own `network` settings: proxy, User-Agent, CA bundle, headers, host
+overrides, bind address and per-host rate.
 
 ### Lists of links
 
@@ -135,6 +170,7 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout. With `--from-file`, the folder for the project files |
 | `--force` | Overwrite the output file |
 | `--no-tls-verify` | If the site's certificate fails the check, detect it without the check and write `network.tls_verify: false` into the project; see [Sites with a broken certificate](#sites-with-a-broken-certificate) |
+| `--proxy URL` | Detect through this proxy and write it into `network.proxy`; a URL with a password is written as `${MARUVAN_PROXY}`. See [Through a proxy](#through-a-proxy) |
 | `--json` | Print the path, the text, the strategy, the chosen candidate and problems |
 
 When several strategies apply and neither `--strategy` nor `--policy` is given, the command

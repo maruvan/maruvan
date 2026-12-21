@@ -48,6 +48,20 @@ ones worth saving.
 - A TLS error without `tls_problem` is a broken handshake, not a certificate problem: the
   flag does not help. Report it.
 
+## Sites that block the network
+
+`blocked` or `unreachable` may mean the site refuses your network or country. Say so and
+ask whether the user has a proxy to use. Never pick a proxy yourself. With the proxy the
+user gives, detect and write the project through it:
+
+```bash
+maruvan detect URL --proxy PROXY_URL --json
+maruvan project new URL --proxy PROXY_URL --name NAME -o DIR/project.yaml --json
+```
+
+The project keeps the proxy in `network.proxy`. A proxy URL with a password is written as
+`${MARUVAN_PROXY}`: tell the user to set `MARUVAN_PROXY` before the run.
+
 ## WordPress
 
 A WordPress site comes back as `website.wordpress`. When its REST API answers, the candidate

@@ -9,6 +9,18 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Detection on the network of the capture** (FR-DET-17): `maruvan detect --proxy URL`
+  and `maruvan project new --proxy URL` detect through an HTTP, HTTPS or SOCKS5 proxy; the
+  result has `proxy: configured`, and `project new` writes the proxy into `network.proxy`,
+  as `${MARUVAN_PROXY}` for a URL with a password. Detection keeps the per-host rate of a
+  capture (the first 4 requests at once, then `per_host_rps`, shared by the links of a
+  list) and does not ask a host again before its `Retry-After`; it no longer waits up to
+  10 minutes for one. A project without `strategy.id` is detected with its own proxy,
+  User-Agent, CA bundle, headers and addresses.
+- **Redirects are matched again** (FR-DET-18): a link that leads to a platform, such as a
+  short link to `t.me`, is detected there; the text output shows where a link leads.
+- **Merged candidates** (FR-DET-19): the same candidate from several detectors keeps the
+  highest confidence and the evidence of all of them.
 - **Free disk space** (FR-JOB-09): every capture keeps a reserve free on the disk of its
   package, the larger of 5 GB and 5% of the disk. The dry run warns when its estimate in
   bytes does not fit above the reserve. A capture does not start below it, and pauses when
