@@ -16,7 +16,23 @@ if TYPE_CHECKING:
     from .context import JobContext
     from .detect import ProbeContext
 
-PLUGIN_API_VERSION = "0.1"
+PLUGIN_API_VERSION = "0.2"
+"""Version of this API, ``MAJOR.MINOR`` (FR-PLG-02). A plugin names the version it is written
+for as ``plugin_api``, a class attribute of a strategy, detector or crawl hook; without one
+it counts as ``0.1``. Maruvan loads plugins written for :data:`OLDEST_PLUGIN_API` up to this
+version and disables the others with the reason: a newer one needs a newer Maruvan, an
+older one an updated plugin. Until 1.0 a minor version may change the API, so the oldest
+supported one moves when an old shape is dropped. 0.2 added ``ctx.pace``,
+``ctx.disk_guard``, ``plugin_api`` and ``permissions``."""
+OLDEST_PLUGIN_API = "0.1"
+
+PERMISSIONS = ("network", "browser", "docker")
+"""What a strategy may declare in ``permissions`` besides ``credentials:<kind>`` (FR-PLG-03).
+The core enforces the credential kinds (FR-PLG-04); the others tell the user what the
+plugin does."""
+CREDENTIALS_PERMISSION = "credentials:"
+DEFAULT_PERMISSIONS: frozenset[str] = frozenset({"network"})
+"""Permissions of a strategy that declares none, such as one written for API 0.1."""
 
 STRATEGY_ENTRY_POINT_GROUP = "maruvan.strategies"
 DETECTOR_ENTRY_POINT_GROUP = "maruvan.detectors"
@@ -120,6 +136,52 @@ class Produces:
     """Raw files whose structure the MIME type does not tell."""
 
 
+def _version(value: str) -> tuple[int, int]:
+    major, minor, *_ = (int(part) for part in value.split("."))
+    return major, minor
+
+
+def plugin_api_of(obj: object) -> str:
+    """The plugin API a plugin is written for; ``0.1`` when it does not say."""
+    return str(getattr(obj, "plugin_api", None) or OLDEST_PLUGIN_API)
+
+
+def plugin_api_problem(obj: object) -> str | None:
+    """Why this Maruvan cannot load the plugin, or ``None`` when it can (FR-PLG-02)."""
+    declared = plugin_api_of(obj)
+    try:
+        wanted = _version(declared)
+    except ValueError:
+        return f"plugin_api {declared!r} is not a version such as {PLUGIN_API_VERSION}"
+    current, oldest = _version(PLUGIN_API_VERSION), _version(OLDEST_PLUGIN_API)
+    if wanted > current:
+        return (
+            f"written for plugin API {declared}, newer than the {PLUGIN_API_VERSION} of this "
+            "Maruvan: update maruvan"
+        )
+    if wanted < oldest:
+        return (
+            f"written for plugin API {declared}; this Maruvan supports {OLDEST_PLUGIN_API} to "
+            f"{PLUGIN_API_VERSION}: update the plugin"
+        )
+    return None
+
+
+def permissions_of(cls: object) -> frozenset[str]:
+    """What a strategy declares it does (FR-PLG-03); ``network`` when it declares nothing."""
+    declared = getattr(cls, "permissions", None)
+    return frozenset(declared) if declared is not None else DEFAULT_PERMISSIONS
+
+
+def credential_kinds(cls: object) -> frozenset[str]:
+    """Kinds of credentials a strategy may use: its ``credentials:<kind>`` (FR-PLG-04)."""
+    return frozenset(
+        p.removeprefix(CREDENTIALS_PERMISSION)
+        for p in permissions_of(cls)
+        if p.startswith(CREDENTIALS_PERMISSION)
+    )
+
+
 def produces_of(cls: type[Any]) -> Produces | None:
     """``produces`` of a strategy class, or None for a plugin that does not declare it."""
     produces = getattr(cls, "produces", None)
@@ -147,7 +209,13 @@ class Strategy(Protocol):
 
     A strategy should also define ``produces``, a :class:`Produces`: the kinds of its
     entities, its platform, the schema of their ``extra`` and the formats of its raw files.
-    ``describe`` shows it and the manifest names the schemas of the artifacts (FR-ENT-09)."""
+    ``describe`` shows it and the manifest names the schemas of the artifacts (FR-ENT-09).
+
+    A strategy should also define ``plugin_api``, the version of this API it is written for
+    (FR-PLG-02), and ``permissions``: ``network``, ``browser``, ``docker`` and
+    ``credentials:<kind>`` for each kind of credentials it uses (FR-PLG-03). A project that
+    lists credentials of a kind the strategy does not declare is refused (FR-PLG-04); a
+    strategy without ``permissions`` gets ``network`` only."""
     Options: ClassVar[type[BaseModel]]
 
     def assess(self, candidate: ResourceCandidate) -> Assessment: ...

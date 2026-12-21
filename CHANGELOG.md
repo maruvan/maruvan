@@ -9,6 +9,16 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Plugin API versions and permissions** (FR-PLG-02, FR-PLG-03, FR-PLG-04): the plugin
+  API is 0.2; a plugin names the version it is written for in `plugin_api` (0.1 when it
+  does not), and one for an API this release does not support, or one that fails to
+  load, is disabled with the reason. Strategies declare `permissions` (`network`,
+  `browser`, `docker`, `credentials:KIND`); a project that lists credentials of a kind
+  its strategy does not declare is refused with exit code 2, and `ctx.credentials` refuses
+  them too. `maruvan plugins list` shows every plugin with its package, version, author,
+  license, address, plugin API and permissions; `describe` adds `plugin_api_oldest`,
+  `disabled_plugins` and, per strategy, `plugin_api`, `permissions` and `distribution`;
+  the strategy reference lists the permissions.
 - **One rate per host for all of Maruvan** (FR-NET-15): the turns of requests to each host
   live in `pacing.sqlite` in the user cache, shared by every Maruvan process of the
   computer, so captures that run at the same time (workers of the queue, MCP servers,

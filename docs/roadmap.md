@@ -123,6 +123,10 @@ In the development version already:
 - **One rate per host** for all captures of the computer: workers, MCP servers and
   terminals take turns for a host. See
   [Storage and environment](reference/storage-and-environment.md).
+- **Plugin API versions and permissions**: a plugin names the API it is written for and
+  what it does; an incompatible one is disabled with the reason, and a strategy gets only
+  the kinds of credentials it declares. See
+  [Command line](reference/cli.md#maruvan-plugins-list).
 - **Free disk space**: the dry run compares its estimate with the disk, and a capture
   pauses while the disk is below a reserve of max(5 GB, 5%). See
   [Large captures](guides/large-captures.md#a-disk-that-runs-low).
@@ -131,7 +135,7 @@ Planned:
 
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects,
-  plugin API versions and permissions, benchmarks and CI on three systems.
+  benchmarks and CI on three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.
 - Installing and updating external tools: `maruvan tools install|update`.

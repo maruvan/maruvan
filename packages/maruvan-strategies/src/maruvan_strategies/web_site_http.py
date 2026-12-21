@@ -41,6 +41,7 @@ from maruvan_core.ids import new_id
 from maruvan_core.pacing import HostPacer
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
+    PLUGIN_API_VERSION,
     Assessment,
     Capability,
     CrawlHook,
@@ -322,6 +323,8 @@ class WebSiteHttp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"page"}),
         platform=None,

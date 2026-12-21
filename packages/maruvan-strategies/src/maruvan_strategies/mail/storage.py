@@ -29,7 +29,14 @@ from maruvan_core.context import JobContext
 from maruvan_core.errors import UsageError
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
-from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    PLUGIN_API_VERSION,
+    Assessment,
+    Capability,
+    Produces,
+    ResourceCandidate,
+    RunOutput,
+)
 from maruvan_core.tools import ToolMissing
 
 from ..file_http import safe_filename
@@ -235,6 +242,8 @@ class ImportMail:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    permissions: ClassVar[frozenset[str]] = frozenset()
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file", "folder", "message"}),
         platform="mail",

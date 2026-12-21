@@ -39,7 +39,14 @@ from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
-from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    PLUGIN_API_VERSION,
+    Assessment,
+    Capability,
+    Produces,
+    ResourceCandidate,
+    RunOutput,
+)
 
 from ..formats import TELEGRAM_MTPROTO_FORMATS, extra_schema
 from . import client as port
@@ -184,6 +191,8 @@ class TelegramChannelMtproto:
     )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("telethon", "credential:telegram")
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:telegram"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"account", "channel", "comment", "media", "message"}),
         platform="telegram",

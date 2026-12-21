@@ -31,7 +31,7 @@ from . import USER_AGENT, __version__
 from .catalog import Catalog, JobRecorder, enqueue, record_run
 from .catalog.jobs import CANCELLED_EXIT
 from .context import JobContext
-from .credentials import Credentials, CredentialStore
+from .credentials import KINDS, REF_RE, Credentials, CredentialStore, parse_ref
 from .detect import detect
 from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
@@ -51,7 +51,14 @@ from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .pacing import HostPacer, pacing_path
 from .package import RESUME_FILE, Artifact, PackageWriter
-from .plugin_api import Produces, ResourceCandidate, RunOutput, Strategy, produces_of
+from .plugin_api import (
+    Produces,
+    ResourceCandidate,
+    RunOutput,
+    Strategy,
+    credential_kinds,
+    produces_of,
+)
 from .project import (
     Problem,
     ProjectFileError,
@@ -398,10 +405,22 @@ async def _run(
             raise UsageError(
                 f"a URL with a password is a secret and cannot be in a project: {mask_url(value)}"
             )
-    credentials = Credentials(
-        tuple(str(ref) for ref in resolved.get("credentials") or ()),
-        CredentialStore(request.credentials_root),
+    refs = tuple(str(ref) for ref in resolved.get("credentials") or ())
+    # FR-PLG-04: a strategy gets only the kinds of credentials it declares
+    allowed = credential_kinds(cls)
+    undeclared = sorted(
+        ref
+        for ref in refs
+        if REF_RE.match(ref) and parse_ref(ref)[0] in KINDS and parse_ref(ref)[0] not in allowed
     )
+    if undeclared:
+        kinds = ", ".join(sorted({f"credentials:{parse_ref(r)[0]}" for r in undeclared}))
+        raise UsageError(
+            f"strategy {cls.id} does not declare {kinds} in its permissions, so it cannot use "
+            f"{', '.join(undeclared)}: remove them from credentials or choose another strategy "
+            "(FR-PLG-04)"
+        )
+    credentials = Credentials(refs, CredentialStore(request.credentials_root), allowed)
     client_certs = credentials.client_certs()  # ADR-0021: each for its own hosts
     cert_bindings = [{"credential": c.ref, "hosts": c.hosts} for c in client_certs]
     # FR-REC-05: headers the project masks; sending one is like using credentials (ADR-0016)

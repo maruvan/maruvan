@@ -119,6 +119,11 @@ Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, inte
 Free disk space (`diskspace.py`, FR-JOB-09): `DiskGuard` pauses a capture below a reserve of
 max(5 GB, 5%) (`MARUVAN_MIN_FREE_SPACE`, `0` in tests); `HttpSession`, tools and
 `ctx.disk_guard` wait on it, and the dry run warns when the estimate does not fit.
+Plugins (`registry.py`, FR-PLG-02..04): each declares `plugin_api` (0.1 when missing),
+checked against `PLUGIN_API_VERSION` and `OLDEST_PLUGIN_API`; an incompatible one is
+disabled with the reason (`maruvan plugins list`, `describe`). Strategies declare
+`permissions`; the runner refuses credentials of kinds a strategy does not declare, and
+`Credentials.allowed` refuses them too. A built-in strategy declares both.
 Web captures go to `data/web/` in WACZ layout (`web.py`: SURT, CDXJ, pages, datapackage).
 Resume: a capture starts as `<dir>.partial` with `maruvan-resume.json`; a strategy with the
 `resumable` capability keeps its state under `.tmp/` and continues when `ctx.resume` is true.

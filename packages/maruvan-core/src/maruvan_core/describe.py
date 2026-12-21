@@ -10,8 +10,15 @@ import maruvan_schemas
 from . import PROJECT_FORMATS, __version__
 from .exitcodes import MEANINGS, ExitCode
 from .http import DEFAULT_TIMEOUTS
-from .plugin_api import PLUGIN_API_VERSION, Produces, produces_of
-from .registry import StrategyEntry, discover_strategies
+from .plugin_api import (
+    OLDEST_PLUGIN_API,
+    PLUGIN_API_VERSION,
+    Produces,
+    permissions_of,
+    plugin_api_of,
+    produces_of,
+)
+from .registry import StrategyEntry, discover_strategies, plugin_report
 from .tools import ToolSpec, ToolStatus, strategy_tools, tool_statuses
 
 EVENT_TYPES: tuple[str, ...] = (
@@ -49,12 +56,15 @@ def describe(
     """
     entries = discover_strategies() if strategies is None else strategies
     statuses = tool_statuses([entry.strategy for entry in entries], registry=tools)
+    disabled = plugin_report()[1] if strategies is None else []
     return {
         "schema": "maruvan.describe/1",
         "maruvan_version": __version__,
         "project_formats": list(PROJECT_FORMATS),
         "plugin_api": PLUGIN_API_VERSION,
+        "plugin_api_oldest": OLDEST_PLUGIN_API,
         "strategies": [_strategy_info(entry, statuses) for entry in entries],
+        "disabled_plugins": [plugin.to_dict() for plugin in disabled],
         "tools": tools_info(statuses, entries),
         "exit_codes": [
             {"code": int(code), "name": code.name.lower(), "meaning": MEANINGS[code]}
@@ -126,4 +136,9 @@ def _strategy_info(entry: StrategyEntry, statuses: Mapping[str, ToolStatus]) -> 
         info["unavailable_reason"] = "; ".join(status.message for status in missing)
     if entry.distribution:
         info["plugin"] = entry.distribution
+    # FR-PLG-02, FR-PLG-03: the API it is written for, what it does, where it comes from
+    info["plugin_api"] = plugin_api_of(cls)
+    info["permissions"] = sorted(permissions_of(cls))
+    if entry.package is not None:
+        info["distribution"] = entry.package.to_dict()
     return info

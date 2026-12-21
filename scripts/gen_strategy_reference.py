@@ -115,6 +115,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "capabilities": "Capabilities",
         "requires": "Requires",
         "uses_when_installed": "Uses when installed",
+        "permissions": "Permissions",
+        "no_permissions": "none (works offline)",
         "experimental": "Experimental: the options and the output may change",
         "option_columns": "| Option | Type | Default | Description |",
         "no_options": "No options.",
@@ -136,6 +138,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "capabilities": "Возможности",
         "requires": "Требует",
         "uses_when_installed": "Использует, если установлено",
+        "permissions": "Разрешения",
+        "no_permissions": "нет (работает без сети)",
         "experimental": "Экспериментальная: параметры и результат могут измениться",
         "option_columns": "| Параметр | Тип | По умолчанию | Описание |",
         "no_options": "Параметров нет.",
@@ -191,6 +195,9 @@ def _strategy(s: dict[str, Any], lang: str) -> list[str]:
     if s.get("optional_requires"):
         optional = ", ".join(f"`{r}`" for r in s["optional_requires"])
         facts.append(f"- {tx['uses_when_installed']}: {optional}")
+    if "permissions" in s:  # FR-PLG-03: what the strategy does, its kinds of credentials
+        granted = ", ".join(f"`{p}`" for p in s["permissions"]) or tx["no_permissions"]
+        facts.append(f"- {tx['permissions']}: {granted}")
     if s.get("experimental"):
         facts.append(f"- {tx['experimental']}")
     facts.extend(_produces(s.get("produces"), tx))

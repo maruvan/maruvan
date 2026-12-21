@@ -133,7 +133,9 @@ flowchart TB
 | `maruvan.crawl_hooks` | Подклассы `CrawlHook` для `web.site.http` (параметр `hooks`) | — |
 | `maruvan.tools` | Объекты `ToolSpec` внешних инструментов, которые стратегии запускают отдельными программами | `readpst`, `wparc`, `ydiskarc` в `maruvan_strategies/external_tools.py` |
 
-Версия API плагинов — `0.1` (`PLUGIN_API_VERSION`). До 1.0 API не стабилен.
+Версия API плагинов — `0.2` (`PLUGIN_API_VERSION`); плагины, написанные для версий от `0.1`
+(`OLDEST_PLUGIN_API`) до `0.2`, загружаются, остальные отключаются с причиной
+(`registry.py`, FR-PLG-02). До 1.0 API не стабилен.
 Как написать стратегию: [написание стратегии](writing-a-strategy.md).
 
 ## Вывод и события

@@ -4,53 +4,153 @@
   "title": "Output of `maruvan describe --json`",
   "description": "Machine-readable self-description of the installed CLI for AI agents and scripts (FR-AGT-01).",
   "type": "object",
-  "required": ["schema", "maruvan_version", "project_formats", "plugin_api", "strategies", "exit_codes", "events", "defaults", "schemas"],
+  "required": [
+    "schema",
+    "maruvan_version",
+    "project_formats",
+    "plugin_api",
+    "strategies",
+    "exit_codes",
+    "events",
+    "defaults",
+    "schemas"
+  ],
   "properties": {
-    "schema": { "const": "maruvan.describe/1" },
-    "maruvan_version": { "type": "string" },
-    "project_formats": { "type": "array", "items": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" }, "minItems": 1 },
-    "plugin_api": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" },
+    "schema": {
+      "const": "maruvan.describe/1"
+    },
+    "maruvan_version": {
+      "type": "string"
+    },
+    "project_formats": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9]+\\.[0-9]+$"
+      },
+      "minItems": 1
+    },
+    "plugin_api": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
     "strategies": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "version", "title", "resource_types", "capabilities", "experimental", "options_schema"],
+        "required": [
+          "id",
+          "version",
+          "title",
+          "resource_types",
+          "capabilities",
+          "experimental",
+          "options_schema"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$" },
-          "version": { "type": "string" },
-          "title": { "$ref": "#/$defs/localized" },
-          "description": { "$ref": "#/$defs/localized" },
-          "resource_types": { "type": "array", "items": { "type": "string" } },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
+          },
+          "version": {
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/$defs/localized"
+          },
+          "description": {
+            "$ref": "#/$defs/localized"
+          },
+          "resource_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "capabilities": {
             "type": "array",
             "items": {
               "type": "string",
-              "enum": ["resumable", "incremental", "warc_output", "evidence_mode", "needs_auth", "needs_browser", "needs_docker"]
+              "enum": [
+                "resumable",
+                "incremental",
+                "warc_output",
+                "evidence_mode",
+                "needs_auth",
+                "needs_browser",
+                "needs_docker"
+              ]
             },
             "uniqueItems": true
           },
-          "experimental": { "type": "boolean" },
-          "requires": { "type": "array", "items": { "type": "string" }, "description": "Hard dependencies: tool:<name> (an external tool), browser." },
-          "optional_requires": { "type": "array", "items": { "type": "string" }, "description": "Tools the strategy uses when they are installed." },
-          "available": { "type": "boolean", "description": "False when a required external tool is not usable on this computer (FR-TOOL-07)." },
-          "unavailable_reason": { "type": "string", "description": "Why the strategy is unavailable and how to install what it needs." },
-          "options_schema": { "type": "object", "description": "JSON Schema of the strategy options." },
-          "plugin": { "type": "string", "description": "Distribution that provides the strategy." },
+          "experimental": {
+            "type": "boolean"
+          },
+          "requires": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hard dependencies: tool:<name> (an external tool), browser."
+          },
+          "optional_requires": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tools the strategy uses when they are installed."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "False when a required external tool is not usable on this computer (FR-TOOL-07)."
+          },
+          "unavailable_reason": {
+            "type": "string",
+            "description": "Why the strategy is unavailable and how to install what it needs."
+          },
+          "options_schema": {
+            "type": "object",
+            "description": "JSON Schema of the strategy options."
+          },
+          "plugin": {
+            "type": "string",
+            "description": "Distribution that provides the strategy."
+          },
           "produces": {
             "type": "object",
             "description": "What the strategy writes, for viewers and scripts (FR-ENT-09). Absent for a plugin that does not declare it.",
-            "required": ["kinds", "platform", "entity_schema", "extra_schema", "formats"],
+            "required": [
+              "kinds",
+              "platform",
+              "entity_schema",
+              "extra_schema",
+              "formats"
+            ],
             "properties": {
               "kinds": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "uniqueItems": true,
                 "description": "Kinds of the normalized entities."
               },
-              "platform": { "type": ["string", "null"], "description": "platform of the entities; null for the open web." },
-              "entity_schema": { "type": "string", "description": "$id of the schema of the entities." },
+              "platform": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "platform of the entities; null for the open web."
+              },
+              "entity_schema": {
+                "type": "string",
+                "description": "$id of the schema of the entities."
+              },
               "extra_schema": {
-                "type": ["string", "null"],
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "$id of the JSON Schema of extra: one definition per kind in its $defs."
               },
               "formats": {
@@ -58,17 +158,43 @@
                 "description": "Raw files whose structure the MIME type does not tell.",
                 "items": {
                   "type": "object",
-                  "required": ["pattern", "schema"],
+                  "required": [
+                    "pattern",
+                    "schema"
+                  ],
                   "properties": {
-                    "pattern": { "type": "string", "description": "Path under data/; * also matches /." },
-                    "schema": { "type": "string", "description": "urn:maruvan:schema:..., urn:maruvan:format:... or a URL." },
-                    "description": { "type": "string" }
+                    "pattern": {
+                      "type": "string",
+                      "description": "Path under data/; * also matches /."
+                    },
+                    "schema": {
+                      "type": "string",
+                      "description": "urn:maruvan:schema:..., urn:maruvan:format:... or a URL."
+                    },
+                    "description": {
+                      "type": "string"
+                    }
                   },
                   "additionalProperties": false
                 }
               }
             },
             "additionalProperties": false
+          },
+          "plugin_api": {
+            "description": "Plugin API the strategy is written for (FR-PLG-02).",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "What the strategy does: network, browser, docker, credentials:<kind> (FR-PLG-03); only the declared kinds of credentials reach it (FR-PLG-04).",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(network|browser|docker|credentials:[a-z][a-z0-9_]*)$"
+            }
+          },
+          "distribution": {
+            "$ref": "#/$defs/distribution"
           }
         },
         "additionalProperties": false
@@ -77,31 +203,79 @@
     "tools": {
       "type": "array",
       "description": "External tools run as separate processes (FR-STR-11, FR-TOOL-02).",
-      "items": { "$ref": "#/$defs/tool" }
+      "items": {
+        "$ref": "#/$defs/tool"
+      }
     },
     "exit_codes": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["code", "name", "meaning"],
+        "required": [
+          "code",
+          "name",
+          "meaning"
+        ],
         "properties": {
-          "code": { "type": "integer", "minimum": 0, "maximum": 255 },
-          "name": { "type": "string", "pattern": "^[a-z_]+$" },
-          "meaning": { "type": "string" }
+          "code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          },
+          "meaning": {
+            "type": "string"
+          }
         },
         "additionalProperties": false
       }
     },
-    "events": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
     "defaults": {
       "type": "object",
-      "required": ["robots_policy", "per_host_rps", "per_host_connections", "batch_confirm_projects", "batch_confirm_bytes"],
+      "required": [
+        "robots_policy",
+        "per_host_rps",
+        "per_host_connections",
+        "batch_confirm_projects",
+        "batch_confirm_bytes"
+      ],
       "properties": {
-        "robots_policy": { "type": "string", "enum": ["pages", "all", "ignore"] },
-        "per_host_rps": { "type": "number", "exclusiveMinimum": 0 },
-        "per_host_connections": { "type": "integer", "minimum": 1 },
-        "batch_confirm_projects": { "type": "integer", "minimum": 1, "description": "FR-AGT-08 project count threshold." },
-        "batch_confirm_bytes": { "type": "integer", "minimum": 1, "description": "FR-AGT-08 estimated size threshold, bytes." }
+        "robots_policy": {
+          "type": "string",
+          "enum": [
+            "pages",
+            "all",
+            "ignore"
+          ]
+        },
+        "per_host_rps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "per_host_connections": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "batch_confirm_projects": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "FR-AGT-08 project count threshold."
+        },
+        "batch_confirm_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "FR-AGT-08 estimated size threshold, bytes."
+        }
       },
       "additionalProperties": true
     },
@@ -109,8 +283,56 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "id"],
-        "properties": { "name": { "type": "string" }, "id": { "type": "string" } },
+        "required": [
+          "name",
+          "id"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "plugin_api_oldest": {
+      "description": "The oldest plugin API this release loads (FR-PLG-02).",
+      "type": "string"
+    },
+    "disabled_plugins": {
+      "description": "Plugins left out: written for another plugin API, or failing to load (FR-PLG-02).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "group",
+          "name",
+          "reason"
+        ],
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "distribution": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/distribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
         "additionalProperties": false
       }
     }
@@ -119,31 +341,99 @@
   "$defs": {
     "tool": {
       "type": "object",
-      "required": ["name", "state", "version", "path", "source", "message", "used_by"],
+      "required": [
+        "name",
+        "state",
+        "version",
+        "path",
+        "source",
+        "message",
+        "used_by"
+      ],
       "properties": {
-        "name": { "type": "string" },
+        "name": {
+          "type": "string"
+        },
         "state": {
           "type": "string",
-          "enum": ["ok", "missing", "unsupported", "broken", "unknown"],
+          "enum": [
+            "ok",
+            "missing",
+            "unsupported",
+            "broken",
+            "unknown"
+          ],
           "description": "ok: usable; missing: not found; unsupported: a version outside `versions`; broken: found but cannot be started; unknown: no installed plugin registers this tool."
         },
-        "version": { "type": ["string", "null"] },
-        "path": { "type": ["string", "null"] },
-        "source": { "type": ["string", "null"], "enum": ["managed", "path", null] },
-        "message": { "type": "string" },
-        "title": { "type": "string" },
-        "versions": { "type": "string", "description": "Supported versions, such as >=1.0.8,<2; empty accepts any." },
-        "pinned": { "type": ["string", "null"], "description": "The version Maruvan recommends." },
-        "license": { "type": "string" },
-        "copyleft": { "type": "boolean", "description": "GPL or AGPL: only run as a separate process (ADR-0001)." },
-        "homepage": { "type": "string" },
-        "install_hint": { "type": "string" },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "managed",
+            "path",
+            null
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "versions": {
+          "type": "string",
+          "description": "Supported versions, such as >=1.0.8,<2; empty accepts any."
+        },
+        "pinned": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The version Maruvan recommends."
+        },
+        "license": {
+          "type": "string"
+        },
+        "copyleft": {
+          "type": "boolean",
+          "description": "GPL or AGPL: only run as a separate process (ADR-0001)."
+        },
+        "homepage": {
+          "type": "string"
+        },
+        "install_hint": {
+          "type": "string"
+        },
         "used_by": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["strategy", "required"],
-            "properties": { "strategy": { "type": "string" }, "required": { "type": "boolean" } },
+            "required": [
+              "strategy",
+              "required"
+            ],
+            "properties": {
+              "strategy": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              }
+            },
             "additionalProperties": false
           }
         }
@@ -154,7 +444,46 @@
       "description": "Text by language code, for example {\"ru\": \"…\", \"en\": \"…\"}.",
       "type": "object",
       "minProperties": 1,
-      "additionalProperties": { "type": "string" }
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "distribution": {
+      "description": "The Python distribution of a plugin, from its package metadata (FR-PLG-03).",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "license": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
     }
   }
 }
