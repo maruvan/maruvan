@@ -13,14 +13,21 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import USER_AGENT
 from .events import utc_now
-from .http import Fetched, Head, HttpSession, certificate_problem
+from .http import Fetched, Head, HttpSession, certificate_problem, retry_after
 from .ids import new_id
+from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .plugin_api import Detector, ResourceCandidate, Strategy
 from .registry import discover_detectors, discover_strategies
 
 TRACKING_PARAMS = frozenset({"fbclid", "gclid", "yclid", "_openstat", "mc_cid", "mc_eid"})
 MAX_PROBE_REQUESTS = 20
 PROBE_DEADLINE_S = 15.0
+PROBE_BURST = 4
+"""Requests to a host that go at once before ``per_host_rps`` paces them (FR-DET-17)."""
+PROBE_RETRY_WAIT = 2.0
+"""The longest wait of detection before asking again after HTTP 429 or 503."""
+PLATFORM_MATCH = 1.0
+"""A static score that says the URL belongs to a platform (t.me, disk.yandex.ru, …)."""
 _TELEGRAM_HANDLE = re.compile(r"^@([A-Za-z][A-Za-z0-9_]{3,31})$")
 _BARE_DOMAIN = re.compile(r"^[^\s/:@]+\.[^\s/:@]{2,}(:\d+)?(/.*)?$")
 DEFAULT_PORTS = {"http": 80, "https": 443, "ftp": 21}
@@ -30,6 +37,10 @@ WEB_SCHEMES = frozenset({"http", "https"})
 
 class ProbeBudgetExceeded(Exception):
     pass
+
+
+class HostBusy(ProbeBudgetExceeded):
+    """The host asked to wait (429 or 503 with ``Retry-After``) past the time of detection."""
 
 
 def normalize_url(value: str) -> str:
@@ -70,15 +81,79 @@ def normalize_url(value: str) -> str:
     return urlunsplit((scheme, netloc, path, urlencode(query, doseq=True), ""))
 
 
+class HostPacer:
+    """Turns of detection requests to each host (FR-DET-17, FR-NET-05).
+
+    A token bucket: ``burst`` requests go at once, then ``rps`` a second. A host that
+    answered 429 or 503 with ``Retry-After`` gets no request before that time. One pacer
+    serves all the links of a detection, so a list of links of one site keeps the rate.
+    """
+
+    def __init__(self, rps: float, burst: int = PROBE_BURST) -> None:
+        self.interval = 1.0 / rps
+        self.tolerance = (max(burst, 1) - 1) * self.interval
+        self._due: dict[str, float] = {}
+        self._not_before: dict[str, float] = {}
+
+    def reserve(self, host: str, deadline: float) -> float | None:
+        """Book a request: seconds to wait for it, or ``None`` past the deadline."""
+        now = time.monotonic()
+        due = max(self._due.get(host, now), now)
+        at = max(now, due - self.tolerance, self._not_before.get(host, now))
+        if at > deadline:
+            return None
+        self._due[host] = max(due, at) + self.interval
+        return at - now
+
+    def hold(self, host: str, seconds: float) -> None:
+        """No request to ``host`` for ``seconds``: it asked so with ``Retry-After``."""
+        until = time.monotonic() + seconds
+        self._not_before[host] = max(self._not_before.get(host, until), until)
+
+    def busy_until(self, host: str) -> float:
+        """The time before which ``host`` asked for no request; 0 if it did not."""
+        return self._not_before.get(host, 0.0)
+
+
+def _host(url: str) -> str:
+    return urlsplit(url).netloc.lower()
+
+
 @dataclass
 class ProbeContext:
-    """Shared state of one detection: HTTP with a request budget and a response cache."""
+    """Shared state of one detection: HTTP with a request budget and a response cache.
+
+    Requests wait for their turn at the host (``pacer``) as long as the time of the
+    detection allows; a request that would come later is not sent (FR-DET-17).
+    """
 
     http: HttpSession
     max_requests: int = MAX_PROBE_REQUESTS
     deadline: float = field(default_factory=lambda: time.monotonic() + PROBE_DEADLINE_S)
     requests: int = 0
+    pacer: HostPacer | None = None
     _cache: dict[str, Fetched | BaseException] = field(default_factory=dict)
+
+    async def _turn(self, url: str) -> None:
+        """Wait for the turn of a request; raise when the budget does not allow it."""
+        if self.requests >= self.max_requests or time.monotonic() > self.deadline:
+            raise ProbeBudgetExceeded(f"probe budget exhausted before {url}")
+        if self.pacer is not None:
+            host = _host(url)
+            if self.pacer.busy_until(host) > self.deadline:
+                raise HostBusy(f"{host} asked to wait; not asked again for {url}")
+            wait = self.pacer.reserve(host, self.deadline)
+            if wait is None:
+                raise ProbeBudgetExceeded(f"no turn at {host} in time for {url}")
+            if wait > 0:
+                await asyncio.sleep(wait)
+        self.requests += 1
+
+    def _slow_down(self, url: str, status: int, headers: Mapping[str, str]) -> None:
+        if self.pacer is not None and status in (429, 503):
+            seconds = retry_after(headers)
+            if seconds:
+                self.pacer.hold(_host(url), seconds)
 
     async def get(self, url: str, *, max_bytes: int = 2_000_000) -> Fetched:
         """GET with caching; raises the original error again on repeated calls."""
@@ -87,26 +162,27 @@ class ProbeContext:
             raise cached
         if cached is not None:
             return cached
-        if self.requests >= self.max_requests or time.monotonic() > self.deadline:
-            raise ProbeBudgetExceeded(f"probe budget exhausted before {url}")
-        self.requests += 1
+        await self._turn(url)
         try:
             response = await self.http.fetch(url, max_bytes=max_bytes)
         except Exception as exc:
             self._cache[url] = exc
             raise
         self._cache[url] = response
+        # the address it led to answers the same: no second request for it (FR-DET-18)
+        self._cache.setdefault(response.url, response)
+        self._slow_down(response.url, response.status, response.headers)
         return response
 
     async def head(self, url: str) -> Head | None:
         """HEAD with identity encoding, so Content-Length is the size of the resource."""
-        if self.requests >= self.max_requests or time.monotonic() > self.deadline:
-            return None
-        self.requests += 1
         try:
-            return await self.http.head(url)
+            await self._turn(url)
+            head = await self.http.head(url)
         except Exception:
             return None
+        self._slow_down(head.url, head.status, head.headers)
+        return head
 
     async def try_get(self, url: str, *, max_bytes: int = 2_000_000) -> Fetched | None:
         try:
@@ -124,16 +200,38 @@ class _Sessions:
     """HTTP sessions of detection: the usual one, and one without the certificate check.
 
     The second is made only when needed: when the caller allows going on without the check
-    and a site fails it (FR-NET-03).
+    and a site fails it (FR-NET-03). Both use the ``network`` settings of the capture: its
+    proxy, User-Agent, CA bundle, headers, addresses and per-host rate (FR-DET-17).
     """
 
-    def __init__(self, http: HttpSession | None, unverified: HttpSession | None) -> None:
+    def __init__(
+        self,
+        http: HttpSession | None,
+        unverified: HttpSession | None,
+        network: Mapping[str, Any] | None = None,
+    ) -> None:
         self._own: list[HttpSession] = []
-        self.verified = http or self._make(verify=True)
+        self.network: Mapping[str, Any] = network or {}
+        # settings are checked first: a wrong one is a usage error before any request
+        self._settings: dict[str, Any] = {
+            "user_agent": self.network.get("user_agent") or USER_AGENT,
+            "proxy": self.network.get("proxy") or None,
+            "headers": extra_headers(self.network),
+            "host_overrides": host_overrides(self.network),
+            "local_address": local_address(self.network),
+        }
+        self.pacer = HostPacer(per_host_rps(self.network))
+        self.verified = http or self._make(verify=self.network.get("ca_bundle") or True)
         self._unverified = unverified
 
-    def _make(self, *, verify: bool) -> HttpSession:
-        session = HttpSession(user_agent=USER_AGENT, retries=1, backoff=0.5, verify=verify)
+    def _make(self, *, verify: bool | str) -> HttpSession:
+        session = HttpSession(
+            **self._settings,
+            retries=1,
+            backoff=0.5,
+            verify=verify,
+            max_retry_wait=PROBE_RETRY_WAIT,
+        )
         self._own.append(session)
         return session
 
@@ -156,6 +254,7 @@ async def detect(
     http: HttpSession | None = None,
     tls_verify: bool = True,
     unverified_http: HttpSession | None = None,
+    network: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Recognize one link. Returns a document of the ``detection`` schema.
 
@@ -164,8 +263,12 @@ async def detect(
     ``unverified_http`` or a session of its own; the result then has ``tls_verify: false``,
     and a project drafted from it turns the check off (FR-NET-03). A site with a valid
     certificate is checked as usual.
+
+    ``network`` is the ``network`` section of a project, or ``{"proxy": URL}``: detection
+    goes through its proxy with its User-Agent and per-host rate, as the capture would; the
+    result then has ``proxy: configured`` (FR-DET-17).
     """
-    sessions = _Sessions(http, unverified_http)
+    sessions = _Sessions(http, unverified_http, network)
     try:
         return await _detect(
             value,
@@ -193,7 +296,7 @@ async def _detect(
         else {e.strategy.id: e.strategy for e in discover_strategies()}
     )
     normalized = normalize_url(value)
-    ctx = ProbeContext(sessions.verified)
+    ctx = ProbeContext(sessions.verified, pacer=sessions.pacer)
     web = urlsplit(normalized).scheme in WEB_SCHEMES
     tls: dict[str, Any] = {}
     if web:
@@ -204,34 +307,38 @@ async def _detect(
             # the user allowed it: probe again without the check. The requests count on, so
             # the site gets no more of them; the time starts again, as a slow handshake may
             # have used it up (FR-DET-03)
-            ctx = ProbeContext(sessions.unverified, requests=ctx.requests)
+            ctx = ProbeContext(sessions.unverified, requests=ctx.requests, pacer=sessions.pacer)
             availability, final_url, _ = await _availability(ctx, normalized)
             tls["tls_verify"] = False
     else:
         # other protocols (FTP) are probed by their own detectors, not over HTTP
         availability, final_url = "available", None
-    matched = [(cls, cls().match_url(normalized)) for cls in detector_classes]
-    specific = [(cls, score) for cls, score in matched if score > 0 and not cls.generic]
-    generic = [(cls, score) for cls, score in matched if score > 0 and cls.generic and web]
+    target = _redirect_target(normalized, final_url)
+    matched = _match(detector_classes, normalized, target)
+    specific = [m for m in matched if m[1] > 0 and not m[0].generic]
+    generic = [m for m in matched if m[1] > 0 and m[0].generic and web]
     candidates: list[ResourceCandidate] = []
     exclusive = False
-    for cls, score in sorted(specific, key=lambda item: (-item[1], -item[0].priority)):
-        found = await _safe_probe(cls, normalized, ctx)
+    for cls, score, url in sorted(specific, key=lambda item: (-item[1], -item[0].priority)):
+        found = await _safe_probe(cls, url, ctx)
+        if url != normalized:
+            for candidate in found:
+                candidate.evidence.append(f"the link leads to {url}")
         candidates.extend(found)
         # a score of 1.0 means the URL belongs to a platform (t.me, disk.yandex.ru, …):
         # generic page and site candidates would be misleading there
-        exclusive = exclusive or (score >= 1.0 and bool(found))
+        exclusive = exclusive or (score >= PLATFORM_MATCH and bool(found))
     has_site = any(c.scope == "site" for c in candidates)
-    for cls, _ in [] if exclusive else generic:
-        for candidate in await _safe_probe(cls, normalized, ctx):
+    for cls, _, url in [] if exclusive else generic:
+        for candidate in await _safe_probe(cls, url, ctx):
             if candidate.scope == "site" and has_site:
                 continue
             candidates.append(candidate)
 
     if not web and not candidates:
         availability = "unreachable"
-    deep = urlsplit(normalized).path not in ("", "/")
-    candidates = _dedupe(candidates)
+    deep = urlsplit(target or normalized).path not in ("", "/")
+    candidates = _merge(candidates)
     candidates.sort(
         key=lambda c: (not (deep and c.scope in ("page", "post", "file")), -c.confidence)
     )
@@ -242,8 +349,41 @@ async def _detect(
         "detected_at": utc_now(),
         "availability": availability,
         **tls,
+        **({"proxy": "configured"} if sessions.network.get("proxy") else {}),
         "candidates": [_candidate_doc(c, strategy_classes) for c in candidates],
     }
+
+
+def _redirect_target(normalized: str, final_url: str | None) -> str | None:
+    """Where the link leads after redirects, if that is another address (FR-DET-18)."""
+    if not final_url:
+        return None
+    try:
+        target = normalize_url(final_url)
+    except ValueError:
+        return None
+    return target if target != normalized else None
+
+
+def _match(
+    detectors: Sequence[type[Detector]], url: str, target: str | None
+) -> list[tuple[type[Detector], float, str]]:
+    """Score of each detector and the address it probes (FR-DET-02, FR-DET-18).
+
+    The static rules see the link and, after redirects, the address it leads to: a short
+    link to t.me is a Telegram link, probed at t.me. Only a platform match counts there:
+    a link that leads to a sign-in page is still the link of its platform.
+    """
+    matched = []
+    for cls in detectors:
+        detector = cls()
+        score, probed = detector.match_url(url), url
+        if target is not None:
+            again = detector.match_url(target)
+            if again >= PLATFORM_MATCH and again > score:
+                score, probed = again, target
+        matched.append((cls, score, probed))
+    return matched
 
 
 def detect_sync(value: str, **kwargs: Any) -> dict[str, Any]:
@@ -264,12 +404,14 @@ async def detect_many(
     http: HttpSession | None = None,
     tls_verify: bool = True,
     unverified_http: HttpSession | None = None,
+    network: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Recognize a list of links in parallel, at most ``per_host`` at a time per host.
 
     The result keeps the order of ``values``. A link that cannot be recognized gives
     ``{"input": ..., "error": ...}`` instead of a detection document (FR-DET-11).
-    ``tls_verify`` works as in :func:`detect`, for each link on its own.
+    ``tls_verify`` and ``network`` work as in :func:`detect`, for each link on its own;
+    the per-host rate is shared by all the links (FR-DET-17).
     """
     if concurrency < 1 or per_host < 1:
         raise ValueError("concurrency and per_host must be at least 1")
@@ -279,7 +421,7 @@ async def detect_many(
         if strategies is not None
         else {e.strategy.id: e.strategy for e in discover_strategies()}
     )
-    sessions = _Sessions(http, unverified_http)
+    sessions = _Sessions(http, unverified_http, network)
     limit = asyncio.Semaphore(concurrency)
     hosts: dict[str, asyncio.Semaphore] = {}
 
@@ -315,6 +457,8 @@ async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None, s
     """Availability, the final URL, and why the certificate failed the check if it did."""
     try:
         response = await ctx.get(url)
+    except HostBusy:
+        return "blocked", None, None  # it answered 429 or 503 to an earlier link
     except ProbeBudgetExceeded:
         return "available", None, None
     except Exception as exc:  # the HTTP layer wraps transport errors (Unreachable)
@@ -354,8 +498,12 @@ TLS_VERIFY_HINT = (
 )
 """What to do about a certificate that failed the check (FR-DET-08, FR-NET-03)."""
 PROXY_HINT = (
-    "if the site blocks your network, try again through a proxy: HTTPS_PROXY for detect, "
-    "network.proxy in the project for run"
+    "if the site blocks your network, try again through a proxy: maruvan detect --proxy URL; "
+    "a project made with project new --proxy URL keeps it in network.proxy"
+)
+PROXY_FAILED_HINT = (
+    "detection went through the proxy: the site may refuse the proxy too, or the proxy "
+    "fails; try another one"
 )
 
 
@@ -385,13 +533,42 @@ async def _safe_probe(cls: type[Detector], url: str, ctx: ProbeContext) -> list[
         return []
 
 
-def _dedupe(candidates: list[ResourceCandidate]) -> list[ResourceCandidate]:
-    seen: dict[tuple[str, str, str], ResourceCandidate] = {}
+def _merge(candidates: list[ResourceCandidate]) -> list[ResourceCandidate]:
+    """One candidate per resource, type and scope (FR-DET-19).
+
+    The same candidate from several detectors keeps the highest confidence and the
+    evidence of all of them; what only one of them found (title, estimate, attributes)
+    is kept too.
+    """
+    merged: dict[tuple[str, str, str], ResourceCandidate] = {}
     for candidate in candidates:
         key = (candidate.resource_type, candidate.scope, candidate.canonical_url)
-        if key not in seen or seen[key].confidence < candidate.confidence:
-            seen[key] = candidate
-    return list(seen.values())
+        kept = merged.get(key)
+        if kept is None:
+            merged[key] = candidate
+        elif candidate.confidence > kept.confidence:
+            merged[key] = _combine(candidate, kept)
+        else:
+            merged[key] = _combine(kept, candidate)
+    return list(merged.values())
+
+
+def _combine(main: ResourceCandidate, other: ResourceCandidate) -> ResourceCandidate:
+    """``main`` with the evidence of ``other`` and what only ``other`` knows."""
+    estimate = dict(main.estimate)
+    for key, value in other.estimate.items():
+        if estimate.get(key) is None:
+            estimate[key] = value
+    return main.model_copy(
+        update={
+            "evidence": list(dict.fromkeys([*main.evidence, *other.evidence])),
+            "title": main.title or other.title,
+            "platform": main.platform or other.platform,
+            "access": {**other.access, **main.access},
+            "estimate": estimate,
+            "attributes": {**other.attributes, **main.attributes},
+        }
+    )
 
 
 def _candidate_doc(

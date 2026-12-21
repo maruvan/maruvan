@@ -14,7 +14,7 @@ import ssl
 import tempfile
 import time
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.cookiejar import LWPCookieJar
 from pathlib import Path
@@ -27,6 +27,7 @@ import httpx
 
 from .credentials import ClientCertificate
 from .diskspace import DiskGuard
+from .encoding import decode, header_charset, html_encoding
 from .errors import (
     AccessDenied,
     Blocked,
@@ -48,6 +49,7 @@ MAX_RETRY_AFTER = 600.0
 CHUNK = 64 * 1024
 PART_STATE_VERSION = 1
 _CONTENT_RANGE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
+_HTML_TYPES = ("text/html", "application/xhtml+xml")
 
 
 @dataclass
@@ -128,14 +130,13 @@ class Fetched:
 
     @property
     def text(self) -> str:
-        charset = "utf-8"
+        """The body decoded: HTML by the encoding sniffing of browsers, the rest by header."""
         content_type = self.headers.get("content-type", "")
-        if "charset=" in content_type:
-            charset = content_type.split("charset=", 1)[1].split(";", 1)[0].strip() or "utf-8"
-        try:
-            return self.body.decode(charset, errors="replace")
-        except LookupError:
-            return self.body.decode("utf-8", errors="replace")
+        if any(kind in content_type.lower() for kind in _HTML_TYPES):
+            encoding = html_encoding(self.body, content_type)
+        else:
+            encoding = header_charset(content_type) or "utf-8"
+        return decode(self.body, encoding)
 
     def json(self) -> object:
         return json.loads(self.body.decode("utf-8", errors="replace"))
@@ -170,11 +171,15 @@ class HttpSession:
         host_overrides: dict[str, str] | None = None,
         local_address: str | None = None,
         client_certs: Sequence[ClientCertificate] | None = None,
+        max_retry_wait: float = MAX_RETRY_AFTER,
     ) -> None:
         self.recorder = recorder
         self.events = events or Emitter()
         self.retries = retries
         self.backoff = backoff
+        self.max_retry_wait = max_retry_wait
+        """A 429 or 503 that asks to wait longer is returned instead of retried: detection
+        cannot wait, and does not ask again before the time either (FR-DET-17)."""
         self.temp_dir = temp_dir
         self.requests = 0
         self.response_timeout = response_timeout
@@ -646,6 +651,8 @@ class HttpSession:
                 continue
             if response.status_code in RETRY_STATUSES and attempt <= max_retries:
                 delay = _retry_after(response) or self.backoff * 2 ** (attempt - 1)
+                if delay > self.max_retry_wait:
+                    return response
                 await response.aclose()
                 await self._pause(
                     delay, f"HTTP {response.status_code} for {mask_url(str(request.url))}"
@@ -1014,7 +1021,12 @@ def _raise_for_status(response: httpx.Response, url: str) -> None:
 
 
 def _retry_after(response: httpx.Response) -> float | None:
-    value = response.headers.get("retry-after")
+    return retry_after(response.headers)
+
+
+def retry_after(headers: Mapping[str, str]) -> float | None:
+    """Seconds of a ``Retry-After`` header in seconds; ``None`` if absent or a date."""
+    value = headers.get("retry-after")
     if value is None:
         return None
     try:
