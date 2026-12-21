@@ -428,8 +428,10 @@ The strategy runs the external tool **wparc** (MIT). Install it and check that M
 it:
 
 ```bash
-uv tool install wparc==1.0.8
+maruvan tools install wparc
 ```
+
+(or `uv tool install wparc==1.0.8` on your own)
 
 ```bash
 maruvan tools status wparc

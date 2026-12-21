@@ -9,6 +9,15 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Installing external tools** (FR-TOOL-03, FR-TOOL-09): `maruvan tools install NAME...`
+  puts a Python tool (wparc, ydiskarc) into an environment of its own in the managed tools
+  folder, `<tools>/<name>/<version>/`, made by uv from the pinned version, so Maruvan finds
+  it there first. Nothing is installed without the user's yes: a terminal asks after naming
+  the version, folder and approximate size; without a terminal it needs `--yes` (exit code
+  2). `maruvan tools update` installs the pinned version and removes older versions Maruvan
+  installed. Tools of the operating system such as readpst are refused with their install
+  hint; `tools status --json` and `describe` mark tools as `installable`. `MARUVAN_UV`
+  names the uv executable.
 - **Pause and resume of jobs** (FR-JOB-14): `maruvan jobs pause JOB_ID` pauses a queued job
   at once and stops a running one at its next heartbeat, as on Ctrl+C, keeping its
   resumable state; the job is `paused` (a new state) and no worker takes it. `maruvan jobs

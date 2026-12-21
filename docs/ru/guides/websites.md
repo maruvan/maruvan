@@ -450,8 +450,10 @@ strategy:
 Maruvan его находит:
 
 ```bash
-uv tool install wparc==1.0.8
+maruvan tools install wparc
 ```
+
+(или сами: `uv tool install wparc==1.0.8`)
 
 ```bash
 maruvan tools status wparc

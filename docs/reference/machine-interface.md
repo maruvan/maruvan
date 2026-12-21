@@ -120,7 +120,7 @@ does not have to guess:
 | `plugin_api_oldest` | The oldest plugin API whose plugins this release loads (FR-PLG-02) |
 | `strategies` | Each installed strategy: `id`, `version`, `title` and `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires` and `optional_requires` (`browser`, `tool:NAME`), `options_schema` (JSON Schema of `strategy.options`), `available` with `unavailable_reason` when a required tool is missing on this computer, `plugin` (distribution), `produces` (see below), `plugin_api` (the API it is written for), `permissions` (`network`, `browser`, `docker`, `credentials:KIND`) and `distribution` (`name`, `version`, `author`, `license`, `url`) |
 | `disabled_plugins` | Plugins left out, with `group`, `name`, `distribution` and `reason`: written for another plugin API, or failing to load (FR-PLG-02) |
-| `tools` | External tools: status on this computer, version, license, install hint and `used_by` (strategy, required or not); the same data as `maruvan tools status --json` |
+| `tools` | External tools: status on this computer, version, license, install hint, `installable` (`maruvan tools install` can install it) and `used_by` (strategy, required or not); the same data as `maruvan tools status --json` |
 | `exit_codes` | `code`, `name`, `meaning` |
 | `events` | Event types |
 | `defaults` | Network defaults: `robots_policy`, `per_host_rps`, `per_host_connections`, `mask_cookies`, `timeouts`; batch confirmation thresholds |

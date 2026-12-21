@@ -78,7 +78,8 @@ Things to know:
 - `cms.wordpress.api` needs the external tool wparc (`requires`). Check it with
   `maruvan tools status wparc --json`. If it is missing, detection warns and the run exits
   with code 4 and an install hint. Pass the hint to the user; do not install it yourself
-  unless the user asks.
+  unless the user asks. When they ask, `maruvan tools install wparc` shows the plan and
+  exits with code 2; run it again with `--yes` only after the user agrees to that plan.
 - WordPress must live at the site root on the default port: the target is
   `https://example.org/`. A blog in a subfolder or on another port is not applicable; offer
   the web copy.

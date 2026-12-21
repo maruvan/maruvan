@@ -2,7 +2,8 @@
 
 Registered in the ``maruvan.tools`` entry point group. Strategies refer to them as
 ``tool:<name>``; ``maruvan tools status`` shows whether they are installed. Maruvan never
-installs them by itself (FR-TOOL-03): the install hint tells a person how.
+installs them by itself (FR-TOOL-03): the install hint tells a person how, and
+``maruvan tools install`` puts the Python ones, after the user's yes, into the managed folder.
 """
 
 from __future__ import annotations
@@ -32,7 +33,11 @@ WPARC = ToolSpec(
     distribution="wparc",
     license="MIT",
     homepage="https://github.com/ruarxive/wparc",
-    install_hint="uv tool install wparc==1.0.8 (or pipx install wparc==1.0.8)",
+    install_hint=(
+        "maruvan tools install wparc, or uv tool install wparc==1.0.8 "
+        "(or pipx install wparc==1.0.8)"
+    ),
+    install_size="~5 MB",
 )
 
 YDISKARC = ToolSpec(
@@ -44,7 +49,11 @@ YDISKARC = ToolSpec(
     distribution="ydiskarc",
     license="MIT",
     homepage="https://github.com/ruarxive/ydiskarc",
-    install_hint="uv tool install ydiskarc==1.1.0 (or pipx install ydiskarc==1.1.0)",
+    install_hint=(
+        "maruvan tools install ydiskarc, or uv tool install ydiskarc==1.1.0 "
+        "(or pipx install ydiskarc==1.1.0)"
+    ),
+    install_size="~5 MB",
 )
 
 __all__ = ["READPST", "WPARC", "YDISKARC"]

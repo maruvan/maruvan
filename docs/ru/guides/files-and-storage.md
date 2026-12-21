@@ -249,8 +249,10 @@ ydiskarc — отдельная программа (лицензия MIT). Ус�
 находит:
 
 ```bash
-uv tool install ydiskarc==1.1.0
+maruvan tools install ydiskarc
 ```
+
+(или сами: `uv tool install ydiskarc==1.1.0`)
 
 ```bash
 maruvan tools status ydiskarc

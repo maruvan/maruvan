@@ -436,6 +436,10 @@
             },
             "additionalProperties": false
           }
+        },
+        "installable": {
+          "description": "`maruvan tools install NAME` can install the tool into the managed folder (FR-TOOL-03).",
+          "type": "boolean"
         }
       },
       "additionalProperties": false

@@ -146,8 +146,10 @@ tools/
     └── <version>/          a uv or venv environment (bin/ or Scripts\) or the binary itself
 ```
 
-The newest supported version wins. Maruvan does not install tools into it by itself; put a
-tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
+The newest supported version wins. Maruvan does not install tools into it by itself:
+[`maruvan tools install`](cli.md#maruvan-tools-install) puts a Python tool there, in a uv
+environment with `maruvan-install.json`, when you ask; you can also put a tool there or on
+`PATH`. `maruvan tools status` shows where each tool was found.
 
 ## Environment variables
 
@@ -156,6 +158,7 @@ tool there or on `PATH`. `maruvan tools status` shows where each tool was found.
 | `MARUVAN_STORAGE` | Storage root; same as `--storage` |
 | `MARUVAN_CREDENTIALS_DIR` | Credentials folder. Meant for tests and isolated setups; tests never use the real one |
 | `MARUVAN_TOOLS_DIR` | Managed tools folder, for tests and portable installations |
+| `MARUVAN_UV` | The uv executable `maruvan tools install` runs; `uv` on `PATH` by default |
 | `MARUVAN_PACING_FILE` | The file of the turns of hosts shared by Maruvan processes (FR-NET-15); by default `pacing.sqlite` in the cache folder. Empty: each process paces itself |
 | `MARUVAN_MIN_FREE_SPACE` | The free space a capture keeps on the disk of its package, such as `2GB`; below it the capture pauses (FR-JOB-09). By default the larger of 5 GB and 5% of the disk; `0` turns the check off |
 | `MARUVAN_CRED_<NAME>` | The secret of a credential: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |

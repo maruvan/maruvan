@@ -240,8 +240,10 @@ strategy:
 ydiskarc is a separate program (MIT). Install it and check that Maruvan finds it:
 
 ```bash
-uv tool install ydiskarc==1.1.0
+maruvan tools install ydiskarc
 ```
+
+(or `uv tool install ydiskarc==1.1.0` on your own)
 
 ```bash
 maruvan tools status ydiskarc

@@ -123,6 +123,9 @@ In the development version already:
 - **One rate per host** for all captures of the computer: workers, MCP servers and
   terminals take turns for a host. See
   [Storage and environment](reference/storage-and-environment.md).
+- **Installing external tools**: `maruvan tools install` and `tools update` put Python tools
+  into uv environments of the managed folder, after a confirmation. See
+  [Command line](reference/cli.md#maruvan-tools-install).
 - **Pause and resume of jobs**: `maruvan jobs pause` and `jobs resume`, and
   `jobs cancel --discard` sends the partial capture to the trash. See
   [Command line](reference/cli.md#maruvan-jobs-pause).
@@ -146,7 +149,6 @@ Planned:
   the project `limits` section, benchmarks and CI on three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.
-- Installing and updating external tools: `maruvan tools install|update`.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - A **Docker image**.
 - A local viewer: `maruvan view`.

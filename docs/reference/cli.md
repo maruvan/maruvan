@@ -878,6 +878,51 @@ A strategy gets only the kinds of credentials its `permissions` declare: `maruva
 project that lists other kinds for it stops with exit code 2 (FR-PLG-04). Installing and
 removing plugins from Maruvan (`plugins install`, `plugins remove`) is **Planned**.
 
+## maruvan tools install
+
+Install Python tools into the managed tools folder. New in the development version of 0.2
+(FR-TOOL-03, FR-TOOL-09).
+
+```bash
+maruvan tools install wparc
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME...` | Tools to install, such as `wparc` or `ydiskarc` |
+| `--yes` | Install without asking |
+| `--json` | `installed` (each with `tool`, `distribution`, `version`, `path`, `executable`, `bytes`) and `up_to_date`; without `--yes`, exit code 2 with `message` and `plans` (`version`, `path`, `size`) |
+
+Each tool gets an environment of its own, `<tools folder>/<tool>/<version>/`, made by
+[uv](https://docs.astral.sh/uv/) from the version Maruvan pins (the `pinned` of
+`tools status --json`), so it is isolated from Maruvan and from the other tools; Maruvan then
+finds it there before `PATH`. Nothing is installed without your yes: in a terminal the command
+names each version, where it goes and about how large it is, and asks. Without a terminal, or
+with `--json`, it installs nothing and exits with code 2 until you run it again with `--yes`.
+A tool that is already installed this way is left as it is.
+
+Only Python tools are installed so: `tools status --json` shows `installable`. A tool of the
+operating system, such as `readpst`, is refused with exit code 2 and its install hint. Without
+uv on `PATH` (or `MARUVAN_UV`), the exit code is 4; a failed install leaves nothing behind and
+exits with code 1.
+
+## maruvan tools update
+
+Install the pinned version of tools into the managed folder, and remove the other versions
+Maruvan installed there (FR-TOOL-03).
+
+```bash
+maruvan tools update --yes
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME...` | Tools to update; by default those Maruvan installed |
+| `--yes`, `--json` | As in `tools install` |
+
+It asks as `tools install` does. Versions put into the managed folder by hand, and tools on
+`PATH`, are left as they are.
+
 ## maruvan tools status
 
 Show the external tools that strategies run as separate programs (such as `readpst`,
@@ -899,7 +944,8 @@ maruvan tools status readpst --json
 
 Tools are looked up in the managed tools folder (see
 [Storage and environment](storage-and-environment.md#tools-folder)), then on `PATH`.
-Maruvan never installs a tool by itself. With `NAME` of a tool that is not usable, the exit
+Maruvan never installs a tool by itself: [`maruvan tools install`](#maruvan-tools-install)
+installs a Python tool when you ask. With `NAME` of a tool that is not usable, the exit
 code is 4. A strategy whose required tool is missing does not start: `maruvan run` exits
 with code 4 and the install hint.
 
@@ -1025,4 +1071,4 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `view`, `tools install` and `tools update`, a scheduler and the server.
+- **Planned (0.2):** `view`, a scheduler and the server.
