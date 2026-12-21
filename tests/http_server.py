@@ -226,6 +226,8 @@ class Handler(BaseHTTPRequestHandler):
             self._site(path)
         elif path.startswith("/cont/"):
             self._continued(path)
+        elif path.startswith("/hid/"):
+            self._hidden(path)
         elif path.startswith("/crw/"):
             self._crawl_rules(path)
         elif path.startswith("/js/"):
@@ -435,6 +437,48 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif path in ("/cont/x/leaf", "/cont/y/leaf"):
             self._html(f"<html><head><title>Leaf</title></head><body>{path}</body></html>")
+        else:
+            self._send(404, b"", {})
+
+    def _hidden(self, path: str) -> None:
+        """A site whose files are named only by event handlers, ``javascript:`` links and
+        ``background`` attributes (FR-CRW-14): no ``href`` or ``src`` leads to them."""
+        Handler.hits[path] += 1
+        files = {
+            "/hid/bg.gif": "image/gif",
+            "/hid/cell.gif": "image/gif",
+            "/hid/pic/one.jpg": "image/jpeg",
+            "/hid/pic/two.jpg": "image/jpeg",
+            "/hid/docs/paper.pdf": "application/pdf",
+            "/hid/audio/song.mp3": "audio/mpeg",
+        }
+        if path == "/hid/":
+            self._html(
+                "<html><head><title>Hidden</title></head><body background='bg.gif'>"
+                "<a href='a.htm'>a</a> <a href='b.htm'>b</a> <a href='c.htm'>c</a></body></html>"
+            )
+        elif path == "/hid/a.htm":
+            self._html(
+                "<html><head><title>A</title></head><body><table><tr>"
+                "<td background='/hid/cell.gif'>"
+                "<a href='#' onclick=\"showimg('pic/one.jpg', 'A picture, with a caption.')\">1</a>"
+                "</td></tr></table></body></html>"
+            )
+        elif path == "/hid/b.htm":
+            self._html(
+                "<html><head><title>B</title></head><body>"
+                "<a href=\"javascript:openDoc('docs/paper.pdf')\">paper</a> "
+                "<span onMouseOver='play(\"./audio/song.mp3\")'>song</span>"
+                "<a href='#' onclick=\"go(base + n + '.jpg'); return false\">built</a>"
+                "</body></html>"
+            )
+        elif path == "/hid/c.htm":
+            self._html(
+                "<html><head><title>C</title></head><body>"
+                "<a href='#' onclick=\"showimg('pic/two.jpg')\">2</a></body></html>"
+            )
+        elif path in files:
+            self._send(200, path.encode(), {"Content-Type": files[path]})
         else:
             self._send(404, b"", {})
 

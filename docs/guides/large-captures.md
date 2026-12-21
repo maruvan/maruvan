@@ -51,6 +51,11 @@ with "run the same command later"). How it works:
   segment, and a segment with a broken tail is cut back to its last complete record.
 - A capture resumes only with the same strategy and the same options. If you changed the
   options, the interrupted capture is kept as `<capture>.abandoned/` and a new one starts.
+- A newer version of Maruvan may find links that the version which started the crawl did
+  not see, for example in event handlers. When such a version resumes a `web.site.http`
+  capture, it first reads the saved pages again for links, once: a URL the crawl knows
+  stays as it is, a new one is queued and saved into the same capture. Nothing is
+  downloaded again; reading 100,000 pages takes a few minutes, and Ctrl+C is safe.
 
 To start over instead of resuming:
 

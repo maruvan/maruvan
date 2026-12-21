@@ -16,6 +16,7 @@ import sqlite3
 import time
 import zlib
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -102,6 +103,15 @@ HOST_PAUSE_MAX = 300.0
 COOKIE_SAVE_EVERY = 20
 CONTINUED = "continued"  # frontier state of a capture that continues another (FR-JOB-08)
 REPLAY_BATCH = 500  # saved responses read back between two checkpoints
+LINKS = "links"  # frontier state: the link rules the saved pages were read with
+LINK_RULES = 2
+"""Version of the rules that find links in a saved response (FR-CRW-14).
+
+A capture keeps the version its pages were read with. When a capture that other rules
+started is resumed, its saved pages are read again, so the links that only the rules of
+this version find are queued too. Raise it when the rules find more links.
+2: event handlers, ``javascript:`` links and the ``background`` attribute.
+"""
 MAX_SITEMAPS = 10
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 JS_TYPES = (
@@ -1490,6 +1500,24 @@ class Crawl:
                 raise
         replaying = continued is not None and not continued["done"]
         starting = not resuming or replaying  # start URLs, robots.txt and sitemaps are due
+        # FR-CRW-14: a capture that other link rules started has its saved pages read
+        # again; the files are listed before the WARC file of this run is opened
+        links: dict[str, Any] | None = frontier.meta(LINKS)
+        if not resuming:
+            links = {"rules": LINK_RULES, "done": True}
+            frontier.set_meta(LINKS, links)
+        elif links is None or links.get("rules") != LINK_RULES:
+            archive = package.data / "web" / "archive"
+            links = {
+                "rules": LINK_RULES,
+                "files": sorted(path.name for path in archive.glob("*.warc.gz")),
+                "file": 0,
+                "offset": 0,
+                "records": 0,
+                "done": False,
+            }
+            frontier.set_meta(LINKS, links)
+        rereading = not links["done"]
         if resuming:
             self.stats = frontier.totals()
             self.ctx.events.emit(
@@ -1527,6 +1555,10 @@ class Crawl:
                     frontier.add(seed, "page", 0, None, cls=cls, rank=self._rank("page", cls))
                 await self._replay(frontier, package, continued)
                 pages_before = self.stats.pages
+            if rereading:
+                await self._reread(frontier, package, links)
+            if replaying or rereading:
+                # reading saved responses is not crawling: max_duration counts from here
                 limits.deadline = time.monotonic() + parse_duration(self.opts.max_duration)
             for seed in self.seeds if starting else []:
                 frontier.add_seed(seed)
@@ -1848,17 +1880,7 @@ class Crawl:
     def _take(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
         """One saved record: into the index, and through the crawl when its URL is queued."""
         captured = saved.captured
-        if saved.record_type == "revisit":
-            # the body is in the response record with the same payload
-            place = frontier.payload(saved.digest)
-            original = saved_at(archive / place[0], place[1], tmp) if place else None
-            if original is not None:
-                captured.body_path.unlink(missing_ok=True)
-                captured.body_path = original.captured.body_path
-                captured.size = original.captured.size
-                captured.sha1, captured.sha256 = original.captured.sha1, original.captured.sha256
-        elif captured.status == 200 and captured.size > 0 and saved.digest:
-            frontier.add_payload(saved.digest, saved.file, saved.offset)
+        self._saved_body(frontier, saved, archive, tmp)
         # WARC keeps URLs with secret parameters masked: such a URL is not found here and
         # stays in the queue, so the crawl asks for it again
         found = frontier.find(captured.url)
@@ -1877,6 +1899,107 @@ class Crawl:
         else:
             self.stats.requisites += 1
         self._follow(frontier, item, captured, ids)
+
+    def _saved_body(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
+        """A revisit record gets the body of the response record with the same payload."""
+        captured = saved.captured
+        if saved.record_type == "revisit":
+            place = frontier.payload(saved.digest)
+            original = saved_at(archive / place[0], place[1], tmp) if place else None
+            if original is not None:
+                captured.body_path.unlink(missing_ok=True)
+                captured.body_path = original.captured.body_path
+                captured.size = original.captured.size
+                captured.sha1, captured.sha256 = original.captured.sha1, original.captured.sha256
+        elif captured.status == 200 and captured.size > 0 and saved.digest:
+            frontier.add_payload(saved.digest, saved.file, saved.offset)
+
+    async def _reread(
+        self, frontier: Frontier, package: PackageWriter, state: dict[str, Any]
+    ) -> None:
+        """Read the saved pages of this capture again, for their links only (FR-CRW-14).
+
+        The capture was started under other link rules, so its saved pages may hold links
+        those rules did not see. Every saved page, stylesheet and script goes through the
+        rules of this version: a URL the crawl knows stays as it is, a new one is queued.
+        Nothing is requested and nothing is recorded here. The position is saved with
+        every batch: an interrupted run goes on from it.
+        """
+        archive = package.data / "web" / "archive"
+        names: list[str] = state["files"]
+        first, start, records = int(state["file"]), int(state["offset"]), int(state["records"])
+        queued, unread = frontier.queued(), 0
+        self._note(
+            "the rules that find links have changed since this capture started: reading "
+            f"its saved pages again ({len(names) - first} WARC files), nothing is requested"
+        )
+        frontier.begin()
+        try:
+            for number in range(first, len(names)):
+                path = archive / names[number]
+                for saved in saved_responses(path, package.tmp, start=start, bodies=self._linking):
+                    captured = saved.captured
+                    try:
+                        if saved.body:
+                            self._look_again(frontier, saved, archive, package.tmp)
+                    except Exception as exc:
+                        # a page the parser cannot handle: its links stay as they were
+                        unread += 1
+                        log.debug("failed to read %s again", mask_url(captured.url), exc_info=exc)
+                    finally:
+                        captured.body_path.unlink(missing_ok=True)
+                    records += 1
+                    if records % REPLAY_BATCH == 0:
+                        state.update(file=number, offset=saved.end, records=records)
+                        frontier.set_meta(LINKS, state)
+                        frontier.commit()
+                        self.ctx.events.progress(
+                            "links", done=records, current=mask_url(captured.url)
+                        )
+                        await asyncio.sleep(0)  # a cancel gets in between two batches
+                        frontier.begin()
+                start = 0
+                state.update(file=number + 1, offset=0, records=records)
+            state["done"] = True
+            frontier.set_meta(LINKS, state)
+            frontier.commit()
+        except BaseException:
+            frontier.rollback()
+            raise
+        # the crawl asks robots.txt again: the rules read here may be out of date
+        self._robots.clear()
+        self._robots_texts.clear()
+        self._note(
+            f"saved pages read again: {records} responses, "
+            f"{frontier.queued() - queued} more URLs queued"
+            + (f"; {unread} responses could not be read and stay as they were" if unread else "")
+        )
+
+    def _linking(self, url: str, status: int, mime: str) -> bool:
+        """A saved record that may hold links, or a robots.txt that judges them."""
+        parts = urlsplit(url)
+        if parts.path == "/robots.txt" and not parts.query:
+            return True
+        if status != 200:
+            return False
+        scripts = self.opts.js_link_extraction and mime in JS_TYPES
+        return mime in HTML_TYPES or mime == "text/css" or scripts
+
+    def _look_again(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
+        """The links of one saved response, by the rules of this version."""
+        captured = saved.captured
+        self._saved_body(frontier, saved, archive, tmp)
+        parts = urlsplit(captured.url)
+        if parts.path == "/robots.txt" and not parts.query:
+            # the links are judged by the robots.txt the capture was made with
+            origin = f"{parts.scheme}://{parts.netloc}"
+            body = captured.body_path.read_bytes()
+            self._robots[origin] = self._read_robots(origin, captured.status, body)
+            return
+        found = frontier.find(captured.url)
+        if found is None or found[1] != "done":
+            return  # not a URL of the queue, or one that is still to be fetched
+        self._links(frontier, found[0], captured, None)
 
     def _saved_aux(self, frontier: Frontier, captured: Captured) -> None:
         """A saved robots.txt or sitemap: they were fetched outside the queue.
@@ -2012,6 +2135,18 @@ class Crawl:
         self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
     ) -> None:
         """Queue what a recorded response links to, then settle its URL."""
+        note = self._links(frontier, item, captured, ids)
+        self._after_response(frontier, item, captured)
+        frontier.done(item.url, reason=note)
+
+    def _links(
+        self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str] | None
+    ) -> str | None:
+        """Queue what a response links to; returns a note for the crawl log.
+
+        ``ids`` is the place of the record that was just written. It is ``None`` for a
+        saved page that is read again: that page is in the lists of the capture already.
+        """
         url = item.url
         note = None
         location = captured.location if 300 <= captured.status < 400 else None
@@ -2026,9 +2161,8 @@ class Crawl:
                 self._enqueue(frontier, link, "requisite", item.depth, url, hops=item.hops + 1)
         elif captured.status == 200 and captured.mime in JS_TYPES and self.opts.js_link_extraction:
             script = _decoded(captured).decode("utf-8", errors="replace")
-            self._js_links(frontier, item, [script])
-        self._after_response(frontier, item, captured)
-        frontier.done(url, reason=note)
+            self._js_links(frontier, item, js_urls(script))
+        return note
 
     def _after_response(self, frontier: Frontier, item: Item, captured: Captured) -> None:
         """Hooks see the recorded response; their URLs pass the usual checks (FR-CRW-15)."""
@@ -2048,24 +2182,25 @@ class Crawl:
                         frontier, str(link), "requisite", item.depth, item.url, hops=item.hops + 1
                     )
 
-    def _js_links(self, frontier: Frontier, item: Item, scripts: list[str]) -> None:
+    def _js_links(self, frontier: Frontier, item: Item, found: Iterable[tuple[str, str]]) -> None:
         """URL candidates of JavaScript, only inside the scope (FR-CRW-14)."""
-        for script in scripts:
-            for value, kind in js_urls(script):
-                link = self.canonical(urljoin(item.url, value))
-                if link is None or not self.in_area(link):
-                    continue
-                if kind == "page":
-                    self._enqueue(frontier, link, "page", item.depth + 1, item.url)
-                else:
-                    self._enqueue(
-                        frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1
-                    )
+        for value, kind in found:
+            link = self.canonical(urljoin(item.url, value))
+            if link is None or not self.in_area(link):
+                continue
+            if kind == "page":
+                self._enqueue(frontier, link, "page", item.depth + 1, item.url)
+            else:
+                self._enqueue(frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1)
 
     def _html(
-        self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
+        self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str] | None
     ) -> str | None:
-        """Parse a page and queue its links; returns a note for the crawl log."""
+        """Parse a page and queue its links; returns a note for the crawl log.
+
+        Without ``ids`` the page is not added to the lists of the capture: it is a saved
+        page read again for its links.
+        """
         data = _decoded(captured)
         encoding = html_encoding(data, captured.header("content-type"), self.encoding)
         text = decode(data, encoding)
@@ -2081,7 +2216,7 @@ class Crawl:
                 # same content under another URL: a trap such as an endless calendar
                 follow = False
                 note = f"dupe:{mask_url(first)}"  # the note goes to the crawl log
-        if item.kind == "page":
+        if item.kind == "page" and ids is not None:
             page = page_entry(
                 url=mask_url(captured.url), warc_date=ids["date"], title=parsed.title, status=200
             )
@@ -2107,7 +2242,10 @@ class Crawl:
                     hint=hint,
                 )
         if self.opts.js_link_extraction and (follow or item.kind == "requisite"):
-            self._js_links(frontier, item, parsed.scripts)
+            for script in parsed.scripts:
+                self._js_links(frontier, item, js_urls(script))
+            # an event handler or a javascript: link names a file relative to the page
+            self._js_links(frontier, item, parsed.handler_links)
         # <meta name="fragment" content="!">: the page has an HTML snapshot (FR-CRW-16)
         snapshot_wanted = self.opts.escaped_fragment and parsed.fragment_meta and follow
         if snapshot_wanted and "_escaped_fragment_=" not in item.url:

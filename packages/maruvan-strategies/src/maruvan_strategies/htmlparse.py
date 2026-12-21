@@ -47,6 +47,10 @@ _JS_TYPES = frozenset(
 _JS_STRING = re.compile(
     r"""(["'`])((?:https?:)?//[^"'`\s<>\\]{3,2000}|/[^"'`\s<>\\/*][^"'`\s<>\\]{0,2000})\1"""
 )
+# a path relative to the page, as an event handler names a file: showimg('../img/a.jpg')
+_JS_RELATIVE = re.compile(
+    r"""(["'])((?:\.{1,2}/)*[\w~%-][\w.~%/-]{0,2000}(?:[?#][^"'\s<>\\]{0,2000})?)\1"""
+)
 _JS_TEMPLATE_MARKS = ("${", "{{", "}}", "*", "|", "^", "(", ")", "[", "]", "$")
 _JS_PAGE_EXTS = frozenset(
     {
@@ -69,6 +73,21 @@ _JS_PAGE_EXTS = frozenset(
         "csv",
         "txt",
         "rss",
+        "rtf",
+        "odt",
+        "ods",
+        "odp",
+        "ppt",
+        "pptx",
+        "djvu",
+        "djv",
+        "epub",
+        "fb2",
+        "zip",
+        "rar",
+        "7z",
+        "gz",
+        "tgz",
     }
 )
 _JS_REQUISITE_EXTS = frozenset(
@@ -96,10 +115,29 @@ _JS_REQUISITE_EXTS = frozenset(
         "ogg",
         "wav",
         "m4a",
+        "tif",
+        "tiff",
+        "flac",
+        "aac",
+        "wma",
+        "ra",
+        "avi",
+        "mov",
+        "wmv",
+        "mpg",
+        "mpeg",
+        "mkv",
+        "m4v",
+        "flv",
+        "swf",
     }
 )
 # attributes of lazy-loading scripts that hold the real URL of an image or a frame
 _LAZY_ATTRS = ("data-src", "data-original", "data-lazy-src")
+# tags with the background attribute of HTML before CSS
+_BACKGROUND_TAGS = frozenset({"body", "table", "tr", "td", "th"})
+# attributes that may hold a javascript: URL
+_JS_URL_ATTRS = ("href", "src", "action")
 MAX_TEXT = 200_000
 
 
@@ -111,6 +149,9 @@ class ParsedPage:
     text: str = ""
     scripts: list[str] = field(default_factory=list)
     """Inline JavaScript, for URL candidates (FR-CRW-14)."""
+    handler_links: list[tuple[str, LinkKind]] = field(default_factory=list)
+    """URL candidates of event handlers such as ``onclick`` and of ``javascript:`` links,
+    resolved against the page (FR-CRW-14)."""
     fragment_meta: bool = False
     """``<meta name="fragment" content="!">`` of the AJAX crawling scheme (FR-CRW-16)."""
     hints: dict[str, str] = field(default_factory=dict)
@@ -158,6 +199,12 @@ class _Extractor(HTMLParser):
         # URLs in CSS are always UTF-8, whatever the encoding of the document
         for url in css_links(text):
             self._add(url, "requisite", "utf-8")
+
+    def _add_handler(self, code: str) -> None:
+        """Code that runs in the page: a file it names is relative to the page."""
+        for value, kind in js_urls(code, relative=True):
+            url = encode_url(urljoin(self.base, value), self.encoding)
+            self.page.handler_links.append((url, kind))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k.lower(): (v or "") for k, v in attrs}
@@ -211,6 +258,15 @@ class _Extractor(HTMLParser):
                 self._add(match.group(1), "page")
         if "style" in a:
             self._add_css(a["style"])
+        if tag in _BACKGROUND_TAGS:
+            self._add(a.get("background"), "requisite", hint="image")
+        for name, value in a.items():
+            if name.startswith("on") and value:
+                self._add_handler(value)
+        for name in _JS_URL_ATTRS:
+            value = a.get(name, "").strip()
+            if value[:11].lower() == "javascript:":
+                self._add_handler(value[11:])
         lazy = "frame" if tag in ("iframe", "frame") else "image"
         for name in _LAZY_ATTRS:
             self._add(a.get(name), "requisite", hint=lazy)
@@ -300,14 +356,23 @@ def parse_css(text: str, base_url: str) -> list[str]:
     return [urljoin(base_url, u) for u in css_links(text)]
 
 
-def js_urls(text: str) -> list[tuple[str, LinkKind]]:
+def js_urls(text: str, *, relative: bool = False) -> list[tuple[str, LinkKind]]:
     """URL-like string literals of JavaScript (FR-CRW-14).
 
     Only absolute URLs and root-relative paths with a known extension count: strings such
     as API routes or templates are left alone. The crawler keeps those inside the scope.
+
+    ``relative`` is for code that runs in a known page, such as an event handler: there a
+    path relative to the page counts too, when it has a known extension. A script file may
+    be used by pages of any folder, so its relative paths say nothing.
     """
+    text = text.replace("\\/", "/")
+    matches = list(_JS_STRING.finditer(text))
+    if relative:
+        matches += list(_JS_RELATIVE.finditer(text))
+        matches.sort(key=lambda match: match.start())
     found: list[tuple[str, LinkKind]] = []
-    for match in _JS_STRING.finditer(text.replace("\\/", "/")):
+    for match in matches:
         value = match.group(2)
         if any(mark in value for mark in _JS_TEMPLATE_MARKS):
             continue

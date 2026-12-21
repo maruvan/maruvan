@@ -3,6 +3,8 @@
 A crawl that continues a capture stopped by a limit takes the saved responses from here
 instead of the network. Each one comes as the :class:`~maruvan_core.http.Captured` that was
 recorded, with its body in a temporary file and the place of its record in the WARC file.
+A crawl that looks through its own saved pages again for links (FR-CRW-14) reads them here
+too, and leaves the bodies it has no use for where they are.
 """
 
 from __future__ import annotations
@@ -10,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import os
 import tempfile
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,11 @@ from warcio.exceptions import ArchiveLoadFailed
 from .http import CHUNK, Captured
 
 HTTP_RECORDS = ("response", "revisit")
+NO_BODY = "maruvan-no-body"
+"""Name of the body file of a record whose body was not read: the file does not exist."""
+
+BodyFilter = Callable[[str, int, str], bool]
+"""Whether the body of a record is wanted, by its URL, HTTP status and MIME type."""
 
 
 @dataclass
@@ -41,6 +48,9 @@ class Saved:
     """``WARC-Payload-Digest``; empty when the record has none."""
     capture_id: str | None
     """The capture that wrote the file: ``isPartOf`` of its warcinfo record."""
+    body: bool = True
+    """False when the body was left out by the ``bodies`` filter: there is no body file,
+    and the size and the digests of the response are not set."""
 
     @property
     def end(self) -> int:
@@ -62,19 +72,23 @@ class Saved:
         return ids
 
 
-def saved_responses(path: Path, tmp: Path, *, start: int = 0) -> Iterator[Saved]:
+def saved_responses(
+    path: Path, tmp: Path, *, start: int = 0, bodies: BodyFilter | None = None
+) -> Iterator[Saved]:
     """Response and revisit records of a WARC file from byte ``start`` on, in file order.
 
     ``start`` is the offset of a record, such as :attr:`Saved.end` of the last one read.
-    The body of each record goes to a file under ``tmp``; the caller removes it.
+    The body of each record goes to a file under ``tmp``; the caller removes it. With
+    ``bodies``, only the records it accepts get their body read: the others still come,
+    with :attr:`Saved.body` false, so a large file that is not needed is not copied.
     """
     capture_id = warc_capture_id(path) if start else None
-    yield from _records(path, tmp, start, capture_id)
+    yield from _records(path, tmp, start, capture_id, bodies)
 
 
 def saved_at(path: Path, offset: int, tmp: Path) -> Saved | None:
     """The response or revisit record that starts at ``offset``, or ``None``."""
-    records = _records(path, tmp, offset, None)
+    records = _records(path, tmp, offset, None, None)
     try:
         saved = next(records, None)
     except ArchiveLoadFailed:
@@ -98,7 +112,7 @@ def warc_capture_id(path: Path) -> str | None:
 
 
 def _records(
-    path: Path, tmp: Path, start: int, capture_id: str | None
+    path: Path, tmp: Path, start: int, capture_id: str | None, bodies: BodyFilter | None
 ) -> Generator[Saved, None, None]:
     with path.open("rb") as fh:
         fh.seek(start)
@@ -109,10 +123,11 @@ def _records(
                 continue
             if record.rec_type not in HTTP_RECORDS or record.http_headers is None:
                 continue
-            captured = _captured(record, tmp)
+            captured = _captured(record, tmp, bodies)
             headers = record.rec_headers
             # the offset and the length are known once the record is read to its end
             yield Saved(
+                body=captured.body_path.name != NO_BODY,
                 captured=captured,
                 record_type=str(record.rec_type),
                 file=path.name,
@@ -124,12 +139,28 @@ def _records(
             )
 
 
-def _captured(record: Any, tmp: Path) -> Captured:
+def _captured(record: Any, tmp: Path, bodies: BodyFilter | None) -> Captured:
     """The recorded response; its payload is copied as it is stored (FR-REC-01)."""
     http = record.http_headers
     code, _, reason = str(http.statusline or "").strip().partition(" ")
+    headers = record.rec_headers
+    captured = Captured(
+        url=str(headers.get_header("WARC-Target-URI") or "").strip("<>"),
+        status=int(code) if code.isdigit() else 0,
+        reason=reason,
+        http_version=str(http.protocol or "HTTP/1.1"),
+        request_headers=[],
+        response_headers=[(str(key), str(value)) for key, value in http.headers],
+        body_path=tmp / NO_BODY,
+        size=0,
+        sha256="",
+        sha1="",
+        ip=headers.get_header("WARC-IP-Address") or None,
+        truncated=headers.get_header("WARC-Truncated") or None,
+    )
+    if bodies is not None and not bodies(captured.url, captured.status, captured.mime):
+        return captured
     sha1, sha256 = hashlib.sha1(usedforsecurity=False), hashlib.sha256()
-    size = 0
     fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=tmp)
     with os.fdopen(fd, "wb") as body:
         # raw_stream is the payload after the HTTP headers: not decoded, as the crawl got it
@@ -137,22 +168,10 @@ def _captured(record: Any, tmp: Path) -> Captured:
             body.write(chunk)
             sha1.update(chunk)
             sha256.update(chunk)
-            size += len(chunk)
-    headers = record.rec_headers
-    return Captured(
-        url=str(headers.get_header("WARC-Target-URI") or "").strip("<>"),
-        status=int(code) if code.isdigit() else 0,
-        reason=reason,
-        http_version=str(http.protocol or "HTTP/1.1"),
-        request_headers=[],
-        response_headers=[(str(key), str(value)) for key, value in http.headers],
-        body_path=Path(name),
-        size=size,
-        sha256=sha256.hexdigest(),
-        sha1=sha1.hexdigest(),
-        ip=headers.get_header("WARC-IP-Address") or None,
-        truncated=headers.get_header("WARC-Truncated") or None,
-    )
+            captured.size += len(chunk)
+    captured.body_path = Path(name)
+    captured.sha1, captured.sha256 = sha1.hexdigest(), sha256.hexdigest()
+    return captured
 
 
 def _is_part_of(fields: bytes) -> str | None:
@@ -164,4 +183,4 @@ def _is_part_of(fields: bytes) -> str | None:
     return None
 
 
-__all__ = ["Saved", "saved_at", "saved_responses", "warc_capture_id"]
+__all__ = ["BodyFilter", "Saved", "saved_at", "saved_responses", "warc_capture_id"]

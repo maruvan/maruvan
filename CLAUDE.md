@@ -144,6 +144,11 @@ WARC files are never appended to after a restart; `repair_warc` cuts a broken ta
 A finished capture is never reopened: `continue_partial` of `web.site.http` (FR-JOB-08) makes
 a new capture that copies the WARC files of the latest `partial` one and reads them back
 through the crawl (`warcread.py`, `Crawl._replay`) instead of downloading, then crawls the rest.
+The rules that find links have a version (`LINK_RULES` of `web_site_http.py`, kept in the
+frontier): a resumed crawl that other rules started reads its saved pages again for links
+only (`Crawl._reread`, FR-CRW-14). Raise `LINK_RULES` when the rules find more links. A resume
+compares all options, defaults included, so a new option of a strategy makes the interrupted
+captures of the version before `.abandoned`.
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
 budget, at the per-host rate and through the `network` settings of a capture (`netconfig.py`,
 FR-DET-17), then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
