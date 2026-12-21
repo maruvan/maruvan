@@ -372,7 +372,7 @@ maruvan jobs list --state running --json
 
 | Option | Meaning |
 |---|---|
-| `--state STATE` | Only jobs in this state; repeat for several: `queued`, `running`, `completed`, `partial`, `failed`, `cancelled`, `interrupted` |
+| `--state STATE` | Only jobs in this state; repeat for several: `queued`, `running`, `completed`, `partial`, `failed`, `cancelled`, `paused`, `interrupted` |
 | `--project NAME` | Only jobs of this project, by name or `prj_` id |
 | `--limit N` | At most N jobs (default 50) |
 | `--storage DIR` | Storage root |
@@ -410,10 +410,52 @@ Stop a running job from another terminal, process or computer that shares the st
 maruvan jobs cancel job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
 ```
 
-A queued job is cancelled at once. A running one sees the request at its next heartbeat,
-within about 10 seconds, and stops as on Ctrl+C: a resumable capture keeps its state, and
-the same `maruvan run` continues it. The job becomes `cancelled`. Exit code 6 when the job
-has ended.
+```bash
+maruvan jobs cancel job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB --discard
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `JOB_ID` | The job |
+| `--discard` | Move what the run saved to the trash instead of keeping it for a resume (FR-JOB-14) |
+| `--storage DIR` | Storage root |
+| `--json` | The job as in `jobs list`, and `trashed`: the items moved to the trash |
+
+A queued or paused job is cancelled at once. A running one sees the request at its next
+heartbeat, within about 10 seconds, and stops as on Ctrl+C: a resumable capture keeps its
+state, and the same `maruvan run` continues it. With `--discard` the partial capture goes to
+the [trash](#maruvan-trash-list) instead, where `maruvan trash restore` can still bring it
+back; for a queued or paused job, the partial capture kept for it goes there at once. The
+job becomes `cancelled`. Exit code 6 when the job has ended.
+
+## maruvan jobs pause
+
+Pause a job (FR-JOB-14). New in the development version of 0.2.
+
+```bash
+maruvan jobs pause job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
+```
+
+A queued job is paused at once, and no worker takes it. A running one sees the request at
+its next heartbeat, within about 10 seconds, and stops as on Ctrl+C: a resumable capture
+keeps its state. The job becomes `paused`. A strategy that cannot resume starts again when
+the job is resumed. `--storage DIR` and `--json` (the job) as in `jobs cancel`. Exit code 6
+when the job is not queued or running.
+
+## maruvan jobs resume
+
+Queue a paused job again (FR-JOB-14).
+
+```bash
+maruvan jobs resume job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
+maruvan worker --exit-when-idle
+```
+
+[`maruvan worker`](#maruvan-worker) runs it, and a resumable capture continues where it
+stopped. A job of the queue keeps its options, without `--fresh`; a paused direct run or
+capture of an MCP server becomes a job of the queue that runs the stored copy of its
+project. `--storage DIR` and `--json` (the job) as in `jobs cancel`. Exit code 6 when the job
+is not paused or its project is no longer in the storage.
 
 ## maruvan jobs watch
 
@@ -983,4 +1025,4 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `jobs pause` and `jobs resume`, `view`, `tools install` and `tools update`, a scheduler and the server.
+- **Planned (0.2):** `view`, `tools install` and `tools update`, a scheduler and the server.

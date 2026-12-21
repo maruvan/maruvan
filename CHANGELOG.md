@@ -9,6 +9,13 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Pause and resume of jobs** (FR-JOB-14): `maruvan jobs pause JOB_ID` pauses a queued job
+  at once and stops a running one at its next heartbeat, as on Ctrl+C, keeping its
+  resumable state; the job is `paused` (a new state) and no worker takes it. `maruvan jobs
+  resume JOB_ID` queues it again for `maruvan worker`, which continues the capture.
+  `maruvan jobs cancel --discard` moves the partial capture of the run to the trash instead
+  of keeping it, and a paused job can be cancelled too. The catalog gets the column
+  `stop_mode` (migration 0003).
 - **Renaming projects** (FR-PRJ-12): `maruvan project rename NAME NEW_NAME [--file PATH]`
   moves the project folder to its new name under the lock of the project and writes the
   name into the stored copy (and your file with `--file`); the id, the captures, the jobs

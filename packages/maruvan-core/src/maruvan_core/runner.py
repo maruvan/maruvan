@@ -69,6 +69,7 @@ from .project import (
 from .registry import discover_strategies
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .tools import ToolMissing, ToolSpec, unusable_tools
+from .trash import trash_capture
 from .units import parse_duration
 from .warc import MASK, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
@@ -617,7 +618,24 @@ async def _run(
                 keep = not isinstance(exc, MaruvanError) or isinstance(
                     exc, Blocked | ConnectionLost
                 )
-                if "resumable" in cls.capabilities and keep:
+                discard = job.recorder is not None and job.recorder.stop_mode == "discard"
+                if "resumable" in cls.capabilities and keep and discard:
+                    # FR-JOB-14: `jobs cancel --discard` sends what was saved to the trash
+                    job_log.close()
+                    trashed = trash_capture(
+                        Storage(request.storage_root or default_storage_root()),
+                        package.root,
+                        locked=True,
+                    )
+                    request.events.emit(
+                        "log",
+                        level="info",
+                        message=(
+                            f"partial capture moved to the trash as {trashed.id}; "
+                            f"`maruvan trash restore {trashed.capture_id}` brings it back"
+                        ),
+                    )
+                elif "resumable" in cls.capabilities and keep:
                     later = " later" if isinstance(exc, Blocked) else ""
                     request.events.emit(
                         "log",

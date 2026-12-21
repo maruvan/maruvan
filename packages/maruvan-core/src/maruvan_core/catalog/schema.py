@@ -122,6 +122,8 @@ jobs = Table(
     Column("lease_owner", String),
     Column("lease_expires_at", UtcDateTime),
     Column("cancel_requested_at", UtcDateTime),
+    # how a requested stop ends the job: pause, or discard the partial capture (FR-JOB-14)
+    Column("stop_mode", String),
     Column("created_at", UtcDateTime, nullable=False),
     Column("started_at", UtcDateTime),
     Column("finished_at", UtcDateTime),

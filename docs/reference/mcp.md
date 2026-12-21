@@ -215,7 +215,7 @@ is `queued` meanwhile). `maruvan worker` never takes the jobs of an MCP server. 
 applies the same rate limits, `robots.txt` policy and secret masking as the command line.
 
 - `job_status` returns `state` (`queued`, `running`, `completed`, `partial`, `failed`,
-  `cancelled`, `interrupted`), `origin` (`mcp` for a capture of an MCP server, `run` for a
+  `cancelled`, `paused`, `interrupted`), `origin` (`mcp` for a capture of an MCP server, `run` for a
   run in a terminal, `queue` for a job of `maruvan worker`), the latest `progress`, up to
   100 [events](machine-interface.md#events) after the `since` cursor, and `next`, the
   cursor for the next call (`run_project` returns the first one). The events come from
