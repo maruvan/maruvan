@@ -264,7 +264,10 @@ See [the capture package](../concepts/capture-package.md) and [export](export.md
 - No login. Credentials for `web.site.http` are limited to
   [client certificates](logins-and-certificates.md#client-certificates).
 - Defaults stop a crawl at 10,000 pages, 5 GB or 12 hours (`max_pages`, `max_bytes`,
-  `max_duration`). A crawl stopped by a limit is finished as `partial`, exit code 3.
+  `max_duration`). A crawl stopped by a limit is finished as `partial`, exit code 3. With
+  a higher limit and `continue_partial: true` the next run goes on from it without
+  downloading it again: see
+  [Continue a crawl that a limit stopped](large-captures.md#continue-a-crawl-that-a-limit-stopped).
 - A site that cannot be reached (refused connection, DNS failure, an untrusted
   certificate) ends the run with exit code 8 and nothing is saved. For a certificate of a
   private CA, set `network.ca_bundle`. For an expired, self-signed or otherwise broken

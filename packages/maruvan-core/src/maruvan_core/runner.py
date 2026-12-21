@@ -450,6 +450,7 @@ async def _run(
                 project_dir=source_dir,
                 credentials=credentials,
                 pacer=pacer,
+                captures_dir=_stored_captures(request, project.data),
             )
             plan = await strategy.estimate(ctx, candidate, options)
         # FR-JOB-09: the estimate against the free space of the disk the capture goes to
@@ -664,6 +665,17 @@ async def _run(
     return RunResult(
         exit_code, output.message, final_dir, manifest_holder.get("manifest"), project_dir
     )
+
+
+def _stored_captures(request: RunRequest, data: Mapping[str, Any]) -> Path | None:
+    """The captures the project already has: a dry run reads them without registering
+    the project, to say which capture the run would continue (FR-JOB-08)."""
+    if not request.register:
+        return request.output_dir
+    storage = Storage(request.storage_root or default_storage_root())
+    collection = str(data.get("collection") or DEFAULT_COLLECTION)
+    folder = storage.project_dir(collection, str(data["name"])) / "captures"
+    return folder if folder.is_dir() else None
 
 
 def _open_capture(

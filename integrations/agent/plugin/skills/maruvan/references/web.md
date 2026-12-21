@@ -104,10 +104,14 @@ is unknown, say so, write caps into the project and name them in the plan. Typic
 site: a news portal, a forum, an online shop, a catalog with filters, a site with archives
 by date.
 
-Choose the caps for the whole job, because a crawl cannot be extended later:
+Choose the caps for the whole job; a crawl that a cap stopped can still go on:
 
-- A crawl stopped by a cap is finished as `partial` (exit code 3) and keeps no queue. A new
-  run, with the same or a higher cap, starts a new capture from the first page.
+- A crawl stopped by a cap is finished as `partial` (exit code 3). A new run starts a new
+  capture from the first page, unless the project sets `continue_partial: true` and a
+  higher cap: then the new capture copies the WARC files of the stopped one, reads them
+  back instead of downloading, and crawls only the rest. `max_pages` and `max_bytes` count
+  what was read back, so they must be above what the stopped capture has. The dry run
+  names the capture under `continues`.
 - An interrupted crawl continues only with the same options. After any change of them (a
   cap, `exclude`, `goal`) the next run keeps the interrupted capture as `.abandoned` and
   starts a new one from the first page.
@@ -175,9 +179,10 @@ must be stopped first: a second run of the same project exits with code 6.
 `run-result.json` and `maruvan captures show NAME --json` give pages, page resources,
 bytes and errors. Errors on single URLs are normal for large sites; report their count and
 offer to look at them. Exit code 3 (`partial`) means a cap stopped the crawl or a host was
-given up: say which, from the message and `coverage`. That capture is finished and is not
-continued: a new run starts a new capture from the first page, so offer one only when it
-can get more (a higher cap, a narrower scope) and say that it crawls again. A crawl
+given up: say which, from the message and `coverage`. That capture is finished. Offer to
+go on from it: a higher cap and `continue_partial: true` in the project, then a dry run
+and a new run, which copies what is saved and downloads only the rest (it needs disk space
+for the copy). Without the option a new run crawls again from the first page. A crawl
 interrupted with Ctrl+C or a signal (exit code 130) keeps its queue: the same command
 resumes it. Exit code 1 with "the site
 stopped answering" keeps the partial capture and its queue: offer to run the same command

@@ -245,7 +245,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 |---|---|---|
 | 0 | `ok` | Check the capture and report |
 | 2 | `usage` | A choice is needed or an argument is wrong: show the options and ask, or fix the command |
-| 3 | `partial` | The capture is finished but incomplete: report what is missing (`coverage`, errors). It is not continued: the same command starts a new capture from the beginning, so say that when you offer another run. After `reindex`: report the captures in `errors`, which are not searchable |
+| 3 | `partial` | The capture is finished but incomplete: report what is missing (`coverage`, errors). The same command starts a new capture from the beginning, so say that when you offer another run; a `web.site.http` crawl that a cap stopped can go on from it instead (`references/web.md`). After `reindex`: report the captures in `errors`, which are not searchable |
 | 4 | `needs_access` | Explain what is missing: a login or access the user confirms, or an external tool or extra the user installs (`maruvan tools status --json` shows tools and install hints). Never log in or install for them |
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force`. After `reindex`: another process is changing the search index; run it again later (it has no `--force`). After `jobs cancel`: the job is not running |

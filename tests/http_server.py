@@ -224,6 +224,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, body.encode(), {"Content-Type": "application/xml"})
         elif path.startswith("/site/") or path.startswith("/ext/"):
             self._site(path)
+        elif path.startswith("/cont/"):
+            self._continued(path)
         elif path.startswith("/crw/"):
             self._crawl_rules(path)
         elif path.startswith("/js/"):
@@ -417,7 +419,27 @@ class Handler(BaseHTTPRequestHandler):
     def _html(self, body: str, status: int = 200) -> None:
         self._send(status, body.encode("utf-8"), {"Content-Type": "text/html; charset=utf-8"})
 
+    def _continued(self, path: str) -> None:
+        """A small site for a capture that continues another (FR-JOB-08): two pages with
+        the same body, so the second is a revisit record, whose relative link leads each
+        to a page of its own."""
+        Handler.hits[path] += 1
+        if path == "/cont/":
+            self._html(
+                "<html><head><title>Continue</title></head><body>"
+                "<a href='x/twin'>x</a><a href='y/twin'>y</a></body></html>"
+            )
+        elif path in ("/cont/x/twin", "/cont/y/twin"):
+            self._html(
+                "<html><head><title>Twin</title></head><body><a href='leaf'>leaf</a></body></html>"
+            )
+        elif path in ("/cont/x/leaf", "/cont/y/leaf"):
+            self._html(f"<html><head><title>Leaf</title></head><body>{path}</body></html>")
+        else:
+            self._send(404, b"", {})
+
     def _site(self, path: str) -> None:
+        Handler.hits[self.path] += 1
         query = self.path.split("?", 1)[1] if "?" in self.path else ""
         if path == "/site/":
             self._html(

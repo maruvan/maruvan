@@ -92,7 +92,9 @@ Limits are options of each strategy, not a common section. Two kinds work differ
 
 - **Stopping limits** end the capture early: `max_pages`, `max_bytes`, `max_duration`,
   `max_files`, `max_total_bytes` and `max_messages`. The capture is finished, not thrown
-  away: its status is `partial` and `maruvan run` exits with code 3.
+  away: its status is `partial` and `maruvan run` exits with code 3. A `web.site.http`
+  crawl can go on from it: see
+  [Continue a crawl that a limit stopped](#continue-a-crawl-that-a-limit-stopped).
 - **Filters** leave some items out and the status stays `complete`: `max_depth`,
   `max_file_bytes`, `max_revisions`, `date_from` and `date_to`.
 
@@ -115,6 +117,57 @@ yet: set limits in `strategy.options`. See the
 
 `web.site.http` also pauses while free memory is below `min_free_memory` (default 200 MB;
 `0` turns the check off), and the import strategies check free disk space before they copy.
+
+### Continue a crawl that a limit stopped
+
+A `web.site.http` crawl that a limit stopped is a finished capture: the same command would
+start a new one from the first page. To go on instead, raise the limit and add
+`continue_partial: true`:
+
+```yaml
+strategy:
+  id: web.site.http
+  options:
+    max_pages: 1000000
+    max_duration: 30d
+    continue_partial: true
+```
+
+```bash
+maruvan run project.yaml
+```
+
+The run makes a new capture that takes what the latest capture of the project saved:
+
+- It copies the WARC files of that capture and reads them back in the order they were
+  written. Every saved response is indexed, and its links are queued as when it was
+  fetched, so the queue comes out as the earlier capture left it. Nothing that was saved
+  is requested again.
+- Then the crawl asks for `robots.txt` and the sitemaps, as every crawl does, and goes on
+  with the URLs that were left. URLs that failed in the earlier capture are tried again.
+- The result is a whole capture of its own: the copied WARC files and the new ones, one
+  index, one list of pages, entities of all pages. The manifest names the earlier capture
+  in `parent_capture_id` and `coverage.continues`. The earlier capture is not changed.
+- `max_pages` and `max_bytes` count what was read back: they have to be above what the
+  earlier capture has, otherwise the run ends with exit code 2 and copies nothing.
+  `max_duration` starts again with every run.
+- Other options may change too. An `exclude` pattern or an
+  [ignore set](websites.md#traps-and-noise) added now applies to the links that are read
+  back: close a trap before the crawl goes on.
+- Reading back takes minutes, not hours: no request is made, but every saved page is
+  parsed again; 75,000 responses take about two minutes. Ctrl+C at any moment is safe, and
+  the same command goes on.
+- The disk needs room for a copy of the WARC files. Delete the earlier capture afterwards
+  if you do not need it.
+
+`maruvan run project.yaml --dry-run` names the capture the run would continue under
+`continues`, with its pages, bytes and the URLs left in its queue.
+
+The option may stay in the project. It applies only when the latest capture of the project
+is a `partial` capture of `web.site.http` with the same start URL: a limit stopped it, or
+the site was given up. Otherwise a new capture starts, and the log says why. When the
+capture that continues another is stopped by a limit as well, the next run continues that
+one.
 
 ### A disk that runs low
 
@@ -149,7 +202,8 @@ maruvan captures queue example-news --status queued --host example.org --limit 1
 Reading the queue never changes it. When you find a trap, stop the run, add an `exclude`
 pattern or an [ignore set](websites.md#traps-and-noise), and start again with `--fresh`
 (changed options do not resume). The queue is gone once the capture finishes; its record
-stays in `data/web/logs/crawl.log.tsv` and `skipped.tsv`.
+stays in `data/web/logs/crawl.log.tsv` and `skipped.tsv`, and `continue_partial` builds it
+again from the WARC files.
 
 ## Where big files go
 

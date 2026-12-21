@@ -123,6 +123,9 @@ Web captures go to `data/web/` in WACZ layout (`web.py`: SURT, CDXJ, pages, data
 Resume: a capture starts as `<dir>.partial` with `maruvan-resume.json`; a strategy with the
 `resumable` capability keeps its state under `.tmp/` and continues when `ctx.resume` is true.
 WARC files are never appended to after a restart; `repair_warc` cuts a broken tail.
+A finished capture is never reopened: `continue_partial` of `web.site.http` (FR-JOB-08) makes
+a new capture that copies the WARC files of the latest `partial` one and reads them back
+through the crawl (`warcread.py`, `Crawl._replay`) instead of downloading, then crawls the rest.
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
 budget, at the per-host rate and through the `network` settings of a capture (`netconfig.py`,
 FR-DET-17), then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
