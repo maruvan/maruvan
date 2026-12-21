@@ -95,7 +95,8 @@ x-campaign: blogs-2026
 | [`strategy`](#strategy) | нет | Как сохранять; если не задано, стратегию выбирает распознавание |
 | [`network`](#network) | нет | Сетевые настройки |
 | [`credentials`](#credentials) | нет | Ссылки на учётные данные |
-| [`limits`, `schedule`, `export`, `llm`](#limits-schedule-export-llm) | нет | Зарезервированы для будущих релизов |
+| [`limits`](#limits) | нет | Ограничения объёма для любой стратегии |
+| [`schedule`, `export`, `llm`](#schedule-export-llm) | нет | Зарезервированы для будущих релизов |
 
 ## target
 
@@ -185,7 +186,37 @@ credentials:
 [Вход в аккаунты и клиентские сертификаты](../guides/logins-and-certificates.md)
 и [ADR-0018](../../adr/0018-browser-profiles.md), [ADR-0021](../../adr/0021-client-certificates.md).
 
-## limits, schedule, export, llm
+## limits
+
+Ограничения объёма для всего проекта, одинаковые для любой стратегии (версия 0.2
+в разработке, FR-JOB-16):
+
+```yaml
+limits:
+  max_items: 5000
+  max_bytes: 20GB
+  max_duration: 12h
+```
+
+| Поле | Становится параметром стратегии |
+|---|---|
+| `max_items` | `max_pages`, `max_files` или `max_messages` — какой есть у стратегии |
+| `max_bytes` | `max_total_bytes` или `max_bytes` |
+| `max_duration` | `max_duration`; недели (`2w`) становятся днями |
+
+Ограничение заменяет значение параметра по умолчанию. Если `strategy.options` тоже задаёт
+этот параметр, действует более строгое из двух. Ограничение, для которого у стратегии нет
+параметра, например любое ограничение `import.mail`, не применяется: `project validate`,
+`run` и пробный запуск предупреждают. План пробного запуска перечисляет действующие
+ограничения в `limits`.
+
+Снимок, который остановило одно из этих ограничений, заканчивается как `partial` (код
+выхода 3), а его задание в каталоге ждёт вас в состоянии `awaiting_input`, с ограничением
+в сообщении. Поднимите ограничение в проекте и запустите ту же команду снова или
+`maruvan jobs resume JOB_ID` для `maruvan worker`: стратегия, которая умеет продолжать обход,
+остановленный ограничением (`web.site.http`), продолжает его, остальные начинают новый снимок.
+
+## schedule, export, llm
 
 Эти разделы входят в формат, чтобы файлы проектов, написанные сегодня, оставались верными
 и позже. Текущая версия проверяет их, но не выполняет; `project validate`, `run` и план
@@ -193,7 +224,6 @@ credentials:
 
 | Раздел | Назначение | Статус |
 |---|---|---|
-| `limits` | `max_bytes`, `max_items`, `max_duration` для всего проекта | **Planned.** Сегодня используйте ограничения в параметрах стратегии |
 | `schedule` | `every` или `cron`, `mode` (`full`, `incremental`), `window`, `catch_up` | **Planned (0.2)** вместе с планировщиком |
 | `export` | Экспорт после каждого запуска: `format` (`wacz`, `bagit`, `jsonl`, `csv`, `html`), `profile`, `to` | **Planned.** Сегодня используйте `maruvan export` |
 | `llm` | `policy` (`off`, `local_only`, `allowed`) и `tasks` | **Planned (0.3)**, см. [ADR-0012](../../adr/0012-llm-byok.md) |

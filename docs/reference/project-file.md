@@ -95,7 +95,8 @@ also accept a plain number of bytes for sizes.
 | [`strategy`](#strategy) | no | How to save it; chosen by detection when absent |
 | [`network`](#network) | no | Network settings |
 | [`credentials`](#credentials) | no | References to credentials |
-| [`limits`, `schedule`, `export`, `llm`](#limits-schedule-export-llm) | no | Reserved for later releases |
+| [`limits`](#limits) | no | Size limits for every strategy |
+| [`schedule`, `export`, `llm`](#schedule-export-llm) | no | Reserved for later releases |
 
 ## target
 
@@ -184,7 +185,36 @@ A strategy can use only the credentials listed here. A capture that lists creden
 cookies in WARC. See [Logins and client certificates](../guides/logins-and-certificates.md)
 and [ADR-0018](../adr/0018-browser-profiles.md), [ADR-0021](../adr/0021-client-certificates.md).
 
-## limits, schedule, export, llm
+## limits
+
+Size limits of the whole project, the same for every strategy (development version of
+0.2, FR-JOB-16):
+
+```yaml
+limits:
+  max_items: 5000
+  max_bytes: 20GB
+  max_duration: 12h
+```
+
+| Field | Becomes the strategy option |
+|---|---|
+| `max_items` | `max_pages`, `max_files` or `max_messages`, whichever the strategy has |
+| `max_bytes` | `max_total_bytes` or `max_bytes` |
+| `max_duration` | `max_duration`; weeks (`2w`) become days |
+
+A limit replaces the default of the option. When `strategy.options` also sets the option, the
+stricter of the two applies. A limit the strategy has no option for, such as any limit of
+`import.mail`, is not applied: `project validate`, `run` and the dry run warn. The dry-run
+plan lists the limits in force under `limits`.
+
+A capture stopped by one of these limits ends as `partial` (exit code 3), and its job in the
+catalog waits for you as `awaiting_input`, with the limit in its message. Raise the limit in
+the project and run the same command again, or `maruvan jobs resume JOB_ID` for
+`maruvan worker`: a strategy that can continue a crawl stopped by a limit (`web.site.http`)
+continues it, others start a new capture.
+
+## schedule, export, llm
 
 These sections are part of the format so that project files written today stay valid
 later. The current version validates them but does not act on them; `project validate`,
@@ -192,7 +222,6 @@ later. The current version validates them but does not act on them; `project val
 
 | Section | Purpose | Status |
 |---|---|---|
-| `limits` | `max_bytes`, `max_items`, `max_duration` for the whole project | **Planned.** Use the limits in the strategy options today |
 | `schedule` | `every` or `cron`, `mode` (`full`, `incremental`), `window`, `catch_up` | **Planned (0.2)** with the scheduler |
 | `export` | Exports after each run: `format` (`wacz`, `bagit`, `jsonl`, `csv`, `html`), `profile`, `to` | **Planned.** Use `maruvan export` today |
 | `llm` | `policy` (`off`, `local_only`, `allowed`) and `tasks` | **Planned (0.3)**, see [ADR-0012](../adr/0012-llm-byok.md) |

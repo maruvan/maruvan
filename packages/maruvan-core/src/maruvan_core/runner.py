@@ -48,6 +48,7 @@ from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
+from .limits import apply_limits
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .pacing import HostPacer, pacing_path
 from .package import RESUME_FILE, Artifact, PackageWriter
@@ -127,12 +128,15 @@ class RunResult:
     problems: list[Problem] = field(default_factory=list)
     job_id: str | None = None
     """The job of the run in the catalog, or the queued job (ADR-0032)."""
+    stopped_by_limit: dict[str, Any] | None = None
+    """``option`` and ``value`` of the size limit that stopped the capture (FR-JOB-16)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "exit_code": self.exit_code,
             "message": self.message,
             "job_id": self.job_id,
+            "stopped_by_limit": self.stopped_by_limit,
             "capture": str(self.capture_dir) if self.capture_dir else None,
             "project_dir": str(self.project_dir) if self.project_dir else None,
             "manifest": self.manifest,
@@ -257,14 +261,24 @@ class _Job:
         manifest = result.manifest or {}
         if result.exit_code == 0:
             state = "completed"
+        elif manifest.get("status") == "partial" and result.stopped_by_limit:
+            state = "awaiting_input"  # FR-JOB-16: raise the limit and resume the job
         elif manifest.get("status") == "partial":
             state = "partial"
         else:
             state = "failed"
+        message = result.message
+        if state == "awaiting_input" and self.recorder is not None:
+            limit = result.stopped_by_limit or {}
+            message = (
+                f"stopped at the limit {limit.get('option')}={limit.get('value')}: raise it "
+                f"(limits or strategy.options) and run `maruvan jobs resume "
+                f"{self.recorder.job_id}`, or the same command, to continue"
+            )
         self.finish(
             state,
             result.exit_code,
-            result.message,
+            message,
             capture_dir=result.capture_dir,
             capture_id=manifest.get("capture_id"),
         )
@@ -371,6 +385,8 @@ async def _run(
     if cls is None:
         raise UsageError(f"strategy {strategy_id!r} is not installed (see `maruvan describe`)")
     options = cls.Options.model_validate(strategy_section.get("options") or {})
+    # FR-JOB-16: the limits section of the project, for every strategy
+    options = apply_limits(cls.Options, options, resolved.get("limits"), cls.id).options
     # FR-TOOL-07: without a required external tool the strategy does not start; the
     # message says how to install it, Maruvan never installs it by itself (FR-TOOL-03)
     unusable = unusable_tools(cls, registry=request.tools)
@@ -698,9 +714,28 @@ async def _run(
 
     exit_code = output.exit_code or (int(ExitCode.PARTIAL) if output.status == "partial" else 0)
     state = "completed" if exit_code == 0 else "partial" if output.status == "partial" else "failed"
+    stopped_by = (output.coverage or {}).get("stopped_by")
+    reached: dict[str, Any] | None = None
+    if output.status == "partial" and stopped_by in STOP_LIMITS:
+        limit_value = options.model_dump(mode="json").get(str(stopped_by))
+        reached = {"option": stopped_by, "value": limit_value}
+        request.events.emit(
+            "log",
+            level="info",
+            message=(
+                f"the capture stopped at the limit {stopped_by}={limit_value}: raise it in the "
+                "limits section or strategy.options and run again to continue"
+            ),
+        )
+        request.events.state("awaiting_input")
     request.events.finished(exit_code, state, output.message)
     return RunResult(
-        exit_code, output.message, final_dir, manifest_holder.get("manifest"), project_dir
+        exit_code,
+        output.message,
+        final_dir,
+        manifest_holder.get("manifest"),
+        project_dir,
+        stopped_by_limit=reached,
     )
 
 

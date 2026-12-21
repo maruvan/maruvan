@@ -9,6 +9,15 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **The `limits` section for every strategy** (FR-JOB-16): `limits.max_items`,
+  `max_bytes` and `max_duration` become the matching options of the strategy (`max_pages`,
+  `max_files` or `max_messages`; `max_total_bytes` or `max_bytes`; `max_duration`),
+  replacing their defaults; when `strategy.options` sets one too, the stricter value
+  applies. A limit the strategy has no option for is reported by validation instead of
+  the old "not applied" warning. A capture stopped by a limit ends `partial` and its job
+  waits as `awaiting_input` (a new state) with the limit in its message;
+  `jobs resume` queues it again after the limit is raised, and `jobs cancel` ends it. The
+  result of `run --json` has `stopped_by_limit`.
 - **Installing external tools** (FR-TOOL-03, FR-TOOL-09): `maruvan tools install NAME...`
   puts a Python tool (wparc, ydiskarc) into an environment of its own in the managed tools
   folder, `<tools>/<name>/<version>/`, made by uv from the pinned version, so Maruvan finds

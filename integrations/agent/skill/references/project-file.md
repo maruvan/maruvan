@@ -51,6 +51,10 @@ Leave `network` out unless the user needs something specific; defaults are in `d
   captures of the computer, so parallel runs of one site do not speed it up. Lower them for
   a fragile server. Raise them only when the user explicitly asks for a faster crawl of a
   site they run, never to get past rate limits or a block.
+- `limits` (`max_items`, `max_bytes`, `max_duration`): size limits for any strategy; they
+  become its own options, and an explicit stricter option in `strategy.options` wins. A run
+  stopped by one exits with code 3, and its JSON result names the limit: tell the user which
+  limit and ask before raising it.
 - `proxy`, `user_agent`, `headers`, `timeouts`, `tls_verify`, `ca_bundle`, `host_overrides`,
   `bind_address`, `ip_family`: only when the user asks or a problem calls for it. Headers
   must not carry secrets.

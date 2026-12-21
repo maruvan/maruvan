@@ -123,6 +123,8 @@ In the development version already:
 - **One rate per host** for all captures of the computer: workers, MCP servers and
   terminals take turns for a host. See
   [Storage and environment](reference/storage-and-environment.md).
+- The project **`limits` section** for every strategy; a capture stopped by a limit
+  waits as `awaiting_input`. See [Project file](reference/project-file.md#limits).
 - **Installing external tools**: `maruvan tools install` and `tools update` put Python tools
   into uv environments of the managed folder, after a confirmation. See
   [Command line](reference/cli.md#maruvan-tools-install).
@@ -145,8 +147,8 @@ In the development version already:
 
 Planned:
 
-- Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): `awaiting_input`,
-  the project `limits` section, benchmarks and CI on three systems.
+- Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): benchmarks and CI on
+  three systems.
 - Messages of the CLI and a user guide in **Russian**.
 - Secrets in the **OS keyring**.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
