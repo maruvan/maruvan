@@ -13,6 +13,30 @@ All notable changes to Maruvan are recorded here. The format follows
   address, the capture date, the capture id and the SHA-256 of `maruvan.json`. Formats:
   `text` (one line per capture), `bibtex` (`@misc` entries keyed by the capture id) and
   `csl-json` (one array for reference managers); `--json` gives all three with the fields.
+- **Secret headers** (FR-REC-05): `network.mask_headers` lists more request and response
+  headers to mask in WARC (requests, responses, metadata records of files), in the
+  `warcinfo` list of request headers, and in the masked headers of `warcinfo` and the
+  manifest. A listed header set in `network.headers` must take its value from `${VAR}`
+  without a default, and a capture that sends one masks cookies under
+  `mask_cookies: auto`. The field needs project format 1.2, which this release reads.
+- **Strategy choice in the terminal** (FR-CLI-12): when several strategies apply and
+  neither `--strategy` nor a policy picks one, `maruvan project new` in a terminal shows a
+  choice card (the resource, its size, each strategy with pros, cons, warnings, needs and
+  estimate) and asks; Enter takes the recommended one. With `--from-file` it asks for each
+  such link, and `s` skips one. `--policy ask` asks too. Without a terminal or with
+  `--json`, the command still stops with exit code 2 and the list (FR-CLI-02).
+- **Detection on the network of the capture** (FR-DET-17): `maruvan detect --proxy URL`
+  and `maruvan project new --proxy URL` detect through an HTTP, HTTPS or SOCKS5 proxy; the
+  result has `proxy: configured`, and `project new` writes the proxy into `network.proxy`,
+  as `${MARUVAN_PROXY}` for a URL with a password. Detection keeps the per-host rate of a
+  capture (the first 4 requests at once, then `per_host_rps`, shared by the links of a
+  list) and does not ask a host again before its `Retry-After`; it no longer waits up to
+  10 minutes for one. A project without `strategy.id` is detected with its own proxy,
+  User-Agent, CA bundle, headers and addresses.
+- **Redirects are matched again** (FR-DET-18): a link that leads to a platform, such as a
+  short link to `t.me`, is detected there; the text output shows where a link leads.
+- **Merged candidates** (FR-DET-19): the same candidate from several detectors keeps the
+  highest confidence and the evidence of all of them.
 - **Free disk space** (FR-JOB-09): every capture keeps a reserve free on the disk of its
   package, the larger of 5 GB and 5% of the disk. The dry run warns when its estimate in
   bytes does not fit above the reserve. A capture does not start below it, and pauses when
@@ -46,8 +70,53 @@ All notable changes to Maruvan are recorded here. The format follows
   with the `mcp` extra; until the release, try it from a checkout with
   `claude --plugin-dir integrations/agent/plugin`. See
   [the plugin README](integrations/agent/plugin/README.md).
+- **Skill archive for Claude.ai and the Claude API**
+  ([ADR-0031](docs/adr/0031-skill-archive.md), FR-AGT-31):
+  `uv run python scripts/build_skill_archive.py` builds `build/maruvan-skill-VERSION.zip`
+  with the skill folder at its root and the short description of
+  `metadata.short-description`, which Claude.ai needs (up to 200 characters). The same
+  bytes for the same files. The skill gained `references/sandbox.md`: in a hosted sandbox
+  such as Claude.ai or Claude Managed Agents, Claude installs Maruvan there, keeps captures
+  small enough to download, says when the sandbox cannot reach a site, and hands over the
+  exported file. See [AI agents](docs/guides/ai-agents.md#claudeai).
+- `maruvan mcp --transport http`: the MCP server on a loopback address (`--host`, `--port`,
+  6786 by default), for clients that share one server; its captures go on between client
+  sessions (FR-AGT-20). Every request needs the random token of the run, kept in a file
+  only the user can read (`--token-file`) and removed on stop; `Host` and `Origin` are
+  checked against DNS rebinding and web pages. `--print-headers` prints the header for the
+  `headersHelper` of Claude Code. See [MCP over HTTP](docs/reference/mcp.md#over-http).
 - MCP tool `list_jobs`: the captures started by the server, the newest first, in pages
   that do not shift while jobs start and end.
+- **Catalog** of the storage, `maruvan.db` ([ADR-0032](docs/adr/0032-catalog-and-jobs.md),
+  FR-JOB-01, FR-JOB-02, FR-JOB-05, FR-JOB-13, FR-STO-08): SQLite through SQLAlchemy 2 with
+  Alembic migrations, holding projects, captures and jobs. Every `maruvan run` that
+  registers its project is a job with a lease and a heartbeat; its state changes,
+  warnings, errors and sampled progress are kept, secret URL parameters masked. The new
+  commands `maruvan jobs list`, `maruvan jobs show` and `maruvan jobs cancel` (which stops
+  a run from another process at its next heartbeat, as Ctrl+C would). A job whose process
+  died becomes `interrupted`. `maruvan reindex` builds the projects and captures of the
+  catalog again (`--search-only` skips it). Captures started by the MCP server are jobs
+  under the same id. A catalog that cannot be used never stops a capture. New runtime
+  dependencies: SQLAlchemy and Alembic (MIT), with Mako (MIT) and MarkupSafe (BSD-3-Clause).
+- **Job queue** on the catalog ([ADR-0032](docs/adr/0032-catalog-and-jobs.md), item 9;
+  FR-JOB-01, FR-JOB-03, FR-JOB-04, FR-JOB-07, FR-JOB-13): `maruvan run --queue
+  [--priority N]` checks and registers a project and queues it; `maruvan worker
+  [--workers N] [--exit-when-idle]` runs the queue, each job as a `maruvan run` process, at
+  most N at a time over all workers of the storage and one job of a project at a time. A
+  queued job whose worker and run died goes back to the queue, at most three starts in all;
+  a stopped worker puts its jobs back. `maruvan jobs cancel` cancels a queued job at once,
+  `maruvan jobs watch` follows a job until it ends. `run --json` documents carry `job_id`.
+  The catalog gets migration `0002` (the job columns `origin` and `options_json`).
+- The MCP server keeps its jobs in the catalog ([ADR-0032](docs/adr/0032-catalog-and-jobs.md),
+  item 10; FR-JOB-01, FR-JOB-03): `run_project` checks, registers and queues the capture as
+  a job of origin `mcp` that the server runs itself, under the `--max-jobs` limit it shares
+  with `maruvan worker`; a capture over the limit waits as `queued` instead of being
+  refused. `job_status` and `list_jobs` read the catalog: they show every job of the
+  storage, also those of a terminal, and outlive the server; `cancel_job` reaches jobs of
+  other processes through the catalog. A queued capture of a killed server ends as
+  `interrupted` when its lease runs out.
+- MCP tool `list_jobs`: the jobs, the newest first, in pages that do not shift while jobs
+  start and end.
 - `maruvan mcp --require-elicitation`: the server starts a capture only after the user's
   answer to its own question and refuses clients without elicitation. The plugin starts
   the server so.

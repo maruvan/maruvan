@@ -51,9 +51,16 @@ entry point group. A detector works in two steps:
 
 All detectors of one detection share a request budget: at most 20 requests and 15 seconds.
 Responses are cached, so two detectors that need the same page cost one request.
+Detection is as polite as a capture: requests to one host keep its rate, and a host that
+asks to wait with `Retry-After` is not asked again before that time. A project detected at
+its first run goes through its own proxy, with its own User-Agent and other `network`
+settings.
 Specific detectors (files, WordPress, wikis, FTP, S3, Nextcloud, Telegram, Yandex Disk,
 Google Drive) run first. The generic website and page detector only adds candidates as a
 fallback, and not at all when the link clearly belongs to a platform such as `t.me`.
+A link that redirects is matched again at the address it leads to, so a short link to
+`t.me` is detected as a Telegram channel. The same candidate found by several detectors
+is one candidate with the evidence of all of them.
 
 The result is a list of *candidates*. Each candidate has:
 
@@ -73,9 +80,10 @@ matching strategy to *assess* it: is it applicable, how well does it fit (a scor
 are the pros and cons. The strategy with the best score is marked as recommended.
 
 Maruvan never switches strategies silently. When several strategies apply and the user did
-not choose one, `maruvan project new` and `maruvan run` stop with exit code 2 (`usage`)
-and list the options. Pass `--strategy ID` to choose, or `--policy recommended` to accept
-the recommendation. When a resource is recognized but no installed strategy can save it
+not choose one, `maruvan project new` in a terminal shows them as a choice card and asks.
+Without a terminal, and in `maruvan run`, the command stops with exit code 2 (`usage`) and
+lists the options. Pass `--strategy ID` to choose, or `--policy recommended` to accept the
+recommendation. When a resource is recognized but no installed strategy can save it
 (for example a Telegram user account today), Maruvan says so instead of falling back
 to something else.
 

@@ -23,6 +23,10 @@
       "const": false,
       "description": "Present when the certificate failed the check and detection went on without it, as asked (--no-tls-verify); a project drafted from this result sets network.tls_verify: false (FR-NET-03)."
     },
+    "proxy": {
+      "const": "configured",
+      "description": "Present when detection went through a proxy given to it (--proxy, or network.proxy of the project); the URL is not shown, as it may hold a password (FR-DET-17)."
+    },
     "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } }
   },
   "additionalProperties": false,

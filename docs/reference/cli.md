@@ -72,10 +72,23 @@ maruvan detect --from-file links.txt --json
 | `--concurrency N` | Links detected at the same time (default 8) |
 | `--per-host N` | Links of one host detected at the same time (default 2) |
 | `--no-tls-verify` | If a site's certificate fails the check, detect it again without the check; see [Sites with a broken certificate](#sites-with-a-broken-certificate) |
+| `--proxy URL` | Detect through this proxy: `http://`, `https://` or `socks5://HOST:PORT`; see [Through a proxy](#through-a-proxy) |
 | `--json` | The detection result (schema `detection`); a list when several links or `--from-file` are given. A link that cannot be checked gives `input` and `error` instead |
 
-Detection makes a small, bounded number of requests per link. Several links are detected in
-parallel, within both limits. The command exits with code 2 if a link cannot be checked.
+Detection makes a small, bounded number of requests per link: at most 20 in 15 seconds.
+It is as polite as a capture:
+
+- Requests to one host keep its rate: the first 4 go at once, then 2 a second
+  (`per_host_rps`). Several links are detected in parallel, within both limits, and the
+  links of one host share its rate.
+- A host that answers 429 or 503 with `Retry-After` is not asked again before that time.
+  Detection does not wait longer than 2 seconds: the link gets availability `blocked`, and
+  so do the next links of that host.
+
+A link that redirects is matched again at the address it leads to, and `final_url` shows
+that address: a short link to `t.me` is detected as a Telegram channel. Candidates that
+several detectors find are one candidate with the evidence of all of them. The command
+exits with code 2 if a link cannot be checked.
 
 ### Sites with a broken certificate
 
@@ -96,6 +109,28 @@ prove that it came from the real site. For a site of a private CA, set
 maruvan detect old.example.org --no-tls-verify
 maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml
 ```
+
+### Through a proxy
+
+A site that blocks your network, or answers only in some countries, gives availability
+`blocked` or `unreachable`. Detect it through a proxy with `--proxy`: HTTP, HTTPS and
+SOCKS5 proxies work (`socks5h://` resolves host names at the proxy). The result has
+`"proxy": "configured"`; the proxy URL is not shown, as it may hold a password.
+
+`project new --proxy` writes the proxy into `network.proxy`, so the capture goes the same
+way. A proxy URL with a password is not written into the file: the project gets
+`proxy: ${MARUVAN_PROXY}` with a comment, and you set `MARUVAN_PROXY` to the URL before
+`maruvan run`.
+
+```bash
+maruvan detect example.org --proxy socks5://127.0.0.1:1080
+maruvan project new example.org --proxy socks5://127.0.0.1:1080 -o example/project.yaml
+```
+
+Without `--proxy`, detection uses the standard proxy variables (`HTTPS_PROXY` and others),
+like any HTTP request of Maruvan. A project without `strategy.id` is detected at its first
+run with its own `network` settings: proxy, User-Agent, CA bundle, headers, host
+overrides, bind address and per-host rate.
 
 ### Lists of links
 
@@ -131,14 +166,43 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `--strategy ID` | Use this strategy |
 | `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page` |
 | `--set KEY=VALUE` | A strategy option; repeat for several. Values are parsed as YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
-| `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, stops with the list |
+| `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, asks in a terminal and stops with the list elsewhere; see [Choosing in the terminal](#choosing-in-the-terminal) |
 | `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout. With `--from-file`, the folder for the project files |
 | `--force` | Overwrite the output file |
 | `--no-tls-verify` | If the site's certificate fails the check, detect it without the check and write `network.tls_verify: false` into the project; see [Sites with a broken certificate](#sites-with-a-broken-certificate) |
+| `--proxy URL` | Detect through this proxy and write it into `network.proxy`; a URL with a password is written as `${MARUVAN_PROXY}`. See [Through a proxy](#through-a-proxy) |
 | `--json` | Print the path, the text, the strategy, the chosen candidate and problems |
 
 When several strategies apply and neither `--strategy` nor `--policy` is given, the command
-lists them and exits with code 2. An existing output file without `--force` is exit code 6.
+asks in a terminal, as below. Elsewhere it lists them and exits with code 2. An existing
+output file without `--force` is exit code 6.
+
+### Choosing in the terminal
+
+When stdin and stderr are a terminal, `project new` shows the strategies as a choice card
+on stderr: the resource and its size, then each strategy with its pros (`+`), cons (`-`),
+warnings (`!`), needs and estimate, the recommended one marked. Answer with a number or a
+strategy id; Enter takes the recommended one, and `q` chooses none (exit code 2, as without
+a terminal).
+
+```text
+Detected: website.wordpress (site), Example Blog
+  https://example.org/ · posts 1240 · pages 80 · media 3391
+
+  1. cms.wordpress.api: WordPress through the REST API (recommended)
+     + Fast
+     - No page layout
+     needs: tool:wparc
+     estimate: requests 120, size 6.2 GB, time 40m00s
+  2. web.site.http: Website copy (HTTP crawl)
+     ! ~25 000 pages expected
+Choose a strategy, 1-2 or q to choose none [1]:
+```
+
+The command never asks with `--json`, `--strategy` or `--policy recommended|warc-only`,
+or without a terminal: scripts and agents get exit code 2 and the list, as before
+(FR-CLI-02). `maruvan run` of a project without `strategy.id` does not ask either: pass
+`--policy`, or set `strategy.id` in the project.
 
 ### Projects from a list of links
 
@@ -148,9 +212,10 @@ to use. Only `--collection`, `--policy`, `--force` and `--json` go with it.
 
 - The name comes from the `name` column of a CSV list, or from the title or the link. A
   name used twice gets `-2`, `-3`.
-- A link with several strategies gets no file unless `--policy` picks one. The result lists
-  it under `ambiguous` with its candidates, so you can choose and create it with
-  `maruvan project new URL --strategy ID`.
+- A link with several strategies gets no file unless `--policy` picks one. In a terminal,
+  the command shows the card of each such link and asks; `s` skips the link. The result
+  lists the links left under `ambiguous` with their candidates, so you can choose and
+  create them with `maruvan project new URL --strategy ID`.
 - A link that cannot be detected, or whose file exists without `--force`, is listed under
   `failed`.
 
@@ -240,6 +305,8 @@ maruvan run example-org
 | `--fresh` | Start a new capture instead of resuming an interrupted one |
 | `--progress text\|json\|none` | Events on stderr: `text` (the default; `none` with `--json`), `json` lines or nothing |
 | `--policy recommended` | When the project has no `strategy.id` and several strategies apply, take the recommended one |
+| `--queue` | Download nothing: check and register the project, then add it to the queue that [`maruvan worker`](#maruvan-worker) runs. Not with `--dry-run`, `--no-register` or `--output` |
+| `--priority N` | With `--queue`: higher runs first, from -100 to 100 (default 0) |
 | `-v`, `-q`, `--debug` | Output detail, as the global options |
 | `--json` | Print the result: exit code, message, capture path, project folder, manifest, plan, problems. For a folder: `exit_code` and `runs`, one such result per project with its `path` |
 
@@ -253,9 +320,21 @@ What `run` does:
    choice into the stored copy.
 4. Resumes an interrupted capture of the project if there is one, or starts a new one.
 5. Writes the package to a `.partial` folder and renames it when done.
+6. Records the run as a job in the catalog of the storage, `maruvan.db` (development
+   version of 0.2): its state, events and capture, see [`maruvan jobs`](#maruvan-jobs-list).
+   With `--progress json` the events carry its `job_id`. A catalog that cannot be written is
+   a warning; the capture goes on without it. Dry runs and runs with `--no-register` are not
+   jobs.
 
-Exit codes: 0 complete; 3 partial (the capture stopped early, for example at a limit; see
-`coverage` in the manifest); 4 a required external tool is missing; 5 invalid project;
+With `--queue`, steps 1 to 3 run as above, so a wrong project, a missing tool or a choice
+of strategy is reported at once, and a folder above the thresholds still needs `--yes`.
+Then the job is added to the queue (development version of 0.2) and the command prints
+`queued: JOB_ID`; with `--json` the result has `job_id` and no capture. A project waits in
+the queue once: a second `--queue` while its job waits exits with code 6. The worker runs
+the same file later, or the stored copy for a project given by name.
+
+Exit codes: 0 complete (with `--queue`: queued); 3 partial (the capture stopped early, for
+example at a limit; see `coverage` in the manifest); 4 a required external tool is missing; 5 invalid project;
 6 conflict or the project is already running; 7 blocked by the source; 130 interrupted
 with Ctrl+C. Run the same command again to resume after 7 or 130, and after 1 when the
 message says to run it again (a download that broke off, a site that stopped answering): a
@@ -277,6 +356,117 @@ estimate, then run again with `--yes`. `--yes` also skips the dry runs. Projects
 size estimate, such as most websites, do not count towards the bytes.
 
 `--dry-run` on a folder prints one plan per project in `runs` and never asks.
+
+## maruvan jobs list
+
+List the jobs of the storage, the newest first. New in the development version of 0.2
+([ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian). Every `maruvan run` that
+registers its project is a job, also the captures started by the [MCP server](mcp.md),
+under the same `job_id` as there: the server queues them in the catalog and runs them
+itself.
+
+```bash
+maruvan jobs list
+maruvan jobs list --state running --json
+```
+
+| Option | Meaning |
+|---|---|
+| `--state STATE` | Only jobs in this state; repeat for several: `queued`, `running`, `completed`, `partial`, `failed`, `cancelled`, `interrupted` |
+| `--project NAME` | Only jobs of this project, by name or `prj_` id |
+| `--limit N` | At most N jobs (default 50) |
+| `--storage DIR` | Storage root |
+| `--json` | `catalog` (the path of `maruvan.db`) and `jobs`: `job_id`, `kind`, `origin` (`run` for a direct run, `queue` for a queued one, `mcp` for a capture of an MCP server), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `capture_id`, `options` (what the worker passes to `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` and more |
+
+A running job holds a lease that its process renews every 10 seconds. When the process
+ends without finishing the job (it was killed, the computer was turned off), the lease
+runs out 60 seconds after the last heartbeat. A direct run then becomes `interrupted`: run
+the same command again to resume the capture. A queued job goes back to the queue, and
+fails after three starts in all.
+
+## maruvan jobs show
+
+Show a job and its last events: state changes, warnings, errors, `info` messages and the
+progress, at most one record every 5 seconds.
+
+```bash
+maruvan jobs show job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `JOB_ID` | The job |
+| `--events N` | How many of the last events to show (default 20) |
+| `--storage DIR` | Storage root |
+| `--json` | The job as in `jobs list`, its `events` (oldest first) and `events_total` |
+
+Exit code 2 when there is no such job.
+
+## maruvan jobs cancel
+
+Stop a running job from another terminal, process or computer that shares the storage.
+
+```bash
+maruvan jobs cancel job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
+```
+
+A queued job is cancelled at once. A running one sees the request at its next heartbeat,
+within about 10 seconds, and stops as on Ctrl+C: a resumable capture keeps its state, and
+the same `maruvan run` continues it. The job becomes `cancelled`. Exit code 6 when the job
+has ended.
+
+## maruvan jobs watch
+
+Follow a job: print its events as they come, until it ends.
+
+```bash
+maruvan run project.yaml --queue
+maruvan jobs watch job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `JOB_ID` | The job |
+| `--storage DIR` | Storage root |
+| `--json` | JSON Lines: each event as in `jobs show`, then a last line with `exit_code` and `job` |
+
+The exit code is that of the job: 0 when it completed, its own exit code otherwise (1 when
+it has none, 130 when it was cancelled before it ran). Ctrl+C stops watching, not the job.
+
+## maruvan worker
+
+Run the queued jobs of the storage. New in the development version of 0.2.
+
+```bash
+maruvan worker
+maruvan worker --workers 4 --exit-when-idle
+```
+
+| Option | Meaning |
+|---|---|
+| `--workers N` | Jobs run at the same time, from 1 to 64 (default 2) |
+| `--exit-when-idle` | Stop once nothing is left to take and nothing runs, for scripts and cron |
+| `--storage DIR` | Storage root |
+| `--json` | At the end: `exit_code`, `catalog` and `jobs`, the jobs that ended or went back to the queue, as in `jobs list` |
+
+The worker takes the jobs added by `maruvan run --queue`, the highest `--priority` first,
+then the oldest, and runs each as a `maruvan run` process of its own. The limit is common:
+at most `--workers` queued jobs run at the same time however many workers share the
+storage, the captures of [MCP servers](mcp.md#jobs) included, and a job waits while another
+job of its project runs. The jobs of an MCP server are its own: a worker never takes them. The runs get the
+environment of the worker: set the variables of `${VAR}` in the project files there.
+Their progress goes to the catalog; follow it with `maruvan jobs watch` or `maruvan jobs
+list`. On stderr the worker prints a line when a job starts and when it ends.
+
+A job whose run ends without recording it, because the project became invalid or a tool
+is missing, gets the exit code of the run. When the worker is killed, its runs go on and
+record their jobs. When both are gone, the job goes back to the queue once its lease runs
+out, and fails after three starts.
+
+Ctrl+C or SIGTERM stops the worker: it stops its runs as Ctrl+C would and puts their jobs
+back in the queue, without counting the attempt. A resumable capture continues when a
+worker takes the job again. A second Ctrl+C kills the runs. Exit code 0, or 130 when the
+worker was stopped.
 
 ## maruvan captures list
 
@@ -456,11 +646,13 @@ whose full-text table this SQLite cannot open (made by a newer SQLite) is built 
 
 ## maruvan reindex
 
-Build the search index of the storage again from its captures. New in the development
-version of 0.2. Every search brings the index up to date by itself, so this is rarely
-needed: use it when results seem wrong, after a capture was changed by hand (its
-`maruvan.json` kept its time) or to read again captures whose damaged entities file was
-fixed. The captures are not changed.
+Build the catalog and the search index of the storage again from its folders. New in the
+development version of 0.2. The catalog `maruvan.db` lists the projects and captures
+again from the project files and packages; its history of jobs stays, and captures find
+their jobs again. Every search brings the index up to date by itself, so this is rarely
+needed: use it when the catalog or the results seem wrong, after a capture was changed by
+hand (its `maruvan.json` kept its time) or to read again captures whose damaged entities
+file was fixed. The captures are not changed.
 
 ```bash
 maruvan reindex
@@ -469,9 +661,9 @@ maruvan reindex --search-only --json
 
 | Option | Meaning |
 |---|---|
-| `--search-only` | Only the search index. Today it is the only index the command builds; the catalog of projects and captures (planned for 0.2) will be rebuilt too without it |
+| `--search-only` | Only the search index, not the catalog |
 | `--storage DIR` | The storage |
-| `--json` | `exit_code` and `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search) |
+| `--json` | `exit_code`; `catalog`: its `path`, `projects`, `captures` and `errors` (folders it could not read, each with `path` and `error`); `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search) |
 
 The index in use is rebuilt in place: the one in the `search/` folder of the storage, or
 its copy in the user cache for a storage that cannot be written. The rebuild is one
@@ -485,8 +677,10 @@ beside the old one: the new index is written to the SQLite write-ahead log
 (`index.sqlite-wal`) before it replaces the old. A progress line on stderr names the
 capture being read.
 
-Exit codes: 0 when every capture was indexed; 3 when some captures could not be read
-(listed in `errors`; the others are indexed); 6 when another process was updating the
+Exit codes: 0 when every project and capture was read; 3 when some could not be read
+(listed in `errors` of `catalog` or `search`; the others are listed and indexed); 8 when
+the catalog cannot be opened (made by a newer Maruvan, locked by another process for more
+than 30 seconds); 6 when another process was updating the
 index and did not finish within 10 seconds (nothing was changed); 1 when the disk has no
 room for the new index (the index is left as it was); 2 for a storage folder that does not exist;
 4 as in `maruvan search` for an index made by a newer Maruvan, or when the SQLite of this
@@ -519,8 +713,10 @@ with code 4 and the install hint.
 
 ## maruvan mcp
 
-Run the MCP server for AI agents over stdio: an MCP client such as Claude Code starts the
-command and talks to it on stdin and stdout. New in the development version of 0.2; needs
+Run the MCP server for AI agents. Over stdio, an MCP client such as Claude Code starts the
+command and talks to it on stdin and stdout; over HTTP, the server listens on a loopback
+address until Ctrl+C and every request needs the token of the run. New in the development
+version of 0.2; needs
 the `mcp` extra (in a checkout, `uv sync` installs it; from PyPI
 `uv tool install "maruvan[mcp]>=0.2"` once 0.2 is released, **Planned (0.2)**). Tools,
 confirmation of captures and jobs: [MCP server](mcp.md).
@@ -529,14 +725,22 @@ confirmation of captures and jobs: [MCP server](mcp.md).
 maruvan mcp --storage ~/archive
 ```
 
+```bash
+maruvan mcp --transport http --port 6786 --storage ~/archive
+```
+
 | Option | Meaning |
 |---|---|
 | `--storage DIR` | Storage root (or `MARUVAN_STORAGE`) |
 | `--read-only` | Only the tools that read |
-| `--max-jobs N` | Captures that run at the same time (default 2) |
+| `--max-jobs N` | Captures that run at the same time (default 2), under one limit with `maruvan worker` |
 | `--require-elicitation` | Start a capture only after the user answers the server's own question; refuse in a client without elicitation |
-| `--transport stdio` | The only transport; `http` exits with code 2 (**Planned (0.2)**) |
-| `--json` | Errors before the server starts as JSON |
+| `--transport stdio\|http` | `stdio` (default) or `http` on a local address; see [MCP over HTTP](mcp.md#over-http) |
+| `--host ADDRESS` | `http`: loopback address, `127.0.0.1` (default) or `::1`; others exit with code 2 |
+| `--port N` | `http`: port, default 6786; `0` picks a free one; a port in use exits with code 6 |
+| `--token-file PATH` | `http`: file for the token of the run (mode 0600, removed on stop); default `mcp-http-PORT.token` in the user runtime folder |
+| `--print-headers` | Print `{"Authorization": "Bearer TOKEN"}` of the HTTP server on `--port` (or of `--token-file`) and exit, for a client's headers helper; exit code 8 when it does not run |
+| `--json` | Errors before the server starts as JSON; with `http`, one line with `url`, `token_file`, `headers_command` and `pid` when the server is ready |
 
 Without the `mcp` extra the command exits with code 4 and the install hint.
 
@@ -629,5 +833,4 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `jobs`, the catalog part of `reindex`, `view`, `tools install` and
-  `tools update`, a scheduler and the server.
+- **Planned (0.2):** `jobs pause` and `jobs resume`, `view`, `tools install` and `tools update`, a scheduler and the server.

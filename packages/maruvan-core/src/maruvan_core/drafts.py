@@ -7,7 +7,7 @@ import io
 import os
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -28,6 +28,10 @@ Policy = Literal["recommended", "warc-only", "ask"] | None
 list of options; ``recommended`` takes the recommended strategy; ``warc-only`` takes a plain
 web capture (a ``web.*`` strategy, or ``file.http`` that keeps the file only in WARC)."""
 POLICIES = ("recommended", "warc-only", "ask")
+Asker = Callable[[dict[str, Any], dict[str, Any]], str | None]
+"""Asks the user to choose among the strategies of a candidate (FR-CLI-12): gets the
+detection and the candidate, returns a ``strategy_id`` of the candidate, or ``None`` when
+the user chooses none."""
 
 _TRANSLIT = dict(
     zip(
@@ -112,8 +116,14 @@ def choose(
     scope: str | None = None,
     resource_type: str | None = None,
     policy: Policy = None,
+    ask: Asker | None = None,
 ) -> Choice:
-    """Pick a candidate and a strategy. Ambiguity without a policy is a usage error."""
+    """Pick a candidate and a strategy.
+
+    Several strategies and no policy that picks one: ``ask`` lets the user choose in the
+    terminal (FR-CLI-12); without it, or when the user chooses none, it is a usage error
+    with the list (FR-CLI-02).
+    """
     candidates = [
         c
         for c in detection["candidates"]
@@ -145,6 +155,10 @@ def choose(
         if policy == "recommended":
             best = next(s for s in options if s["recommended"])
             return Choice(candidate, best["strategy_id"])
+        if ask is not None:
+            picked = ask(detection, candidate)
+            if picked is not None and any(s["strategy_id"] == picked for s in options):
+                return Choice(candidate, picked)
         listed = ", ".join(
             s["strategy_id"] + (" (recommended)" if s["recommended"] else "") for s in options
         )
@@ -209,10 +223,16 @@ def draft_project(
     collection: str | None = None,
     options: dict[str, Any] | None = None,
     language: str | None = None,
+    proxy: str | None = None,
 ) -> str:
-    """YAML text of a new project file with a header comment."""
+    """YAML text of a new project file with a header comment.
+
+    ``proxy`` is the proxy detection went through: the capture uses it too, from
+    ``network.proxy`` (FR-DET-17). A proxy with a password is written as
+    ``${MARUVAN_PROXY}``: a project file never keeps a password.
+    """
     candidate = choice.candidate
-    lang = language or _locale_language()
+    lang = language or locale_language()
     fallback = (candidate["resource_type"], candidate["resource_type"])
     label_en, label_ru = _LABELS.get(candidate["resource_type"], fallback)
     label = label_ru if lang == "ru" else label_en
@@ -248,19 +268,24 @@ def draft_project(
         strategy["options"] = CommentedMap(options)
     doc["strategy"] = strategy
     stamp = dt.datetime.now(dt.UTC).date().isoformat()
+    network = CommentedMap()
+    notes: list[str] = []
     if detection.get("tls_verify") is False:
         # detected with --no-tls-verify on a certificate that failed the check (FR-NET-03)
-        network = CommentedMap()
         network["tls_verify"] = False
-        doc["network"] = network
         problem = detection.get("tls_problem") or "the certificate check failed"
-        doc.yaml_set_comment_before_after_key(
-            "network",
-            before=(
-                f"The certificate of {host} failed the check on {stamp}: {problem}.\n"
-                "The check is off, so the capture cannot prove it came from the real site."
-            ),
-        )
+        notes += [
+            f"The certificate of {host} failed the check on {stamp}: {problem}.",
+            "The check is off, so the capture cannot prove it came from the real site.",
+        ]
+    if proxy:
+        network["proxy"] = project_proxy(proxy)
+        if network["proxy"] != proxy:
+            notes.append(PROXY_PASSWORD_NOTE)
+    if network:
+        doc["network"] = network
+        if notes:
+            doc.yaml_set_comment_before_after_key("network", before="\n".join(notes))
     doc.yaml_set_start_comment(
         f"Created by `maruvan project new` on {stamp} from {detection['input']}.\n"
         "Check the title and description before the first run."
@@ -271,6 +296,18 @@ def draft_project(
     buffer = io.StringIO()
     yaml.dump(doc, buffer)
     return buffer.getvalue()
+
+
+PROXY_ENV = "MARUVAN_PROXY"
+PROXY_PASSWORD_NOTE = (
+    f"The proxy has a password, which a project file must not keep: set {PROXY_ENV} "
+    "to the proxy URL before the run."
+)
+
+
+def project_proxy(proxy: str) -> str:
+    """The proxy as a project keeps it: ``${MARUVAN_PROXY}`` for one with a password."""
+    return f"${{{PROXY_ENV}}}" if urlsplit(proxy).password else proxy
 
 
 def parse_set_options(items: list[str]) -> dict[str, Any]:
@@ -286,7 +323,8 @@ def parse_set_options(items: list[str]) -> dict[str, Any]:
     return result
 
 
-def _locale_language() -> str:
+def locale_language() -> str:
+    """``ru`` or ``en`` from the locale of the user, for drafts and the choice card."""
     for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
         value = os.environ.get(var, "")
         if value:
@@ -342,6 +380,8 @@ def draft_projects(
     collection: str | None = None,
     force: bool = False,
     language: str | None = None,
+    proxy: str | None = None,
+    ask: Asker | None = None,
 ) -> DraftBatch:
     """Write ``DIRECTORY/<name>.yaml`` for every link that has one strategy to use.
 
@@ -358,7 +398,7 @@ def draft_projects(
             )
             continue
         try:
-            choice = choose(detection, policy=policy)
+            choice = choose(detection, policy=policy, ask=ask)
         except AmbiguousChoice as exc:
             batch.ambiguous.append(
                 {
@@ -401,6 +441,7 @@ def draft_projects(
             collection=collection,
             options=choice.options or None,
             language=language,
+            proxy=proxy,
         )
         try:
             problems = validate_project(parse_project_text(text), strategies)

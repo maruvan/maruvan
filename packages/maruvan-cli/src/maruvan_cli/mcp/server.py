@@ -11,7 +11,6 @@ signatures, and ``Annotated[..., Resolve(confirm)]`` refers to a closure, which 
 postponed annotation could not name.
 """
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -69,7 +68,7 @@ from maruvan_core.verify import capture_targets, verify_capture
 from maruvan_core.warc import mask_url
 
 from ..console import human_bytes, human_duration
-from .jobs import CANCEL_GRACE, EVENTS_PER_PAGE, Job, JobManager
+from .jobs import CANCEL_GRACE, JobManager
 
 Ctx = Context[Any, Any]
 
@@ -140,7 +139,8 @@ archive formats (WARC/WACZ, BagIt, JSON).
 Work in this order: describe (strategies and their options), detect the link, create_project,
 run_project with dry_run=true, show the plan and estimate to the user, then run_project with
 dry_run=false and the plan_id; watch the capture with job_status (list_jobs lists the
-captures of this server), then verify_capture and export_capture.
+jobs of the storage, also those started in a terminal), then verify_capture and
+export_capture.
 
 To find something in saved captures: search, then get_entity with the entity_id and
 capture_id of a result for its whole content.
@@ -463,38 +463,36 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     async def job_status(
         job_id: str, ctx: Ctx, since: int = 0, wait_seconds: float = 0
     ) -> CallToolResult:
-        """State of a capture started by run_project: running, completed, partial, failed or
-        cancelled; the latest progress; events after the `since` cursor (pass `next` back);
-        the result document of `maruvan run --json` once it has ended.
+        """State of a job of the storage, such as a capture started by run_project: queued
+        (waiting for a free place), running, completed, partial, failed, cancelled or
+        interrupted; the latest progress; events after the `since` cursor (pass `next`
+        back); the capture once it has ended, and for a capture of this server the result
+        document of `maruvan run --json`.
 
-        `wait_seconds` (up to 60) waits for the end of the capture and sends progress
-        notifications meanwhile; call it again while the state is `running`."""
+        `wait_seconds` (up to 60) waits for the end of the job and sends progress
+        notifications meanwhile; call it again while the state is `queued` or `running`."""
 
         async def body() -> dict[str, Any]:
-            job = jobs.get(job_id)
             wait = max(0.0, min(wait_seconds, MAX_WAIT_SECONDS))
             if wait:
-                await _wait_for_job(job, wait, ctx)
-            return _job_document(job, since)
+                await jobs.follow(
+                    job_id, wait, lambda value, text: ctx.report_progress(value, None, text)
+                )
+            return await jobs.status(job_id, since)
 
         # exit_code is the capture's: null while it runs, then that of `maruvan run`
         return await _call(body, report=True)
 
     @tool("list_jobs", "List jobs", read_only=True)
     async def list_jobs(limit: int = DEFAULT_LIMIT, cursor: str | None = None) -> CallToolResult:
-        """Captures started by run_project in this server, the newest first: job_id,
-        project, state, the latest progress and, once ended, the capture path; `running`
-        counts the ones still running. Jobs live as long as the server; follow one with
-        job_status. A page neither repeats nor skips a job while others start or end."""
+        """Jobs of the storage, the newest first: captures started by run_project here or
+        by another MCP server, and runs started in a terminal or by `maruvan worker`. Each
+        has job_id, project, origin (`mcp`, `run` or `queue`), state, the latest progress
+        and, once ended, the capture path; `total` and `running` count all jobs. Follow one
+        with job_status. A page neither repeats nor skips a job while others start or end."""
 
         async def body() -> dict[str, Any]:
-            page, rest = jobs.newest(_limit(limit), before=_job_cursor(cursor))
-            return {
-                "total": len(jobs.jobs),
-                "running": len(jobs.running()),
-                "items": [job.summary() for job in page],
-                "next_cursor": str(rest) if rest else None,
-            }
+            return await jobs.page(_limit(limit), cursor or None)
 
         return await _call(body)
 
@@ -774,9 +772,10 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         the strategy, an estimate of size and time, warnings and a `plan_id`. Show it to
         the user. Then call it with `dry_run=false` and that `plan_id`: the server asks the
         user to confirm (when the client can ask), starts the capture as a job and returns
-        its `job_id` at once; follow it with job_status. A project changed after its dry
-        run needs a new one. `fresh` starts over instead of resuming an interrupted
-        capture."""
+        its `job_id` at once; follow it with job_status. While the captures of the storage
+        fill the limit of the server, the job waits as `queued` and starts by itself. A
+        project changed after its dry run needs a new one. `fresh` starts over instead of
+        resuming an interrupted capture."""
 
         async def body() -> dict[str, Any]:
             outcome = confirmation
@@ -800,7 +799,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                     )
                 path = _project_file(storage, roots, project, collection)
                 plan, confirmed_by = plans.check(plan_id, path), "user"
+            job_id = await _queue(plan, fresh, policy)
             job = await jobs.start(
+                job_id,
                 plan.path,
                 plan.project,
                 plan.plan_id,
@@ -808,16 +809,47 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 fresh=fresh,
                 policy=policy,
             )
+            document = await jobs.status(job.job_id, 0)
+            follow = "follow the capture with job_status(job_id, since=next, wait_seconds=60)"
+            if job.state == "queued":
+                follow = (
+                    f"the capture waits for a free place: {config.max_jobs} captures of this "
+                    f"storage are running; it starts by itself; {follow}"
+                )
             return {
-                **_job_document(job, 0),
+                **document,
                 "exit_code": int(ExitCode.OK),
                 "confirmed_by": confirmed_by,
-                "next_step": (
-                    "follow the capture with job_status(job_id, since=next, wait_seconds=60)"
-                ),
+                "next_step": follow,
             }
 
         return await _call(body)
+
+    async def _queue(plan: Plan, fresh: bool, policy: str | None) -> str:
+        """Check, register and queue the project as a job that this server runs (ADR-0032):
+        the checks of `maruvan run --queue`, so a broken project fails here, not later."""
+        options: dict[str, Any] = {"target": str(plan.path), "plan_id": plan.plan_id}
+        if fresh:
+            options["fresh"] = True
+        if policy:
+            options["policy"] = policy
+        result = await anyio.to_thread.run_sync(
+            lambda: run_project(
+                RunRequest(
+                    path=plan.path,
+                    storage_root=storage.root,
+                    policy="recommended" if policy else None,
+                    queue=options,
+                    queue_for=jobs.holder,
+                    events=Emitter(),
+                )
+            )
+        )
+        if result.exit_code != ExitCode.OK or result.job_id is None:
+            raise _Refusal(
+                result.exit_code, result.message or "the capture was not queued", result.to_dict()
+            )
+        return result.job_id
 
     async def _dry_run(project: str, collection: str | None, policy: str | None) -> dict[str, Any]:
         path = _project_file(storage, roots, project, collection)
@@ -849,12 +881,14 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
     @tool("cancel_job", "Cancel a job", read_only=False)
     async def cancel_job(job_id: str) -> CallToolResult:
-        """Stop a capture like Ctrl+C: a resumable strategy keeps its partial capture, and
-        the next run of the project continues it. Waits until the capture has stopped."""
+        """Stop a job like Ctrl+C: a resumable strategy keeps its partial capture, and the
+        next run of the project continues it. A queued job is cancelled at once. Waits
+        until the capture has stopped; a job of another process stops at its next
+        heartbeat."""
 
         async def body() -> dict[str, Any]:
-            job = await jobs.cancel(job_id)
-            return _job_document(job, job.last_seq)
+            await jobs.cancel(job_id)
+            return await jobs.status(job_id)
 
         return await _call(body, report=True)
 
@@ -1229,19 +1263,6 @@ def _page(items: list[Any], limit: int, cursor: str | None) -> tuple[list[Any], 
     return items[start:end], str(end) if end < len(items) else None
 
 
-def _job_cursor(cursor: str | None) -> int | None:
-    """The cursor of list_jobs: how many of the earliest jobs are still to list."""
-    if not cursor:
-        return None
-    try:
-        before = int(cursor)
-    except ValueError:
-        before = -1
-    if before < 0:
-        raise UsageError(f"invalid cursor {cursor!r}")
-    return before
-
-
 def _limit(limit: int) -> int:
     return max(1, min(limit, MAX_LIMIT))
 
@@ -1304,46 +1325,3 @@ def _limit_text(key: str, value: Any) -> str:
     if key.endswith("_bytes") and isinstance(value, int) and not isinstance(value, bool):
         return f"{key} {human_bytes(value)}"
     return f"{key} {value}"
-
-
-def _job_document(job: Job, since: int) -> dict[str, Any]:
-    document = job.status(since, EVENTS_PER_PAGE)
-    if job.state in ("completed", "partial", "failed", "cancelled"):
-        result = document.get("result") or {}
-        document["capture"] = result.get("capture")
-        if job.state == "cancelled":
-            document["message"] = (
-                "cancelled; a resumable capture was kept and the next run_project of the "
-                "project continues it"
-            )
-    return document
-
-
-async def _wait_for_job(job: Job, seconds: float, ctx: Ctx) -> None:
-    """Wait for the end of a capture, sending progress notifications meanwhile."""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + seconds
-    reported = 0
-    while job.running:
-        remaining = deadline - loop.time()
-        if remaining <= 0:
-            return
-        changed = job.changed
-        try:
-            await asyncio.wait_for(changed.wait(), remaining)
-        except TimeoutError:
-            return
-        if job.last_seq > reported:
-            reported = job.last_seq
-            await ctx.report_progress(float(reported), None, _progress_text(job))
-
-
-def _progress_text(job: Job) -> str:
-    progress = job.progress or {}
-    parts = [job.project, job.state]
-    if progress.get("done") is not None:
-        total = f" of {progress['total']}" if progress.get("total") else ""
-        parts.append(f"{progress['done']}{total} {progress.get('phase') or 'done'}")
-    if progress.get("bytes"):
-        parts.append(human_bytes(progress["bytes"]))
-    return ", ".join(parts)

@@ -9,12 +9,16 @@ description: >-
   captures.
 license: Apache-2.0 OR MIT
 compatibility: >-
-  Needs shell access and the maruvan CLI 0.1 on PATH. Browser recording also needs the browser
-  extra and an installed Chrome or Edge; WordPress through its REST API needs the wparc tool;
-  Telegram through an account needs the telegram extra.
+  Needs shell access and the maruvan CLI on PATH, or a hosted sandbox (Claude.ai, Claude
+  Managed Agents) with network access to PyPI and the sources. Browser recording also needs
+  the browser extra and an installed Chrome or Edge; WordPress through its REST API needs the
+  wparc tool; Telegram through an account needs the telegram extra.
 metadata:
   version: "0.2.0.dev0"
   describe-schema: "maruvan.describe/1"
+  short-description: >-
+    Archive websites, Telegram channels, wikis, cloud folders, files and mailboxes into
+    WARC/WACZ, BagIt and JSON with the maruvan CLI. Use to archive, save or snapshot a link.
 ---
 
 # Maruvan
@@ -40,6 +44,8 @@ maruvan describe --json
 
 - If the command is not found, tell the user that Maruvan is not installed and stop. They
   install it themselves, for example with `uv tool install maruvan` or `pipx install maruvan`.
+  Only in a hosted sandbox (Claude.ai, Claude Managed Agents), not on the user's computer,
+  you install it there yourself: see [references/sandbox.md](references/sandbox.md).
 - Compare `maruvan_version` with `metadata.version` of this skill. If the major or minor
   number differs, tell the user once, then trust `describe` over this text.
 - `strategies` is the only list of what this installation can do: `id`, `title`,
@@ -146,6 +152,20 @@ created with (`maruvan captures list NAME --json`, `maruvan run NAME`), a projec
 path. Run only the commands this skill names; before an option you have not used, read the
 command's `--help`.
 
+**Runs in progress.** Every registered run is a job of the storage, also one started in
+another terminal or by the MCP server: `maruvan jobs list --state running --json` lists
+them (`job_id`, `project`, `progress`), and `maruvan jobs show JOB_ID --json` gives one
+with its last events. `maruvan jobs cancel JOB_ID` stops a run within about 10 seconds, as
+Ctrl+C would: only when the user asks for it. A job `interrupted` ended without finishing
+(its process died); the same `maruvan run` continues a resumable capture.
+
+**Captures for later.** When the user wants captures to run in the background, add
+`--queue` to `maruvan run` (with the same confirmation rules): the project is checked and
+registered, and the result has a `job_id` instead of a capture. Queued jobs run only while
+`maruvan worker` runs. Start `maruvan worker --exit-when-idle --json` only when the user
+agrees: it runs until the queue is empty. `maruvan jobs watch JOB_ID --json` follows a job
+until it ends and exits with its exit code.
+
 **Searching saved captures.** When the user looks for something archived before (a post, a
 message, a page, a file, a letter), search the storage instead of reading packages:
 
@@ -228,9 +248,9 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 3 | `partial` | The capture is finished but incomplete: report what is missing (`coverage`, errors). It is not continued: the same command starts a new capture from the beginning, so say that when you offer another run. After `reindex`: report the captures in `errors`, which are not searchable |
 | 4 | `needs_access` | Explain what is missing: a login or access the user confirms, or an external tool or extra the user installs (`maruvan tools status --json` shows tools and install hints). Never log in or install for them |
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
-| 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force`. After `reindex`: another process is changing the search index; run it again later (it has no `--force`) |
+| 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force`. After `reindex`: another process is changing the search index; run it again later (it has no `--force`). After `jobs cancel`: the job is not running |
 | 7 | `blocked` | The source blocks or rate limits hard. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`) |
-| 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong) |
+| 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong). For `jobs` and `reindex`: the catalog of the storage cannot be opened (made by a newer Maruvan, or locked); report the message |
 | 1 | `error` | Report the message; rerun with `--debug` only to diagnose. If it says to run the same command later (a broken download, a site that stopped answering), the partial capture is kept: offer to run it again later |
 
 ## 5. Reference files
@@ -249,6 +269,9 @@ Load the one that matches the resource, when you need it:
   public Google Drive.
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports and
   mailboxes from local files.
+- [references/sandbox.md](references/sandbox.md): running in a hosted sandbox such as
+  Claude.ai or Claude Managed Agents: installing Maruvan there, what it can reach, size,
+  and handing the result to the user.
 - [references/credentials.md](references/credentials.md): logins through browser profiles,
   Telegram accounts, client certificates, WordPress application passwords, API keys, what
   to tell the user.

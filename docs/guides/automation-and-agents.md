@@ -229,6 +229,11 @@ or strategy the CLI does not have. Test requests with the acceptance criteria ar
 [`integrations/agent/evals/evals.yaml`](../../integrations/agent/evals/evals.yaml); see
 [`integrations/agent/README.md`](../../integrations/agent/README.md) (in Russian).
 
+For Claude.ai and the Claude API, build the skill as a ZIP with
+`uv run python scripts/build_skill_archive.py` and upload it (development version of 0.2,
+see [AI agents](ai-agents.md#claudeai) and [ADR-0031](../adr/0031-skill-archive.md), in
+Russian).
+
 ### The MCP server
 
 Agents without a command line, and clients that prefer tools to shell commands, use the
@@ -247,7 +252,7 @@ the client (elicitation), so the yes comes from the user and not from the model.
 question lists the size limits of the plan and says that a capture stopped by a limit is not
 continued: the next run starts a new capture from the first page. A capture
 runs as a job; `job_status` follows it and `cancel_job` stops it, keeping a resumable
-capture. `list_jobs` lists the captures of the server. `search` finds posts, messages,
+capture. `list_jobs` lists the jobs of the storage, those started in a terminal too. `search` finds posts, messages,
 pages and files in the captures, and `get_entity` reads one of them in pieces. No tool
 deletes data or touches credentials. Details: [MCP server](../reference/mcp.md).
 
@@ -276,12 +281,13 @@ specification is `/maruvan:archive`. Plain requests ("save this channel") still 
 skill. See the [plugin README](../../integrations/agent/plugin/README.md) and
 [ADR-0029](../adr/0029-claude-code-plugin.md) (in Russian).
 
-### Planned integrations
+### More integrations
 
-See [ADR-0014](../adr/0014-agent-integration.md):
-
-- a skill archive for Claude.ai and a local HTTP transport for the MCP server —
-  **Planned (0.2)**.
+See [ADR-0014](../adr/0014-agent-integration.md). Both integrations it planned for 0.2 are
+in the development version: the skill archive for Claude.ai (see
+[AI agents](ai-agents.md#claudeai)) and the MCP server
+[over HTTP](../reference/mcp.md#over-http) on a local address, for clients that share one
+server.
 
 ## Related
 

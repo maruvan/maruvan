@@ -79,7 +79,7 @@ also accept a plain number of bytes for sizes.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `maruvan` | yes | Format version: `"1.0"`, or `"1.1"` when `target.path` is used. A newer minor version than the installed Maruvan reads gives a warning |
+| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is. A newer minor version than the installed Maruvan reads gives a warning |
 | `kind` | yes | Always `project` |
 | `id` | no | Permanent identifier `prj_…`, assigned on registration. Files kept outside the storage may omit it |
 | `name` | yes | Machine name: lowercase Latin letters, digits and hyphens, up to 100 characters. Unique within the collection; it names the project folder in the storage |
@@ -145,16 +145,17 @@ Options of every strategy: [Strategy reference](strategies.md).
 | `per_host_rps` | `2` | Requests per second to one host |
 | `per_host_connections` | `2` | Parallel connections to one host |
 | `jitter` | `0` | Random share (0 to 1) of the interval between requests to a host |
-| `proxy` | none | HTTP, HTTPS or SOCKS5 proxy URL, such as `http://proxy.example.org:3128` or `socks5://127.0.0.1:1080` |
+| `proxy` | none | HTTP, HTTPS or SOCKS5 proxy URL, such as `http://proxy.example.org:3128` or `socks5://127.0.0.1:1080`. `project new --proxy` writes it, as `${MARUVAN_PROXY}` for a URL with a password ([CLI](cli.md#through-a-proxy)) |
 | `user_agent` | `Maruvan/<version> (+https://github.com/maruvan/maruvan)` | `User-Agent` header. Browser strategies use the browser's own |
 | `tls_verify` | `true` | `false` turns off certificate checks, for a site with an expired, self-signed or otherwise broken certificate: validation and every run warn, and the manifest records it. `project new --no-tls-verify` writes it for a site that fails the check ([CLI](cli.md#sites-with-a-broken-certificate)) |
 | `ca_bundle` | none | Path to a CA bundle for corporate networks |
 | `timeouts` | `connect: 10s`, `read: 30s`, `response: 30m` | `connect`; `read` is the longest pause between bytes; `response` limits one whole crawl response |
-| `headers` | none | Extra request headers, such as `Accept-Language`. Headers with secrets (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`) are not allowed |
+| `headers` | none | Extra request headers, such as `Accept-Language`. Headers with secrets (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`) are not allowed. A header listed in `mask_headers` takes its value from the environment |
 | `host_overrides` | none | Host name to IP address, for a site whose domain has lapsed while the server lives. Only the TCP address changes; URLs, `Host`, TLS name checks and cookies keep the host name. Not usable with `proxy` |
 | `bind_address` | none | Local IP address to connect from |
 | `ip_family` | `auto` | `auto`, `ipv4` or `ipv6` |
 | `mask_cookies` | `auto` | `auto`: mask `Cookie` and `Set-Cookie` in WARC only when the capture uses credentials or a URL with a secret; `always`: in every capture ([ADR-0016](../adr/0016-cookie-masking.md)) |
+| `mask_headers` | none | More request and response headers to mask in WARC and the package, as `Authorization` is (format `1.2`). When `headers` sets one, its value must be a `${VAR}` without a default, and cookies are masked as with credentials. See [Secret headers](../guides/logins-and-certificates.md#secret-headers) |
 
 Proxy, user agent, TLS settings, extra headers, host overrides and the rate limits are
 recorded in the `warcinfo` record and in `maruvan.json`. Background:
