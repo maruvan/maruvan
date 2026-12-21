@@ -35,6 +35,7 @@ from maruvan_core.http import (
     error_class,
 )
 from maruvan_core.ids import new_id
+from maruvan_core.pacing import HostPacer
 from maruvan_core.plugin_api import (
     Assessment,
     Capability,
@@ -382,14 +383,22 @@ class Limits:
 class HostLimiter:
     """Per-host politeness: connection limit and minimal interval (FR-NET-05)."""
 
-    def __init__(self, rps: float, connections: int, jitter: float = 0.0) -> None:
+    def __init__(
+        self,
+        rps: float,
+        connections: int,
+        jitter: float = 0.0,
+        *,
+        pacer: HostPacer | None = None,
+    ) -> None:
         self.interval = 1.0 / rps if rps > 0 else 0.0
         self.connections = connections
         self.jitter = jitter
         """Random share of each interval, so requests do not come like clockwork (FR-NET-14)."""
+        self.pacer = pacer or HostPacer()
+        """Turns shared with the other jobs and processes of Maruvan (FR-NET-15)."""
         self._semaphores: dict[str, asyncio.Semaphore] = {}
         self._locks: dict[str, asyncio.Lock] = {}
-        self._next: dict[str, float] = {}
         self.delays: dict[str, float] = {}
 
     def semaphore(self, host: str) -> asyncio.Semaphore:
@@ -401,11 +410,7 @@ class HostLimiter:
             interval = max(self.interval, self.delays.get(host, 0.0))
             if self.jitter:
                 interval *= 1 + random.uniform(-self.jitter, self.jitter)
-            now = time.monotonic()
-            ready = self._next.get(host, now)
-            if ready > now:
-                await asyncio.sleep(ready - now)
-            self._next[host] = max(ready, now) + interval
+            await self.pacer.wait(host, interval)
 
 
 def url_host(url: str | None) -> str:
@@ -801,6 +806,7 @@ class Crawl:
             float(network.get("per_host_rps") or 2.0),
             int(network.get("per_host_connections") or 2),
             float(network.get("jitter") or 0.0),
+            pacer=ctx.pacer,
         )
         self._memory_checked = 0.0
         raw_seeds = [candidate.canonical_url, *opts.seeds]

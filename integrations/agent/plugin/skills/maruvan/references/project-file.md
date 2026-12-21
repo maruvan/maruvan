@@ -47,9 +47,10 @@ Leave `network` out unless the user needs something specific; defaults are in `d
 
 - `robots_policy`: `pages` (default), `all` or `ignore`. Use `ignore` only on an explicit
   request (see the rules in `SKILL.md`).
-- `per_host_rps`, `per_host_connections`, `jitter`: politeness. Lower them for a fragile
-  server. Raise them only when the user explicitly asks for a faster crawl of a site they
-  run, never to get past rate limits or a block.
+- `per_host_rps`, `per_host_connections`, `jitter`: politeness. The rate is shared by all
+  captures of the computer, so parallel runs of one site do not speed it up. Lower them for
+  a fragile server. Raise them only when the user explicitly asks for a faster crawl of a
+  site they run, never to get past rate limits or a block.
 - `proxy`, `user_agent`, `headers`, `timeouts`, `tls_verify`, `ca_bundle`, `host_overrides`,
   `bind_address`, `ip_family`: only when the user asks or a problem calls for it. Headers
   must not carry secrets.

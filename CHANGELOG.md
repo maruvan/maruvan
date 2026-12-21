@@ -9,6 +9,13 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **One rate per host for all of Maruvan** (FR-NET-15): the turns of requests to each host
+  live in `pacing.sqlite` in the user cache, shared by every Maruvan process of the
+  computer, so captures that run at the same time (workers of the queue, MCP servers,
+  terminals) take turns for a host instead of adding up their rates of
+  `network.per_host_rps` and `Crawl-delay`. `MARUVAN_PACING_FILE` names another file; when
+  the file cannot be used, Maruvan warns and each process paces itself. External tools
+  keep their own rate.
 - **`maruvan cite`** (FR-CLI-10): citation lines for one or more captures, with the source
   address, the capture date, the capture id and the SHA-256 of `maruvan.json`. Formats:
   `text` (one line per capture), `bibtex` (`@misc` entries keyed by the capture id) and

@@ -23,6 +23,7 @@ import maruvan_schemas
 from http_server import Handler, serve
 from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
+from maruvan_core.pacing import HostPacer
 from maruvan_core.package import sha256_file
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.web import surt
@@ -776,15 +777,11 @@ def test_fr_net_14_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
     import maruvan_strategies.web_site_http as crawler
 
     monkeypatch.setattr(crawler.random, "uniform", lambda low, high: high)
-    limiter = crawler.HostLimiter(10.0, 1, jitter=0.5)
-
-    async def two_turns() -> float:
-        await limiter.wait_turn("a.org")
-        first = limiter._next["a.org"]
-        await limiter.wait_turn("a.org")
-        return limiter._next["a.org"] - first
-
-    assert asyncio.run(two_turns()) == pytest.approx(0.15)  # 0.1 s plus half of it
+    pacer = HostPacer(clock=lambda: 100.0)
+    limiter = crawler.HostLimiter(10.0, 1, jitter=0.5, pacer=pacer)
+    asyncio.run(limiter.wait_turn("a.org"))
+    # the next turn of the host comes 0.1 s plus half of it later
+    assert pacer.reserve("a.org", 0.001) == pytest.approx(0.15)
 
 
 def test_fr_crw_16_escaped_fragment(tmp_path: Path, base_url: str) -> None:

@@ -11,6 +11,7 @@ from capture_contract import check_capture
 from maruvan_core import search as search_module
 from maruvan_core.catalog import db as catalog_db
 from maruvan_core.diskspace import RESERVE_ENV
+from maruvan_core.pacing import PACING_ENV
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 
@@ -75,6 +76,15 @@ def _user_cache(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.Mo
     monkeypatch.setattr(search_module, "user_cache_root", lambda: folder)
     monkeypatch.setattr(catalog_db, "user_cache_root", lambda: folder)
     return folder
+
+
+@pytest.fixture(autouse=True)
+def _pacing_file(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The turns of hosts shared by Maruvan processes go to a file of the test, never to the
+    user's cache (FR-NET-15); processes a test starts inherit it."""
+    path = tmp_path_factory.mktemp("pacing") / "pacing.sqlite"
+    monkeypatch.setenv(PACING_ENV, str(path))
+    return path
 
 
 @pytest.fixture(autouse=True)

@@ -49,6 +49,7 @@ from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
+from .pacing import HostPacer, pacing_path
 from .package import RESUME_FILE, Artifact, PackageWriter
 from .plugin_api import Produces, ResourceCandidate, RunOutput, Strategy, produces_of
 from .project import (
@@ -136,10 +137,13 @@ def run_project(request: RunRequest) -> RunResult:
     """Run a project file and return the result; never raises for expected failures."""
     job = _Job(request)
     job_log = JobLog()  # FR-JOB-10: the events of the run go into the package
+    pacer: HostPacer | None = None
     try:
         with request.events.tapped(job_log):
+            # FR-NET-15: the turns of each host are shared with the other processes
+            pacer = HostPacer(pacing_path(), warn=request.events.warning)
             try:
-                result = asyncio.run(_run(request, job, job_log))
+                result = asyncio.run(_run(request, job, job_log, pacer))
             except MaruvanError as exc:
                 request.events.error(str(exc))
                 request.events.finished(int(exc.exit_code), "failed", str(exc))
@@ -162,6 +166,8 @@ def run_project(request: RunRequest) -> RunResult:
             return result
     finally:
         job_log.close()
+        if pacer is not None:
+            pacer.close()
         job.close()
 
 
@@ -290,8 +296,14 @@ def _enqueue(
     return RunResult(int(ExitCode.OK), message, project_dir=project_dir, job_id=job["job_id"])
 
 
-async def _run(request: RunRequest, job: _Job, job_log: JobLog | None = None) -> RunResult:
+async def _run(
+    request: RunRequest,
+    job: _Job,
+    job_log: JobLog | None = None,
+    pacer: HostPacer | None = None,
+) -> RunResult:
     job_log = job_log or JobLog()
+    pacer = pacer or HostPacer()
     if not request.register and request.output_dir is None:
         raise UsageError("--no-register needs --output DIR")
     try:
@@ -437,6 +449,7 @@ async def _run(request: RunRequest, job: _Job, job_log: JobLog | None = None) ->
                 network=network,
                 project_dir=source_dir,
                 credentials=credentials,
+                pacer=pacer,
             )
             plan = await strategy.estimate(ctx, candidate, options)
         # FR-JOB-09: the estimate against the free space of the disk the capture goes to
@@ -563,6 +576,7 @@ async def _run(request: RunRequest, job: _Job, job_log: JobLog | None = None) ->
                 project_dir=source_dir,
                 credentials=credentials,
                 captures_dir=captures_dir,
+                pacer=pacer,
                 disk_guard=guard,
             )
             cookies = "masked" if "set-cookie" in masked_headers else "recorded as they are"

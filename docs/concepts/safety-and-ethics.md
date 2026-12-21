@@ -13,7 +13,10 @@ Maruvan behaves like a careful visitor by default.
 
 - **Rate limits per host.** The defaults are 2 requests per second and 2 connections per
   host (`network.per_host_rps`, `network.per_host_connections`). `maruvan describe --json`
-  shows them under `defaults`.
+  shows them under `defaults`. The rate holds for all of Maruvan on the computer: captures
+  that run at the same time, in workers of the queue, an MCP server or several terminals,
+  take turns for a host instead of adding up their rates. External tools such as `wparc`
+  keep their own rate.
 - **Jitter.** `network.jitter` (0 to 1) adds a random share to the interval between
   requests, so they do not come with clockwork regularity.
 - **Retry-After.** Responses 429, 500, 502, 503 and 504 are retried with a growing delay.

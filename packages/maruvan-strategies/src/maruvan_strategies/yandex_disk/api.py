@@ -12,9 +12,7 @@ Every exchange goes to ``data/api/yadisk-api-*.warc.gz``.
 
 from __future__ import annotations
 
-import asyncio
 import json
-import time
 from dataclasses import dataclass
 from typing import Any, ClassVar
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
@@ -99,15 +97,11 @@ class PublicApi:
         self.record_enabled = record
         rps = float(ctx.network.get("per_host_rps") or DEFAULT_RPS)
         self.interval = 1.0 / rps if rps > 0 else 0.0
-        self._next = 0.0
         self.requests = 0
 
-    async def _turn(self) -> None:
-        now = time.monotonic()
-        if now < self._next:
-            await asyncio.sleep(self._next - now)
-            now = time.monotonic()
-        self._next = now + self.interval
+    async def _turn(self, url: str) -> None:
+        """The turn of the host of ``url``, shared with all of Maruvan (FR-NET-15)."""
+        await self.ctx.pace(url, self.interval)
 
     def _record(self, captured: Captured) -> dict[str, str]:
         recorder = self.ctx.recorder
@@ -131,7 +125,7 @@ class PublicApi:
     async def get(self, method: str, params: dict[str, str | int]) -> ApiResponse:
         """``GET <base>/public/<method>?<params>`` without an ``Authorization`` header."""
         url = f"{self.base}/public/{method}?{urlencode(params, quote_via=quote)}"
-        await self._turn()
+        await self._turn(url)
         self.requests += 1
         captured = await self.ctx.http.capture(
             url, max_bytes=MAX_RESPONSE_BYTES, headers={"Accept": "application/json"}

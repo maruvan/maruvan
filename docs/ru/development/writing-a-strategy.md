@@ -195,6 +195,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `resume` | `True`, когда раннер заново открыл прерванный снимок: загрузите своё состояние из `package.tmp` и продолжайте |
 | `credentials` | Только учётные данные, которые перечислены в проекте: `browser_profile(ref)`, `client_certs()`. Ссылка, которой нет в проекте, отклоняется |
 | `network` | Раздел `network` проекта, для настроек вроде `per_host_rps` и `robots_policy` |
+| `pace(url, interval)` | Дождаться очереди к хосту `url` перед запросом: не больше одного запроса раз в `interval` секунд (`1 / per_host_rps` или `Crawl-delay`) к этому хосту от всего Maruvan на компьютере, общей с другими снимками и процессами через `pacer` (FR-NET-15) |
 | `disk_guard` | Ставит задание на паузу, пока на диске пакета меньше запаса (FR-JOB-09). Запросы `http` и внешние инструменты уже ждут его; стратегия, которая много пишет без них, например импорт, может вызывать `await ctx.disk_guard.wait()` между файлами |
 | `project_dir` | Папка файла проекта: относительные пути в параметрах разрешайте от неё |
 | `project_id`, `capture_id` | Идентификаторы для сущностей и `raw_ref` |
@@ -260,7 +261,8 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 [Безопасность и этика](../concepts/safety-and-ethics.md):
 
 - соблюдайте `network.per_host_rps`, `per_host_connections` и `robots_policy`, где они
-  применимы, и задавайте `RunOutput.robots_policy`;
+  применимы, и задавайте `RunOutput.robots_policy`; выдерживайте паузы через `ctx.pace`,
+  а не своим счётчиком, чтобы снимки, которые идут одновременно, делили скорость;
 - не обходите входы, платный доступ, CAPTCHA и проверки на ботов: останавливайтесь
   с `AccessDenied` или `Blocked`;
 - используйте только учётные данные из `ctx.credentials`;

@@ -22,7 +22,6 @@ import json
 import mimetypes
 import posixpath
 import sqlite3
-import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -450,7 +449,6 @@ class FtpSession:
         self.client = self._new_client()
         self.connected = False
         self.listing_format: str | None = None
-        self._next_turn = 0.0
         self.commands = 0
 
     def _new_client(self) -> RecordingFtp:
@@ -461,11 +459,9 @@ class FtpSession:
         return await asyncio.to_thread(fn)
 
     async def pace(self) -> None:
-        """At most ``per_host_rps`` listings and downloads per second (FR-NET-05)."""
-        now = time.monotonic()
-        if self._next_turn > now:
-            await asyncio.sleep(self._next_turn - now)
-        self._next_turn = max(self._next_turn, now) + self.interval
+        """At most ``per_host_rps`` listings and downloads per second (FR-NET-05), shared
+        with all of Maruvan (FR-NET-15)."""
+        await self.ctx.pace(f"{self.target.host}:{self.target.port}", self.interval)
 
     async def open(self) -> None:
         def connect() -> None:

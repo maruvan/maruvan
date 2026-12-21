@@ -29,7 +29,6 @@ import json
 import posixpath
 import re
 import sqlite3
-import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -705,18 +704,14 @@ class DriveClient:
         self.follow_shortcuts = follow_shortcuts
         rps = float(ctx.network.get("per_host_rps") or DEFAULT_RPS["api_key" if key else "web"])
         self.interval = 1.0 / rps if rps > 0 else 0.0
-        self._next = 0.0
 
     @property
     def mode(self) -> Mode:
         return "api_key" if self.key else "web"
 
-    async def _turn(self) -> None:
-        now = time.monotonic()
-        if now < self._next:
-            await asyncio.sleep(self._next - now)
-            now = time.monotonic()
-        self._next = now + self.interval
+    async def _turn(self, url: str) -> None:
+        """The turn of the host of ``url``, shared with all of Maruvan (FR-NET-15)."""
+        await self.ctx.pace(url, self.interval)
 
     def record(self, captured: Captured) -> dict[str, str] | None:
         recorder = self.ctx.recorder
@@ -750,7 +745,7 @@ class DriveClient:
         """GET following redirects; hops are recorded, the answer when ``record``."""
         target = url
         for _ in range(MAX_REDIRECTS + 1):
-            await self._turn()
+            await self._turn(target)
             captured = await self.ctx.http.capture(
                 target, headers=headers, max_bytes=max_bytes, check=check
             )
