@@ -92,6 +92,10 @@ In the development version already:
   English word forms, phrases, exclusions; a search index in the storage that follows
   the captures, rebuilt on request by `maruvan reindex`. See
   [Command line](reference/cli.md#maruvan-search).
+- A **skill archive for Claude.ai** and the Claude API
+  ([ADR-0031](adr/0031-skill-archive.md)): `scripts/build_skill_archive.py` builds the ZIP;
+  the skill knows how to work in a hosted sandbox. See
+  [AI agents](guides/ai-agents.md#claudeai).
 - A **catalog** of the storage, `maruvan.db` ([ADR-0032](adr/0032-catalog-and-jobs.md)):
   projects, captures and jobs. Every registered run is a job: `maruvan jobs list`, `show`
   and `cancel`; `maruvan reindex` builds the catalog again. See
@@ -110,7 +114,6 @@ In the development version already:
 
 Planned:
 
-- A skill archive for Claude.ai.
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): pause and
   `awaiting_input`, the project `limits` section, a trash and renaming of projects, one
   rate limit across processes, `detect --proxy`, strategy choice in the terminal, plugin

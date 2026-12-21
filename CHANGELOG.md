@@ -42,6 +42,15 @@ All notable changes to Maruvan are recorded here. The format follows
   with the `mcp` extra; until the release, try it from a checkout with
   `claude --plugin-dir integrations/agent/plugin`. See
   [the plugin README](integrations/agent/plugin/README.md).
+- **Skill archive for Claude.ai and the Claude API**
+  ([ADR-0031](docs/adr/0031-skill-archive.md), FR-AGT-31):
+  `uv run python scripts/build_skill_archive.py` builds `build/maruvan-skill-VERSION.zip`
+  with the skill folder at its root and the short description of
+  `metadata.short-description`, which Claude.ai needs (up to 200 characters). The same
+  bytes for the same files. The skill gained `references/sandbox.md`: in a hosted sandbox
+  such as Claude.ai or Claude Managed Agents, Claude installs Maruvan there, keeps captures
+  small enough to download, says when the sandbox cannot reach a site, and hands over the
+  exported file. See [AI agents](docs/guides/ai-agents.md#claudeai).
 - `maruvan mcp --transport http`: the MCP server on a loopback address (`--host`, `--port`,
   6786 by default), for clients that share one server; its captures go on between client
   sessions (FR-AGT-20). Every request needs the random token of the run, kept in a file

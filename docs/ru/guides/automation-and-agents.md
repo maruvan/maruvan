@@ -236,6 +236,10 @@ cp -r integrations/agent/skill ~/.claude/skills/maruvan
 [`integrations/agent/evals/evals.yaml`](../../../integrations/agent/evals/evals.yaml); см.
 [`integrations/agent/README.md`](../../../integrations/agent/README.md).
 
+Для Claude.ai и Claude API соберите скилл в ZIP командой
+`uv run python scripts/build_skill_archive.py` и загрузите его (версия 0.2 в разработке,
+см. [ИИ-агенты](ai-agents.md#claudeai) и [ADR-0031](../../adr/0031-skill-archive.md)).
+
 ### MCP-сервер
 
 Агенты без командной строки и клиенты, которым удобнее инструменты, чем команды оболочки,
@@ -284,14 +288,12 @@ Claude Code ставит имя плагина перед его команда�
 См. [README плагина](../../../integrations/agent/plugin/README.md) и
 [ADR-0029](../../adr/0029-claude-code-plugin.md).
 
-### Запланированные интеграции
+### Другие интеграции
 
-См. [ADR-0014](../../adr/0014-agent-integration.md):
-
-- архив скилла для Claude.ai — **Planned (0.2)**.
-
-MCP-сервер также работает [по HTTP](../reference/mcp.md#по-http) на локальном адресе, для
-клиентов, которые делят один сервер.
+См. [ADR-0014](../../adr/0014-agent-integration.md). Обе интеграции, запланированные в нём
+на 0.2, уже есть в версии в разработке: архив скилла для Claude.ai (см.
+[ИИ-агенты](ai-agents.md#claudeai)) и MCP-сервер [по HTTP](../reference/mcp.md#по-http) на
+локальном адресе, для клиентов, которые делят один сервер.
 
 ## См. также
 
