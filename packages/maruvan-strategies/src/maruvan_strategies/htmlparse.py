@@ -9,7 +9,7 @@ from html.parser import HTMLParser
 from typing import Literal
 from urllib.parse import urljoin
 
-from .encoding import encode_url
+from maruvan_core.encoding import encode_url
 
 LinkKind = Literal["page", "requisite"]
 
