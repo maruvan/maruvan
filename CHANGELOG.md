@@ -42,6 +42,17 @@ All notable changes to Maruvan are recorded here. The format follows
   with the `mcp` extra; until the release, try it from a checkout with
   `claude --plugin-dir integrations/agent/plugin`. See
   [the plugin README](integrations/agent/plugin/README.md).
+- **Catalog** of the storage, `maruvan.db` ([ADR-0032](docs/adr/0032-catalog-and-jobs.md),
+  FR-JOB-01, FR-JOB-02, FR-JOB-05, FR-JOB-13, FR-STO-08): SQLite through SQLAlchemy 2 with
+  Alembic migrations, holding projects, captures and jobs. Every `maruvan run` that
+  registers its project is a job with a lease and a heartbeat; its state changes,
+  warnings, errors and sampled progress are kept, secret URL parameters masked. The new
+  commands `maruvan jobs list`, `maruvan jobs show` and `maruvan jobs cancel` (which stops
+  a run from another process at its next heartbeat, as Ctrl+C would). A job whose process
+  died becomes `interrupted`. `maruvan reindex` builds the projects and captures of the
+  catalog again (`--search-only` skips it). Captures started by the MCP server are jobs
+  under the same id. A catalog that cannot be used never stops a capture. New runtime
+  dependencies: SQLAlchemy and Alembic (MIT), with Mako (MIT) and MarkupSafe (BSD-3-Clause).
 - MCP tool `list_jobs`: the captures started by the server, the newest first, in pages
   that do not shift while jobs start and end.
 - `maruvan mcp --require-elicitation`: the server starts a capture only after the user's

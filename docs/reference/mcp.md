@@ -167,8 +167,11 @@ Jobs live in the memory of the server. When the client closes the connection, th
 cancels running captures, which keep their resumable state. When the server ends without
 that, killed or crashed, each capture notices it and stops the same way. A server
 started again does not know the jobs of the previous one: `list_captures` shows their
-interrupted captures, and the next `run_project` continues them. A persistent job queue
-is **Planned (0.2)**.
+interrupted captures, and the next `run_project` continues them. Each capture is also a
+job in the catalog of the storage under the same `job_id` (development version of 0.2):
+`maruvan jobs list` and `maruvan jobs show` see it from a terminal, and `maruvan jobs
+cancel` stops it. A persistent job queue that the server uses instead of its memory is
+**Planned (0.2)**.
 
 ## Searching the archive
 

@@ -1,0 +1,139 @@
+"""Tables of the catalog (spec 5.2, ADR-0032).
+
+``projects`` and ``captures`` are derived from the folders of the storage and can be built
+again (``maruvan reindex``); ``jobs`` and ``job_events`` are history and are kept. A change
+here needs a migration in ``migrations/versions/``.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Column,
+    DateTime,
+    Dialect,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    TypeDecorator,
+    UniqueConstraint,
+)
+
+
+class UtcDateTime(TypeDecorator[dt.datetime]):
+    """A time in UTC (ADR-0008, NFR-I18N-03): stored without a zone, read back as UTC."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: dt.datetime | None, dialect: Dialect) -> Any:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("catalog times must carry a time zone")
+        return value.astimezone(dt.UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> dt.datetime | None:
+        if value is None:
+            return None
+        assert isinstance(value, dt.datetime)
+        return value.replace(tzinfo=dt.UTC)
+
+
+metadata = MetaData()
+
+collections = Table(
+    "collections",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("slug", String, nullable=False, unique=True),
+    Column("created_at", UtcDateTime, nullable=False),
+)
+
+projects = Table(
+    "projects",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column(
+        "collection_id", String, ForeignKey("collections.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("name", String, nullable=False),
+    Column("title", Text),
+    Column("input_url", Text),
+    Column("canonical_url", Text),
+    Column("resource_type", String),
+    Column("strategy_id", String),
+    Column("file_path", Text, nullable=False),
+    Column("file_sha256", String),
+    Column("last_capture_at", UtcDateTime),
+    Column("updated_at", UtcDateTime, nullable=False),
+    UniqueConstraint("collection_id", "name", name="uq_projects_collection_name"),
+)
+
+captures = Table(
+    "captures",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("project_id", String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+    Column("job_id", String),
+    Column("status", String, nullable=False),
+    Column("strategy_id", String),
+    Column("strategy_version", String),
+    Column("tool_versions_json", JSON),
+    Column("parent_capture_id", String),
+    Column("started_at", UtcDateTime),
+    Column("finished_at", UtcDateTime),
+    Column("stats_json", JSON),
+    Column("coverage_json", JSON),
+    Column("bytes", Integer),
+    Column("package_path", Text, nullable=False),
+    Column("manifest_sha256", String),
+    Index("ix_captures_project_id", "project_id"),
+)
+
+jobs = Table(
+    "jobs",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("kind", String, nullable=False),
+    # no foreign key: a job outlives a rebuild or the removal of its project
+    Column("project_id", String),
+    Column("project_name", String),
+    Column("collection", String),
+    Column("state", String, nullable=False),
+    Column("priority", Integer, nullable=False, default=0),
+    Column("progress_json", JSON),
+    Column("attempts", Integer, nullable=False, default=0),
+    Column("exit_code", Integer),
+    Column("message", Text),
+    Column("error_json", JSON),
+    Column("capture_id", String),
+    Column("lease_owner", String),
+    Column("lease_expires_at", UtcDateTime),
+    Column("cancel_requested_at", UtcDateTime),
+    Column("created_at", UtcDateTime, nullable=False),
+    Column("started_at", UtcDateTime),
+    Column("finished_at", UtcDateTime),
+    Index("ix_jobs_state_priority", "state", "priority", "created_at"),
+    Index("ix_jobs_project_id", "project_id"),
+    Index("ix_jobs_created_at", "created_at"),
+)
+
+job_events = Table(
+    "job_events",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("job_id", String, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False),
+    Column("ts", UtcDateTime, nullable=False),
+    Column("level", String),
+    Column("type", String, nullable=False),
+    Column("payload_json", JSON),
+    Index("ix_job_events_job_id", "job_id", "id"),
+)

@@ -1,7 +1,8 @@
 """Running a project: validation, registration, capture package, manifest.
 
-This is the direct mode of ``maruvan run``: the strategy runs in the calling process.
-The job queue and workers (spec section 8) build on the same steps later.
+This is the direct mode of ``maruvan run``: the strategy runs in the calling process. A run
+registered in the storage is recorded as a job in the catalog (ADR-0032); the job queue and
+workers build on the same steps later.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import json
 import math
 import os
 import platform
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -28,6 +29,8 @@ from pydantic import BaseModel
 import maruvan_schemas
 
 from . import USER_AGENT, __version__
+from .catalog import Catalog, JobRecorder, record_run
+from .catalog.jobs import CANCELLED_EXIT
 from .context import JobContext
 from .credentials import Credentials, CredentialStore
 from .describe import DEFAULTS
@@ -79,6 +82,11 @@ class RunRequest:
     """Where credentials of this machine live; by default the user data folder (ADR-0018)."""
     tools: Mapping[str, ToolSpec] | None = None
     """Specs of external tools; by default the ``maruvan.tools`` entry points."""
+    job_id: str | None = None
+    """Id of the job of this run in the catalog; a new one by default (ADR-0032)."""
+    on_cancel: Callable[[], None] | None = None
+    """Stops the run when its job is cancelled from another process (``maruvan jobs
+    cancel``); called from another thread. Without it, such a cancel is not obeyed."""
 
 
 @dataclass
@@ -106,20 +114,134 @@ class RunResult:
 
 def run_project(request: RunRequest) -> RunResult:
     """Run a project file and return the result; never raises for expected failures."""
+    job = _Job(request)
     job_log = JobLog()  # FR-JOB-10: the events of the run go into the package
     try:
         with request.events.tapped(job_log):
             try:
-                return asyncio.run(_run(request, job_log))
+                result = asyncio.run(_run(request, job, job_log))
             except MaruvanError as exc:
                 request.events.error(str(exc))
                 request.events.finished(int(exc.exit_code), "failed", str(exc))
+                job.finish("failed", int(exc.exit_code), str(exc))
                 return RunResult(int(exc.exit_code), str(exc))
+            except KeyboardInterrupt:
+                job.finish("cancelled", CANCELLED_EXIT, "stopped before the end")
+                raise
+            except BaseException as exc:
+                job.finish(
+                    "failed",
+                    int(ExitCode.ERROR),
+                    f"unexpected error: {type(exc).__name__}",
+                    error={"type": type(exc).__name__, "message": str(exc)},
+                )
+                raise
+            job.finish_result(result)
+            return result
     finally:
         job_log.close()
+        job.close()
 
 
-async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
+class _Job:
+    """The job of a registered run in the catalog (ADR-0032). A catalog that cannot be
+    used is reported once as a warning; the run goes on without it."""
+
+    def __init__(self, request: RunRequest) -> None:
+        self.request = request
+        self.catalog: Catalog | None = None
+        self.recorder: JobRecorder | None = None
+        self.root: Path | None = None
+        self.project_dir: Path | None = None
+        self._stop_listening: Callable[[], None] | None = None
+        self._job_id_before = request.events.job_id
+
+    def start(self, root: Path, project_id: str, project_dir: Path, data: dict[str, Any]) -> None:
+        self.root, self.project_dir = root, project_dir
+        try:
+            self.catalog = Catalog.open(root)
+            self.recorder = JobRecorder.start(
+                self.catalog,
+                project_id=project_id,
+                project_name=str(data["name"]),
+                collection=str(data.get("collection") or DEFAULT_COLLECTION),
+                job_id=self.request.job_id,
+                on_cancel=self.request.on_cancel,
+            )
+        except Exception as exc:  # the catalog never stops a capture (ADR-0032, item 5)
+            self._unavailable(exc)
+            return
+        self.request.events.job_id = self.recorder.job_id
+        self._stop_listening = self.request.events.listen(self.recorder)
+        if self.catalog.recovered is not None:
+            self.request.events.warning(
+                f"the catalog was damaged and was moved to {self.catalog.recovered}; the "
+                "history of jobs is lost. Run maruvan reindex to list projects again"
+            )
+        self.request.events.emit(
+            "log", level="info", message=f"job {self.recorder.job_id} in {self.catalog.path}"
+        )
+
+    def finish(
+        self,
+        state: str,
+        exit_code: int,
+        message: str | None,
+        capture_dir: Path | None = None,
+        capture_id: str | None = None,
+        error: dict[str, Any] | None = None,
+    ) -> None:
+        if self.recorder is None or self.catalog is None:
+            return
+        if self._stop_listening is not None:
+            self._stop_listening()
+        self.recorder.finish(
+            state, exit_code=exit_code, message=message, capture_id=capture_id, error=error
+        )
+        assert self.root is not None and self.project_dir is not None
+        try:
+            record_run(
+                self.catalog,
+                self.root,
+                self.project_dir,
+                capture_dir,
+                job_id=self.recorder.job_id,
+            )
+        except Exception as exc:
+            self._unavailable(exc)
+
+    def finish_result(self, result: RunResult) -> None:
+        manifest = result.manifest or {}
+        if result.exit_code == 0:
+            state = "completed"
+        elif manifest.get("status") == "partial":
+            state = "partial"
+        else:
+            state = "failed"
+        self.finish(
+            state,
+            result.exit_code,
+            result.message,
+            capture_dir=result.capture_dir,
+            capture_id=manifest.get("capture_id"),
+        )
+
+    def close(self) -> None:
+        if self._stop_listening is not None:
+            self._stop_listening()
+        if self.recorder is not None:
+            self.recorder.close()
+        if self.catalog is not None:
+            self.catalog.close()
+        self.request.events.job_id = self._job_id_before
+
+    def _unavailable(self, exc: BaseException) -> None:
+        self.request.events.warning(
+            f"the catalog cannot record this run as a job: {exc}; the capture goes on"
+        )
+
+
+async def _run(request: RunRequest, job: _Job, job_log: JobLog | None = None) -> RunResult:
     job_log = job_log or JobLog()
     if not request.register and request.output_dir is None:
         raise UsageError("--no-register needs --output DIR")
@@ -284,6 +406,7 @@ async def _run(request: RunRequest, job_log: JobLog | None = None) -> RunResult:
         storage = Storage(request.storage_root or default_storage_root())
         registered = storage.register(project.data, text, force=request.force)
         project_id, lock_dir, stored_text = registered.id, registered.directory, registered.text
+        job.start(storage.root, project_id, registered.directory, project.data)
         captures_dir = registered.directory / "captures"
         project_dir: Path | None = registered.directory
         request.events.emit(

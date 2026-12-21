@@ -6,7 +6,8 @@ a crashed browser or tool does not take the server down, and a cancel is the SIG
 CLI already turns into a clean stop that keeps a resumable capture (FR-JOB-06).
 
 Jobs live in the memory of the server until the job queue of the catalog (FR-JOB-01)
-replaces them; the tools keep their contract then. A capture whose server is gone, even
+replaces them; the tools keep their contract then. Each run records itself in the catalog
+under the id of its job here (``MARUVAN_JOB_ID``, ADR-0032). A capture whose server is gone, even
 killed, sees the end of its stdin pipe and stops like a cancel (``maruvan_cli.parent``).
 """
 
@@ -32,7 +33,7 @@ from maruvan_core.ids import new_id
 from maruvan_core.storage import DEFAULT_COLLECTION
 from maruvan_core.warc import mask_urls_in_text
 
-from ..parent import STOP_ON_STDIN_EOF
+from ..parent import JOB_ID, STOP_ON_STDIN_EOF
 
 EVENTS_KEPT = 1000
 """Events of a job kept for ``job_status``; older ones are dropped."""
@@ -226,7 +227,7 @@ class JobManager:
         if policy:
             args += ["--policy", policy]
         job = Job(new_id("job"), project, path, plan_id, utc_now(), collection)
-        job.process = await _spawn(args)
+        job.process = await _spawn(args, job.job_id)
         self.jobs[job.job_id] = job
         job.add_event(
             {"ts": job.started_at, "event": "state", "state": "running", "project": project}
@@ -361,7 +362,7 @@ async def _wait(event: asyncio.Event, timeout: float) -> bool:
     return True
 
 
-async def _spawn(args: list[str]) -> asyncio.subprocess.Process:
+async def _spawn(args: list[str], job_id: str) -> asyncio.subprocess.Process:
     """A capture process with its own process group: signals to the server's group (a
     terminal, the MCP client stopping) do not reach it; the server stops it itself.
 
@@ -373,6 +374,7 @@ async def _spawn(args: list[str]) -> asyncio.subprocess.Process:
         "PYTHONUNBUFFERED": "1",
         "PYTHONIOENCODING": "utf-8",
         STOP_ON_STDIN_EOF: "1",
+        JOB_ID: job_id,  # the same id in the catalog as here (ADR-0032)
     }
     if sys.platform == "win32":
         return await asyncio.create_subprocess_exec(
