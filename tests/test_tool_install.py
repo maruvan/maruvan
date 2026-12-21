@@ -1,0 +1,169 @@
+"""Installing external tools into the managed folder with uv (FR-TOOL-03, FR-TOOL-09).
+
+The tests use a fake uv, never the real one and never PyPI: it makes the layout of a uv
+environment and the ``dist-info`` of the requested version, and logs its arguments.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from maruvan_cli.app import app
+from maruvan_core.toolinstall import MARKER, UV_ENV
+from maruvan_core.tools import find_tool
+
+FAKE_UV = r"""
+import json, os, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+with open(os.environ["FAKE_UV_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(args) + "\n")
+if os.environ.get("FAKE_UV_FAIL"):
+    print("error: No solution found when resolving dependencies", file=sys.stderr)
+    sys.exit(1)
+python = f"python{sys.version_info.major}.{sys.version_info.minor}"
+if args[0] == "venv":
+    env = Path(args[-1])
+    (env / "bin").mkdir(parents=True)
+    (env / "lib" / python / "site-packages").mkdir(parents=True)
+    (env / "pyvenv.cfg").write_text("home = /usr\n")
+    sys.exit(0)
+if args[:2] == ["pip", "install"]:
+    env = Path(args[args.index("--python") + 1])
+    name, _, version = args[-1].partition("==")
+    if os.environ.get("FAKE_UV_VERSION"):
+        version = os.environ["FAKE_UV_VERSION"]
+    info = env / "lib" / python / "site-packages" / f"{name}-{version}.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n")
+    script = env / "bin" / name
+    script.write_text(f"#!{sys.executable}\nprint('{name} {version}')\n")
+    script.chmod(0o755)
+    (env / "lib" / python / "site-packages" / "payload.bin").write_bytes(b"x" * 50_000)
+    sys.exit(0)
+print(f"unexpected arguments {args}", file=sys.stderr)
+sys.exit(2)
+"""
+
+
+@pytest.fixture
+def fake_uv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The fake uv in ``MARUVAN_UV``, the managed folder in ``tmp_path/tools``; returns the
+    log of its calls."""
+    script = tmp_path / "bin" / "uv"
+    script.parent.mkdir()
+    script.write_text(f"#!{sys.executable}\n{FAKE_UV}", encoding="utf-8")
+    script.chmod(0o755)
+    log = tmp_path / "uv.log"
+    log.touch()
+    monkeypatch.setenv(UV_ENV, str(script))
+    monkeypatch.setenv("FAKE_UV_LOG", str(log))
+    monkeypatch.setenv("MARUVAN_TOOLS_DIR", str(tmp_path / "tools"))
+    return log
+
+
+def calls(log: Path) -> list[list[str]]:
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def cli(*args: str) -> Any:
+    return CliRunner().invoke(app, list(args))
+
+
+def test_fr_tool_03_nothing_is_installed_without_a_yes(tmp_path: Path, fake_uv: Path) -> None:
+    result = cli("tools", "install", "wparc", "--json")
+    assert result.exit_code == 2
+    document = json.loads(result.stdout)
+    assert (
+        "run again with --yes" in document["message"]
+        and "wparc 1.0.8 (~5 MB)" in document["message"]
+    )
+    [plan] = document["plans"]
+    assert plan["version"] == "1.0.8" and plan["size"] == "~5 MB" and not plan["installed"]
+    assert plan["path"] == str(tmp_path / "tools" / "wparc" / "1.0.8")
+    assert calls(fake_uv) == [] and not (tmp_path / "tools").exists()
+
+
+def test_fr_tool_09_a_python_tool_gets_its_own_uv_environment(
+    tmp_path: Path, fake_uv: Path
+) -> None:
+    result = cli("tools", "install", "wparc", "--yes", "--json")
+    assert result.exit_code == 0, result.output
+    [installed] = json.loads(result.stdout)["installed"]
+    env = tmp_path / "tools" / "wparc" / "1.0.8"
+    assert installed["executable"] == str(env / "bin" / "wparc")
+    assert installed["bytes"] > 50_000
+    record = json.loads((env / MARKER).read_text(encoding="utf-8"))
+    assert record["installer"] == "uv" and record["version"] == "1.0.8"
+    venv, pip = calls(fake_uv)
+    assert venv[0] == "venv" and venv[venv.index("--python") + 1] == sys.executable
+    assert pip[:2] == ["pip", "install"] and pip[-1] == "wparc==1.0.8"
+
+    status = find_tool("wparc", tools_root=tmp_path / "tools", path="")
+    assert (status.state, status.source, status.version) == ("ok", "managed", "1.0.8")
+    shown = json.loads(cli("tools", "status", "wparc", "--json").stdout)
+    [tool] = shown["tools"]
+    assert tool["source"] == "managed" and tool["installable"] is True
+
+    again = cli("tools", "install", "wparc", "--json")  # no --yes needed: nothing to do
+    assert again.exit_code == 0
+    assert json.loads(again.stdout)["up_to_date"][0]["installed"] is True
+    assert len(calls(fake_uv)) == 2  # uv was not run again
+
+
+def test_fr_tool_03_what_install_refuses(tmp_path: Path, fake_uv: Path, monkeypatch: Any) -> None:
+    system_tool = cli("tools", "install", "readpst", "--yes")
+    assert system_tool.exit_code == 2
+    assert "not a Python tool that Maruvan installs" in system_tool.stderr
+    assert "apt install pst-utils" in system_tool.stderr
+    unknown = cli("tools", "install", "nothing", "--yes")
+    assert unknown.exit_code == 2 and "unknown tool 'nothing'" in unknown.stderr
+
+    monkeypatch.setenv("FAKE_UV_FAIL", "1")
+    failed = cli("tools", "install", "ydiskarc", "--yes")
+    assert failed.exit_code == 1
+    assert "No solution found when resolving dependencies" in failed.stderr
+    assert not (tmp_path / "tools" / "ydiskarc" / "1.1.0").exists()  # nothing half-made
+    monkeypatch.delenv("FAKE_UV_FAIL")
+
+    monkeypatch.setenv("FAKE_UV_VERSION", "9.9.9")  # uv put another version
+    wrong = cli("tools", "install", "ydiskarc", "--yes")
+    assert wrong.exit_code == 1 and "not 1.1.0" in wrong.stderr
+    assert not (tmp_path / "tools" / "ydiskarc" / "1.1.0").exists()
+    monkeypatch.delenv("FAKE_UV_VERSION")
+
+    monkeypatch.setenv(UV_ENV, str(tmp_path / "no-uv-here"))
+    no_uv = cli("tools", "install", "ydiskarc", "--yes")
+    assert no_uv.exit_code == 4 and "needs uv" in no_uv.stderr
+
+
+def test_fr_tool_03_update_replaces_older_versions_maruvan_installed(
+    tmp_path: Path, fake_uv: Path
+) -> None:
+    root = tmp_path / "tools" / "wparc"
+    old = root / "1.0.7"  # installed by an older Maruvan
+    (old / "bin").mkdir(parents=True)
+    (old / MARKER).write_text('{"version": "1.0.7"}', encoding="utf-8")
+    own = root / "1.0.6"  # put there by hand: not Maruvan's to remove
+    (own / "bin").mkdir(parents=True)
+
+    refused = cli("tools", "update", "--json")
+    assert refused.exit_code == 2
+    assert [p["tool"] for p in json.loads(refused.stdout)["plans"]] == ["wparc"]
+
+    updated = cli("tools", "update", "--yes", "--json")
+    assert updated.exit_code == 0, updated.output
+    [done] = json.loads(updated.stdout)["installed"]
+    assert done["version"] == "1.0.8" and done["removed"] == [str(old)]
+    assert (root / "1.0.8" / MARKER).exists() and not old.exists() and own.exists()
+
+    nothing = cli("tools", "update", "--json")
+    assert nothing.exit_code == 0
+    assert [p["tool"] for p in json.loads(nothing.stdout)["up_to_date"]] == ["wparc"]

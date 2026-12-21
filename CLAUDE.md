@@ -171,7 +171,10 @@ tool. `Tool.run`/`run_sync` runs it without a shell in `data/raw/<tool>/`, logs 
 `data/logs/<tool>.log` with secrets masked, forwards JSON progress, maps exit codes to
 `ToolError` classes and SIGTERMs, then kills, on cancel; the runner refuses a strategy whose
 required tool is missing (exit 4) and adds used tools to `software` of the manifest. Tests
-use the fake tool of `tests/tool_fixture.py`, never real tools.
+use the fake tool of `tests/tool_fixture.py`, never real tools. `toolinstall.py`
+(FR-TOOL-03): `maruvan tools install|update` puts a tool with `distribution` and `pinned`
+into a uv environment `<tools>/<name>/<version>/` with `maruvan-install.json`, only after
+the user's yes (`--yes` without a terminal); tests use a fake uv through `MARUVAN_UV`.
 Export (`export.py`): WACZ, BagIt ZIP, entities as JSONL and CSV (`CSV_COLUMNS`), and the
 static HTML view in `view.py` (FR-EXP-05): pages from the entities through a temporary SQLite
 file, media copied under `data/` with package paths, no scripts and a CSP against requests.

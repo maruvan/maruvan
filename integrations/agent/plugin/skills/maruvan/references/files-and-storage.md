@@ -51,7 +51,9 @@ maruvan tools status ydiskarc --json
 
 If it is missing, the strategy is marked unavailable in `describe` and `maruvan run` exits with
 code 4. Give the user the install command from the status output and wait; do not install
-tools yourself unless the user asks for exactly that. Exit code 3 means some files were not
+tools yourself unless the user asks for exactly that. Then `maruvan tools install ydiskarc`
+prints the plan (version, folder, size) and exits with code 2; add `--yes` only after the
+user agrees to it. Exit code 3 means some files were not
 downloaded: `logs/skipped.tsv` in the capture lists them. Exit code 5 means a file differs
 from the checksums of the API: the file is kept, report it.
 

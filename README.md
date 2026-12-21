@@ -166,8 +166,8 @@ Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI and other agents:
 Some strategies run proven tools as separate programs: `readpst` for Outlook PST files,
 `wparc` for the WordPress REST API, `ydiskarc` for Yandex Disk. `maruvan tools status`
 shows which tools are installed, their versions and which strategies use them. Maruvan
-never installs a tool by itself; it prints how to install it, and a strategy whose required
-tool is missing does not start.
+never installs a tool by itself; it prints how to install it, `maruvan tools install` installs
+a Python tool when you ask, and a strategy whose required tool is missing does not start.
 
 ### Extensible
 

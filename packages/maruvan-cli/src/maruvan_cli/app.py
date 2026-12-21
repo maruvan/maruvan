@@ -116,6 +116,13 @@ from maruvan_core.search import cursor_offset, entity_kinds
 from maruvan_core.search import reindex as reindex_storage
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import Storage, default_storage_root
+from maruvan_core.toolinstall import (
+    InstallPlan,
+    install,
+    managed_installs,
+    not_installable,
+    plan_install,
+)
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
 from maruvan_core.transfer import export_project, import_project
 from maruvan_core.trash import (
@@ -2460,6 +2467,165 @@ _GROUP_NAMES = {
     "maruvan.detectors": "detector",
     "maruvan.crawl_hooks": "hook",
 }
+
+
+@tools_app.command("install")
+def tools_install(
+    names: Annotated[list[str], typer.Argument(help="Tools to install, such as wparc.")],
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", help="Install without asking, after reading what and how large."),
+    ] = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Install Python tools into the managed folder, each into an environment of its own
+    made by uv from the pinned version (FR-TOOL-03, FR-TOOL-09).
+
+    Nothing is installed without your yes: in a terminal the command names the version,
+    the folder and about how large it is, and asks; without a terminal, or with --json, it
+    stops with exit code 2 and the plan until --yes. A tool of the operating system, such
+    as readpst, is refused with its install hint (exit code 2). Without uv: exit code 4.
+    """
+    _install_tools(names, yes=yes, update=False, json_output=json_output)
+
+
+@tools_app.command("update")
+def tools_update(
+    names: Annotated[
+        list[str] | None,
+        typer.Argument(help="Tools to update; by default those Maruvan installed."),
+    ] = None,
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", help="Install without asking, after reading what and how large."),
+    ] = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Install the pinned version of tools into the managed folder and remove the other
+    versions Maruvan installed there (FR-TOOL-03). Asks as `maruvan tools install` does.
+    """
+    _install_tools(names, yes=yes, update=True, json_output=json_output)
+
+
+def _install_tools(names: list[str] | None, *, yes: bool, update: bool, json_output: bool) -> None:
+    root = default_tools_root()
+    registered = discover_tools()
+    try:
+        if names:
+            unknown = [name for name in names if name not in registered]
+            if unknown:
+                known = ", ".join(registered) or "none"
+                raise UsageError(f"unknown tool {unknown[0]!r}; known tools: {known}")
+            specs = [registered[name] for name in dict.fromkeys(names)]
+        else:
+            specs = [
+                spec
+                for spec in registered.values()
+                if not_installable(spec) is None and managed_installs(spec, root)
+            ]
+        plans = [plan_install(spec, root) for spec in specs]
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if update:
+        # a newer pinned version is installed; so is one whose older versions remain
+        todo = [p for p in plans if not p.installed or len(managed_installs(p.spec, root)) > 1]
+    else:
+        todo = [p for p in plans if not p.installed]
+    done = [p for p in plans if p not in todo]
+    if not todo:
+        if json_output:
+            _print_json(
+                {
+                    "exit_code": 0,
+                    "tools_dir": str(root),
+                    "installed": [],
+                    "up_to_date": [p.to_dict() for p in done],
+                }
+            )
+            return
+        for plan in done:
+            typer.echo(f"{plan.spec.name} {plan.version} is installed: {plan.target}")
+        if not plans:
+            typer.echo("no tool installed by Maruvan to update", err=True)
+        return
+    if not yes and not _confirm_install(todo, json_output):
+        message = (
+            f"{_install_summary(todo)} would be installed into {root}; "
+            "run again with --yes to install"
+        )
+        if json_output:
+            _print_json(
+                {
+                    "exit_code": int(ExitCode.USAGE),
+                    "message": message,
+                    "tools_dir": str(root),
+                    "plans": [p.to_dict() for p in todo],
+                }
+            )
+        else:
+            typer.echo(message, err=True)
+        raise typer.Exit(int(ExitCode.USAGE))
+    results = []
+    say = None if json_output else (lambda line: typer.echo(f"  {line}", err=True))
+    try:
+        for plan in todo:
+            if not json_output:
+                typer.echo(f"installing {plan.spec.name} {plan.version}", err=True)
+            results.append(install(plan, replace_older=update, say=say))
+    except MaruvanError as exc:
+        if json_output:
+            _print_json(
+                {
+                    "exit_code": int(exc.exit_code),
+                    "message": str(exc),
+                    "installed": [r.to_dict() for r in results],
+                }
+            )
+            raise typer.Exit(int(exc.exit_code)) from None
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json(
+            {
+                "exit_code": 0,
+                "tools_dir": str(root),
+                "installed": [r.to_dict() for r in results],
+                "up_to_date": [p.to_dict() for p in done],
+            }
+        )
+        return
+    for result in results:
+        typer.echo(
+            f"installed {result.plan.spec.name} {result.plan.version} "
+            f"({human_bytes(result.bytes)}): {result.executable}"
+        )
+        for old in result.removed:
+            typer.echo(f"removed {old}")
+
+
+def _install_summary(plans: list[InstallPlan]) -> str:
+    return ", ".join(
+        f"{p.spec.name} {p.version}" + (f" ({p.size})" if p.size else "") for p in plans
+    )
+
+
+def _confirm_install(plans: list[InstallPlan], json_output: bool) -> bool:
+    """The user's yes in a terminal (FR-TOOL-03); False without a terminal."""
+    if json_output or not (sys.stdin.isatty() and sys.stderr.isatty()):
+        return False
+    for plan in plans:
+        size = f", about {plan.size}" if plan.size else ", size not known in advance"
+        typer.echo(
+            f"  {plan.spec.name} {plan.version} from PyPI ({plan.spec.distribution}"
+            f"{size}) into {plan.target}",
+            err=True,
+        )
+    return bool(
+        typer.confirm(
+            "Install them? Each runs with your rights as a separate program",
+            default=False,
+            err=True,
+        )
+    )
 
 
 @tools_app.command("status")

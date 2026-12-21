@@ -163,8 +163,9 @@ Check which tools are installed, their versions and which strategies use them:
 maruvan tools status
 ```
 
-Maruvan never installs a tool by itself: the output says how to install a missing one. It
-looks in its managed tools folder first, then on `PATH`; see
+Maruvan never installs a tool by itself: the output says how to install a missing one, and
+`maruvan tools install wparc` (or `ydiskarc`) installs a Python tool into the managed tools
+folder when you ask, after a confirmation. It looks in that folder first, then on `PATH`; see
 [Storage and environment](../reference/storage-and-environment.md#tools-folder).
 
 ## Optional: the agent skill

@@ -172,6 +172,9 @@ class ToolSpec:
     homepage: str = ""
     install_hint: str = ""
     """How a person installs the tool; Maruvan never installs it silently (FR-TOOL-03)."""
+    install_size: str = ""
+    """About how much disk the install takes, such as ``"~5 MB"``; shown before
+    ``maruvan tools install`` asks (FR-TOOL-03)."""
     exit_codes: Mapping[int, ExitCode] = field(
         default_factory=lambda: RUARXIVE_EXIT_CODES, hash=False
     )
@@ -281,6 +284,8 @@ class ToolStatus:
                     "copyleft": spec.copyleft,
                     "homepage": spec.homepage,
                     "install_hint": spec.install_hint,
+                    # FR-TOOL-03: `maruvan tools install NAME` can install it
+                    "installable": bool(spec.distribution and spec.pinned),
                 }
             )
         return info

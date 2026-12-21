@@ -122,7 +122,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `plugin_api_oldest` | Самая старая версия API плагинов, чьи плагины загружает этот релиз (FR-PLG-02) |
 | `strategies` | Каждая установленная стратегия: `id`, `version`, `title` и `description` (`ru`, `en`), `resource_types`, `capabilities`, `experimental`, `requires` и `optional_requires` (`browser`, `tool:NAME`), `options_schema` (JSON Schema для `strategy.options`), `available` с `unavailable_reason`, когда обязательного инструмента нет на этом компьютере, `plugin` (дистрибутив), `produces` (см. ниже), `plugin_api` (версия API, для которой она написана), `permissions` (`network`, `browser`, `docker`, `credentials:KIND`) и `distribution` (`name`, `version`, `author`, `license`, `url`) |
 | `disabled_plugins` | Отключённые плагины с `group`, `name`, `distribution` и `reason`: написанные для другой версии API плагинов или не загружающиеся (FR-PLG-02) |
-| `tools` | Внешние инструменты: статус на этом компьютере, версия, лицензия, подсказка по установке и `used_by` (стратегия, обязателен инструмент или нет); те же данные, что в `maruvan tools status --json` |
+| `tools` | Внешние инструменты: статус на этом компьютере, версия, лицензия, подсказка по установке, `installable` (его может установить `maruvan tools install`) и `used_by` (стратегия, обязателен инструмент или нет); те же данные, что в `maruvan tools status --json` |
 | `exit_codes` | `code`, `name`, `meaning` |
 | `events` | Типы событий |
 | `defaults` | Сетевые настройки по умолчанию: `robots_policy`, `per_host_rps`, `per_host_connections`, `mask_cookies`, `timeouts`; пороги подтверждения пакетного запуска |
