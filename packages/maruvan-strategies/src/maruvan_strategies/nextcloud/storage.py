@@ -29,12 +29,15 @@ from maruvan_core.http import Captured
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
+    NEEDS_NOTHING,
     PLUGIN_API_VERSION,
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 from maruvan_core.warc import mask_headers
 
@@ -281,6 +284,20 @@ class CloudNextcloudPublic:
             "and MD5 of the server checked, resume after a stop"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Все файлы ссылки вместе с папками",
+            "Сверяются контрольные суммы сервера",
+        ),
+        "en": (
+            "Every file of the share with its folders",
+            "The checksums of the server are checked",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Ссылки с паролем пока не поддерживаются",),
+        "en": ("Shares with a password are not supported yet",),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"cloud.nextcloud"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -296,17 +313,24 @@ class CloudNextcloudPublic:
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         if not candidate.resource_type.startswith("cloud.nextcloud"):
-            return Assessment(applicable=False, score=0.0)
-        warnings = []
-        if candidate.access.get("level") == "needs_auth":
+            return Assessment(applicable=False)
+        closed = candidate.access.get("level") == "needs_auth"
+        warnings: list[Text] = []
+        if closed:
             warnings.append(
-                "the share is protected by a password; such shares are not supported yet"
+                {
+                    "ru": "Ссылка закрыта паролем; такие ссылки пока не поддерживаются",
+                    "en": "the share is protected by a password; such shares are not supported yet",
+                }
             )
         return Assessment(
             applicable=True,
-            score=0.9,
-            pros=["every file of the share with its folders", "server checksums checked"],
-            cons=["shares with a password are not supported yet"],
+            rating=Rating(
+                completeness=0.95,
+                speed=0.8,
+                access=0 if closed else NEEDS_NOTHING,
+                reliability=0.9,
+            ),
             warnings=warnings,
         )
 

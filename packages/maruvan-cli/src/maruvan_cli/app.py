@@ -653,6 +653,7 @@ def detect_command(
         per_host=per_host,
         tls_verify=not no_tls_verify,
         network=network,
+        language=locale_language(),
     )
     failed = any("error" in result for result in results)
     if json_output:
@@ -806,7 +807,12 @@ def project_new(
     if url is None:
         raise _fail(UsageError("give a link or --from-file"), json_output)
     try:
-        detection = detect_sync(url, tls_verify=not no_tls_verify, network=network)
+        detection = detect_sync(
+            url,
+            tls_verify=not no_tls_verify,
+            network=network,
+            language=locale_language(),
+        )
         choice = choose(detection, strategy=strategy, scope=scope, policy=chosen, ask=ask)
         text = draft_project(
             detection,
@@ -893,7 +899,10 @@ def _project_new_batch(
     if not json_output:
         typer.echo(f"detecting {len(links)} links", err=True)
     detections = detect_many_sync(
-        [link.url for link in links], tls_verify=tls_verify, network=network
+        [link.url for link in links],
+        tls_verify=tls_verify,
+        network=network,
+        language=locale_language(),
     )
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     try:

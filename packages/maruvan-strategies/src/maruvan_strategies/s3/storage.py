@@ -35,6 +35,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -291,6 +292,20 @@ class StorageS3Public:
             "the ETag, resume after a stop"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Все ключи бакета или префикса",
+            "MD5 сверяется с ETag",
+        ),
+        "en": (
+            "Every key of the bucket or the prefix",
+            "MD5 is checked against the ETag",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Только бакеты, у которых открыт список файлов",),
+        "en": ("Only buckets that allow public listing",),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"storage.s3"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -306,13 +321,14 @@ class StorageS3Public:
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         if not candidate.resource_type.startswith("storage.s3"):
-            return Assessment(applicable=False, score=0.0)
+            return Assessment(applicable=False)
+        estimate = dict(candidate.estimate)
+        if estimate.get("files") == 0:
+            estimate["requests"] = 1  # the listing of an empty bucket
         return Assessment(
             applicable=True,
-            score=0.9,
-            pros=["every key of the bucket or the prefix", "MD5 checked against the ETag"],
-            cons=["only buckets that allow public listing"],
-            estimate=dict(candidate.estimate),
+            rating=Rating(completeness=1, speed=0.8, reliability=0.9),
+            estimate=estimate,
         )
 
     async def estimate(

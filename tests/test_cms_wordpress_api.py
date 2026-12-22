@@ -34,6 +34,7 @@ from maruvan_core.http import HttpSession
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.view import export_view
+from maruvan_strategies.web_site_http import WebSiteHttp
 from maruvan_strategies.wordpress import api
 from maruvan_strategies.wordpress.api import CmsWordpressApi, CmsWordpressApiOptions, select_media
 from maruvan_strategies.wordpress.content import MediaIndex, media_path, plain, render
@@ -634,7 +635,9 @@ def test_ac_06_detection_offers_the_api_and_the_web_copy() -> None:
     api_choice = strategies["cms.wordpress.api"]
     assert api_choice["recommended"] is True
     assert api_choice["requires"] == ["tool:wparc"]
-    assert api_choice["estimate"] == {"posts": 3, "pages": 2, "media": 4, "comments": 2}
+    # FR-STR-16: the index and ping, a list page per kind, four files, at two a second
+    counted = {"posts": 3, "pages": 2, "media": 4, "comments": 2}
+    assert api_choice["estimate"] == {**counted, "requests": 10, "duration_s": 5}
 
 
 @pytest.mark.parametrize(
@@ -667,8 +670,10 @@ def test_assessment(
     result = CmsWordpressApi().assess(candidate)
     assert result.applicable is applicable
     if applicable:
-        assert result.score == (0.9 if access["rest_api"] == "enabled" else 0.6)
-        assert result.score > 0.7 or access["rest_api"] != "enabled"
+        assert result.rating is not None
+        confirmed = access["rest_api"] == "enabled"
+        assert result.rating.reliability == (0.9 if confirmed else 0.5)
+        assert result.score > WebSiteHttp().assess(candidate).score
     else:
         assert result.cons
 

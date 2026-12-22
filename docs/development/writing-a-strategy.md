@@ -30,7 +30,14 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    Assessment,
+    Capability,
+    Produces,
+    Rating,
+    ResourceCandidate,
+    RunOutput,
+)
 
 
 class FileHttpOptions(BaseModel):
@@ -81,6 +88,7 @@ class FileHttp:
 | `id` | Dotted lowercase id, `<family>.<platform>.<method>` style: `web.site.http`, `wiki.mediawiki.api`, `storage.s3.public`. It must match `^[a-z0-9_]+(\.[a-z0-9_]+)+$` (the `describe` schema). Projects refer to it in `strategy.id` |
 | `version` | Version of the strategy, recorded in `maruvan.json` and in WARC `warcinfo`. The project field `strategy.version` is accepted by the schema but not checked yet |
 | `title`, `description` | Human texts in Russian (`ru`) and English (`en`). The English ones go into the [strategy reference](../reference/strategies.md), the Russian ones into [its translation](../ru/reference/strategies.md) |
+| `pros`, `cons` | Optional: what always speaks for and against the strategy, as lists by language: `{"ru": ("…",), "en": ("…",)}`, with the same texts in the same order (FR-STR-15). The choice card, `detect`, `describe` and the strategy reference show them. Built-in strategies need both languages (`tests/test_strategy_ranking.py`) |
 | `resource_types` | Resource types the strategy can save. A type also covers its subtypes: `website` applies to `website.wordpress` |
 | `capabilities` | A subset of `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Declare only what the strategy really does: `resumable` changes how the runner treats an interrupted capture |
 | `experimental` | `True` when options or output may still change |
@@ -134,19 +142,35 @@ validate` checks `strategy.options` of a project against it.
 
 ```python
 def assess(self, candidate: ResourceCandidate) -> Assessment:
-    applicable = candidate.resource_type == "file" or candidate.scope == "file"
-    return Assessment(applicable=applicable, score=0.9 if applicable else 0.0)
+    if candidate.resource_type != "file" and candidate.scope != "file":
+        return Assessment(applicable=False)
+    size = candidate.estimate.get("bytes")
+    return Assessment(
+        applicable=True,
+        rating=Rating(completeness=1, speed=1, reliability=0.9),
+        estimate={"requests": 1, **({"bytes": size} if isinstance(size, int) else {})},
+    )
 ```
 
 Detection calls `assess` for every candidate whose `resource_type` matches one of the
 strategy's `resource_types`. It runs without network. Return an `Assessment` with:
 
-- `applicable` and a `score` from 0 to 1 — the best score is marked recommended;
-- `pros`, `cons` and `warnings` — short texts shown next to the choice;
-- `requires` and `estimate`, when known.
+- `applicable`;
+- `rating` — a `Rating` with `completeness`, `speed`, `access` and `reliability`, each from
+  0 to 1 (FR-STR-04). The score is their weighted sum (`RATING_WEIGHTS`), and the best score
+  is recommended. For `access` use `NEEDS_NOTHING` (the default), `NEEDS_INSTALL` when a
+  tool, a library or a browser is missing on this computer, `NEEDS_ACCOUNT` when the source
+  asks for an account or a key, and 0 when the source is closed to the strategy. A strategy
+  without a rating gives a `score` from 0 to 1 itself, as in API 0.1;
+- `pros`, `cons` and `warnings` — what depends on this candidate, shown after the `pros` and
+  `cons` of the class. A text is `{"ru": "…", "en": "…"}`, or a string in one language;
+- `estimate` — what detection already knows, with `requests` counted from it (FR-STR-16).
+  Leave out what is unknown. The core adds `duration_s`: the requests at the per-host rate
+  and the known `bytes` at 5 MB/s; give your own when something else sets the pace;
+- `requires`, when known.
 
-A specific strategy should score higher than a generic one for its own resource type, so
-that `--policy recommended` picks it.
+A specific strategy should rate higher than a generic one for its own resource type, so
+that `--policy recommended` picks it. Compare the scores with `maruvan detect URL --json`.
 
 ### `estimate`
 

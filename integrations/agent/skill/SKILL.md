@@ -65,7 +65,10 @@ user is in a hurry or says "just do it".
    Local files and folders are not detected: see
    [references/local-imports.md](references/local-imports.md).
 2. **Show the options.** Tell the user what was found: type, scope, title, size estimate, and
-   for each strategy whether it is `recommended`, its pros, cons and warnings.
+   for each strategy whether it is `recommended`, its pros, cons and warnings, and its
+   `estimate` of `requests` and `duration_s` (seconds, rough) when there is one. `rating` says
+   why one is recommended; `language` is the language of these texts: translate them if the
+   user speaks another one.
    - **Several strategies, or several scopes with strategies** (a page or the whole site, a
      post or the whole channel): ask the user to choose and wait for the answer.
    - **The user's words already settle it** ("only the reports section", "with a screenshot",

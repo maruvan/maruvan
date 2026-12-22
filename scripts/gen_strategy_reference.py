@@ -2,7 +2,7 @@
 
 The page lists every strategy with its resource types, capabilities and the options of its
 options schema, as `maruvan describe --json` reports them. The Russian page,
-docs/ru/reference/strategies.md, takes the `ru` titles and descriptions of the strategies;
+docs/ru/reference/strategies.md, takes the `ru` titles, descriptions, pros and cons;
 the descriptions of the options exist only in English and stay so. Run it after adding a
 strategy or changing its options:
 
@@ -73,8 +73,8 @@ HEADER_RU = """\
 
 Это перевод английской страницы [Strategy reference](../../reference/strategies.md), она —
 источник. Ссылки на другие страницы документации ведут на их переводы. Страница
-генерируется из кода стратегий: названия и описания стратегий русские, а описания
-параметров есть только на английском и остаются на нём.
+генерируется из кода стратегий: названия, описания, плюсы и минусы стратегий русские,
+а описания параметров есть только на английском и остаются на нём.
 
 Все встроенные стратегии с их типами ресурсов, возможностями и параметрами. Параметры
 пишутся в `strategy.options` файла [`project.yaml`](project-file.md) или передаются в
@@ -113,6 +113,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "version": "Version",
         "resource_types": "Resource types",
         "capabilities": "Capabilities",
+        "pros": "Pros:",
+        "cons": "Cons:",
         "requires": "Requires",
         "uses_when_installed": "Uses when installed",
         "permissions": "Permissions",
@@ -137,6 +139,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "version": "Версия",
         "resource_types": "Типы ресурсов",
         "capabilities": "Возможности",
+        "pros": "Плюсы:",
+        "cons": "Минусы:",
         "requires": "Требует",
         "uses_when_installed": "Использует, если установлено",
         "permissions": "Разрешения",
@@ -187,6 +191,11 @@ def _strategy(s: dict[str, Any], lang: str) -> list[str]:
     tx = TEXTS[lang]
     title, description = _text(s["title"], lang), _text(s["description"], lang)
     lines = [f"## {s['id']}", "", f"**{title}.** {description}.", ""]
+    for name in ("pros", "cons"):  # FR-STR-15
+        points = s.get(name) or {}
+        texts = points.get(lang) or points.get("en") or []
+        if texts:
+            lines += [tx[name], "", *(f"- {text}" for text in texts), ""]
     facts = [
         f"- {tx['version']}: `{s['version']}`",
         f"- {tx['resource_types']}: {', '.join(f'`{t}`' for t in s['resource_types'])}",

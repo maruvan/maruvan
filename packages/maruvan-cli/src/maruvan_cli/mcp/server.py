@@ -35,7 +35,7 @@ from maruvan_core.batch import PROJECT_SUFFIXES, thresholds
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.detect import detect, detect_many
-from maruvan_core.drafts import AmbiguousChoice, choose, draft_project
+from maruvan_core.drafts import AmbiguousChoice, choose, draft_project, locale_language
 from maruvan_core.errors import ConflictError, MaruvanError, UsageError
 from maruvan_core.events import Emitter, utc_now
 from maruvan_core.exitcodes import ExitCode
@@ -606,7 +606,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 raise UsageError("give at least one link")
             if len(urls) > MAX_DETECT:
                 raise UsageError(f"at most {MAX_DETECT} links per call")
-            results = await detect_many(urls, tls_verify=not no_tls_verify)
+            results = await detect_many(
+                urls, tls_verify=not no_tls_verify, language=locale_language()
+            )
             failed = any("error" in result for result in results)
             untrusted: dict[str, Any] = {}
             for index, result in enumerate(results):
@@ -683,7 +685,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             document: dict[str, Any] = {}
             untrusted: dict[str, Any] = {}
             if url is not None:
-                detection = await detect(url, tls_verify=not no_tls_verify)
+                detection = await detect(
+                    url, tls_verify=not no_tls_verify, language=locale_language()
+                )
                 try:
                     choice = choose(detection, strategy=strategy, scope=scope, policy=policy)
                 except AmbiguousChoice as exc:

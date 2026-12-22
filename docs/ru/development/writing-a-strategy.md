@@ -31,7 +31,14 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.plugin_api import Assessment, Capability, Produces, ResourceCandidate, RunOutput
+from maruvan_core.plugin_api import (
+    Assessment,
+    Capability,
+    Produces,
+    Rating,
+    ResourceCandidate,
+    RunOutput,
+)
 
 
 class FileHttpOptions(BaseModel):
@@ -82,6 +89,7 @@ class FileHttp:
 | `id` | Идентификатор из строчных слов через точку, в стиле `<family>.<platform>.<method>`: `web.site.http`, `wiki.mediawiki.api`, `storage.s3.public`. Он должен соответствовать `^[a-z0-9_]+(\.[a-z0-9_]+)+$` (схема `describe`). Проекты ссылаются на него в `strategy.id` |
 | `version` | Версия стратегии, записывается в `maruvan.json` и в `warcinfo` WARC. Поле проекта `strategy.version` схема принимает, но пока не проверяет |
 | `title`, `description` | Тексты для людей на русском (`ru`) и английском (`en`). Английские попадают в [английскую справку по стратегиям](../../reference/strategies.md), русские — в [её перевод](../reference/strategies.md) |
+| `pros`, `cons` | Необязательные: что всегда говорит за стратегию и против неё, списками по языкам: `{"ru": ("…",), "en": ("…",)}`, одни и те же тексты в одном порядке (FR-STR-15). Их показывают карточка выбора, `detect`, `describe` и справка по стратегиям. Встроенным стратегиям нужны оба языка (`tests/test_strategy_ranking.py`) |
 | `resource_types` | Типы ресурсов, которые стратегия умеет сохранять. Тип охватывает и свои подтипы: `website` относится и к `website.wordpress` |
 | `capabilities` | Подмножество `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Объявляйте только то, что стратегия действительно делает: `resumable` меняет то, как раннер обращается с прерванным снимком |
 | `experimental` | `True`, если параметры или результат ещё могут измениться |
@@ -135,20 +143,38 @@ class FileHttp:
 
 ```python
 def assess(self, candidate: ResourceCandidate) -> Assessment:
-    applicable = candidate.resource_type == "file" or candidate.scope == "file"
-    return Assessment(applicable=applicable, score=0.9 if applicable else 0.0)
+    if candidate.resource_type != "file" and candidate.scope != "file":
+        return Assessment(applicable=False)
+    size = candidate.estimate.get("bytes")
+    return Assessment(
+        applicable=True,
+        rating=Rating(completeness=1, speed=1, reliability=0.9),
+        estimate={"requests": 1, **({"bytes": size} if isinstance(size, int) else {})},
+    )
 ```
 
 Распознавание вызывает `assess` для каждого кандидата, чей `resource_type` совпадает
 с одним из `resource_types` стратегии. Метод работает без сети. Верните `Assessment` с
 такими полями:
 
-- `applicable` и `score` от 0 до 1 — стратегию с лучшим баллом помечают как рекомендуемую;
-- `pros`, `cons` и `warnings` — короткие тексты, которые показывают рядом с выбором;
-- `requires` и `estimate`, если они известны.
+- `applicable`;
+- `rating` — `Rating` с полями `completeness`, `speed`, `access` и `reliability`, каждое
+  от 0 до 1 (FR-STR-04). Балл — их взвешенная сумма (`RATING_WEIGHTS`), рекомендуется
+  лучший балл. Для `access` берите `NEEDS_NOTHING` (по умолчанию), `NEEDS_INSTALL`, если
+  на этом компьютере нет инструмента, библиотеки или браузера, `NEEDS_ACCOUNT`, если
+  источнику нужен аккаунт или ключ, и 0, если источник для стратегии закрыт. Стратегия без
+  рейтинга сама даёт `score` от 0 до 1, как в API 0.1;
+- `pros`, `cons` и `warnings` — то, что зависит от этого кандидата; показывается после
+  `pros` и `cons` класса. Текст — это `{"ru": "…", "en": "…"}` или строка на одном языке;
+- `estimate` — то, что распознавание уже знает, и посчитанное по нему `requests`
+  (FR-STR-16). Неизвестное не указывайте. Ядро добавляет `duration_s`: запросы в темпе
+  хоста и известные `bytes` на скорости 5 МБ/с; дайте своё значение, если темп задаёт
+  что-то другое;
+- `requires`, если известно.
 
 Для своего типа ресурса конкретная стратегия должна получать больший балл, чем общая,
-чтобы `--policy recommended` выбрал её.
+чтобы `--policy recommended` выбрал её. Сравнить баллы можно через
+`maruvan detect URL --json`.
 
 ### `estimate`
 

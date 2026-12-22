@@ -26,6 +26,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -63,6 +64,20 @@ class FileHttp:
         "ru": "Загрузка файла по прямой ссылке с записью обмена в WARC и проверкой sha256",
         "en": "Download a file by direct URL, record the exchange in WARC and check sha256",
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Файл сохраняется байт в байт, sha256 можно сверить с заданным",
+            "Обмен с сервером записывается в WARC",
+        ),
+        "en": (
+            "The file is saved byte for byte, and its sha256 can be checked against a given one",
+            "The exchange with the server is recorded in WARC",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Только один файл: страницы и папки по ссылке не обходятся",),
+        "en": ("One file only: pages and folders behind the link are not followed",),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"file"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -77,8 +92,14 @@ class FileHttp:
     Options: ClassVar[type[BaseModel]] = FileHttpOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        applicable = candidate.resource_type == "file" or candidate.scope == "file"
-        return Assessment(applicable=applicable, score=0.9 if applicable else 0.0)
+        if candidate.resource_type != "file" and candidate.scope != "file":
+            return Assessment(applicable=False)
+        size = candidate.estimate.get("bytes")
+        return Assessment(
+            applicable=True,
+            rating=Rating(completeness=1, speed=1, reliability=0.9),
+            estimate={"requests": 1, **({"bytes": size} if isinstance(size, int) else {})},
+        )
 
     async def estimate(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel

@@ -65,6 +65,45 @@ def test_fr_cli_12_the_card_shows_what_the_interface_shows() -> None:
     assert "     ! ~25 000 pages expected" in lines
 
 
+def test_fr_str_16_the_card_does_not_repeat_the_numbers_of_the_resource() -> None:
+    document = detection()
+    candidate = document["candidates"][0]
+    counted = {**candidate["estimate"], "requests": 57, "duration_s": 29}
+    candidate["strategies"][0]["estimate"] = counted
+    assert "     estimate: requests 57, time 29s" in card(document, candidate, {}).splitlines()
+
+
+@pytest.mark.parametrize(("locale", "language"), [("ru_RU.UTF-8", "ru"), ("en_US.UTF-8", "en")])
+def test_fr_str_15_the_commands_ask_for_the_language_of_the_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str, language: str
+) -> None:
+    asked: list[str] = []
+
+    def one(url: str, **options: Any) -> dict[str, Any]:
+        asked.append(options["language"])
+        return detection(url)
+
+    def many(urls: list[str], **options: Any) -> list[dict[str, Any]]:
+        return [one(url, **options) for url in urls]
+
+    monkeypatch.setattr(cli, "detect_sync", one)
+    monkeypatch.setattr(cli, "detect_many_sync", many)
+    for name in ("LC_ALL", "LC_MESSAGES"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LANG", locale)
+    links = tmp_path / "links.txt"
+    links.write_text("https://example.org/\n", encoding="utf-8")
+    runner, policy = CliRunner(), ["--policy", "recommended"]
+    for command in (
+        ["detect", "https://example.org/", "--json"],
+        ["project", "new", "https://example.org/", *policy, "-o", str(tmp_path / "p.yaml")],
+        ["project", "new", "--from-file", str(links), *policy, "-o", str(tmp_path / "all")],
+    ):
+        result = runner.invoke(cli.app, command)
+        assert result.exit_code == 0, result.output
+    assert asked == [language] * 3
+
+
 def test_fr_cli_12_project_new_asks_in_a_terminal(tmp_path: Path, terminal: None) -> None:
     result, output = new_project(tmp_path, "2\n")
     assert result.exit_code == 0, result.output

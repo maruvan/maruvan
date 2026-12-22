@@ -34,12 +34,16 @@ from maruvan_core.exitcodes import ExitCode
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
+    NEEDS_INSTALL,
+    NEEDS_NOTHING,
     PLUGIN_API_VERSION,
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 from maruvan_core.tools import ToolResult
 
@@ -198,6 +202,26 @@ class CloudYandexDiskPublic:
             "SHA-256 with the API, resume after a stop"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Все файлы с папками; размер, MD5 и SHA-256 сверяются с API",
+            "Ответы API сохраняются в WARC",
+        ),
+        "en": (
+            "Every file with its folders; size, MD5 and SHA-256 are checked against the API",
+            "The answers of the API are kept in WARC",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Нужна внешняя программа ydiskarc",
+            "Ссылка на папку внутри открытой папки не поддерживается",
+        ),
+        "en": (
+            "Needs the external program ydiskarc",
+            "A link to a folder inside a public folder is not supported",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"cloud.yandex_disk"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -214,27 +238,34 @@ class CloudYandexDiskPublic:
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         if candidate.resource_type != "cloud.yandex_disk":
-            return Assessment(applicable=False, score=0.0)
-        warnings = []
-        level = candidate.access.get("level")
-        if level == "unavailable":
+            return Assessment(applicable=False)
+        warnings: list[Text] = []
+        status = Ydiskarc.status()
+        access = NEEDS_NOTHING if status.usable else NEEDS_INSTALL
+        if not status.usable:
+            warnings.append(status.message)
+        if candidate.access.get("level") == "unavailable":
+            access = 0
             warnings.append(
-                "the public API does not describe this link: the resource may be deleted, "
-                "closed, or the owner forbade downloads"
+                {
+                    "ru": (
+                        "Публичный API не описывает эту ссылку: ресурс мог быть удалён или "
+                        "закрыт, либо владелец запретил скачивание"
+                    ),
+                    "en": (
+                        "the public API does not describe this link: the resource may be deleted, "
+                        "closed, or the owner forbade downloads"
+                    ),
+                }
             )
+        estimate = dict(candidate.estimate)
+        if isinstance(estimate.get("bytes"), int):
+            estimate["requests"] = 2  # one file: its description and the file
         return Assessment(
             applicable=True,
-            score=0.9 if level != "unavailable" else 0.3,
-            pros=[
-                "every file with its folders, size, MD5 and SHA-256 of the API checked",
-                "the API answers are kept in WARC",
-            ],
-            cons=[
-                "needs the external tool ydiskarc",
-                "a link to a folder inside a public folder is not supported",
-            ],
+            rating=Rating(completeness=0.95, speed=0.8, access=access, reliability=0.9),
             warnings=warnings,
-            estimate=dict(candidate.estimate),
+            estimate=estimate,
             requires=["tool:ydiskarc"],
         )
 

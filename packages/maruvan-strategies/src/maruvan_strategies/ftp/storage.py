@@ -36,12 +36,15 @@ from maruvan_core.http import DEFAULT_TIMEOUTS
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
 from maruvan_core.plugin_api import (
+    NEEDS_NOTHING,
     PLUGIN_API_VERSION,
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 from maruvan_core.units import parse_duration
 from maruvan_core.warc import WarcRecorder
@@ -346,6 +349,23 @@ class StorageFtp:
             "addresses, files in the server's folder structure, resume after a stop"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Папки и файлы в исходной структуре, листинги и файлы в WARC с адресами ftp://",
+            "Продолжается после остановки",
+        ),
+        "en": (
+            (
+                "Folders and files in their structure, listings and files in WARC with ftp:// "
+                "addresses"
+            ),
+            "Resumes after a stop",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Только анонимный вход: учётные записи FTP не поддерживаются",),
+        "en": ("Anonymous login only: FTP accounts are not supported",),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"ftp"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -362,18 +382,30 @@ class StorageFtp:
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         applicable = candidate.resource_type == "ftp" or candidate.resource_type.startswith("ftp.")
         if not applicable:
-            return Assessment(applicable=False, score=0.0)
-        warnings = []
-        if candidate.access.get("level") == "needs_auth":
+            return Assessment(applicable=False)
+        closed = candidate.access.get("level") == "needs_auth"
+        warnings: list[Text] = []
+        if closed:
             warnings.append(
-                "the server refuses anonymous login; FTP accounts are not supported yet"
+                {
+                    "ru": (
+                        "Сервер не пускает без учётной записи; учётные записи FTP пока не "
+                        "поддерживаются"
+                    ),
+                    "en": "the server refuses anonymous login; FTP accounts are not supported yet",
+                }
             )
+        size = candidate.estimate.get("bytes")  # known for a link to one file
         return Assessment(
             applicable=True,
-            score=0.9,
-            pros=["listings and files in WARC with ftp:// addresses", "resumes after a stop"],
-            cons=["anonymous login only"],
+            rating=Rating(
+                completeness=0.95,
+                speed=0.7,
+                access=0 if closed else NEEDS_NOTHING,
+                reliability=0.8,
+            ),
             warnings=warnings,
+            estimate={"requests": 1, "bytes": size} if isinstance(size, int) else {},
         )
 
     async def estimate(

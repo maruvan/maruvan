@@ -46,12 +46,15 @@ from maruvan_core.http import Captured
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
+    NEEDS_NOTHING,
     PLUGIN_API_VERSION,
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 from maruvan_core.warc import mask_headers, mask_url
 
@@ -527,6 +530,28 @@ class CloudGdrivePublic:
             "exchanges in WARC, resume after a stop"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Все файлы открытой папки вместе с вложенными папками",
+            "Документы Google экспортируются в DOCX/XLSX/PPTX и PDF",
+            "С ключом API — полный список файлов и сверка контрольных сумм",
+        ),
+        "en": (
+            "Every file of a public folder with its folders",
+            "Google documents are exported to DOCX/XLSX/PPTX and PDF",
+            "With an API key: complete listings and checked checksums",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Без ключа API список папки берётся с недокументированной веб-страницы",
+            "То, что открывается только после входа, не сохраняется",
+        ),
+        "en": (
+            "Without an API key the list of a folder comes from an undocumented web page",
+            "Items that need a sign-in are not saved",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"cloud.gdrive"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -549,30 +574,44 @@ class CloudGdrivePublic:
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         if not candidate.resource_type.startswith("cloud.gdrive"):
-            return Assessment(applicable=False, score=0.0)
-        warnings = []
+            return Assessment(applicable=False)
+        warnings: list[Text] = []
         level = candidate.access.get("level")
         if level == "needs_auth":
             warnings.append(
-                "Google asks to sign in: the item is not shared with anyone who has the link; "
-                "this strategy saves only public items"
+                {
+                    "ru": (
+                        "Google просит войти: доступ открыт не всем, у кого есть ссылка; "
+                        "стратегия сохраняет только открытое"
+                    ),
+                    "en": (
+                        "Google asks to sign in: the item is not shared with anyone who has the "
+                        "link; this strategy saves only public items"
+                    ),
+                }
             )
         elif level == "unavailable":
-            warnings.append("Google answers that the item does not exist")
+            warnings.append(
+                {
+                    "ru": "Google отвечает, что такого объекта нет",
+                    "en": "Google answers that the item does not exist",
+                }
+            )
         if candidate.attributes.get("kind") in ("form", "forms"):
-            warnings.append("Google Forms cannot be exported; only the link is kept")
+            warnings.append(
+                {
+                    "ru": "Формы Google не экспортируются: сохраняется только ссылка",
+                    "en": "Google Forms cannot be exported; only the link is kept",
+                }
+            )
         return Assessment(
             applicable=True,
-            score=0.9,
-            pros=[
-                "every file of a public folder with its folders",
-                "Google documents exported to DOCX/XLSX/PPTX and PDF",
-                "with an API key: complete listings and checked checksums",
-            ],
-            cons=[
-                "without an API key the folder list comes from an undocumented web page",
-                "items that need a sign-in are not saved",
-            ],
+            rating=Rating(
+                completeness=0.85,
+                speed=0.8,
+                access=0 if level in ("needs_auth", "unavailable") else NEEDS_NOTHING,
+                reliability=0.7,
+            ),
             warnings=warnings,
         )
 

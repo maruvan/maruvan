@@ -35,12 +35,16 @@ from maruvan_core.http import Captured, describe_error
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
+    NEEDS_INSTALL,
+    NEEDS_NOTHING,
     PLUGIN_API_VERSION,
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 from maruvan_core.warc import COOKIE_HEADERS, mask_url
 from maruvan_core.web import WebIndex, index_entry
@@ -178,6 +182,26 @@ class WebPageBrowser:
             "a screenshot and optionally PDF; WARC with a WACZ layout"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Сохраняет содержимое, которое строит JavaScript, ленивую подгрузку и прокрутку",
+            "Скриншот всей страницы, по желанию PDF",
+        ),
+        "en": (
+            "Saves what JavaScript builds, lazy loading and scrolling",
+            "A screenshot of the whole page, a PDF if you like",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Медленнее HTTP-обхода на порядок",
+            "Сохраняет только указанные страницы, по ссылкам не переходит",
+        ),
+        "en": (
+            "About ten times slower than an HTTP crawl",
+            "Saves only the pages you name and follows no links",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"web.page"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "needs_browser"})
     experimental: ClassVar[bool] = False
@@ -199,24 +223,22 @@ class WebPageBrowser:
     Options: ClassVar[type[BaseModel]] = WebPageBrowserOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        pros = [
-            "Сохраняет содержимое, которое строит JavaScript, ленивую подгрузку и прокрутку",
-            "Скриншот всей страницы, по желанию PDF",
-        ]
-        cons = [
-            "Медленнее HTTP-обхода на порядок",
-            "Сохраняет только указанные страницы, по ссылкам не переходит",
-        ]
+        warnings: list[Text] = []
+        access = NEEDS_NOTHING
         if not browsers.playwright_installed():
-            return Assessment(
-                applicable=True,
-                score=0.3,
-                pros=pros,
-                cons=cons,
-                warnings=[f"Нужен Playwright: {browsers.INSTALL_PLAYWRIGHT}"],
-                requires=["browser"],
+            access = NEEDS_INSTALL
+            warnings.append(
+                {
+                    "ru": f"Нужен Playwright: {browsers.INSTALL_PLAYWRIGHT}",
+                    "en": f"Playwright is needed: {browsers.INSTALL_PLAYWRIGHT}",
+                }
             )
-        return Assessment(applicable=True, score=0.65, pros=pros, cons=cons, requires=["browser"])
+        return Assessment(
+            applicable=True,
+            rating=Rating(completeness=0.9, speed=0.3, access=access, reliability=0.8),
+            warnings=warnings,
+            requires=["browser"],
+        )
 
     async def estimate(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel

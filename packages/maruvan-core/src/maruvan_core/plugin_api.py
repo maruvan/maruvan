@@ -6,11 +6,11 @@ points (FR-PLG-01). This module defines what the core expects from them.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 if TYPE_CHECKING:
     from .context import JobContext
@@ -23,7 +23,7 @@ it counts as ``0.1``. Maruvan loads plugins written for :data:`OLDEST_PLUGIN_API
 version and disables the others with the reason: a newer one needs a newer Maruvan, an
 older one an updated plugin. Until 1.0 a minor version may change the API, so the oldest
 supported one moves when an old shape is dropped. 0.2 added ``ctx.pace``,
-``ctx.disk_guard``, ``plugin_api`` and ``permissions``."""
+``ctx.disk_guard``, ``plugin_api``, ``permissions``, ``pros``, ``cons`` and :class:`Rating`."""
 OLDEST_PLUGIN_API = "0.1"
 
 PERMISSIONS = ("network", "browser", "docker")
@@ -73,16 +73,76 @@ class ResourceCandidate(BaseModel):
     attributes: dict[str, Any] = Field(default_factory=dict)
 
 
+Text = str | dict[str, str]
+"""A text for people: by language, ``{"ru": "…", "en": "…"}``, or in one language only."""
+
+NEEDS_NOTHING = 1.0
+"""``Rating.access`` of a strategy that can start now."""
+NEEDS_INSTALL = 0.5
+"""``Rating.access`` when a tool, a library or a browser has to be installed first."""
+NEEDS_ACCOUNT = 0.2
+"""``Rating.access`` when the source asks for an account or a key of the user."""
+
+RATING_WEIGHTS: dict[str, float] = {
+    "completeness": 0.35,
+    "access": 0.30,
+    "reliability": 0.20,
+    "speed": 0.15,
+}
+"""Share of each criterion in the score (FR-STR-04). Access weighs so much that a strategy
+with an account is not recommended while one without it saves most of the resource."""
+
+
+class Rating(BaseModel):
+    """How good a strategy is for a candidate by the criteria of the recommendation
+    (FR-STR-04), each from 0 (worst) to 1 (best)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    completeness: float = Field(ge=0, le=1)
+    """How much of the resource it saves: 1 is everything the source gives."""
+    speed: float = Field(ge=0, le=1)
+    """How few requests it makes for that: 1 is about one per file or a hundred records."""
+    access: float = Field(default=NEEDS_NOTHING, ge=0, le=1)
+    """What the user has to give first: ``NEEDS_NOTHING``, ``NEEDS_INSTALL``,
+    ``NEEDS_ACCOUNT``; 0 when the source is closed to this strategy."""
+    reliability: float = Field(ge=0, le=1)
+    """How sure the result is: documented interfaces and checked files are near 1."""
+
+    @property
+    def score(self) -> float:
+        total = sum(weight * getattr(self, name) for name, weight in RATING_WEIGHTS.items())
+        return round(float(total), 3)
+
+
 class Assessment(BaseModel):
     """How well a strategy fits a candidate (detection schema, $defs/assessment)."""
 
     applicable: bool
-    score: float
-    pros: list[str] = Field(default_factory=list)
-    cons: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
+    score: float = 0.0
+    """From 0 to 1; computed from ``rating`` when there is one (FR-STR-04)."""
+    rating: Rating | None = None
+    pros: Sequence[Text] = Field(default_factory=list)
+    """Pros for this candidate, besides the ``pros`` of the strategy (FR-STR-15)."""
+    cons: Sequence[Text] = Field(default_factory=list)
+    warnings: Sequence[Text] = Field(default_factory=list)
     estimate: dict[str, Any] = Field(default_factory=dict)
+    """What detection already knows: ``requests``, ``bytes``, ``duration_s`` and counts
+    (FR-STR-16). Leave out what is unknown; without ``duration_s`` the core computes it."""
     requires: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _score_of_rating(self) -> Assessment:
+        if self.rating is not None:
+            self.score = self.rating.score
+        return self
+
+
+def localized(text: Text, language: str = "en") -> str:
+    """The text in ``language``, else in English, else in the language there is (FR-STR-15)."""
+    if isinstance(text, str):
+        return text
+    return text.get(language) or text.get("en") or next(iter(text.values()), "")
 
 
 @dataclass
@@ -173,6 +233,12 @@ def permissions_of(cls: object) -> frozenset[str]:
     return frozenset(declared) if declared is not None else DEFAULT_PERMISSIONS
 
 
+def points_of(strategy: type, name: Literal["pros", "cons"]) -> dict[str, list[str]]:
+    """``pros`` or ``cons`` of a strategy by language; empty without them (FR-STR-15)."""
+    declared: Mapping[str, Iterable[str]] = getattr(strategy, name, None) or {}
+    return {language: [str(text) for text in texts] for language, texts in declared.items()}
+
+
 def adjustable_options_of(cls: object) -> frozenset[str]:
     """Options an interrupted capture of a strategy takes a new value of (FR-JOB-17).
 
@@ -227,6 +293,10 @@ class Strategy(Protocol):
     ``credentials:<kind>`` for each kind of credentials it uses (FR-PLG-03). A project that
     lists credentials of a kind the strategy does not declare is refused (FR-PLG-04); a
     strategy without ``permissions`` gets ``network`` only.
+
+    ``pros`` and ``cons`` say what always speaks for and against the strategy, as lists by
+    language, ``{"ru": (...), "en": (...)}`` (FR-STR-15); what depends on the candidate goes
+    into ``assess``.
 
     A ``resumable`` strategy may define ``adjustable_options``: the names of the options
     that an interrupted capture can be resumed with a new value of, such as its size

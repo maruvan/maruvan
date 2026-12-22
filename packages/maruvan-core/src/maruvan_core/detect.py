@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import ssl
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import USER_AGENT
@@ -16,7 +17,7 @@ from .events import utc_now
 from .http import Fetched, Head, HttpSession, certificate_problem, retry_after
 from .ids import new_id
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
-from .plugin_api import Detector, ResourceCandidate, Strategy
+from .plugin_api import Detector, ResourceCandidate, Strategy, Text, localized, points_of
 from .registry import discover_detectors, discover_strategies
 
 TRACKING_PARAMS = frozenset({"fbclid", "gclid", "yclid", "_openstat", "mc_cid", "mc_eid"})
@@ -26,6 +27,9 @@ PROBE_BURST = 4
 """Requests to a host that go at once before ``per_host_rps`` paces them (FR-DET-17)."""
 PROBE_RETRY_WAIT = 2.0
 """The longest wait of detection before asking again after HTTP 429 or 503."""
+TRANSFER_RATE = 5_000_000
+"""Bytes per second assumed for the time of an assessment (FR-STR-16): detection does not
+measure the connection, and without a guess a big file would seem to take a second."""
 PLATFORM_MATCH = 1.0
 """A static score that says the URL belongs to a platform (t.me, disk.yandex.ru, …)."""
 _TELEGRAM_HANDLE = re.compile(r"^@([A-Za-z][A-Za-z0-9_]{3,31})$")
@@ -255,6 +259,7 @@ async def detect(
     tls_verify: bool = True,
     unverified_http: HttpSession | None = None,
     network: Mapping[str, Any] | None = None,
+    language: str = "en",
 ) -> dict[str, Any]:
     """Recognize one link. Returns a document of the ``detection`` schema.
 
@@ -267,6 +272,9 @@ async def detect(
     ``network`` is the ``network`` section of a project, or ``{"proxy": URL}``: detection
     goes through its proxy with its User-Agent and per-host rate, as the capture would; the
     result then has ``proxy: configured`` (FR-DET-17).
+
+    ``language`` (``en`` or ``ru``) is the language of the pros, cons and warnings of the
+    strategies (FR-STR-15).
     """
     sessions = _Sessions(http, unverified_http, network)
     try:
@@ -276,6 +284,7 @@ async def detect(
             strategies=strategies,
             sessions=sessions,
             tls_verify=tls_verify,
+            language=language,
         )
     finally:
         await sessions.aclose()
@@ -288,6 +297,7 @@ async def _detect(
     strategies: Mapping[str, type[Strategy]] | None,
     sessions: _Sessions,
     tls_verify: bool,
+    language: str,
 ) -> dict[str, Any]:
     detector_classes = list(detectors) if detectors is not None else discover_detectors()
     strategy_classes = (
@@ -350,7 +360,11 @@ async def _detect(
         "availability": availability,
         **tls,
         **({"proxy": "configured"} if sessions.network.get("proxy") else {}),
-        "candidates": [_candidate_doc(c, strategy_classes) for c in candidates],
+        "language": language,
+        "candidates": [
+            _candidate_doc(c, strategy_classes, language, per_host_rps(sessions.network))
+            for c in candidates
+        ],
     }
 
 
@@ -405,12 +419,13 @@ async def detect_many(
     tls_verify: bool = True,
     unverified_http: HttpSession | None = None,
     network: Mapping[str, Any] | None = None,
+    language: str = "en",
 ) -> list[dict[str, Any]]:
     """Recognize a list of links in parallel, at most ``per_host`` at a time per host.
 
     The result keeps the order of ``values``. A link that cannot be recognized gives
     ``{"input": ..., "error": ...}`` instead of a detection document (FR-DET-11).
-    ``tls_verify`` and ``network`` work as in :func:`detect`, for each link on its own;
+    ``tls_verify``, ``network`` and ``language`` work as in :func:`detect`, for each link;
     the per-host rate is shared by all the links (FR-DET-17).
     """
     if concurrency < 1 or per_host < 1:
@@ -439,6 +454,7 @@ async def detect_many(
                     strategies=strategy_classes,
                     sessions=sessions,
                     tls_verify=tls_verify,
+                    language=language,
                 )
             except Exception as exc:  # one link must not stop the list
                 return {"input": value, "error": f"{type(exc).__name__}: {exc}"}
@@ -572,8 +588,13 @@ def _combine(main: ResourceCandidate, other: ResourceCandidate) -> ResourceCandi
 
 
 def _candidate_doc(
-    candidate: ResourceCandidate, strategies: Mapping[str, type[Strategy]]
+    candidate: ResourceCandidate,
+    strategies: Mapping[str, type[Strategy]],
+    language: str,
+    rps: float,
 ) -> dict[str, Any]:
+    """A candidate with the strategies that apply, the best one first and recommended
+    (FR-STR-04)."""
     assessments = []
     for strategy_id, cls in sorted(strategies.items()):
         if not any(strategy_applies(t, candidate.resource_type) for t in cls.resource_types):
@@ -586,17 +607,19 @@ def _candidate_doc(
             "recommended": False,
             "score": result.score,
             "applicable": True,
-            "pros": result.pros,
-            "cons": result.cons,
-            "warnings": result.warnings,
+            "pros": _points(cls, "pros", result.pros, language),
+            "cons": _points(cls, "cons", result.cons, language),
+            "warnings": [localized(text, language) for text in result.warnings],
             "requires": result.requires,
         }
+        if result.rating is not None:
+            doc["rating"] = result.rating.model_dump()
         if result.estimate:
-            doc["estimate"] = result.estimate
+            doc["estimate"] = _with_duration(result.estimate, rps)
         assessments.append(doc)
+    assessments.sort(key=lambda a: (-a["score"], a["strategy_id"]))
     if assessments:
-        best = max(assessments, key=lambda a: a["score"])
-        best["recommended"] = True
+        assessments[0]["recommended"] = True
     if not candidate.candidate_id:
         candidate.candidate_id = new_id("cnd")
     return {
@@ -613,6 +636,26 @@ def _candidate_doc(
         "attributes": candidate.attributes,
         "strategies": assessments,
     }
+
+
+def _points(
+    cls: type[Strategy], name: Literal["pros", "cons"], own: Sequence[Text], language: str
+) -> list[str]:
+    """The pros or cons of a strategy, then those of the candidate, in one language."""
+    always = points_of(cls, name)
+    texts = always.get(language) or always.get("en") or next(iter(always.values()), [])
+    return list(dict.fromkeys([*texts, *(localized(text, language) for text in own)]))
+
+
+def _with_duration(estimate: dict[str, Any], rps: float) -> dict[str, Any]:
+    """Add ``duration_s`` when the strategy gave none (FR-STR-16): the requests at the
+    per-host rate and the known bytes at :data:`TRANSFER_RATE`."""
+    requests = estimate.get("requests")
+    if "duration_s" in estimate or not isinstance(requests, int) or isinstance(requests, bool):
+        return estimate
+    size = estimate.get("bytes")
+    transfer = size / TRANSFER_RATE if isinstance(size, int) else 0.0
+    return {**estimate, "duration_s": math.ceil(requests / rps + transfer)}
 
 
 def make_candidate(

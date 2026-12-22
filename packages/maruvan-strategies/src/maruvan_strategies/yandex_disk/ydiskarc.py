@@ -21,7 +21,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from maruvan_core.context import JobContext
-from maruvan_core.tools import Tool, ToolMissing, ToolResult, find_tool, parse_version
+from maruvan_core.tools import (
+    Tool,
+    ToolMissing,
+    ToolResult,
+    ToolStatus,
+    find_tool,
+    parse_version,
+)
 
 from ..external_tools import YDISKARC
 
@@ -42,10 +49,14 @@ class Ydiskarc:
     def version(self) -> str | None:
         return self.tool.version
 
+    @staticmethod
+    def status() -> ToolStatus:
+        return find_tool(YDISKARC)
+
     @classmethod
     def require(cls) -> Ydiskarc:
         """The usable tool, or :class:`ToolMissing` (exit code 4) saying how to install it."""
-        status = find_tool(YDISKARC)
+        status = cls.status()
         if not status.usable:
             raise ToolMissing(
                 f"cloud.yandex_disk.public needs ydiskarc: {status.message}; check with "

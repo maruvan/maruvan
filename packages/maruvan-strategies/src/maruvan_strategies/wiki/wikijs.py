@@ -30,6 +30,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -469,6 +470,32 @@ class WikiJsGraphql:
             "when guests have read:source and read:history, else the rendered HTML"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Список всех страниц с метками и датами",
+            "Комментарии и файлы (ассеты)",
+        ),
+        "en": (
+            "The list of all pages with tags and dates",
+            "Comments and files (assets)",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            (
+                "Исходный текст и история — только если администратор дал гостям read:source и "
+                "read:history; иначе сохраняется отрисованный HTML"
+            ),
+            "Оформление страниц не сохраняется: для него есть web.site.http",
+        ),
+        "en": (
+            (
+                "The source and the history only when the administrator gave guests read:source "
+                "and read:history; else the rendered HTML"
+            ),
+            "The look of the pages is not saved: web.site.http does that",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.wikijs"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -484,23 +511,13 @@ class WikiJsGraphql:
     Options: ClassVar[type[BaseModel]] = WikiJsOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        if candidate.resource_type != "website.wikijs":
-            return Assessment(applicable=False, score=0.0)
-        if candidate.access.get("api") in ("disabled", "private"):
-            return Assessment(
-                applicable=False,
-                score=0.0,
-                cons=["GraphQL не отвечает без входа: остаётся веб-копия"],
-            )
+        if candidate.resource_type != "website.wikijs" or candidate.access.get("api") in (
+            "disabled",
+            "private",
+        ):
+            return Assessment(applicable=False)  # without the API only the web copy is left
         return Assessment(
-            applicable=True,
-            score=0.85,
-            pros=["Список всех страниц с метками и датами", "Комментарии и файлы (ассеты)"],
-            cons=[
-                "Исходный текст и история — только если администратор дал гостям "
-                "read:source и read:history; иначе сохраняется отрисованный HTML",
-                "Оформление страниц не сохраняется: для него есть web.site.http",
-            ],
+            applicable=True, rating=Rating(completeness=0.7, speed=0.8, reliability=0.7)
         )
 
     async def estimate(

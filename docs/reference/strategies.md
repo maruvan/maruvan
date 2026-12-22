@@ -58,6 +58,17 @@ Requirements:
 
 **Public Google Drive file or folder.** Google Drive files and folders shared by link, without signing in: the web pages of Drive without a key, or Drive API v3 with an API key and checked checksums. Google documents are exported to DOCX/XLSX/PPTX and PDF (ODF on request), exchanges in WARC, resume after a stop.
 
+Pros:
+
+- Every file of a public folder with its folders
+- Google documents are exported to DOCX/XLSX/PPTX and PDF
+- With an API key: complete listings and checked checksums
+
+Cons:
+
+- Without an API key the list of a folder comes from an undocumented web page
+- Items that need a sign-in are not saved
+
 - Version: `0.1.0`
 - Resource types: `cloud.gdrive`
 - Capabilities: `resumable`, `warc_output`
@@ -90,6 +101,15 @@ Requirements:
 
 **Public share of Nextcloud or ownCloud.** Walk a public folder of Nextcloud or ownCloud over WebDAV without an account: exchanges with PROPFIND requests in WARC, files in the folder structure, SHA1 and MD5 of the server checked, resume after a stop.
 
+Pros:
+
+- Every file of the share with its folders
+- The checksums of the server are checked
+
+Cons:
+
+- Shares with a password are not supported yet
+
 - Version: `0.1.0`
 - Resource types: `cloud.nextcloud`
 - Capabilities: `resumable`, `warc_output`
@@ -115,6 +135,16 @@ Requirements:
 
 **Public file or folder of Yandex Disk.** List a public resource over the API without authorization (answers in WARC), download its files with ydiskarc in the folder structure, compare size, MD5 and SHA-256 with the API, resume after a stop.
 
+Pros:
+
+- Every file with its folders; size, MD5 and SHA-256 are checked against the API
+- The answers of the API are kept in WARC
+
+Cons:
+
+- Needs the external program ydiskarc
+- A link to a folder inside a public folder is not supported
+
 - Version: `0.1.0`
 - Resource types: `cloud.yandex_disk`
 - Capabilities: `resumable`, `warc_output`
@@ -135,6 +165,15 @@ Requirements:
 ## cms.wordpress.api
 
 **WordPress through the REST API.** WordPress posts, pages, comments, media, authors and taxonomies through the REST API with the wparc tool: native JSONL, media files and entities for viewing.
+
+Pros:
+
+- All posts, pages, comments and media as JSON data, without the duplicates of date and tag archives
+- Faster than a web copy: a hundred records per request
+
+Cons:
+
+- The look of the pages is not saved: a web copy (web.site.http) does that
 
 - Version: `0.1.0`
 - Resource types: `website.wordpress`
@@ -159,6 +198,15 @@ Requirements:
 
 **File by URL.** Download a file by direct URL, record the exchange in WARC and check sha256.
 
+Pros:
+
+- The file is saved byte for byte, and its sha256 can be checked against a given one
+- The exchange with the server is recorded in WARC
+
+Cons:
+
+- One file only: pages and folders behind the link are not followed
+
 - Version: `0.1.0`
 - Resource types: `file`
 - Capabilities: `resumable`, `warc_output`
@@ -176,6 +224,15 @@ Requirements:
 ## import.google.takeout
 
 **Google Takeout import.** Import a Google account export from archives or an unpacked folder: files by service with checksums, Google Photos metadata, sha256 of the source archives.
+
+Pros:
+
+- Files of every Google service with checksums, the metadata of Google Photos
+- Works without the network and without access to the account
+
+Cons:
+
+- The export has to be ordered and downloaded at takeout.google.com first
 
 - Version: `0.1.0`
 - Resource types: `export.google_takeout`
@@ -195,6 +252,16 @@ Requirements:
 
 **Mail import.** Import mail from mbox, EML, EMLX, Maildir and PST files (through readpst): each message as EML, the source files whole, message entities with threads and attachments.
 
+Pros:
+
+- Reads mbox, EML, EMLX, Maildir and PST without the network
+- Messages with their threads, attachments as separate files
+
+Cons:
+
+- Needs a mail export on the disk: nothing is fetched from a mailbox
+- PST and OST need the program readpst
+
 - Version: `0.1.0`
 - Resource types: `export.mail`
 - Capabilities: `resumable`
@@ -213,6 +280,15 @@ Requirements:
 ## storage.ftp
 
 **FTP: folder or file.** Crawl folders of an anonymous FTP server: listings and files in WARC with ftp:// addresses, files in the server's folder structure, resume after a stop.
+
+Pros:
+
+- Folders and files in their structure, listings and files in WARC with ftp:// addresses
+- Resumes after a stop
+
+Cons:
+
+- Anonymous login only: FTP accounts are not supported
 
 - Version: `0.1.0`
 - Resource types: `ftp`
@@ -240,6 +316,15 @@ Requirements:
 
 **Public S3 bucket.** List a public bucket of S3, MinIO or Yandex Object Storage without a signature and download its objects: exchanges in WARC, files by key, MD5 checked against the ETag, resume after a stop.
 
+Pros:
+
+- Every key of the bucket or the prefix
+- MD5 is checked against the ETag
+
+Cons:
+
+- Only buckets that allow public listing
+
 - Version: `0.1.0`
 - Resource types: `storage.s3`
 - Capabilities: `resumable`, `warc_output`
@@ -264,6 +349,16 @@ Requirements:
 ## telegram.channel.mtproto
 
 **Telegram with an account (MTProto).** The full history of a channel, group or chat through the user's account: messages, media of any size, edits, reactions, optionally comments.
+
+Pros:
+
+- The full history: documents and media of any size, edits, reactions
+- Closed channels and groups the account is a member of; comments on posts
+
+Cons:
+
+- Needs a Telegram account: `maruvan auth login telegram` in a terminal
+- No web copy (WARC): MTProto is not HTTP
 
 - Version: `0.1.0`
 - Resource types: `telegram.channel`, `telegram.chat`, `telegram.group`
@@ -293,6 +388,16 @@ Requirements:
 
 **Telegram channel without an account (web preview).** The feed of a public channel from t.me/s/: messages, media and a web copy in WARC, without a Telegram account.
 
+Pros:
+
+- No Telegram account is needed
+- Messages, media and a web copy of the feed in one capture
+
+Cons:
+
+- No comments and no detailed reactions
+- The preview does not give big files and documents
+
 - Version: `0.1.0`
 - Resource types: `telegram.channel`
 - Capabilities: `resumable`, `warc_output`
@@ -313,6 +418,16 @@ Requirements:
 ## web.page.browser
 
 **Web page (browser recording).** Record pages in a browser: JavaScript content, lazy loading, scrolling, a screenshot and optionally PDF; WARC with a WACZ layout.
+
+Pros:
+
+- Saves what JavaScript builds, lazy loading and scrolling
+- A screenshot of the whole page, a PDF if you like
+
+Cons:
+
+- About ten times slower than an HTTP crawl
+- Saves only the pages you name and follows no links
 
 - Version: `0.1.0`
 - Resource types: `web.page`
@@ -343,6 +458,14 @@ Requirements:
 ## web.site.http
 
 **Website copy (HTTP crawl).** Crawl a website without JavaScript into WARC with a WACZ layout.
+
+Pros:
+
+- The site looks like the original and opens in a web archive viewer
+
+Cons:
+
+- Does not run JavaScript: what a script builds is not saved
 
 - Version: `0.1.0`
 - Resource types: `web.page`, `website`
@@ -395,6 +518,15 @@ Requirements:
 
 **Confluence public spaces (API).** Pages and blog posts with versions, comments and attachments through the REST API of Confluence Server, Data Center and Cloud.
 
+Pros:
+
+- Pages in their storage format with versions and authors
+- Comments, labels and attachments
+
+Cons:
+
+- The look of the pages is not saved: web.site.http does that
+
 - Version: `0.1.0`
 - Resource types: `website.confluence`
 - Capabilities: `resumable`, `warc_output`
@@ -424,6 +556,16 @@ Requirements:
 
 **DokuWiki wiki (source export).** Page sources with old revisions and media files through the export actions of DokuWiki that any reader may use.
 
+Pros:
+
+- The source of the pages and their old revisions
+- Media files, also those no page links to
+
+Cons:
+
+- The look of the pages is not saved: web.site.http does that
+- Pages hidden by hidepages or closed by the ACL are not seen
+
 - Version: `0.1.0`
 - Resource types: `website.dokuwiki`
 - Capabilities: `resumable`, `warc_output`
@@ -449,6 +591,16 @@ Requirements:
 ## wiki.mediawiki.api
 
 **MediaWiki wiki (API).** Pages with their history, uploaded files and optionally the log through the Action API; an XML dump that MediaWiki can import.
+
+Pros:
+
+- The history of edits, their authors and comments
+- The wikitext and the uploaded files with sha1 checked
+- The XML dump loads into another MediaWiki (importDump.php)
+
+Cons:
+
+- The look of the pages is not saved: web.site.http does that
 
 - Version: `0.1.0`
 - Resource types: `website.mediawiki`
@@ -478,6 +630,16 @@ Requirements:
 
 **Wiki.js wiki (GraphQL).** Pages, comments and assets of Wiki.js 2.x through GraphQL; the source and history when guests have read:source and read:history, else the rendered HTML.
 
+Pros:
+
+- The list of all pages with tags and dates
+- Comments and files (assets)
+
+Cons:
+
+- The source and the history only when the administrator gave guests read:source and read:history; else the rendered HTML
+- The look of the pages is not saved: web.site.http does that
+
 - Version: `0.1.0`
 - Resource types: `website.wikijs`
 - Capabilities: `resumable`, `warc_output`
@@ -504,6 +666,16 @@ Requirements:
 ## wiki.xwiki.api
 
 **XWiki wiki (REST API).** Pages with their source and versions, attachments and optionally objects through the XWiki REST API.
+
+Pros:
+
+- The source of the pages with versions and authors
+- The attachments of the pages
+
+Cons:
+
+- The look of the pages is not saved: web.site.http does that
+- The service pages of XWiki are saved too: the option spaces narrows it
 
 - Version: `0.1.0`
 - Resource types: `website.xwiki`

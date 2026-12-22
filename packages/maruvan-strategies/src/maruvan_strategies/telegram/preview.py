@@ -47,6 +47,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -61,6 +62,8 @@ from .parse import ChannelRef, channel_ref, parse_channel_page, parse_feed
 
 RAW_DIR = "raw/telegram_preview"
 MAX_PAGE_BYTES = 20_000_000
+FEED_PAGE = 20
+"""Messages on a page of the feed, about."""
 MAX_REQUISITE_BYTES = 50_000_000
 MAX_REDIRECTS = 5
 STREAM_LIMIT = 60.0
@@ -114,6 +117,26 @@ class TelegramChannelPreview:
             "in WARC, without a Telegram account"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Не нужна учётная запись Telegram",
+            "Сообщения, медиа и веб-копия ленты в одном снимке",
+        ),
+        "en": (
+            "No Telegram account is needed",
+            "Messages, media and a web copy of the feed in one capture",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Нет комментариев и подробных реакций",
+            "Крупные файлы и документы превью не отдаёт",
+        ),
+        "en": (
+            "No comments and no detailed reactions",
+            "The preview does not give big files and documents",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"telegram.channel"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -131,19 +154,16 @@ class TelegramChannelPreview:
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         preview = candidate.attributes.get("preview")
         if preview is False or candidate.access.get("level") == "needs_auth":
-            return Assessment(applicable=False, score=0.0)
+            return Assessment(applicable=False)
+        estimate = dict(candidate.estimate)
+        last = estimate.get("last_message_id")
+        if isinstance(last, int):
+            # pages of the feed; how many media files the messages have is not known yet
+            estimate["requests"] = -(-last // FEED_PAGE)
         return Assessment(
             applicable=True,
-            score=0.7,
-            pros=[
-                "Не нужна учётная запись Telegram",
-                "Сообщения, медиа и веб-копия ленты в одном снимке",
-            ],
-            cons=[
-                "Нет комментариев и подробных реакций",
-                "Крупные файлы и документы превью не отдаёт",
-            ],
-            estimate=dict(candidate.estimate),
+            rating=Rating(completeness=0.6, speed=0.6, reliability=0.8),
+            estimate=estimate,
         )
 
     async def estimate(
@@ -166,7 +186,7 @@ class TelegramChannelPreview:
             "channel": (feed.channel.get("title") if feed else None) or ref.name,
             "estimate": {
                 "messages": messages,
-                "pages": -(-messages // 20) if messages else None,
+                "pages": -(-messages // FEED_PAGE) if messages else None,
                 "requests": None,
                 "bytes": None,
             },

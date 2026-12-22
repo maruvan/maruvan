@@ -34,6 +34,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -50,6 +51,9 @@ SPACE_MARGIN = 1_000_000_000
 CHUNK = 1 << 20
 SKIPPED_LOG_HEADER = ("path", "reason")
 PRIVACY_WARNING = "Письма содержат персональные данные третьих лиц: храните пакет как личный архив"
+PRIVACY_WARNING_EN = (
+    "the messages hold personal data of other people: keep the package as a private archive"
+)
 ERROR_REASONS = frozenset({"unreadable", "readpst_missing", "readpst_failed", "missing"})
 
 
@@ -238,6 +242,26 @@ class ImportMail:
             "attachments"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Читает mbox, EML, EMLX, Maildir и PST без доступа к сети",
+            "Письма со связями в переписках, вложения отдельными файлами",
+        ),
+        "en": (
+            "Reads mbox, EML, EMLX, Maildir and PST without the network",
+            "Messages with their threads, attachments as separate files",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Нужен экспорт почты на диске: из почтового ящика письма не забираются",
+            "Для PST и OST нужна программа readpst",
+        ),
+        "en": (
+            "Needs a mail export on the disk: nothing is fetched from a mailbox",
+            "PST and OST need the program readpst",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"export.mail"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
     experimental: ClassVar[bool] = False
@@ -254,11 +278,12 @@ class ImportMail:
     Options: ClassVar[type[BaseModel]] = ImportMailOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        applicable = candidate.resource_type.startswith("export.mail")
+        if not candidate.resource_type.startswith("export.mail"):
+            return Assessment(applicable=False)
         return Assessment(
-            applicable=applicable,
-            score=0.9 if applicable else 0.0,
-            warnings=[PRIVACY_WARNING] if applicable else [],
+            applicable=True,
+            rating=Rating(completeness=0.95, speed=1, reliability=0.9),
+            warnings=[{"ru": PRIVACY_WARNING, "en": PRIVACY_WARNING_EN}],
         )
 
     async def estimate(
