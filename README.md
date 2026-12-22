@@ -109,8 +109,8 @@ such as windows-1251, file type filters, cut-off for endless streams, deferred r
 `maruvan auth login browser` opens a visible browser with a separate profile; you log in
 yourself and Maruvan never sees the password. TLS client certificates are added with
 `maruvan auth add client_cert` and sent only to the hosts they are bound to. A WordPress
-application password or a Google API key comes from an environment variable at run time
-and is never stored. Projects refer to credentials by name (`browser_profile:main`,
+application password or a Google API key comes from an environment variable at run time,
+is never stored and goes only to the sites you named. Projects refer to credentials by name (`browser_profile:main`,
 `client_cert:portal`, `app_password:blog`, `api_key:drive`), and captures that use them
 mask cookies in WARC.
 

@@ -182,7 +182,12 @@ Maruvan does not store it: the secret comes from the environment of each run.
 
    Or put the line into a file only you can read and set `MARUVAN_CRED_BLOG_FILE` to its
    path.
-3. Name it in the strategy options and list it in the project:
+3. Name the site it is for, once (see [Where a secret may go](#where-a-secret-may-go)):
+
+   ```bash
+   maruvan auth add app_password --label blog --host blog.example.org
+   ```
+4. Name it in the strategy options and list it in the project:
 
    ```yaml
    credentials:
@@ -210,7 +215,13 @@ listings, sizes before the run and checked checksums. Maruvan does not store the
    ```
 
    Or set `MARUVAN_CRED_DRIVE_FILE` to a file with the key.
-3. List it in the project:
+3. Name the address of the Drive API, once (see
+   [Where a secret may go](#where-a-secret-may-go)):
+
+   ```bash
+   maruvan auth add api_key --label drive --host www.googleapis.com
+   ```
+4. List it in the project:
 
    ```yaml
    credentials:
@@ -222,6 +233,34 @@ listings, sizes before the run and checked checksums. Maruvan does not store the
 
 The key goes to Google as the `key=` query parameter and is masked in WARC and messages.
 When the variable is not set, `maruvan run` exits with code 4 and names the variable.
+
+## Where a secret may go
+
+An application password or an API key is sent only to the sites you named (development
+version of 0.2). Do it once for each secret:
+
+```bash
+maruvan auth add app_password --label blog --host blog.example.org
+```
+
+A project file names a credential and a site, and it may come from somebody else: an agent,
+a colleague, an [imported package](../reference/cli.md#maruvan-import). Without this step a
+project could send your password to a site of its own.
+
+- **Not named yet, or another site**: the run exits with code 4, prints the command and
+  sends nothing. Check the site in the message before you run the command.
+- **Several sites**: repeat `--host`. `*.example.org` means all subdomains of
+  `example.org`, without `example.org` itself. To change the list, add `--replace`.
+- **Only for some strategies**: `--strategy cms.wordpress.api` keeps the credential to that
+  strategy. `maruvan auth login` takes it too.
+- **The certificate of the site is checked.** The secret is not sent when the project has
+  `network.tls_verify: false`. For a site with a private CA, set `network.ca_bundle` to its
+  certificate, a file outside the storage.
+- **A browser profile** is not used when the project turns the certificate check off and
+  also sends its requests through `network.proxy` or `network.host_overrides`: that server
+  could read the cookies of your login.
+- **`${MARUVAN_CRED_…}` in a project file** is an error. Other variables can be read: look
+  through a project file of somebody else before you run it.
 
 ## Secret headers
 
@@ -256,16 +295,17 @@ maruvan auth list
 ```
 
 `maruvan auth list` shows browser profiles, client certificates and Telegram sessions with
-their non-secret details (hosts, expiry, dates), never the secrets. Application passwords and API keys live
-in the environment, so it does not show them.
+their non-secret details (hosts, expiry, dates), never the secrets. For application
+passwords and API keys it shows the sites and the variable with the secret, not its value.
 
 ```bash
 maruvan auth logout browser_profile:work
 ```
 
 `maruvan auth logout` deletes a profile with its login, or a certificate, from this
-computer. It accepts `browser_profile:NAME`, `client_cert:NAME` or a bare profile name. It
-does not end the session on the site: log out on the site first if that matters.
+computer. It accepts `KIND:NAME` or a bare profile name. It does not end the session on the
+site: log out on the site first if that matters. For an application password or an API key it
+deletes the named sites.
 
 ```bash
 maruvan auth logout telegram:main

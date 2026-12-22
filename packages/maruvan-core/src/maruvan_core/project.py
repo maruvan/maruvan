@@ -8,7 +8,8 @@ Rules (spec section 5.5, ADR-0011):
   selected strategy; unknown fields are errors except ``x-*``;
 * secrets are not allowed in the file: credentials are referenced by name;
 * ``${VAR}`` and ``${VAR:-default}`` are substituted in string values, except in ``kind``,
-  ``id`` and ``name``; a capture keeps the file as written, without substitution.
+  ``id`` and ``name``; a capture keeps the file as written, without substitution. The
+  variables with the secrets of credentials are not available to it.
 """
 
 from __future__ import annotations
@@ -65,6 +66,9 @@ _SECRET_KEYS = frozenset(
 )
 _ENV_PATTERN = re.compile(r"\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 _NO_SUBSTITUTION_KEYS = frozenset({"kind", "id", "name"})
+_CREDENTIAL_VARIABLES = ("MARUVAN_CRED_", "MARUVAN_TG_")
+"""Variables with the secrets of credentials: ``${VAR}`` would put them into a URL or a header
+of any site the project names (FR-AUTH-11)."""
 
 
 @dataclass(frozen=True)
@@ -312,6 +316,20 @@ def _check_secrets(project: ProjectFile) -> list[Problem]:
         elif isinstance(value, list):
             for index, item in enumerate(value):
                 walk(item, (*path, index))
+        elif isinstance(value, str):
+            for match in _ENV_PATTERN.finditer(value):
+                # Windows takes the name in any case
+                if (match.group(1) or "").upper().startswith(_CREDENTIAL_VARIABLES):
+                    line, column = project.position(path)
+                    problems.append(
+                        Problem(
+                            f"{match.group(1)} is the secret of a credential, and a project file "
+                            "cannot read it: list the credential in `credentials` (FR-AUTH-11)",
+                            _format_path(path),
+                            line,
+                            column,
+                        )
+                    )
 
     walk(project.data, ())
     return problems

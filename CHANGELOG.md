@@ -9,6 +9,9 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **`--strategy` in `maruvan auth add` and `auth login`** (FR-AUTH-11) keeps a credential of any
+  kind to the named strategies. `auth list` and `auth logout` know application passwords and
+  API keys: their sites and the variable with the secret, never its value.
 - **`maruvan import`** (FR-IMP-06) brings captures of another computer into the storage: the
   BagIt ZIP files of `maruvan export --format bagit`, capture folders copied as they are, or
   folders with them. A capture goes into the project with the same id, or a project is made
@@ -222,6 +225,18 @@ All notable changes to Maruvan are recorded here. The format follows
 - `/maruvan:archive-search QUERY` in the Claude Code plugin (FR-AGT-30): searches the
   captures with the `search` tool and reads a result with `get_entity`. It may call only
   tools that read.
+
+### Changed
+
+- **Application passwords and API keys go only to the sites the user named** (FR-AUTH-11,
+  ADR-0033). **Action needed once for each secret after the update**, or runs that use it exit
+  with code 4 and print the command: `maruvan auth add app_password --label NAME --host HOST`,
+  for a Google key `maruvan auth add api_key --label NAME --host www.googleapis.com`. Before,
+  a project file of somebody else could name `app_password:NAME` and a site of its own, and
+  got the login. Such a secret is also not sent with `network.tls_verify: false` or with a
+  `network.ca_bundle` inside the storage; a browser profile is not used when the project turns
+  the certificate check off and sends its requests through a proxy or to fixed addresses; and
+  `${MARUVAN_CRED_…}` and `${MARUVAN_TG_…}` in a project file are errors.
 
 ### Fixed
 

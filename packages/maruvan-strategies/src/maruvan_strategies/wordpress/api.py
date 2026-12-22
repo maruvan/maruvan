@@ -287,7 +287,7 @@ class CmsWordpressApi:
             raise UsageError(
                 f"an application password is sent only over HTTPS: the target is {site.origin}"
             )
-        return ctx.credentials.app_password(opts.app_password)
+        return ctx.credentials.app_password(opts.app_password, site.host)
 
     async def run(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel

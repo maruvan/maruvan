@@ -133,6 +133,9 @@ In the development version already:
 - **Pause and resume of jobs**: `maruvan jobs pause` and `jobs resume`, and
   `jobs cancel --discard` sends the partial capture to the trash. See
   [Command line](reference/cli.md#maruvan-jobs-pause).
+- **Secrets bound to sites**: an application password or an API key goes only to the hosts
+  named with `maruvan auth add`, whatever a project file says. See
+  [Logins](guides/logins-and-certificates.md#where-a-secret-may-go).
 - **Importing captures** of another computer: `maruvan import` checks the BagIt ZIP of an
   export, or a copied capture folder, and puts the capture into the project with its id. See
   [Command line](reference/cli.md#maruvan-import).

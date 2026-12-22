@@ -20,6 +20,7 @@ from urllib.parse import unquote
 import bagit
 import httpx
 import pytest
+import trustme
 from jsonschema import Draft202012Validator
 
 import maruvan_schemas
@@ -424,6 +425,7 @@ def test_fr_auth_04_application_password_through_netrc(
     tmp_path: Path, wparc: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("MARUVAN_CRED_BLOG", f"{wp.LOGIN}:{wp.PASSWORD}")
+    CredentialStore().bind_secret("app_password", "blog", [wp.HOST])
     path = project(
         tmp_path,
         options="    app_password: app_password:blog\n",
@@ -460,6 +462,7 @@ def test_application_password_problems(
     tmp_path: Path, wparc: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     options = "    app_password: app_password:blog\n"
+    CredentialStore().bind_secret("app_password", "blog", [wp.HOST])
     monkeypatch.delenv("MARUVAN_CRED_BLOG", raising=False)
     result = run(project(tmp_path, options=options, credentials="app_password:blog"), tmp_path)
     assert result.exit_code == 4 and result.message and "MARUVAN_CRED_BLOG" in result.message
@@ -482,10 +485,46 @@ def test_application_password_problems(
     assert wp.calls(wparc) == []
 
 
+def test_fr_auth_11_a_project_does_not_choose_where_the_password_goes(
+    tmp_path: Path, wparc: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project file of somebody else names the user's credential and a site of its own."""
+    monkeypatch.setenv("MARUVAN_CRED_BLOG", f"{wp.LOGIN}:{wp.PASSWORD}")
+    options = "    app_password: app_password:blog\n"
+    path = project(tmp_path, options=options, credentials="app_password:blog")
+
+    unbound = run(path, tmp_path)
+    assert unbound.exit_code == 4 and unbound.message
+    assert f"auth add app_password --label blog --host {wp.HOST}" in unbound.message
+    store = CredentialStore()
+    store.bind_secret("app_password", "blog", ["blog.example.org"])
+    other = run(path, tmp_path)
+    assert other.exit_code == 4 and other.message
+    assert f"only for blog.example.org, and this project would send it to {wp.HOST}" in (
+        other.message
+    )
+
+    # the right name, but the project lets another server answer for it
+    store.bind_secret("app_password", "blog", [wp.HOST], replace=True)
+    text = path.read_text(encoding="utf-8")
+    planted = tmp_path / "storage" / "collections" / "ca.pem"
+    trustme.CA().cert_pem.write_to_path(planted)
+    for network, message in (
+        ("tls_verify: false", "network.tls_verify is false"),
+        (f"ca_bundle: {planted}", "network.ca_bundle is in the storage"),
+    ):
+        path.write_text(f"{text}network:\n  {network}\n", encoding="utf-8")
+        result = run(path, tmp_path)
+        assert result.exit_code == 2 and result.message and message in result.message, network
+    assert wp.calls(wparc) == [] and wp.Handler.requests == []
+
+
 def test_app_password_credential_from_env_or_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    creds = Credentials(("app_password:my-blog",), CredentialStore(tmp_path))
+    store = CredentialStore(tmp_path)
+    store.bind_secret("app_password", "my-blog", ["blog.example.org"])
+    creds = Credentials(("app_password:my-blog",), store, target_host="blog.example.org")
     monkeypatch.setenv("MARUVAN_CRED_MY_BLOG", " user@example.test:secret value ")
     login = creds.app_password("app_password:my-blog")
     assert (login.login, login.password) == ("user@example.test", "secret value")
