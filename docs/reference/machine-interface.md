@@ -62,7 +62,7 @@ may be added; ignore the ones you do not know.
 
 | Event | Meaning | Notable fields |
 |---|---|---|
-| `progress` | Work advanced | `phase`, `done`, `total`, `bytes`, `current` |
+| `progress` | Work advanced. A capture that runs sends one at least every 2 seconds: when its strategy says nothing for that long, the last progress comes again with `data.repeat` (not during a `wait` or the state `waiting`) (FR-STR-17) | `phase`, `done`, `total`, `bytes`, `current` |
 | `warning` | Something to look at; the run goes on | `message` |
 | `error` | An item or the run failed | `message` |
 | `wait` | A pause: `Retry-After`, a lagging wiki database, a reconnect, low memory, a disk below its reserve (then also `state` `waiting`, and `running` when the capture goes on) | `seconds` (required) |

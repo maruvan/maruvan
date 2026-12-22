@@ -8,6 +8,7 @@ workers build on the same steps later.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import gzip
 import hashlib
@@ -15,7 +16,7 @@ import json
 import math
 import os
 import platform
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -43,7 +44,7 @@ from .errors import (
     Unavailable,
     UsageError,
 )
-from .events import Emitter, utc_now
+from .events import Emitter, ProgressKeeper, utc_now
 from .exitcodes import ExitCode
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
@@ -623,7 +624,9 @@ async def _run(
             )
             try:
                 await guard.wait(now=True)  # a capture does not start on a full disk
-                output = await strategy.run(ctx, candidate, options)
+                output = await _run_with_progress(
+                    request.events, strategy.run(ctx, candidate, options)
+                )
             except BaseException as exc:
                 if ctx.recorder is not None:
                     ctx.recorder.close()
@@ -738,6 +741,19 @@ async def _run(
         project_dir,
         stopped_by_limit=reached,
     )
+
+
+async def _run_with_progress(events: Emitter, run: Awaitable[RunOutput]) -> RunOutput:
+    """The run of a strategy, with its progress repeated while it says nothing (FR-STR-17)."""
+    keeper = ProgressKeeper(events)
+    with events.tapped(keeper):
+        ticking = asyncio.create_task(keeper.run())
+        try:
+            return await run
+        finally:
+            ticking.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await ticking
 
 
 def _stored_captures(request: RunRequest, data: Mapping[str, Any]) -> Path | None:
