@@ -67,10 +67,9 @@ ODT, ODS and ODP. Google Forms and Sites have no file to export: they are listed
 - Without a key (the default) the folder list comes from a Drive web page: no sizes in the
   estimate and no checksums. Say so when you report the result.
 - With a Google API key the listing is complete, sizes are known before the run and Drive
-  checksums are checked. The user creates the key in Google Cloud and sets it themselves:
-  the project lists `api_key:NAME` in `credentials`, and the user exports
-  `MARUVAN_CRED_<NAME>` with the key before the run and binds it once to
-  the address of the Drive API (see `credentials.md`). Never write the key into the project,
+  checksums are checked. The user creates the key in Google Cloud and adds it themselves, once,
+  with `maruvan auth add api_key` for the address of the Drive API (see `credentials.md`); the
+  project lists `api_key:NAME` in `credentials`. Never write the key into the project,
   `--set`, a URL or an environment variable yourself.
 - Exit code 3 with "download quota": Google limits downloads of popular files for a day.
   Tell the user to run the same command later; saved files are not fetched again.

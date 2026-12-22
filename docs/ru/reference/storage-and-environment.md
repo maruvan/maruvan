@@ -206,8 +206,15 @@ Maruvan, не открывается: команды, которым он нуж
 credentials/
 ├── browser_profiles/<name>/     browser profile with a login (browser_profile:<name>)
 ├── client_certs/<name>/         PEM certificate and key (client_cert:<name>)
-└── telegram/<name>/             Telegram session and API keys (telegram:<name>)
+├── telegram/<name>/             Telegram session and API keys (telegram:<name>)
+├── app_passwords/<name>/        sites of an application password (app_password:<name>)
+└── api_keys/<name>/             sites of an API key (api_key:<name>)
 ```
+
+Пароля приложения, API-ключа и парольной фразы ключа сертификата в этих папках нет:
+`maruvan auth add` сохраняет их
+в [хранилище секретов системы](../guides/logins-and-certificates.md#хранилище-секретов-системы)
+под именами вроде `maruvan/app_password:blog` (версия 0.2 в разработке).
 
 Управляйте ими только через `maruvan auth`: см.
 [Вход в аккаунты и клиентские сертификаты](../guides/logins-and-certificates.md).
@@ -246,7 +253,7 @@ tools/
 | `MARUVAN_UV` | Исполняемый файл uv, который запускает `maruvan tools install`; по умолчанию `uv` в `PATH` |
 | `MARUVAN_PACING_FILE` | Файл очереди хостов, общей для процессов Maruvan (FR-NET-15); по умолчанию `pacing.sqlite` в папке кэша. Пустое значение: каждый процесс соблюдает скорость сам |
 | `MARUVAN_MIN_FREE_SPACE` | Свободное место, которое снимок держит на диске своего пакета, например `2GB`; ниже него снимок встаёт на паузу (FR-JOB-09). По умолчанию большее из 5 ГБ и 5% диска; `0` выключает проверку |
-| `MARUVAN_CRED_<NAME>` | Секрет учётных данных: парольная фраза зашифрованного ключа `client_cert:<name>`, `LOGIN:PASSWORD` для `app_password:<name>` или ключ `api_key:<name>`. Имя переводится в верхний регистр, а символы, кроме `A–Z` и `0–9`, заменяются на `_`: `client_cert:portal-2` читает `MARUVAN_CRED_PORTAL_2` |
+| `MARUVAN_CRED_<NAME>` | Секрет учётных данных вместо того, что лежит в хранилище секретов системы: парольная фраза зашифрованного ключа `client_cert:<name>`, `LOGIN:PASSWORD` для `app_password:<name>` или ключ `api_key:<name>`. Имя переводится в верхний регистр, а символы, кроме `A–Z` и `0–9`, заменяются на `_`: `client_cert:portal-2` читает `MARUVAN_CRED_PORTAL_2` |
 | `MARUVAN_CRED_<NAME>_FILE` | Путь к файлу с секретом `app_password:<name>` или `api_key:<name>`; используется, когда `MARUVAN_CRED_<NAME>` не задана |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | Ключи приложения Telegram, которые `maruvan auth login telegram` использует вместо того, чтобы спрашивать их |
 | `MARUVAN_JOB_ID`, `MARUVAN_JOB_OWNER` | Внутренние: их задают [MCP-сервер](mcp.md) и [`maruvan worker`](cli.md#maruvan-worker) для запусков, которые они начинают, чтобы запуск записал в каталог выбранное ими задание. Не задавайте их сами |

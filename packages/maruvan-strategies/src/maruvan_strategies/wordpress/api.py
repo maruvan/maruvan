@@ -100,8 +100,9 @@ class CmsWordpressApiOptions(BaseModel):
         description=(
             "Login with a WordPress application password for data that is closed to "
             "anonymous readers: a reference app_password:NAME, also listed in credentials. "
-            "The secret LOGIN:PASSWORD comes from the environment variable MARUVAN_CRED_NAME "
-            "and never goes into the project. HTTPS only."
+            "The secret comes from the OS keyring, where `maruvan auth add app_password` "
+            "saves it, or as LOGIN:PASSWORD from the environment variable MARUVAN_CRED_NAME; "
+            "it never goes into the project. HTTPS only."
         ),
     )
 

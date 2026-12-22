@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Annotated, Any, cast
 
 import typer
 
-from maruvan_core import PROJECT_FORMATS, __version__
+from maruvan_core import PROJECT_FORMATS, __version__, secretstore
 from maruvan_core.annotations import export_annotations, find_target, target_filter
 from maruvan_core.batch import (
     BatchEstimate,
@@ -2925,7 +2925,7 @@ def _drop_telegram_session(store: CredentialStore, session: TelegramSession) -> 
 
 @auth_app.command("add")
 def auth_add(
-    kind: Annotated[str, typer.Argument(help="What to add: client_cert, app_password or api_key.")],
+    kind: Annotated[str, typer.Argument(help="What to add: app_password, api_key or client_cert.")],
     label: Annotated[
         str,
         typer.Option("--label", help="Name: the project refers to it as KIND:NAME."),
@@ -2951,17 +2951,36 @@ def auth_add(
         ),
     ] = None,
     replace: Annotated[bool, typer.Option("--replace", help="Replace an existing one.")] = False,
+    secret_stdin: Annotated[
+        bool,
+        typer.Option(
+            "--secret-stdin",
+            help="Read the secret from stdin instead of asking, such as from a password manager.",
+        ),
+    ] = False,
+    no_keyring: Annotated[
+        bool,
+        typer.Option(
+            "--no-keyring",
+            help="Do not keep the secret in the OS keyring, and delete one kept there earlier.",
+        ),
+    ] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Add a TLS client certificate (ADR-0021), or name the sites that an application
-    password or an API key may be sent to (FR-AUTH-11).
+    """Add an application password or an API key with the sites it may be sent to, or a TLS
+    client certificate (ADR-0021).
+
+    The secret is typed here, in your own terminal, and is kept in the keyring of the
+    operating system (FR-AUTH-02), never in a project or a capture. MARUVAN_CRED_<NAME> in
+    the environment of a run wins over the keyring.
+
+    app_password, api_key: only the --host sites get the secret, whatever a project says
+    (FR-AUTH-11). Without a terminal, with --json or with Enter instead of the secret only
+    the sites are saved: then set MARUVAN_CRED_<NAME> for each run.
 
     client_cert: the certificate and key are copied into a folder only your OS user can open
-    and are sent only to the --host sites. The passphrase of an encrypted key is not stored:
-    set MARUVAN_CRED_<NAME> for each run (you are asked for it here only to check the key).
-
-    app_password, api_key: the secret is not asked for and not stored: it comes from
-    MARUVAN_CRED_<NAME> in each run. Only the --host sites get it, whatever a project says.
+    and are sent only to the --host sites. The passphrase of an encrypted key goes to the
+    keyring.
     """
     kind = kind.replace("-", "_")
     try:
@@ -2975,8 +2994,8 @@ def auth_add(
         if kind != CLIENT_CERT:
             if cert is not None or key is not None:
                 raise UsageError(f"--cert and --key are for client_cert, not for {kind}")
-            binding = CredentialStore().bind_secret(
-                kind, name, hosts or [], kept_to, replace=replace
+            binding = _add_secret(
+                kind, name, hosts or [], kept_to, replace, secret_stdin, no_keyring, json_output
             )
             _tell_binding(binding, json_output)
             return
@@ -2985,21 +3004,44 @@ def auth_add(
         store = CredentialStore()
         probe = store.client_cert(name)
         key_text = (key or cert).read_bytes() if (key or cert).is_file() else b""
-        asked = False
-        if b"ENCRYPTED" in key_text and probe.password_env not in os.environ:
-            if not sys.stdin.isatty():
+        passphrase = None
+        save = False
+        if b"ENCRYPTED" in key_text and (secret_stdin or probe.password_env not in os.environ):
+            if not secret_stdin and not sys.stdin.isatty():
                 raise UsageError(
                     f"the key is encrypted: set {probe.password_env} to its passphrase"
                 )
-            os.environ[probe.password_env] = typer.prompt("Key passphrase", hide_input=True)
-            asked = True
-        try:
-            added = store.add_client_cert(name, cert, key, list(hosts or []), replace=replace)
-            if kept_to:
-                added.update_info(strategies=kept_to)
-        finally:
-            if asked:
-                os.environ.pop(probe.password_env, None)
+            place = _keyring_place(probe.password_env, secret_stdin, no_keyring)
+            save = place is not None
+            passphrase = (
+                _secret_from_stdin()
+                if secret_stdin
+                else str(
+                    typer.prompt(
+                        "Key passphrase" + (f" (kept in {place})" if place else ""),
+                        hide_input=True,
+                        err=True,
+                    )
+                )
+            )
+        elif secret_stdin:
+            raise UsageError(
+                "--secret-stdin is the passphrase of an encrypted key; this is not one"
+            )
+        added = store.add_client_cert(
+            name,
+            cert,
+            key,
+            list(hosts or []),
+            replace=replace,
+            passphrase=passphrase,
+            save_passphrase=save,
+        )
+        if kept_to:
+            added.update_info(strategies=kept_to)
+    except (KeyboardInterrupt, typer.Abort):
+        typer.echo("interrupted; nothing was saved", err=True)
+        raise typer.Exit(130) from None
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     document = {
@@ -3015,19 +3057,112 @@ def auth_add(
         f"add to the project file:\n  credentials: [{added.ref}]",
         err=True,
     )
-    if document.get("passphrase_env"):
+    if document["passphrase_in"] == "environment":
         typer.echo(f"the key is encrypted: set {added.password_env} for each run", err=True)
     typer.echo(f"saved: {added.ref}")
 
 
+def _keyring_place(variable: str, required: bool, no_keyring: bool) -> str | None:
+    """The OS keyring in words, or ``None`` when the secret is not to be kept there.
+
+    Asked before the secret, so that nobody types one that cannot be saved.
+    """
+    if no_keyring:
+        return None
+    try:
+        return secretstore.keyring_name()
+    except secretstore.KeyringUnavailable as exc:
+        if required:
+            raise
+        typer.echo(f"{exc}: the secret is not saved; set {variable} for each run", err=True)
+        return None
+
+
+def _secret_from_stdin() -> str:
+    """One line from stdin (``--secret-stdin``)."""
+    lines = sys.stdin.read().splitlines()
+    if len(lines) != 1 or not lines[0].strip():
+        raise UsageError("--secret-stdin needs the secret as one line on stdin")
+    return lines[0]
+
+
+def _add_secret(
+    kind: str,
+    name: str,
+    hosts: list[str],
+    strategies: list[str],
+    replace: bool,
+    secret_stdin: bool,
+    no_keyring: bool,
+    json_output: bool,
+) -> SecretBinding:
+    """``auth add app_password`` and ``api_key``: the sites, then the secret for the keyring."""
+    if secret_stdin and no_keyring:
+        raise UsageError("--secret-stdin saves the secret in the OS keyring: drop --no-keyring")
+    store = CredentialStore()
+    bound = store.check_binding(kind, name, hosts, replace=replace)
+    binding = store.secret(kind, name)
+    secret = None
+    asked = False
+    if secret_stdin:
+        _keyring_place(binding.secret_env, True, False)
+        secret = _secret_from_stdin()
+    elif not json_output and _interactive():
+        place = _keyring_place(binding.secret_env, False, no_keyring)
+        if place is not None:
+            secret = _type_secret(binding, bound, place)
+            asked = True
+    return store.bind_secret(
+        kind,
+        name,
+        hosts,
+        strategies,
+        replace=replace,
+        secret=secret,
+        keep_secret=asked,
+        forget_secret=no_keyring,
+    )
+
+
+def _type_secret(binding: SecretBinding, hosts: list[str], place: str) -> str | None:
+    """The secret typed at the terminal; ``None`` after Enter: leave it as it is."""
+    kept = binding.describe()["secret_in"] == secretstore.STORE
+    otherwise = (
+        f"Enter keeps the one saved earlier and lets runs send it to {', '.join(hosts)}"
+        if kept
+        else f"Enter saves only the sites, and you set {binding.secret_env} for each run"
+    )
+    typer.echo(f"The secret is kept in {place}. {otherwise}.", err=True)
+    if binding.kind != APP_PASSWORD:
+        key = str(
+            typer.prompt("API key", default="", show_default=False, hide_input=True, err=True)
+        )
+        return key.strip() or None
+    login = str(typer.prompt("Login", default="", show_default=False, err=True)).strip()
+    if not login:
+        return None
+    if ":" in login:
+        raise UsageError("a login has no colon in it: type the password at the next prompt")
+    return f"{login}:{typer.prompt('Application password', hide_input=True, err=True)}"
+
+
 def _tell_binding(binding: SecretBinding, json_output: bool) -> None:
+    document = {**binding.describe(), "project": {"credentials": [binding.ref]}}
     if json_output:
-        _print_json({**binding.describe(), "project": {"credentials": [binding.ref]}})
+        _print_json(document)
         return
     what = "LOGIN:PASSWORD" if binding.kind == APP_PASSWORD else "the key"
+    variable = binding.secret_env
+    if document["secret_in"] == secretstore.STORE:
+        where = "it is in the OS keyring" + (
+            f", but {variable} is set in this shell and wins over it"
+            if os.environ.get(variable)
+            else ""
+        )
+    else:
+        where = f"it is not saved: set {variable} to {what} for each run"
     typer.echo(
-        f"the secret goes only to: {', '.join(binding.hosts)}\n"
-        f"it is not stored: set {binding.secret_env} to {what} for each run\n"
+        f"the secret goes only to: {', '.join(binding.hosts)}\n{where}\n"
         f"add to the project file:\n  credentials: [{binding.ref}]",
         err=True,
     )
@@ -3037,7 +3172,8 @@ def _tell_binding(binding: SecretBinding, json_output: bool) -> None:
 @auth_app.command("list")
 def auth_list(json_output: JsonOption = False) -> None:
     """List credentials of this computer: browser profiles, client certificates, Telegram
-    sessions, and the sites of application passwords and API keys, never their secrets."""
+    sessions, and the sites of application passwords and API keys: where a secret is, never
+    the secret."""
     store = CredentialStore()
     items = (
         [p.describe() for p in store.browser_profiles()]
@@ -3060,7 +3196,9 @@ def auth_list(json_output: JsonOption = False) -> None:
             continue
         hosts = ", ".join(item["hosts"])
         if item["kind"] in SECRET_KINDS:
-            typer.echo(f"{item['credential']}  secret in {item['secret_env']}  {hosts}{only}")
+            kept = item["secret_in"] == secretstore.STORE
+            where = "the OS keyring" if kept else item["secret_env"]
+            typer.echo(f"{item['credential']}  secret in {where}  {hosts}{only}")
             continue
         if item["kind"] == CLIENT_CERT:
             typer.echo(
@@ -3095,8 +3233,9 @@ def auth_logout(
     ] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Delete a browser profile with its login, a client certificate, a Telegram session or
-    the sites of an application password or an API key from this computer.
+    """Delete a browser profile with its login, a client certificate, a Telegram session, or
+    an application password or an API key with its sites from this computer. What is in the OS
+    keyring is deleted there.
 
     A Telegram session is ended on Telegram's side first (FR-AUTH-06). The session of a
     browser profile on the site is not ended: log out on the site first if it matters.

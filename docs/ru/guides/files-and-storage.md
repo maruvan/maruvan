@@ -306,8 +306,8 @@ strategy:
   API, поэтому Google может их изменить.
 - **`api_key`, с API-ключом Google.** Drive API v3 даёт полные списки с размерами,
   а Maruvan проверяет MD5, SHA-1 и SHA-256, которые сообщает Drive. Создайте ключ в Google
-  Cloud, укажите `api_key:NAME` в `credentials` и задайте `MARUVAN_CRED_<NAME>` перед
-  запуском; см. [руководство по входу](logins-and-certificates.md#api-ключи). В WARC ключ
+  Cloud, добавьте его командой `maruvan auth add api_key` и укажите `api_key:NAME`
+  в `credentials`; см. [руководство по входу](logins-and-certificates.md#api-ключи). В WARC ключ
   маскируется.
 
 Документы Google выгружаются в файлы: Docs — в DOCX и PDF, Sheets — в XLSX и PDF, Slides —

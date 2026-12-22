@@ -9,6 +9,13 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Secrets in the OS keyring** (FR-AUTH-02, ADR-0034): `maruvan auth add` asks for an
+  application password or an API key at the terminal and keeps it in the macOS Keychain, the
+  Windows Credential Manager or the Secret Service of a Linux desktop, so runs, `maruvan
+  worker` and the MCP server need no variables. `MARUVAN_CRED_<NAME>` works as before and wins
+  over the keyring. `--secret-stdin` takes the secret from a password manager, `--no-keyring`
+  keeps it out, `auth list` shows where it is, and `auth logout` deletes it. A saved secret does
+  not follow to a new site without the user's yes in the terminal. New dependency: `keyring`.
 - **A recommendation by criteria** (FR-STR-04): strategies are rated by completeness, access,
   reliability and speed, and the score comes from these. `maruvan detect --json` shows the
   `rating` and lists the strategies of a candidate from the best one. What is not installed on
@@ -282,6 +289,8 @@ All notable changes to Maruvan are recorded here. The format follows
   `network.ca_bundle` inside the storage; a browser profile is not used when the project turns
   the certificate check off and sends its requests through a proxy or to fixed addresses; and
   `${MARUVAN_CRED_…}` and `${MARUVAN_TG_…}` in a project file are errors.
+- `maruvan auth add client_cert` keeps the passphrase of an encrypted key that you type in the
+  OS keyring (FR-AUTH-02). Before, it only checked the key with it; `--no-keyring` does that.
 
 ### Fixed
 

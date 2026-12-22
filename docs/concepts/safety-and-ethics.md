@@ -76,8 +76,10 @@ fixtures (FR-AUTH-04).
   whatever the project file says ([ADR-0033](../adr/0033-credential-binding.md), in Russian).
 - **You type passwords yourself.** `maruvan auth login browser` opens a visible browser;
   Maruvan never sees the password. The passphrase of an encrypted client key, a
-  WordPress application password and an API key are not stored: they come from
-  `MARUVAN_CRED_<NAME>` at run time.
+  WordPress application password and an API key are typed at the prompt of
+  `maruvan auth add` and kept in the keyring of the operating system
+  ([ADR-0034](../adr/0034-os-keyring.md), in Russian), or come from `MARUVAN_CRED_<NAME>` at
+  run time.
 - **URL masking.** Secret query parameters (`access_token`, `key`, `token`, `api_key`,
   `apikey`), URL passwords and the hash of Telegram invite links (`t.me/+…`,
   `t.me/joinchat/…`) become `<masked>` in WARC target URIs, URL headers

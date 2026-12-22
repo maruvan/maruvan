@@ -860,9 +860,9 @@ API v3 и на живом ключе не проверялся.
    - частота по умолчанию 1 запрос в секунду (`Crawl-delay: 1` в robots.txt Google).
 2. **Режим `api_key` — Drive API v3 с ключом API.** Ключ создаёт пользователь в Google
    Cloud (включив Drive API). В проекте он не хранится: `credentials` перечисляет ссылку
-   `api_key:NAME`, значение берётся из переменной окружения `MARUVAN_CRED_<NAME>` или из
-   файла, указанного в `MARUVAN_CRED_<NAME>_FILE` (ADR-0018). Пустая переменная — код 4
-   с именем переменной; ключ, который Google отвергает, — код 2. В сообщениях, журналах и
+   `api_key:NAME`, значение берётся из переменной окружения `MARUVAN_CRED_<NAME>`, из
+   файла, указанного в `MARUVAN_CRED_<NAME>_FILE`, или из хранилища секретов ОС (ADR-0034).
+   Если ключа нигде нет — код 4 с командой и именем переменной; ключ, который Google отвергает, — код 2. В сообщениях, журналах и
    WARC ключа нет: параметр `key=` маскируется (FR-REC-02).
    - метаданные — `files.get`; листинг — `files.list` с `q='<id>' in parents and
      trashed=false`, `pageSize=1000`, `orderBy=folder,name`, `supportsAllDrives=true`,

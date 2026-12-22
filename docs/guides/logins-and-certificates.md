@@ -15,9 +15,10 @@ Maruvan go further:
 - an **API key**, such as a Google API key for `cloud.gdrive.public`.
 
 Profiles, certificates and Telegram sessions live on this computer, in folders that only
-your OS user can open (mode 0700). Application passwords and API keys are not stored at all: they come from an
-environment variable at run time. Project files refer to credentials by name, as `kind:name`; secrets
-never go into project files, logs, WARC or packages.
+your OS user can open (mode 0700). Application passwords, API keys and the passphrases of
+certificate keys are kept in [the keyring of your system](#the-keyring-of-your-system), or
+come from an environment variable at run time. Project files refer to credentials by name, as
+`kind:name`; secrets never go into project files, logs, WARC or packages.
 
 ## The rules
 
@@ -110,14 +111,10 @@ maruvan auth add client_cert --label portal --cert portal.pem --key portal-key.p
 The pair is checked and copied into the credentials folder. The certificate is sent only to
 its hosts, even if another server asks for it.
 
-An encrypted key keeps its passphrase out of Maruvan. The command asks for it once to check
-the key. For each run, set the variable `MARUVAN_CRED_<NAME>`, where `<NAME>` is the label
-in upper case with other characters replaced by `_`. Read it without echo, so it stays
-out of the shell history:
-
-```bash
-read -rs MARUVAN_CRED_PORTAL && export MARUVAN_CRED_PORTAL
-```
+For an encrypted key the command asks for its passphrase, checks the key and keeps the
+passphrase in [the keyring of your system](#the-keyring-of-your-system) (development version
+of 0.2). With `--no-keyring` it only checks the key, and you set
+[a variable](#without-the-keyring) for each run.
 
 List the certificate in the project:
 
@@ -167,27 +164,20 @@ See [Telegram](telegram.md#with-your-account-telegramchannelmtproto).
 
 `cms.wordpress.api` can read data that is closed to anonymous readers with an application
 password of a WordPress account (Users → Profile → Application Passwords in WordPress).
-Maruvan does not store it: the secret comes from the environment of each run.
 
 1. Create the application password for a separate account with the least role that can
    read what you need. The run warns about this, since wparc gets all the rights of the
    account.
-2. Before the run, put `LOGIN:PASSWORD` into the variable `MARUVAN_CRED_<NAME>`, where
-   `<NAME>` is the name in upper case with other characters replaced by `_`. Read it
-   without echo:
-
-   ```bash
-   read -rs MARUVAN_CRED_BLOG && export MARUVAN_CRED_BLOG
-   ```
-
-   Or put the line into a file only you can read and set `MARUVAN_CRED_BLOG_FILE` to its
-   path.
-3. Name the site it is for, once (see [Where a secret may go](#where-a-secret-may-go)):
+2. Add it once, in your own terminal, with the site it is for (see
+   [Where a secret may go](#where-a-secret-may-go)):
 
    ```bash
    maruvan auth add app_password --label blog --host blog.example.org
    ```
-4. Name it in the strategy options and list it in the project:
+
+   Type the login and the password when it asks; the password is not shown. It is kept in
+   [the keyring of your system](#the-keyring-of-your-system).
+3. Name it in the strategy options and list it in the project:
 
    ```yaml
    credentials:
@@ -198,30 +188,26 @@ Maruvan does not store it: the secret comes from the environment of each run.
        app_password: app_password:blog
    ```
 
-The password is sent only over HTTPS. When the variable is not set, `maruvan run` exits with
-code 4 and names the variable. wparc gets the login through a temporary netrc file, never
+The password is sent only over HTTPS. When a run finds no password, it exits with code 4 and
+prints the command. wparc gets the login through a temporary netrc file, never
 in its command line.
 
 ## API keys
 
 `cloud.gdrive.public` works without a key, but a Google API key gives complete folder
-listings, sizes before the run and checked checksums. Maruvan does not store the key.
+listings, sizes before the run and checked checksums.
 
 1. Create an API key in a Google Cloud project with the Drive API enabled.
-2. Before the run, put the key into `MARUVAN_CRED_<NAME>`, read without echo:
-
-   ```bash
-   read -rs MARUVAN_CRED_DRIVE && export MARUVAN_CRED_DRIVE
-   ```
-
-   Or set `MARUVAN_CRED_DRIVE_FILE` to a file with the key.
-3. Name the address of the Drive API, once (see
+2. Add it once, in your own terminal, with the address of the Drive API (see
    [Where a secret may go](#where-a-secret-may-go)):
 
    ```bash
    maruvan auth add api_key --label drive --host www.googleapis.com
    ```
-4. List it in the project:
+
+   Type or paste the key when it asks; it is not shown. It is kept in
+   [the keyring of your system](#the-keyring-of-your-system).
+3. List it in the project:
 
    ```yaml
    credentials:
@@ -232,7 +218,41 @@ listings, sizes before the run and checked checksums. Maruvan does not store the
    `credentials`; the option `api_key: api_key:drive` names it explicitly.
 
 The key goes to Google as the `key=` query parameter and is masked in WARC and messages.
-When the variable is not set, `maruvan run` exits with code 4 and names the variable.
+When a run finds no key, it exits with code 4 and prints the command.
+
+## The keyring of your system
+
+`maruvan auth add` keeps an application password, an API key and the passphrase of a
+certificate key in the keyring of the operating system (development version of 0.2): the
+Keychain on macOS, the Credential Manager on Windows, the Secret Service (GNOME Keyring,
+KeePassXC) or KWallet on Linux. The entry is named `maruvan/app_password:blog`. The credentials
+folder has only a reference to it, with the sites and dates.
+
+- **Every run on this computer finds it**, also those of `maruvan worker` and of an AI
+  assistant through the [MCP server](ai-agents.md).
+- **What it protects from**: somebody who reads your disk or a backup, and other users of the
+  computer. Programs that run as you can ask the keyring too. On macOS an entry trusts the
+  Python that made it, not Maruvan alone.
+- **The system may ask you** to unlock the keyring or to allow access, for example after an
+  update of Python. A run waits for two minutes, then exits with code 4.
+- **From a password manager**: `--secret-stdin` reads the secret from stdin, as one line.
+- **A new password**: run the same command with `--replace`. Enter instead of the login keeps
+  the one saved earlier, for example to change only the sites.
+
+### Without the keyring
+
+A server or a container usually has no keyring. The command says so and saves only the sites.
+Press Enter at its question, or add `--no-keyring`, to do the same anywhere. Then give the
+secret to each run in the variable `MARUVAN_CRED_<NAME>`, where `<NAME>` is the label in upper
+case with other characters replaced by `_`: `LOGIN:PASSWORD`, the key or the passphrase. Read
+it without echo, so it stays out of the shell history:
+
+```bash
+read -rs MARUVAN_CRED_BLOG && export MARUVAN_CRED_BLOG
+```
+
+Or put it into a file only you can read and set `MARUVAN_CRED_BLOG_FILE` to its path (not for
+the passphrase of a certificate key). These variables win over the keyring.
 
 ## Where a secret may go
 
@@ -250,7 +270,9 @@ project could send your password to a site of its own.
 - **Not named yet, or another site**: the run exits with code 4, prints the command and
   sends nothing. Check the site in the message before you run the command.
 - **Several sites**: repeat `--host`. `*.example.org` means all subdomains of
-  `example.org`, without `example.org` itself. To change the list, add `--replace`.
+  `example.org`, without `example.org` itself. To change the list, add `--replace`. A
+  password in the keyring does not follow to a new site by itself: the command asks you in the
+  terminal, and without a terminal it is refused.
 - **Only for some strategies**: `--strategy cms.wordpress.api` keeps the credential to that
   strategy. `maruvan auth login` takes it too.
 - **The certificate of the site is checked.** The secret is not sent when the project has
@@ -296,7 +318,8 @@ maruvan auth list
 
 `maruvan auth list` shows browser profiles, client certificates and Telegram sessions with
 their non-secret details (hosts, expiry, dates), never the secrets. For application
-passwords and API keys it shows the sites and the variable with the secret, not its value.
+passwords and API keys it shows the sites and where the secret is: in the OS keyring or in a
+variable.
 
 ```bash
 maruvan auth logout browser_profile:work
@@ -304,8 +327,8 @@ maruvan auth logout browser_profile:work
 
 `maruvan auth logout` deletes a profile with its login, or a certificate, from this
 computer. It accepts `KIND:NAME` or a bare profile name. It does not end the session on the
-site: log out on the site first if that matters. For an application password or an API key it
-deletes the named sites.
+site: log out on the site first if that matters. An application password or an API key is
+deleted with its sites, from the keyring too; so is the passphrase of a certificate key.
 
 ```bash
 maruvan auth logout telegram:main

@@ -19,10 +19,10 @@ annotated-types            MIT
 anyio                      MIT
 attrs                      MIT
 certifi                    MPL-2.0
-cffi                       MIT-0                       mcp
+cffi                       MIT-0
 click                      BSD-3-Clause                mcp
 colorama                   BSD-3-Clause                Windows
-cryptography               Apache-2.0 OR BSD-3-Clause  mcp
+cryptography               Apache-2.0 OR BSD-3-Clause
 greenlet                   MIT AND PSF-2.0             browser
 h11                        MIT
 httpcore                   BSD-3-Clause
@@ -30,31 +30,39 @@ httpcore2                  BSD-3-Clause                mcp
 httpx                      BSD-3-Clause
 httpx2                     BSD-3-Clause                mcp
 idna                       BSD-3-Clause
+jaraco-classes             MIT
+jaraco-context             MIT
+jaraco-functools           MIT
+jeepney                    MIT                         Linux
 jsonschema                 MIT
 jsonschema-specifications  MIT
+keyring                    MIT
 mako                       MIT
 markdown-it-py             MIT
 markupsafe                 BSD-3-Clause
 mcp                        MIT                         mcp
 mcp-types                  MIT                         mcp
 mdurl                      MIT
+more-itertools             MIT
 opentelemetry-api          Apache-2.0                  mcp
 platformdirs               MIT
 playwright                 Apache-2.0                  browser
 pyaes                      MIT                         telegram
 pyasn1                     BSD-2-Clause                telegram
-pycparser                  BSD-3-Clause                mcp
+pycparser                  BSD-3-Clause
 pydantic                   MIT
 pydantic-core              MIT
 pygments                   BSD-2-Clause
 pyjwt                      MIT                         mcp
 python-multipart           Apache-2.0                  mcp
 pywin32                    PSF-2.0                     mcp, Windows
+pywin32-ctypes             BSD-3-Clause                Windows
 referencing                MIT
 rich                       MIT
 rpds-py                    MIT
 rsa                        Apache-2.0                  telegram
 ruamel-yaml                MIT
+secretstorage              BSD-3-Clause                Linux
 shellingham                ISC
 six                        MIT
 snowballstemmer            BSD-3-Clause

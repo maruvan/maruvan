@@ -25,6 +25,7 @@ from jsonschema import Draft202012Validator
 
 import maruvan_schemas
 import wordpress_fixture as wp
+from keyring_fixture import FileKeyring
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import Credentials, CredentialStore
 from maruvan_core.detect import detect_sync
@@ -422,11 +423,21 @@ def test_old_wparc_warns_about_the_rate(tmp_path: Path, wparc: Path) -> None:
 # --- credentials: ADR-0018, FR-AUTH-04, FR-REC-02 -----------------------------------------
 
 
+@pytest.mark.parametrize("place", ["environment", "keyring"])
 def test_fr_auth_04_application_password_through_netrc(
-    tmp_path: Path, wparc: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    wparc: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    os_keyring: FileKeyring,
+    place: str,
 ) -> None:
-    monkeypatch.setenv("MARUVAN_CRED_BLOG", f"{wp.LOGIN}:{wp.PASSWORD}")
-    CredentialStore().bind_secret("app_password", "blog", [wp.HOST])
+    secret = f"{wp.LOGIN}:{wp.PASSWORD}"
+    if place == "keyring":  # FR-AUTH-02
+        monkeypatch.delenv("MARUVAN_CRED_BLOG", raising=False)
+        CredentialStore().bind_secret("app_password", "blog", [wp.HOST], secret=secret)
+    else:
+        monkeypatch.setenv("MARUVAN_CRED_BLOG", secret)
+        CredentialStore().bind_secret("app_password", "blog", [wp.HOST])
     path = project(
         tmp_path,
         options="    app_password: app_password:blog\n",

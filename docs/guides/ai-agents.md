@@ -209,11 +209,12 @@ An MCP client starts `maruvan mcp` and talks to it over standard input and outpu
   - `--require-elicitation`, only for clients that support elicitation, see
     [confirmation before a capture](#confirmation-before-a-capture).
 - **Environment** (optional): captures started by the server see only the environment
-  of the server, and many clients start servers without the variables of your shell. When
-  a project uses an application password or an API key, set
-  `MARUVAN_CRED_<NAME>_FILE` in the client's settings to the path of a file with the
-  secret. Never put the secret itself into a client config; see
-  [logins and client certificates](logins-and-certificates.md).
+  of the server, and many clients start servers without the variables of your shell. An
+  application password or an API key you added with `maruvan auth add` is in the
+  [keyring of your system](logins-and-certificates.md#the-keyring-of-your-system), and the
+  server needs no variable. On a computer without a keyring, set `MARUVAN_CRED_<NAME>_FILE`
+  in the client's settings to the path of a file with the secret. Never put the secret
+  itself into a client config.
 
 Most clients take this standard block:
 
@@ -565,7 +566,7 @@ server.
 | `run_project` is refused: the `plan_id` is of another project, or the project changed | Make a new dry run and use its `plan_id` |
 | `job_status`, or the question before a capture, ends with a timeout of the client | Raise the tool timeout of the client above 60 seconds; ZCode gives 30 seconds by default and counts your answer to the question toward them. Or ask the agent to call `job_status` with a smaller `wait_seconds` |
 | The agent and your terminal see different projects | They use different storages. Choose one with `maruvan storage use DIR` and remove `--storage` and `MARUVAN_STORAGE`, or give the same value to both. `maruvan storage show` tells which one your terminal uses |
-| A capture with an application password or an API key stops with exit code 4 | If the message has a `maruvan auth add` command, the secret is not bound to the site yet: check the site and run the command in your terminal. Otherwise the server does not see `MARUVAN_CRED_<NAME>` or `MARUVAN_CRED_<NAME>_FILE`: set the `_FILE` variable in the client's settings for the server |
+| A capture with an application password or an API key stops with exit code 4 | If the message has a `maruvan auth add` command, the secret is not saved or not bound to the site yet: check the site and run the command in your terminal. If the message says that the OS keyring did not answer, unlock it or allow the access it asks for |
 | The agent does not use the skill | The folder must be named `maruvan` and hold `SKILL.md`. Start a new session, or call the skill by name |
 | The skill says its version differs from the CLI | Copy the skill from the tag of your Maruvan version |
 

@@ -296,7 +296,7 @@ It works in one of two ways, chosen by `mode`:
   Google may change them.
 - **`api_key`, with a Google API key.** Drive API v3 gives complete listings with sizes,
   and Maruvan checks the MD5, SHA-1 and SHA-256 that Drive reports. Create the key in Google
-  Cloud, list `api_key:NAME` in `credentials` and set `MARUVAN_CRED_<NAME>` before the run;
+  Cloud, add it with `maruvan auth add api_key` and list `api_key:NAME` in `credentials`;
   see [logins](logins-and-certificates.md#api-keys). The key is masked in WARC.
 
 Google documents are exported: Docs to DOCX and PDF, Sheets to XLSX and PDF, Slides to PPTX

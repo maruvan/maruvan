@@ -233,8 +233,8 @@ name: `maruvan run NAME`.
 - **Never handle secrets.** Do not type, paste, store or pass passwords, one-time codes, API
   keys, tokens or cookies: not in project files, not in `--set`, not in URLs, not in
   environment variables, not in a browser window. The user logs in themselves with
-  `maruvan auth login browser` or sets a credential variable in their own shell. See
-  [references/credentials.md](references/credentials.md).
+  `maruvan auth login browser`, or adds a password or a key with `maruvan auth add` in their
+  own terminal. See [references/credentials.md](references/credentials.md).
 - **No risky switches without an explicit request.** Experimental strategies
   (`experimental: true`), `robots_policy: ignore` and `save_disallowed_seeds: true` only when
   the user asked for them in so many words; explain the consequences first.

@@ -83,7 +83,7 @@
 | Параметр | Тип | По умолчанию | Описание |
 |---|---|---|---|
 | `mode` | `auto` \| `api_key` \| `web` | `"auto"` | web: public web endpoints, no key; api_key: Drive API v3 with an API key (api_key:NAME in credentials); auto: api_key when a key is given, else web. |
-| `api_key` | string \| null | `null` | Credential reference api_key:NAME, also listed in credentials; the key itself comes from MARUVAN_CRED_<NAME>. Without it, auto mode takes the only api_key reference of credentials, if there is one. |
+| `api_key` | string \| null | `null` | Credential reference api_key:NAME, also listed in credentials; the key itself comes from the OS keyring, where `maruvan auth add api_key` saves it, or from MARUVAN_CRED_<NAME>. Without it, auto mode takes the only api_key reference of credentials, if there is one. |
 | `export_formats` | object | — | Formats of Google documents by kind, replacing the defaults of that kind: document docx+pdf, spreadsheet xlsx+pdf, presentation pptx+pdf, drawing svg+png. An empty list skips that kind. |
 | `odf` | boolean | `false` | Also export documents, sheets and slides to ODT, ODS, ODP. |
 | `follow_shortcuts` | boolean | `true` | Save what a shortcut points to (api_key mode lists them). |
@@ -195,7 +195,7 @@
 | `timeout` | integer | `360` | Seconds to wait for one API response. |
 | `retry_count` | integer | `5` | Attempts for one API page. |
 | `workers` | integer | `1` | API routes read in parallel (wparc 1.0.9 or later); never more than network.per_host_connections. |
-| `app_password` | string \| null | `null` | Login with a WordPress application password for data that is closed to anonymous readers: a reference app_password:NAME, also listed in credentials. The secret LOGIN:PASSWORD comes from the environment variable MARUVAN_CRED_NAME and never goes into the project. HTTPS only. |
+| `app_password` | string \| null | `null` | Login with a WordPress application password for data that is closed to anonymous readers: a reference app_password:NAME, also listed in credentials. The secret comes from the OS keyring, where `maruvan auth add app_password` saves it, or as LOGIN:PASSWORD from the environment variable MARUVAN_CRED_NAME; it never goes into the project. HTTPS only. |
 
 ## file.http
 
