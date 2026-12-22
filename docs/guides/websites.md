@@ -408,7 +408,7 @@ data/
   `web.site.http` and record the key pages in the browser as a second project.
 - It is not resumable: an interrupted capture starts again.
 - Browser crawling of whole sites and Browsertrix Crawler integration are
-  **Planned (0.2)**.
+  **Planned (0.6)**.
 
 ## A WordPress site as data: `cms.wordpress.api`
 

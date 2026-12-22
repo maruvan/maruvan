@@ -165,7 +165,7 @@ To go back to a backup yourself, stop every Maruvan process that uses the storag
 `maruvan.db`. Jobs that were queued in it are queued again: look at
 `maruvan jobs list --state queued` before you start a worker.
 
-**Planned (0.2):** the full layout of the
+**Planned (0.5):** the full layout of the
 [specification](../02-technical-specification.md) (section 9.1, in Russian) adds shared
 `blobs/` for deduplication across captures. See the [roadmap](../roadmap.md).
 

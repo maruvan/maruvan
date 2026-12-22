@@ -227,9 +227,9 @@ limits:
 
 | Раздел | Назначение | Статус |
 |---|---|---|
-| `schedule` | `every` или `cron`, `mode` (`full`, `incremental`), `window`, `catch_up` | **Planned (0.2)** вместе с планировщиком |
+| `schedule` | `every` или `cron`, `mode` (`full`, `incremental`), `window`, `catch_up` | **Planned (0.5)** вместе с планировщиком |
 | `export` | Экспорт после каждого запуска: `format` (`wacz`, `bagit`, `jsonl`, `csv`, `html`), `profile`, `to` | **Planned.** Сегодня используйте `maruvan export` |
-| `llm` | `policy` (`off`, `local_only`, `allowed`) и `tasks` | **Planned (0.3)**, см. [ADR-0012](../../adr/0012-llm-byok.md) |
+| `llm` | `policy` (`off`, `local_only`, `allowed`) и `tasks` | **Planned (0.8)**, см. [ADR-0012](../../adr/0012-llm-byok.md) |
 
 ## Где лежат файлы проектов
 

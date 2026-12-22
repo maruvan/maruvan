@@ -1426,4 +1426,5 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `view`, a scheduler and the server.
+- **Planned (0.3):** `serve`, the interface in the browser, and `view`.
+- **Planned (0.5):** the scheduler.

@@ -1442,4 +1442,5 @@ maruvan auth logout browser_profile:work
 [Техническое задание](../../02-technical-specification.md) (раздел 15.3) описывает больше
 команд. Они ещё не сделаны; см. [дорожную карту](../roadmap.md):
 
-- **Planned (0.2):** `view`, планировщик и сервер.
+- **Planned (0.3):** `serve`, интерфейс в браузере, и `view`.
+- **Planned (0.5):** планировщик.

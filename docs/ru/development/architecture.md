@@ -36,9 +36,8 @@ flowchart TB
 и берёт стратегии из `maruvan describe --json`; `tests/test_agent_skill.py` следит, чтобы
 скилл не расходился с CLI.
 
-**Planned:** `packages/maruvan-server` (REST API и планировщик, 0.2),
-`integrations/agent/plugin/` (плагин Claude Code, 0.2), `ui/` и `desktop/` (0.3). См.
-[дорожную карту](../roadmap.md).
+**Planned:** `packages/maruvan-server` (локальный сервер интерфейса) и `ui/` (0.3),
+`desktop/` (0.7). См. [дорожную карту](../roadmap.md).
 
 ## Модули ядра
 

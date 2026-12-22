@@ -208,7 +208,7 @@ exit $code
 ```
 
 The `schedule` section of `project.yaml` is accepted by the format, but the scheduler and
-incremental captures are **Planned (0.2)**, see the [roadmap](../roadmap.md).
+incremental captures are **Planned (0.5)**, see the [roadmap](../roadmap.md).
 
 ## AI agents
 

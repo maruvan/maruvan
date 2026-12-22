@@ -7,8 +7,11 @@ formats (WARC/WACZ, BagIt, JSON). Read `docs/01-concept.md` for the why and
 ## Priorities
 
 CLI and the agent skill come first (ADR-0015): release 0.1 is the `maruvan` CLI and the
-skill, 0.2 the MCP server and the Claude Code plugin, 0.3 the GUI. Do not start GUI work
-unless asked.
+skill, 0.2 the MCP server and the Claude Code plugin. From 0.3 on each release has one
+subject and finishes it (ADR-0037): 0.3 the interface in the browser (`maruvan serve`), 0.4
+viewers and search, 0.5 monitoring, 0.6 new sources, 0.7 the desktop app, 0.8 LLM, 0.9 social
+networks and clouds. The release of a requirement is in the tables of the specification: do
+not build one of a later release, and do not start GUI work, unless asked.
 
 ## Layout
 

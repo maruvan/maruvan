@@ -3,12 +3,12 @@
 [Русская версия](ru/roadmap.md)
 
 What Maruvan can do today and what comes next. The order of releases follows
-[ADR-0015](adr/0015-cli-first.md): the command line and AI agents first, the graphical
-interface later. The authoritative plan, with requirement IDs and priorities, is the
+[ADR-0015](adr/0015-cli-first.md) and [ADR-0037](adr/0037-smaller-releases.md): the command
+line and AI agents first, the graphical interface later, one finished subject per release. The authoritative plan, with requirement IDs and priorities, is the
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-07, release `0.1.2`.
+Last updated: 2026-12-22, release `0.1.2`.
 
 ## Built so far
 
@@ -75,7 +75,7 @@ capture), no trash for deleted captures, a new `name` makes a new project folder
 process keeps its own rate limit, the project `limits` section is not applied yet (use the
 limits of the strategy options), and crawls of about a million URLs are not guaranteed.
 
-## 0.2 — agents and monitoring
+## 0.2 — agents and the archive
 
 In the development version already:
 
@@ -178,45 +178,73 @@ In the development version already:
   For sites, wikis, Telegram, WordPress, files, FTP, S3, Nextcloud and Yandex Disk so far. See
   [Command line](reference/cli.md#maruvan-normalize).
 
-Planned:
+Left before the release ([ADR-0037](adr/0037-smaller-releases.md)):
 
 - `maruvan normalize` for the other strategies: Google Drive, single pages in a browser, mail
   and Google Takeout.
-- Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): benchmarks and CI on
-  three systems.
-- Messages of the CLI and a user guide in **Russian**.
-- **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
-- A **Docker image**.
-- A local viewer: `maruvan view`.
-- A headless **server**: API and scheduler.
+- A site that refuses a capture (HTTP 403, a block by country) reported as a block, with a
+  proxy as the way out, and a used-up API quota as an error of its own.
+- Crawls of a million addresses within 500 MB of memory, to the end of the capture.
+
+## 0.3 — an interface to save and view
+
+From here on every release has one subject and finishes it. The order after 0.4 may change.
+
+- `maruvan serve` opens a page in your browser, on your own computer: paste a link, choose a
+  strategy, watch the capture, find it in the library and open it.
+- A saved site opens as a site, in the bundled ReplayWeb.page; the other captures open in the
+  static view of `maruvan export --format html`.
+- `maruvan view` opens one capture from the command line.
+- English and Russian, usable from the keyboard, no requests to other hosts.
+
+## 0.4 — viewers and search
+
+- A channel as a feed, a folder as a file manager, the posts of a CMS, the files of a package.
+- Full-text search of web pages and PDF documents, facets and search fields (`author:`,
+  `site:`), and search in the interface.
+
+## 0.5 — monitoring
+
 - **Schedules and incremental captures**, comparison of captures, tracking of deletions.
-- **Full-text search** of web pages and documents (text from WARC, PDF), facets and
-  search fields (`author:`, `site:`), Tantivy as the search engine.
-- Browser crawling of whole sites (`web.site.browser`) and Browsertrix Crawler integration.
-- **Video** through yt-dlp.
-- RSS and Atom feeds; imports of WARC/WACZ and Telegram Desktop exports.
-- Deduplication across captures, an export profile for Ruarxive.
+- Deduplication across captures, project templates.
 
-## 0.3 — graphical interface
+## 0.6 — new sources
 
-- **Web UI and desktop app** with viewers: a site as a site, a channel as a feed, a folder
-  as a file manager.
+- Browser crawling of whole sites (`web.site.browser`) and Browsertrix Crawler integration,
+  crawl profiles for CMS.
+- **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
+- **Video** through yt-dlp; RSS and Atom feeds.
+- Imports of WARC/WACZ, Telegram Desktop exports, the output of wparc and ydiskarc.
+- Lists of links in the interface.
+
+## 0.7 — desktop app
+
+- An app with an installer for Windows, macOS and Linux, settings and strategy rules in the
+  interface, notifications.
+- A **Docker image**, CI on three systems, messages of the CLI in **Russian**.
+
+## 0.8 — language models
+
 - Optional **LLM features** with the user's own key (BYOK): describing projects, a project
   from a description in words, explaining errors, checking capture quality, summaries of
   changes ([ADR-0012](adr/0012-llm-byok.md)).
-- Social networks and media: X/Twitter (import and browser recording), VK, Mastodon,
-  Bluesky, gallery-dl.
-- More clouds: OneDrive, Dropbox, Cloud Mail.ru; more CMS, data portals, SharePoint, code
-  repositories; IMAP mail.
-- A browser extension.
+
+## 0.9 — social networks and clouds
+
+- X/Twitter (import and browser recording), VK, Mastodon, Bluesky, gallery-dl.
+- OneDrive, Dropbox, Cloud Mail.ru, logins through OAuth.
 
 ## 1.0
 
 - A stable plugin API and a plugin catalog.
 - Server mode with users and roles.
 - Signed WACZ and trusted timestamps (RFC 3161).
-- Sending packages to Ruarxive.
+- An export profile for Ruarxive and sending packages there.
 - Semantic search and questions to the archive.
+
+Later, in the order users ask for them: more CMS, data portals, SharePoint, code repositories,
+IMAP mail, copies from the Wayback Machine, a browser extension. A strategy does not depend on
+the others and may come earlier, also as a plugin.
 
 ## How the roadmap changes
 

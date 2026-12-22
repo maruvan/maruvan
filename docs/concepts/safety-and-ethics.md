@@ -134,7 +134,7 @@ From the [concept](../01-concept.md) (section 12, in Russian):
 - **No telemetry.** Maruvan sends nothing about its use anywhere.
 - **Only the sources you ask for.** The network requests of a run go to the target and the
   resources it links to, within the scope of the strategy.
-- **AI is optional.** Language model features are **Planned (0.3)**; when they come, they
+- **AI is optional.** Language model features are **Planned (0.8)**; when they come, they
   will be off by default and use the user's own key
   ([ADR-0012](../adr/0012-llm-byok.md), in Russian). See the [roadmap](../roadmap.md).
 

@@ -34,9 +34,8 @@ references per kind of resource, examples) and its test requests (`evals/evals.y
 skill drives the CLI and reads strategies from `maruvan describe --json`;
 `tests/test_agent_skill.py` keeps it in step with the CLI.
 
-**Planned:** `packages/maruvan-server` (REST API and scheduler, 0.2),
-`integrations/agent/plugin/` (Claude Code plugin, 0.2), `ui/` and `desktop/` (0.3). See the
-[roadmap](../roadmap.md).
+**Planned:** `packages/maruvan-server` (the local server of the interface) and `ui/` (0.3),
+`desktop/` (0.7). See the [roadmap](../roadmap.md).
 
 ## Modules of the core
 

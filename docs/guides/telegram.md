@@ -224,6 +224,6 @@ The manifest names the client, its version, the API layer and the account as
 ## Related
 
 - [Automation and AI agents](automation-and-agents.md): saving a channel on a schedule with
-  cron today; built-in schedules are **Planned (0.2)**
+  cron today; built-in schedules are **Planned (0.5)**
 - [Strategy catalog, sections 1.5 and 1.6](../03-strategies.md) (in Russian)
 - [ADR-0003: Telegram client](../adr/0003-telegram-client.md) (in Russian)
