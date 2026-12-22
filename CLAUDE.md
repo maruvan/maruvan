@@ -24,7 +24,8 @@ unless asked.
   compares migrations and `schema.py`); `jobs.py` records every registered run as a job
   (`JobRecorder`: an event sink plus a thread for events, heartbeat and cancel) and holds the
   queue (`enqueue`, `claim`, `hold`, `settle`), `index.py` the projects and captures, rebuilt
-  by `maruvan reindex`. A catalog error never stops a capture. `maruvan run --queue` queues a
+  by `maruvan reindex`; `backup.py` (NFR-REL-02) copies it once a day to
+  `<storage>/backups/` and restores a damaged one. A catalog error never stops a capture. `maruvan run --queue` queues a
   checked project; `maruvan worker` (`maruvan_cli/worker.py`) runs each queued job as a
   `maruvan run` process with `MARUVAN_JOB_ID` and `MARUVAN_JOB_OWNER`, which records the job
   under the worker's lease (`claimed_by`); tests in `tests/test_queue.py`.

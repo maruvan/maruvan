@@ -24,6 +24,7 @@ and the capture folder when it starts.
 ```text
 <storage-root>/
 ├── maruvan.db                             catalog: projects, captures, jobs (SQLite)
+├── backups/                               daily copies of the catalog, the last 7
 ├── search/                                search index, built again when deleted
 ├── trash/                                 deleted captures and projects, until emptied
 └── collections/
@@ -85,16 +86,33 @@ projects and captures, made from the folders, and keeps the jobs: every register
 `maruvan run`, with its state and events (see [`maruvan jobs`](cli.md#maruvan-jobs-list)).
 The projects and captures are built again by [`maruvan reindex`](cli.md#maruvan-reindex);
 the jobs are history that the folders do not hold, so deleting the file loses them, and
-nothing else. A damaged catalog is moved to `maruvan.db.damaged-<time>` and made again.
-When the storage cannot be written, the catalog lives in the user cache, as the search
+nothing else. When the storage cannot be written, the catalog lives in the user cache, as the search
 index does: `catalog/<key>/maruvan.db` under the cache folder of Maruvan. A catalog made
 by a newer Maruvan is not opened: commands that need it exit with code 8, and a run warns
 and captures without recording its job.
 
+`backups/` holds copies of the catalog, for the history of jobs (NFR-REL-02). The first
+command of a day (UTC) that opens a catalog with jobs copies it to
+`maruvan-YYYYMMDD.db`, also while other processes use it; the 7 newest copies stay, and
+files with other names are left alone. A copy that fails the integrity check of SQLite is
+not kept, and Maruvan warns: the catalog is damaged then, and the older copies stay. A
+backup that cannot be made only gives a warning.
+
+A catalog that is found damaged when it is opened is moved to
+`maruvan.db.damaged-<time>`, and the newest good backup takes its place. Jobs recorded after
+that backup are lost, and those that were queued or running in it become `interrupted`, so a
+worker does not run them a second time: queue again the ones you still need. Without a good
+backup the catalog starts empty. Either way, `maruvan reindex` lists the projects and
+captures again.
+
+To go back to a backup yourself, stop every Maruvan process that uses the storage, move
+`maruvan.db`, `maruvan.db-wal` and `maruvan.db-shm` away, and copy the backup to
+`maruvan.db`. Jobs that were queued in it are queued again: look at
+`maruvan jobs list --state queued` before you start a worker.
+
 **Planned (0.2):** the full layout of the
-[specification](../02-technical-specification.md) (section 9.1, in Russian) adds backups of
-the catalog and shared `blobs/` for deduplication across captures. See the
-[roadmap](../roadmap.md).
+[specification](../02-technical-specification.md) (section 9.1, in Russian) adds shared
+`blobs/` for deduplication across captures. See the [roadmap](../roadmap.md).
 
 `trash/` holds deleted captures and projects (development version of 0.2, FR-STO-09):
 each in a folder `<deleted>-<id>/` with `maruvan-trash.json` and the moved folder as it was.

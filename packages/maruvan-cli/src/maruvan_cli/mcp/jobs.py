@@ -169,6 +169,8 @@ class JobManager:
         with self._opening:
             if self._catalog is None:
                 self._catalog = Catalog.open(self.storage_root)
+                if self._catalog.recovery_note is not None:
+                    log.warning("%s", self._catalog.recovery_note)
             return self._catalog
 
     async def db(self, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
