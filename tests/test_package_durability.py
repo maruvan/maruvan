@@ -11,8 +11,38 @@ import pytest
 
 from maruvan_core import package as package_module
 from maruvan_core import warc as warc_module
-from maruvan_core.package import RESUME_FILE, PackageWriter
+from maruvan_core.package import REGISTERED_FILE, RESUME_FILE, Artifact, PackageWriter
 from maruvan_core.warc import WarcRecorder
+
+
+def test_fr_job_06_a_resumed_capture_knows_the_files_saved_before(tmp_path: Path) -> None:
+    writer = PackageWriter(tmp_path / "capture")
+    for name in ("a.pdf", "b.pdf", "c.pdf"):
+        writer.path(f"files/{name}").write_bytes(b"x")
+        writer.register(f"files/{name}", "raw", None)
+        writer.register(f"files/{name}", "file", "application/pdf")
+    registered = writer.tmp / REGISTERED_FILE
+    registered.write_bytes(registered.read_bytes()[:-9])  # a crash cut the last line
+
+    again = PackageWriter.reopen(writer.root)
+    again.register("files/a.pdf", "file", "application/pdf")
+    again.path("files/d.txt").write_bytes(b"x")
+    again.register("files/d.txt", "file", "text/plain")
+    seen: list[Artifact] = []
+
+    def manifest(artifacts: list[Artifact]) -> dict[str, Any]:
+        seen.extend(artifacts)
+        return {}
+
+    PackageWriter.reopen(writer.root).finalize(
+        build_manifest=manifest, project_text="", readme="", bag_info={}
+    )
+    assert [(a.path.rsplit("/", 1)[1], a.role, a.mime) for a in seen] == [
+        ("a.pdf", "file", "application/pdf"),
+        ("b.pdf", "file", "application/pdf"),
+        ("c.pdf", "raw", None),
+        ("d.txt", "file", "text/plain"),
+    ]
 
 
 def test_nfr_rel_01_finalize_syncs_every_file_before_the_rename(

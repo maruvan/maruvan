@@ -66,6 +66,7 @@ flowchart TB
 | `package_import.py` | `maruvan import`: пакеты с другого компьютера проверяются и попадают в проект с их идентификатором |
 | `export.py` | Поиск снимков и их экспорт в WACZ, BagIt ZIP, JSON Lines или CSV; предупреждения о персональных данных |
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: нормализатор строит сущности заново из исходного слоя (`CaptureReader`), они лежат рядом с пакетом с прежними идентификаторами; все читают их через `rebuilt.entities_path` ([ADR-0036](../../adr/0036-normalizers.md)) |
+| `warcindex.py` | `WarcIndex`: записи WARC законченного снимка по адресу, для нормализаторов |
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |
 | `crawlstate.py` | Чтение очереди обхода идущего или прерванного снимка (`maruvan captures queue`) |
@@ -134,7 +135,7 @@ flowchart TB
 |---|---|---|
 | `maruvan.strategies` | Классы стратегий | `file.http`, `web.site.http`, `wiki.mediawiki.api`, … |
 | `maruvan.detectors` | Классы детекторов | `file`, `wordpress`, `wiki`, `telegram`, `web`, … |
-| `maruvan.normalizers` | Классы нормализаторов, которые строят сущности из исходного слоя (`maruvan normalize`) | `web_site`, `wiki`, `telegram_preview`, `telegram_mtproto`, `wordpress` |
+| `maruvan.normalizers` | Классы нормализаторов, которые строят сущности из исходного слоя (`maruvan normalize`) | `web_site`, `wiki`, `telegram_preview`, `telegram_mtproto`, `wordpress`, `file_http`, `ftp`, `s3`, `nextcloud`, `yandex_disk` |
 | `maruvan.ignore_sets` | Именованные наборы шаблонов URL для `web.site.http` (параметр `ignore_sets`) | Встроены как файлы YAML в `maruvan_strategies/ignore_sets/` |
 | `maruvan.crawl_hooks` | Подклассы `CrawlHook` для `web.site.http` (параметр `hooks`) | — |
 | `maruvan.tools` | Объекты `ToolSpec` внешних инструментов, которые стратегии запускают отдельными программами | `readpst`, `wparc`, `ydiskarc` в `maruvan_strategies/external_tools.py` |

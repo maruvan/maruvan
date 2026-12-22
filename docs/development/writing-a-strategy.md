@@ -217,7 +217,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `http` | `HttpSession`: requests with retries, `Retry-After`, the project's proxy, timeouts, User-Agent, extra headers, client certificates and the cookies of a login. A strategy that follows links must not open those that log out: `http.has_login(url)` and `maruvan_core.cookies.ends_session(url)` tell. `download(url, max_bytes=…, part=…)` saves a body to a temporary file, or to `part` to keep it between runs, continues a broken body with `Range` and returns an `Exchange` with `sha256`, `size`, `body_path` and `parts` (the responses a continued body was joined from, already recorded in WARC; empty for one response); `capture(url, …)` is one crawl request where any status is a result; `head(url)` and `fetch(url)` are unrecorded helpers for estimates |
 | `start_warc(subdir, prefix)` | Opens a `WarcRecorder` in `data/<subdir>/` and attaches it to `http`, so exchanges are recorded. Use `"api"` for API and protocol strategies and `"web/archive"` for web captures in the WACZ layout. On resume it first repairs a broken last record |
 | `recorder` | The open `WarcRecorder`: `write_exchange`, `write_revisit`, `write_metadata`, `write_resource`, `write_request_and_metadata`. Secret headers are masked according to `masked_headers` |
-| `package` / `require_package()` | The `PackageWriter`. `package.path("files/a.pdf")` gives an absolute path inside `data/` and refuses paths that escape it; `package.register(relpath, role, mime)` sets the role and MIME type of an artifact in the manifest; `package.tmp` is a working folder for state, removed at the end |
+| `package` / `require_package()` | The `PackageWriter`. `package.path("files/a.pdf")` gives an absolute path inside `data/` and refuses paths that escape it; `package.register(relpath, role, mime)` sets the role and MIME type of an artifact in the manifest, and a resumed capture still knows them; `package.tmp` is a working folder for state, removed at the end |
 | `events` | The `Emitter`: `progress(phase, done=, total=, bytes_=, current=)`, `warning(message)`, `wait(seconds, message)`, `emit("log", level="info" or "debug", message=…)`. Report progress when work advances; while the strategy says nothing, the runner repeats its last progress every 2 seconds (FR-STR-17), so a long download needs no timer of its own. Announce pauses with `wait` |
 | `resume` | `True` when the runner reopened an interrupted capture: load your state from `package.tmp` and continue |
 | `credentials` | Only the credentials the project lists: `browser_profile(ref)`, `client_certs()`, `telegram_session(ref)`, `app_password(ref, host)`, `api_key(ref, host)`. A reference that the project does not list is refused. `host` is the site you send the secret to, by default the one of `target.url`; it is refused unless the user bound the secret to that site |
@@ -279,7 +279,8 @@ class ExampleNormalizer:
 ```
 
 `CaptureReader` (`maruvan_core.normalize`) gives the raw files (`path`, `json`, `rows`,
-`file_info`), the `options` and the `manifest` of the capture, and a folder `tmp`. The rules:
+`file_info`, `artifacts`), the `options` and the `manifest` of the capture, and a folder
+`tmp`. The rules:
 
 - The result depends on the package only: no requests, no current time, no random values.
 - Every id comes from `capture.ids.of(kind, native_id)`, also the ids in links between
@@ -291,7 +292,26 @@ class ExampleNormalizer:
 A strategy that has written its raw files can build its own entities with the same code, so
 that the two never differ:
 `RunOutput(entities=ExampleNormalizer().normalize(CaptureReader.running(ctx, url)))`. The
-`wiki.*`, `telegram.*` and `cms.wordpress.api` strategies do so.
+`wiki.*`, `telegram.*` and `cms.wordpress.api` strategies do so. A strategy that saves files
+builds its entities as it goes, because a second pass over the WARC files of a large capture
+costs too much. It shares the functions that make an entity with its normalizer
+(`s3/entities.py`).
+
+When the raw layer is WARC, `WarcIndex` (`maruvan_core.warcindex`) finds its records:
+
+```python
+with WarcIndex(capture) as index:
+    listing = index.answer("https://example.org/api/files")  # after redirects
+    if listing is not None and listing.ok:
+        document = json.loads(index.body(listing))
+```
+
+An answer whose body is only in `data/files/` (`payload_policy: files-only`) looks the same
+as one with its body in WARC. Of several records of a URL the last one counts: a resumed
+capture may have fetched it twice. Look for the answers you need instead of repeating the
+crawl, or a capture made by an older version, which sent other requests, cannot be read. A
+record does not have the name of the copy in `data/files/`: `SavedFiles`
+(`maruvan_strategies/saved_files.py`) finds it.
 
 ## Errors and exit codes
 

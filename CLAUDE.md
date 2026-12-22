@@ -245,9 +245,16 @@ Normalizers (`normalize.py`, `rebuilt.py`, FR-ENT-03, FR-ENT-07, ADR-0036): entr
 `export.iter_entities`, which finds them. Ids come from `capture.ids.of(kind, native_id)`.
 `wiki.*` (`wiki/entities.py`), `telegram.*` (`telegram/normalize.py`) and `cms.wordpress.api`
 (`wordpress/entities.py`) build the entities of a run with their normalizer too, `web.site.http`
-shares `parse_page` and `page_entity` with `web_site_normalize.py`. `tests/capture_contract.py`
-rebuilds every finished capture of the tests and wants the same entities; strategies without a
-normalizer are listed in `LATER` of `tests/test_normalize.py`.
+shares `parse_page` and `page_entity` with `web_site_normalize.py`. The file strategies
+(`file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+`cloud.yandex_disk.public`) share the functions of their `entities.py` with their
+`normalize.py`, which reads the WARC records through `WarcIndex` (`warcindex.py`: the last
+record of a URL counts, damage is an error) and finds the copy in `files/` with `SavedFiles`
+(`saved_files.py`); it looks for answers and never repeats the crawl.
+`tests/capture_contract.py` rebuilds every finished capture of the tests and wants the same
+entities; strategies without a normalizer are listed in `LATER` of `tests/test_normalize.py`.
+What `PackageWriter.register` says about a file is kept in `.tmp/registered.jsonl` for a
+resumed capture.
 Import (`package_import.py`, FR-IMP-06): `maruvan import` copies a package (BagIt ZIP or
 capture folder) into `<storage>/.import-…`, treats everything in it as untrusted, verifies it
 and moves it into the project with the same id, or one made from its `project.yaml`.

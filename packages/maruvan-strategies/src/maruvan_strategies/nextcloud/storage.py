@@ -41,9 +41,11 @@ from maruvan_core.plugin_api import (
 )
 from maruvan_core.warc import mask_headers
 
-from ..file_http import filename_from, safe_filename
+from ..file_http import filename_from, mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
+from ..saved_files import SavedBody, numbered_names
+from .entities import checksum_match, file_entity, folder_entity
 from .share import (
     MAX_MULTISTATUS_BYTES,
     PROPFIND_BODY,
@@ -58,8 +60,6 @@ from .share import (
 DEFAULT_RPS = 2.0
 MAX_REDIRECTS = 5
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
-VERIFIED = ("sha1", "md5")
-"""Algorithms of ``oc:checksums`` that are checked; Adler-32 is only kept."""
 SKIPPED_LOG_HEADER = ("path", "url", "reason")
 
 
@@ -139,6 +139,20 @@ class Item:
     file_id: str | None
     checksums: dict[str, str]
     local: str | None
+
+    @property
+    def listed(self) -> DavEntry:
+        """What the server said about the item."""
+        return DavEntry(
+            self.path,
+            "folder" if self.kind == "folder" else "file",
+            size=self.size,
+            modified=self.modified,
+            etag=self.etag,
+            content_type=self.content_type,
+            file_id=self.file_id,
+            checksums=self.checksums,
+        )
 
 
 class NextcloudState:
@@ -618,7 +632,18 @@ class ShareCrawl:
         added = 0
         for entry in entries:
             added += self._queue(folder, entry)
-        self.state.done(folder, self._folder_entity(folder, url, len(entries), ids or {}))
+        entity = folder_entity(
+            self.ctx,
+            folder.entity_id,
+            self.share,
+            folder.listed,
+            url,
+            parent=folder.parent_entity,
+            entries=len(entries),
+            warc_file=(ids or {}).get("file", ""),
+            record_id=(ids or {}).get("response", ""),
+        )
+        self.state.done(folder, entity)
         self._move("folder", "done")
         self.ctx.events.progress(
             "list",
@@ -695,16 +720,14 @@ class ShareCrawl:
             captured.url, captured.header("content-disposition")
         )
         computed = _digests(captured.body_path)
-        expected = {a: v for a, v in item.checksums.items() if a in VERIFIED}
-        checksum_match = all(computed[a] == v for a, v in expected.items()) if expected else None
-        if checksum_match is False:
+        if checksum_match(item.listed, computed)[1] is False:
             self.ctx.events.warning(f"{url}: the content does not match the server checksums")
         if item.size is not None and size != item.size:
             self.ctx.events.warning(
                 f"{url}: received {size} bytes, the listing said {item.size}; "
                 "the file may have changed"
             )
-        mime = _mime(captured) or item.content_type
+        mime = mime_of(captured.header("content-type")) or item.content_type
         policy = self.opts.payload_policy
         if policy == "auto":
             policy = "both" if size <= self.opts.payload_threshold else "files-only"
@@ -736,18 +759,16 @@ class ShareCrawl:
                 },
             )
             record_id, warc_file = meta["metadata"], meta["file"]
-        entity = self._file_entity(
-            item,
+        entity = file_entity(
+            self.ctx,
+            item.entity_id,
+            self.share,
+            item.listed,
             url,
+            parent=item.parent_entity,
             title=name,
-            local=local,
-            size=size,
-            mime=mime,
-            sha256=captured.sha256,
-            expected=expected,
-            checksum_match=checksum_match,
-            warc_file=warc_file,
-            record_id=record_id,
+            computed=computed,
+            body=SavedBody(local, size, mime, captured.sha256, warc_file, record_id),
         )
         self.state.done(item, entity, size)
         self._move("file", "done")
@@ -764,115 +785,13 @@ class ShareCrawl:
         """``files/<path relative to the start folder>`` with safe names (FR-STO-12)."""
         if item.local:
             return item.local
-        segments = [safe_filename(s) for s in (item.rel or name).split("/") if s] or ["download"]
-        local = "files/" + "/".join(segments)
-        stem, dot, ext = local.rpartition(".")
-        if not dot or "/" in ext:
-            stem, ext = local, ""
-        counter = 1
-        while self.state.local_taken(local, item) or (self.package.data / local).exists():
-            local = f"{stem}-{counter}.{ext}" if ext else f"{stem}-{counter}"
-            counter += 1
+        local = next(
+            free
+            for free in numbered_names(local_name(item.rel or name))
+            if not self.state.local_taken(free, item) and not (self.package.data / free).exists()
+        )
         self.state.set_local(item, local)
         return local
-
-    def _raw_ref(self, warc_file: str, record_id: str) -> dict[str, str]:
-        return {
-            "capture_id": self.ctx.capture_id,
-            "artifact": f"data/api/{warc_file}",
-            "locator": record_id,
-        }
-
-    def _folder_entity(
-        self, folder: Item, url: str, entries: int, ids: dict[str, str]
-    ) -> dict[str, Any]:
-        title = posixpath.basename(folder.path) or self.share.token
-        extra: dict[str, Any] = {"path": folder.path, "entries": entries}
-        if folder.size is not None:
-            extra["size"] = folder.size
-        if folder.file_id:
-            extra["file_id"] = folder.file_id
-        native = self._native_id(folder)
-        return {
-            "id": folder.entity_id,
-            "project_id": self.ctx.project_id,
-            "kind": "folder",
-            "platform": "nextcloud",
-            "native_id": native,
-            "url": url,
-            "parent_id": folder.parent_entity,
-            "author": None,
-            "created_at": None,
-            "title": title,
-            "file": None,
-            "extra": extra,
-            "raw_ref": self._raw_ref(ids.get("file", ""), ids.get("response", "")),
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": "sha256:"
-            + hashlib.sha256(f"{native} {folder.etag or ''}".encode()).hexdigest(),
-        }
-
-    def _native_id(self, item: Item) -> str:
-        """The server's file id when known (stable across renames), else the share path."""
-        if item.file_id:
-            return f"{self.share.origin}{self.share.root}#fileid={item.file_id}"
-        return f"{self.share.page_url}?path={item.path}"
-
-    def _file_entity(
-        self,
-        item: Item,
-        url: str,
-        *,
-        title: str,
-        local: str | None,
-        size: int,
-        mime: str | None,
-        sha256: str,
-        expected: dict[str, str],
-        checksum_match: bool | None,
-        warc_file: str,
-        record_id: str,
-    ) -> dict[str, Any]:
-        file_info = None
-        if local is not None:
-            file_info = {
-                "path": f"data/{local}",
-                "size": size,
-                "mime": mime,
-                "sha256": sha256,
-                "source_checksums": expected,
-                "checksum_match": checksum_match,
-            }
-        extra: dict[str, Any] = {"path": item.path}
-        if item.size is not None:
-            extra["listed_size"] = item.size
-        if item.etag:
-            extra["etag"] = item.etag
-        if item.file_id:
-            extra["file_id"] = item.file_id
-        if item.checksums:
-            extra["server_checksums"] = item.checksums
-        return {
-            "id": item.entity_id,
-            "project_id": self.ctx.project_id,
-            "kind": "file",
-            "platform": "nextcloud",
-            "native_id": self._native_id(item),
-            "url": url,
-            "parent_id": item.parent_entity,
-            "author": None,
-            "created_at": item.modified,
-            "title": title,
-            "file": file_info,
-            "extra": extra,
-            "raw_ref": self._raw_ref(warc_file, record_id),
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": f"sha256:{sha256}",
-        }
 
     def _write_log(self) -> str | None:
         rows = self.state.not_saved()
@@ -955,6 +874,11 @@ class ShareCrawl:
         return output
 
 
+def local_name(rel: str) -> str:
+    """``files/<path relative to the start folder>`` with safe names, before it is numbered."""
+    return "files/" + "/".join([safe_filename(s) for s in rel.split("/") if s] or ["download"])
+
+
 def _digests(path: Path) -> dict[str, str]:
     sha1 = hashlib.sha1(usedforsecurity=False)
     md5 = hashlib.md5(usedforsecurity=False)
@@ -969,11 +893,6 @@ def _copy(source: Path, target: Path) -> None:
     with source.open("rb") as src, target.open("wb") as dst:
         while chunk := src.read(1 << 20):
             dst.write(chunk)
-
-
-def _mime(captured: Captured) -> str | None:
-    value = captured.header("content-type")
-    return value.split(";", 1)[0].strip() if value else None
 
 
 __all__ = ["CloudNextcloudPublic", "CloudNextcloudPublicOptions", "NextcloudState"]

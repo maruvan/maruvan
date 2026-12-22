@@ -175,13 +175,13 @@ In the development version already:
   [Cookies from your browser](guides/logins-and-certificates.md#cookies-from-your-browser).
 - **Rebuilding entities** of captures you already have: `maruvan normalize` reads their raw
   files with the current version, without the network, and leaves the packages as they are.
-  For sites, wikis, Telegram and WordPress so far. See
+  For sites, wikis, Telegram, WordPress, files, FTP, S3, Nextcloud and Yandex Disk so far. See
   [Command line](reference/cli.md#maruvan-normalize).
 
 Planned:
 
-- `maruvan normalize` for the other strategies: files, storage and clouds, single pages in a
-  browser, mail and Google Takeout.
+- `maruvan normalize` for the other strategies: Google Drive, single pages in a browser, mail
+  and Google Takeout.
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): benchmarks and CI on
   three systems.
 - Messages of the CLI and a user guide in **Russian**.

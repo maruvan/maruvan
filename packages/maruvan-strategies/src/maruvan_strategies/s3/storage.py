@@ -41,9 +41,10 @@ from maruvan_core.plugin_api import (
 )
 from maruvan_core.warc import mask_headers
 
-from ..file_http import safe_filename
+from ..file_http import mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
+from ..saved_files import SavedBody, numbered_names
 from .bucket import (
     MAX_LISTING_BYTES,
     BucketRef,
@@ -51,11 +52,11 @@ from .bucket import (
     NotAListing,
     ObjectInfo,
     Style,
-    md5_etag,
     parse_error,
     parse_listing,
     resolve,
 )
+from .entities import checksum_match, file_entity, folder_entity
 
 DEFAULT_RPS = 2.0
 MAX_REDIRECTS = 5
@@ -133,6 +134,11 @@ class Item:
     parent_entity: str | None
     entity_id: str
     local: str | None
+
+    @property
+    def listed(self) -> ObjectInfo:
+        """What the listing said about the object."""
+        return ObjectInfo(self.key, self.size, self.etag, self.last_modified, self.storage_class)
 
 
 class S3State:
@@ -653,24 +659,29 @@ class S3Crawl:
         entity_id = self.state.folder(self.ref.prefix)
         if entity_id is not None:
             return entity_id
-        title = self.ref.prefix.rstrip("/").rsplit("/", 1)[-1] or self.ref.name
-        entity = self._folder_entity(self.ref.prefix, title, None, record, warc_file)
-        self.state.add_folder(self.ref.prefix, entity)
-        return str(entity["id"])
+        return self._add_folder(self.ref.prefix, None, record, warc_file)
+
+    def _add_folder(self, prefix: str, parent: str | None, record: str, warc_file: str) -> str:
+        entity_id = new_id("ent")
+        entity = folder_entity(
+            self.ctx,
+            entity_id,
+            self.ref,
+            prefix,
+            parent=parent,
+            warc_file=warc_file,
+            record_id=record,
+        )
+        self.state.add_folder(prefix, entity)
+        return entity_id
 
     def _folder_for(self, rel: str, root: str, record: str, warc_file: str) -> str:
         """The entity of the virtual folder that holds ``rel``, created with its parents."""
         parent = root
-        path = ""
-        for segment in rel.split("/")[:-1]:
-            path += segment + "/"
-            prefix = self.ref.prefix + path
-            existing = self.state.folder(prefix)
-            if existing is None:
-                entity = self._folder_entity(prefix, segment or "/", parent, record, warc_file)
-                self.state.add_folder(prefix, entity)
-                existing = str(entity["id"])
-            parent = existing
+        for prefix in folders_of(rel, self.ref.prefix):
+            parent = self.state.folder(prefix) or self._add_folder(
+                prefix, parent, record, warc_file
+            )
         return parent
 
     def _queue(self, info: ObjectInfo, root: str, record: str, warc_file: str) -> int:
@@ -713,10 +724,9 @@ class S3Crawl:
     async def _save(self, item: Item, url: str, captured: Captured) -> None:
         size = captured.size
         md5 = _md5(captured.body_path)
-        get_etag = (captured.header("etag") or "").strip().strip('"') or None
-        expected = md5_etag(get_etag) or md5_etag(item.etag)
-        checksum_match = None if expected is None else md5 == expected
-        if checksum_match is False:
+        etag = answered_etag(captured.header("etag"))
+        expected, match = checksum_match(item.listed, etag, md5)
+        if match is False:
             self.errors += 1
             self.ctx.events.warning(f"{url}: MD5 {md5} does not match the ETag {expected}")
         if item.size is not None and size != item.size:
@@ -724,7 +734,7 @@ class S3Crawl:
                 f"{url}: received {size} bytes, the listing said {item.size}; "
                 "the object may have changed"
             )
-        mime = _mime(captured)
+        mime = mime_of(captured.header("content-type"))
         policy = self.opts.payload_policy
         if policy == "auto":
             policy = "both" if size <= self.opts.payload_threshold else "files-only"
@@ -758,19 +768,15 @@ class S3Crawl:
                 },
             )
             record_id, warc_file = meta["metadata"], meta["file"]
-        entity = self._file_entity(
-            item,
-            url,
-            local,
-            size,
-            mime,
-            captured.sha256,
-            md5,
-            expected,
-            checksum_match,
-            get_etag,
-            warc_file,
-            record_id,
+        entity = file_entity(
+            self.ctx,
+            item.entity_id,
+            self.ref,
+            item.listed,
+            parent=item.parent_entity,
+            etag=etag,
+            md5=md5,
+            body=SavedBody(local, size, mime, captured.sha256, warc_file, record_id),
         )
         self.state.done(item, entity, size)
         self._move("done")
@@ -787,104 +793,13 @@ class S3Crawl:
         """``files/<key relative to the prefix>`` with safe names (FR-STO-12)."""
         if item.local:
             return item.local
-        segments = [safe_filename(s) for s in item.rel.split("/") if s] or ["download"]
-        local = "files/" + "/".join(segments)
-        stem, dot, ext = local.rpartition(".")
-        if not dot or "/" in ext:
-            stem, ext = local, ""
-        counter = 1
-        while self.state.local_taken(local, item) or (self.package.data / local).exists():
-            local = f"{stem}-{counter}.{ext}" if ext else f"{stem}-{counter}"
-            counter += 1
+        local = next(
+            name
+            for name in numbered_names(local_name(item.rel))
+            if not self.state.local_taken(name, item) and not (self.package.data / name).exists()
+        )
         self.state.set_local(item, local)
         return local
-
-    def _folder_entity(
-        self, prefix: str, title: str, parent: str | None, record: str, warc_file: str
-    ) -> dict[str, Any]:
-        url = self.ref.folder_url(prefix) if prefix else f"{self.ref.base}/"
-        return {
-            "id": new_id("ent"),
-            "project_id": self.ctx.project_id,
-            "kind": "folder",
-            "platform": "s3",
-            "native_id": url,
-            "url": url,
-            "parent_id": parent,
-            "author": None,
-            "created_at": None,
-            "title": title,
-            "file": None,
-            "extra": {"bucket": self.ref.name, "prefix": prefix},
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": f"data/api/{warc_file}",
-                "locator": record,
-            },
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            # a virtual folder has no content of its own: its address identifies it
-            "content_hash": f"sha256:{hashlib.sha256(url.encode('utf-8')).hexdigest()}",
-        }
-
-    def _file_entity(
-        self,
-        item: Item,
-        url: str,
-        local: str | None,
-        size: int,
-        mime: str | None,
-        sha256: str,
-        md5: str,
-        expected_md5: str | None,
-        checksum_match: bool | None,
-        etag: str | None,
-        warc_file: str,
-        record_id: str,
-    ) -> dict[str, Any]:
-        file_info = None
-        if local is not None:
-            file_info = {
-                "path": f"data/{local}",
-                "size": size,
-                "mime": mime,
-                "sha256": sha256,
-                "source_checksums": {"md5": expected_md5} if expected_md5 else {},
-                "checksum_match": checksum_match,
-            }
-        extra: dict[str, Any] = {"bucket": self.ref.name, "key": item.key, "md5": md5}
-        if etag or item.etag:
-            extra["etag"] = etag or item.etag
-        if item.etag and etag and item.etag != etag:
-            extra["changed_since_listing"] = True
-        if item.size is not None:
-            extra["listed_size"] = item.size
-        if item.storage_class:
-            extra["storage_class"] = item.storage_class
-        return {
-            "id": item.entity_id,
-            "project_id": self.ctx.project_id,
-            "kind": "file",
-            "platform": "s3",
-            "native_id": url,
-            "url": url,
-            "parent_id": item.parent_entity,
-            "author": None,
-            "created_at": item.last_modified,
-            "title": posixpath.basename(item.key),
-            "file": file_info,
-            "extra": extra,
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": f"data/api/{warc_file}",
-                "locator": record_id,
-            },
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": f"sha256:{sha256}",
-        }
 
     def _write_log(self) -> str | None:
         rows = self.state.not_saved()
@@ -970,6 +885,22 @@ def relative_key(key: str, prefix: str) -> str:
     return key[len(prefix) :] if key.startswith(prefix) else key
 
 
+def folders_of(rel: str, prefix: str) -> list[str]:
+    """Key prefixes of the virtual folders below ``prefix`` that hold ``rel``."""
+    segments = rel.split("/")[:-1]
+    return [prefix + "/".join(segments[: n + 1]) + "/" for n in range(len(segments))]
+
+
+def local_name(rel: str) -> str:
+    """``files/<key relative to the prefix>`` with safe names, before it is numbered."""
+    return "files/" + "/".join([safe_filename(s) for s in rel.split("/") if s] or ["download"])
+
+
+def answered_etag(value: str | None) -> str | None:
+    """The ``ETag`` header of an object without its quotes."""
+    return (value or "").strip().strip('"') or None
+
+
 def skip_reason(
     info: ObjectInfo, rel: str, opts: StorageS3PublicOptions, types: TypeFilter
 ) -> str | None:
@@ -1006,11 +937,6 @@ def _copy(source: Path, target: Path) -> None:
     with source.open("rb") as src, target.open("wb") as dst:
         while chunk := src.read(1 << 20):
             dst.write(chunk)
-
-
-def _mime(captured: Captured) -> str | None:
-    value = captured.header("content-type")
-    return value.split(";", 1)[0].strip() if value else None
 
 
 __all__ = ["S3State", "StorageS3Public", "StorageS3PublicOptions"]

@@ -81,6 +81,11 @@ wiki = "maruvan_strategies.wiki.normalize:WikiNormalizer"
 telegram_preview = "maruvan_strategies.telegram.normalize:PreviewNormalizer"
 telegram_mtproto = "maruvan_strategies.telegram.normalize:MtprotoNormalizer"
 web_site = "maruvan_strategies.web_site_normalize:WebSiteNormalizer"
+file_http = "maruvan_strategies.file_http_normalize:FileHttpNormalizer"
+ftp = "maruvan_strategies.ftp.normalize:FtpNormalizer"
+s3 = "maruvan_strategies.s3.normalize:S3Normalizer"
+nextcloud = "maruvan_strategies.nextcloud.normalize:NextcloudNormalizer"
+yandex_disk = "maruvan_strategies.yandex_disk.normalize:YandexDiskNormalizer"
 
 [project.entry-points."maruvan.tools"]
 readpst = "maruvan_strategies.external_tools:READPST"
