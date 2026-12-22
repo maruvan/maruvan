@@ -84,6 +84,10 @@ never in the project and never passes through you:
   own shell, or puts that line into a file only they can read and sets
   `MARUVAN_CRED_<NAME>_FILE` to its path. `<NAME>` is NAME in upper case with other
   characters as `_`; the exit message names the variable. Tell the user; do not set it.
+- The user names the site it is for, once, in their own terminal:
+  `maruvan auth add app_password --label NAME --host blog.example.org`. Without it, or for
+  another site, the run exits with code 4 and prints the command. Show the user the command
+  and the site and let them run it: this is where they decide who gets the password.
 - The project sets the strategy option `app_password: app_password:NAME` and lists
   `app_password:NAME` in `credentials`.
 - HTTPS only. Exit code 4 that names the variable means it is not set in the shell where
@@ -92,15 +96,17 @@ never in the project and never passes through you:
   the run still exits with code 4 naming it, the variable is only in the user's terminal:
   give them the `maruvan run` command to run there.
 
-`maruvan auth list` does not show application passwords: they live in the environment.
+`maruvan auth list` shows the sites of an application password, never the password.
 
 ## API keys (Google Drive with a key)
 
 `cloud.gdrive.public` works without a key; a Google API key gives complete folder listings
 and checked checksums. The project lists `api_key:NAME` in `credentials`. The key is not
 stored by Maruvan: the user sets `MARUVAN_CRED_<NAME>` (or `MARUVAN_CRED_<NAME>_FILE`, a file
-with the key) in their own shell before the run. Exit code 4 that names the variable means
-it is not set: tell the user, do not set it for them.
+with the key) in their own shell before the run, and once runs
+`maruvan auth add api_key --label NAME --host www.googleapis.com`. Exit code 4 that names
+the variable means it is not set; one that prints `auth add` means the user has not named
+the site: tell the user, do not do either for them.
 
 ## Look and clean up
 

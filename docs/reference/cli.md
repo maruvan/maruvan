@@ -1042,6 +1042,7 @@ maruvan auth login telegram --label main
 | `--url URL` | Page to open, such as the login page |
 | `--browser auto\|chrome\|msedge\|chromium` | Which browser to use (default `auto`: Chrome, then Edge, then Chromium for Playwright) |
 | `--timeout SECONDS` | Close the browser after this time; `0` means no limit (default 1800) |
+| `--strategy ID` | Keep the login to this strategy; repeat for several. By default any strategy that can use this kind (development version of 0.2) |
 | `--json` | Machine-readable output |
 
 The browser login needs browser support: see
@@ -1056,30 +1057,42 @@ or password exits with code 4 and saves nothing. See
 
 ## maruvan auth add
 
-Add a TLS client certificate for sites that ask for one. The certificate and key are copied
-into a folder only your OS user can open and are sent only to the given hosts.
+Add a TLS client certificate, or name the sites an application password or an API key may be
+sent to.
 
 ```bash
 maruvan auth add client_cert --label portal --cert portal.pem --key portal.key --host portal.example.org
 ```
 
+```bash
+maruvan auth add app_password --label blog --host blog.example.org
+```
+
 | Argument or option | Meaning |
 |---|---|
-| `KIND` | What to add: `client_cert` |
-| `--label NAME` | Name; projects refer to it as `client_cert:NAME` (default `main`) |
+| `KIND` | What to add: `client_cert`, `app_password` or `api_key` |
+| `--label NAME` | Name; projects refer to it as `KIND:NAME` (default `main`) |
 | `--cert FILE` | PEM certificate, with the chain if needed |
 | `--key FILE` | PEM private key, unless it is in the `--cert` file |
-| `--host HOST` | A site the certificate is for; repeat for several |
-| `--replace` | Replace an existing certificate with this name |
+| `--host HOST` | A site it may be sent to, or `*.example.org` for all subdomains; repeat for several. Required |
+| `--strategy ID` | Keep it to this strategy; repeat for several. By default any strategy that can use this kind (development version of 0.2) |
+| `--replace` | Replace an existing one with this name |
 | `--json` | Machine-readable output |
 
-The passphrase of an encrypted key is not stored. Give it in the environment variable
+A certificate and its key are copied into a folder only your OS user can open. The
+passphrase of an encrypted key is not stored. Give it in the environment variable
 `MARUVAN_CRED_<NAME>` for each run; the command asks for it only to check the key.
+
+`app_password` and `api_key` (development version of 0.2, FR-AUTH-11) neither ask for the
+secret nor store it: it still comes from `MARUVAN_CRED_<NAME>` in each run. The command
+stores where it may go. Until then, a run that needs the secret exits with code 4 and prints
+the command; a project that would send it to another site exits with code 4 too. See
+[Where a secret may go](../guides/logins-and-certificates.md#where-a-secret-may-go).
 
 ## maruvan auth list
 
-List the credentials of this computer — browser profiles, client certificates and Telegram
-sessions — without their secrets.
+List the credentials of this computer — browser profiles, client certificates, Telegram
+sessions, and the sites of application passwords and API keys — without their secrets.
 
 ```bash
 maruvan auth list
@@ -1093,7 +1106,8 @@ maruvan auth list
 
 Delete a browser profile with its login, or a client certificate, from this computer. The
 session on the site itself is not ended: log out on the site first if that matters. A
-Telegram session is ended on Telegram's side, then deleted.
+Telegram session is ended on Telegram's side, then deleted. For `app_password:NAME` and
+`api_key:NAME` it deletes the sites, so the secret goes nowhere until they are named again.
 
 ```bash
 maruvan auth logout browser_profile:work
@@ -1101,7 +1115,7 @@ maruvan auth logout browser_profile:work
 
 | Argument or option | Meaning |
 |---|---|
-| `NAME` | `browser_profile:NAME`, `client_cert:NAME`, `telegram:NAME` or a bare profile name |
+| `NAME` | `KIND:NAME` as `maruvan auth list` shows it, or a bare profile name |
 | `--local-only` | Telegram: only delete the session here, when it was already ended in the app or Telegram cannot be reached |
 | `--json` | Machine-readable output |
 

@@ -71,6 +71,9 @@ fixtures (FR-AUTH-04).
   the references its project lists. The credentials themselves stay on the computer in
   folders that only the OS user can open (mode 0700). See
   [logins and client certificates](../guides/logins-and-certificates.md).
+- **A project does not choose where a secret goes.** A client certificate, an application
+  password and an API key are sent only to the hosts you named with `maruvan auth add`,
+  whatever the project file says ([ADR-0033](../adr/0033-credential-binding.md), in Russian).
 - **You type passwords yourself.** `maruvan auth login browser` opens a visible browser;
   Maruvan never sees the password. The passphrase of an encrypted client key, a
   WordPress application password and an API key are not stored: they come from

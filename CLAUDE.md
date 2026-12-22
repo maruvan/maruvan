@@ -177,6 +177,11 @@ Application passwords (`app_password:NAME`) hold `LOGIN:PASSWORD` in `MARUVAN_CR
 file named by `MARUVAN_CRED_<NAME>_FILE`), set by the user, never by an agent or a project.
 API keys (`api_key:NAME`) are not stored: `Credentials.api_key` reads `MARUVAN_CRED_<NAME>` or
 the file named by `MARUVAN_CRED_<NAME>_FILE`; `key=` is masked in WARC (FR-REC-02).
+Both go only to the hosts the user bound them to with `maruvan auth add KIND --host`
+(`CredentialStore.bind_secret`, FR-AUTH-11, ADR-0033): `Credentials.app_password(ref, host)` and
+`api_key(ref, host)` refuse any other host (exit 4) and an unverified TLS; `strategies` in the
+metadata keeps a credential of any kind to some strategies. A project file cannot read
+`${MARUVAN_CRED_…}`. Tests bind a secret first, with `MARUVAN_CREDENTIALS_DIR` set.
 Telegram sessions (`telegram:NAME`, ADR-0003) are 0700 folders with the client session and the
 user's API keys, made by `maruvan auth login telegram` (phone, code and 2FA only at its prompts,
 never arguments); a lock file lets one job use a session at a time. The runner keeps the

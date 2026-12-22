@@ -34,7 +34,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
-from urllib.parse import unquote, urlencode
+from urllib.parse import unquote, urlencode, urlsplit
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator, model_validator
 
@@ -653,7 +653,7 @@ def _api_key(ctx: JobContext, opts: CloudGdrivePublicOptions) -> str | None:
                 "keys are listed"
             )
         return None
-    return ctx.credentials.api_key(ref)
+    return ctx.credentials.api_key(ref, urlsplit(links.endpoints().api).hostname)
 
 
 def _check_start(start: Child) -> None:

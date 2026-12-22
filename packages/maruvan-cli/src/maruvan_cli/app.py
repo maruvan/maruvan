@@ -50,10 +50,14 @@ from maruvan_core.catalog import (
 from maruvan_core.cite import CITE_FORMATS, as_bibtex, as_csl, as_text, citation, render
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.credentials import (
+    APP_PASSWORD,
     BROWSER_PROFILE,
     CLIENT_CERT,
+    KINDS,
+    SECRET_KINDS,
     TELEGRAM,
     CredentialStore,
+    SecretBinding,
     TelegramSession,
     check_name,
     parse_ref,
@@ -100,7 +104,7 @@ from maruvan_core.export import (
 from maruvan_core.linklists import read_links
 from maruvan_core.netconfig import check_proxy
 from maruvan_core.package_import import find_packages, import_package, newest_first
-from maruvan_core.plugin_api import OLDEST_PLUGIN_API, PLUGIN_API_VERSION
+from maruvan_core.plugin_api import OLDEST_PLUGIN_API, PLUGIN_API_VERSION, credential_kinds
 from maruvan_core.project import (
     Problem,
     ProjectFileError,
@@ -2113,6 +2117,12 @@ def auth_login(
             "--timeout", min=0, help="Close the browser after this many seconds; 0: no limit."
         ),
     ] = 1800,
+    strategies: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--strategy", help="Keep it to this strategy; repeat. By default any that can use it."
+        ),
+    ] = None,
     json_output: JsonOption = False,
 ) -> None:
     """Log in to a site in a visible browser with a separate profile (FR-AUTH-05), or to
@@ -2128,7 +2138,7 @@ def auth_login(
     Captures with a login mask cookies in WARC.
     """
     if kind == TELEGRAM:
-        _telegram_login(label, json_output)
+        _telegram_login(label, strategies, json_output)
         return
     try:
         if kind != "browser":
@@ -2143,6 +2153,7 @@ def auth_login(
                 )
             raise UsageError(f"unknown kind {kind!r}: use browser or telegram")
         name = check_name(label)
+        kept_to = _strategies_for(BROWSER_PROFILE, strategies)
         if url is not None and not url.startswith(("http://", "https://")):
             raise UsageError("--url must be an http or https address")
         if browser not in browsers.CHANNELS:
@@ -2176,6 +2187,8 @@ def auth_login(
         if created:
             store.remove_browser_profile(name)
         raise _fail(exc, json_output) from None
+    if kept_to:
+        profile.update_info(strategies=kept_to)
     document = {
         **profile.describe(),
         "created": created,
@@ -2225,11 +2238,26 @@ def _telegram_api() -> tuple[int, str]:
     return int(api_id.strip()), api_hash.strip().lower()
 
 
-def _telegram_login(label: str, json_output: bool) -> None:
+def _strategies_for(kind: str, names: list[str] | None) -> list[str]:
+    """Checked ``--strategy`` values: installed strategies that can use this kind (FR-AUTH-11)."""
+    installed = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    usable = sorted(name for name, cls in installed.items() if kind in credential_kinds(cls))
+    for name in names or []:
+        if name not in usable:
+            raise UsageError(
+                f"--strategy {name}: "
+                + ("it cannot use" if name in installed else "it is not installed; for")
+                + f" {kind} credentials: use {', '.join(usable) or 'none'}"
+            )
+    return sorted(set(names or []))
+
+
+def _telegram_login(label: str, strategies: list[str] | None, json_output: bool) -> None:
     """``maruvan auth login telegram`` (FR-AUTH-06, AC-08)."""
     store = CredentialStore()
     try:
         name = check_name(label)
+        kept_to = _strategies_for(TELEGRAM, strategies)
         if not _interactive():
             raise UsageError(
                 "logging in to Telegram needs a person at a terminal: run "
@@ -2269,7 +2297,9 @@ def _telegram_login(label: str, json_output: bool) -> None:
         raise _fail(exc, json_output) from None
     now = utc_now()
     session.protect()
-    session.update_info(client=info.name, dc=info.dc, created_at=now, last_login_at=now)
+    session.update_info(
+        client=info.name, dc=info.dc, created_at=now, last_login_at=now, strategies=kept_to
+    )
     document = {
         **session.describe(),
         "created": True,
@@ -2299,10 +2329,10 @@ def _drop_telegram_session(store: CredentialStore, session: TelegramSession) -> 
 
 @auth_app.command("add")
 def auth_add(
-    kind: Annotated[str, typer.Argument(help="What to add: client_cert.")],
+    kind: Annotated[str, typer.Argument(help="What to add: client_cert, app_password or api_key.")],
     label: Annotated[
         str,
-        typer.Option("--label", help="Name: the project refers to it as client_cert:NAME."),
+        typer.Option("--label", help="Name: the project refers to it as KIND:NAME."),
     ] = "main",
     cert: Annotated[
         Path | None, typer.Option("--cert", help="PEM certificate (with the chain if needed).")
@@ -2314,22 +2344,46 @@ def auth_add(
     hosts: Annotated[
         list[str] | None,
         typer.Option(
-            "--host", help="A site the certificate is for, such as portal.example.org; repeat."
+            "--host",
+            help="A site it may be sent to, such as portal.example.org or *.example.org; repeat.",
+        ),
+    ] = None,
+    strategies: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--strategy", help="Keep it to this strategy; repeat. By default any that can use it."
         ),
     ] = None,
     replace: Annotated[bool, typer.Option("--replace", help="Replace an existing one.")] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Add a TLS client certificate for sites that ask for one (ADR-0021).
+    """Add a TLS client certificate (ADR-0021), or name the sites that an application
+    password or an API key may be sent to (FR-AUTH-11).
 
-    The certificate and key are copied into a folder only your OS user can open and are
-    sent only to the --host sites. The passphrase of an encrypted key is not stored: set
-    MARUVAN_CRED_<NAME> for each run (you are asked for it here only to check the key).
+    client_cert: the certificate and key are copied into a folder only your OS user can open
+    and are sent only to the --host sites. The passphrase of an encrypted key is not stored:
+    set MARUVAN_CRED_<NAME> for each run (you are asked for it here only to check the key).
+
+    app_password, api_key: the secret is not asked for and not stored: it comes from
+    MARUVAN_CRED_<NAME> in each run. Only the --host sites get it, whatever a project says.
     """
+    kind = kind.replace("-", "_")
     try:
-        if kind not in (CLIENT_CERT, "client-cert"):
-            raise UsageError(f"unknown kind {kind!r}: use client_cert (browsers: auth login)")
+        if kind not in (CLIENT_CERT, *SECRET_KINDS):
+            raise UsageError(
+                f"unknown kind {kind!r}: use client_cert, app_password or api_key "
+                "(browsers and Telegram: auth login)"
+            )
         name = check_name(label)
+        kept_to = _strategies_for(kind, strategies)
+        if kind != CLIENT_CERT:
+            if cert is not None or key is not None:
+                raise UsageError(f"--cert and --key are for client_cert, not for {kind}")
+            binding = CredentialStore().bind_secret(
+                kind, name, hosts or [], kept_to, replace=replace
+            )
+            _tell_binding(binding, json_output)
+            return
         if cert is None:
             raise UsageError("--cert is required: the PEM certificate file")
         store = CredentialStore()
@@ -2345,6 +2399,8 @@ def auth_add(
             asked = True
         try:
             added = store.add_client_cert(name, cert, key, list(hosts or []), replace=replace)
+            if kept_to:
+                added.update_info(strategies=kept_to)
         finally:
             if asked:
                 os.environ.pop(probe.password_env, None)
@@ -2368,15 +2424,30 @@ def auth_add(
     typer.echo(f"saved: {added.ref}")
 
 
+def _tell_binding(binding: SecretBinding, json_output: bool) -> None:
+    if json_output:
+        _print_json({**binding.describe(), "project": {"credentials": [binding.ref]}})
+        return
+    what = "LOGIN:PASSWORD" if binding.kind == APP_PASSWORD else "the key"
+    typer.echo(
+        f"the secret goes only to: {', '.join(binding.hosts)}\n"
+        f"it is not stored: set {binding.secret_env} to {what} for each run\n"
+        f"add to the project file:\n  credentials: [{binding.ref}]",
+        err=True,
+    )
+    typer.echo(f"saved: {binding.ref}")
+
+
 @auth_app.command("list")
 def auth_list(json_output: JsonOption = False) -> None:
-    """List credentials of this computer: browser profiles, client certificates and Telegram
-    sessions, never their secrets."""
+    """List credentials of this computer: browser profiles, client certificates, Telegram
+    sessions, and the sites of application passwords and API keys, never their secrets."""
     store = CredentialStore()
     items = (
         [p.describe() for p in store.browser_profiles()]
         + [c.describe() for c in store.client_certs()]
         + [s.describe() for s in store.telegram_sessions()]
+        + [s.describe() for s in store.secrets()]
     )
     if json_output:
         _print_json(items)
@@ -2384,22 +2455,29 @@ def auth_list(json_output: JsonOption = False) -> None:
     if not items:
         typer.echo("no credentials yet; log in with: maruvan auth login browser --url URL")
     for item in items:
+        only = f"  only {', '.join(item['strategies'])}" if item["strategies"] else ""
         if item["kind"] == TELEGRAM:
             typer.echo(
                 f"{item['credential']}  {item['client'] or '':<8} "
-                f"last login {item['last_login_at'] or 'never'}"
+                f"last login {item['last_login_at'] or 'never'}{only}"
             )
             continue
         hosts = ", ".join(item["hosts"])
+        if item["kind"] in SECRET_KINDS:
+            typer.echo(f"{item['credential']}  secret in {item['secret_env']}  {hosts}{only}")
+            continue
         if item["kind"] == CLIENT_CERT:
             typer.echo(
                 f"{item['credential']}  valid until {item['not_after'] or 'unknown'}"
                 + (f"  {hosts}" if hosts else "")
+                + only
             )
             continue
         typer.echo(
             f"{item['credential']}  {item['browser'] or '':<8} "
-            f"last login {item['last_login_at'] or 'never'}" + (f"  {hosts}" if hosts else "")
+            f"last login {item['last_login_at'] or 'never'}"
+            + (f"  {hosts}" if hosts else "")
+            + only
         )
 
 
@@ -2408,7 +2486,8 @@ def auth_logout(
     name: Annotated[
         str,
         typer.Argument(
-            help="browser_profile:NAME, client_cert:NAME, telegram:NAME or a profile NAME."
+            help="KIND:NAME as `auth list` shows it, such as client_cert:portal, or the NAME "
+            "of a browser profile."
         ),
     ],
     local_only: Annotated[
@@ -2420,8 +2499,8 @@ def auth_logout(
     ] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Delete a browser profile with its login, a client certificate or a Telegram session
-    from this computer.
+    """Delete a browser profile with its login, a client certificate, a Telegram session or
+    the sites of an application password or an API key from this computer.
 
     A Telegram session is ended on Telegram's side first (FR-AUTH-06). The session of a
     browser profile on the site is not ended: log out on the site first if it matters.
@@ -2448,10 +2527,17 @@ def auth_logout(
                 else:
                     typer.echo(f"removed: {CLIENT_CERT}:{name}")
                 return
+            if kind in SECRET_KINDS:
+                if not CredentialStore().remove_secret(kind, name):
+                    raise Unavailable(f"{kind}:{name} is not bound to a site on this computer")
+                if json_output:
+                    _print_json({"credential": f"{kind}:{name}", "removed": True})
+                else:
+                    typer.echo(f"removed: {kind}:{name}")
+                return
             if kind != BROWSER_PROFILE:
                 raise UsageError(
-                    f"only {BROWSER_PROFILE}, {CLIENT_CERT} and {TELEGRAM} credentials "
-                    "can be removed"
+                    f"only {', '.join(sorted(KINDS))} credentials can be removed, not {kind}"
                 )
         store = CredentialStore()
         profile = store.browser_profile(name)

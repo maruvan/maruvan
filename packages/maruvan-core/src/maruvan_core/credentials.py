@@ -14,6 +14,10 @@ A Telegram session (``telegram:NAME``) is a folder of the same kind with the ses
 of the MTProto client and the api_id/api_hash it was created with; the user logs in with
 ``maruvan auth login telegram`` and types the phone, code and password in the terminal
 (FR-AUTH-06, ADR-0003).
+An application password or an API key goes only to the sites the user bound it to with
+``maruvan auth add``, and any credential can be kept to some strategies: a project file, which
+may come from somebody else, names a credential but never decides where it goes (FR-AUTH-11,
+ADR-0033).
 A reference in ``credentials`` also makes the capture mask cookies in WARC (ADR-0016).
 """
 
@@ -25,7 +29,7 @@ import re
 import shutil
 import ssl
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,9 +52,13 @@ KEY_FILE = "key.pem"
 CERT_INFO = "maruvan-credential.json"
 """Non-secret metadata of a client certificate: hosts, subject, issuer, expiry, dates."""
 TELEGRAM = "telegram"
+SECRET_KINDS = (APP_PASSWORD, API_KEY)
+"""Kinds whose secret stays in the environment: the store keeps only where it may go."""
 KINDS = frozenset({BROWSER_PROFILE, CLIENT_CERT, APP_PASSWORD, API_KEY, TELEGRAM})
 """Kinds of credentials this release resolves; a strategy declares those it uses as
 ``credentials:<kind>`` in its permissions (FR-PLG-04)."""
+BINDING_INFO = "maruvan-credential.json"
+"""Non-secret metadata of an application password or an API key: hosts, strategies, dates."""
 TELEGRAM_API_FILE = "api.json"
 """api_id and api_hash of the Telegram application the session was created with (secret)."""
 TELEGRAM_INFO = "maruvan-credential.json"
@@ -169,6 +177,23 @@ def check_host(host: str) -> str:
     return value
 
 
+def ascii_host(host: str) -> str:
+    """A host name as it is compared: lower case, international names in punycode."""
+    value = host.strip().rstrip(".").lower()
+    try:
+        return value.encode("idna").decode("ascii")
+    except UnicodeError:
+        return value
+
+
+def host_allowed(host: str, allowed: Iterable[str]) -> bool:
+    """``host`` is one of ``allowed``; ``*.domain`` is its subdomains, not the domain itself."""
+    name = ascii_host(host)
+    return any(
+        name.endswith(item[1:]) if item.startswith("*.") else name == item for item in allowed
+    )
+
+
 def _decode_certificate(path: Path) -> dict[str, Any]:
     """Subject, issuer and expiry of a PEM certificate, for listings; empty if unreadable."""
     decode = getattr(ssl._ssl, "_test_decode_cert", None)  # type: ignore[attr-defined]
@@ -261,6 +286,7 @@ class BrowserProfile:
             "last_login_at": info.get("last_login_at"),
             "last_used_at": info.get("last_used_at"),
             "hosts": info.get("hosts") or [],
+            "strategies": info.get("strategies") or [],
         }
 
 
@@ -342,6 +368,7 @@ class ClientCertificate:
             "name": self.name,
             "path": str(self.path),
             "hosts": info.get("hosts") or [],
+            "strategies": info.get("strategies") or [],
             "subject": info.get("subject"),
             "issuer": info.get("issuer"),
             "not_after": info.get("not_after"),
@@ -439,9 +466,55 @@ class TelegramSession:
             "path": str(self.path),
             "client": info.get("client"),
             "dc": info.get("dc"),
+            "strategies": info.get("strategies") or [],
             "created_at": info.get("created_at"),
             "last_login_at": info.get("last_login_at"),
             "last_used_at": info.get("last_used_at"),
+        }
+
+
+@dataclass(frozen=True)
+class SecretBinding:
+    """Where an application password or an API key may go (FR-AUTH-11); never the secret."""
+
+    kind: str
+    name: str
+    path: Path
+
+    @property
+    def ref(self) -> str:
+        return f"{self.kind}:{self.name}"
+
+    @property
+    def secret_env(self) -> str:
+        return secret_env(self.name)
+
+    def exists(self) -> bool:
+        return (self.path / BINDING_INFO).is_file()
+
+    def info(self) -> dict[str, Any]:
+        try:
+            data = json.loads((self.path / BINDING_INFO).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    @property
+    def hosts(self) -> list[str]:
+        return [str(host) for host in self.info().get("hosts") or []]
+
+    def describe(self) -> dict[str, Any]:
+        """Metadata for ``maruvan auth list``: the variable of the secret, not its value."""
+        info = self.info()
+        return {
+            "credential": self.ref,
+            "kind": self.kind,
+            "name": self.name,
+            "path": str(self.path),
+            "hosts": info.get("hosts") or [],
+            "strategies": info.get("strategies") or [],
+            "secret_env": self.secret_env,
+            "created_at": info.get("created_at"),
         }
 
 
@@ -560,6 +633,71 @@ class CredentialStore:
         shutil.rmtree(profile.path)
         return True
 
+    def secret(self, kind: str, name: str) -> SecretBinding:
+        """The binding of ``app_password:NAME`` or ``api_key:NAME`` (FR-AUTH-11)."""
+        return SecretBinding(kind, check_name(name), self.root / f"{kind}s" / name)
+
+    def bind_secret(
+        self,
+        kind: str,
+        name: str,
+        hosts: Iterable[str],
+        strategies: Iterable[str] = (),
+        *,
+        replace: bool = False,
+    ) -> SecretBinding:
+        """Name the sites a secret of the environment may go to (FR-AUTH-11)."""
+        binding = self.secret(kind, name)
+        bound = sorted({check_host(ascii_host(host)) for host in hosts})
+        if not bound:
+            raise UsageError(f"{binding.ref} needs --host: the sites the secret may go to")
+        if binding.exists() and not replace:
+            raise ConflictError(
+                f"{binding.ref} is bound to {', '.join(binding.hosts)} already; add --replace "
+                "to change it"
+            )
+        for folder in (self.root, binding.path.parent, binding.path):
+            make_private(folder)
+        info = {
+            "kind": kind,
+            "name": name,
+            "hosts": bound,
+            "strategies": sorted(set(strategies)),
+            "created_at": utc_now(),
+        }
+        write_private(binding.path / BINDING_INFO, json.dumps(info, ensure_ascii=False, indent=2))
+        return binding
+
+    def secrets(self) -> list[SecretBinding]:
+        found = [
+            SecretBinding(kind, path.name, path)
+            for kind in SECRET_KINDS
+            if (self.root / f"{kind}s").is_dir()
+            for path in sorted((self.root / f"{kind}s").iterdir())
+            if NAME_RE.match(path.name)
+        ]
+        return [binding for binding in found if binding.exists()]
+
+    def remove_secret(self, kind: str, name: str) -> bool:
+        binding = self.secret(kind, name)
+        if not binding.exists():
+            return False
+        shutil.rmtree(binding.path)
+        return True
+
+    def strategies(self, kind: str, name: str) -> list[str]:
+        """Strategies the credential is kept to; empty: any that declares its kind."""
+        found: BrowserProfile | ClientCertificate | TelegramSession | SecretBinding
+        if kind == BROWSER_PROFILE:
+            found = self.browser_profile(name)
+        elif kind == CLIENT_CERT:
+            found = self.client_cert(name)
+        elif kind == TELEGRAM:
+            found = self.telegram_session(name)
+        else:
+            found = self.secret(kind, name)
+        return [str(item) for item in found.info().get("strategies") or []]
+
     @property
     def telegram_dir(self) -> Path:
         return self.root / "telegram"
@@ -620,6 +758,14 @@ class Credentials:
     store: CredentialStore = field(default_factory=CredentialStore)
     allowed: frozenset[str] | None = None
     """Kinds the strategy declares in its permissions; ``None``: any (FR-PLG-04)."""
+    strategy: str | None = None
+    """Id of the strategy that runs, for credentials kept to some strategies (FR-AUTH-11)."""
+    target_host: str | None = None
+    """Host of ``target.url``: where a secret goes when the strategy names no other host."""
+    unverified: str | None = None
+    """Why the project cannot be sure whom it talks to over TLS, if so."""
+    diverted: bool = False
+    """The project sends its requests through a proxy or to fixed addresses."""
 
     def require(self, ref: str, kind: str) -> str:
         """The name of a listed reference of ``kind``."""
@@ -636,11 +782,56 @@ class Credentials:
                 f"{ref} is not listed in the project's credentials; add `credentials: [{ref}]` "
                 "so that cookies are masked in WARC (ADR-0016)"
             )
+        kept_to = self.store.strategies(kind, name)
+        if kept_to and self.strategy not in kept_to:
+            raise AccessDenied(
+                f"{ref} is only for {', '.join(kept_to)} on this computer, and the project uses "
+                f"{self.strategy or 'no strategy'} (FR-AUTH-11)"
+            )
+        return name
+
+    def _bound_secret(self, ref: str, kind: str, host: str | None) -> str:
+        """The name of a listed secret that may go to ``host`` (FR-AUTH-11).
+
+        The project file chooses the site, and it may come from somebody else: the user says
+        once, outside the project, where the secret may go.
+        """
+        name = self.require(ref, kind)
+        site = ascii_host(host or self.target_host or "")
+        known = HOST_RE.match(site) is not None
+        shown = site if known else repr(site)
+        bound = self.store.secret(kind, name).hosts
+        add = f"maruvan auth add {kind} --label {name}"
+        if not bound:
+            raise AccessDenied(
+                f"{ref} is not bound to a site: Maruvan sends a secret only to the sites the "
+                f"user named. If it is for {shown}, the user runs once: "
+                f"`{add} --host {site if known else 'HOST'}` (FR-AUTH-11)"
+            )
+        if not host_allowed(site, bound):
+            raise AccessDenied(
+                f"{ref} is only for {', '.join(bound)}, and this project would send it to "
+                f"{shown}: it was not sent. If the secret is for that site too, the user adds "
+                f"it with `{add} --replace` and a --host for each site (FR-AUTH-11)"
+            )
+        if self.unverified:
+            raise UsageError(
+                f"{ref} is not sent: {self.unverified}, so another server could answer for "
+                f"{shown} and read it. For a private CA set network.ca_bundle to its certificate"
+            )
         return name
 
     def browser_profile(self, ref: str) -> BrowserProfile:
         """A listed browser profile that exists on this machine (FR-AUTH-05)."""
         profile = self.store.browser_profile(self.require(ref, BROWSER_PROFILE))
+        if self.unverified and self.diverted:
+            # any site of the profile could be asked for, and its cookies would go to the
+            # proxy or the address that the project names
+            raise UsageError(
+                f"{ref} is not used: {self.unverified} and the project sends its requests "
+                "through network.proxy or network.host_overrides, so that server could read "
+                "the cookies of the login. Remove one of them (FR-AUTH-11)"
+            )
         if not profile.exists():
             raise AccessDenied(
                 f"no browser profile {profile.name!r} on this machine: log in first with "
@@ -667,14 +858,17 @@ class Credentials:
             found.append(cert)
         return found
 
-    def app_password(self, ref: str) -> AppPassword:
+    def app_password(self, ref: str, host: str | None = None) -> AppPassword:
         """A listed login with an application password (FR-AUTH-01, FR-CLI-07).
+
+        ``host`` is the site the login goes to, by default the one of ``target.url``; the
+        user must have bound the secret to it (FR-AUTH-11).
 
         Nothing is stored: the secret ``LOGIN:PASSWORD`` comes from ``MARUVAN_CRED_<NAME>``
         or from the file named by ``MARUVAN_CRED_<NAME>_FILE``. Error messages never
         repeat it.
         """
-        name = self.require(ref, APP_PASSWORD)
+        name = self._bound_secret(ref, APP_PASSWORD, host)
         variable = secret_env(name)
         value = _env_secret(ref, variable)
         if not value:
@@ -687,13 +881,16 @@ class Credentials:
             raise UsageError(f"{variable} of {ref} must hold LOGIN:PASSWORD")
         return AppPassword(name, login.strip(), password.strip())
 
-    def api_key(self, ref: str) -> str:
+    def api_key(self, ref: str, host: str | None = None) -> str:
         """A listed API key (FR-AUTH-01, FR-CLI-07).
+
+        ``host`` is the site the key goes to, by default the one of ``target.url``; the user
+        must have bound the key to it (FR-AUTH-11).
 
         Nothing is stored: the key comes from ``MARUVAN_CRED_<NAME>`` or from the file named
         by ``MARUVAN_CRED_<NAME>_FILE``. Error messages never repeat it.
         """
-        name = self.require(ref, API_KEY)
+        name = self._bound_secret(ref, API_KEY, host)
         variable = secret_env(name)
         value = (_env_secret(ref, variable) or "").strip()
         if not value:
@@ -738,12 +935,14 @@ __all__ = [
     "BROWSER_PROFILE",
     "CLIENT_CERT",
     "CREDENTIALS_ENV",
+    "SECRET_KINDS",
     "TELEGRAM",
     "AppPassword",
     "BrowserProfile",
     "ClientCertificate",
     "CredentialStore",
     "Credentials",
+    "SecretBinding",
     "TelegramSession",
     "check_host",
     "check_name",

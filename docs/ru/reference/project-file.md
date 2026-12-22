@@ -67,7 +67,8 @@ x-campaign: blogs-2026
 Строковые значения могут содержать `${VAR}` или `${VAR:-default}`; Maruvan подставляет их
 из окружения во время запуска. `$$` означает сам символ `$`. Подстановка не действует для
 `kind`, `id` и `name`. Снимок хранит файл в том виде, в каком он написан: со ссылками,
-а не со значениями.
+а не со значениями. Переменные с секретами учётных данных (`MARUVAN_CRED_…`, `MARUVAN_TG_…`)
+файлу проекта недоступны: перечислите учётные данные в [`credentials`](#credentials).
 
 ### Размеры и длительности
 
@@ -178,8 +179,8 @@ credentials:
 |---|---|---|
 | `browser_profile:NAME` | `maruvan auth login browser --label NAME` | `web.page.browser` (параметр `profile`) |
 | `client_cert:NAME` | `maruvan auth add client_cert --label NAME …` | Запросы HTTP(S) к хостам сертификата; не используются браузерными стратегиями и `storage.ftp` |
-| `app_password:NAME` | Не хранится: `LOGIN:PASSWORD` в `MARUVAN_CRED_<NAME>` (или в файле, названном в `MARUVAN_CRED_<NAME>_FILE`) во время запуска | `cms.wordpress.api` (параметр `app_password`), только через HTTPS |
-| `api_key:NAME` | Не хранится: ключ в `MARUVAN_CRED_<NAME>` (или в файле, названном в `MARUVAN_CRED_<NAME>_FILE`) во время запуска | `cloud.gdrive.public` (режим `api_key`) |
+| `app_password:NAME` | Не хранится: `LOGIN:PASSWORD` в `MARUVAN_CRED_<NAME>` (или в файле, названном в `MARUVAN_CRED_<NAME>_FILE`) во время запуска. Сайты: `maruvan auth add app_password --label NAME --host HOST` | `cms.wordpress.api` (параметр `app_password`), только через HTTPS |
+| `api_key:NAME` | Не хранится: ключ в `MARUVAN_CRED_<NAME>` (или в файле, названном в `MARUVAN_CRED_<NAME>_FILE`) во время запуска. Сайты: `maruvan auth add api_key --label NAME --host HOST` | `cloud.gdrive.public` (режим `api_key`) |
 
 Стратегия может использовать только перечисленные здесь учётные данные. Снимок, который
 перечисляет учётные данные, маскирует cookies в WARC. См.

@@ -17,6 +17,7 @@ from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
 from gdrive_server import API_KEY, DriveConfig, Node, drive_endpoints, folder, serve_drive
+from maruvan_core.credentials import CredentialStore
 from maruvan_core.detect import detect_sync
 from maruvan_core.events import Emitter
 from maruvan_core.export import export_capture
@@ -106,6 +107,7 @@ def server(config: DriveConfig, monkeypatch: pytest.MonkeyPatch) -> Iterator[str
 def with_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
     monkeypatch.setenv("MARUVAN_CRED_GOOGLE", API_KEY)
     monkeypatch.setenv("MARUVAN_CREDENTIALS_DIR", str(tmp_path / "credentials"))
+    CredentialStore().bind_secret("api_key", "google", ["127.0.0.1"])
     return "  - api_key:google\n"
 
 
@@ -619,6 +621,13 @@ def test_checksum_mismatch(tmp_path: Path, server: str, config: DriveConfig, wit
 
 def test_api_key_problems(tmp_path: Path, server: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MARUVAN_CREDENTIALS_DIR", str(tmp_path / "credentials"))
+    # FR-AUTH-11: the key goes to the API, not to the site of target.url
+    monkeypatch.setenv("MARUVAN_CRED_GOOGLE", API_KEY)
+    result = run(write_project(tmp_path, credentials="  - api_key:google\n"), tmp_path / "s")
+    assert result.exit_code == 4 and result.message
+    assert "auth add api_key --label google --host 127.0.0.1" in result.message
+    CredentialStore().bind_secret("api_key", "google", ["127.0.0.1"])
+
     monkeypatch.delenv("MARUVAN_CRED_GOOGLE", raising=False)
     result = run(write_project(tmp_path, credentials="  - api_key:google\n"), tmp_path / "s")
     assert result.exit_code == 4

@@ -319,6 +319,18 @@ def _enqueue(
     return RunResult(int(ExitCode.OK), message, project_dir=project_dir, job_id=job["job_id"])
 
 
+def _unverified_tls(network: Mapping[str, Any], storage_root: Path) -> str | None:
+    """Why the project cannot be sure whom it talks to over TLS (FR-AUTH-11), if so."""
+    if network.get("tls_verify") is False:
+        return "network.tls_verify is false"
+    bundle = network.get("ca_bundle")
+    if bundle and not Path(str(bundle)).exists():
+        raise UsageError(f"network.ca_bundle: there is no file {bundle}")
+    if bundle and Path(str(bundle)).resolve().is_relative_to(storage_root.resolve()):
+        return "network.ca_bundle is in the storage, where an imported capture could have put it"
+    return None
+
+
 async def _run(
     request: RunRequest,
     job: _Job,
@@ -438,7 +450,17 @@ async def _run(
             f"{', '.join(undeclared)}: remove them from credentials or choose another strategy "
             "(FR-PLG-04)"
         )
-    credentials = Credentials(refs, CredentialStore(request.credentials_root), allowed)
+    storage_root = request.storage_root or default_storage_root()
+    credentials = Credentials(
+        refs,
+        CredentialStore(request.credentials_root),
+        allowed,
+        # FR-AUTH-11: a secret goes only where the user bound it, whatever the project says
+        strategy=cls.id,
+        target_host=urlsplit(str(target.get("url") or "")).hostname,
+        unverified=_unverified_tls(network, storage_root),
+        diverted=bool(network.get("proxy") or network.get("host_overrides")),
+    )
     client_certs = credentials.client_certs()  # ADR-0021: each for its own hosts
     cert_bindings = [{"credential": c.ref, "hosts": c.hosts} for c in client_certs]
     # FR-REC-05: headers the project masks; sending one is like using credentials (ADR-0016)
