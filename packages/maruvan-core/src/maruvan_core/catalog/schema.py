@@ -1,8 +1,9 @@
 """Tables of the catalog (spec 5.2, ADR-0032).
 
 ``projects`` and ``captures`` are derived from the folders of the storage and can be built
-again (``maruvan reindex``); ``jobs``, ``job_events`` and ``integrity_checks`` are history and
-are kept. A change here needs a migration in ``migrations/versions/``.
+again (``maruvan reindex``); ``jobs``, ``job_events`` and ``integrity_checks`` are history,
+``annotations`` are the user's own words, and all four are kept. A change here needs a
+migration in ``migrations/versions/``.
 """
 
 from __future__ import annotations
@@ -112,6 +113,28 @@ integrity_checks = Table(
     Column("bytes", Integer, nullable=False),
     Column("problems", Integer, nullable=False),
     Column("problems_json", JSON),
+)
+
+# what a person wrote about a project, a capture or an entity (FR-STO-15)
+annotations_table = Table(
+    "annotations",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("target_kind", String, nullable=False),
+    # no foreign keys: an annotation outlives a rebuild, the trash and the deletion of its target
+    Column("target_id", String, nullable=False),
+    Column("project_id", String, nullable=False),
+    # the capture itself, or the one an entity was read from: a new capture has new entity ids
+    Column("capture_id", String),
+    # what the target was, for an export that is read without the archive
+    Column("title", Text),
+    Column("url", Text),
+    Column("native_id", Text),
+    Column("text", Text, nullable=False),
+    Column("tags_json", JSON),
+    Column("author", Text),
+    Column("created_at", UtcDateTime, nullable=False),
+    Column("updated_at", UtcDateTime),
 )
 
 jobs = Table(

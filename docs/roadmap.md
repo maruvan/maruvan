@@ -136,6 +136,10 @@ In the development version already:
 - **Monthly integrity checks**: `maruvan worker`, or `maruvan verify --due` from cron,
   compares every capture with its checksums and warns about damage. See
   [Automation](guides/automation-and-agents.md#check-captures-every-month).
+- **Annotations and read-only packages**: `maruvan annotations` keeps remarks about
+  projects, captures and entities beside the archive and exports them to a file of their
+  own; the files of a finished package lose the write permission. See
+  [Command line](reference/cli.md#maruvan-annotations-add).
 - **Secrets bound to sites**: an application password or an API key goes only to the hosts
   named with `maruvan auth add`, whatever a project file says. See
   [Logins](guides/logins-and-certificates.md#where-a-secret-may-go).

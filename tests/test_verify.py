@@ -44,6 +44,9 @@ def capture(directory: Path, url: str, storage: Path, name: str = "report") -> P
     )
     assert result.exit_code == 0, result.message
     assert result.capture_dir is not None
+    for file in result.capture_dir.rglob("*"):
+        if file.is_file():
+            file.chmod(0o644)  # a finished package is read-only (FR-STO-15); tests damage it
     return result.capture_dir
 
 

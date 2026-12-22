@@ -30,6 +30,7 @@ def _extra_files() -> dict[str, str]:
 
 
 SCHEMA_FILES: dict[str, str] = {
+    "annotations": "annotations-1.0.schema.json",
     "describe": "describe-1.0.schema.json",
     "detection": "detection-1.0.schema.json",
     "entity": "entity-1.0.schema.json",

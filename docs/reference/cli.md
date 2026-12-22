@@ -542,7 +542,8 @@ DATE`, empty before the first one. In JSON it is `integrity`: `checked_at`, `val
 ## maruvan captures show
 
 Show a summary of a capture: id, path, status, strategy, start and end times, bytes,
-entities and whether it has a web part. With `--json`, print its provenance manifest
+entities and whether it has a web part, then its
+[annotations](#maruvan-annotations-add). With `--json`, print its provenance manifest
 (`maruvan.json`).
 
 ```bash
@@ -826,6 +827,113 @@ there is one. A capture that is not complete says `(partial capture)` or
 `accessed`, the operator is `archive` and the capture id is `archive_location`. Only
 finished captures are cited.
 
+## maruvan annotations add
+
+Write an annotation to a project, a capture or an entity: a remark, a doubt, a decision. New
+in the development version of 0.2 (FR-STO-15). A finished capture is never changed, so
+annotations are kept beside it, in the [catalog](storage-and-environment.md#layout) of the
+storage.
+
+```bash
+maruvan annotations add example-org "The forum was closed two days after this capture."
+maruvan annotations add cap_01JDX0A1B2C3D4E5F6G7H8J9KM "Images are missing" --tag to-check
+maruvan annotations add ent_01JDX0A1B2C3D4E5F6G7H8J9KN "Edited later" --author "A. Researcher"
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGET` | A project by name or id (`prj_...`), a capture by id (`cap_...`) or folder, or an entity by the id (`ent_...`) that [`maruvan search`](#maruvan-search) shows. A project name means the project, not its latest capture |
+| `TEXT` | The text |
+| `--tag TAG` | A tag; repeatable |
+| `--author NAME` | Who wrote it. Maruvan does not fill it in by itself |
+| `--capture CAPTURE` | For an entity: the capture to read it from; by default the latest one that holds it |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `exit_code`, `annotation`: as in `annotations list` |
+
+An annotation keeps a copy of the title, the URL and, for an entity, its id on the platform,
+so it can be read without the archive. Most strategies give the same post or file another
+entity id in every capture: the annotation belongs to the capture it was written for.
+
+Annotations stay when their capture or project is deleted, and `maruvan reindex` leaves them
+alone. The [daily backup](storage-and-environment.md#layout) of the catalog covers them. In a
+storage that cannot be written they are refused with exit code 8, because its catalog is in a
+cache that may be cleared.
+
+## maruvan annotations list
+
+List annotations, the oldest first. [`maruvan captures show`](#maruvan-captures-show) also
+prints those of a capture. New in the development version of 0.2.
+
+```bash
+maruvan annotations list
+maruvan annotations list example-org --tag to-check
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGET` | Only those of a project, with its captures and entities, of a capture, with its entities, or of an entity. An id also finds the annotations of something that was deleted |
+| `--tag TAG` | Only those with this tag |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `annotations`: each with `id`, `target` (`kind`, `id`, `project_id`, `project_name`, `capture_id`, `title`, `url`, `native_id`), `text`, `tags`, `author`, `created_at`, `updated_at` and `in_storage`, false when the target is in the trash or was deleted |
+
+## maruvan annotations edit
+
+Change the text or the tags of an annotation. New in the development version of 0.2.
+
+```bash
+maruvan annotations edit ann_01JDX0A1B2C3D4E5F6G7H8J9KP "Two images are missing."
+maruvan annotations edit ann_01JDX0A1B2C3D4E5F6G7H8J9KP --tag checked
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `ANNOTATION` | Annotation id (`ann_...`) |
+| `TEXT` | The new text; without it the old one stays |
+| `--tag TAG` | The new tags, in place of all the old ones; repeatable |
+| `--no-tags` | Take all tags off |
+| `--storage DIR` | The storage |
+| `--json` | `exit_code`, `annotation` |
+
+## maruvan annotations delete
+
+Delete annotations for good: they do not go to the trash. New in the development version
+of 0.2.
+
+```bash
+maruvan annotations delete ann_01JDX0A1B2C3D4E5F6G7H8J9KP
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `ANNOTATION...` | Annotation ids |
+| `--yes` | Delete without asking, after reading them |
+| `--storage DIR` | The storage |
+| `--json` | `exit_code`, `deleted`: the ids |
+
+In a terminal the command shows the annotations and asks. Without a terminal, or with
+`--json`, it stops with exit code 2 and the list until `--yes` is given.
+
+## maruvan annotations export
+
+Write annotations to a JSON file of their own, to share or to keep beside exported captures.
+New in the development version of 0.2.
+
+```bash
+maruvan annotations export example-org -o example-org-annotations.json
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGET` | Only those of a project, capture or entity, as in `annotations list`; all by default |
+| `-o`, `--output FILE` | The file; `annotations-<time>.json` in the current folder by default. A path inside a capture is refused |
+| `--tag TAG` | Only those with this tag |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `exit_code`, `path`, `annotations`: how many |
+
+The file follows the
+[`annotations` schema](../../schemas/src/maruvan_schemas/json/annotations-1.0.schema.json).
+Exports of captures do not contain annotations. Maruvan does not read the file back yet.
+
 ## maruvan search
 
 Search the normalized entities of the captures: posts, messages, pages, files, mail. New in
@@ -880,8 +988,8 @@ whose full-text table this SQLite cannot open (made by a newer SQLite) is built 
 
 Build the catalog and the search index of the storage again from its folders. New in the
 development version of 0.2. The catalog `maruvan.db` lists the projects and captures
-again from the project files and packages; its history of jobs stays, and captures find
-their jobs again. Every search brings the index up to date by itself, so this is rarely
+again from the project files and packages; its history of jobs and the annotations stay,
+and captures find their jobs again. Every search brings the index up to date by itself, so this is rarely
 needed: use it when the catalog or the results seem wrong, after a capture was changed by
 hand (its `maruvan.json` kept its time) or to read again captures whose damaged entities
 file was fixed. The captures are not changed.

@@ -9,6 +9,15 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Annotations** (FR-STO-15): `maruvan annotations add` writes a remark, with tags and an
+  author if you give them, to a project, a capture or an entity; `list`, `edit`, `delete` and
+  `export` do the rest, and `captures show` prints those of a capture. They are kept in the
+  catalog, never in a package, and stay after `reindex` and after their capture is deleted. The
+  daily backup of the catalog covers them. The exported file follows the new schema
+  `annotations`.
+- **Finished packages are read-only** (FR-STO-15): when a capture is finished or imported, its
+  files lose the write permission where the file system has one. The folders stay writable, so
+  the trash, renaming and deletion work as before. Captures made earlier stay as they are.
 - **Integrity checks on a schedule** (FR-STO-16): `maruvan verify --due` checks the captures
   that were not checked for 30 days (`--max-age`), as a job of kind `verify` that can be
   stopped and goes on the next time. `maruvan worker` starts it when it starts and once a day,

@@ -6,7 +6,7 @@ import os
 import time
 from typing import Literal
 
-IdPrefix = Literal["prj", "cap", "ent", "job", "cnd"]
+IdPrefix = Literal["prj", "cap", "ent", "job", "cnd", "ann"]
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 

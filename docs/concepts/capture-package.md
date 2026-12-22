@@ -248,6 +248,21 @@ still finalized as a valid package. `bag-info.txt` says `Maruvan-Status: partial
 `maruvan.json` explains the reason in `coverage`, and `maruvan run` exits with code 3
 (`partial`). See [exit codes](../reference/machine-interface.md#exit-codes).
 
+## A finished package does not change
+
+Maruvan never writes to a finished capture. In the development version of 0.2 it also takes
+the write permission off the files of a package when a capture is finished or imported, so an
+editor or a script does not change them by accident. The folders stay writable, because a
+package has to move to the trash and with a renamed project. This is a guard against accidents
+and no protection from someone who wants to change a file: the checksums tell that. File
+systems without the attribute (exFAT, some network shares) leave the files as they are, and so
+do captures made by earlier versions.
+
+To delete a capture, use [`maruvan captures delete`](../reference/cli.md#maruvan-captures-delete).
+To write something down about a capture, a project or an entity, use
+[`maruvan annotations add`](../reference/cli.md#maruvan-annotations-add): annotations are kept
+in the catalog of the storage and exported to a file of their own.
+
 ## Verifying a package
 
 `maruvan verify` recomputes the sha256 of every file and compares it with the manifests. It

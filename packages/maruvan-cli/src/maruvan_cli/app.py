@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Annotated, Any, cast
 import typer
 
 from maruvan_core import PROJECT_FORMATS, __version__
+from maruvan_core.annotations import export_annotations, find_target, target_filter
 from maruvan_core.batch import (
     BatchEstimate,
     aggregate_exit_code,
@@ -36,10 +37,15 @@ from maruvan_core.batch import (
 from maruvan_core.catalog import STATES as JOB_STATES
 from maruvan_core.catalog import (
     Catalog,
+    add_annotation,
+    change_annotation,
     damaged_captures,
+    delete_annotations,
     events_after,
     forget_project,
+    get_annotation,
     get_job,
+    list_annotations,
     list_jobs,
     rebuild,
     rename_project_jobs,
@@ -187,6 +193,11 @@ project_app = typer.Typer(help="Project files (project.yaml).", no_args_is_help=
 app.add_typer(project_app, name="project")
 captures_app = typer.Typer(help="Captures of a project.", no_args_is_help=True)
 app.add_typer(captures_app, name="captures")
+annotations_app = typer.Typer(
+    help="Annotations of projects, captures and entities, kept beside the captures (FR-STO-15).",
+    no_args_is_help=True,
+)
+app.add_typer(annotations_app, name="annotations")
 auth_app = typer.Typer(
     help=(
         "Credentials of this computer: browser profiles with a login, client certificates, "
@@ -949,7 +960,8 @@ def captures_show(
     collection: CollectionOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Show the provenance manifest of a capture."""
+    """Show the provenance manifest of a capture and its annotations; --json is the
+    manifest as it is."""
     try:
         path = find_capture(Storage(storage or default_storage_root()), capture, collection)
     except MaruvanError as exc:
@@ -961,6 +973,21 @@ def captures_show(
     summary = capture_summary(path)
     for key, value in summary.items():
         typer.echo(f"{key}: {value}")
+    for item in _capture_annotations(storage, summary.get("capture_id")):
+        typer.echo(_annotation_lines(item))
+
+
+def _capture_annotations(storage: Path | None, capture_id: str | None) -> list[dict[str, Any]]:
+    """Annotations of a capture and its entities; none when the storage has no catalog,
+    or an unusable one."""
+    try:
+        catalog = Catalog.open_existing(storage or default_storage_root())
+        if catalog is None or capture_id is None:
+            return []
+        with catalog:
+            return list_annotations(catalog, ("capture_id", capture_id))
+    except MaruvanError:
+        return []
 
 
 @captures_app.command("delete")
@@ -1290,6 +1317,204 @@ def _catalog(storage: Path | None, json_output: bool) -> Iterator[Catalog]:
         raise _fail(exc, json_output) from None
     finally:
         catalog.close()
+
+
+@annotations_app.command("add")
+def annotations_add(
+    target: Annotated[
+        str,
+        typer.Argument(
+            help="Project name or id (prj_...), capture id (cap_...) or folder, or entity id "
+            "(ent_...) as `maruvan search` shows it."
+        ),
+    ],
+    text: Annotated[str, typer.Argument(help="The text of the annotation.")],
+    tags: Annotated[list[str] | None, typer.Option("--tag", help="A tag; repeatable.")] = None,
+    author: Annotated[
+        str | None, typer.Option("--author", help="Who wrote it; nothing is filled in by itself.")
+    ] = None,
+    capture: Annotated[
+        str | None,
+        typer.Option(
+            "--capture", help="For an entity: the capture to read it from; the latest by default."
+        ),
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Write an annotation to a project, a capture or an entity (FR-STO-15).
+
+    A finished capture is never changed: annotations are kept in the catalog of the storage,
+    and `maruvan annotations export` writes them to a file of their own.
+    """
+    root = Storage(storage or default_storage_root())
+    with _catalog(storage, json_output) as catalog:
+        found = find_target(root, catalog, target, capture=capture, collection=collection)
+        item = add_annotation(catalog, found, text, tags=tags or (), author=author)
+    if json_output:
+        _print_json({"exit_code": 0, "annotation": item})
+    else:
+        typer.echo(f"{item['id']}: added to {found.kind} {found.id}")
+
+
+@annotations_app.command("list")
+def annotations_list(
+    target: Annotated[
+        str | None,
+        typer.Argument(
+            help="Only those of this project (with its captures and entities), capture (with "
+            "its entities) or entity."
+        ),
+    ] = None,
+    tag: Annotated[str | None, typer.Option("--tag", help="Only those with this tag.")] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List annotations, the oldest first."""
+    with _catalog(storage, json_output) as catalog:
+        items = _annotations_of(catalog, storage, target, collection, tag)
+    if json_output:
+        _print_json({"annotations": items})
+        return
+    if not items:
+        typer.echo("no annotations", err=True)
+    for item in items:
+        typer.echo(_annotation_lines(item))
+
+
+@annotations_app.command("edit")
+def annotations_edit(
+    annotation: Annotated[str, typer.Argument(help="Annotation id (ann_...).")],
+    text: Annotated[
+        str | None, typer.Argument(help="The new text; the old one stays without it.")
+    ] = None,
+    tags: Annotated[
+        list[str] | None, typer.Option("--tag", help="The new tags, all of them; repeatable.")
+    ] = None,
+    no_tags: Annotated[bool, typer.Option("--no-tags", help="Take all tags off.")] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Change the text or the tags of an annotation."""
+    with _catalog(storage, json_output) as catalog:
+        if tags and no_tags:
+            raise UsageError("--tag and --no-tags cannot be used together")
+        if text is None and not tags and not no_tags:
+            raise UsageError("nothing to change: give a new text, --tag or --no-tags")
+        item = change_annotation(
+            catalog, annotation, text=text, tags=[] if no_tags else (tags or None)
+        )
+    if json_output:
+        _print_json({"exit_code": 0, "annotation": item})
+    else:
+        typer.echo(f"{item['id']}: changed")
+
+
+@annotations_app.command("delete")
+def annotations_delete(
+    annotations: Annotated[list[str], typer.Argument(help="Annotation ids (ann_...).")],
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Delete without asking, after reading them.")
+    ] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Delete annotations for good, after a confirmation. They do not go to the trash.
+
+    In a terminal the command asks; without a terminal, or with --json, it stops with exit
+    code 2 and the list until --yes is given (FR-AGT-08).
+    """
+    with _catalog(storage, json_output) as catalog:
+        ids = list(dict.fromkeys(annotations))
+        items = [get_annotation(catalog, ref) for ref in ids]
+        summary = f"{len(items)} annotation{'' if len(items) == 1 else 's'}"
+        if not yes:
+            asked = not json_output and sys.stdin.isatty() and sys.stderr.isatty()
+            if not json_output:
+                for item in items:
+                    typer.echo(_annotation_lines(item), err=True)
+            if not asked or not typer.confirm(
+                f"Delete {summary} for good? This cannot be undone", default=False, err=True
+            ):
+                message = f"{summary} would be deleted for good; run again with --yes to delete"
+                if json_output:
+                    _print_json(
+                        {
+                            "exit_code": int(ExitCode.USAGE),
+                            "message": message,
+                            "annotations": items,
+                        }
+                    )
+                else:
+                    typer.echo(message, err=True)
+                raise typer.Exit(int(ExitCode.USAGE))
+        delete_annotations(catalog, ids)
+    if json_output:
+        _print_json({"exit_code": 0, "deleted": ids})
+    else:
+        typer.echo(f"deleted {summary}")
+
+
+@annotations_app.command("export")
+def annotations_export(
+    target: Annotated[
+        str | None,
+        typer.Argument(help="Only those of this project, capture or entity; all by default."),
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option("-o", "--output", help="Output file; annotations-TIME.json by default."),
+    ] = None,
+    tag: Annotated[str | None, typer.Option("--tag", help="Only those with this tag.")] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Write annotations to a JSON file of their own (FR-STO-15), to share or keep beside the
+    exported captures. It names what each annotation is about, so it is read without the
+    archive."""
+    with _catalog(storage, json_output) as catalog:
+        items = _annotations_of(catalog, storage, target, collection, tag)
+        if not items:
+            raise UsageError("there are no annotations to export")
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        path = export_annotations(items, output or Path.cwd() / f"annotations-{stamp}.json")
+    if json_output:
+        _print_json({"exit_code": 0, "path": str(path), "annotations": len(items)})
+    else:
+        typer.echo(f"exported: {path} ({len(items)})")
+
+
+def _annotations_of(
+    catalog: Catalog,
+    storage: Path | None,
+    target: str | None,
+    collection: str | None,
+    tag: str | None,
+) -> list[dict[str, Any]]:
+    root = Storage(storage or default_storage_root())
+    wanted = target_filter(root, target, collection) if target is not None else None
+    return list_annotations(catalog, wanted, tag=tag)
+
+
+def _annotation_lines(item: dict[str, Any]) -> str:
+    """An annotation in a terminal: what it is about, then its text."""
+    about = item["target"]
+    name = about["project_name"]
+    head = [item["id"], item["created_at"][:10], about["kind"], about["id"]]
+    if name and about["kind"] == "project":
+        head[-1] = name
+    elif about["kind"] == "entity" and (about["title"] or about["url"]):
+        head.append(about["title"] or about["url"])
+    if item["author"]:
+        head.append(f"by {item['author']}")
+    if item["tags"]:
+        head.append(f"[{', '.join(item['tags'])}]")
+    if not item["in_storage"]:
+        head.append("(not in the storage any more)")
+    return "  ".join(head) + "".join(f"\n    {line}" for line in item["text"].splitlines())
 
 
 @jobs_app.command("list")
@@ -1717,10 +1942,10 @@ def reindex_command(
     (FR-STO-08, FR-SRCH-06).
 
     The catalog lists projects and captures again from the project files and packages; its
-    history of jobs stays. Every search brings the index up to date by itself; rebuild both
-    when they seem wrong or after captures were changed by hand. The captures are not
-    changed. Exit code 3 when some projects or captures could not be read, 6 when another
-    process is updating the index.
+    history of jobs and the annotations stay. Every search brings the index up to date by
+    itself; rebuild both when they seem wrong or after captures were changed by hand. The
+    captures are not changed. Exit code 3 when some projects or captures could not be read,
+    6 when another process is updating the index.
     """
     root = storage or default_storage_root()
     catalog_document: dict[str, Any] | None = None

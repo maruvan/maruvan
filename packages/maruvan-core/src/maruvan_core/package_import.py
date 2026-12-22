@@ -35,8 +35,8 @@ import maruvan_schemas
 from .diskspace import disk_space, gigabytes
 from .errors import ConflictError, MaruvanError, UsageError
 from .exitcodes import ExitCode
-from .export import MANIFEST
-from .package import fsync_dir, sync_tree
+from .export import MANIFEST, find_project_by_id
+from .package import fsync_dir, make_read_only, sync_tree
 from .plugin_api import Strategy
 from .project import ProjectFileError, parse_project_text, validate_project
 from .rename import NAME_RE, renamed_to
@@ -149,7 +149,7 @@ def import_package(
             return _already_there(source, existing, raw, capture_id)
 
         # everything that can refuse the package is asked before gigabytes are copied
-        project_dir = _project_dir(storage, project_id)
+        project_dir = find_project_by_id(storage, project_id)
         text = package.read(PROJECT_FILE).decode("utf-8", errors="replace")
         data: dict[str, Any] | None = None
         if project_dir is None:
@@ -192,6 +192,7 @@ def import_package(
                     raise ConflictError(f"{target} exists already")
                 os.replace(staged, target)
                 fsync_dir(target.parent)
+                make_read_only(target)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
     return Imported(
@@ -233,17 +234,6 @@ def _already_there(source: Path, existing: Path, raw: bytes, capture_id: str) ->
         directory=existing,
         present=True,
     )
-
-
-def _project_dir(storage: Storage, project_id: str) -> Path | None:
-    """The project with this id, under whatever name and collection it has here."""
-    for path in sorted(storage.root.glob(f"collections/*/projects/*/{PROJECT_FILE}")):
-        try:
-            if read_id(path.read_text(encoding="utf-8")) == project_id:
-                return path.parent
-        except (OSError, UnicodeDecodeError):
-            continue
-    return None
 
 
 def _new_project(
