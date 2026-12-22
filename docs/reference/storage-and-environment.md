@@ -119,6 +119,9 @@ each in a folder `<deleted>-<id>/` with `maruvan-trash.json` and the moved folde
 See [`maruvan trash list`](cli.md#maruvan-trash-list). Nothing leaves the trash until
 `maruvan trash empty` after a confirmation.
 
+While `maruvan import` runs, the package it copies and checks is in a folder `.import-…` of
+the storage root. One that stays after the computer was turned off can be deleted.
+
 `exports/` holds the exports made by the `export_capture` tool of the
 [MCP server](mcp.md); `maruvan export` writes where `-o` says, or in the current folder.
 

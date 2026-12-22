@@ -61,6 +61,7 @@ flowchart TB
 | `describe.py` | Документ `maruvan describe --json` |
 | `registry.py` | Поиск стратегий, детекторов и хуков обхода по точкам входа |
 | `plugin_api.py` | API плагинов: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `CrawlHook` |
+| `package_import.py` | `maruvan import`: пакеты с другого компьютера проверяются и попадают в проект с их идентификатором |
 | `export.py` | Поиск снимков и их экспорт в WACZ, BagIt ZIP, JSON Lines или CSV; предупреждения о персональных данных |
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |

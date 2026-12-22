@@ -132,6 +132,10 @@ maruvan project export example-channel -o projects/example-channel.yaml
 maruvan project import projects/ --storage /srv/maruvan/storage
 ```
 
+This moves the project files only. To move captures too, export them with
+`--format bagit` and add the ZIP files with
+[`maruvan import`](../reference/cli.md#maruvan-import).
+
 Check the captures from time to time, for example after copying the storage to another
 disk. `maruvan verify` exits with 5 when a file is missing or changed:
 

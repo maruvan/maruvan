@@ -9,6 +9,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **`maruvan import`** (FR-IMP-06) brings captures of another computer into the storage: the
+  BagIt ZIP files of `maruvan export --format bagit`, capture folders copied as they are, or
+  folders with them. A capture goes into the project with the same id, or a project is made
+  from the package; one that is there already is skipped. Every checksum is verified before
+  the capture appears in the storage, and links, paths that lead out of the package and
+  damaged files are refused (exit code 5).
 - **Daily backups of the catalog** (NFR-REL-02): the first open of a catalog with jobs on
   each day (UTC) copies `maruvan.db` with the backup API of SQLite to
   `<storage>/backups/maruvan-YYYYMMDD.db`, and the 7 newest copies stay. A copy is kept only

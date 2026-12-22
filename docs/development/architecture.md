@@ -59,6 +59,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `describe.py` | The `maruvan describe --json` document |
 | `registry.py` | Discovery of strategies, detectors and crawl hooks from entry points |
 | `plugin_api.py` | The plugin API: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `CrawlHook` |
+| `package_import.py` | `maruvan import`: packages of another computer, checked and put into the project with their id |
 | `export.py` | Finding captures and exporting them as WACZ, BagIt ZIP, JSON Lines or CSV; personal data warnings |
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
 | `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |

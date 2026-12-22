@@ -95,6 +95,18 @@ maruvan verify 20261203T073108Z-cap_01M8XD0VM8EYA7FJSX008WZ8Q4
 bagit.py --validate 20261203T073108Z-cap_01M8XD0VM8EYA7FJSX008WZ8Q4
 ```
 
+### Перенос снимка на другой компьютер
+
+Этот же ZIP нужен и для переноса снимка. На другом компьютере `maruvan import` проверяет его
+и кладёт снимок в проект с тем же идентификатором или создаёт этот проект (версия 0.2
+в разработке):
+
+```bash
+maruvan import example-news.zip
+```
+
+См. [`maruvan import`](../reference/cli.md#maruvan-import).
+
 ## JSON Lines
 
 ```bash
