@@ -20,6 +20,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from .errors import UsageError
+from .package import is_companion
 from .storage import Storage, read_id
 
 MANIFEST = "maruvan.json"
@@ -212,7 +213,7 @@ def export_wacz(capture: Path, output: Path) -> Path:
     web = capture / "data" / "web"
     if not all((web / name).exists() for name in WACZ_REQUIRED):
         raise UsageError(f"{capture.name} has no web capture: WACZ needs data/web (web strategies)")
-    files = sorted(p for p in web.rglob("*") if p.is_file())
+    files = sorted(p for p in web.rglob("*") if p.is_file() and not is_companion(p))
     with _atomic(output) as tmp, zipfile.ZipFile(tmp, "w") as archive:
         for path in files:
             name = path.relative_to(web).as_posix()
@@ -225,7 +226,14 @@ def export_wacz(capture: Path, output: Path) -> Path:
 
 def export_bagit(capture: Path, output: Path) -> Path:
     """The whole BagIt bag in one ZIP with a single top-level directory."""
-    files = sorted(p for p in capture.rglob("*") if p.is_file())
+    from .verify import payload_paths
+
+    listed = payload_paths(capture)
+    files = sorted(
+        p
+        for p in capture.rglob("*")
+        if p.is_file() and (p.relative_to(capture).as_posix() in listed or not is_companion(p))
+    )
     with _atomic(output) as tmp, zipfile.ZipFile(tmp, "w") as archive:
         for path in files:
             name = f"{capture.name}/{path.relative_to(capture).as_posix()}"

@@ -30,8 +30,8 @@ uv tool install "maruvan[mcp]>=0.2"
 
 Browser recording, Telegram accounts and some other strategies need more extras or tools;
 `maruvan describe --json` and `maruvan tools status` tell what is installed. Captures go
-to the default storage, or to `MARUVAN_STORAGE` when it is set in the environment Claude
-Code starts from.
+to the storage chosen with `maruvan storage use`, or to `MARUVAN_STORAGE` when it is set in
+the environment Claude Code starts from; `maruvan storage show` tells which folder that is.
 
 ## Try it from a checkout
 

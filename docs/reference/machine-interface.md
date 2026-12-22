@@ -99,9 +99,9 @@ The manifest lists the file with the role `log`.
 | 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest. For `maruvan reindex`: some captures could not be read and are not in the search index (`errors`) | Inspect. The capture is finished: to get more, raise the limits and run again, which starts a new capture from the beginning. A `web.site.http` crawl with `continue_partial: true` takes what the capture saved instead of downloading it again. For `reindex`, fix or remove the captures listed and run it again |
 | 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
 | 5 | `invalid` | Validation failed: a project file, or `verify` found a missing, changed or unlisted file | Fix the file; restore a damaged capture from a copy |
-| 6 | `conflict` | The project is already running, the stored copy differs from the external file, an output file exists, or another process is changing the search index (`maruvan reindex`) | Wait, or use `--force`; for `reindex`, run it again later |
+| 6 | `conflict` | The project is already running, the stored copy differs from the external file, an output file exists, another process is changing the search index (`maruvan reindex`), or the storage is being moved | Wait, or use `--force`; for `reindex`, run it again later |
 | 7 | `blocked` | The source blocks requests or rate-limits hard. A resumable strategy keeps its `.partial` capture; other strategies keep nothing | Wait and run the same command again: a resumable capture continues where it stopped |
-| 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable | — |
+| 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable. Or the storage is not there: its disk is not connected | For the storage: connect the disk and run the same command again |
 | 130 | — | Interrupted with Ctrl+C | Run the same command again to resume |
 
 The list (without 130) is also in `maruvan describe --json` under `exit_codes`. Code

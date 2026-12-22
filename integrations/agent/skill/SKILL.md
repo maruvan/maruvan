@@ -140,7 +140,9 @@ user is in a hurry or says "just do it".
    `--format csl-json` for a bibliography.
 
 A project is registered in the storage by default (`--storage PATH` or `MARUVAN_STORAGE`
-choose where; pass the same storage to `verify`, `captures` and `export`). If the user wants
+choose where; pass the same storage to `verify`, `captures` and `export`;
+`maruvan storage show --json` tells which folder it is). Run `maruvan storage use` and
+`maruvan storage move` only when the user asks for it. If the user wants
 the package in a specific folder without the storage, add `--output DIR --no-register` to
 `maruvan run`; then give `verify`, `captures show` and `export` the capture path instead of
 NAME. To move a project to another storage or machine, write its file with
@@ -265,7 +267,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force`. After `reindex`: another process is changing the search index; run it again later (it has no `--force`). After `jobs cancel`: the job is not running |
 | 7 | `blocked` | The source blocks or rate limits hard. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`) |
-| 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong). For `jobs` and `reindex`: the catalog of the storage cannot be opened (made by a newer Maruvan, or locked); report the message |
+| 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong). For `jobs` and `reindex`: the catalog of the storage cannot be opened (made by a newer Maruvan, or locked); report the message. When the message says that the storage is not there, its disk is not connected: ask the user to connect it, never choose another storage yourself |
 | 1 | `error` | Report the message; rerun with `--debug` only to diagnose. If it says to run the same command later (a broken download, a site that stopped answering), the partial capture is kept: offer to run it again later |
 
 ## 5. Reference files

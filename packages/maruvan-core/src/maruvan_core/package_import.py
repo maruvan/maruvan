@@ -13,6 +13,7 @@ every checksum was verified. A checksum shows damage, not who made the package.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -36,12 +37,12 @@ from .diskspace import disk_space, gigabytes
 from .errors import ConflictError, MaruvanError, UsageError
 from .exitcodes import ExitCode
 from .export import MANIFEST, find_project_by_id
-from .package import fsync_dir, make_read_only, sync_tree
+from .package import delete_tree, fsync_dir, is_companion, make_read_only, sync_tree
 from .plugin_api import Strategy
 from .project import ProjectFileError, parse_project_text, validate_project
 from .rename import NAME_RE, renamed_to
 from .storage import DEFAULT_COLLECTION, Storage, read_id
-from .verify import TAG_MANIFEST, verify_capture
+from .verify import TAG_MANIFEST, payload_paths, verify_capture
 from .warc import MASK
 
 BAG = "bagit.txt"
@@ -194,7 +195,8 @@ def import_package(
                 fsync_dir(target.parent)
                 make_read_only(target)
         finally:
-            shutil.rmtree(staging, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                delete_tree(staging)
     return Imported(
         source=source,
         capture_id=capture_id,
@@ -286,11 +288,15 @@ class _Folder:
     def __init__(self, root: Path) -> None:
         self.root = root
         self._files: list[Path] = []
+        listed = payload_paths(root)
         for path in sorted(root.rglob("*")):
             relative = path.relative_to(root)
             if path.is_symlink():
                 raise InvalidPackage(f"{root}: {relative} is a link; a package has only files")
-            if path.is_file() and not _junk(PurePosixPath(relative.as_posix())):
+            junk = _junk(PurePosixPath(relative.as_posix())) or (
+                relative.as_posix() not in listed and is_companion(path)
+            )
+            if path.is_file() and not junk:
                 self._files.append(relative)
 
     def read(self, name: str) -> bytes:

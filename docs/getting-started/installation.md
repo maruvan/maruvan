@@ -191,7 +191,9 @@ Captures go to the storage folder:
 | Linux | `~/.local/share/maruvan/storage` |
 | Windows | `%LOCALAPPDATA%\maruvan\storage` |
 
-Pick another folder with `--storage DIR` or the `MARUVAN_STORAGE` environment variable.
+Pick another folder with `maruvan storage use DIR` (development version of 0.2), with
+`--storage DIR` or with the `MARUVAN_STORAGE` environment variable. `maruvan storage move DIR`
+moves the storage later, also to another disk.
 Details: [Storage and environment](../reference/storage-and-environment.md).
 
 ## Next

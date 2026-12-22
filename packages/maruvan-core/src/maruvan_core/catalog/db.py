@@ -13,6 +13,7 @@ import datetime as dt
 import errno
 import hashlib
 import logging
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -23,6 +24,7 @@ from typing import Any
 import platformdirs
 from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import DatabaseError, DBAPIError, IntegrityError
+from sqlalchemy.pool import NullPool
 
 from ..errors import Unavailable, UsageError
 from .backup import backup_if_due, restore_latest
@@ -169,6 +171,9 @@ class Catalog:
     def _errors(self) -> Iterator[None]:
         """A locked, full or broken database is :class:`CatalogUnavailable`; a broken
         constraint stays an :class:`IntegrityError` for the caller."""
+        if not os.path.exists(self.path):
+            # its disk was disconnected; SQLite would make an empty catalog in its place
+            raise CatalogUnavailable(f"the catalog {self.path} is not there any more")
         try:
             yield
         except IntegrityError:
@@ -203,8 +208,12 @@ def utc_now() -> dt.datetime:
 
 
 def _engine(path: Path) -> Engine:
+    # A connection lives as long as its transaction (FR-STO-14). An open one keeps the disk
+    # of the storage from being ejected, and maps the index of the WAL into memory: once the
+    # disk is gone, the system kills the process that touches it, even to close it (SIGBUS)
     engine = create_engine(
         f"sqlite:///{path}",
+        poolclass=NullPool,
         connect_args={"timeout": BUSY_TIMEOUT, "check_same_thread": False},
     )
 

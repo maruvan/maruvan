@@ -277,6 +277,7 @@ def settle(
     stopped: bool = False,
     signalled: bool = False,
     cancelled: bool = False,
+    stopped_why: str = "the worker stopped before the end",
 ) -> dict[str, Any] | None:
     """The end of the run that the worker ``holder`` started for a queued job.
 
@@ -303,7 +304,7 @@ def settle(
             values = {
                 "state": "queued",
                 "attempts": max(0, row.attempts - 1),
-                "message": "the worker stopped before the end; back in the queue",
+                "message": f"{stopped_why}; back in the queue",
             }
         elif requeue and unfinished and signalled and not cancelled and row.attempts < MAX_ATTEMPTS:
             values = {
@@ -334,6 +335,36 @@ def settle(
             _event(conn, job_id, "state", None, {"state": values["state"]}, now)
             row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
     return job_dict(row)
+
+
+def held_jobs(catalog: Catalog) -> list[str]:
+    """Jobs that a process holds now: running ones and those an MCP server queued."""
+    with catalog.write() as conn:
+        reap(conn)
+        rows = conn.execute(
+            select(jobs.c.id)
+            .where(or_(jobs.c.state == "running", jobs.c.lease_owner.is_not(None)))
+            .order_by(jobs.c.id)
+        )
+        return [row.id for row in rows]
+
+
+def move_targets(catalog: Catalog, old: Path, new: Path) -> int:
+    """Point the jobs that can still run at the project files of a storage that moved from
+    ``old`` to ``new`` (FR-STO-14); returns how many."""
+    moved = 0
+    with catalog.write() as conn:
+        rows = conn.execute(
+            select(jobs.c.id, jobs.c.options_json).where(jobs.c.state.in_(("queued", *WAITING)))
+        ).all()
+        for row in rows:
+            target = Path(str((row.options_json or {}).get("target") or ""))
+            if not target.is_relative_to(old):
+                continue
+            options = {**row.options_json, "target": str(new / target.relative_to(old))}
+            conn.execute(update(jobs).where(jobs.c.id == row.id).values(options_json=options))
+            moved += 1
+    return moved
 
 
 def _resumed(options: Mapping[str, Any] | None) -> dict[str, Any] | None:

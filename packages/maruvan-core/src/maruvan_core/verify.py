@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from .errors import UsageError
 from .export import MANIFEST, capture_dirs, find_capture, find_project
-from .package import sha256_file
+from .package import is_companion, sha256_file
 from .storage import Storage
 
 PAYLOAD_MANIFEST = "manifest-sha256.txt"
@@ -98,7 +98,7 @@ def _verify(path: Path, report: VerifyReport) -> None:
     if data.is_dir():
         for file in sorted(p for p in data.rglob("*") if p.is_file()):
             relpath = file.relative_to(path).as_posix()
-            if relpath not in listed:
+            if relpath not in listed and not is_companion(file):
                 report.problems.append(
                     VerifyProblem("extra", "file is not in the payload manifest", relpath)
                 )
@@ -115,6 +115,12 @@ def _verify(path: Path, report: VerifyReport) -> None:
                 )
                 continue
             _check_file(path, relpath, expected, report, count=False)
+
+
+def payload_paths(package: Path) -> set[str]:
+    """The paths of the payload manifest; empty when it cannot be read."""
+    report = VerifyReport(package)
+    return {path for path, _ in _read_manifest(package / PAYLOAD_MANIFEST, report)}
 
 
 def capture_targets(

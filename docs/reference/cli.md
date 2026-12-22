@@ -11,8 +11,9 @@ Rules that hold for every command:
 - `--json` prints one machine-readable JSON document to stdout. Without it, results go to
   stdout and human messages (progress, warnings, errors) to stderr.
 - Exit codes are stable: see [Machine interface](machine-interface.md#exit-codes).
-- `--storage DIR` (or `MARUVAN_STORAGE`) selects the storage root where a command reads or
-  writes captures: see [Storage and environment](storage-and-environment.md).
+- `--storage DIR` (or `MARUVAN_STORAGE`, or the setting of
+  [`maruvan storage use`](#maruvan-storage-use)) selects the storage root where a command
+  reads or writes captures: see [Storage and environment](storage-and-environment.md).
 
 ## Global options
 
@@ -336,10 +337,16 @@ the same file later, or the stored copy for a project given by name.
 
 Exit codes: 0 complete (with `--queue`: queued); 3 partial (the capture stopped early, for
 example at a limit; see `coverage` in the manifest); 4 a required external tool is missing; 5 invalid project;
-6 conflict or the project is already running; 7 blocked by the source; 130 interrupted
-with Ctrl+C. Run the same command again to resume after 7 or 130, and after 1 when the
-message says to run it again (a download that broke off, a site that stopped answering): a
-strategy with the `resumable` capability continues its capture, the others start over.
+6 conflict or the project is already running; 7 blocked by the source; 8 the resource or the
+[storage](storage-and-environment.md#when-the-storage-is-not-there) is not available; 130
+interrupted with Ctrl+C. Run the same command again to resume after 7 or 130, after 8 when
+the disk of the storage was away, and after 1 when the message says to run it again (a
+download that broke off, a site that stopped answering): a strategy with the `resumable`
+capability continues its capture, the others start over.
+
+The first `run`, `import` or `project import` in a terminal asks where to keep the storage
+(development version of 0.2). Enter takes the usual folder. Nothing asks when a storage is
+there or chosen, without a terminal, or with `--json`, `--yes` or `--dry-run`.
 
 ### Running a folder
 
@@ -513,6 +520,11 @@ Ctrl+C or SIGTERM stops the worker: it stops its runs as Ctrl+C would and puts t
 back in the queue, without counting the attempt. A resumable capture continues when a
 worker takes the job again. A second Ctrl+C kills the runs. Exit code 0, or 130 when the
 worker was stopped.
+
+When the disk of the storage goes away, the worker prints a warning, stops its runs and
+waits (FR-STO-14). When the disk is back, their jobs return to the queue, without counting
+the attempt, and go on. With `--exit-when-idle` the worker does not wait and exits with
+code 8.
 
 When it starts and once a day after that, the worker also starts
 [`maruvan verify --due`](#maruvan-verify) (FR-STO-16): one process with a low priority
@@ -698,6 +710,73 @@ maruvan trash empty 20261221T074522Z-cap_01JDX0A1B2C3D4E5F6G7H8J9KM --yes
 In a terminal the command lists the items and asks to confirm their count and size.
 Without a terminal, or with `--json`, it deletes nothing, prints what it would delete and
 exits with code 2 until you run it again with `--yes` (FR-AGT-08).
+
+## maruvan storage show
+
+Show which folder is the storage, what chose it and whether it is there (FR-STO-14). New in
+the development version of 0.2.
+
+```bash
+maruvan storage show
+```
+
+| Option | Meaning |
+|---|---|
+| `--storage DIR` | Look at this storage |
+| `--json` | `exit_code`, `storage`, `source` (`option`, `environment`, `setting` or `default`), `config` (the settings file), `exists`, `available` and `message` |
+
+Exit code 8 when the storage of the setting is not there, for example because its disk is
+not connected; 6 while the storage is being moved.
+
+## maruvan storage use
+
+Keep projects and captures in another folder from now on. New in the development version of
+0.2.
+
+```bash
+maruvan storage use /Volumes/Archive/maruvan
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `FOLDER` | A storage that exists, or a new or empty folder to make one in |
+| `--json` | `exit_code`, `storage`, `previous`, `created` and `config` |
+
+The command writes `storage:` into the
+[settings file](storage-and-environment.md#the-settings-file) and moves nothing: what was
+stored before stays in the old folder. Exit code 6 when the folder holds other files, 8 when
+it cannot be made.
+
+## maruvan storage move
+
+Move the storage with everything in it to another folder, on any disk. New in the development
+version of 0.2.
+
+```bash
+maruvan storage move /Volumes/Archive/maruvan
+maruvan storage move /mnt/archive/maruvan --yes --json
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `FOLDER` | A new or empty folder |
+| `--keep-old` | Copy, and leave the old folder as it is; the setting changes as it does without this option |
+| `--yes` | Move without asking |
+| `--storage DIR` | Move this storage instead of the default one |
+| `--json` | `exit_code`, `from`, `to`, `files`, `bytes`, `same_disk`, `continues`, `copied`, `kept`, `config` and `leftover`; without `--yes`, exit code 2 with `message` and `plan` |
+
+- On the same disk the folder is renamed. To another disk every file is copied and compared
+  by SHA-256, and the old folder is deleted only after the whole copy is there.
+- After an interruption run the same command again: it goes on. Until then the old storage
+  is whole, and other commands refuse both folders with exit code 6.
+- If the setting named the old folder, or the storage was the default one, the setting names
+  the new one afterwards. Change `MARUVAN_STORAGE` and `--storage` in your scripts and in the
+  settings of MCP clients yourself.
+- Exit code 6 while jobs run in the storage, or when the folder holds other files. Queued and
+  paused jobs move with it.
+
+In a terminal the command asks first. Without a terminal, or with `--json`, it moves nothing
+and exits with code 2 until you run it again with `--yes` (FR-AGT-08).
 
 ## maruvan verify
 

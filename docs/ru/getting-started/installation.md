@@ -196,7 +196,9 @@ cp -r integrations/agent/skill ~/.claude/skills/maruvan
 | Linux | `~/.local/share/maruvan/storage` |
 | Windows | `%LOCALAPPDATA%\maruvan\storage` |
 
-Выберите другую папку через `--storage DIR` или переменную окружения `MARUVAN_STORAGE`.
+Выберите другую папку командой `maruvan storage use DIR` (версия 0.2 в разработке), через
+`--storage DIR` или переменную окружения `MARUVAN_STORAGE`. `maruvan storage move DIR`
+переносит хранилище позже, в том числе на другой диск.
 Подробности: [Хранилище и окружение](../reference/storage-and-environment.md).
 
 ## Дальше

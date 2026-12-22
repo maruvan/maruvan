@@ -45,4 +45,5 @@ before it (`maruvan --debug detect example.org`). With `--json` stderr stays emp
 
 The storage is `~/Library/Application Support/maruvan/storage` on macOS,
 `~/.local/share/maruvan/storage` on Linux and `%LOCALAPPDATA%\maruvan\storage` on Windows.
-Choose another one with `--storage DIR` or the `MARUVAN_STORAGE` variable.
+Choose another one with `maruvan storage use DIR`, `--storage DIR` or the `MARUVAN_STORAGE`
+variable; `maruvan storage move DIR` moves it.

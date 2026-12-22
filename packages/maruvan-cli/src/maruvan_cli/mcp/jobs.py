@@ -51,6 +51,7 @@ from maruvan_core.catalog import (
 from maruvan_core.catalog.jobs import ACTIVE, HEARTBEAT
 from maruvan_core.errors import ConflictError, MaruvanError
 from maruvan_core.exitcodes import ExitCode
+from maruvan_core.location import StorageWatch
 from maruvan_core.storage import DEFAULT_COLLECTION
 from maruvan_core.warc import mask_urls_in_text
 
@@ -158,15 +159,23 @@ class JobManager:
         self.poll = poll
         self.heartbeat = heartbeat
         self._catalog: Catalog | None = None
+        self._watch_storage = StorageWatch(storage_root)
         self._opening = threading.Lock()
         self._supervisor: asyncio.Task[None] | None = None
         self._watchers: set[asyncio.Task[None]] = set()
 
     # --- the catalog ---------------------------------------------------------------------
 
+    def require_storage(self) -> None:
+        """Refuse a tool while the storage is away or being moved (FR-STO-14)."""
+        problem = self._watch_storage.problem()
+        if problem is not None:
+            raise problem
+
     def catalog(self) -> Catalog:
         """The catalog of the storage, opened once (on a thread: it may migrate)."""
         with self._opening:
+            self.require_storage()
             if self._catalog is None:
                 self._catalog = Catalog.open(self.storage_root)
                 if self._catalog.recovery_note is not None:

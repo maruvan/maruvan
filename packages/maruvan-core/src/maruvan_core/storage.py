@@ -14,9 +14,10 @@ from pathlib import Path
 
 import platformdirs
 
-from .errors import ConflictError
+from .errors import ConflictError, StorageUnavailable
 from .ids import new_id
 from .package import PackageWriter
+from .settings import storage_setting
 
 DEFAULT_COLLECTION = "default"
 _KIND_LINE = re.compile(r"^kind:[ \t]*[\"']?project[\"']?[ \t]*(#.*)?$", re.MULTILINE)
@@ -24,11 +25,22 @@ SYNC_FILE = ".maruvan-sync.json"
 _SYNC_FILE = SYNC_FILE
 
 
+def builtin_storage_root() -> Path:
+    """The storage of a user who chose none."""
+    return platformdirs.user_data_path("maruvan", appauthor=False) / "storage"
+
+
+def configured_storage_root() -> Path:
+    """The storage of the settings file (``maruvan storage use``), or the built-in one."""
+    return storage_setting() or builtin_storage_root()
+
+
 def default_storage_root() -> Path:
+    """The storage without ``--storage``: ``MARUVAN_STORAGE``, then the settings file."""
     env = os.environ.get("MARUVAN_STORAGE")
     if env:
         return Path(env).expanduser()
-    return platformdirs.user_data_path("maruvan", appauthor=False) / "storage"
+    return configured_storage_root()
 
 
 @dataclass(frozen=True)
@@ -94,7 +106,13 @@ class Storage:
             project_id = str(data.get("id") or new_id("prj"))
 
         new_text = text if data.get("id") else inject_id(text, project_id)
-        directory.mkdir(parents=True, exist_ok=True)
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise StorageUnavailable(
+                f"cannot write to the storage {self.root}: {exc.strerror or exc}; is its disk "
+                "connected?"
+            ) from None
         _atomic_write(stored_path, new_text)
         _atomic_write(
             sync_path,
@@ -119,7 +137,7 @@ class Storage:
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             holder = lock_path.read_text(encoding="utf-8").strip() if lock_path.exists() else ""
-            if holder.isdigit() and not _pid_alive(int(holder)):
+            if holder.isdigit() and not pid_alive(int(holder)):
                 lock_path.unlink(missing_ok=True)
                 fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             else:
@@ -183,7 +201,7 @@ def _atomic_write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def _pid_alive(pid: int) -> bool:
+def pid_alive(pid: int) -> bool:
     if os.name == "nt":
         # os.kill(pid, 0) sends CTRL_C_EVENT on Windows; treat the lock as held instead.
         return True
