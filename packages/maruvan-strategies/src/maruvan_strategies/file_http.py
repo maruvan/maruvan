@@ -33,6 +33,7 @@ from maruvan_core.plugin_api import (
 from maruvan_core.warc import WarcRecorder, mask_url, response_header_fields
 
 from .formats import extra_schema
+from .saved_files import Owner, SavedBody, entity, numbered_names
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
 _UNSAFE_CHARS = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
@@ -164,17 +165,16 @@ class FileHttp:
             elif policy == "auto":
                 policy = "both" if exchange.size <= opts.payload_threshold else "files-only"
 
-            name = _unique_name(
-                package.path("files"),
-                filename_from(exchange.url, exchange.header("content-disposition")),
-            )
+            folder = package.path("files")
+            wanted = filename_from(exchange.url, exchange.header("content-disposition"))
+            name = next(n for n in numbered_names(wanted) if not (folder / n).exists())
             relpath = f"files/{name}"
             file_sha256 = exchange.sha256
             file_size = exchange.size
             if policy in ("both", "files-only"):
                 target = package.path(relpath)
                 file_sha256, file_size = store_body(exchange, target, move=policy == "files-only")
-                package.register(relpath, "file", _mime(exchange))
+                package.register(relpath, "file", mime_of(exchange.header("content-type")))
 
             if policy in ("both", "warc-only"):
                 with exchange.body_path.open("rb") as payload:
@@ -215,20 +215,26 @@ class FileHttp:
             exchange.body_path.unlink(missing_ok=True)
             part_state_path(part).unlink(missing_ok=True)
 
-        warc_relpath = f"data/api/{ids['file']}"
         checksum_match = (
             None if opts.expected_sha256 is None else opts.expected_sha256 == file_sha256
         )
-        entity = _entity(
+        entity = file_entity(
             ctx,
-            exchange,
-            name,
-            relpath if policy != "warc-only" else None,
-            file_sha256,
-            file_size,
-            checksum_match,
-            warc_relpath,
-            record_id,
+            new_id("ent"),
+            exchange.url,
+            status=exchange.status,
+            redirects=exchange.redirects,
+            last_modified=exchange.header("last-modified"),
+            title=name,
+            body=SavedBody(
+                relpath if policy != "warc-only" else None,
+                file_size,
+                mime_of(exchange.header("content-type")),
+                file_sha256,
+                ids["file"],
+                record_id,
+            ),
+            checksum_match=checksum_match,
         )
         coverage: dict[str, Any] = {
             "complete": True,
@@ -302,50 +308,34 @@ def _summary_fields(
     ]
 
 
-def _entity(
-    ctx: JobContext,
-    exchange: Exchange,
-    name: str,
-    relpath: str | None,
-    sha256: str,
-    size: int,
+def file_entity(
+    owner: Owner,
+    entity_id: str,
+    url: str,
+    *,
+    status: int | None,
+    redirects: list[str],
+    last_modified: str | None,
+    title: str,
+    body: SavedBody,
     checksum_match: bool | None,
-    warc_relpath: str,
-    record_id: str,
 ) -> dict[str, Any]:
-    file_info: dict[str, Any] | None = None
-    if relpath is not None:
-        file_info = {
-            "path": f"data/{relpath}",
-            "size": size,
-            "mime": _mime(exchange),
-            "sha256": sha256,
-            "source_checksums": {},
-            "checksum_match": checksum_match,
-        }
-    url = mask_url(exchange.url)  # as in WARC-Target-URI (FR-REC-02)
-    return {
-        "id": new_id("ent"),
-        "project_id": ctx.project_id,
-        "kind": "file",
-        "platform": None,
-        "native_id": url,
-        "url": url,
-        "parent_id": None,
-        "author": None,
-        "created_at": _last_modified(exchange.header("last-modified")),
-        "title": name,
-        "file": file_info,
-        "extra": {
-            "http_status": exchange.status,
-            "redirects": list(map(mask_url, exchange.redirects)),
-        },
-        "raw_ref": {"capture_id": ctx.capture_id, "artifact": warc_relpath, "locator": record_id},
-        "first_seen_capture_id": ctx.capture_id,
-        "last_seen_capture_id": ctx.capture_id,
-        "deleted_detected_at": None,
-        "content_hash": f"sha256:{sha256}",
-    }
+    url = mask_url(url)  # as in WARC-Target-URI (FR-REC-02)
+    return entity(
+        owner,
+        entity_id,
+        "file",
+        url,
+        platform=None,
+        warc_file=body.warc_file,
+        record_id=body.record_id,
+        url=url,
+        created_at=_last_modified(last_modified),
+        title=title,
+        file=body.file_info(None, checksum_match),
+        extra={"http_status": status, "redirects": list(map(mask_url, redirects))},
+        content_hash=f"sha256:{body.sha256}",
+    )
 
 
 def filename_from(url: str, content_disposition: str | None) -> str:
@@ -379,19 +369,8 @@ def safe_filename(name: str) -> str:
     return name
 
 
-def _unique_name(directory: Path, name: str) -> str:
-    candidate, counter = name, 1
-    stem, dot, ext = name.rpartition(".")
-    if not dot:
-        stem, ext = name, ""
-    while (directory / candidate).exists():
-        candidate = f"{stem}-{counter}.{ext}" if ext else f"{stem}-{counter}"
-        counter += 1
-    return candidate
-
-
-def _mime(exchange: Exchange) -> str | None:
-    value = exchange.header("content-type")
+def mime_of(value: str | None) -> str | None:
+    """The MIME type of a ``Content-Type`` header, without its parameters."""
     return value.split(";", 1)[0].strip() if value else None
 
 

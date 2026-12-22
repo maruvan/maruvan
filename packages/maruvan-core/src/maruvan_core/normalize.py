@@ -45,6 +45,8 @@ from .rebuilt import (
 from .storage import pid_alive
 
 if TYPE_CHECKING:
+    from pydantic import BaseModel
+
     from .context import JobContext
     from .plugin_api import Normalizer
 
@@ -161,13 +163,32 @@ class CaptureReader:
         except (OSError, EOFError, ValueError, zlib.error) as exc:
             raise MaruvanError(f"cannot read data/{name}, line {line}: {exc}") from None
 
-    def file_info(self, name: str) -> dict[str, Any]:
-        """``path``, ``size``, ``mime`` and ``sha256`` of a file under ``data/`` for ``file``
-        of an entity: from the manifest, else from the file."""
+    def options_as[Options: BaseModel](self, model: type[Options]) -> Options:
+        """The options as the strategy had them; one that this version of the strategy no
+        longer has is left out."""
+        return model.model_validate(
+            {name: value for name, value in self.options.items() if name in model.model_fields}
+        )
+
+    def _listed(self) -> dict[str, dict[str, Any]]:
         if self._artifacts is None:
             listed = self.manifest.get("artifacts") or []
             self._artifacts = {str(item["path"]): item for item in listed}
-        known = self._artifacts.get(f"data/{name}") or {}
+        return self._artifacts
+
+    def artifacts(self, prefix: str = "", *, role: str | None = None) -> list[str]:
+        """Files under ``data/`` that the manifest lists, in the order of their names: those
+        whose path starts with ``prefix``, those with this role."""
+        return [
+            path.removeprefix("data/")
+            for path, item in self._listed().items()
+            if path.startswith(f"data/{prefix}") and role in (None, item.get("role"))
+        ]
+
+    def file_info(self, name: str) -> dict[str, Any]:
+        """``path``, ``size``, ``mime`` and ``sha256`` of a file under ``data/`` for ``file``
+        of an entity: from the manifest, else from the file."""
+        known = self._listed().get(f"data/{name}") or {}
         path = self.path(name)
         try:
             return {

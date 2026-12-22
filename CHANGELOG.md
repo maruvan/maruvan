@@ -14,9 +14,10 @@ All notable changes to Maruvan are recorded here. The format follows
   made by an older version gain from a better reading of pages, messages and posts. The
   package stays as it is; entities that differ are kept in `normalized/` of the storage under
   their old ids, and search, the exports, annotations and the MCP server use them.
-  `--dry-run` says what would change. It works for `web.site.http`, `wiki.*`, `telegram.*`
-  and `cms.wordpress.api`; plugins add their own through the new entry point group
-  `maruvan.normalizers`, and `maruvan plugins list` shows them.
+  `--dry-run` says what would change. It works for `web.site.http`, `wiki.*`, `telegram.*`,
+  `cms.wordpress.api`, `file.http`, `storage.ftp`, `storage.s3.public`,
+  `cloud.nextcloud.public` and `cloud.yandex_disk.public`; plugins add their own through the
+  new entry point group `maruvan.normalizers`, and `maruvan plugins list` shows them.
 - **Cookies of a login** (FR-AUTH-12, ADR-0035): `maruvan auth add cookies --file cookies.txt
   --host HOST` takes the cookies of the named sites from a file that a browser extension
   exported, and a project lists them as `cookies:NAME`. `web.site.http`, `file.http` and the
@@ -309,6 +310,8 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Fixed
 
+- A resumed capture keeps the role and the MIME type of the files saved before it was
+  interrupted. The manifest listed them as `raw` without a type (FR-JOB-06).
 - A site that sets a cookie with letters outside ASCII, such as `city=Москва`, no longer stops
   a capture with `UnicodeEncodeError` at the next request.
 - Captures on a disk formatted as ExFAT, on macOS: the files `._NAME` that macOS adds beside

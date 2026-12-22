@@ -12,13 +12,15 @@ import os
 import shutil
 import stat
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 
 RESUME_FILE = "maruvan-resume.json"
+REGISTERED_FILE = "registered.jsonl"
+"""In ``.tmp/``: what the strategy said about the files it saved, for a resumed capture."""
 TAG_FILES = (
     "bagit.txt",
     "bag-info.txt",
@@ -94,7 +96,7 @@ class PackageWriter:
         writer.data.mkdir(exist_ok=True)
         writer.tmp = writer.root / ".tmp"
         writer.tmp.mkdir(exist_ok=True)
-        writer._roles = {}
+        writer._roles = _read_registered(writer.tmp / REGISTERED_FILE)
         writer._formats = []
         return writer
 
@@ -126,7 +128,15 @@ class PackageWriter:
         schema: str | None = None,
         extra_schema: str | None = None,
     ) -> None:
-        self._roles[_posix(relpath)] = _Registration(role, mime, schema, extra_schema)
+        """What the file ``data/<relpath>`` is. A resumed capture knows it too: the strategy
+        does not save the files again (FR-JOB-06)."""
+        path = _posix(relpath)
+        entry = _Registration(role, mime, schema, extra_schema)
+        if self._roles.get(path) == entry:
+            return
+        self._roles[path] = entry
+        with (self.tmp / REGISTERED_FILE).open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"path": path, **asdict(entry)}, ensure_ascii=False) + "\n")
 
     def set_formats(self, formats: Iterable[tuple[str, str]]) -> None:
         """``(pattern, schema)`` pairs: the schema of files under ``data/`` that match the
@@ -214,6 +224,23 @@ class PackageWriter:
             if fnmatch.fnmatchcase(relpath, pattern):
                 return schema
         return None
+
+
+def _read_registered(path: Path) -> dict[str, _Registration]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return {}
+    if text and not text.endswith("\n"):  # cut by a crash: the next line starts anew
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write("\n")
+    result = {}
+    for line in text.split("\n"):
+        with contextlib.suppress(ValueError, TypeError, KeyError):
+            entry = json.loads(line)
+            file = str(entry.pop("path"))
+            result[file] = _Registration(**entry)
+    return result
 
 
 def _default_role(name: str) -> str:

@@ -223,7 +223,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `http` | `HttpSession`: запросы с повторными попытками, `Retry-After`, прокси проекта, тайм-ауты, User-Agent, дополнительные заголовки, клиентские сертификаты и cookies входа. Стратегия, которая ходит по ссылкам, не должна открывать ссылки выхода: их узнают `http.has_login(url)` и `maruvan_core.cookies.ends_session(url)`. `download(url, max_bytes=…, part=…)` пишет тело во временный файл или в `part`, чтобы оно осталось между запусками, продолжает оборванное тело через `Range` и возвращает `Exchange` с `sha256`, `size`, `body_path` и `parts` (ответы, из которых склеено продолженное тело, уже записанные в WARC; пусто, если ответ один); `capture(url, …)` — один запрос обхода, где любой статус считается результатом; `head(url)` и `fetch(url)` — вспомогательные методы без записи, для оценок |
 | `start_warc(subdir, prefix)` | Открывает `WarcRecorder` в `data/<subdir>/` и подключает его к `http`, чтобы обмены записывались. Используйте `"api"` для стратегий API и протоколов и `"web/archive"` для веб-снимков в структуре WACZ. При продолжении сначала чинит повреждённую последнюю запись |
 | `recorder` | Открытый `WarcRecorder`: `write_exchange`, `write_revisit`, `write_metadata`, `write_resource`, `write_request_and_metadata`. Секретные заголовки маскируются согласно `masked_headers` |
-| `package` / `require_package()` | `PackageWriter`. `package.path("files/a.pdf")` даёт абсолютный путь внутри `data/` и отклоняет пути, которые выходят за его пределы; `package.register(relpath, role, mime)` задаёт роль и тип MIME артефакта в манифесте; `package.tmp` — рабочая папка для состояния, её удаляют в конце |
+| `package` / `require_package()` | `PackageWriter`. `package.path("files/a.pdf")` даёт абсолютный путь внутри `data/` и отклоняет пути, которые выходят за его пределы; `package.register(relpath, role, mime)` задаёт роль и тип MIME артефакта в манифесте, и возобновлённый снимок их помнит; `package.tmp` — рабочая папка для состояния, её удаляют в конце |
 | `events` | `Emitter`: `progress(phase, done=, total=, bytes_=, current=)`, `warning(message)`, `wait(seconds, message)`, `emit("log", level="info" or "debug", message=…)`. Сообщайте о прогрессе, когда работа продвигается; пока стратегия молчит, раннер повторяет её последний прогресс каждые 2 секунды (FR-STR-17), поэтому долгой загрузке не нужен свой таймер. О паузах сообщайте через `wait` |
 | `resume` | `True`, когда раннер заново открыл прерванный снимок: загрузите своё состояние из `package.tmp` и продолжайте |
 | `credentials` | Только учётные данные, которые перечислены в проекте: `browser_profile(ref)`, `client_certs()`, `telegram_session(ref)`, `app_password(ref, host)`, `api_key(ref, host)`. Ссылка, которой нет в проекте, отклоняется. `host` — сайт, которому вы отправляете секрет, по умолчанию сайт из `target.url`; если пользователь не привязал секрет к этому сайту, вызов отклоняется |
@@ -285,8 +285,8 @@ class ExampleNormalizer:
 ```
 
 `CaptureReader` (`maruvan_core.normalize`) даёт исходные файлы (`path`, `json`, `rows`,
-`file_info`), параметры (`options`) и манифест (`manifest`) снимка и временную папку `tmp`.
-Правила:
+`file_info`, `artifacts`), параметры (`options`) и манифест (`manifest`) снимка и временную
+папку `tmp`. Правила:
 
 - Результат зависит только от пакета: никаких запросов, текущего времени и случайных
   значений.
@@ -299,7 +299,25 @@ class ExampleNormalizer:
 Стратегия, которая уже записала исходные файлы, может строить свои сущности тем же кодом,
 и тогда они никогда не разойдутся:
 `RunOutput(entities=ExampleNormalizer().normalize(CaptureReader.running(ctx, url)))`. Так
-делают стратегии `wiki.*`, `telegram.*` и `cms.wordpress.api`.
+делают стратегии `wiki.*`, `telegram.*` и `cms.wordpress.api`. Стратегия, которая сохраняет
+файлы, строит сущности по ходу снимка: второй проход по файлам WARC большого снимка слишком
+дорог. Функции, которые собирают сущность, у неё общие с нормализатором (`s3/entities.py`).
+
+Если исходный слой — WARC, записи в нём находит `WarcIndex` (`maruvan_core.warcindex`):
+
+```python
+with WarcIndex(capture) as index:
+    listing = index.answer("https://example.org/api/files")  # after redirects
+    if listing is not None and listing.ok:
+        document = json.loads(index.body(listing))
+```
+
+Ответ, тело которого есть только в `data/files/` (`payload_policy: files-only`), выглядит так
+же, как ответ с телом в WARC. Из нескольких записей одного адреса действует последняя:
+возобновлённый снимок мог загрузить его дважды. Ищите нужные ответы, а не повторяйте обход:
+иначе не прочитать снимок прежней версии, которая отправляла другие запросы. Имени копии
+в `data/files/` в записи нет, его находит `SavedFiles`
+(`maruvan_strategies/saved_files.py`).
 
 ## Ошибки и коды выхода
 

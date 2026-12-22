@@ -43,6 +43,9 @@ class S3Config:
     """Buckets whose listing is public while every object is denied."""
     slow_down_once: bool = False
     """Answer the next listing request with 503 SlowDown."""
+    region: str | None = None
+    """``host:port``: requests to any other host are redirected there, as S3 does when the
+    bucket is in another region."""
     requests: list[str] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -68,6 +71,12 @@ class _Handler(BaseHTTPRequestHandler):
         config = self.server.config
         with config.lock:
             config.requests.append(self.path)
+        if config.region and self.headers.get("Host") != config.region:
+            self.send_response(307)
+            self.send_header("Location", f"http://{config.region}{self.path}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         parts = urlsplit(self.path)
         path = unquote(parts.path)
         host = (self.headers.get("Host") or "").split(":", 1)[0]

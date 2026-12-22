@@ -61,9 +61,12 @@ class DummyStrategy:
 
 
 @pytest.fixture(autouse=True)
-def _capture_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+def _capture_contract() -> Iterator[None]:
     """Every capture a test finalizes is checked against what its strategy declares:
-    entity kinds, platform, the schema of ``extra``, raw formats (FR-ENT-08, FR-ENT-09)."""
+    entity kinds, platform, the schema of ``extra``, raw formats (FR-ENT-08, FR-ENT-09).
+
+    The patch is not one of the fixture ``monkeypatch``: tests of interrupted captures undo
+    those before they resume."""
     original = PackageWriter.finalize
 
     def finalize(self: PackageWriter, **kwargs: Any) -> Path:
@@ -71,7 +74,9 @@ def _capture_contract(monkeypatch: pytest.MonkeyPatch) -> None:
         check_capture(final)
         return final
 
-    monkeypatch.setattr(PackageWriter, "finalize", finalize)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(PackageWriter, "finalize", finalize)
+        yield
 
 
 @pytest.fixture(autouse=True)

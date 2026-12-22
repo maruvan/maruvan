@@ -120,6 +120,11 @@ def parse_list(text: str) -> tuple[list[Entry], list[str]]:
     return entries, unparsed
 
 
+def parse_listing(text: str, mlsd: bool) -> tuple[list[Entry], list[str]]:
+    """Entries of an ``MLSD`` or a ``LIST`` reply and the lines that could not be read."""
+    return parse_mlsd(text) if mlsd else parse_list(text)
+
+
 def _unix_entry(line: str) -> Entry | None:
     match = _UNIX.match(line)
     if match is None:
@@ -171,4 +176,12 @@ def mlsd_time(value: str | None) -> str | None:
     return f"{year}-{month}-{day}T{hour}:{minute}:{second}Z"
 
 
-__all__ = ["Entry", "EntryKind", "mlsd_folder_unique", "mlsd_time", "parse_list", "parse_mlsd"]
+__all__ = [
+    "Entry",
+    "EntryKind",
+    "mlsd_folder_unique",
+    "mlsd_time",
+    "parse_list",
+    "parse_listing",
+    "parse_mlsd",
+]

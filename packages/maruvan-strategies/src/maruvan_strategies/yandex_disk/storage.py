@@ -21,9 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import mimetypes
-import posixpath
 from collections import Counter, deque
-from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -57,35 +55,15 @@ from .api import (
     public_link,
     raise_for,
 )
+from .entities import RAW_TOOL_DIR, checksum_match, entities
+from .listing import Entry, Listing, embedded, root_entry
 from .ydiskarc import METADATA_FILE, TOOL_LIST_LIMIT, Ydiskarc, finished
 
-PLATFORM = "yandex_disk"
-RAW_TOOL_DIR = "raw/ydiskarc"
 INVENTORY = "raw/yadisk/inventory.jsonl"
 SKIPPED_LOG = "logs/skipped.tsv"
 SKIPPED_LOG_HEADER = ("path", "url", "reason")
 LISTING_STATE = "yadisk-listing.json"
 SAVED_STATE = "yadisk-saved.jsonl"
-CHECKED = ("md5", "sha256")
-"""Checksums of the API compared with the saved files."""
-ITEM_FIELDS = (
-    "name",
-    "path",
-    "type",
-    "size",
-    "created",
-    "modified",
-    "md5",
-    "sha256",
-    "mime_type",
-    "media_type",
-    "resource_id",
-    "public_key",
-    "public_url",
-    "antivirus_status",
-    "revision",
-)
-"""Fields of an API item kept in the listing; the temporary download link is dropped."""
 
 
 class CloudYandexDiskPublicOptions(BaseModel):
@@ -122,65 +100,6 @@ class CloudYandexDiskPublicOptions(BaseModel):
         ),
     )
     payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
-
-
-@dataclass
-class Entry:
-    """A folder or a file of the public resource, as the API listed it."""
-
-    path: str
-    """Path inside the resource: ``/`` for the link itself, ``/Docs/a.pdf`` inside it."""
-    kind: str
-    name: str
-    parent: str | None
-    entity_id: str
-    item: dict[str, Any]
-    ref: dict[str, str]
-    """WARC file and record of the API answer that described the entry."""
-    total: int | None = None
-    """Items of a folder, as the API counts them."""
-    local: str | None = None
-    """``files/<path>`` of a file in the package."""
-
-
-@dataclass
-class Listing:
-    link: str
-    start: str
-    entries: list[Entry] = field(default_factory=list)
-    failed: list[tuple[str, str]] = field(default_factory=list)
-    """Folders that could not be listed: path and reason."""
-
-    def save(self, path: Path) -> None:
-        data = {
-            "link": self.link,
-            "start": self.start,
-            "entries": [asdict(e) for e in self.entries],
-            "failed": self.failed,
-        }
-        tmp = path.with_suffix(".part")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
-
-    @classmethod
-    def load(cls, path: Path) -> Listing | None:
-        if not path.is_file():
-            return None
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return cls(
-            str(data["link"]),
-            str(data["start"]),
-            [Entry(**e) for e in data["entries"]],
-            [(str(p), str(r)) for p, r in data.get("failed", [])],
-        )
-
-    @property
-    def files(self) -> list[Entry]:
-        return [e for e in self.entries if e.kind == "file"]
-
-    @property
-    def folders(self) -> list[Entry]:
-        return [e for e in self.entries if e.kind == "folder"]
 
 
 class CloudYandexDiskPublic:
@@ -285,7 +204,7 @@ class CloudYandexDiskPublic:
                 "estimate": {"files": 1, "bytes": 0 if opts.metadata_only else size},
                 "warnings": warnings,
             }
-        items, total = _embedded(doc)
+        items, total = embedded(doc)
         files = [i for i in items if i.get("type") != "dir"]
         folders = [i for i in items if i.get("type") == "dir"]
         if total is not None and total > TOOL_LIST_LIMIT:
@@ -317,19 +236,6 @@ class CloudYandexDiskPublic:
         ctx.start_warc("api", prefix=WARC_PREFIX)
         capture = YandexDiskCapture(ctx, opts, link, tool, package)
         return await capture.run()
-
-
-def _embedded(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], int | None]:
-    embedded = doc.get("_embedded")
-    if not isinstance(embedded, dict):
-        return [], None
-    items = [i for i in embedded.get("items") or [] if isinstance(i, dict)]
-    total = embedded.get("total")
-    return items, total if isinstance(total, int) else None
-
-
-def _item(raw: dict[str, Any]) -> dict[str, Any]:
-    return {k: raw[k] for k in ITEM_FIELDS if raw.get(k) is not None}
 
 
 class YandexDiskCapture:
@@ -365,28 +271,20 @@ class YandexDiskCapture:
             self.ctx.events.emit("log", level="info", message="listing: continuing the saved one")
             return listing
         listing = await self._walk()
-        _assign_local(listing)
+        listing.assign_local()
         listing.save(state)
         return listing
 
     async def _walk(self) -> Listing:
         first = await self.api.resource(self.link)
         doc = raise_for(first, self.link)
-        is_dir = doc.get("type") == "dir"
-        root = Entry(
-            "/",
-            "folder" if is_dir else "file",
-            str(doc.get("name") or self.link),
-            None,
-            new_id("ent"),
-            _item(doc),
-            first.record,
-        )
+        root = root_entry(self.link, doc, first.record)
+        root.entity_id = new_id("ent")
         listing = Listing(self.link, root.kind, [root])
         self.ctx.events.emit(
             "log", level="info", message=f"public {root.kind} {self.link}: {root.name}"
         )
-        if not is_dir:
+        if root.kind == "file":
             return listing
         queue: deque[tuple[Entry, ApiResponse | None]] = deque([(root, first)])
         while queue:
@@ -413,38 +311,22 @@ class YandexDiskCapture:
                 return
             if offset == 0 and folder.path != "/":
                 folder.ref = response.record
-            items, total = _embedded(response.document)
-            folder.total = total
-            for raw in items:
-                entry = self._entry(folder, raw, response.record)
-                listing.entries.append(entry)
+            added = listing.add_page(folder, response.document, response.record)
+            total = folder.total
+            for entry in added:
+                entry.entity_id = new_id("ent")
                 if entry.kind == "folder":
                     queue.append((entry, None))
-            offset += len(items)
+            offset += len(added)
             self.ctx.events.progress(
                 "list",
                 done=len(listing.entries),
                 current=item_url(self.link, folder.path),
                 message=f"{offset} of {total if total is not None else '?'} items",
             )
-            if not items or total is None or offset >= total:
+            if not added or total is None or offset >= total:
                 return
             response = None
-
-    def _entry(self, folder: Entry, raw: dict[str, Any], ref: dict[str, str]) -> Entry:
-        name = str(raw.get("name") or "")
-        path = str(raw.get("path") or "")
-        if not path.startswith("/"):
-            path = posixpath.join(folder.path, name)
-        return Entry(
-            path,
-            "folder" if raw.get("type") == "dir" else "file",
-            name or posixpath.basename(path),
-            folder.path,
-            new_id("ent"),
-            _item(raw),
-            ref,
-        )
 
     # --- 2. download -----------------------------------------------------------------------
 
@@ -537,12 +419,9 @@ class YandexDiskCapture:
             return {"state": "not_downloaded"}
         size, digests = _digests(source)
         listed = entry.item.get("size")
-        expected = {a: str(entry.item[a]).lower() for a in CHECKED if entry.item.get(a)}
-        match: bool | None = None
-        if self.opts.verify_checksums and expected:
-            match = all(digests[a] == v for a, v in expected.items())
-            if not match:
-                self.ctx.events.warning(f"{url}: the file does not match the checksums of the API")
+        expected, match = checksum_match(entry, digests, verify=self.opts.verify_checksums)
+        if match is False:
+            self.ctx.events.warning(f"{url}: the file does not match the checksums of the API")
         if isinstance(listed, int) and size != listed:
             self.ctx.events.warning(
                 f"{url}: saved {size} bytes, the API listed {listed}; "
@@ -603,7 +482,7 @@ class YandexDiskCapture:
                 self.package.register(str(outcome["local"]), "file", outcome.get("mime"))
         self._register_native()
         self._write_inventory(listing, saved)
-        entities = self._entities(listing, saved)
+        found = list(entities(self.ctx, self.package.data, listing, saved))
         states = Counter(str(o["state"]) for o in saved.values())
         not_saved = [
             (e.path, "not_downloaded")
@@ -641,9 +520,9 @@ class YandexDiskCapture:
             coverage["tool_exit_code"] = result.returncode
         saved_bytes = sum(int(o.get("size") or 0) for o in saved.values() if o["state"] == "saved")
         output = RunOutput(
-            entities=entities,
+            entities=found,
             stats={
-                "entities": dict(Counter(str(e["kind"]) for e in entities)),
+                "entities": dict(Counter(str(e["kind"]) for e in found)),
                 "folders": len(listing.folders),
                 "files": files_saved,
                 "listed_files": len(listing.files),
@@ -679,17 +558,6 @@ class YandexDiskCapture:
         for path in sorted(self.raw.rglob(METADATA_FILE)):
             rel = path.relative_to(self.package.data).as_posix()
             self.package.register(rel, "raw", "application/json")
-
-    def _metadata_ref(self, listing: Listing, folder_path: str | None) -> str | None:
-        """``data/raw/ydiskarc/<folder>/_metadata.json`` that describes a folder, if written."""
-        if listing.start == "file":
-            path = self.raw / METADATA_FILE
-        else:
-            segments = [s.rstrip() for s in (folder_path or "/").split("/") if s.strip()]
-            path = self.raw.joinpath(*segments, METADATA_FILE)
-        if not path.is_file():
-            return None
-        return "data/" + path.relative_to(self.package.data).as_posix()
 
     def _write_inventory(self, listing: Listing, saved: dict[str, dict[str, Any]]) -> None:
         path = self.package.path(INVENTORY)
@@ -729,122 +597,10 @@ class YandexDiskCapture:
                 fh.write("\t".join(c.replace("\t", " ").replace("\n", " ") for c in cells) + "\n")
         self.package.register(SKIPPED_LOG, "log", "text/tab-separated-values")
 
-    # --- entities --------------------------------------------------------------------------
-
-    def _native_id(self, entry: Entry) -> str:
-        """``<link>#resource_id=<id>`` when the API gives one (stable on renames), else the
-        address of the item."""
-        resource_id = entry.item.get("resource_id")
-        if resource_id:
-            return f"{self.link}#resource_id={resource_id}"
-        return item_url(self.link, entry.path)
-
-    def _raw_ref(self, ref: dict[str, str]) -> dict[str, str]:
-        return {
-            "capture_id": self.ctx.capture_id,
-            "artifact": f"data/api/{ref.get('file', '')}",
-            "locator": ref.get("response", ""),
-        }
-
-    def _entities(self, listing: Listing, saved: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-        ids = {e.path: e.entity_id for e in listing.entries}
-        result = []
-        for entry in listing.entries:
-            native = self._native_id(entry)
-            extra: dict[str, Any] = {"path": entry.path}
-            for key in ("resource_id", "modified", "public_url", "revision"):
-                if entry.item.get(key) is not None:
-                    extra[key] = entry.item[key]
-            meta_folder = entry.path if entry.kind == "folder" else entry.parent
-            metadata = self._metadata_ref(listing, meta_folder)
-            if metadata:
-                extra["ydiskarc_metadata"] = metadata
-            file_info = None
-            ref = entry.ref
-            if entry.kind == "folder":
-                extra["items_total"] = entry.total
-                content_hash = hashlib.sha256(
-                    f"{native} {entry.item.get('modified') or ''}".encode()
-                ).hexdigest()
-            else:
-                outcome = saved.get(entry.path, {"state": "not_downloaded"})
-                for key in ("size", "md5", "sha256", "mime_type", "media_type"):
-                    if entry.item.get(key) is not None:
-                        extra[f"api_{key}" if key in ("size", "md5", "sha256") else key] = (
-                            entry.item[key]
-                        )
-                extra["state"] = outcome["state"]
-                sha256 = outcome.get("sha256")
-                if outcome["state"] == "saved":
-                    ref = {"file": outcome["warc_file"], "response": outcome["record_id"]}
-                    if outcome.get("local"):
-                        file_info = {
-                            "path": f"data/{outcome['local']}",
-                            "size": outcome["size"],
-                            "mime": outcome.get("mime"),
-                            "sha256": sha256,
-                            "source_checksums": outcome.get("expected") or {},
-                            "checksum_match": outcome.get("checksum_match"),
-                        }
-                if not sha256:
-                    sha256 = (
-                        entry.item.get("sha256")
-                        or hashlib.sha256(
-                            f"{native} {entry.item.get('modified') or ''}".encode()
-                        ).hexdigest()
-                    )
-                content_hash = str(sha256)
-            result.append(
-                {
-                    "id": entry.entity_id,
-                    "project_id": self.ctx.project_id,
-                    "kind": entry.kind,
-                    "platform": PLATFORM,
-                    "native_id": native,
-                    "url": item_url(self.link, entry.path),
-                    "parent_id": ids.get(entry.parent) if entry.parent else None,
-                    "author": None,
-                    "created_at": entry.item.get("created"),
-                    "edited_at": entry.item.get("modified"),
-                    "title": entry.name,
-                    "file": file_info,
-                    "extra": extra,
-                    "raw_ref": self._raw_ref(ref),
-                    "first_seen_capture_id": self.ctx.capture_id,
-                    "last_seen_capture_id": self.ctx.capture_id,
-                    "deleted_detected_at": None,
-                    "content_hash": f"sha256:{content_hash}",
-                }
-            )
-        return result
-
 
 def _raw_name(name: str) -> str:
     """The ``-f`` name of a single file: safe on every platform."""
     return safe_filename(name)
-
-
-def _assign_local(listing: Listing) -> None:
-    """``files/<path inside the resource>`` with safe names (FR-STO-12), unique in the listing.
-
-    Assigned once after the listing, so a resumed capture finds files it moved before.
-    """
-    taken: set[str] = set()
-    for entry in listing.files:
-        if listing.start == "file":
-            segments = [safe_filename(entry.name)]
-        else:
-            segments = [safe_filename(s) for s in entry.path.split("/") if s.strip()]
-        local = "files/" + "/".join(segments or ["download"])
-        stem, dot, ext = local.rpartition(".")
-        if not dot or "/" in ext:
-            stem, ext = local, ""
-        counter = 1
-        while local in taken:
-            local = f"{stem}-{counter}.{ext}" if ext else f"{stem}-{counter}"
-            counter += 1
-        taken.add(local)
-        entry.local = local
 
 
 def _load_saved(path: Path) -> dict[str, dict[str, Any]]:

@@ -879,8 +879,10 @@ maruvan normalize --all --json
 | `failed` | Исходные файлы не удалось прочитать, см. `message`; записанное раньше остаётся |
 
 Нормализаторы есть у `web.site.http`, `wiki.*`, `telegram.channel.preview`,
-`telegram.channel.mtproto` и `cms.wordpress.api`. Остальные встроенные стратегии —
-**Planned (0.2)**; установленные нормализаторы показывает `maruvan plugins list`.
+`telegram.channel.mtproto`, `cms.wordpress.api`, `file.http`, `storage.ftp`,
+`storage.s3.public`, `cloud.nextcloud.public` и `cloud.yandex_disk.public`. Остальные
+встроенные стратегии — **Planned (0.2)**; установленные нормализаторы показывает
+`maruvan plugins list`.
 
 Коды выхода: 1, если у какого-то снимка статус `failed` (остальные обработаны); 2, если все
 названные снимки `unsupported`, цель не найдена или не задана; иначе 0. С `--all` снимки без

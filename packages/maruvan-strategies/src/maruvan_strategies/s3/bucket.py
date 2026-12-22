@@ -205,6 +205,15 @@ def md5_etag(etag: str | None) -> str | None:
     return None
 
 
+def bucket_of(guess: Guess, page: ListPage) -> BucketRef | None:
+    """The bucket a listing asked by ``guess`` shows; ``None`` when it is another one."""
+    base, prefix, style = guess
+    segment = base.rsplit("/", 1)[-1]
+    if style == "path" and page.name and quote(page.name, safe="") != segment:
+        return None
+    return BucketRef(base, page.name or segment, prefix, style)
+
+
 Fetch = Callable[[str], Awaitable[tuple[int, bytes]]]
 """``url -> (status, body)``: detection and the strategy fetch in their own ways."""
 
@@ -228,11 +237,12 @@ async def resolve(
         except NotAListing as exc:
             problems.append(f"HTTP {status}: {exc}")
             continue
-        segment = base.rsplit("/", 1)[-1]
-        if guess_style == "path" and page.name and quote(page.name, safe="") != segment:
+        ref = bucket_of((base, prefix, guess_style), page)
+        if ref is None:
+            segment = base.rsplit("/", 1)[-1]
             problems.append(f"the listing names bucket {page.name!r}, not {segment!r}")
             continue
-        return BucketRef(base, page.name or segment, prefix, guess_style), page
+        return ref, page
     raise NotAListing("; ".join(problems) or "no bucket in the link")
 
 
@@ -245,6 +255,7 @@ __all__ = [
     "ObjectInfo",
     "S3Error",
     "Style",
+    "bucket_of",
     "candidates",
     "iso_time",
     "known_style",

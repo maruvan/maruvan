@@ -47,12 +47,7 @@ PAGES = {
     "/note?token=2": "<title>Second note</title><p>Calm sea.</p>",
 }
 LATER = {
-    "file.http",
     "web.page.browser",
-    "storage.ftp",
-    "storage.s3.public",
-    "cloud.nextcloud.public",
-    "cloud.yandex_disk.public",
     "cloud.gdrive.public",
     "import.google.takeout",
     "import.mail",
@@ -320,11 +315,11 @@ def test_a_damaged_capture_keeps_its_entities(old: Path, storage: Path) -> None:
 def test_a_strategy_without_a_normalizer(old: Path, storage: Path) -> None:
     other = search_fixture.capture(storage, "files", [search_fixture.entity("1", "text")])
     manifest = json.loads((other / "maruvan.json").read_text(encoding="utf-8"))
-    manifest["strategy"]["id"] = "storage.ftp"
+    manifest["strategy"]["id"] = "import.mail"
     (other / "maruvan.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     (item,) = document(storage, "normalize", "files", code=2)["captures"]
-    assert item["status"] == "unsupported" and "storage.ftp" in item["message"]
+    assert item["status"] == "unsupported" and "import.mail" in item["message"]
     document(storage, "normalize", "files", "site")
     result = cli(storage, "normalize", "--all")
     assert result.exit_code == 0 and "1 captures left" in result.output

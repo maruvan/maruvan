@@ -867,8 +867,10 @@ second run gives the same result.
 | `failed` | The raw files could not be read, see `message`; what an earlier run wrote stays |
 
 There are normalizers for `web.site.http`, `wiki.*`, `telegram.channel.preview`,
-`telegram.channel.mtproto` and `cms.wordpress.api`. The other built-in strategies are
-**Planned (0.2)**; `maruvan plugins list` shows the normalizers that are installed.
+`telegram.channel.mtproto`, `cms.wordpress.api`, `file.http`, `storage.ftp`,
+`storage.s3.public`, `cloud.nextcloud.public` and `cloud.yandex_disk.public`. The other
+built-in strategies are **Planned (0.2)**; `maruvan plugins list` shows the normalizers that
+are installed.
 
 Exit codes: 1 when a capture `failed` (the others are done), 2 when all the named captures
 are `unsupported`, a target was not found or no target was given, 0 otherwise. With `--all`

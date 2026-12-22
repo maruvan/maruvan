@@ -17,7 +17,6 @@ import asyncio
 import codecs
 import fnmatch
 import ftplib
-import hashlib
 import json
 import mimetypes
 import posixpath
@@ -52,8 +51,10 @@ from maruvan_core.warc import WarcRecorder
 from ..file_http import safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
+from ..saved_files import SavedBody, numbered_names
 from .client import FtpTarget, RecordingFtp, reply_code
-from .listing import Entry, mlsd_folder_unique, parse_list, parse_mlsd
+from .entities import file_entity, folder_entity, printable
+from .listing import Entry, mlsd_folder_unique, parse_listing
 
 DEFAULT_RPS = 2.0
 RECONNECT_DELAY = 1.0
@@ -168,6 +169,18 @@ class Item:
     mode: str | None
     attempts: int
     local: str | None
+
+    @property
+    def listed(self) -> Entry:
+        """What the listing said about the file."""
+        return Entry(
+            posixpath.basename(self.path),
+            "file",
+            size=self.size,
+            modified=self.modified,
+            listed_date=self.listed_date,
+            mode=self.mode,
+        )
 
 
 class FtpState:
@@ -599,7 +612,7 @@ class FtpSession:
             self.listing_format = "list"
         raw = b"".join(chunks)
         text = raw.decode(self.opts.encoding, "surrogateescape")
-        entries, unparsed = parse_mlsd(text) if use_mlsd else parse_list(text)
+        entries, unparsed = parse_listing(text, use_mlsd)
         if unparsed:
             self.ctx.events.warning(
                 f"{self.target.url(path)}: {len(unparsed)} listing lines not understood, "
@@ -756,7 +769,20 @@ class FtpCrawl:
         added = 0
         for entry in entries:
             added += self._queue(folder, entry)
-        self.state.done(folder, self._folder_entity(folder, url, listing, ids))
+        entity = folder_entity(
+            self.ctx,
+            folder.entity_id,
+            folder.path,
+            url,
+            parent=folder.parent_entity,
+            encoding=self.opts.encoding,
+            listing=listing.raw,
+            listing_format=listing.format,
+            entries=len(entries),
+            warc_file=ids["file"],
+            record_id=ids["resource"],
+        )
+        self.state.done(folder, entity)
         self._move("dir", "done")
         self.ctx.events.progress(
             "list",
@@ -854,8 +880,7 @@ class FtpCrawl:
         policy = self.opts.payload_policy
         if policy == "auto":
             policy = "both" if size <= self.opts.payload_threshold else "files-only"
-        name = posixpath.basename(item.path)
-        mime = mimetypes.guess_type(printable(name, self.opts.encoding))[0]
+        mime = guess_mime(item.path, self.opts.encoding)
         local = None
         if policy in ("both", "files-only"):
             local = self._local_path(item)
@@ -895,7 +920,16 @@ class FtpCrawl:
             )
             warc_file = self.recorder.files[-1].name
         part.unlink(missing_ok=True)
-        entity = self._file_entity(item, url, local, size, mime, digest, warc_file, record_id)
+        entity = file_entity(
+            self.ctx,
+            item.entity_id,
+            item.path,
+            url,
+            parent=item.parent_entity,
+            encoding=self.opts.encoding,
+            listed=item.listed,
+            body=SavedBody(local, size, mime, digest, warc_file, record_id),
+        )
         self.state.done(item, entity, size)
         self._move("file", "done")
         self.bytes_done += size
@@ -911,19 +945,11 @@ class FtpCrawl:
         """``files/<path relative to the start folder>`` with safe names (FR-STO-12)."""
         if item.local:
             return item.local
-        segments = [
-            safe_filename(printable(segment, self.opts.encoding, "replace"))
-            for segment in item.rel.split("/")
-            if segment
-        ] or ["download"]
-        local = "files/" + "/".join(segments)
-        stem, dot, ext = local.rpartition(".")
-        if not dot or "/" in ext:
-            stem, ext = local, ""
-        counter = 1
-        while self.state.local_taken(local, item) or self._exists_other(local):
-            local = f"{stem}-{counter}.{ext}" if ext else f"{stem}-{counter}"
-            counter += 1
+        local = next(
+            name
+            for name in numbered_names(local_name(item.rel, self.opts.encoding))
+            if not self.state.local_taken(name, item) and not self._exists_other(name)
+        )
         self.state.set_local(item, local)
         return local
 
@@ -933,94 +959,6 @@ class FtpCrawl:
 
     def _conversation_fields(self, conversation: list[str]) -> list[tuple[str, str]]:
         return [("ftp-control", printable(line, self.opts.encoding)) for line in conversation]
-
-    def _folder_entity(
-        self,
-        folder: Item,
-        url: str,
-        listing: Listing,
-        ids: dict[str, str],
-    ) -> dict[str, Any]:
-        name = posixpath.basename(folder.path.rstrip("/")) or "/"
-        return {
-            "id": folder.entity_id,
-            "project_id": self.ctx.project_id,
-            "kind": "folder",
-            "platform": "ftp",
-            "native_id": url,
-            "url": url,
-            "parent_id": folder.parent_entity,
-            "author": None,
-            "created_at": None,
-            "title": printable(name, self.opts.encoding),
-            "file": None,
-            "extra": {
-                "ftp_path": printable(folder.path, self.opts.encoding),
-                "listing_format": listing.format,
-                "entries": len(listing.entries),
-            },
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": f"data/api/{ids['file']}",
-                "locator": ids["resource"],
-            },
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": f"sha256:{hashlib.sha256(listing.raw).hexdigest()}",
-        }
-
-    def _file_entity(
-        self,
-        item: Item,
-        url: str,
-        local: str | None,
-        size: int,
-        mime: str | None,
-        digest: str,
-        warc_file: str,
-        record_id: str,
-    ) -> dict[str, Any]:
-        file_info = None
-        if local is not None:
-            file_info = {
-                "path": f"data/{local}",
-                "size": size,
-                "mime": mime,
-                "sha256": digest,
-                "source_checksums": {},
-                "checksum_match": None,
-            }
-        extra: dict[str, Any] = {"ftp_path": printable(item.path, self.opts.encoding)}
-        if item.size is not None:
-            extra["listed_size"] = item.size
-        if item.listed_date:
-            extra["listed_date"] = item.listed_date
-        if item.mode:
-            extra["mode"] = item.mode
-        return {
-            "id": item.entity_id,
-            "project_id": self.ctx.project_id,
-            "kind": "file",
-            "platform": "ftp",
-            "native_id": url,
-            "url": url,
-            "parent_id": item.parent_entity,
-            "author": None,
-            "created_at": item.modified,
-            "title": printable(posixpath.basename(item.path), self.opts.encoding),
-            "file": file_info,
-            "extra": extra,
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": f"data/api/{warc_file}",
-                "locator": record_id,
-            },
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": f"sha256:{digest}",
-        }
 
     def _write_log(self) -> str | None:
         rows = self.state.not_saved()
@@ -1092,15 +1030,25 @@ class FtpCrawl:
         return output
 
 
+def guess_mime(path: str, encoding: str) -> str | None:
+    """FTP says nothing about the type of a file: its name does."""
+    return mimetypes.guess_type(printable(posixpath.basename(path), encoding))[0]
+
+
+def local_name(rel: str, encoding: str) -> str:
+    """``files/<path relative to the start folder>`` with safe names, before it is numbered."""
+    segments = [
+        safe_filename(printable(segment, encoding, "replace"))
+        for segment in rel.split("/")
+        if segment
+    ]
+    return "files/" + "/".join(segments or ["download"])
+
+
 def _copy(source: Path, target: Path) -> None:
     with source.open("rb") as src, target.open("wb") as dst:
         while chunk := src.read(1 << 20):
             dst.write(chunk)
-
-
-def printable(text: str, encoding: str, errors: str = "backslashreplace") -> str:
-    """A server name as valid text: bytes the encoding cannot read become ``\\xNN``."""
-    return text.encode(encoding, "surrogateescape").decode(encoding, errors)
 
 
 def first_line(text: str | None) -> str:
