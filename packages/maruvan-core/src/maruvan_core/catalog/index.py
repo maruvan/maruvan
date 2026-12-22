@@ -17,6 +17,7 @@ from typing import Any
 from ruamel.yaml import YAML
 from sqlalchemy import Connection, Table, delete, insert, select, update
 
+from ..errors import UsageError
 from ..storage import read_id
 from ..warc import mask_url
 from .db import Catalog, utc_now
@@ -93,6 +94,30 @@ def sync_project(catalog: Catalog, root: Path, project_dir: Path) -> None:
         for row in rows:
             row["job_id"] = job_of.get(row["id"])
             _upsert(conn, captures, row)
+
+
+def known_project(
+    catalog: Catalog, root: Path, project_dir: Path, capture_id: str | None = None
+) -> dict[str, Any]:
+    """The row of a project. A project or capture the catalog does not list yet, made by
+    Maruvan 0.1 or copied by hand, is brought into it first."""
+    try:
+        project_id = project_row(root, project_dir, utc_now())["id"]
+        for attempt in range(2):
+            with catalog.read() as conn:
+                row = conn.execute(select(projects).where(projects.c.id == project_id)).first()
+                listed = (
+                    capture_id is None
+                    or conn.execute(
+                        select(captures.c.id).where(captures.c.id == capture_id)
+                    ).first()
+                )
+            if row is not None and (listed or attempt):
+                return dict(row._asdict())
+            sync_project(catalog, root, project_dir)
+    except _Skip as exc:
+        raise UsageError(f"{project_dir}: {exc}") from None
+    raise UsageError(f"{project_dir} cannot be listed in the catalog: run `maruvan reindex`")
 
 
 def rename_project_jobs(catalog: Catalog, project_id: str, name: str) -> None:

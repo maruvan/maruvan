@@ -20,7 +20,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from .errors import UsageError
-from .storage import Storage
+from .storage import Storage, read_id
 
 MANIFEST = "maruvan.json"
 ENTITIES = "data/normalized/entities.jsonl.gz"
@@ -136,6 +136,17 @@ def find_project(storage: Storage, name: str, collection: str | None = None) -> 
             f"project {name!r} exists in several collections ({collections}); use --collection"
         )
     return found[0].parent
+
+
+def find_project_by_id(storage: Storage, project_id: str) -> Path | None:
+    """The project with this id, under whatever name and collection it has here."""
+    for path in sorted(storage.root.glob("collections/*/projects/*/project.yaml")):
+        try:
+            if read_id(path.read_text(encoding="utf-8")) == project_id:
+                return path.parent
+        except (OSError, UnicodeDecodeError):
+            continue
+    return None
 
 
 def find_capture(storage: Storage, ref: str, collection: str | None = None) -> Path:

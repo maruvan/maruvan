@@ -96,6 +96,7 @@ def damage(capture_dir: Path) -> Path:
     )
     content = bytearray(file.read_bytes())
     content[5] ^= 0xFF
+    file.chmod(0o644)  # a finished package is read-only (FR-STO-15)
     file.write_bytes(bytes(content))
     return file
 

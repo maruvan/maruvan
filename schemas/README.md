@@ -10,6 +10,7 @@ other programs can validate Maruvan files.
 | `manifest` | `manifest-1.0.schema.json` | Capture manifest `maruvan.json` (appendix C) |
 | `entity` | `entity-1.0.schema.json` | Normalized entity (section 5.3, appendix D) |
 | `detection` | `detection-1.0.schema.json` | Detection result with candidates and strategy assessments (appendix A) |
+| `annotations` | `annotations-1.0.schema.json` | File of `maruvan annotations export` (FR-STO-15) |
 | `event` | `event-1.0.schema.json` | Progress and job events: CLI `--progress json`, SSE, MCP |
 | `describe` | `describe-1.0.schema.json` | Output of `maruvan describe --json` (FR-AGT-01) |
 | `extra/<strategy id>` | `extra/<strategy id>-1.0.schema.json` | `extra` of the entities of a built-in strategy, one definition per kind in `$defs` (FR-ENT-09) |

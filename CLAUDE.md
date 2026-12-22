@@ -34,6 +34,11 @@ unless asked.
   capture in `integrity_checks`, which `reindex` leaves alone; `damage_note` is the warning of
   `run`, `jobs` and `worker`. The worker starts `maruvan verify --due` once a day; tests in
   `tests/test_integrity.py`.
+  `annotations.py` (FR-STO-15): what `maruvan annotations` takes as a target, and the
+  export (schema `annotations`); the rows are in `catalog/annotations.py`, are user data
+  the folders do not hold, and survive `reindex` and the deletion of their target. Finished
+  and imported packages are read-only (`package.make_read_only`, files only): a test that
+  damages one makes the file writable first. Tests in `tests/test_annotations.py`.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous

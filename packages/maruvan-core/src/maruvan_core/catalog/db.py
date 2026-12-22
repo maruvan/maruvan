@@ -31,7 +31,7 @@ CATALOG_FILE = "maruvan.db"
 CACHE_DIR = "catalog"
 BUSY_TIMEOUT = 30.0
 """Seconds to wait for another process that writes the catalog."""
-REVISIONS = ("0001", "0002", "0003", "0004")
+REVISIONS = ("0001", "0002", "0003", "0004", "0005")
 """Every revision in ``migrations/versions``, oldest first; the last one is the head."""
 REFUSED = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
 REFUSED_BY_SQLITE = (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM, sqlite3.SQLITE_CANTOPEN)
@@ -71,11 +71,12 @@ class Catalog:
         if self.recovered is None:
             return None
         if self.restored_from is None:
-            outcome = "there is no good backup, so the history of jobs is lost"
+            outcome = "there is no good backup, so the history of jobs and the annotations are lost"
         else:
             outcome = (
-                f"it was restored from the backup {self.restored_from}: jobs recorded after "
-                "it are lost, and those queued or running in it are now interrupted"
+                f"it was restored from the backup {self.restored_from}: jobs and annotations "
+                "recorded after it are lost, and jobs queued or running in it are now "
+                "interrupted"
             )
         return (
             f"the catalog was damaged and was moved to {self.recovered}; {outcome}. Run "
@@ -123,8 +124,8 @@ class Catalog:
             except DBAPIError as exc:
                 if _code(exc) not in DAMAGED_BY_SQLITE:
                     raise
-                # projects and captures are built again from the folders; the jobs come from
-                # the last backup, or are lost
+                # projects and captures are built again from the folders; the jobs and
+                # annotations come from the last backup, or are lost
                 engine.dispose()
                 recovered = _move_aside(path)
                 restored = restore_latest(path, utc_now())

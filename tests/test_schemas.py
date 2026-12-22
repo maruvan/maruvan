@@ -28,6 +28,7 @@ def test_unknown_schema_name() -> None:
         ("manifest", "manifest-example.json"),
         ("entity", "entity-example.json"),
         ("detection", "detection-example.json"),
+        ("annotations", "annotations-example.json"),
     ],
 )
 def test_json_examples_validate(schema_name: str, fixture: str, fixtures: Path) -> None:

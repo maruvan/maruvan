@@ -187,6 +187,18 @@ export its capture with `--format jsonl` and find the line with its `entity_id`.
 search updates the index by itself; only when results look wrong after captures were
 changed by hand, rebuild it with `maruvan reindex --json`.
 
+**Remarks about a capture.** When the user wants to write something down about a project, a
+capture or an entity of a search result, never edit the files of a capture (they are
+read-only, and a change breaks the checksums). Write an annotation in the user's words:
+
+```bash
+maruvan annotations add TARGET "TEXT" --tag TAG --json
+```
+
+`TARGET` is a project name, a `capture_id` or an `entity_id`. `maruvan annotations list
+TARGET --json` shows them, and `maruvan annotations export TARGET -o FILE` writes them to a
+file. Deleting one cannot be undone: ask first, then add `--yes`.
+
 **Several resources.** For a list of links (a text file, a CSV file with a `url` column,
 or browser bookmarks), create the project files in one folder:
 

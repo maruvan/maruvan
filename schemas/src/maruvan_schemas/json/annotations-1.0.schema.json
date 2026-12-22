@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:annotations:1.0",
+  "title": "Maruvan annotations",
+  "description": "What a person wrote about projects, captures and entities of a storage: the file of `maruvan annotations export`. Annotations are never part of a capture package.",
+  "type": "object",
+  "required": ["maruvan_annotations", "exported_at", "software", "annotations"],
+  "properties": {
+    "maruvan_annotations": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "exported_at": { "type": "string", "format": "date-time" },
+    "software": { "type": "string", "description": "Maruvan/VERSION that wrote the file." },
+    "annotations": { "type": "array", "items": { "$ref": "#/$defs/annotation" } }
+  },
+  "$defs": {
+    "annotation": {
+      "type": "object",
+      "required": ["id", "target", "text", "tags", "created_at"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^ann_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "target": { "$ref": "#/$defs/target" },
+        "text": { "type": "string", "minLength": 1 },
+        "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "author": { "type": ["string", "null"], "description": "As the user gave it; null when they did not." },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": ["string", "null"], "format": "date-time", "description": "The last change; null when there was none." }
+      }
+    },
+    "target": {
+      "type": "object",
+      "description": "What the annotation is about. title, url and native_id were copied when it was written, so the file can be read without the archive.",
+      "required": ["kind", "id", "project_id"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["project", "capture", "entity"] },
+        "id": { "type": "string", "pattern": "^(prj|cap|ent)_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "project_id": { "type": "string", "pattern": "^prj_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "project_name": { "type": ["string", "null"], "description": "The name of the project at the time of the export; null when it is not in the storage." },
+        "capture_id": { "type": ["string", "null"], "description": "The capture, or the one the entity was read from; null for a project." },
+        "title": { "type": ["string", "null"] },
+        "url": { "type": ["string", "null"] },
+        "native_id": { "type": ["string", "null"], "description": "Of an entity: its id on the platform. The same thing has another entity id in another capture." }
+      }
+    }
+  }
+}

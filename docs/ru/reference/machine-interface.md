@@ -40,6 +40,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `maruvan project import PATH --json` | `storage` и для каждого файла `path`, `valid`, `problems`, `conflict`, `project` |
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (предупреждения о персональных данных) |
 | `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet` и другие), `next_cursor`, `index` |
+| `maruvan annotations list --json` | `annotations`: `id`, `target`, `text`, `tags`, `author`, `created_at`, `updated_at`, `in_storage`. Файл `annotations export` следует схеме `annotations` |
 | `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors` |
 | `maruvan tools status --json` | Внешние инструменты с их статусом, версией и стратегиями, которые их используют |
 

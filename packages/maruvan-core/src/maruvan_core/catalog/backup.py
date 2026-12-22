@@ -1,7 +1,7 @@
 """Daily backups of the catalog (NFR-REL-02, ADR-0032).
 
-The jobs of the catalog are history that the folders of the storage do not hold. The first
-open of a catalog on each day (UTC) copies it with the backup API of SQLite, while other
+The jobs and annotations of the catalog are what the folders of the storage do not hold. The
+first open of a catalog on each day (UTC) copies it with the backup API of SQLite, while other
 processes go on using it, to ``backups/maruvan-YYYYMMDD.db`` beside it; the newest
 :data:`KEEP` copies stay. A copy is kept only after it passes an integrity check, so a
 catalog that is damaged unnoticed never pushes out the good copies.
@@ -48,15 +48,17 @@ def backups_of(path: Path) -> list[Path]:
 def backup_if_due(path: Path, now: dt.datetime) -> Path | None:
     """Back the catalog up unless that was done today; the new backup, or ``None``.
 
-    A catalog without jobs is not backed up: ``maruvan reindex`` builds the rest again. An
-    error is logged as a warning and never stops the command that opened the catalog."""
+    A catalog without jobs and annotations is not backed up: ``maruvan reindex`` builds
+    the rest again. An error is logged as a warning and never stops the command that
+    opened the catalog."""
     target = path.parent / BACKUPS / f"maruvan-{now:%Y%m%d}.db"
     if target.exists():
         return None
     temporary = _temporary(target)
     try:
         with contextlib.closing(sqlite3.connect(path, timeout=10.0)) as source:
-            if source.execute("SELECT 1 FROM jobs LIMIT 1").fetchone() is None:
+            kept = "SELECT 1 FROM jobs UNION ALL SELECT 1 FROM annotations LIMIT 1"
+            if source.execute(kept).fetchone() is None:
                 return None
             target.parent.mkdir(exist_ok=True)
             with contextlib.closing(sqlite3.connect(temporary)) as copy:

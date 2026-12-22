@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import fnmatch
 import hashlib
 import json
 import os
 import shutil
+import stat
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -172,6 +174,7 @@ class PackageWriter:
         sync_tree(self.root)
         os.replace(self.root, self.final_dir)
         fsync_dir(self.final_dir.parent)
+        make_read_only(self.final_dir)
         return self.final_dir
 
     def discard(self) -> None:
@@ -242,6 +245,22 @@ def sync_tree(root: Path) -> None:
         for name in files:
             fsync_file(Path(folder) / name)
         fsync_dir(Path(folder))
+
+
+def make_read_only(root: Path) -> None:
+    """Take the write permission off every file of a finished package (FR-STO-15), so an
+    editor or a script does not change it by accident.
+
+    The folders keep theirs: a package has to move to the trash and with a renamed project,
+    and to be deleted. Where the file system has no such attribute, or refuses it, the files
+    stay as they are."""
+    for folder, _, files in os.walk(root):
+        for name in files:
+            path = Path(folder) / name
+            with contextlib.suppress(OSError):
+                mode = path.lstat().st_mode
+                if stat.S_ISREG(mode):
+                    path.chmod(stat.S_IMODE(mode) & ~0o222)
 
 
 def encode_manifest_path(path: str) -> str:
