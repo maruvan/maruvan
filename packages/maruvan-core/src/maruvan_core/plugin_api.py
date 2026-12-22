@@ -6,7 +6,7 @@ points (FR-PLG-01). This module defines what the core expects from them.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
 
@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 if TYPE_CHECKING:
     from .context import JobContext
     from .detect import ProbeContext
+    from .normalize import CaptureReader
 
 PLUGIN_API_VERSION = "0.2"
 """Version of this API, ``MAJOR.MINOR`` (FR-PLG-02). A plugin names the version it is written
@@ -23,7 +24,8 @@ it counts as ``0.1``. Maruvan loads plugins written for :data:`OLDEST_PLUGIN_API
 version and disables the others with the reason: a newer one needs a newer Maruvan, an
 older one an updated plugin. Until 1.0 a minor version may change the API, so the oldest
 supported one moves when an old shape is dropped. 0.2 added ``ctx.pace``,
-``ctx.disk_guard``, ``plugin_api``, ``permissions``, ``pros``, ``cons`` and :class:`Rating`."""
+``ctx.disk_guard``, ``plugin_api``, ``permissions``, ``pros``, ``cons``, :class:`Rating` and
+:class:`Normalizer`."""
 OLDEST_PLUGIN_API = "0.1"
 
 PERMISSIONS = ("network", "browser", "docker")
@@ -350,6 +352,25 @@ class HookResponse:
     mime: str
     headers: tuple[tuple[str, str], ...]
     body: bytes | None = None
+
+
+@runtime_checkable
+class Normalizer(Protocol):
+    """Makes the entities of a finished capture again from its raw layer (FR-ENT-07).
+
+    ``maruvan normalize`` runs it for captures of the strategies in ``handles``. The result
+    depends on the package only: no request, no time, no random ids. Ids come from
+    ``capture.ids``, which gives an entity the id it already has in the package.
+    """
+
+    id: ClassVar[str]
+    version: ClassVar[str]
+    handles: ClassVar[frozenset[str]]
+    """Ids of the strategies whose captures it reads, those of its own package."""
+
+    def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
+        """Entities in the order of the capture, best as a generator."""
+        ...
 
 
 class CrawlHook:

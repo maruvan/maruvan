@@ -65,7 +65,7 @@ from . import seeds as seed_lists
 from .dupes import fingerprint
 from .filetypes import URL_CLASSES, TypeFilter, check_rule, url_class
 from .formats import extra_schema
-from .htmlparse import js_urls, parse_css, parse_html, parse_sitemap, robots_sitemaps
+from .htmlparse import ParsedPage, js_urls, parse_css, parse_html, parse_sitemap, robots_sitemaps
 from .ignoresets import DEFAULT_SETS, IgnoreRules, IgnoreSet, available, is_file, load_file
 from .sessionids import is_session_param, strip_path
 
@@ -2406,10 +2406,7 @@ class Crawl:
         Without ``ids`` the page is not added to the lists of the capture: it is a saved
         page read again for its links.
         """
-        data = _decoded(captured)
-        encoding = html_encoding(data, captured.header("content-type"), self.encoding)
-        text = decode(data, encoding)
-        parsed = parse_html(text, captured.url, encoding)
+        text, parsed = parse_page(captured, self.encoding)
         # outside the scope (redirect targets, external pages, requisites such as frames)
         # only requisites are taken, links to pages are not followed (FR-CRW-01, 02, 06)
         follow = self.in_area(item.url)
@@ -2429,7 +2426,21 @@ class Crawl:
                 page["external"] = True
             frontier.add_page(page)
             frontier.add_entity(
-                self._page_entity(captured, ids, parsed.title, parsed.text, parsed.lang)
+                page_entity(
+                    captured,
+                    parsed,
+                    entity_id=new_id("ent"),
+                    project_id=self.ctx.project_id,
+                    capture_id=self.ctx.capture_id,
+                    # a response read back from an earlier capture was first seen there
+                    # (FR-JOB-08)
+                    first_seen=ids.get("capture_id"),
+                    raw_ref={
+                        "capture_id": self.ctx.capture_id,
+                        "artifact": f"data/web/archive/{ids['file']}",
+                        "locator": f"offset:{ids['offset']}",
+                    },
+                )
             )
         for link, link_kind in parsed.links:
             hint = parsed.hints.get(link)
@@ -2571,37 +2582,44 @@ class Crawl:
             shown += ", ..."
         return f", goal {self.opts.goal}, queue {shown}"
 
-    def _page_entity(
-        self,
-        captured: Captured,
-        ids: dict[str, str],
-        title: str | None,
-        text: str,
-        lang: str | None,
-    ) -> dict[str, Any]:
-        shown = mask_url(captured.url)
-        return {
-            "id": new_id("ent"),
-            "project_id": self.ctx.project_id,
-            "kind": "page",
-            "platform": None,
-            "native_id": shown,
-            "url": shown,
-            "title": title,
-            "text": text or None,
-            "lang": lang,
-            "extra": {"status": captured.status, "mime": captured.mime},
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": f"data/web/archive/{ids['file']}",
-                "locator": f"offset:{ids['offset']}",
-            },
-            # a response read back from an earlier capture was first seen there (FR-JOB-08)
-            "first_seen_capture_id": ids.get("capture_id") or self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": f"sha256:{captured.sha256}",
-        }
+
+def parse_page(captured: Captured, encoding: str | None) -> tuple[str, ParsedPage]:
+    """The text and the parsed HTML of a response; ``encoding`` is the forced one."""
+    data = _decoded(captured)
+    found = html_encoding(data, captured.header("content-type"), encoding)
+    text = decode(data, found)
+    return text, parse_html(text, captured.url, found)
+
+
+def page_entity(
+    captured: Captured,
+    parsed: ParsedPage,
+    *,
+    entity_id: str,
+    project_id: str,
+    capture_id: str,
+    first_seen: str | None,
+    raw_ref: dict[str, Any],
+) -> dict[str, Any]:
+    """The entity of a saved page, for the crawl and for :mod:`.web_site_normalize`."""
+    shown = mask_url(captured.url)
+    return {
+        "id": entity_id,
+        "project_id": project_id,
+        "kind": "page",
+        "platform": None,
+        "native_id": shown,
+        "url": shown,
+        "title": parsed.title,
+        "text": parsed.text or None,
+        "lang": parsed.lang,
+        "extra": {"status": captured.status, "mime": captured.mime},
+        "raw_ref": raw_ref,
+        "first_seen_capture_id": first_seen or capture_id,
+        "last_seen_capture_id": capture_id,
+        "deleted_detected_at": None,
+        "content_hash": f"sha256:{captured.sha256}",
+    }
 
 
 def _decoded(captured: Captured) -> bytes:

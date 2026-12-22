@@ -24,7 +24,9 @@ from typing import Any
 
 from .errors import ConflictError, MaruvanError, UsageError
 from .export import MANIFEST
+from .ids import CAPTURE_ID
 from .package import delete_tree
+from .rebuilt import forget_rebuilt
 from .storage import Storage, read_id
 
 TRASH = "trash"
@@ -196,9 +198,19 @@ def purge(items: list[TrashItem]) -> int:
     """Delete items of the trash for good; returns the bytes freed."""
     freed = 0
     for item in items:
+        captures = _capture_ids(item)
         remove_tree(item.folder)
+        forget_rebuilt(item.folder.parent.parent, captures)
         freed += item.bytes
     return freed
+
+
+def _capture_ids(item: TrashItem) -> list[str]:
+    """The finished captures of an item: the item itself, or those of a project."""
+    folders = [item.content]
+    if item.kind == "project" and (item.content / "captures").is_dir():
+        folders = list((item.content / "captures").iterdir())
+    return [found.group(1) for f in folders if (found := CAPTURE_ID.search(f.name))]
 
 
 def folder_size(path: Path) -> tuple[int, int]:

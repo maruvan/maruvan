@@ -9,6 +9,14 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Rebuilding entities** (FR-ENT-03, FR-ENT-07, ADR-0036): `maruvan normalize` builds the
+  entities of finished captures again from their raw files, without a request, so captures
+  made by an older version gain from a better reading of pages, messages and posts. The
+  package stays as it is; entities that differ are kept in `normalized/` of the storage under
+  their old ids, and search, the exports, annotations and the MCP server use them.
+  `--dry-run` says what would change. It works for `web.site.http`, `wiki.*`, `telegram.*`
+  and `cms.wordpress.api`; plugins add their own through the new entry point group
+  `maruvan.normalizers`, and `maruvan plugins list` shows them.
 - **Cookies of a login** (FR-AUTH-12, ADR-0035): `maruvan auth add cookies --file cookies.txt
   --host HOST` takes the cookies of the named sites from a file that a browser extension
   exported, and a project lists them as `cookies:NAME`. `web.site.http`, `file.http` and the

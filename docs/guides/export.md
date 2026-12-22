@@ -115,7 +115,10 @@ maruvan export example-news --format jsonl -o example-news.jsonl
 This is `data/normalized/entities.jsonl.gz` unpacked: one entity per line — pages, files,
 folders, messages, media, depending on the strategy. Entities follow the `entity` JSON
 Schema; see the [machine interface](../reference/machine-interface.md) and
-[the capture package](../concepts/capture-package.md).
+[the capture package](../concepts/capture-package.md). When
+[`maruvan normalize`](../reference/cli.md#maruvan-normalize) rebuilt the entities of the
+capture, the `jsonl`, `csv` and `html` exports take the rebuilt ones; `bagit` packs the capture
+as it was made.
 
 ## CSV
 

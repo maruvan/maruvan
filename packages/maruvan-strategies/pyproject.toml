@@ -75,6 +75,13 @@ yandex_disk = "maruvan_strategies.detectors:YandexDiskDetector"
 google_drive = "maruvan_strategies.detectors:GoogleDriveDetector"
 web = "maruvan_strategies.detectors:WebDetector"
 
+[project.entry-points."maruvan.normalizers"]
+wordpress = "maruvan_strategies.wordpress.entities:WordPressNormalizer"
+wiki = "maruvan_strategies.wiki.normalize:WikiNormalizer"
+telegram_preview = "maruvan_strategies.telegram.normalize:PreviewNormalizer"
+telegram_mtproto = "maruvan_strategies.telegram.normalize:MtprotoNormalizer"
+web_site = "maruvan_strategies.web_site_normalize:WebSiteNormalizer"
+
 [project.entry-points."maruvan.tools"]
 readpst = "maruvan_strategies.external_tools:READPST"
 wparc = "maruvan_strategies.external_tools:WPARC"

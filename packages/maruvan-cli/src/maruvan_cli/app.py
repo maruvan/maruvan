@@ -128,6 +128,7 @@ from maruvan_core.location import (
     use_storage,
 )
 from maruvan_core.netconfig import check_proxy
+from maruvan_core.normalize import NormalizeResult, normalize_capture
 from maruvan_core.package_import import find_packages, import_package, newest_first
 from maruvan_core.plugin_api import OLDEST_PLUGIN_API, PLUGIN_API_VERSION, credential_kinds
 from maruvan_core.project import (
@@ -137,7 +138,7 @@ from maruvan_core.project import (
     parse_project_text,
     validate_project,
 )
-from maruvan_core.registry import discover_strategies, plugin_report
+from maruvan_core.registry import discover_normalizers, discover_strategies, plugin_report
 from maruvan_core.relocate import move_storage, plan_move
 from maruvan_core.rename import rename_project
 from maruvan_core.runner import RunRequest, RunResult, run_project
@@ -2660,6 +2661,73 @@ def _damaged_paths(root: Path) -> list[Path]:
         return [item["path"] for item in damaged_captures(catalog, root)]
 
 
+@app.command("normalize")
+def normalize_command(
+    targets: Annotated[
+        list[str] | None,
+        typer.Argument(
+            help="Capture ids, project names (all their captures) or paths to capture folders."
+        ),
+    ] = None,
+    every: Annotated[
+        bool, typer.Option("--all", help="Every finished capture in the storage.")
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Say what would change and write nothing.")
+    ] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Rebuild the entities of finished captures from their raw files, without a request to
+    the source (FR-ENT-03, FR-ENT-07).
+
+    For captures made by an older version of Maruvan. The package stays as it is: entities
+    that differ go to <storage>/normalized/, and search, the exports and the HTML view read
+    them from there. They keep their ids, so annotations stay with them. A second run gives
+    the same result.
+
+    Exit code 1 when the raw files of a capture cannot be read, 2 when the strategies of all
+    the named captures have no normalizer.
+    """
+    root = Storage(_root(storage, json_output))
+    normalizers = discover_normalizers()
+    results: list[NormalizeResult] = []
+    try:
+        for capture in capture_targets(root, targets or [], collection=collection, every=every):
+            result = normalize_capture(capture, normalizers, dry_run=dry_run)
+            results.append(result)
+            if not json_output and not (every and result.status == "unsupported"):
+                _print_normalized(result, dry_run)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    unsupported = sum(result.status == "unsupported" for result in results)
+    if json_output:
+        _print_json({"dry_run": dry_run, "captures": [result.to_dict() for result in results]})
+    elif not results:
+        typer.echo("no finished captures")
+    elif every and unsupported:
+        typer.echo(f"{unsupported} captures left: their strategies have no normalizer")
+    if any(result.status == "failed" for result in results):
+        raise typer.Exit(int(ExitCode.ERROR))
+    if not every and unsupported == len(results):
+        raise typer.Exit(int(ExitCode.USAGE))
+
+
+def _print_normalized(result: NormalizeResult, dry_run: bool) -> None:
+    if result.status in ("failed", "unsupported"):
+        typer.echo(f"{result.capture}: {result.status}: {result.message}", err=True)
+        return
+    text = "no changes"
+    if result.status != "same":
+        text = f"{result.added} added, {result.removed} removed, {result.changed} changed"
+        if result.status == "current":
+            text = f"rebuilt before: {text}"
+        else:
+            text = f"{'would be rebuilt' if dry_run else 'rebuilt'}: {text}"
+    typer.echo(f"{result.capture}: {result.entities} entities, {text}")
+
+
 def _format_problem(path: str, problem: dict[str, Any]) -> str:
     location = path
     if problem.get("line"):
@@ -3415,22 +3483,22 @@ def plugins_list(json_output: JsonOption = False) -> None:
     for item in enabled:
         dist = item["distribution"] or {}
         package = f"{dist.get('name')} {dist.get('version')}" if dist else "no package"
-        line = (
-            f"{_GROUP_NAMES[item['group']]:9} {item['name']:28} {package}  API {item['plugin_api']}"
-        )
+        group = _GROUP_NAMES[item["group"]]
+        line = f"{group:10} {item['name']:28} {package}  API {item['plugin_api']}"
         if "permissions" in item:
             line += f"  permissions: {', '.join(item['permissions']) or 'none'}"
         typer.echo(line)
     for plugin in disabled:
         package = plugin.distribution.name if plugin.distribution else "no package"
         typer.echo(
-            f"disabled  {_GROUP_NAMES[plugin.group]} {plugin.name} ({package}): {plugin.reason}"
+            f"disabled   {_GROUP_NAMES[plugin.group]} {plugin.name} ({package}): {plugin.reason}"
         )
 
 
 _GROUP_NAMES = {
     "maruvan.strategies": "strategy",
     "maruvan.detectors": "detector",
+    "maruvan.normalizers": "normalizer",
     "maruvan.crawl_hooks": "hook",
 }
 

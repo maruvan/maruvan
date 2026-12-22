@@ -78,6 +78,7 @@ packages and exports, and `maruvan verify` does not count them.
 ├── maruvan.db                             catalog: projects, captures, jobs (SQLite)
 ├── backups/                               daily copies of the catalog, the last 7
 ├── search/                                search index, built again when deleted
+├── normalized/                            entities rebuilt by `maruvan normalize`
 ├── trash/                                 deleted captures and projects, until emptied
 └── collections/
     └── <collection>/                      default: "default"
@@ -167,6 +168,13 @@ To go back to a backup yourself, stop every Maruvan process that uses the storag
 **Planned (0.2):** the full layout of the
 [specification](../02-technical-specification.md) (section 9.1, in Russian) adds shared
 `blobs/` for deduplication across captures. See the [roadmap](../roadmap.md).
+
+`normalized/` holds the entities that [`maruvan normalize`](cli.md#maruvan-normalize) built
+again (development version of 0.2, [ADR-0036](../adr/0036-normalizers.md), in Russian), in a
+folder `<capture id>/` with `entities.jsonl.gz` and `maruvan-normalized.json`, which names the
+normalizer and the version of Maruvan. Only captures whose entities differ from those of
+their package have one. Deleting it loses nothing: the entities of the package count again,
+and the command can rebuild the others. `maruvan trash empty` deletes it with its capture.
 
 `trash/` holds deleted captures and projects (development version of 0.2, FR-STO-09):
 each in a folder `<deleted>-<id>/` with `maruvan-trash.json` and the moved folder as it was.

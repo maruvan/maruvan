@@ -406,7 +406,8 @@ class WikiJsCapture(WikiCapture):
             self.ctx.events.warning(f"guests of this wiki have no {scope}: {what}")
         self.rights[right] = False
 
-    def page_text(self, row: dict[str, Any], content: str | None) -> str | None:
+    @staticmethod
+    def page_text(row: dict[str, Any], content: str | None) -> str | None:
         if not content:
             return None
         return plain_text(content) if row.get("source") == "rendered" else content

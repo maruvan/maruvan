@@ -59,10 +59,11 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `secretstore.py` | Secrets of credentials in the keyring of the operating system, through the `keyring` library ([ADR-0034](../adr/0034-os-keyring.md), in Russian) |
 | `events.py` | `Emitter` of progress and job events (schema `event`) |
 | `describe.py` | The `maruvan describe --json` document |
-| `registry.py` | Discovery of strategies, detectors and crawl hooks from entry points |
-| `plugin_api.py` | The plugin API: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `CrawlHook` |
+| `registry.py` | Discovery of strategies, detectors, normalizers and crawl hooks from entry points |
+| `plugin_api.py` | The plugin API: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `Normalizer`, `CrawlHook` |
 | `package_import.py` | `maruvan import`: packages of another computer, checked and put into the project with their id |
 | `export.py` | Finding captures and exporting them as WACZ, BagIt ZIP, JSON Lines or CSV; personal data warnings |
+| `normalize.py`, `rebuilt.py` | `maruvan normalize`: entities built again from the raw layer by a normalizer (`CaptureReader`), kept beside the package with their ids; every reader finds them through `rebuilt.entities_path` ([ADR-0036](../adr/0036-normalizers.md), in Russian) |
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
 | `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
 | `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |
@@ -127,6 +128,7 @@ break the CLI.
 |---|---|---|
 | `maruvan.strategies` | Strategy classes | `file.http`, `web.site.http`, `wiki.mediawiki.api`, … |
 | `maruvan.detectors` | Detector classes | `file`, `wordpress`, `wiki`, `telegram`, `web`, … |
+| `maruvan.normalizers` | Normalizer classes, which build entities from the raw layer (`maruvan normalize`) | `web_site`, `wiki`, `telegram_preview`, `telegram_mtproto`, `wordpress` |
 | `maruvan.ignore_sets` | Named URL pattern sets for `web.site.http` (`ignore_sets` option) | Built in as YAML files in `maruvan_strategies/ignore_sets/` |
 | `maruvan.crawl_hooks` | `CrawlHook` subclasses for `web.site.http` (`hooks` option) | — |
 | `maruvan.tools` | `ToolSpec` objects of external tools that strategies run as separate programs | `readpst`, `wparc`, `ydiskarc` in `maruvan_strategies/external_tools.py` |

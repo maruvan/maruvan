@@ -1,0 +1,174 @@
+"""The normalizer of ``web.site.http``: page entities from the WARC files (FR-ENT-07).
+
+``pages.jsonl`` lists the pages in the order the crawl took them, the CDXJ index says where
+their records are. Each page is read from its record and parsed as during the crawl. A
+revisit record has no body: it comes from the response record with the same digest.
+
+A crawl stopped right after it wrote a page writes it again when it goes on, so the index
+may have more records of a page than the list has lines: the last ones belong to the list.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, ClassVar
+
+from maruvan_core.errors import MaruvanError
+from maruvan_core.normalize import CaptureReader
+from maruvan_core.plugin_api import PLUGIN_API_VERSION
+from maruvan_core.warcread import Saved, saved_at, warc_capture_id
+
+from .web_site_http import HTML_TYPES, page_entity, parse_page
+
+PAGES = "web/pages/pages.jsonl"
+INDEX = "web/indexes/index.cdxj"
+
+
+class WebSiteNormalizer:
+    id: ClassVar[str] = "web.site"
+    version: ClassVar[str] = "1.0"
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    handles: ClassVar[frozenset[str]] = frozenset({"web.site.http"})
+
+    def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
+        encoding = capture.options.get("remote_encoding")
+        records = _Records(capture)
+        # two addresses that differ in a masked parameter only have the same native_id
+        seen: Counter[str] = Counter()
+        try:
+            for line, page in capture.rows(PAGES):
+                url = page.get("url")
+                if not isinstance(url, str):
+                    continue  # the header of the file
+                saved = records.take(url, page.get("ts"))
+                if saved is None:
+                    raise MaruvanError(f"data/{PAGES}, line {line}: no saved record of {url}")
+                try:
+                    _, parsed = parse_page(saved.captured, None if encoding == "auto" else encoding)
+                    yield page_entity(
+                        saved.captured,
+                        parsed,
+                        entity_id=capture.ids.of("page", url, seen[url]),
+                        project_id=capture.project_id,
+                        capture_id=capture.capture_id,
+                        first_seen=saved.capture_id,
+                        raw_ref=capture.raw_ref(
+                            f"web/archive/{saved.file}", f"offset:{saved.offset}"
+                        ),
+                    )
+                finally:
+                    saved.captured.body_path.unlink(missing_ok=True)
+                seen[url] += 1
+        finally:
+            records.close()
+
+
+class _Records:
+    """The index of the WARC files in SQLite: that of a large site does not fit in memory."""
+
+    def __init__(self, capture: CaptureReader) -> None:
+        self.capture = capture
+        self.writers: dict[str, str | None] = {}
+        self.db = sqlite3.connect(capture.tmp / "cdx.sqlite", isolation_level=None)
+        self.db.execute("PRAGMA journal_mode = OFF")
+        self.db.execute("PRAGMA synchronous = OFF")
+        self.db.execute(
+            "CREATE TABLE cdx (n INTEGER PRIMARY KEY, url TEXT, ts TEXT, mime TEXT, digest TEXT, "
+            "file TEXT, offset INTEGER, taken INTEGER DEFAULT 0)"
+        )
+        self.db.execute("CREATE TABLE pages (url TEXT, ts TEXT)")
+        path = capture.path(INDEX)
+        try:
+            with path.open(encoding="utf-8") as fh:
+                self.db.execute("BEGIN")
+                self.db.executemany(
+                    "INSERT INTO cdx (url, ts, mime, digest, file, offset) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    self._rows(fh),
+                )
+                self.db.executemany(
+                    "INSERT INTO pages (url, ts) VALUES (?, ?)",
+                    (
+                        (page["url"], _digits(page.get("ts")))
+                        for _, page in capture.rows(PAGES)
+                        if isinstance(page.get("url"), str)
+                    ),
+                )
+                self.db.execute("CREATE INDEX pages_url ON pages (url, ts)")
+                self.db.execute("CREATE INDEX cdx_url ON cdx (url, ts, n)")
+                self.db.execute("CREATE INDEX cdx_digest ON cdx (digest, n)")
+                self.db.execute("COMMIT")
+        except (OSError, ValueError, KeyError) as exc:
+            self.db.close()
+            raise MaruvanError(f"cannot read data/{INDEX}: {exc!r}") from None
+
+    @staticmethod
+    def _rows(lines: Iterator[str]) -> Iterator[tuple[Any, ...]]:
+        for line in lines:
+            if not line.strip():
+                continue
+            _, ts, text = line.split(" ", 2)
+            data = json.loads(text)
+            if data.get("status") == "200":
+                place = (data["filename"], int(data["offset"]))
+                yield (data["url"], ts, data["mime"], data["digest"], *place)
+
+    def take(self, url: str, when: Any) -> Saved | None:
+        """The next saved page of this address and time, with its body."""
+        place = (url, _digits(when))
+        kinds = ", ".join("?" * (len(HTML_TYPES) + 1))
+        records = self.db.execute(
+            "SELECT n, mime, digest, file, offset, taken FROM cdx WHERE url = ? AND ts = ? "
+            f"AND mime IN ({kinds}) ORDER BY n",
+            (*place, "warc/revisit", *HTML_TYPES),
+        ).fetchall()
+        (listed,) = self.db.execute(
+            "SELECT count(*) FROM pages WHERE url = ? AND ts = ?", place
+        ).fetchone()
+        row = next((record for record in records[-listed:] if not record[-1]), None)
+        if row is None:
+            return None
+        n, mime, digest, file, offset, _ = row
+        self.db.execute("UPDATE cdx SET taken = 1 WHERE n = ?", (n,))
+        saved = self._read(file, offset)
+        if saved is None or mime != "warc/revisit":
+            return saved
+        body = self.db.execute(
+            "SELECT file, offset FROM cdx WHERE digest = ? AND mime != 'warc/revisit' "
+            "ORDER BY n LIMIT 1",
+            (digest,),
+        ).fetchone()
+        original = self._read(*body) if body is not None else None
+        if original is None:
+            saved.captured.body_path.unlink(missing_ok=True)
+            return None
+        original.captured.body_path.replace(saved.captured.body_path)
+        saved.captured.size = original.captured.size
+        saved.captured.sha256 = original.captured.sha256
+        return saved
+
+    def _read(self, file: str, offset: int) -> Saved | None:
+        path = self.capture.path(f"web/archive/{file}")
+        if not path.is_file():
+            return None
+        saved = saved_at(path, offset, self.capture.tmp)
+        if saved is not None:
+            if file not in self.writers:
+                self.writers[file] = warc_capture_id(Path(path))
+            saved.capture_id = self.writers[file]
+        return saved
+
+    def close(self) -> None:
+        self.db.close()
+
+
+def _digits(when: Any) -> str:
+    """``2026-11-28T17:27:47Z`` of the list of pages as the index has it."""
+    return "".join(c for c in str(when) if c.isdigit())
+
+
+__all__ = ["WebSiteNormalizer"]

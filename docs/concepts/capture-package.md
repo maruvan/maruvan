@@ -114,7 +114,12 @@ data/web/
 entity follows the [`entity` schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json):
 `id`, `kind` (`file`, `page`, `message`, …), `url`, `title`, dates, author, file
 information with sha256, and `raw_ref` — the artifact and record in the source layer the
-entity was built from. Entities can always be rebuilt from the source layer.
+entity was built from.
+
+The file says what the version of Maruvan that made the capture read out of the source. A
+later version can build the entities again with
+[`maruvan normalize`](../reference/cli.md#maruvan-normalize) (development version of 0.2); they
+are kept in the storage, outside the package, under the same ids.
 
 `maruvan export CAPTURE --format jsonl` writes them as a plain `.jsonl` file.
 

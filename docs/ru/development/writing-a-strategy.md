@@ -258,6 +258,49 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 `last_seen_capture_id` и `content_hash`. URL в сущностях проходят через
 `maruvan_core.warc.mask_url`.
 
+## Нормализатор
+
+Нормализатор строит сущности законченного снимка заново из его исходных файлов для
+[`maruvan normalize`](../reference/cli.md#maruvan-normalize) (FR-ENT-07,
+[ADR-0036](../../adr/0036-normalizers.md)). Пишите его вместе со стратегией:
+
+```python
+class ExampleNormalizer:
+    id = "example.forum"
+    version = "1.0"
+    plugin_api = "0.2"
+    handles = frozenset({"example.forum"})  # ids of the strategies whose captures it reads
+
+    def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
+        for line, post in capture.rows("api/posts.jsonl"):
+            native_id = str(post["id"])
+            yield {
+                "id": capture.ids.of("post", native_id),
+                "project_id": capture.project_id,
+                "kind": "post",
+                "native_id": native_id,
+                "raw_ref": capture.raw_ref("api/posts.jsonl", f"line:{line}"),
+                # url, title, text, content_hash…
+            }
+```
+
+`CaptureReader` (`maruvan_core.normalize`) даёт исходные файлы (`path`, `json`, `rows`,
+`file_info`), параметры (`options`) и манифест (`manifest`) снимка и временную папку `tmp`.
+Правила:
+
+- Результат зависит только от пакета: никаких запросов, текущего времени и случайных
+  значений.
+- Каждый идентификатор берётся из `capture.ids.of(kind, native_id)`, в том числе в ссылках
+  между сущностями (`parent_id`, `media_ids`). Сущность получает тот же идентификатор, что
+  в пакете, поэтому аннотации остаются при ней. Если у нескольких сущностей снимка один
+  `native_id`, передайте их номер, начиная с 0, в `nth`.
+- Отдавайте сущности в порядке снимка и не держите большой снимок в памяти.
+
+Стратегия, которая уже записала исходные файлы, может строить свои сущности тем же кодом,
+и тогда они никогда не разойдутся:
+`RunOutput(entities=ExampleNormalizer().normalize(CaptureReader.running(ctx, url)))`. Так
+делают стратегии `wiki.*`, `telegram.*` и `cms.wordpress.api`.
+
 ## Ошибки и коды выхода
 
 Выбрасывайте исключения из `maruvan_core.errors`; CLI сопоставляет их с кодами выхода:
@@ -379,6 +422,9 @@ Maruvan никогда не устанавливает инструменты. �
 
 [project.entry-points."maruvan.detectors"]
 file = "maruvan_strategies.detectors:FileDetector"
+
+[project.entry-points."maruvan.normalizers"]
+web_site = "maruvan_strategies.web_site_normalize:WebSiteNormalizer"
 ```
 
 После `uv sync` (или `pip install` стороннего плагина) стратегия появляется в выводе:
@@ -419,8 +465,8 @@ def test_download_creates_valid_package(tmp_path):
 Проверьте как минимум: код выхода, валидный пакет BagIt (`bagit`), `maruvan.json` по схеме
 `manifest`, сущности по схеме `entity`, записи WARC, маскирование секретов и продолжение
 после прерывания для стратегии с `resumable`. Фикстура в `tests/conftest.py` к тому же
-проверяет каждый законченный снимок по `produces` его стратегии. Локальные серверы
-и правила описаны на странице [Тестирование](testing.md).
+проверяет каждый законченный снимок по `produces` его стратегии и то, что нормализатор
+стратегии, если он есть, строит те же сущности заново. Локальные серверы и правила описаны на странице [Тестирование](testing.md).
 
 ## Документация
 

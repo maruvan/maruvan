@@ -35,6 +35,7 @@ Every command accepts `--json`. The main documents:
 | `maruvan run DIR --json` | `exit_code` and `runs`: one result of `run FILE` per project, with its `path`. Above the confirmation thresholds without `--yes`: exit code 2 with `message`, `projects`, `estimate`, `plans` |
 | `maruvan captures show CAPTURE --json` | The capture manifest, schema `manifest` |
 | `maruvan verify TARGET --json` | `valid`, and per capture `path`, `capture_id`, `valid`, `files`, `bytes`, `problems`; with `--due` also `job_id` |
+| `maruvan normalize TARGET --json` | `dry_run`, and per capture `capture_id`, `path`, `strategy`, `normalizer`, `status`, `entities`, `added`, `removed`, `changed`, `message` |
 | `maruvan project export NAME --json` | `path`, `name`, `collection`, `id`, and `text` without `--output` |
 | `maruvan project import PATH --json` | `storage`, and per file `path`, `valid`, `problems`, `conflict`, `project` |
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (personal data warnings) |

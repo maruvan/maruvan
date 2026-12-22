@@ -252,6 +252,47 @@ where in the source layer the entity comes from), `first_seen_capture_id`,
 `last_seen_capture_id` and `content_hash`. URLs in entities go through
 `maruvan_core.warc.mask_url`.
 
+## A normalizer
+
+A normalizer builds the entities of a finished capture again from its raw files, for
+[`maruvan normalize`](../reference/cli.md#maruvan-normalize) (FR-ENT-07,
+[ADR-0036](../adr/0036-normalizers.md), in Russian). Write one with the strategy:
+
+```python
+class ExampleNormalizer:
+    id = "example.forum"
+    version = "1.0"
+    plugin_api = "0.2"
+    handles = frozenset({"example.forum"})  # ids of the strategies whose captures it reads
+
+    def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
+        for line, post in capture.rows("api/posts.jsonl"):
+            native_id = str(post["id"])
+            yield {
+                "id": capture.ids.of("post", native_id),
+                "project_id": capture.project_id,
+                "kind": "post",
+                "native_id": native_id,
+                "raw_ref": capture.raw_ref("api/posts.jsonl", f"line:{line}"),
+                # url, title, text, content_hash…
+            }
+```
+
+`CaptureReader` (`maruvan_core.normalize`) gives the raw files (`path`, `json`, `rows`,
+`file_info`), the `options` and the `manifest` of the capture, and a folder `tmp`. The rules:
+
+- The result depends on the package only: no requests, no current time, no random values.
+- Every id comes from `capture.ids.of(kind, native_id)`, also the ids in links between
+  entities (`parent_id`, `media_ids`). It gives an entity the id it has in the package, so
+  annotations stay with it. When several entities of a capture share a `native_id`, pass
+  their number, from 0, as `nth`.
+- Yield entities in the order of the capture, and do not keep a large capture in memory.
+
+A strategy that has written its raw files can build its own entities with the same code, so
+that the two never differ:
+`RunOutput(entities=ExampleNormalizer().normalize(CaptureReader.running(ctx, url)))`. The
+`wiki.*`, `telegram.*` and `cms.wordpress.api` strategies do so.
+
 ## Errors and exit codes
 
 Raise the exceptions of `maruvan_core.errors`; the CLI maps them to exit codes:
@@ -368,6 +409,9 @@ in `packages/maruvan-strategies/pyproject.toml`:
 
 [project.entry-points."maruvan.detectors"]
 file = "maruvan_strategies.detectors:FileDetector"
+
+[project.entry-points."maruvan.normalizers"]
+web_site = "maruvan_strategies.web_site_normalize:WebSiteNormalizer"
 ```
 
 After `uv sync` (or `pip install` of a third-party plugin) the strategy appears in:
@@ -407,7 +451,8 @@ def test_download_creates_valid_package(tmp_path):
 Check at least: the exit code, a valid BagIt bag (`bagit`), `maruvan.json` against the
 `manifest` schema, entities against the `entity` schema, the WARC records, masking of
 secrets, and resume after an interruption for a `resumable` strategy. The fixture in
-`tests/conftest.py` also checks each finished capture against `produces` of its strategy. See
+`tests/conftest.py` also checks each finished capture against `produces` of its strategy, and
+that its normalizer, if it has one, makes the same entities again. See
 [testing](testing.md) for the local servers and rules.
 
 ## Documentation

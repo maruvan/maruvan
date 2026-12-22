@@ -46,11 +46,13 @@ from maruvan_schemas import load as load_schema
 from .errors import MaruvanError, UsageError
 from .exitcodes import ExitCode
 from .export import MANIFEST, capture_dirs, find_capture, find_project, has_entities, iter_entities
+from .ids import CAPTURE_ID
+from .rebuilt import rebuilt_times
 from .storage import Storage
 
 INDEX_DIR = "search"
 INDEX_FILE = "index.sqlite"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 """Format of the index: an older index is built again, a newer one is refused (another
 Maruvan may still use it)."""
 DEFAULT_LIMIT = 20
@@ -113,14 +115,14 @@ SCHEMA = (
         project TEXT NOT NULL,
         kind TEXT NOT NULL,
         native_id TEXT NOT NULL,
-        content_hash TEXT NOT NULL,
+        version TEXT NOT NULL,
         platform TEXT,
         url TEXT,
         title TEXT,
         text TEXT,
         author TEXT,
         created_at TEXT,
-        UNIQUE (collection, project, kind, native_id, content_hash)
+        UNIQUE (collection, project, kind, native_id, version)
     )""",
     """CREATE TABLE IF NOT EXISTS occurrences (
         capture TEXT NOT NULL,
@@ -515,6 +517,7 @@ class SearchIndex:
         else:
             projects = sorted((self.root / "collections").glob(f"{collection or '*'}/projects/*"))
         found: dict[str, tuple[Path, int]] = {}
+        rebuilt = rebuilt_times(self.root)  # entities of `maruvan normalize` (ADR-0036)
         for directory in projects:
             for capture in capture_dirs(directory):
                 if capture.name.endswith(UNFINISHED):
@@ -523,6 +526,8 @@ class SearchIndex:
                     mtime = (capture / MANIFEST).stat().st_mtime_ns
                 except OSError:
                     continue  # deleted meanwhile
+                name = CAPTURE_ID.search(capture.name)
+                mtime = rebuilt.get(name.group(1), mtime) if name else mtime
                 found[capture.relative_to(self.root).as_posix()] = (capture, mtime)
         known = dict(
             self.db.execute(
@@ -653,13 +658,16 @@ class SearchIndex:
         title, text = _string(entity.get("title")), _string(entity.get("text"))
         author = entity.get("author")
         author_name = _string(author.get("name")) if isinstance(author, dict) else ""
-        content_hash = _optional(entity.get("content_hash"))
-        if not content_hash:
-            content_hash = hashlib.sha256(f"{title}\0{text}\0{author_name}".encode()).hexdigest()
-        key = (collection, project, kind, native_id, content_hash)
+        # `content_hash` is of the source: another version of Maruvan may read other text out
+        # of the same source, so the text counts too (`maruvan normalize`, ADR-0036)
+        content_hash = _optional(entity.get("content_hash")) or ""
+        version = hashlib.sha256(
+            f"{content_hash}\0{title}\0{text}\0{author_name}".encode()
+        ).hexdigest()
+        key = (collection, project, kind, native_id, version)
         row = self.db.execute(
             "SELECT id FROM docs WHERE collection = ? AND project = ? AND kind = ? "
-            "AND native_id = ? AND content_hash = ?",
+            "AND native_id = ? AND version = ?",
             key,
         ).fetchone()
         if row is not None:
@@ -667,7 +675,7 @@ class SearchIndex:
         else:
             created = entity.get("created_at")
             cursor = self.db.execute(
-                "INSERT INTO docs (collection, project, kind, native_id, content_hash, "
+                "INSERT INTO docs (collection, project, kind, native_id, version, "
                 "platform, url, title, text, author, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (

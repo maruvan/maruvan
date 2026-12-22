@@ -10,7 +10,6 @@ only. ``integrity.py`` keeps the outcome and checks captures on a schedule (FR-S
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -18,13 +17,13 @@ from typing import Any, Literal
 
 from .errors import UsageError
 from .export import MANIFEST, capture_dirs, find_capture, find_project
+from .ids import CAPTURE_ID
 from .package import is_companion, sha256_file
 from .storage import Storage
 
 PAYLOAD_MANIFEST = "manifest-sha256.txt"
 TAG_MANIFEST = "tagmanifest-sha256.txt"
 
-CAPTURE_ID = re.compile(r"-(cap_[0-9A-HJKMNP-TV-Z]{26})$")
 """The capture id at the end of the name of a capture folder."""
 
 ProblemKind = Literal["format", "missing", "changed", "unreadable", "extra", "oxum", "unsafe_path"]

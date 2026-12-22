@@ -238,6 +238,16 @@ use the fake tool of `tests/tool_fixture.py`, never real tools. `toolinstall.py`
 (FR-TOOL-03): `maruvan tools install|update` puts a tool with `distribution` and `pinned`
 into a uv environment `<tools>/<name>/<version>/` with `maruvan-install.json`, only after
 the user's yes (`--yes` without a terminal); tests use a fake uv through `MARUVAN_UV`.
+Normalizers (`normalize.py`, `rebuilt.py`, FR-ENT-03, FR-ENT-07, ADR-0036): entry points
+`maruvan.normalizers`, classes with `id`, `version`, `handles` and `normalize(CaptureReader)`;
+`maruvan normalize` builds entities again from the raw layer and keeps those that differ in
+`<storage>/normalized/<capture_id>/`, never in the package. Read entities through
+`export.iter_entities`, which finds them. Ids come from `capture.ids.of(kind, native_id)`.
+`wiki.*` (`wiki/entities.py`), `telegram.*` (`telegram/normalize.py`) and `cms.wordpress.api`
+(`wordpress/entities.py`) build the entities of a run with their normalizer too, `web.site.http`
+shares `parse_page` and `page_entity` with `web_site_normalize.py`. `tests/capture_contract.py`
+rebuilds every finished capture of the tests and wants the same entities; strategies without a
+normalizer are listed in `LATER` of `tests/test_normalize.py`.
 Import (`package_import.py`, FR-IMP-06): `maruvan import` copies a package (BagIt ZIP or
 capture folder) into `<storage>/.import-…`, treats everything in it as untrusted, verifies it
 and moves it into the project with the same id, or one made from its `project.yaml`.

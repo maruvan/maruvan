@@ -2,25 +2,41 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 import time
 from typing import Literal
 
 IdPrefix = Literal["prj", "cap", "ent", "job", "cnd", "ann"]
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+CAPTURE_ID = re.compile(r"-(cap_[0-9A-HJKMNP-TV-Z]{26})$")
+"""The capture id at the end of the folder name of a finished capture."""
 
 
 def new_ulid(timestamp_ms: int | None = None) -> str:
     """Return a 26-character ULID: 48-bit millisecond time and 80 random bits."""
     ts = int(time.time() * 1000) if timestamp_ms is None else timestamp_ms
-    value = (ts << 80) | int.from_bytes(os.urandom(10), "big")
+    return _base32((ts << 80) | int.from_bytes(os.urandom(10), "big"))
+
+
+def new_id(prefix: IdPrefix) -> str:
+    return f"{prefix}_{new_ulid()}"
+
+
+def entity_id(capture_id: str, kind: str, native_id: str, nth: int = 0) -> str:
+    """An ``ent_`` id made from the identity of an entity: the same record of the same
+    capture always gets the same id (FR-ENT-03). ``nth`` tells entities apart that share
+    their ``native_id``, such as two copies of a message."""
+    identity = f"{capture_id}\0{kind}\0{native_id}" + (f"\0{nth}" if nth else "")
+    digest = hashlib.sha256(identity.encode("utf-8", "surrogatepass")).digest()
+    return "ent_" + _base32(int.from_bytes(digest[:16], "big"))  # 128 bits, as a ULID
+
+
+def _base32(value: int) -> str:
     chars = []
     for _ in range(26):
         chars.append(_CROCKFORD[value & 31])
         value >>= 5
     return "".join(reversed(chars))
-
-
-def new_id(prefix: IdPrefix) -> str:
-    return f"{prefix}_{new_ulid()}"
