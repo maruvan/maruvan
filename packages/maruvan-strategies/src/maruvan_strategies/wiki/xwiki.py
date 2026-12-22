@@ -25,6 +25,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -408,6 +409,26 @@ class XWikiApi:
             "through the XWiki REST API"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Исходный текст страниц с версиями и авторами",
+            "Вложения страниц",
+        ),
+        "en": (
+            "The source of the pages with versions and authors",
+            "The attachments of the pages",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Оформление страниц не сохраняется: для него есть web.site.http",
+            "Служебные страницы XWiki тоже попадают в выгрузку: параметр spaces её сужает",
+        ),
+        "en": (
+            "The look of the pages is not saved: web.site.http does that",
+            "The service pages of XWiki are saved too: the option spaces narrows it",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.xwiki"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -423,22 +444,13 @@ class XWikiApi:
     Options: ClassVar[type[BaseModel]] = XWikiOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        if candidate.resource_type != "website.xwiki":
-            return Assessment(applicable=False, score=0.0)
-        if candidate.access.get("api") in ("disabled", "private"):
-            return Assessment(
-                applicable=False,
-                score=0.0,
-                cons=["REST API не отвечает без входа: остаётся веб-копия"],
-            )
+        if candidate.resource_type != "website.xwiki" or candidate.access.get("api") in (
+            "disabled",
+            "private",
+        ):
+            return Assessment(applicable=False)  # without the API only the web copy is left
         return Assessment(
-            applicable=True,
-            score=0.9,
-            pros=["Исходный текст страниц с версиями и авторами", "Вложения страниц"],
-            cons=[
-                "Оформление страниц не сохраняется: для него есть web.site.http",
-                "Служебные страницы XWiki тоже попадают в выгрузку: параметр spaces её сужает",
-            ],
+            applicable=True, rating=Rating(completeness=0.9, speed=0.5, reliability=0.8)
         )
 
     async def estimate(

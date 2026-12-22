@@ -10,7 +10,7 @@ import asyncio
 import gzip
 import json
 import re
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any, ClassVar
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 from xml.sax.saxutils import escape, quoteattr
@@ -25,8 +25,10 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 
 from ..formats import MEDIAWIKI_FORMATS, extra_schema
@@ -197,6 +199,26 @@ def next_request(
     return None if follow == request else follow
 
 
+def count_requests(
+    estimate: Mapping[str, Any], opts: WikiOptions, namespaces: int = 0
+) -> int | None:
+    """Requests for the pages, revisions and files of a wiki, or ``None`` when the number of
+    pages is unknown."""
+    pages = estimate.get("pages")
+    if not isinstance(pages, int):
+        return None
+    pages = min(pages, opts.max_pages)
+    revisions = estimate.get("revisions")
+    listing = pages // 500 + namespaces
+    if opts.history:
+        extra = revisions // 50 if isinstance(revisions, int) else 0
+        content = pages + min(extra, pages * 20)
+    else:
+        content = pages // MULTI_PAGE_BATCH + 1
+    files = estimate.get("files") if opts.files else 0
+    return listing + content + (files if isinstance(files, int) else 0)
+
+
 class MediaWikiCapture(WikiCapture):
     platform: ClassVar[str] = "mediawiki"
     text_format: ClassVar[str] = "wikitext"
@@ -329,19 +351,7 @@ class MediaWikiCapture(WikiCapture):
         }
 
     def estimate_requests(self, estimate: dict[str, Any]) -> int | None:
-        pages = estimate.get("pages")
-        if not isinstance(pages, int):
-            return None
-        pages = min(pages, self.opts.max_pages)
-        revisions = estimate.get("revisions")
-        listing = pages // 500 + len(self.site.get("namespaces") or [])
-        if self.opts.history:
-            extra = revisions // 50 if isinstance(revisions, int) else 0
-            content = pages + min(extra, pages * 20)
-        else:
-            content = pages // MULTI_PAGE_BATCH + 1
-        files = estimate.get("files") if self.opts.files else 0
-        return listing + content + (files if isinstance(files, int) else 0)
+        return count_requests(estimate, self.opts, len(self.site.get("namespaces") or []))
 
     # --- pages ----------------------------------------------------------------------------------
 
@@ -669,6 +679,22 @@ class MediaWikiApi:
             "Action API; an XML dump that MediaWiki can import"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "История правок, авторы и комментарии к правкам",
+            "Исходный вики-текст и загруженные файлы с проверкой sha1",
+            "XML-дамп загружается в другую MediaWiki (importDump.php)",
+        ),
+        "en": (
+            "The history of edits, their authors and comments",
+            "The wikitext and the uploaded files with sha1 checked",
+            "The XML dump loads into another MediaWiki (importDump.php)",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Оформление страниц не сохраняется: для него есть web.site.http",),
+        "en": ("The look of the pages is not saved: web.site.http does that",),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.mediawiki"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -684,37 +710,49 @@ class MediaWikiApi:
     Options: ClassVar[type[BaseModel]] = MediaWikiOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        applicable = candidate.resource_type == "website.mediawiki"
-        if not applicable:
-            return Assessment(applicable=False, score=0.0)
-        if candidate.access.get("api") == "disabled":
-            return Assessment(
-                applicable=False,
-                score=0.0,
-                cons=["API вики закрыт: остаётся веб-копия"],
-            )
-        warnings = []
+        if (
+            candidate.resource_type != "website.mediawiki"
+            or candidate.access.get("api") == "disabled"  # only the web copy is left
+        ):
+            return Assessment(applicable=False)
+        warnings: list[Text] = []
         if is_wikimedia(candidate.canonical_url):
             warnings.append(
-                "Это проект Викимедиа: для него есть официальные дампы dumps.wikimedia.org, "
-                "выгрузка через API большого проекта займёт дни"
+                {
+                    "ru": (
+                        "Это проект Викимедиа: для него есть официальные дампы "
+                        "dumps.wikimedia.org, выгрузка через API большого проекта займёт дни"
+                    ),
+                    "en": (
+                        "this is a Wikimedia project: it has official dumps at "
+                        "dumps.wikimedia.org, and a big project takes days through the API"
+                    ),
+                }
             )
-        pages = candidate.estimate.get("pages")
-        if isinstance(pages, int) and pages > 10_000:
+        defaults = MediaWikiOptions()
+        estimate = {k: v for k, v in candidate.estimate.items() if isinstance(v, int)}
+        pages = estimate.get("pages")
+        if pages is not None and pages > defaults.max_pages:
             warnings.append(
-                f"В вики около {pages} страниц, больше лимита по умолчанию max_pages=10000"
+                {
+                    "ru": (
+                        f"В вики около {pages} страниц, больше лимита по умолчанию "
+                        f"max_pages={defaults.max_pages}"
+                    ),
+                    "en": (
+                        f"the wiki has about {pages} pages, more than the default limit "
+                        f"max_pages={defaults.max_pages}"
+                    ),
+                }
             )
+        requests = count_requests(estimate, defaults)
+        if requests is not None:
+            estimate["requests"] = requests
         return Assessment(
             applicable=True,
-            score=0.9,
-            pros=[
-                "История правок, авторы и комментарии к правкам",
-                "Исходный вики-текст и загруженные файлы с проверкой sha1",
-                "XML-дамп загружается в другую MediaWiki (importDump.php)",
-            ],
-            cons=["Оформление страниц не сохраняется: для него есть web.site.http"],
+            rating=Rating(completeness=0.95, speed=0.8, reliability=0.9),
             warnings=warnings,
-            estimate={k: v for k, v in candidate.estimate.items() if isinstance(v, int)},
+            estimate=estimate,
         )
 
     async def estimate(

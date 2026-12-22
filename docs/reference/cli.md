@@ -76,6 +76,12 @@ maruvan detect --from-file links.txt --json
 | `--proxy URL` | Detect through this proxy: `http://`, `https://` or `socks5://HOST:PORT`; see [Through a proxy](#through-a-proxy) |
 | `--json` | The detection result (schema `detection`); a list when several links or `--from-file` are given. A link that cannot be checked gives `input` and `error` instead |
 
+The strategies of a candidate are ordered by their score, the best one first and
+recommended; [how the score is made](../concepts/how-it-works.md#strategies-and-the-recommendation).
+In the JSON each has its `rating`, `pros`, `cons`, `warnings` and, when detection knows
+enough, an `estimate` with `requests` and `duration_s`. The texts are in the language of the
+locale, `ru` or `en`, named in `language`.
+
 Detection makes a small, bounded number of requests per link: at most 20 in 15 seconds.
 It is as polite as a capture:
 
@@ -182,21 +188,28 @@ output file without `--force` is exit code 6.
 
 When stdin and stderr are a terminal, `project new` shows the strategies as a choice card
 on stderr: the resource and its size, then each strategy with its pros (`+`), cons (`-`),
-warnings (`!`), needs and estimate, the recommended one marked. Answer with a number or a
-strategy id; Enter takes the recommended one, and `q` chooses none (exit code 2, as without
-a terminal).
+warnings (`!`), needs and estimate, the recommended one first. The time is
+[rough](../concepts/how-it-works.md#strategies-and-the-recommendation). Titles, pros, cons
+and most warnings are in Russian when the locale is Russian, else in English. Answer with a
+number or a strategy id; Enter takes the recommended one, and `q` chooses none (exit code 2,
+as without a terminal).
 
 ```text
 Detected: website.wordpress (site), Example Blog
   https://example.org/ · posts 1240 · pages 80 · media 3391
 
   1. cms.wordpress.api: WordPress through the REST API (recommended)
-     + Fast
-     - No page layout
+     + All posts, pages, comments and media as JSON data, without the duplicates of date and tag archives
+     + Faster than a web copy: a hundred records per request
+     - The look of the pages is not saved: a web copy (web.site.http) does that
      needs: tool:wparc
-     estimate: requests 120, size 6.2 GB, time 40m00s
+     estimate: requests 3441, time 28m41s
   2. web.site.http: Website copy (HTTP crawl)
-     ! ~25 000 pages expected
+     + The site looks like the original and opens in a web archive viewer
+     - Does not run JavaScript: what a script builds is not saved
+     - A strategy through the API may fit this platform better
+     - Archives, tags and service pages repeat the content: expect more requests than estimated
+     estimate: pages 1320, requests 4711, time 39m16s
 Choose a strategy, 1-2 or q to choose none [1]:
 ```
 

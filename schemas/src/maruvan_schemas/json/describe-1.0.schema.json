@@ -61,6 +61,14 @@
           "description": {
             "$ref": "#/$defs/localized"
           },
+          "pros": {
+            "description": "What always speaks for the strategy, by language (FR-STR-15); detection adds what depends on the resource. Empty when the strategy declares none.",
+            "$ref": "#/$defs/localized_list"
+          },
+          "cons": {
+            "description": "What always speaks against the strategy, by language (FR-STR-15); detection adds what depends on the resource. Empty when the strategy declares none.",
+            "$ref": "#/$defs/localized_list"
+          },
           "resource_types": {
             "type": "array",
             "items": {
@@ -458,6 +466,16 @@
       "minProperties": 1,
       "additionalProperties": {
         "type": "string"
+      }
+    },
+    "localized_list": {
+      "description": "Short texts by language code, in the same order in every language.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
       }
     },
     "distribution": {

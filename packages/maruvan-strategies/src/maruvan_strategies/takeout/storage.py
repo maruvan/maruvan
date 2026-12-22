@@ -33,6 +33,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -213,6 +214,20 @@ class ImportGoogleTakeout:
             "service with checksums, Google Photos metadata, sha256 of the source archives"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Файлы всех служб Google с контрольными суммами, метаданные Google Фото",
+            "Работает без сети и без доступа к аккаунту",
+        ),
+        "en": (
+            "Files of every Google service with checksums, the metadata of Google Photos",
+            "Works without the network and without access to the account",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Экспорт нужно сначала заказать и скачать на takeout.google.com",),
+        "en": ("The export has to be ordered and downloaded at takeout.google.com first",),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"export.google_takeout"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
     experimental: ClassVar[bool] = False
@@ -227,8 +242,11 @@ class ImportGoogleTakeout:
     Options: ClassVar[type[BaseModel]] = ImportGoogleTakeoutOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        applicable = candidate.resource_type.startswith("export.google_takeout")
-        return Assessment(applicable=applicable, score=0.9 if applicable else 0.0)
+        if not candidate.resource_type.startswith("export.google_takeout"):
+            return Assessment(applicable=False)
+        return Assessment(
+            applicable=True, rating=Rating(completeness=0.95, speed=1, reliability=0.9)
+        )
 
     async def estimate(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel

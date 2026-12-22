@@ -184,6 +184,13 @@ Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points
 budget, at the per-host rate and through the `network` settings of a capture (`netconfig.py`,
 FR-DET-17), then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
 `--policy` is exit code 2) and drafts `project.yaml`.
+Recommendation (FR-STR-04, FR-STR-15, FR-STR-16): `assess` returns a `Rating` (completeness,
+speed, access, reliability; `RATING_WEIGHTS` make the score), warnings as `{"ru", "en"}` texts
+and `estimate.requests` counted from the numbers of the candidate, never by new requests; the
+core adds `duration_s`. `pros` and `cons` are class attributes in ru and en, what depends on
+the candidate comes from `assess`; `detect(language=…)` picks the language, the CLI and MCP
+pass `locale_language()`. `tests/test_strategy_ranking.py` checks both languages of every
+built-in strategy and who is recommended: add a new strategy to its `CANDIDATES`.
 Browser recording (`web_page_browser.py`, ADR-0017): Playwright `response` events are written
 to WARC as they arrive; bodies come decoded, so `Content-Encoding` is dropped; ranges and large
 bodies are fetched again over HTTP. Browser tests skip themselves when no browser is available.

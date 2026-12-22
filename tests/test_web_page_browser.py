@@ -28,6 +28,7 @@ from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.web_page_browser import WebPageBrowser, WebPageBrowserOptions
+from maruvan_strategies.web_site_http import WebSiteHttp
 
 pytest.importorskip("playwright")
 
@@ -349,4 +350,5 @@ def test_assess_prefers_the_browser_for_pages() -> None:
         confidence=0.6,
     )
     result = WebPageBrowser().assess(candidate)
-    assert result.applicable and result.score > 0.55 and result.requires == ["browser"]
+    assert result.applicable and result.requires == ["browser"]
+    assert result.score > WebSiteHttp().assess(candidate).score

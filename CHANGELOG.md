@@ -9,6 +9,20 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **A recommendation by criteria** (FR-STR-04): strategies are rated by completeness, access,
+  reliability and speed, and the score comes from these. `maruvan detect --json` shows the
+  `rating` and lists the strategies of a candidate from the best one. What is not installed on
+  this computer lowers the score, an account lowers it more. Plugins that give only a `score`
+  work as before.
+- **Pros and cons in English and Russian** (FR-STR-15): every built-in strategy has them in its
+  metadata, `maruvan describe --json` and the strategy reference list them, and `detect`, the
+  choice card of `project new` and the MCP tools show them in the language of the locale, named
+  in the new field `language`. Before, they were in one language, English or Russian depending
+  on the strategy.
+- **Requests and time before a project exists** (FR-STR-16): `detect` and the choice card
+  estimate them for each strategy from the numbers detection already has, such as the posts of
+  a WordPress site, the pages of a MediaWiki or the size of a file. The time is rough, and what
+  is unknown is left out.
 - **A storage of your choice** (FR-STO-14): `maruvan storage use DIR` keeps projects and
   captures in another folder from now on, through the new settings file
   `~/.config/maruvan/config.yaml`; `--storage` and `MARUVAN_STORAGE` still win.

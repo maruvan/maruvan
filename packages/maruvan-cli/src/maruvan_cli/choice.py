@@ -36,7 +36,8 @@ def card(
     """The choice card of one candidate as text for the terminal."""
     title = f", {candidate['title']}" if candidate.get("title") else ""
     lines = [f"Detected: {candidate['resource_type']} ({candidate['scope']}){title}"]
-    about = [candidate["canonical_url"], *_numbers(candidate.get("estimate") or {})]
+    size = candidate.get("estimate") or {}
+    about = [candidate["canonical_url"], *_numbers(size)]
     lines.append("  " + " · ".join(about))
     if detection.get("input") and detection["input"] != candidate["canonical_url"]:
         lines.append(f"  from {detection['input']}")
@@ -51,7 +52,8 @@ def card(
         lines += [f"     ! {text}" for text in option.get("warnings") or []]
         if option.get("requires"):
             lines.append(f"     needs: {', '.join(option['requires'])}")
-        estimate = _numbers(option.get("estimate") or {})
+        own = option.get("estimate") or {}  # without the numbers of the resource shown above
+        estimate = _numbers({k: v for k, v in own.items() if size.get(k) != v})
         if estimate:
             lines.append(f"     estimate: {', '.join(estimate)}")
     return "\n".join(lines)

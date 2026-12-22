@@ -163,6 +163,10 @@ In the development version already:
 - **Free disk space**: the dry run compares its estimate with the disk, and a capture
   pauses while the disk is below a reserve of max(5 GB, 5%). See
   [Large captures](guides/large-captures.md#a-disk-that-runs-low).
+- **A recommendation by criteria**: strategies are ranked by completeness, access,
+  reliability and speed, with pros and cons in English and Russian and an estimate of
+  requests and time. See
+  [How Maruvan works](concepts/how-it-works.md#strategies-and-the-recommendation).
 
 Planned:
 

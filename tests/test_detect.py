@@ -168,7 +168,16 @@ def test_telegram_channel_and_post() -> None:
     account = strategies["telegram.channel.mtproto"]
     assert not account["recommended"] and account["score"] < preview["score"]
     assert account["requires"] == ["credential:telegram"]
-    assert any("заблокировать аккаунт" in w for w in account["warnings"])  # FR-STR-12
+    assert any("limited or banned" in w for w in account["warnings"])  # FR-STR-12
+    assert result["language"] == "en"  # FR-STR-15
+    russian = detect_sync(
+        "https://t.me/example/121",
+        http=HttpSession(user_agent="test", transport=httpx.MockTransport(handler), retries=0),
+        language="ru",
+    )
+    check_schema(russian)
+    [first, *_] = russian["candidates"][1]["strategies"]
+    assert russian["language"] == "ru" and "Не нужна учётная запись Telegram" in first["pros"]
 
 
 def test_telegram_invite_needs_auth() -> None:

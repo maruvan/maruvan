@@ -23,6 +23,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -499,6 +500,20 @@ class ConfluenceApi:
             "API of Confluence Server, Data Center and Cloud"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Страницы в исходном формате хранения с версиями и авторами",
+            "Комментарии, метки и вложения",
+        ),
+        "en": (
+            "Pages in their storage format with versions and authors",
+            "Comments, labels and attachments",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Оформление страниц не сохраняется: для него есть web.site.http",),
+        "en": ("The look of the pages is not saved: web.site.http does that",),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.confluence"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -514,23 +529,25 @@ class ConfluenceApi:
     Options: ClassVar[type[BaseModel]] = ConfluenceOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        if candidate.resource_type != "website.confluence":
-            return Assessment(applicable=False, score=0.0)
-        if candidate.access.get("api") in ("disabled", "private"):
-            return Assessment(
-                applicable=False,
-                score=0.0,
-                cons=["REST API не отвечает без входа: остаётся веб-копия"],
-            )
+        if candidate.resource_type != "website.confluence" or candidate.access.get("api") in (
+            "disabled",
+            "private",
+        ):
+            return Assessment(applicable=False)  # without the API only the web copy is left
         return Assessment(
             applicable=True,
-            score=0.9,
-            pros=[
-                "Страницы в исходном формате хранения с версиями и авторами",
-                "Комментарии, метки и вложения",
+            rating=Rating(completeness=0.9, speed=0.5, reliability=0.9),
+            warnings=[
+                {
+                    "ru": (
+                        "Каждая старая версия страницы — отдельный запрос: history: false ускоряет"
+                    ),
+                    "en": (
+                        "every old version of a page is a request of its own: "
+                        "history: false is faster"
+                    ),
+                }
             ],
-            cons=["Оформление страниц не сохраняется: для него есть web.site.http"],
-            warnings=["Каждая старая версия страницы — отдельный запрос: history: false ускоряет"],
         )
 
     async def estimate(

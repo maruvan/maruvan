@@ -48,8 +48,10 @@ from maruvan_core.plugin_api import (
     CrawlHook,
     HookResponse,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 from maruvan_core.registry import discover_crawl_hooks
 from maruvan_core.system import available_memory
@@ -326,6 +328,12 @@ class WebSiteHttpOptions(BaseModel):
         return self.accept_types or list(GOALS[self.goal][1])
 
 
+def _known(candidate: ResourceCandidate, *kinds: str) -> int | None:
+    """The sum of these numbers of the candidate, or ``None`` when detection has none."""
+    found = [v for kind in kinds if isinstance(v := candidate.estimate.get(kind), int)]
+    return sum(found) if found else None
+
+
 class WebSiteHttp:
     id: ClassVar[str] = "web.site.http"
     version: ClassVar[str] = "0.1.0"
@@ -336,6 +344,14 @@ class WebSiteHttp:
     description: ClassVar[dict[str, str]] = {
         "ru": "Обход сайта без выполнения JavaScript с записью в WARC и раскладкой WACZ",
         "en": "Crawl a website without JavaScript into WARC with a WACZ layout",
+    }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Сайт выглядит как в оригинале и открывается в просмотрщике веб-архивов",),
+        "en": ("The site looks like the original and opens in a web archive viewer",),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Не выполняет JavaScript: содержимое, которое строит скрипт, не сохранится",),
+        "en": ("Does not run JavaScript: what a script builds is not saved",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website", "web.page"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
@@ -356,12 +372,54 @@ class WebSiteHttp:
     Options: ClassVar[type[BaseModel]] = WebSiteHttpOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        score = {"website": 0.7, "web.page": 0.55}.get(candidate.resource_type, 0.5)
-        pros = ["Сайт выглядит как в оригинале и открывается в просмотрщике веб-архивов"]
-        cons = ["Не выполняет JavaScript: содержимое, которое строит скрипт, не сохранится"]
-        if candidate.resource_type.startswith("website.") and candidate.resource_type != "website":
-            cons.append("Для этой платформы может подойти стратегия через API")
-        return Assessment(applicable=True, score=score, pros=pros, cons=cons)
+        cons: list[Text] = []
+        warnings: list[Text] = []
+        estimate: dict[str, Any] = {}
+        if candidate.resource_type == "website":
+            rating = Rating(completeness=0.7, speed=0.5, reliability=0.8)
+        elif candidate.resource_type == "web.page":
+            rating = Rating(completeness=0.5, speed=0.9, reliability=0.8)
+        else:  # a platform: archives and service pages repeat the content, sources are lost
+            rating = Rating(completeness=0.5, speed=0.3, reliability=0.7)
+            cons.append(
+                {
+                    "ru": "Для этой платформы может подойти стратегия через API",
+                    "en": "A strategy through the API may fit this platform better",
+                }
+            )
+            limit = WebSiteHttpOptions().max_pages
+            pages = _known(candidate, "posts", "pages")
+            if pages is not None:
+                files = _known(candidate, "media", "files") or 0
+                estimate = {"pages": pages, "requests": min(pages, limit) + files}
+                cons.append(
+                    {
+                        "ru": (
+                            "Архивы, метки и служебные страницы повторяют содержимое: "
+                            "запросов будет больше, чем в оценке"
+                        ),
+                        "en": (
+                            "Archives, tags and service pages repeat the content: expect more "
+                            "requests than estimated"
+                        ),
+                    }
+                )
+                if pages > limit:
+                    warnings.append(
+                        {
+                            "ru": (
+                                f"На сайте не меньше {pages} страниц, больше лимита по "
+                                f"умолчанию max_pages={limit}"
+                            ),
+                            "en": (
+                                f"the site has at least {pages} pages, more than the default "
+                                f"limit max_pages={limit}"
+                            ),
+                        }
+                    )
+        return Assessment(
+            applicable=True, rating=rating, cons=cons, warnings=warnings, estimate=estimate
+        )
 
     async def estimate(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel

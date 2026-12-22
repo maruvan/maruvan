@@ -28,6 +28,7 @@ from maruvan_core.plugin_api import (
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
 )
@@ -476,6 +477,26 @@ class DokuWikiApi:
             "of DokuWiki that any reader may use"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Исходный текст страниц и их старые версии",
+            "Медиафайлы, в том числе не связанные со страницами",
+        ),
+        "en": (
+            "The source of the pages and their old revisions",
+            "Media files, also those no page links to",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Оформление страниц не сохраняется: для него есть web.site.http",
+            "Скрытые настройкой hidepages и закрытые ACL страницы не видны",
+        ),
+        "en": (
+            "The look of the pages is not saved: web.site.http does that",
+            "Pages hidden by hidepages or closed by the ACL are not seen",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.dokuwiki"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
     experimental: ClassVar[bool] = False
@@ -492,18 +513,9 @@ class DokuWikiApi:
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         if candidate.resource_type != "website.dokuwiki":
-            return Assessment(applicable=False, score=0.0)
+            return Assessment(applicable=False)
         return Assessment(
-            applicable=True,
-            score=0.85,
-            pros=[
-                "Исходный текст страниц и их старые версии",
-                "Медиафайлы, в том числе не связанные со страницами",
-            ],
-            cons=[
-                "Оформление страниц не сохраняется: для него есть web.site.http",
-                "Скрытые настройкой hidepages и закрытые ACL страницы не видны",
-            ],
+            applicable=True, rating=Rating(completeness=0.85, speed=0.5, reliability=0.8)
         )
 
     async def estimate(

@@ -23,6 +23,7 @@ import json
 import mimetypes
 import os
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -35,12 +36,16 @@ from maruvan_core.credentials import APP_PASSWORD, NAME_PATTERN, AppPassword
 from maruvan_core.errors import MaruvanError, UsageError
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
+    NEEDS_INSTALL,
+    NEEDS_NOTHING,
     PLUGIN_API_VERSION,
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 from maruvan_core.tools import ToolMissing
 
@@ -163,6 +168,13 @@ class StepState:
         os.replace(tmp, self.path)
 
 
+def count_requests(counts: Mapping[str, int], opts: CmsWordpressApiOptions) -> int:
+    """Requests for these numbers of records: the index, ping, list pages and files."""
+    pages = sum(-(-count // opts.page_size) or 1 for count in counts.values())
+    media = counts.get("media", 0) if opts.download_media else 0
+    return 2 + pages + media
+
+
 class CmsWordpressApi:
     id: ClassVar[str] = "cms.wordpress.api"
     version: ClassVar[str] = "0.1.0"
@@ -179,6 +191,26 @@ class CmsWordpressApi:
             "WordPress posts, pages, comments, media, authors and taxonomies through the REST "
             "API with the wparc tool: native JSONL, media files and entities for viewing"
         ),
+    }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            (
+                "Все записи, страницы, комментарии и медиа как данные JSON, без дублей из "
+                "архивов по датам и меткам"
+            ),
+            "Быстрее веб-копии: сотня записей на запрос",
+        ),
+        "en": (
+            (
+                "All posts, pages, comments and media as JSON data, without the duplicates of "
+                "date and tag archives"
+            ),
+            "Faster than a web copy: a hundred records per request",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": ("Вид страниц не сохраняется: для него нужна веб-копия (web.site.http)",),
+        "en": ("The look of the pages is not saved: a web copy (web.site.http) does that",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.wordpress"})
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
@@ -201,39 +233,45 @@ class CmsWordpressApi:
     Options: ClassVar[type[BaseModel]] = CmsWordpressApiOptions
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
-        cons = ["Вид страниц не сохраняется: для него нужна веб-копия (web.site.http)"]
         try:
             site = Site.from_url(candidate.canonical_url)
         except UsageError as exc:
-            return Assessment(applicable=False, score=0.0, cons=[str(exc)])
+            return Assessment(applicable=False, cons=[str(exc)])
         api_root = str(candidate.attributes.get("api_root") or site.api_root)
-        problems = site.problems()
+        problems: list[Text] = [*site.problems()]
         if urlsplit(api_root).path != "/wp-json/" and not problems:
             problems.append(f"the REST API lives at {api_root}: wparc reads only DOMAIN/wp-json/")
         rest = candidate.access.get("rest_api", "unknown")
         if rest == "disabled":
             problems.append("the REST API is disabled or closed by a security plugin")
         if problems:
-            return Assessment(applicable=False, score=0.0, cons=cons + problems)
-        warnings: list[str] = []
+            return Assessment(applicable=False, cons=problems)
+        warnings: list[Text] = []
         status = Wparc.status()
         if not status.usable:
             warnings.append(status.message)
         else:
             warnings += Wparc(status.tool()).warnings()
         if rest != "enabled":
-            warnings.append("detection did not confirm the REST API; the run checks it first")
+            warnings.append(
+                {
+                    "ru": ("Распознавание не подтвердило REST API: задание сначала его проверит"),
+                    "en": "detection did not confirm the REST API; the run checks it first",
+                }
+            )
+        estimate = {k: v for k, v in candidate.estimate.items() if k in ESTIMATED_KINDS}
+        if estimate:
+            estimate["requests"] = count_requests(estimate, CmsWordpressApiOptions())
         return Assessment(
             applicable=True,
-            score=0.9 if rest == "enabled" else 0.6,
-            pros=[
-                "Все записи, страницы, комментарии и медиа как данные JSON, без дублей "
-                "из архивов по датам и меткам",
-                "Быстрее веб-копии: сотня записей на запрос",
-            ],
-            cons=cons,
+            rating=Rating(
+                completeness=0.9,
+                speed=0.9,
+                access=NEEDS_NOTHING if status.usable else NEEDS_INSTALL,
+                reliability=0.9 if rest == "enabled" else 0.5,
+            ),
             warnings=warnings,
-            estimate={k: v for k, v in candidate.estimate.items() if k in ESTIMATED_KINDS},
+            estimate=estimate,
             requires=list(self.requires),
         )
 
@@ -251,11 +289,7 @@ class CmsWordpressApi:
         counts, problem = await _count(ctx, site)
         if problem:
             warnings.append(problem)
-        requests: int | None = None
-        if counts is not None:
-            pages = sum(-(-counts.get(kind, 0) // opts.page_size) or 1 for kind in counts)
-            media = counts.get("media", 0) if opts.download_media else 0
-            requests = 2 + pages + media  # the index, ping, list pages, files
+        requests = None if counts is None else count_requests(counts, opts)
         return {
             "site": site.origin,
             "api_root": site.api_root,

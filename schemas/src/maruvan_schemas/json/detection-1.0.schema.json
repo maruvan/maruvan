@@ -27,6 +27,11 @@
       "const": "configured",
       "description": "Present when detection went through a proxy given to it (--proxy, or network.proxy of the project); the URL is not shown, as it may hold a password (FR-DET-17)."
     },
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}$",
+      "description": "Language of the pros, cons and warnings of the strategies: ru or en, from the locale of the user. A text a plugin gives in one language only stays in it (FR-STR-15)."
+    },
     "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } }
   },
   "additionalProperties": false,
@@ -62,17 +67,35 @@
       "properties": {
         "strategy_id": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$" },
         "recommended": { "type": "boolean" },
-        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "The strategies of a candidate are ordered by it, the best first; the first one is recommended (FR-STR-04)."
+        },
+        "rating": {
+          "type": "object",
+          "description": "The criteria the score comes from, each from 0 (worst) to 1 (best) (FR-STR-04). Absent when the strategy gives only a score.",
+          "required": ["completeness", "speed", "access", "reliability"],
+          "properties": {
+            "completeness": { "type": "number", "minimum": 0, "maximum": 1, "description": "How much of the resource the strategy saves." },
+            "speed": { "type": "number", "minimum": 0, "maximum": 1, "description": "How few requests it makes for that." },
+            "access": { "type": "number", "minimum": 0, "maximum": 1, "description": "What the user has to give first: 1 nothing, 0.5 something to install, 0.2 an account or a key, 0 the source is closed to the strategy." },
+            "reliability": { "type": "number", "minimum": 0, "maximum": 1, "description": "How sure the result is." }
+          },
+          "additionalProperties": false
+        },
         "applicable": { "type": "boolean" },
         "pros": { "type": "array", "items": { "type": "string" } },
         "cons": { "type": "array", "items": { "type": "string" } },
         "warnings": { "type": "array", "items": { "type": "string" } },
         "estimate": {
           "type": "object",
+          "description": "What detection can tell without more requests (FR-STR-16); an unknown number is left out. The dry run of a project counts more exactly.",
           "properties": {
-            "requests": { "type": "integer", "minimum": 0 },
+            "requests": { "type": "integer", "minimum": 0, "description": "Requests to the source for what detection counted." },
             "bytes": { "type": "integer", "minimum": 0 },
-            "duration_s": { "type": "number", "minimum": 0 }
+            "duration_s": { "type": "number", "minimum": 0, "description": "A rough time in seconds: the requests at the per-host rate, and the known bytes at 5 MB/s." }
           },
           "additionalProperties": true
         },

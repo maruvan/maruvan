@@ -17,6 +17,7 @@ from .plugin_api import (
     adjustable_options_of,
     permissions_of,
     plugin_api_of,
+    points_of,
     produces_of,
 )
 from .registry import StrategyEntry, discover_strategies, plugin_report
@@ -117,6 +118,8 @@ def _strategy_info(entry: StrategyEntry, statuses: Mapping[str, ToolStatus]) -> 
         "version": cls.version,
         "title": dict(cls.title),
         "description": dict(cls.description),
+        "pros": points_of(cls, "pros"),  # FR-STR-15
+        "cons": points_of(cls, "cons"),
         "resource_types": sorted(cls.resource_types),
         "capabilities": sorted(cls.capabilities),
         "experimental": bool(cls.experimental),

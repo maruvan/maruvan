@@ -110,7 +110,8 @@ What ends up in the package: [the capture package](../concepts/capture-package.m
 3. Ask every detector `match_url` (no network); probe the specific detectors first, in
    order of score and priority, then the generic ones as a fallback.
 4. Deduplicate candidates and ask every strategy that declares a matching resource type to
-   `assess` each candidate; mark the best score as recommended.
+   `assess` each candidate; order them by score, recommend the best one, add the time of
+   the estimate and the pros and cons in the language of the caller (`language`).
 
 The result is a document of the `detection` schema.
 

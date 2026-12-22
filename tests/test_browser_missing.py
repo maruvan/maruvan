@@ -8,10 +8,11 @@ import pytest
 
 from maruvan_core.describe import describe
 from maruvan_core.exitcodes import ExitCode
-from maruvan_core.plugin_api import ResourceCandidate
+from maruvan_core.plugin_api import ResourceCandidate, localized
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.web_page_browser import WebPageBrowser
+from maruvan_strategies.web_site_http import WebSiteHttp
 
 
 @pytest.fixture
@@ -30,8 +31,9 @@ def test_listed_with_a_warning(no_playwright: None) -> None:
         confidence=0.6,
     )
     assessment = WebPageBrowser().assess(candidate)
-    assert assessment.applicable and assessment.score < 0.55  # web.site.http is recommended
-    assert "maruvan[browser]" in assessment.warnings[0]
+    assert assessment.applicable
+    assert assessment.score < WebSiteHttp().assess(candidate).score  # that one is recommended
+    assert "maruvan[browser]" in localized(assessment.warnings[0])
 
 
 def test_run_asks_to_install(no_playwright: None, tmp_path: Path) -> None:

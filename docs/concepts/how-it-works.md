@@ -76,8 +76,27 @@ The full document follows the `detection` JSON Schema; `maruvan detect --json` p
 
 A strategy declares the resource types it can save. A strategy for `website` also applies
 to more specific types such as `website.wordpress`. For each candidate, Maruvan asks every
-matching strategy to *assess* it: is it applicable, how well does it fit (a score), what
-are the pros and cons. The strategy with the best score is marked as recommended.
+matching strategy to *assess* it: is it applicable, how well does it fit, what are the pros
+and cons, how many requests and how much time will it take.
+
+The recommendation is the strategy with the best score. The score comes from four criteria,
+each rated from 0 to 1 (`rating` in the JSON):
+
+| Criterion | Weight | Meaning |
+|---|---|---|
+| `completeness` | 35% | How much of the resource the strategy saves |
+| `access` | 30% | What it needs from you first: nothing (1), a program or a browser to install (0.5), an account or a key (0.2). 0: the source is closed to it |
+| `reliability` | 20% | How sure the result is: a documented interface, checked files |
+| `speed` | 15% | How few requests it makes |
+
+So a public Telegram channel is recommended without an account, although an account would
+save more, and a page is recommended for the browser only when the browser support is
+installed. Your choice always wins: `--strategy` takes any strategy that applies.
+
+The number of requests (`estimate.requests`) is counted from what detection already knows,
+such as the number of posts, without asking the source for more. The time
+(`estimate.duration_s`) is rough: these requests at the per-host rate, and the known bytes at
+5 MB/s. What is unknown is left out; the dry run of a project counts more exactly.
 
 Maruvan never switches strategies silently. When several strategies apply and the user did
 not choose one, `maruvan project new` in a terminal shows them as a choice card and asks.

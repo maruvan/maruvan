@@ -22,6 +22,7 @@ import datetime as dt
 import functools
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import re
@@ -40,12 +41,15 @@ from maruvan_core.events import utc_now
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
 from maruvan_core.plugin_api import (
+    NEEDS_ACCOUNT,
     PLUGIN_API_VERSION,
     Assessment,
     Capability,
     Produces,
+    Rating,
     ResourceCandidate,
     RunOutput,
+    Text,
 )
 
 from ..formats import TELEGRAM_MTPROTO_FORMATS, extra_schema
@@ -183,6 +187,26 @@ class TelegramChannelMtproto:
             "messages, media of any size, edits, reactions, optionally comments"
         ),
     }
+    pros: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Полная история: документы и медиа любого размера, правки, реакции",
+            "Закрытые каналы и группы, где состоит аккаунт; комментарии к постам",
+        ),
+        "en": (
+            "The full history: documents and media of any size, edits, reactions",
+            "Closed channels and groups the account is a member of; comments on posts",
+        ),
+    }
+    cons: ClassVar[dict[str, tuple[str, ...]]] = {
+        "ru": (
+            "Нужен аккаунт Telegram: вход `maruvan auth login telegram` в терминале",
+            "Нет веб-копии (WARC): MTProto не HTTP",
+        ),
+        "en": (
+            "Needs a Telegram account: `maruvan auth login telegram` in a terminal",
+            "No web copy (WARC): MTProto is not HTTP",
+        ),
+    }
     resource_types: ClassVar[frozenset[str]] = frozenset(
         {"telegram.channel", "telegram.group", "telegram.chat"}
     )
@@ -203,26 +227,28 @@ class TelegramChannelMtproto:
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         if chat_ref(candidate.canonical_url) is None:
-            return Assessment(applicable=False, score=0.0)
-        closed = candidate.access.get("level") == "needs_auth"
-        warnings = [ACCOUNT_RISK_RU]
-        score = 0.8 if closed else 0.5
+            return Assessment(applicable=False)
+        warnings: list[Text] = [{"ru": ACCOUNT_RISK_RU, "en": ACCOUNT_RISK}]
+        access = NEEDS_ACCOUNT
         if not port.telethon_installed():
-            warnings.append(f"Нужна библиотека Telethon: {INSTALL_TELETHON}")
-            score -= 0.2
+            warnings.append(
+                {
+                    "ru": f"Нужна библиотека Telethon: {INSTALL_TELETHON}",
+                    "en": f"the Telethon library is not installed: {INSTALL_TELETHON}",
+                }
+            )
+            access = NEEDS_ACCOUNT / 2
+        estimate = dict(candidate.estimate)
+        last = estimate.get("last_message_id")
+        if isinstance(last, int):
+            requests = -(-last // BATCH)
+            pause = TelegramMtprotoOptions().batch_delay  # it paces the batches, not the rate
+            estimate.update(requests=requests, duration_s=math.ceil(requests * pause))
         return Assessment(
             applicable=True,
-            score=score,
-            pros=[
-                "Полная история: документы и медиа любого размера, правки, реакции",
-                "Закрытые каналы и группы, где состоит аккаунт; комментарии к постам",
-            ],
-            cons=[
-                "Нужен аккаунт Telegram: вход `maruvan auth login telegram` в терминале",
-                "Нет веб-копии (WARC): MTProto не HTTP",
-            ],
+            rating=Rating(completeness=1, speed=0.9, access=access, reliability=0.7),
             warnings=warnings,
-            estimate=dict(candidate.estimate),
+            estimate=estimate,
             requires=["credential:telegram"],
         )
 
