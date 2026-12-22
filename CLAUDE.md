@@ -214,6 +214,14 @@ Both go only to the hosts the user bound them to with `maruvan auth add KIND --h
 `api_key(ref, host)` refuse any other host (exit 4) and an unverified TLS; `strategies` in the
 metadata keeps a credential of any kind to some strategies. A project file cannot read
 `${MARUVAN_CRED_…}`. Tests bind a secret first, with `MARUVAN_CREDENTIALS_DIR` set.
+Cookies of a login (`cookies:NAME`, FR-AUTH-12, ADR-0035): `maruvan auth add cookies --file
+cookies.txt --host HOST` copies those of the named sites into a 0700 folder. `cookies.py` has the
+parser and `LoginCookieJar`, the jar of every `HttpSession`: a login has a jar of its own that
+only its sites get and fill, never saved with a capture. Requests are built with
+`HttpSession._build_request`, never with the httpx client directly. `web.site.http` skips links
+that log out (`ends_session`, reason `logout`) when `http.has_login(url)`; a strategy declares
+`credentials:cookies` only if all its requests go through `ctx.http`. Host rules are in
+`hosts.py`. Tests in `tests/test_cookies_login.py`.
 Telegram sessions (`telegram:NAME`, ADR-0003) are 0700 folders with the client session and the
 user's API keys, made by `maruvan auth login telegram` (phone, code and 2FA only at its prompts,
 never arguments); a lock file lets one job use a session at a time. The runner keeps the

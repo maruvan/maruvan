@@ -26,6 +26,7 @@ exports to WACZ without repacking.
 | Content appears only after scripts run, or on scroll | `web.page.browser` |
 | You need a screenshot or a PDF of the page | `web.page.browser` |
 | The page needs your login | `web.page.browser` with a [browser profile](logins-and-certificates.md) |
+| A whole site needs your login, such as a forum | `web.site.http` with [the cookies of your login](logins-and-certificates.md#cookies-from-your-browser) (development version of 0.2) |
 | The posts, pages and comments of a WordPress site as data | `cms.wordpress.api` |
 
 For a link to a site, detection offers `web.site.http`. For a link to a single page, both
@@ -270,8 +271,10 @@ See [the capture package](../concepts/capture-package.md) and [export](export.md
 
 - No JavaScript: content that scripts build is not saved. Use `web.page.browser` for such
   pages.
-- No login. Credentials for `web.site.http` are limited to
-  [client certificates](logins-and-certificates.md#client-certificates).
+- It does not fill in login forms. With a login it works through
+  [the cookies of your browser](logins-and-certificates.md#cookies-from-your-browser)
+  (development version of 0.2) or a
+  [client certificate](logins-and-certificates.md#client-certificates).
 - Defaults stop a crawl at 10,000 pages, 5 GB or 12 hours (`max_pages`, `max_bytes`,
   `max_duration`). A crawl stopped by a limit is finished as `partial`, exit code 3. With
   a higher limit and `continue_partial: true` the next run goes on from it without

@@ -52,9 +52,10 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `package.py` | `PackageWriter`: the BagIt package, written into `.partial` and finalized with an atomic rename |
 | `warc.py` | `WarcRecorder` (WARC 1.1, rotation, revisit records), secret masking of headers and URLs, `repair_warc` |
 | `web.py` | WACZ layout inside `data/web/`: SURT, CDXJ index, `pages.jsonl`, `datapackage.json` |
-| `http.py` | `HttpSession` over httpx: retries, `Retry-After`, redirects, size limits, proxy, client certificates, host overrides, recording of every exchange to WARC |
+| `http.py` | `HttpSession` over httpx: retries, `Retry-After`, redirects, size limits, proxy, client certificates, cookies, host overrides, recording of every exchange to WARC |
 | `context.py` | `JobContext`, the object a strategy receives |
-| `credentials.py` | Browser profiles, client certificates, passwords and keys with their sites on this computer; `Credentials` resolves only the references a project lists |
+| `credentials.py` | Browser profiles, client certificates, imported cookies, passwords and keys with their sites on this computer; `Credentials` resolves only the references a project lists |
+| `cookies.py` | `cookies.txt` files and `LoginCookieJar`, which keeps the cookies of a login on their sites ([ADR-0035](../adr/0035-cookies-import.md), in Russian) |
 | `secretstore.py` | Secrets of credentials in the keyring of the operating system, through the `keyring` library ([ADR-0034](../adr/0034-os-keyring.md), in Russian) |
 | `events.py` | `Emitter` of progress and job events (schema `event`) |
 | `describe.py` | The `maruvan describe --json` document |

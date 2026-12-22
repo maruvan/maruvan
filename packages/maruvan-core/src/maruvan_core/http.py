@@ -16,7 +16,7 @@ import time
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from http.cookiejar import LWPCookieJar
+from http.cookiejar import CookieJar, DefaultCookiePolicy, LWPCookieJar
 from pathlib import Path
 from typing import IO, Any
 from urllib.parse import urljoin
@@ -25,7 +25,8 @@ import certifi
 import httpcore
 import httpx
 
-from .credentials import ClientCertificate
+from .cookies import LoginCookieJar
+from .credentials import ClientCertificate, CookieLogin
 from .diskspace import DiskGuard
 from .encoding import decode, header_charset, html_encoding
 from .errors import (
@@ -171,6 +172,7 @@ class HttpSession:
         host_overrides: dict[str, str] | None = None,
         local_address: str | None = None,
         client_certs: Sequence[ClientCertificate] | None = None,
+        cookie_logins: Sequence[CookieLogin] | None = None,
         max_retry_wait: float = MAX_RETRY_AFTER,
     ) -> None:
         self.recorder = recorder
@@ -199,7 +201,19 @@ class HttpSession:
         self.client_certs = list(client_certs or [])
         self.disk_guard: DiskGuard | None = None
         """Pauses requests while the disk of the capture is low (FR-JOB-09)."""
+        self._jar = LoginCookieJar(
+            [(login.hosts, login.cookies()) for login in cookie_logins or ()],
+            # without TLS the proxy or the address the project names would read them
+            https_only=bool(self.proxy or self.host_overrides),
+        )
+        self.cookies = httpx.Cookies(self._jar)
+        """The cookie jar of the job: server cookies are sent back (FR-NET-11).
+
+        Cookies of a login are not listed in it, so they are not saved with a capture."""
         self._client = httpx.AsyncClient(
+            # the client keeps no cookies: it would copy them out of the jar and forget whose
+            # they are, and it cannot send a value that is not ASCII
+            cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])),
             headers={"User-Agent": user_agent, **(headers or {})},
             proxy=self.proxy,
             verify=tls,
@@ -245,14 +259,19 @@ class HttpSession:
         found = proxies.get("https") or proxies.get("all")
         return found if found and not urllib.request.proxy_bypass(host) else None
 
-    @property
-    def cookies(self) -> httpx.Cookies:
-        """The cookie jar of the job: server cookies are sent back (FR-NET-11)."""
-        return self._client.cookies
+    def has_login(self, url: str) -> bool:
+        """A request for ``url`` carries the imported cookies of a login (FR-AUTH-12)."""
+        return self._jar.login_for(url) is not None
+
+    def _build_request(self, method: str, url: str, **options: Any) -> httpx.Request:
+        request = self._client.build_request(method, url, **options)
+        request.headers.encoding = "utf-8"
+        self.cookies.set_cookie_header(request)
+        return request
 
     def save_cookies(self, path: Path) -> None:
         jar = LWPCookieJar(str(path))
-        for cookie in self._client.cookies.jar:
+        for cookie in self._jar:
             jar.set_cookie(cookie)
         jar.save(ignore_discard=True, ignore_expires=True)
 
@@ -263,7 +282,7 @@ class HttpSession:
         jar.load(ignore_discard=True, ignore_expires=True)
         count = 0
         for cookie in jar:
-            self._client.cookies.jar.set_cookie(cookie)
+            self._jar.set_cookie(cookie)
             count += 1
         return count
 
@@ -316,7 +335,7 @@ class HttpSession:
         redirects: list[str] = []
         current = url
         for _ in range(MAX_REDIRECTS + 1):
-            request = self._client.build_request("GET", current)
+            request = self._build_request("GET", current)
             response = await self._send_request(request, stream=True)
             try:
                 if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
@@ -362,7 +381,7 @@ class HttpSession:
         ``method``, ``content`` and ``headers`` serve API calls (a GraphQL or JSON-RPC
         POST); the request body is kept in :attr:`Captured.request_body` for the WARC.
         """
-        request = self._client.build_request(
+        request = self._build_request(
             method,
             url,
             content=content,
@@ -516,7 +535,7 @@ class HttpSession:
         redirects: list[str] = []
         current = url
         for _ in range(MAX_REDIRECTS + 1):
-            request = self._client.build_request("GET", current, headers=headers)
+            request = self._build_request("GET", current, headers=headers)
             response = await self._send_request(request, stream=True)
             if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
                 try:
@@ -624,7 +643,7 @@ class HttpSession:
 
     async def _send(self, method: str, url: str) -> httpx.Response:
         # identity: sizes and digests must describe the file, not a compressed transfer
-        request = self._client.build_request(method, url, headers={"Accept-Encoding": "identity"})
+        request = self._build_request(method, url, headers={"Accept-Encoding": "identity"})
         response = await self._send_request(request, stream=False)
         return response
 
@@ -640,6 +659,7 @@ class HttpSession:
             self.requests += 1
             try:
                 response = await self._client.send(request, stream=stream)
+                self.cookies.extract_cookies(response)
             except httpx.TransportError as exc:
                 # a certificate that fails the check fails again: no point in waiting
                 if attempt > max_retries or untrusted_certificate(exc):

@@ -213,7 +213,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `file`
 - Возможности: `resumable`, `warc_output`
-- Разрешения: `credentials:client_cert`, `network`
+- Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`; платформа нет (открытый веб)
 - Схема `extra`: `urn:maruvan:schema:extra:file.http:1.0`
 
@@ -473,7 +473,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `web.page`, `website`
 - Возможности: `resumable`, `warc_output`
-- Разрешения: `credentials:client_cert`, `network`
+- Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Параметры, которые можно изменить у прерванного снимка: `concurrency`, `max_bytes`, `max_duration`, `max_query_variants`
 - Сущности: `page`; платформа нет (открытый веб)
 - Схема `extra`: `urn:maruvan:schema:extra:web.site.http:1.0`
@@ -533,7 +533,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.confluence`
 - Возможности: `resumable`, `warc_output`
-- Разрешения: `credentials:client_cert`, `network`
+- Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `confluence`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.confluence.api:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -572,7 +572,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.dokuwiki`
 - Возможности: `resumable`, `warc_output`
-- Разрешения: `credentials:client_cert`, `network`
+- Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `dokuwiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.dokuwiki.api:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -608,7 +608,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.mediawiki`
 - Возможности: `resumable`, `warc_output`
-- Разрешения: `credentials:client_cert`, `network`
+- Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `mediawiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.mediawiki.api:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`), `wiki/logs.jsonl.gz` (`urn:maruvan:format:mediawiki-logs:1.0`), `wiki/dump.xml.gz` (`urn:maruvan:format:mediawiki-export-xml:1.0`)
@@ -646,7 +646,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.wikijs`
 - Возможности: `resumable`, `warc_output`
-- Разрешения: `credentials:client_cert`, `network`
+- Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `wikijs`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.wikijs.graphql:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -683,7 +683,7 @@
 - Версия: `0.1.0`
 - Типы ресурсов: `website.xwiki`
 - Возможности: `resumable`, `warc_output`
-- Разрешения: `credentials:client_cert`, `network`
+- Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `xwiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.xwiki.api:1.0`
 - Исходные форматы: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)

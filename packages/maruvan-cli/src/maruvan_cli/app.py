@@ -60,9 +60,11 @@ from maruvan_core.credentials import (
     APP_PASSWORD,
     BROWSER_PROFILE,
     CLIENT_CERT,
+    COOKIES,
     KINDS,
     SECRET_KINDS,
     TELEGRAM,
+    CookieImport,
     CredentialStore,
     SecretBinding,
     TelegramSession,
@@ -2743,6 +2745,11 @@ def auth_login(
                     "a client certificate is not a login: add it with "
                     "`maruvan auth add client_cert --label NAME --cert FILE --key FILE --host HOST`"
                 )
+            if kind == COOKIES:
+                raise UsageError(
+                    "cookies are not a login: export them from your browser and add them with "
+                    "`maruvan auth add cookies --label NAME --file cookies.txt --host HOST`"
+                )
             if kind in LOGIN_KINDS_LATER:
                 raise UsageError(
                     f"logging in to {kind} is not available yet; use: browser or telegram"
@@ -2925,7 +2932,9 @@ def _drop_telegram_session(store: CredentialStore, session: TelegramSession) -> 
 
 @auth_app.command("add")
 def auth_add(
-    kind: Annotated[str, typer.Argument(help="What to add: app_password, api_key or client_cert.")],
+    kind: Annotated[
+        str, typer.Argument(help="What to add: app_password, api_key, client_cert or cookies.")
+    ],
     label: Annotated[
         str,
         typer.Option("--label", help="Name: the project refers to it as KIND:NAME."),
@@ -2936,6 +2945,12 @@ def auth_add(
     key: Annotated[
         Path | None,
         typer.Option("--key", help="PEM private key, unless it is in the --cert file."),
+    ] = None,
+    file: Annotated[
+        Path | None,
+        typer.Option(
+            "--file", help="cookies: a cookies.txt file (Netscape format) exported from a browser."
+        ),
     ] = None,
     hosts: Annotated[
         list[str] | None,
@@ -2967,8 +2982,8 @@ def auth_add(
     ] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Add an application password or an API key with the sites it may be sent to, or a TLS
-    client certificate (ADR-0021).
+    """Add an application password or an API key with the sites it may be sent to, a TLS
+    client certificate (ADR-0021), or the cookies of a login (ADR-0035).
 
     The secret is typed here, in your own terminal, and is kept in the keyring of the
     operating system (FR-AUTH-02), never in a project or a capture. MARUVAN_CRED_<NAME> in
@@ -2981,16 +2996,29 @@ def auth_add(
     client_cert: the certificate and key are copied into a folder only your OS user can open
     and are sent only to the --host sites. The passphrase of an encrypted key goes to the
     keyring.
+
+    cookies: the cookies of the --host sites are copied from the file into such a folder and
+    are sent only to these sites; those of other sites are left out (FR-AUTH-12).
     """
     kind = kind.replace("-", "_")
     try:
-        if kind not in (CLIENT_CERT, *SECRET_KINDS):
+        if kind not in (CLIENT_CERT, COOKIES, *SECRET_KINDS):
             raise UsageError(
-                f"unknown kind {kind!r}: use client_cert, app_password or api_key "
+                f"unknown kind {kind!r}: use client_cert, app_password, api_key or cookies "
                 "(browsers and Telegram: auth login)"
             )
         name = check_name(label)
         kept_to = _strategies_for(kind, strategies)
+        if file is not None and kind != COOKIES:
+            raise UsageError(f"--file is for cookies, not for {kind}")
+        if kind == COOKIES:
+            if cert is not None or key is not None or secret_stdin or no_keyring:
+                raise UsageError("cookies take only --file, --host, --strategy and --replace")
+            if file is None:
+                raise UsageError("--file is required: the cookies.txt exported from a browser")
+            done = CredentialStore().add_cookies(name, file, hosts or [], kept_to, replace=replace)
+            _tell_cookies(done, file, json_output)
+            return
         if kind != CLIENT_CERT:
             if cert is not None or key is not None:
                 raise UsageError(f"--cert and --key are for client_cert, not for {kind}")
@@ -3060,6 +3088,34 @@ def auth_add(
     if document["passphrase_in"] == "environment":
         typer.echo(f"the key is encrypted: set {added.password_env} for each run", err=True)
     typer.echo(f"saved: {added.ref}")
+
+
+def _tell_cookies(done: CookieImport, file: Path, json_output: bool) -> None:
+    login = done.login
+    if json_output:
+        _print_json(
+            {
+                **login.describe(),
+                "ignored": done.ignored,
+                "unreadable_lines": done.unreadable_lines,
+                "project": {"credentials": [login.ref]},
+            }
+        )
+        return
+    if done.unreadable_lines:
+        shown = ", ".join(str(number) for number in done.unreadable_lines[:5])
+        more = ", ..." if len(done.unreadable_lines) > 5 else ""
+        typer.echo(f"lines that are not cookies were left out: {shown}{more}", err=True)
+    typer.echo(
+        f"cookies copied: {done.imported}; of other sites, left out: {done.ignored}\n"
+        f"they go only to: {', '.join(login.hosts)}\n"
+        f"add to the project file:\n  credentials: [{login.ref}]\n"
+        f"{file} still has the logins of your browser: delete it when you do not need it.\n"
+        "Use an account made for archiving, not your personal one: captures contain "
+        "what this account sees (FR-AUTH-08).",
+        err=True,
+    )
+    typer.echo(f"saved: {login.ref}")
 
 
 def _keyring_place(variable: str, required: bool, no_keyring: bool) -> str | None:
@@ -3172,13 +3228,14 @@ def _tell_binding(binding: SecretBinding, json_output: bool) -> None:
 @auth_app.command("list")
 def auth_list(json_output: JsonOption = False) -> None:
     """List credentials of this computer: browser profiles, client certificates, Telegram
-    sessions, and the sites of application passwords and API keys: where a secret is, never
-    the secret."""
+    sessions, imported cookies, and the sites of application passwords and API keys: where a
+    secret is, never the secret."""
     store = CredentialStore()
     items = (
         [p.describe() for p in store.browser_profiles()]
         + [c.describe() for c in store.client_certs()]
         + [s.describe() for s in store.telegram_sessions()]
+        + [s.describe() for s in store.cookie_logins()]
         + [s.describe() for s in store.secrets()]
     )
     if json_output:
@@ -3199,6 +3256,11 @@ def auth_list(json_output: JsonOption = False) -> None:
             kept = item["secret_in"] == secretstore.STORE
             where = "the OS keyring" if kept else item["secret_env"]
             typer.echo(f"{item['credential']}  secret in {where}  {hosts}{only}")
+            continue
+        if item["kind"] == COOKIES:
+            until = f", the last ends {item['expires_at']}" if item["expires_at"] else ""
+            state = f"{item['cookies']} cookies{until}" if item["cookies"] else "expired"
+            typer.echo(f"{item['credential']}  {state}  {hosts}{only}")
             continue
         if item["kind"] == CLIENT_CERT:
             typer.echo(
@@ -3233,12 +3295,13 @@ def auth_logout(
     ] = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Delete a browser profile with its login, a client certificate, a Telegram session, or
-    an application password or an API key with its sites from this computer. What is in the OS
-    keyring is deleted there.
+    """Delete a browser profile with its login, a client certificate, a Telegram session,
+    imported cookies, or an application password or an API key with its sites from this
+    computer. What is in the OS keyring is deleted there.
 
     A Telegram session is ended on Telegram's side first (FR-AUTH-06). The session of a
-    browser profile on the site is not ended: log out on the site first if it matters.
+    browser profile or of imported cookies on the site is not ended: log out on the site if
+    it matters.
     """
     try:
         if ":" in name:
@@ -3261,6 +3324,14 @@ def auth_logout(
                     _print_json({"credential": f"{CLIENT_CERT}:{name}", "removed": True})
                 else:
                     typer.echo(f"removed: {CLIENT_CERT}:{name}")
+                return
+            if kind == COOKIES:
+                if not CredentialStore().remove_cookies(name):
+                    raise Unavailable(f"no cookies {name!r} on this computer")
+                if json_output:
+                    _print_json({"credential": f"{COOKIES}:{name}", "removed": True})
+                else:
+                    typer.echo(f"removed: {COOKIES}:{name}")
                 return
             if kind in SECRET_KINDS:
                 if not CredentialStore().remove_secret(kind, name):

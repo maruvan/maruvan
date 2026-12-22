@@ -159,7 +159,7 @@ def test_fr_plg_04_a_project_cannot_give_a_strategy_undeclared_credentials(
         'maruvan: "1.0"\nkind: project\nname: blog\ntitle: Blog\ndescription: Test.\n'
         "target:\n  url: https://example.org/\n"
         f"strategy:\n  id: {Current.id}\n"
-        "credentials:\n  - browser_profile:work\n  - cookies:site\n",
+        "credentials:\n  - browser_profile:work\n  - token:site\n",
         encoding="utf-8",
     )
     result = run_project(
@@ -173,4 +173,4 @@ def test_fr_plg_04_a_project_cannot_give_a_strategy_undeclared_credentials(
     assert result.exit_code == 2
     assert result.message is not None
     assert "does not declare credentials:browser_profile" in result.message
-    assert "cookies:site" not in result.message  # not a kind this release resolves
+    assert "token:site" not in result.message  # not a kind this release resolves

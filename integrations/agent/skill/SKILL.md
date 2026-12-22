@@ -233,8 +233,8 @@ name: `maruvan run NAME`.
 - **Never handle secrets.** Do not type, paste, store or pass passwords, one-time codes, API
   keys, tokens or cookies: not in project files, not in `--set`, not in URLs, not in
   environment variables, not in a browser window. The user logs in themselves with
-  `maruvan auth login browser`, or adds a password or a key with `maruvan auth add` in their
-  own terminal. See [references/credentials.md](references/credentials.md).
+  `maruvan auth login browser`, or adds a password, a key or exported cookies with
+  `maruvan auth add` in their own terminal. See [references/credentials.md](references/credentials.md).
 - **No risky switches without an explicit request.** Experimental strategies
   (`experimental: true`), `robots_policy: ignore` and `save_disallowed_seeds: true` only when
   the user asked for them in so many words; explain the consequences first.
@@ -293,6 +293,6 @@ Load the one that matches the resource, when you need it:
   Claude.ai or Claude Managed Agents: installing Maruvan there, what it can reach, size,
   and handing the result to the user.
 - [references/credentials.md](references/credentials.md): logins through browser profiles,
-  Telegram accounts, client certificates, WordPress application passwords, API keys, what
+  exported cookies, Telegram accounts, client certificates, WordPress application passwords, API keys, what
   to tell the user.
 - [examples/](examples/): sample sessions and project files.

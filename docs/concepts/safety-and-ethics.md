@@ -72,8 +72,11 @@ fixtures (FR-AUTH-04).
   folders that only the OS user can open (mode 0700). See
   [logins and client certificates](../guides/logins-and-certificates.md).
 - **A project does not choose where a secret goes.** A client certificate, an application
-  password and an API key are sent only to the hosts you named with `maruvan auth add`,
-  whatever the project file says ([ADR-0033](../adr/0033-credential-binding.md), in Russian).
+  password, an API key and the cookies of a login are sent only to the hosts you named with
+  `maruvan auth add`, whatever the project file says
+  ([ADR-0033](../adr/0033-credential-binding.md), in Russian).
+- **A login of yours stays alive.** A crawl with the cookies of a login does not open links
+  that log out ([ADR-0035](../adr/0035-cookies-import.md), in Russian).
 - **You type passwords yourself.** `maruvan auth login browser` opens a visible browser;
   Maruvan never sees the password. The passphrase of an encrypted client key, a
   WordPress application password and an API key are typed at the prompt of
@@ -94,8 +97,8 @@ fixtures (FR-AUTH-04).
   `network.mask_headers`, or a URL carries a secret parameter, cookies are masked too. `network.mask_cookies: always` masks them in every
   capture.
 - **No host names.** WARC file names and `warcinfo` do not contain the name of the
-  computer. The manifest records which client certificate went to which hosts, but never
-  the certificate subject.
+  computer. The manifest records which client certificate or cookies went to which hosts, but
+  never the certificate subject or a cookie.
 
 The list of masked headers and parameters is written into each WARC `warcinfo` record and
 into `maruvan.json`, so a reader of the archive knows what was hidden.

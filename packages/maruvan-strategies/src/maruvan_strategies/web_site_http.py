@@ -26,6 +26,7 @@ from urllib.robotparser import RobotFileParser
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
+from maruvan_core.cookies import ends_session
 from maruvan_core.diskspace import disk_space, gigabytes
 from maruvan_core.encoding import css_encoding, decode, encode_url, html_encoding, normalize
 from maruvan_core.errors import ConnectionLost, MaruvanError, Unavailable, UsageError
@@ -358,7 +359,9 @@ class WebSiteHttp:
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
-    permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
+    permissions: ClassVar[frozenset[str]] = frozenset(
+        {"network", "credentials:client_cert", "credentials:cookies"}
+    )
     # FR-JOB-17: how fast and how far, read again in every run. max_pages is not one of
     # them: it also cuts the start URLs and the sitemap list, which are read once
     adjustable_options: ClassVar[frozenset[str]] = frozenset(
@@ -2296,6 +2299,10 @@ class Crawl:
 
     async def _process(self, frontier: Frontier, item: Item) -> None:
         url, kind = item.url, item.kind
+        if self.ctx.http.has_login(url) and ends_session(url):
+            # opening it would log the user out on the site, in the browser too (FR-AUTH-12)
+            frontier.done(url, "skipped", "logout")
+            return
         if kind == "page" or self.robots_policy == "all":
             await self.robots_for(url)
             # a redirect may lead to a host whose robots.txt was unknown when it was queued
