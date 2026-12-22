@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import APP_PASSWORD, NAME_PATTERN, AppPassword
 from maruvan_core.errors import MaruvanError, UsageError
+from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
     NEEDS_INSTALL,
@@ -51,7 +52,7 @@ from maruvan_core.tools import ToolMissing
 
 from ..formats import WPARC_FORMATS, extra_schema
 from .content import media_path
-from .entities import Normalizer
+from .entities import WordPressEntities
 from .wparc import USER_AGENT, RouteLog, Site, Wparc, compact_password, failure, netrc_file
 
 STATE_FILE = "wordpress.json"
@@ -546,14 +547,8 @@ class WordpressCapture:
             if media.get(key):
                 skipped.append({"reason": key.removeprefix("skipped_"), "count": media[key]})
         complete = not failed and not missing
-        normalizer = Normalizer(
-            data_dir=self.data_dir,
-            package_data=self.package.data,
-            project_id=self.ctx.project_id,
-            capture_id=self.ctx.capture_id,
-            site=self.site.origin + "/",
-        )
-        counts: dict[str, int] = normalizer.counts  # filled while the runner writes entities
+        records = WordPressEntities(CaptureReader.running(self.ctx, self.site.url), self.site)
+        counts: dict[str, int] = records.counts  # filled while the runner writes entities
         stats: dict[str, Any] = {
             "entities": counts,
             "routes": routes.get("dumped", 0),
@@ -574,7 +569,7 @@ class WordpressCapture:
         else:
             environment["user_agent"] = f"set by wparc {self.wparc.version}"
         return RunOutput(
-            entities=normalizer.entities(),
+            entities=records.entities(),
             stats=stats,
             coverage={"complete": complete, "skipped": skipped, "media": media},
             status="complete" if complete else "partial",

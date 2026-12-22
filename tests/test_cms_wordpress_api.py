@@ -39,7 +39,6 @@ from maruvan_strategies.web_site_http import WebSiteHttp
 from maruvan_strategies.wordpress import api
 from maruvan_strategies.wordpress.api import CmsWordpressApi, CmsWordpressApiOptions, select_media
 from maruvan_strategies.wordpress.content import MediaIndex, media_path, plain, render
-from maruvan_strategies.wordpress.entities import Normalizer, entity_id
 from maruvan_strategies.wordpress.wparc import RouteLog, Site
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake wparc is a script")
@@ -182,13 +181,6 @@ def test_media_selection_skips_unsafe_and_unwanted(tmp_path: Path) -> None:
     assert only_pdf.skipped["media_types"] == 3
 
 
-def test_entity_ids_are_stable() -> None:
-    first = entity_id("cap_01JDW8Z3K4Q9M2V7N5T6R1Y0XB", "post", "10")
-    assert first == entity_id("cap_01JDW8Z3K4Q9M2V7N5T6R1Y0XB", "post", "10")
-    assert first != entity_id("cap_01JDW8Z3K4Q9M2V7N5T6R1Y0XB", "page", "10")
-    assert re.fullmatch(r"ent_[0-9A-HJKMNP-TV-Z]{26}", first)
-
-
 def test_route_log_tells_closed_routes_from_failures() -> None:
     log = RouteLog()
     ctx = JobContext("prj", "cap", HttpSession(user_agent="t"), Emitter())
@@ -319,16 +311,6 @@ def test_fr_str_11_capture_through_wparc(tmp_path: Path, wparc: Path) -> None:
     assert set(terms) == {"category:3", "category:4", "post_tag:7"}
     assert terms["category:4"]["parent_id"] == terms["category:3"]["id"]
     assert terms["category:3"]["metrics"] == {"count": 2}
-
-    # the normalizer reads the package only and gives the same entities again (FR-ENT-03)
-    again = Normalizer(
-        data_dir=capture / RAW,
-        package_data=capture / "data",
-        project_id=found[0]["project_id"],
-        capture_id=info["capture_id"],
-        site=f"{wp.PUBLIC}/",
-    )
-    assert list(again.entities()) == found
 
 
 def test_fr_exp_05_posts_render_in_the_html_view(tmp_path: Path, wparc: Path) -> None:

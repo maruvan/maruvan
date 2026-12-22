@@ -1,8 +1,9 @@
-"""Contract of a finished capture with its strategy (FR-ENT-08, FR-ENT-09).
+"""Contract of a finished capture with its strategy (FR-ENT-08, FR-ENT-09, FR-ENT-07).
 
 ``conftest.py`` runs :func:`check_capture` on every capture a test finalizes, so a strategy
 that writes an entity kind, an ``extra`` field or a raw format it does not declare fails
-its own tests, and the schemas in ``maruvan-schemas`` stay true to the code.
+its own tests, and the schemas in ``maruvan-schemas`` stay true to the code. A strategy
+with a normalizer gets the same entities from it again, from the files of the package.
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ from __future__ import annotations
 import fnmatch
 import gzip
 import json
+import shutil
+import tempfile
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -17,13 +20,22 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 import maruvan_schemas
-from maruvan_core.plugin_api import Produces, produces_of
-from maruvan_core.registry import discover_strategies
+from maruvan_core.ids import new_id
+from maruvan_core.normalize import normalize_capture
+from maruvan_core.plugin_api import Normalizer, Produces, produces_of
+from maruvan_core.registry import discover_normalizers, discover_strategies
+
+ENTITIES = "data/normalized/entities.jsonl.gz"
 
 
 @cache
 def _builtin_produces() -> dict[str, Produces | None]:
     return {entry.strategy.id: produces_of(entry.strategy) for entry in discover_strategies()}
+
+
+@cache
+def _normalizers() -> dict[str, type[Normalizer]]:
+    return discover_normalizers()
 
 
 @cache
@@ -66,6 +78,7 @@ def check_capture(capture: Path) -> None:
             assert schema == declared, f"{strategy_id}: {artifact['path']} lacks {declared}"
         if artifact["role"] == "normalized":
             normalized = artifact
+    check_normalizer(capture, strategy_id)
     if normalized is None:
         return
     assert normalized["schema"] == entity_schema
@@ -82,3 +95,31 @@ def check_capture(capture: Path) -> None:
             )
             if produces.extra_schema is not None and entity.get("extra") is not None:
                 _extra_validator(produces.extra_schema, kind).validate(entity["extra"])
+
+
+def check_normalizer(capture: Path, strategy_id: str) -> None:
+    """The normalizer makes the entities of the package again, with the ids they have there
+    (FR-ENT-03): here random ones, as those of a capture made by an older version."""
+    if strategy_id not in _normalizers():
+        return
+    with tempfile.TemporaryDirectory(prefix="maruvan-contract-") as folder:
+        copy = Path(folder) / "collections/c/projects/p/captures" / capture.name
+        shutil.copytree(capture, copy, copy_function=shutil.copyfile)
+        if (copy / ENTITIES).is_file():
+            give_random_ids(copy / ENTITIES)
+        result = normalize_capture(copy, _normalizers(), dry_run=True)
+        assert result.status == "same", f"{strategy_id}: {result}"
+
+
+def give_random_ids(path: Path) -> dict[str, str]:
+    """Replace the ids of the entities in a file, links between them included; returns the
+    new id of each old one."""
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        text = fh.read()
+    ids = {json.loads(line)["id"]: new_id("ent") for line in text.split("\n") if line}
+    for old, new in ids.items():
+        text = text.replace(old, new)
+    path.chmod(0o644)
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        fh.write(text)
+    return ids

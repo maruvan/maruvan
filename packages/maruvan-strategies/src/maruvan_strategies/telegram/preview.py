@@ -16,7 +16,6 @@ import asyncio
 import base64
 import datetime as dt
 import gzip
-import hashlib
 import json
 import mimetypes
 import sqlite3
@@ -40,7 +39,7 @@ from maruvan_core.errors import (
 )
 from maruvan_core.events import utc_now
 from maruvan_core.http import REDIRECT_STATUSES, Captured, describe_error
-from maruvan_core.ids import new_id
+from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
     PLUGIN_API_VERSION,
@@ -58,16 +57,16 @@ from ..file_http import store_body
 from ..formats import TELEGRAM_PREVIEW_FORMATS, extra_schema
 from ..htmlparse import parse_css, parse_html
 from ..web_site_http import CRAWL_LOG_HEADER, ROBOTS_AGENT, SKIPPED_LOG_HEADER, HostLimiter
+from .normalize import PREVIEW_RAW as RAW_DIR
+from .normalize import PreviewNormalizer
 from .parse import ChannelRef, channel_ref, parse_channel_page, parse_feed
 
-RAW_DIR = "raw/telegram_preview"
 MAX_PAGE_BYTES = 20_000_000
 FEED_PAGE = 20
 """Messages on a page of the feed, about."""
 MAX_REQUISITE_BYTES = 50_000_000
 MAX_REDIRECTS = 5
 STREAM_LIMIT = 60.0
-MAX_TEXT = 1_000_000
 MEDIA_EXTENSIONS = {"photo": ".jpg", "video": ".mp4", "round_video": ".mp4", "voice": ".ogg"}
 MTPROTO_HINT = (
     "the web preview does not give them (large files, documents, new formats); "
@@ -682,7 +681,8 @@ class PreviewCapture:
         for path in logs:
             package.register(path.relative_to(package.data).as_posix(), "log")
 
-        entities = self._entities(channel, messages, media_rows)
+        reader = CaptureReader.running(self.ctx, self.ref.public_url)
+        entities = list(PreviewNormalizer().normalize(reader))
         unavailable = [m["id"] for m in messages if m.get("unavailable_media")]
         failed = [row for row in media_rows.values() if row["state"] not in ("saved", "truncated")]
         stopped_by = self.state.get("stopped_by")
@@ -725,119 +725,6 @@ class PreviewCapture:
             message="; ".join(notes) or None,
             robots_policy=self.robots_policy,
         )
-
-    def _entities(
-        self,
-        channel: dict[str, Any],
-        messages: list[dict[str, Any]],
-        media_rows: dict[tuple[int, int], dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        capture = self.ctx.capture_id
-        preview = channel.get("preview") or {}
-
-        def entity(kind: str, native_id: str, **fields: Any) -> dict[str, Any]:
-            body = {
-                "id": new_id("ent"),
-                "project_id": self.ctx.project_id,
-                "kind": kind,
-                "platform": "telegram",
-                "native_id": native_id,
-                "first_seen_capture_id": capture,
-                "last_seen_capture_id": capture,
-                "deleted_detected_at": None,
-                **fields,
-            }
-            content = json.dumps(fields.get("extra"), sort_keys=True, ensure_ascii=False)
-            content += str(fields.get("text") or "") + str(fields.get("title") or "")
-            body["content_hash"] = "sha256:" + hashlib.sha256(content.encode()).hexdigest()
-            return body
-
-        channel_entity = entity(
-            "channel",
-            self.ref.name,
-            url=self.ref.public_url,
-            title=channel.get("title") or preview.get("title"),
-            text=channel.get("description") or preview.get("description"),
-            extra={
-                "username": self.ref.name,
-                "subscribers": channel.get("subscribers") or preview.get("subscribers_approx"),
-                "counters": preview.get("counters") or {},
-                "verified": bool(channel.get("verified") or preview.get("verified")),
-                "photo": channel.get("photo") or preview.get("photo"),
-            },
-            raw_ref={"capture_id": capture, "artifact": f"data/{RAW_DIR}/channel.json"},
-        )
-        result = [channel_entity]
-        by_id: dict[int, str] = {}
-        for line, message in enumerate(messages, 1):
-            message_id = new_id("ent")
-            by_id[int(message["id"])] = message_id
-            attachments = []
-            for n, item in enumerate(message.get("media") or [], 1):
-                row = media_rows.get((int(message["id"]), n))
-                if row is None or row["state"] not in ("saved", "truncated"):
-                    continue
-                media_entity = entity(
-                    "media",
-                    f"{self.ref.name}/{message['id']}/{n}",
-                    url=mask_url(str(item["url"])),
-                    parent_id=message_id,
-                    file={
-                        "path": row["path"],
-                        "size": row["size"],
-                        "mime": row.get("mime"),
-                        "sha256": row["sha256"],
-                    },
-                    extra={"type": item["type"], "truncated": row["state"] == "truncated"},
-                    raw_ref={
-                        "capture_id": capture,
-                        "artifact": row["warc"],
-                        "locator": f"offset:{row['offset']}",
-                    },
-                )
-                result.append(media_entity)
-                attachments.append({"entity_id": media_entity["id"], "role": item["type"]})
-            reply = message.get("reply_to") or {}
-            extra = {
-                key: message[key]
-                for key in (
-                    "views",
-                    "edited",
-                    "service",
-                    "signature",
-                    "forwarded_from",
-                    "reply_to",
-                    "link_preview",
-                    "poll",
-                    "unavailable_media",
-                )
-                if message.get(key)
-            }
-            body = entity(
-                "message",
-                f"{self.ref.name}/{message['id']}",
-                url=message["url"],
-                parent_id=channel_entity["id"],
-                reply_to_id=by_id.get(int(reply["id"])) if reply.get("id") else None,
-                author={
-                    "native_id": self.ref.name,
-                    "name": message.get("signature") or message.get("author"),
-                },
-                created_at=message.get("date"),
-                text=str(message.get("text") or "")[:MAX_TEXT] or None,
-                content_html=message.get("html") or None,
-                attachments=attachments,
-                metrics={"views": message["views_count"]} if message.get("views_count") else {},
-                extra=extra,
-                raw_ref={
-                    "capture_id": capture,
-                    "artifact": f"data/{RAW_DIR}/messages.jsonl",
-                    "locator": f"line:{line}",
-                },
-            )
-            body["id"] = message_id
-            result.append(body)
-        return result
 
     def _write_logs(self, directory: Path) -> list[Path]:
         directory.mkdir(parents=True, exist_ok=True)

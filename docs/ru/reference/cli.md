@@ -573,7 +573,9 @@ maruvan captures list example-org
 
 Последний столбец — последняя [проверка целостности](#maruvan-verify): `ok on DATE` или
 `DAMAGED on DATE`, до первой проверки он пуст. В JSON это `integrity`: `checked_at`, `valid`
-и `problems` (сколько проблем) или `null`.
+и `problems` (сколько проблем) или `null`. Поле `normalized` есть, если сущности построил
+заново [`maruvan normalize`](#maruvan-normalize): `created_at`, `maruvan_version`
+и `entities` (сколько сущностей).
 
 ## maruvan captures show
 
@@ -840,6 +842,49 @@ maruvan verify --due
 Повреждённый снимок не забывается: `maruvan run`, `maruvan jobs` и `maruvan worker` печатают
 предупреждение в stderr, пока следующая проверка снимка не пройдёт или пока вы его не
 удалите. См. [Если снимок повреждён](../guides/automation-and-agents.md#если-снимок-повреждён).
+
+## maruvan normalize
+
+Строит сущности законченных снимков заново из их исходных файлов, без запросов к источнику
+(FR-ENT-03, FR-ENT-07). Новое в версии 0.2 в разработке. Команда нужна после обновления
+Maruvan, которое лучше читает страницы, сообщения или записи: так его получают и снимки,
+сделанные раньше.
+
+```bash
+maruvan normalize example-org --dry-run
+maruvan normalize example-org
+maruvan normalize --all --json
+```
+
+| Аргумент или параметр | Значение |
+|---|---|
+| `TARGETS…` | Идентификаторы снимков, имена проектов (все их законченные снимки) или пути к папкам снимков хранилища |
+| `--all` | Все законченные снимки хранилища |
+| `--dry-run` | Сказать, что изменится, и ничего не записывать |
+| `--storage DIR`, `--collection NAME` | Где искать |
+| `--json` | `dry_run` и `captures`: для каждого снимка `capture_id`, `path`, `strategy`, `normalizer`, `status`, `entities`, `added`, `removed`, `changed`, `message` |
+
+Пакет остаётся как есть, вместе с контрольными суммами. Сущности, которые отличаются от
+сущностей пакета, попадают в папку [`normalized/`](storage-and-environment.md#устройство)
+хранилища, и оттуда их читают [`maruvan search`](#maruvan-search), экспорт `jsonl`, `csv`
+и `html`, аннотации и MCP-сервер. Сущность сохраняет свой идентификатор, поэтому аннотации
+остаются при ней. Повторный запуск даёт тот же результат.
+
+| `status` | Значение |
+|---|---|
+| `same` | В пакете уже эти сущности; рядом с ним ничего не хранится |
+| `rebuilt` | Сущности отличаются и записаны (с `--dry-run` — были бы записаны) |
+| `current` | Те же сущности записал один из прошлых запусков |
+| `unsupported` | У стратегии нет нормализатора |
+| `failed` | Исходные файлы не удалось прочитать, см. `message`; записанное раньше остаётся |
+
+Нормализаторы есть у `web.site.http`, `wiki.*`, `telegram.channel.preview`,
+`telegram.channel.mtproto` и `cms.wordpress.api`. Остальные встроенные стратегии —
+**Planned (0.2)**; установленные нормализаторы показывает `maruvan plugins list`.
+
+Коды выхода: 1, если у какого-то снимка статус `failed` (остальные обработаны); 2, если все
+названные снимки `unsupported`, цель не найдена или не задана; иначе 0. С `--all` снимки без
+нормализатора только подсчитываются.
 
 ## maruvan export
 
@@ -1134,8 +1179,8 @@ maruvan reindex --search-only --json
 
 ## maruvan plugins list
 
-Показывает установленные плагины: стратегии, распознаватели и хуки обходчика из
-Python-пакетов, включая встроенные. Новое в версии 0.2 в разработке.
+Показывает установленные плагины: стратегии, распознаватели, нормализаторы и хуки обходчика
+из Python-пакетов, включая встроенные. Новое в версии 0.2 в разработке.
 
 ```bash
 maruvan plugins list
@@ -1144,17 +1189,18 @@ maruvan plugins list --json
 
 Для каждого плагина: группа, имя, пакет с версией, автором, лицензией и адресом, версия API
 плагинов, для которой он написан, а для стратегии — её `id`, версия, `requires`
-и `permissions` (`network`, `browser`, `docker`, `credentials:KIND`, FR-PLG-03). Плагин,
+и `permissions` (`network`, `browser`, `docker`, `credentials:KIND`, FR-PLG-03).
+У нормализатора — `id`, версия и `handles`: стратегии, чьи снимки он читает. Плагин,
 написанный для версии API плагинов, которую этот Maruvan не поддерживает, или плагин,
 который не загружается, отключается и показывается с причиной (FR-PLG-02):
 
 ```text
-disabled  strategy example.forum (maruvan-forum): written for plugin API 0.9, newer than the 0.2 of this Maruvan: update maruvan
+disabled   strategy example.forum (maruvan-forum): written for plugin API 0.9, newer than the 0.2 of this Maruvan: update maruvan
 ```
 
 | Параметр | Значение |
 |---|---|
-| `--json` | `plugin_api`, `plugin_api_oldest`, `plugins` (`group`, `name`, `distribution` с `name`, `version`, `author`, `license`, `url`, `plugin_api`; у стратегий ещё `id`, `version`, `requires`, `permissions`) и `disabled` (`group`, `name`, `distribution`, `reason`) |
+| `--json` | `plugin_api`, `plugin_api_oldest`, `plugins` (`group`, `name`, `distribution` с `name`, `version`, `author`, `license`, `url`, `plugin_api`; у стратегий ещё `id`, `version`, `requires`, `permissions`; у нормализаторов `id`, `version`, `handles`) и `disabled` (`group`, `name`, `distribution`, `reason`) |
 
 Стратегия получает только те виды учётных данных, которые объявлены в её `permissions`:
 `maruvan run` проекта, который перечисляет для неё другие виды, завершается с кодом выхода 2

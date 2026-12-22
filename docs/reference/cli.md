@@ -562,7 +562,9 @@ maruvan captures list example-org
 
 The last column is the last [integrity check](#maruvan-verify): `ok on DATE` or `DAMAGED on
 DATE`, empty before the first one. In JSON it is `integrity`: `checked_at`, `valid` and
-`problems`, how many, or `null`.
+`problems`, how many, or `null`. `normalized` is there when
+[`maruvan normalize`](#maruvan-normalize) rebuilt the entities: `created_at`,
+`maruvan_version` and `entities`, how many.
 
 ## maruvan captures show
 
@@ -829,6 +831,48 @@ there are no captures at the storage, for example because its disk is not connec
 A damaged capture stays known: `maruvan run`, `maruvan jobs` and `maruvan worker` print a
 warning on stderr until a later check of the capture passes, or until you delete it. See
 [When a capture is damaged](../guides/automation-and-agents.md#when-a-capture-is-damaged).
+
+## maruvan normalize
+
+Rebuild the entities of finished captures from their raw files, without a request to the
+source (FR-ENT-03, FR-ENT-07). New in the development version of 0.2. Use it after an update
+of Maruvan that reads pages, messages or posts better: captures made before gain from it too.
+
+```bash
+maruvan normalize example-org --dry-run
+maruvan normalize example-org
+maruvan normalize --all --json
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGETS…` | Capture ids, project names (all their finished captures) or paths to capture folders of the storage |
+| `--all` | Every finished capture in the storage |
+| `--dry-run` | Say what would change and write nothing |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `dry_run` and `captures`: per capture `capture_id`, `path`, `strategy`, `normalizer`, `status`, `entities`, `added`, `removed`, `changed`, `message` |
+
+The package stays as it is, with its checksums. Entities that differ from those of the
+package go to [`normalized/`](storage-and-environment.md#layout) of the storage, and
+[`maruvan search`](#maruvan-search), the `jsonl`, `csv` and `html` exports, annotations and
+the MCP server read them from there. An entity keeps its id, so annotations stay with it. A
+second run gives the same result.
+
+| `status` | Meaning |
+|---|---|
+| `same` | The package has these entities already; nothing is kept beside it |
+| `rebuilt` | The entities differ and were written (with `--dry-run`: would be written) |
+| `current` | An earlier run has written the same entities |
+| `unsupported` | The strategy has no normalizer |
+| `failed` | The raw files could not be read, see `message`; what an earlier run wrote stays |
+
+There are normalizers for `web.site.http`, `wiki.*`, `telegram.channel.preview`,
+`telegram.channel.mtproto` and `cms.wordpress.api`. The other built-in strategies are
+**Planned (0.2)**; `maruvan plugins list` shows the normalizers that are installed.
+
+Exit codes: 1 when a capture `failed` (the others are done), 2 when all the named captures
+are `unsupported`, a target was not found or no target was given, 0 otherwise. With `--all`
+the captures without a normalizer are only counted.
 
 ## maruvan export
 
@@ -1120,8 +1164,8 @@ Python lacks full-text search (the index is left for one that has it).
 
 ## maruvan plugins list
 
-List the installed plugins: strategies, detectors and crawl hooks of Python packages,
-built-in ones included. New in the development version of 0.2.
+List the installed plugins: strategies, detectors, normalizers and crawl hooks of Python
+packages, built-in ones included. New in the development version of 0.2.
 
 ```bash
 maruvan plugins list
@@ -1130,17 +1174,18 @@ maruvan plugins list --json
 
 For each plugin: its group, name, package with version, author, license and address, the
 plugin API it is written for, and for a strategy its `id`, version, `requires` and
-`permissions` (`network`, `browser`, `docker`, `credentials:KIND`, FR-PLG-03). A plugin
+`permissions` (`network`, `browser`, `docker`, `credentials:KIND`, FR-PLG-03). A normalizer
+has its `id`, version and `handles`, the strategies whose captures it reads. A plugin
 written for a plugin API this Maruvan does not support, or one that fails to load, is
 disabled and listed with the reason (FR-PLG-02):
 
 ```text
-disabled  strategy example.forum (maruvan-forum): written for plugin API 0.9, newer than the 0.2 of this Maruvan: update maruvan
+disabled   strategy example.forum (maruvan-forum): written for plugin API 0.9, newer than the 0.2 of this Maruvan: update maruvan
 ```
 
 | Option | Meaning |
 |---|---|
-| `--json` | `plugin_api`, `plugin_api_oldest`, `plugins` (`group`, `name`, `distribution` with `name`, `version`, `author`, `license`, `url`, `plugin_api`; for strategies also `id`, `version`, `requires`, `permissions`) and `disabled` (`group`, `name`, `distribution`, `reason`) |
+| `--json` | `plugin_api`, `plugin_api_oldest`, `plugins` (`group`, `name`, `distribution` with `name`, `version`, `author`, `license`, `url`, `plugin_api`; for strategies also `id`, `version`, `requires`, `permissions`; for normalizers `id`, `version`, `handles`) and `disabled` (`group`, `name`, `distribution`, `reason`) |
 
 A strategy gets only the kinds of credentials its `permissions` declare: `maruvan run` of a
 project that lists other kinds for it stops with exit code 2 (FR-PLG-04). Installing and

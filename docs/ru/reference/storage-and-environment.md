@@ -81,6 +81,7 @@ storage: /Volumes/Archive/maruvan
 ├── maruvan.db                             catalog: projects, captures, jobs (SQLite)
 ├── backups/                               daily copies of the catalog, the last 7
 ├── search/                                search index, built again when deleted
+├── normalized/                            entities rebuilt by `maruvan normalize`
 ├── trash/                                 deleted captures and projects, until emptied
 └── collections/
     └── <collection>/                      default: "default"
@@ -173,6 +174,14 @@ Maruvan, не открывается: команды, которым он нуж
 **Planned (0.2):** полное устройство из [спецификации](../../02-technical-specification.md)
 (раздел 9.1) добавляет общие `blobs/` для дедупликации между снимками. См.
 [дорожную карту](../roadmap.md).
+
+`normalized/` хранит сущности, которые заново построил
+[`maruvan normalize`](cli.md#maruvan-normalize) (версия 0.2 в разработке,
+[ADR-0036](../../adr/0036-normalizers.md)): в папке `<идентификатор снимка>/` лежат
+`entities.jsonl.gz` и `maruvan-normalized.json`, где названы нормализатор и версия Maruvan.
+Папка есть только у снимков, чьи сущности отличаются от сущностей пакета. При её удалении
+ничего не теряется: снова действуют сущности пакета, а команда может построить остальные.
+`maruvan trash empty` удаляет её вместе со снимком.
 
 `trash/` хранит удалённые снимки и проекты (версия 0.2 в разработке, FR-STO-09): каждый
 в папке `<время удаления>-<id>/` с `maruvan-trash.json` и перенесённой папкой как она была.

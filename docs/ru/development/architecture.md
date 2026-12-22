@@ -61,10 +61,11 @@ flowchart TB
 | `secretstore.py` | Секреты учётных данных в хранилище секретов операционной системы, через библиотеку `keyring` ([ADR-0034](../../adr/0034-os-keyring.md)) |
 | `events.py` | `Emitter` событий хода работы и событий задания (схема `event`) |
 | `describe.py` | Документ `maruvan describe --json` |
-| `registry.py` | Поиск стратегий, детекторов и хуков обхода по точкам входа |
-| `plugin_api.py` | API плагинов: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `CrawlHook` |
+| `registry.py` | Поиск стратегий, детекторов, нормализаторов и хуков обхода по точкам входа |
+| `plugin_api.py` | API плагинов: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `Normalizer`, `CrawlHook` |
 | `package_import.py` | `maruvan import`: пакеты с другого компьютера проверяются и попадают в проект с их идентификатором |
 | `export.py` | Поиск снимков и их экспорт в WACZ, BagIt ZIP, JSON Lines или CSV; предупреждения о персональных данных |
+| `normalize.py`, `rebuilt.py` | `maruvan normalize`: нормализатор строит сущности заново из исходного слоя (`CaptureReader`), они лежат рядом с пакетом с прежними идентификаторами; все читают их через `rebuilt.entities_path` ([ADR-0036](../../adr/0036-normalizers.md)) |
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |
 | `crawlstate.py` | Чтение очереди обхода идущего или прерванного снимка (`maruvan captures queue`) |
@@ -133,6 +134,7 @@ flowchart TB
 |---|---|---|
 | `maruvan.strategies` | Классы стратегий | `file.http`, `web.site.http`, `wiki.mediawiki.api`, … |
 | `maruvan.detectors` | Классы детекторов | `file`, `wordpress`, `wiki`, `telegram`, `web`, … |
+| `maruvan.normalizers` | Классы нормализаторов, которые строят сущности из исходного слоя (`maruvan normalize`) | `web_site`, `wiki`, `telegram_preview`, `telegram_mtproto`, `wordpress` |
 | `maruvan.ignore_sets` | Именованные наборы шаблонов URL для `web.site.http` (параметр `ignore_sets`) | Встроены как файлы YAML в `maruvan_strategies/ignore_sets/` |
 | `maruvan.crawl_hooks` | Подклассы `CrawlHook` для `web.site.http` (параметр `hooks`) | — |
 | `maruvan.tools` | Объекты `ToolSpec` внешних инструментов, которые стратегии запускают отдельными программами | `readpst`, `wparc`, `ydiskarc` в `maruvan_strategies/external_tools.py` |

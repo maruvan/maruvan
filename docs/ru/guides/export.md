@@ -116,7 +116,9 @@ maruvan export example-news --format jsonl -o example-news.jsonl
 Это распакованный `data/normalized/entities.jsonl.gz`: по одной сущности в строке —
 страницы, файлы, папки, сообщения, медиафайлы, в зависимости от стратегии. Сущности
 соответствуют JSON Schema `entity`; см. [машинный интерфейс](../reference/machine-interface.md)
-и [пакет снимка](../concepts/capture-package.md).
+и [пакет снимка](../concepts/capture-package.md). Если сущности снимка заново построил
+[`maruvan normalize`](../reference/cli.md#maruvan-normalize), экспорт `jsonl`, `csv` и `html`
+берёт их, а `bagit` упаковывает снимок таким, каким он был сделан.
 
 ## CSV
 

@@ -32,8 +32,9 @@ from .catalog.db import utc_now
 from .errors import MaruvanError, Unavailable
 from .exitcodes import ExitCode
 from .export import MANIFEST
+from .ids import CAPTURE_ID
 from .storage import Storage
-from .verify import CAPTURE_ID, VerifyReport, all_captures, verify_capture
+from .verify import VerifyReport, all_captures, verify_capture
 
 MAX_AGE_DAYS = 30
 """Days between two checks of a capture by default: monthly."""

@@ -33,7 +33,7 @@ from maruvan_core.context import JobContext
 from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import REDIRECT_STATUSES, Captured, describe_error
-from maruvan_core.ids import new_id
+from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import ResourceCandidate, RunOutput
 from maruvan_core.units import parse_duration
@@ -41,6 +41,7 @@ from maruvan_core.warc import mask_url, response_header_fields
 
 from ..file_http import safe_filename, store_body
 from ..htmlparse import parse_html
+from .entities import wiki_entities
 
 PayloadPolicy = Literal["auto", "files-only", "warc-only", "both"]
 MAX_RESPONSE_BYTES = 256_000_000
@@ -48,8 +49,6 @@ MAX_REDIRECTS = 5
 MAX_FAILURES = 5
 """Consecutive failed requests after which the capture stops as partial."""
 DEFAULT_RPS = 2.0
-MAX_TEXT = 1_000_000
-"""Longest ``text`` of a page entity; the full source stays in ``revisions.jsonl.gz``."""
 
 
 class WikiOptions(BaseModel):
@@ -838,131 +837,38 @@ class WikiCapture:
     # --- outputs ------------------------------------------------------------------------------
 
     def _write(self, package: PackageWriter, state: WikiState) -> list[dict[str, Any]]:
+        """Write the files of ``data/wiki/`` and build the entities from them."""
         site_path = package.path("wiki/site.json")
         site_path.write_text(
             json.dumps(self.site, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
         package.register("wiki/site.json", "raw", "application/json")
-        entities: list[dict[str, Any]] = []
-        page_entities: dict[str, str] = {}
         pages_path = package.path("wiki/pages.jsonl")
         revisions_path = package.path("wiki/revisions.jsonl.gz")
         with (
             pages_path.open("w", encoding="utf-8") as pages,
             gzip.open(revisions_path, "wt", encoding="utf-8") as revisions,
         ):
-            for line, (key, row) in enumerate(state.page_rows(), start=1):
-                saved = state.revisions(key)
-                for rev in saved:
+            for key, row in state.page_rows():
+                for rev in state.revisions(key):
                     revisions.write(json.dumps(rev, ensure_ascii=False) + "\n")
                 pages.write(json.dumps(row, ensure_ascii=False) + "\n")
-                if row.get("status", "ok") == "ok":
-                    entity = self._page_entity(key, row, saved, line)
-                    page_entities[key] = entity["id"]
-                    entities.append(entity)
         package.register("wiki/pages.jsonl", "raw", "application/jsonl")
         package.register("wiki/revisions.jsonl.gz", "raw", "application/gzip")
         files_path = package.path("wiki/files.jsonl")
         with files_path.open("w", encoding="utf-8") as files:
-            for line, (_key, page, row) in enumerate(state.file_rows(), start=1):
+            for _key, _page, row in state.file_rows():
                 files.write(json.dumps(row, ensure_ascii=False) + "\n")
-                if row.get("status") == "saved" or row.get("path"):
-                    entities.append(self._file_entity(row, page_entities.get(page or ""), line))
         package.register("wiki/files.jsonl", "raw", "application/jsonl")
         self.write_native(package, state)
-        return entities
+        capture = CaptureReader.running(self.ctx, self.candidate.canonical_url)
+        return list(wiki_entities(capture, self.platform, self.page_text))
 
-    def _page_entity(
-        self, key: str, row: dict[str, Any], revisions: list[dict[str, Any]], line: int
-    ) -> dict[str, Any]:
-        latest = revisions[-1] if revisions else {}
-        content = latest.get("content")
-        text = self.page_text(row, content if isinstance(content, str) else None)
-        digest_source = content or json.dumps(row, sort_keys=True, ensure_ascii=False)
-        author = latest.get("author") or None
-        return {
-            "id": new_id("ent"),
-            "project_id": self.ctx.project_id,
-            "kind": "page",
-            "platform": self.platform,
-            "native_id": key,
-            "url": row.get("url"),
-            "parent_id": None,
-            "author": {"native_id": author.get("id"), "name": author.get("name")}
-            if isinstance(author, dict)
-            else None,
-            "created_at": row.get("created_at"),
-            "edited_at": row.get("edited_at") or latest.get("timestamp"),
-            "title": row.get("title"),
-            "text": text[:MAX_TEXT] if text else None,
-            "lang": row.get("lang") or self.site.get("lang"),
-            "extra": {
-                k: v
-                for k, v in row.items()
-                if k not in ("key", "title", "url", "created_at", "edited_at", "lang", "status")
-            },
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": "data/wiki/pages.jsonl",
-                "locator": f"line:{line}",
-            },
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": "sha256:" + hashlib.sha256(digest_source.encode("utf-8")).hexdigest(),
-        }
-
-    def entity_text(self, content: str) -> str:
-        """Text of a page for search; markup engines may strip their syntax."""
-        return content
-
-    def page_text(self, row: dict[str, Any], content: str | None) -> str | None:
-        """Text of the page entity: its latest source by default."""
-        return self.entity_text(content) if content else None
-
-    def _file_entity(self, row: dict[str, Any], parent: str | None, line: int) -> dict[str, Any]:
-        file_info = None
-        if row.get("path"):
-            file_info = {
-                "path": row["path"],
-                "size": int(row["size"]),
-                "mime": row.get("mime"),
-                "sha256": row["sha256"],
-                "source_checksums": row.get("source_checksums") or {},
-                "checksum_match": row.get("checksum_match"),
-            }
-        author = row.get("author")
-        digest = (
-            row.get("sha256")
-            or hashlib.sha256(json.dumps(row, sort_keys=True).encode("utf-8")).hexdigest()
-        )
-        return {
-            "id": new_id("ent"),
-            "project_id": self.ctx.project_id,
-            "kind": "file",
-            "platform": self.platform,
-            "native_id": str(row["key"]),
-            "url": row.get("url"),
-            "parent_id": parent,
-            "author": {"native_id": None, "name": str(author)} if author else None,
-            "created_at": row.get("timestamp"),
-            "title": row.get("name"),
-            "file": file_info,
-            "extra": {
-                k: v
-                for k, v in row.items()
-                if k in ("status", "payload_policy", "listed_size", "listed_mime", "extra")
-            },
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": "data/wiki/files.jsonl",
-                "locator": f"line:{line}",
-            },
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": f"sha256:{digest}",
-        }
+    @staticmethod
+    def page_text(row: dict[str, Any], content: str | None) -> str | None:
+        """Text of the page entity: its latest source by default. Markup engines may strip
+        their syntax."""
+        return content or None
 
     def _output(
         self, state: WikiState, entities: list[dict[str, Any]], stop: str | None

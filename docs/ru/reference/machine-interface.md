@@ -36,6 +36,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `maruvan run DIR --json` | `exit_code` и `runs`: по одному результату `run FILE` на проект, с его `path`. Выше порогов подтверждения без `--yes`: код выхода 2 с `message`, `projects`, `estimate`, `plans` |
 | `maruvan captures show CAPTURE --json` | Манифест снимка, схема `manifest` |
 | `maruvan verify TARGET --json` | `valid` и для каждого снимка `path`, `capture_id`, `valid`, `files`, `bytes`, `problems`; с `--due` ещё `job_id` |
+| `maruvan normalize TARGET --json` | `dry_run` и для каждого снимка `capture_id`, `path`, `strategy`, `normalizer`, `status`, `entities`, `added`, `removed`, `changed`, `message` |
 | `maruvan project export NAME --json` | `path`, `name`, `collection`, `id` и `text` без `--output` |
 | `maruvan project import PATH --json` | `storage` и для каждого файла `path`, `valid`, `problems`, `conflict`, `project` |
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (предупреждения о персональных данных) |

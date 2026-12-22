@@ -1,4 +1,4 @@
-"""Discovery of strategies, detectors and crawl hooks installed as plugins.
+"""Discovery of strategies, detectors, normalizers and crawl hooks installed as plugins.
 
 Each plugin is checked against the plugin API of this Maruvan (FR-PLG-02): one written for
 an API this Maruvan does not support is left out with the reason, which ``maruvan plugins
@@ -17,9 +17,11 @@ from typing import Any, cast
 from .plugin_api import (
     CRAWL_HOOK_ENTRY_POINT_GROUP,
     DETECTOR_ENTRY_POINT_GROUP,
+    NORMALIZER_ENTRY_POINT_GROUP,
     STRATEGY_ENTRY_POINT_GROUP,
     CrawlHook,
     Detector,
+    Normalizer,
     Strategy,
     plugin_api_problem,
 )
@@ -27,6 +29,7 @@ from .plugin_api import (
 PLUGIN_GROUPS = (
     STRATEGY_ENTRY_POINT_GROUP,
     DETECTOR_ENTRY_POINT_GROUP,
+    NORMALIZER_ENTRY_POINT_GROUP,
     CRAWL_HOOK_ENTRY_POINT_GROUP,
 )
 
@@ -172,6 +175,10 @@ def _looks_like_detector(cls: type) -> bool:
     return all(hasattr(cls, n) for n in ("id", "priority", "generic", "match_url", "probe"))
 
 
+def _looks_like_normalizer(cls: type) -> bool:
+    return all(hasattr(cls, name) for name in ("id", "version", "handles", "normalize"))
+
+
 def _is_crawl_hook(cls: type) -> bool:
     return issubclass(cls, CrawlHook)
 
@@ -186,6 +193,19 @@ def discover_detectors() -> list[type[Detector]]:
         cls = cast("type[Detector]", item.obj)
         found.setdefault(cls.id, cls)
     return sorted(found.values(), key=lambda c: (-c.priority, c.id))
+
+
+def discover_normalizers() -> dict[str, type[Normalizer]]:
+    """The normalizer of each strategy that has one, by strategy id (FR-ENT-07)."""
+    found: dict[str, type[Normalizer]] = {}
+    for item in _load(NORMALIZER_ENTRY_POINT_GROUP, "normalizer class", _looks_like_normalizer):
+        if item.problem is not None:
+            _warn(NORMALIZER_ENTRY_POINT_GROUP, item)
+            continue
+        cls = cast("type[Normalizer]", item.obj)
+        for strategy in cls.handles:
+            found.setdefault(strategy, cls)
+    return found
 
 
 def discover_crawl_hooks() -> dict[str, type[CrawlHook]]:
@@ -207,6 +227,7 @@ def plugin_report() -> tuple[list[dict[str, Any]], list[DisabledPlugin]]:
     checks = {
         STRATEGY_ENTRY_POINT_GROUP: ("strategy class", _looks_like_strategy),
         DETECTOR_ENTRY_POINT_GROUP: ("detector class", _looks_like_detector),
+        NORMALIZER_ENTRY_POINT_GROUP: ("normalizer class", _looks_like_normalizer),
         CRAWL_HOOK_ENTRY_POINT_GROUP: ("CrawlHook subclass", _is_crawl_hook),
     }
     enabled: list[dict[str, Any]] = []
@@ -229,5 +250,9 @@ def plugin_report() -> tuple[list[dict[str, Any]], list[DisabledPlugin]]:
                 document["version"] = item.obj.version
                 document["requires"] = list(item.obj.requires)
                 document["permissions"] = sorted(permissions_of(item.obj))
+            if group == NORMALIZER_ENTRY_POINT_GROUP:
+                document["id"] = item.obj.id
+                document["version"] = item.obj.version
+                document["handles"] = sorted(item.obj.handles)
             enabled.append(document)
     return enabled, disabled

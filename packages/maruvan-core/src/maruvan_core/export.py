@@ -21,10 +21,10 @@ from ruamel.yaml.error import YAMLError
 
 from .errors import UsageError
 from .package import is_companion
+from .rebuilt import PACKAGE_ENTITIES, entities_path, rebuilt_info
 from .storage import Storage, read_id
 
 MANIFEST = "maruvan.json"
-ENTITIES = "data/normalized/entities.jsonl.gz"
 WACZ_REQUIRED = ("datapackage.json", "pages/pages.jsonl")
 STORED_PREFIXES = ("archive/", "indexes/")
 EXPORT_FORMATS = ("wacz", "bagit", "jsonl", "csv", "html")
@@ -102,6 +102,7 @@ def capture_summary(path: Path) -> dict[str, Any]:
         }
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     stats = manifest.get("stats", {})
+    rebuilt = rebuilt_info(path)
     return {
         "capture_id": manifest["capture_id"],
         "path": str(path),
@@ -112,6 +113,16 @@ def capture_summary(path: Path) -> dict[str, Any]:
         "bytes": sum(a["bytes"] for a in manifest.get("artifacts", [])),
         "entities": stats.get("entities", {}),
         "has_web": (path / "data" / "web" / "datapackage.json").exists(),
+        # entities made again by `maruvan normalize`, and by which Maruvan (ADR-0036)
+        **(
+            {
+                "normalized": {
+                    key: rebuilt.get(key) for key in ("created_at", "maruvan_version", "entities")
+                }
+            }
+            if rebuilt is not None
+            else {}
+        ),
     }
 
 
@@ -225,7 +236,8 @@ def export_wacz(capture: Path, output: Path) -> Path:
 
 
 def export_bagit(capture: Path, output: Path) -> Path:
-    """The whole BagIt bag in one ZIP with a single top-level directory."""
+    """The whole BagIt bag in one ZIP with a single top-level directory: the package as the
+    capture made it, without rebuilt entities."""
     from .verify import payload_paths
 
     listed = payload_paths(capture)
@@ -290,9 +302,10 @@ def _cell(value: Any) -> str:
     return str(value)
 
 
-def iter_entities(capture: Path) -> Iterator[dict[str, Any]]:
-    """Normalized entities of a capture, read as a stream."""
-    source = _entities_file(capture)
+def iter_entities(capture: Path, *, original: bool = False) -> Iterator[dict[str, Any]]:
+    """Normalized entities of a capture, read as a stream: those that ``maruvan normalize``
+    rebuilt when there are any (:mod:`.rebuilt`), always the package's with ``original``."""
+    source = capture / PACKAGE_ENTITIES if original else _entities_file(capture)
 
     def read() -> Iterator[dict[str, Any]]:
         with gzip.open(source, "rt", encoding="utf-8") as fh:
@@ -304,11 +317,11 @@ def iter_entities(capture: Path) -> Iterator[dict[str, Any]]:
 
 
 def has_entities(capture: Path) -> bool:
-    return (capture / ENTITIES).exists()
+    return entities_path(capture).exists()
 
 
 def _entities_file(capture: Path) -> Path:
-    source = capture / ENTITIES
+    source = entities_path(capture)
     if not source.exists():
         raise UsageError(f"{capture.name} has no normalized entities")
     return source

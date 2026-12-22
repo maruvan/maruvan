@@ -472,8 +472,9 @@ class ConfluenceCapture(WikiCapture):
             )
         return comments
 
-    def entity_text(self, content: str) -> str:
-        return plain_text(content)
+    @staticmethod
+    def page_text(row: dict[str, Any], content: str | None) -> str | None:
+        return plain_text(content) if content else None
 
     def file_target(self, item: FileItem) -> str:
         return file_path(

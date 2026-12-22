@@ -324,11 +324,11 @@ erDiagram
 |---|---|---|---|
 | FR-ENT-01 | Каждая стратегия строит сущности из данных снимка и пишет их в пакет вместе с исходным слоем | M | 0.1 |
 | FR-ENT-02 | Каждая сущность должна ссылаться на исходные данные (`raw_ref`): артефакт и локатор (номер строки JSONL, WARC-Record-ID, путь файла) | M | 0.1 |
-| FR-ENT-03 | Нормализация должна быть перезапускаемой. Повторный запуск даёт тот же результат. В 0.1 сущности строятся во время снимка (FR-ENT-01) | M | 0.2 |
+| FR-ENT-03 | Нормализация должна быть перезапускаемой. Повторный запуск даёт тот же результат. В 0.1 сущности строятся во время снимка (FR-ENT-01). В 0.2 их строит заново `maruvan normalize`: пакет не меняется, отличия лежат в `<хранилище>/normalized/<capture_id>/`, сущности сохраняют идентификаторы ([ADR-0036](adr/0036-normalizers.md)) | M | 0.2 |
 | FR-ENT-04 | HTML из источников должен проходить санитизацию по белому списку перед сохранением в `content_html` | M | 0.1 |
 | FR-ENT-05 | Ссылки на медиа внутри `content_html` должны переписываться на локальные копии, если они сохранены | M | 0.1 |
 | FR-ENT-06 | Специфичные поля платформы хранятся в `extra` без потерь | M | 0.1 |
-| FR-ENT-07 | Каждая стратегия имеет нормализатор, который строит сущности из исходного слоя снимка без повторной загрузки (точка входа `maruvan.normalizers`) | M | 0.2 |
+| FR-ENT-07 | Каждая стратегия имеет нормализатор, который строит сущности из исходного слоя снимка без повторной загрузки (точка входа `maruvan.normalizers`). Сделано для `web.site.http`, `wiki.*`, `telegram.*` и `cms.wordpress.api`; остальные встроенные стратегии — второй проход ([ADR-0036](adr/0036-normalizers.md)) | M | 0.2 |
 | FR-ENT-08 | Манифест называет формат каждого файла, который не определяется типом MIME: поле `schema` артефакта — `urn:maruvan:schema:…` (JSON Schema в `maruvan-schemas`), `urn:maruvan:format:…` (формат описан в документации) или URL внешней спецификации. У `normalized/entities.jsonl.gz` — версия схемы сущности и `extra_schema`. Версия манифеста 1.1 ([ADR-0024](adr/0024-data-schemas.md)) | M | 0.1 |
 | FR-ENT-09 | Стратегия объявляет `produces`: виды сущностей, `platform`, схему `extra` (по определению на вид сущности) и форматы исходных файлов. `describe` выдаёт `produces`, схемы `extra` встроенных стратегий публикуются в `maruvan-schemas`. Тесты сверяют каждый снимок с объявлением ([ADR-0024](adr/0024-data-schemas.md)) | M | 0.1 |
 
@@ -664,6 +664,7 @@ stateDiagram-v2
 ├── maruvan.db                       # каталог (SQLite, WAL)
 ├── backups/                         # резервные копии каталога
 ├── search/                          # поисковый индекс (перестраиваемый)
+├── normalized/<capture-id>/         # сущности, построенные заново (FR-ENT-03, 0.2)
 ├── collections/
 │   └── <collection-slug>/
 │       ├── collection.yaml
@@ -1063,6 +1064,7 @@ maruvan export PROJECT|CAPTURE_ID --format wacz|bagit|jsonl|csv|html [--no-files
                                   [--profile ruarxive] -o PATH
 maruvan import PATH
 maruvan verify [--all | PROJECT | CAPTURE_ID]
+maruvan normalize [--all | PROJECT | CAPTURE_ID] [--dry-run]   # 0.2 (FR-ENT-03, FR-ENT-07)
 maruvan reindex [--search-only]            # 0.2 (FR-STO-08)
 maruvan search QUERY [--project P] [--collection C]   # 0.2 (FR-SRCH-01)
 maruvan view PROJECT|CAPTURE_ID           # локальный просмотр (FR-EXP-11)
@@ -1632,9 +1634,11 @@ class Strategy(Protocol):
 
 class Normalizer(Protocol):
     id: ClassVar[str]
-    handles: ClassVar[set[str]]    # id стратегий
+    version: ClassVar[str]
+    handles: ClassVar[frozenset[str]]    # id стратегий
 
-    def normalize(self, capture: "CaptureReader") -> Iterator["Entity"]: ...
+    def normalize(self, capture: "CaptureReader") -> Iterator["Entity"]:
+        """Без запросов; идентификаторы — из capture.ids (FR-ENT-03)."""
 
 
 class JobContext(Protocol):

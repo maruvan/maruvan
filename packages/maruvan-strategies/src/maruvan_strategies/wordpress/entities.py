@@ -1,9 +1,9 @@
 """Entities of a WordPress capture, built from the native output of wparc (FR-ENT-01…06).
 
-The normalizer reads ``data/raw/wparc/<domain>/data/*.jsonl`` and nothing else: no request
-goes to the site, and running it again gives the same entities (FR-ENT-03), since entity
-ids are derived from the capture and the WordPress ids. Each entity points to its JSONL
-line (``raw_ref``, FR-ENT-02).
+They come from ``data/raw/wparc/<domain>/data/*.jsonl`` and nothing else, during the capture
+and later in ``maruvan normalize`` (FR-ENT-07): no request goes to the site, and doing it
+again gives the same entities (FR-ENT-03). Each entity points to its JSONL line
+(``raw_ref``, FR-ENT-02).
 
 - ``wp_v2_posts`` → ``post``, ``wp_v2_pages`` → ``page``, ``wp_v2_media`` → ``media``
   (with the saved file), ``wp_v2_comments`` → ``comment``, ``wp_v2_users`` → ``account``,
@@ -23,11 +23,15 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
+from maruvan_core.errors import MaruvanError
+from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import sha256_file
+from maruvan_core.plugin_api import PLUGIN_API_VERSION
 
 from .content import MediaIndex, media_path, plain, render
+from .wparc import Site
 
 KINDS = ("account", "taxonomy", "media", "page", "post", "comment")
 FILES = {
@@ -45,19 +49,7 @@ PRIVATE_FIELDS = frozenset(
 )
 """Fields of the ``edit`` context (editors only): never copied into entities."""
 API_FIELDS = frozenset({"_links", "_embedded"})
-_CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$")
-
-
-def entity_id(capture_id: str, kind: str, native_id: str) -> str:
-    """A stable ``ent_`` id: the same record of the same capture always gets the same id."""
-    digest = hashlib.sha256(f"{capture_id}\0{kind}\0{native_id}".encode()).digest()
-    value = int.from_bytes(digest[:16], "big")  # 128 bits, as a ULID
-    chars = []
-    for _ in range(26):
-        chars.append(_CROCKFORD[value & 31])
-        value >>= 5
-    return "ent_" + "".join(reversed(chars))
 
 
 def utc(value: Any) -> str | None:
@@ -86,18 +78,27 @@ class SavedFile:
     sha256: str
 
 
+class WordPressNormalizer:
+    """``cms.wordpress.api``: the REST API records in the native output of wparc."""
+
+    id: ClassVar[str] = "wordpress"
+    version: ClassVar[str] = "1.0"
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    handles: ClassVar[frozenset[str]] = frozenset({"cms.wordpress.api"})
+
+    def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
+        records = WordPressEntities(capture, Site.from_url(capture.url))
+        if not records.data_dir.is_dir():
+            raise MaruvanError(f"{records.artifact_dir} is not in the package")
+        yield from records.entities()
+
+
 @dataclass
-class Normalizer:
+class WordPressEntities:
     """Entities of one capture from the JSONL files wparc wrote."""
 
-    data_dir: Path
-    """``data/raw/wparc/<domain>/data``."""
-    package_data: Path
-    """``data/`` of the package: saved media lie under ``files/``."""
-    project_id: str
-    capture_id: str
-    site: str
-    """The site root, to resolve relative links."""
+    capture: CaptureReader
+    site: Site
     counts: dict[str, int] = field(default_factory=dict)
     skipped_lines: int = 0
     media: MediaIndex = field(default_factory=MediaIndex)
@@ -107,7 +108,16 @@ class Normalizer:
 
     @property
     def artifact_dir(self) -> str:
-        return "data/" + self.data_dir.relative_to(self.package_data).as_posix()
+        return f"data/raw/wparc/{self.site.host}/data"
+
+    @property
+    def data_dir(self) -> Path:
+        return self.capture.data / "raw" / "wparc" / self.site.host / "data"
+
+    @property
+    def root(self) -> str:
+        """The site root, to resolve relative links."""
+        return self.site.origin + "/"
 
     # -- first pass: what other records refer to --------------------------------------------
 
@@ -125,7 +135,7 @@ class Normalizer:
         rel = media_path(url) if isinstance(url, str) else None
         if rel is None or not isinstance(url, str):
             return
-        local = self.package_data / rel
+        local = self.capture.data / rel
         if not local.is_file() or local.is_symlink():
             return
         media_id = _int(item.get("id"))
@@ -166,15 +176,15 @@ class Normalizer:
                     continue
                 seen.add(entity["native_id"])
                 entity["raw_ref"] = {
-                    "capture_id": self.capture_id,
+                    "capture_id": self.capture.capture_id,
                     "artifact": artifact,
                     "locator": f"line:{line_no}",
                 }
                 entity.update(
-                    project_id=self.project_id,
+                    project_id=self.capture.project_id,
                     platform="wordpress",
-                    first_seen_capture_id=self.capture_id,
-                    last_seen_capture_id=self.capture_id,
+                    first_seen_capture_id=self.capture.capture_id,
+                    last_seen_capture_id=self.capture.capture_id,
                     deleted_detected_at=None,
                     content_hash="sha256:"
                     + hashlib.sha256(
@@ -203,7 +213,7 @@ class Normalizer:
                         yield artifact, line_no, item
 
     def _id(self, kind: str, native_id: str) -> str:
-        return entity_id(self.capture_id, kind, native_id)
+        return self.capture.ids.of(kind, native_id)
 
     def _post_ref(self, post_id: int) -> str | None:
         """The entity of a post, a page or a media file by its WordPress id."""
@@ -253,7 +263,7 @@ class Normalizer:
         content = item.get("content")
         protected = isinstance(content, dict) and bool(content.get("protected"))
         if not protected:
-            body = render(rendered(content), base=entity["url"] or self.site, media=self.media)
+            body = render(rendered(content), base=entity["url"] or self.root, media=self.media)
             entity["content_html"] = body.html or None
             entity["text"] = body.text or None
         created = utc(item.get("date_gmt"))
@@ -325,7 +335,7 @@ class Normalizer:
         native = str(_int(item["id"]))
         entity = self._base(kind, native, item)
         body = render(
-            rendered(item.get("content")), base=entity["url"] or self.site, media=self.media
+            rendered(item.get("content")), base=entity["url"] or self.root, media=self.media
         )
         post = _int(item.get("post"))
         parent = _int(item.get("parent"))
@@ -371,4 +381,12 @@ class Normalizer:
         return entity
 
 
-__all__ = ["FILES", "KINDS", "PRIVATE_FIELDS", "Normalizer", "SavedFile", "entity_id", "utc"]
+__all__ = [
+    "FILES",
+    "KINDS",
+    "PRIVATE_FIELDS",
+    "SavedFile",
+    "WordPressEntities",
+    "WordPressNormalizer",
+    "utc",
+]

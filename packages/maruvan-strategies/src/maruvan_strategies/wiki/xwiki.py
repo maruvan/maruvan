@@ -325,7 +325,8 @@ class XWikiCapture(WikiCapture):
         }
         return PageResult(item.key, row, revisions, files)
 
-    def page_text(self, row: dict[str, Any], content: str | None) -> str | None:
+    @staticmethod
+    def page_text(row: dict[str, Any], content: str | None) -> str | None:
         """The source of the page, or the text of its objects when the page itself is empty."""
         if content and content.strip():
             return content

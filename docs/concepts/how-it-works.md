@@ -173,8 +173,13 @@ A capture keeps data in two layers:
   downloaded files, API responses, mail messages as they were. It is never changed.
 - **The normalized layer** is a list of *entities*: pages, files, messages, folders,
   wiki pages and so on, in `data/normalized/entities.jsonl.gz`. Each entity points back to
-  its source record through `raw_ref`. Entities serve viewing and search and can always be
-  rebuilt from the source layer.
+  its source record through `raw_ref`. Entities serve viewing and search.
+
+Entities can be built again from the source layer, without a request to the source
+(development version of 0.2). When a new version of Maruvan reads pages or messages better,
+[`maruvan normalize`](../reference/cli.md#maruvan-normalize) brings this to the captures you
+already have. The package does not change: the new entities are kept beside it in the
+storage, and search and the exports use them.
 
 What exactly goes where: [the capture package](capture-package.md).
 
