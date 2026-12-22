@@ -265,7 +265,8 @@ An existing output file without `--force` is exit code 6.
 ## maruvan project import
 
 Add project files to the storage, keeping their `id`. On the other machine,
-`maruvan run` of the same file then adds a new capture to the same project.
+`maruvan run` of the same file then adds a new capture to the same project. Captures are not
+copied: [`maruvan import`](#maruvan-import) brings those.
 
 ```bash
 maruvan project import example-org.yaml --storage /mnt/archive
@@ -727,6 +728,43 @@ maruvan export example-org --format wacz -o example-org.wacz
 Before exporting a capture made with credentials, or an import of a personal archive
 (`import.mail`, `import.google.takeout`), the command warns that it may contain personal
 data of other people. What each format holds: [Export](../guides/export.md).
+
+## maruvan import
+
+Bring captures of another computer into the storage. New in the development version of 0.2
+(FR-IMP-06).
+
+```bash
+maruvan import example-org.zip
+maruvan import /media/usb/exports --storage ~/archive
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too) |
+| `--storage DIR` | Storage root; made when it does not exist |
+| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems` |
+
+A capture goes into the project with the same `id`, whatever that project is called here.
+Without such a project, one is made from the `project.yaml` of the package, the newest one
+when several packages are imported. The capture keeps its id and its files. A capture that
+is in the storage already is `present` and is not copied again.
+
+Every file is checked against the checksums of the package before the capture appears in the
+storage; a package that is damaged, or that has links or paths leading out of it, is refused
+and leaves nothing behind. Checksums show damage, not who made the package: read the project
+file of a package that somebody else gave you before you run it.
+
+Secrets in the addresses of a project are `<masked>` in its packages, so a project made from
+one may need them back; the command warns then. Running your own project file does it: it is
+the same project.
+
+Each package is imported or refused on its own. The exit code is 0 when all are in the
+storage, the common one when all failures share it, otherwise 1: 5 for a damaged package or
+a file that is not one, 6 when another project has the name (rename it with
+[`maruvan project rename`](#maruvan-project-rename)), the storage has another capture with
+the same id or the project runs now, 2 for a path without packages or too little disk space.
+WARC and WACZ files are not imported yet.
 
 ## maruvan cite
 

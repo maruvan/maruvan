@@ -84,7 +84,7 @@ from maruvan_core.drafts import (
 )
 from maruvan_core.errors import ConflictError, MaruvanError, Unavailable, UsageError
 from maruvan_core.events import Emitter, json_lines_sink, utc_now
-from maruvan_core.exitcodes import ExitCode
+from maruvan_core.exitcodes import ExitCode, combine
 from maruvan_core.export import (
     EXPORT_FORMATS,
     capture_summary,
@@ -99,6 +99,7 @@ from maruvan_core.export import (
 )
 from maruvan_core.linklists import read_links
 from maruvan_core.netconfig import check_proxy
+from maruvan_core.package_import import find_packages, import_package, newest_first
 from maruvan_core.plugin_api import OLDEST_PLUGIN_API, PLUGIN_API_VERSION
 from maruvan_core.project import (
     Problem,
@@ -1888,6 +1889,76 @@ def project_import(
         raise typer.Exit(int(ExitCode.INVALID))
     if any(item["conflict"] for item in items):
         raise typer.Exit(int(ExitCode.CONFLICT))
+
+
+@app.command("import")
+def import_command(
+    paths: Annotated[
+        list[Path],
+        typer.Argument(
+            help="Packages: ZIP files of `maruvan export --format bagit`, capture folders, or "
+            "folders with them."
+        ),
+    ],
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Bring capture packages of another computer into the storage (FR-IMP-06).
+
+    Each package is checked against its checksums before its capture appears in the storage.
+    It goes into the project with the same id; without one the project is made from the
+    package. A capture that is there already is skipped. Exit code 5 for a damaged package
+    or a file that is not one, 6 when another project has the name or the project runs now.
+    """
+    root = Storage(storage or default_storage_root())
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    items: list[dict[str, Any]] = []
+
+    def failed(source: Path, exc: MaruvanError) -> None:
+        items.append(
+            {
+                "source": str(source),
+                "state": "failed",
+                "exit_code": int(exc.exit_code),
+                "message": str(exc),
+                "problems": getattr(exc, "problems", []),
+            }
+        )
+        if not json_output:
+            typer.echo(str(exc), err=True)
+
+    def say(line: str) -> None:
+        typer.echo(line, err=True)
+
+    sources: list[Path] = []
+    for path in paths:
+        try:
+            sources += find_packages(path)
+        except MaruvanError as exc:
+            failed(path, exc)
+    for source in newest_first(sources):
+        try:
+            done = import_package(root, source, strategies, say=None if json_output else say)
+        except MaruvanError as exc:
+            failed(source, exc)
+            continue
+        items.append({**done.to_dict(), "exit_code": 0})
+        if not done.present:
+            _sync_catalog(root.root, project_dir=done.directory.parent.parent)
+        if json_output:
+            continue
+        where = f"{done.collection}/{done.project_name}"
+        if done.present:
+            typer.echo(f"already in {where}: {done.capture_id}")
+        else:
+            new = " (new project)" if done.new_project else ""
+            typer.echo(f"imported into {where}{new}: {done.capture_id}, {human_bytes(done.bytes)}")
+        for warning in done.warnings:
+            typer.echo(f"warning: {warning}", err=True)
+    code = combine(item["exit_code"] for item in items)
+    if json_output:
+        _print_json({"exit_code": code, "storage": str(root.root), "packages": items})
+    raise typer.Exit(code)
 
 
 @app.command("cite")

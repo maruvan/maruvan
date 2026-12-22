@@ -145,7 +145,9 @@ the package in a specific folder without the storage, add `--output DIR --no-reg
 NAME. To move a project to another storage or machine, write its file with
 `maruvan project export NAME -o FILE` and add it there with
 `maruvan project import FILE --json`; the project keeps its id, and the next run there adds
-a capture to the same project.
+a capture to the same project. To move a capture, write it with
+`maruvan export NAME --format bagit -o FILE.zip --json` and add it there with
+`maruvan import FILE.zip --json`; pass its `warnings` on.
 
 There is no command that lists projects. A registered project is found by the name it was
 created with (`maruvan captures list NAME --json`, `maruvan run NAME`), a project file by its

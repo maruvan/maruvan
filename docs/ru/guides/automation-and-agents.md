@@ -136,6 +136,10 @@ maruvan project export example-channel -o projects/example-channel.yaml
 maruvan project import projects/ --storage /srv/maruvan/storage
 ```
 
+Так переносятся только файлы проектов. Чтобы перенести и снимки, экспортируйте их
+с `--format bagit` и добавьте ZIP-файлы через
+[`maruvan import`](../reference/cli.md#maruvan-import).
+
 Время от времени проверяйте снимки, например после копирования хранилища на другой диск.
 `maruvan verify` завершается с кодом 5, если файл пропал или изменился:
 

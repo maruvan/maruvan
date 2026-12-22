@@ -193,6 +193,9 @@ use the fake tool of `tests/tool_fixture.py`, never real tools. `toolinstall.py`
 (FR-TOOL-03): `maruvan tools install|update` puts a tool with `distribution` and `pinned`
 into a uv environment `<tools>/<name>/<version>/` with `maruvan-install.json`, only after
 the user's yes (`--yes` without a terminal); tests use a fake uv through `MARUVAN_UV`.
+Import (`package_import.py`, FR-IMP-06): `maruvan import` copies a package (BagIt ZIP or
+capture folder) into `<storage>/.import-…`, treats everything in it as untrusted, verifies it
+and moves it into the project with the same id, or one made from its `project.yaml`.
 Export (`export.py`): WACZ, BagIt ZIP, entities as JSONL and CSV (`CSV_COLUMNS`), and the
 static HTML view in `view.py` (FR-EXP-05): pages from the entities through a temporary SQLite
 file, media copied under `data/` with package paths, no scripts and a CSP against requests.
