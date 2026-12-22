@@ -323,12 +323,18 @@ Raise the exceptions of `maruvan_core.errors`; the CLI maps them to exit codes:
 | `AccessDenied` | 4 `needs_access` — login or access needed |
 | `ConflictError` | 6 `conflict` |
 | `Blocked` | 7 `blocked` — the source rate limits or blocks |
+| `QuotaExceeded` | 7 `blocked` — the quota of an API is used up (a kind of `Blocked`, class `quota`) |
 | `Unavailable` | 8 `unavailable` — deleted, not found, closed |
 | `MaruvanError` | 1 `error` |
 
-An expected error (`MaruvanError` and subclasses) discards the capture. An interruption
-or an unexpected exception keeps the `.partial` capture of a `resumable` strategy for the
-next run.
+An expected error (`MaruvanError` and subclasses) discards the capture. `Blocked`, an
+interruption or an unexpected exception keeps the `.partial` capture of a `resumable`
+strategy for the next run. When the very first request is refused there is nothing to keep:
+set `nothing_saved` of the `Blocked` error.
+
+For a response 401, 403, 429 or 451 raise what `ctx.http.refusal(url, status)` returns: it
+tells a block from a missing login and suggests a proxy where one can help. When the API
+says in its answer which right is missing, raise `AccessDenied` with its words instead.
 
 ## Resumable strategies
 

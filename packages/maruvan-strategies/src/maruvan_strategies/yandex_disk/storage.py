@@ -194,7 +194,8 @@ class CloudYandexDiskPublic:
         opts = CloudYandexDiskPublicOptions.model_validate(options.model_dump())
         link = public_link(candidate.canonical_url)
         api = PublicApi(ctx, record=False)
-        doc = raise_for(await api.resource(link), link)
+        first = await api.resource(link)
+        doc = raise_for(first, link, proxied=ctx.http.proxied(first.url))
         warnings: list[str] = []
         if doc.get("type") != "dir":
             size = doc.get("size") if isinstance(doc.get("size"), int) else None
@@ -277,7 +278,7 @@ class YandexDiskCapture:
 
     async def _walk(self) -> Listing:
         first = await self.api.resource(self.link)
-        doc = raise_for(first, self.link)
+        doc = raise_for(first, self.link, proxied=self.ctx.http.proxied(first.url))
         root = root_entry(self.link, doc, first.record)
         root.entity_id = new_id("ent")
         listing = Listing(self.link, root.kind, [root])

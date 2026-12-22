@@ -22,10 +22,12 @@ Maruvan behaves like a careful visitor by default.
 - **Retry-After.** Responses 429, 500, 502, 503 and 504 are retried with a growing delay.
   A `Retry-After` header sets the delay; Maruvan waits at most 10 minutes. Each wait is
   reported as a `wait` event.
-- **Blocking.** When a source keeps answering 429, or a browser page shows only a bot check
-  (`cf-mitigated: challenge`), the run stops with exit code 7 (`blocked`) instead of
-  pushing harder. `web.site.http` is the exception for single URLs: it retries them later,
-  records the final answer and goes on with the crawl.
+- **Blocking.** When a source keeps answering 429, refuses with 403 or 451, or a browser
+  page shows only a bot check (`cf-mitigated: challenge`), the run stops with exit code 7
+  (`blocked`) instead of pushing harder. `web.site.http` is the exception for single URLs: it
+  retries a 429 later, records the final answer and goes on with the crawl. When a site
+  refuses everything, the pages that opened before too, the crawl stops as well (development
+  version of 0.2).
 - **Limits.** Crawling strategies stop at limits of pages, bytes, files and time
   (`max_pages`, `max_bytes`, `max_duration` and others), and `--dry-run` shows the plan and
   estimate before anything is downloaded.
@@ -108,9 +110,11 @@ into `maruvan.json`, so a reader of the archive knows what was hidden.
 Maruvan does not bypass access control: no paywall circumvention, no CAPTCHA solving, no
 evasion of bot checks. Logins are the user's own: made by the user in a browser, or an
 application password the user created. If a source refuses access, the run stops with a
-clear exit code: 4 (`needs_access`) for 401 and 403, 7 (`blocked`) for rate limits and bot
+clear exit code: 4 (`needs_access`) for 401, a refused login or a right the source says is
+missing, 7 (`blocked`) for 403 without a reason, 451, rate limits, used-up quotas and bot
 checks, 8 (`unavailable`) for 404 and 410. `web.site.http` records such answers for single
-pages of a crawl and goes on.
+pages of a crawl and goes on. A message about a block suggests a proxy: Maruvan uses only one
+that you name, and never against a rate limit or a quota.
 
 Extensions cannot widen this either. Crawl hooks of `web.site.http` can narrow a crawl and
 suggest URLs, but suggested URLs still pass scope, `robots.txt`, ignore sets, trap guards

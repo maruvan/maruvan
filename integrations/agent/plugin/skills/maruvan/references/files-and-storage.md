@@ -72,7 +72,9 @@ ODT, ODS and ODP. Google Forms and Sites have no file to export: they are listed
   project lists `api_key:NAME` in `credentials`. Never write the key into the project,
   `--set`, a URL or an environment variable yourself.
 - Exit code 3 with "download quota": Google limits downloads of popular files for a day.
-  Tell the user to run the same command later; saved files are not fetched again.
+  Tell the user to run the same command later; saved files are not fetched again. Exit code
+  7 with `error_class` `quota`: the quota of the API key is used up. The capture is kept; the
+  same command goes on when the quota is back, within a day.
 - Items that ask to sign in, and files whose owner disabled downloads, are not saved:
   `logs/skipped.tsv` in the capture lists them with the reason. A start link that asks to
   sign in ends with exit code 4.

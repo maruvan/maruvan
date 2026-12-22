@@ -31,7 +31,7 @@ from maruvan_core.context import JobContext
 from maruvan_core.credentials import BROWSER_PROFILE, NAME_PATTERN, BrowserProfile
 from maruvan_core.errors import Blocked, MaruvanError, UsageError
 from maruvan_core.events import utc_now
-from maruvan_core.http import Captured, describe_error
+from maruvan_core.http import Captured, describe_error, proxy_hint
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
@@ -57,6 +57,7 @@ from .web_site_http import (
     ROBOTS_AGENT,
     SKIPPED_LOG_HEADER,
     HostLimiter,
+    robots_refusal,
 )
 
 if TYPE_CHECKING:
@@ -255,8 +256,11 @@ class WebPageBrowser:
         for url in capture.pages:
             await capture.robots.load(url)
             if not capture.robots.allowed(url):
+                error = capture.robots.refusal(url)
                 warnings.append(
                     f"robots.txt disallows {mask_url(url)} (save_disallowed_seeds: true to save it)"
+                    if error is None
+                    else str(error)
                 )
         browser_info: str | None = None
         try:
@@ -296,6 +300,8 @@ class Robots:
         network = capture.ctx.network or {}
         self.policy: str = network.get("robots_policy") or "pages"
         self._parsers: dict[str, RobotFileParser | None] = {}
+        self.refused: dict[str, int] = {}
+        """Origins that refuse their robots.txt itself, with the status (FR-JOB-15)."""
         self._lock = asyncio.Lock()
 
     @staticmethod
@@ -316,6 +322,7 @@ class Robots:
                 parser = RobotFileParser()
                 parser.parse(body.decode("utf-8", errors="replace").splitlines())
             elif status in (401, 403):
+                self.refused[origin] = status
                 parser = RobotFileParser()
                 parser.parse(["User-agent: *", "Disallow: /"])
             self._parsers[origin] = parser
@@ -323,6 +330,11 @@ class Robots:
             if delay:
                 host = urlsplit(url).netloc.lower()
                 self.capture.limiter.delays[host] = min(float(delay), MAX_CRAWL_DELAY)
+
+    def refusal(self, url: str) -> MaruvanError | None:
+        """The error when the site refuses its robots.txt itself (FR-JOB-15)."""
+        status = self.refused.get(self.origin(url))
+        return robots_refusal(self.capture.ctx.http, self.origin(url), status) if status else None
 
     def allowed(self, url: str) -> bool:
         if self.policy == "ignore":
@@ -854,6 +866,8 @@ class BrowserCapture:
             if not self.robots.allowed(url):
                 refused.append(url)
         if refused and not self.opts.save_disallowed_seeds:
+            if (error := self.robots.refusal(refused[0])) is not None:
+                raise error
             raise UsageError(
                 f"robots.txt disallows {', '.join(map(mask_url, refused))}; "
                 "set the strategy option "
@@ -897,13 +911,10 @@ class BrowserCapture:
             result.final_url = response.url
             result.status = response.status
             result.mime = _mime(_clean(await response.headers_array()))
-            if _blocked(response.status, await response.all_headers()):
+            if refusal := _blocked(response.status, await response.all_headers()):
                 result.blocked = True
-                result.error = f"bot check or rate limit (HTTP {response.status})"
-                self.ctx.events.warning(
-                    f"{mask_url(url)}: the site shows a bot check (HTTP {response.status}); "
-                    "Maruvan does not bypass protections (FR-AGT-07)"
-                )
+                result.error = refusal
+                self.ctx.events.warning(f"{mask_url(url)}: {refusal}")
                 await self.drain(DRAIN_TIMEOUT)
                 return result
             # a page whose scripts hang must not hang the capture: evaluate has no timeout
@@ -1073,7 +1084,10 @@ class BrowserCapture:
         if not saved:
             reasons = "; ".join(f"{mask_url(r.url)}: {r.error}" for r in results)
             if results and all(r.blocked for r in results):
-                raise Blocked(f"the site blocks the browser: {reasons}")
+                hint = proxy_hint(self.ctx.http.proxied(results[0].url))
+                if self.profile is not None:
+                    hint = f"check that the login of {self.profile.ref} has not ended, or {hint}"
+                raise Blocked(f"the site blocks the browser: {reasons}; {hint}")
             raise MaruvanError(f"no page could be loaded: {reasons}")
         index = WebIndex(package.data / "web")
         index.entries = self.entries
@@ -1263,9 +1277,20 @@ def _is_main_navigation(response: Response) -> bool:
         return False
 
 
-def _blocked(status: int, headers: dict[str, str]) -> bool:
-    """A bot check or a hard rate limit instead of the page."""
-    return status == 429 or headers.get("cf-mitigated", "").lower() == "challenge"
+def _blocked(status: int, headers: dict[str, str]) -> str | None:
+    """Why the answer is a refusal of this client instead of the page (FR-JOB-15)."""
+    if headers.get("cf-mitigated", "").lower() == "challenge":
+        return (
+            f"the site shows a bot check (HTTP {status}); "
+            "Maruvan does not bypass protections (FR-AGT-07)"
+        )
+    if status == 429:
+        return "the site limits requests (HTTP 429)"
+    if status == 451:
+        return "closed for legal reasons, often only in some countries (HTTP 451)"
+    if status == 403:
+        return "the site refuses it: it may block this network, or want a login (HTTP 403)"
+    return None
 
 
 def _phrase(status: int) -> str:

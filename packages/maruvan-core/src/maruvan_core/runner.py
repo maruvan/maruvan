@@ -134,11 +134,14 @@ class RunResult:
     """The job of the run in the catalog, or the queued job (ADR-0032)."""
     stopped_by_limit: dict[str, Any] | None = None
     """``option`` and ``value`` of the size limit that stopped the capture (FR-JOB-16)."""
+    error_class: str | None = None
+    """``MaruvanError.error_class`` of the error that ended the run (FR-JOB-15)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "exit_code": self.exit_code,
             "message": self.message,
+            "error_class": self.error_class,
             "job_id": self.job_id,
             "stopped_by_limit": self.stopped_by_limit,
             "capture": str(self.capture_dir) if self.capture_dir else None,
@@ -162,14 +165,16 @@ def run_project(request: RunRequest) -> RunResult:
                 result = _result_of(request, job, job_log, pacer)
             except StorageUnavailable as exc:
                 # its catalog is gone with it: the lease of the job runs out by itself
-                request.events.error(str(exc))
-                request.events.finished(int(exc.exit_code), "failed", str(exc))
-                return RunResult(int(exc.exit_code), str(exc), job_id=job.job_id)
+                return _failed(request.events, exc, job.job_id)
             except MaruvanError as exc:
-                request.events.error(str(exc))
-                request.events.finished(int(exc.exit_code), "failed", str(exc))
-                job.finish("failed", int(exc.exit_code), str(exc))
-                return RunResult(int(exc.exit_code), str(exc), job_id=job.job_id)
+                result = _failed(request.events, exc, job.job_id)
+                job.finish(
+                    "failed",
+                    result.exit_code,
+                    result.message,
+                    error={"class": exc.error_class, "message": str(exc)},
+                )
+                return result
             except KeyboardInterrupt:
                 job.finish("cancelled", CANCELLED_EXIT, "stopped before the end")
                 raise
@@ -178,7 +183,11 @@ def run_project(request: RunRequest) -> RunResult:
                     "failed",
                     int(ExitCode.ERROR),
                     f"unexpected error: {type(exc).__name__}",
-                    error={"type": type(exc).__name__, "message": str(exc)},
+                    error={
+                        "class": MaruvanError.error_class,
+                        "type": type(exc).__name__,
+                        "message": str(exc),
+                    },
                 )
                 raise
             job.finish_result(result)
@@ -190,6 +199,14 @@ def run_project(request: RunRequest) -> RunResult:
         if pacer is not None:
             pacer.close()
         job.close()
+
+
+def _failed(events: Emitter, exc: MaruvanError, job_id: str | None) -> RunResult:
+    """The result of a run that an expected error ended, with its events (FR-JOB-15)."""
+    code = int(exc.exit_code)
+    events.error(str(exc))
+    events.finished(code, "failed", str(exc), error_class=exc.error_class)
+    return RunResult(code, str(exc), job_id=job_id, error_class=exc.error_class)
 
 
 def _result_of(request: RunRequest, job: _Job, job_log: JobLog, pacer: HostPacer) -> RunResult:
@@ -723,6 +740,7 @@ async def _run(
                 keep = not isinstance(exc, MaruvanError) or isinstance(
                     exc, Blocked | ConnectionLost | StorageUnavailable
                 )
+                keep = keep and not (isinstance(exc, Blocked) and exc.nothing_saved)
                 discard = job.recorder is not None and job.recorder.stop_mode == "discard"
                 if "resumable" in cls.capabilities and keep and discard:
                     # FR-JOB-14: `jobs cancel --discard` sends what was saved to the trash

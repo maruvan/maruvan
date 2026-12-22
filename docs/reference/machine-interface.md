@@ -68,11 +68,11 @@ may be added; ignore the ones you do not know.
 | `warning` | Something to look at; the run goes on | `message` |
 | `error` | An item or the run failed | `message` |
 | `wait` | A pause: `Retry-After`, a lagging wiki database, a reconnect, low memory, a disk below its reserve (then also `state` `waiting`, and `running` when the capture goes on) | `seconds` (required) |
-| `blocked` | The source blocks requests or limits them hard. Reserved: the current strategies end such a run with exit code 7 instead | `message` |
+| `blocked` | The source blocks requests or limits them hard. Reserved: the current strategies end such a run with exit code 7 and the class `blocked` or `quota` instead | `message` |
 | `awaiting_input` | User input is needed. Reserved for interactive logins | `message` |
 | `state` | The job changed state | `state` (required): `queued`, `running`, `paused`, `waiting`, `awaiting_input`, `completed`, `partial`, `failed`, `cancelled` |
 | `log` | A log record: `info` milestones, `debug` details. A closed WARC segment comes as a `log` event with `data.warc_segment` (path, size, sha256) | `level`, `message`, `data` |
-| `finished` | The run ended | `exit_code` (required), `state` |
+| `finished` | The run ended. After an error, `data.error_class` names its [class](#classes-of-errors) (development version of 0.2) | `exit_code` (required), `state` |
 
 ### The job log in the package
 
@@ -98,15 +98,38 @@ The manifest lists the file with the role `log`.
 | 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback. A file download that broke off, or a crawl whose site stopped answering, keeps its `.partial` capture: run the same command again (for a site, when it answers) to continue it |
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
 | 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest. For `maruvan reindex`: some captures could not be read and are not in the search index (`errors`) | Inspect. The capture is finished: to get more, raise the limits and run again, which starts a new capture from the beginning. A `web.site.http` crawl with `continue_partial: true` takes what the capture saved instead of downloading it again. For `reindex`, fix or remove the captures listed and run it again |
-| 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
+| 4 | `needs_access` | Authorization or user input is needed: HTTP 401, a login that is refused, a right the source says is missing. Or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
 | 5 | `invalid` | Validation failed: a project file, or `verify` found a missing, changed or unlisted file | Fix the file; restore a damaged capture from a copy |
 | 6 | `conflict` | The project is already running, the stored copy differs from the external file, an output file exists, another process is changing the search index (`maruvan reindex`), or the storage is being moved | Wait, or use `--force`; for `reindex`, run it again later |
-| 7 | `blocked` | The source blocks requests or rate-limits hard. A resumable strategy keeps its `.partial` capture; other strategies keep nothing | Wait and run the same command again: a resumable capture continues where it stopped |
+| 7 | `blocked` | The source blocks requests or rate-limits hard: HTTP 403 without a reason, 451 (closed for legal reasons, often by country), 429 after the retries, a bot check. Or the quota of an API is used up. A resumable strategy keeps its `.partial` capture once something is saved; other strategies keep nothing | Wait and run the same command again: a resumable capture continues where it stopped. For 403 and 451, try [a proxy](../guides/websites.md#sites-that-block-your-network) you may use |
 | 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable. Or the storage is not there: its disk is not connected | For the storage: connect the disk and run the same command again |
 | 130 | — | Interrupted with Ctrl+C | Run the same command again to resume |
 
 The list (without 130) is also in `maruvan describe --json` under `exit_codes`. Code
 values are defined in `maruvan_core.exitcodes.ExitCode`.
+
+### Classes of errors
+
+A run that ends with an error also names its class, because one exit code covers several
+causes (development version of 0.2, FR-JOB-15). It is `error_class` in the result of
+`maruvan run --json`, `data.error_class` in the `finished` event and `error.class` of a job
+in `maruvan jobs show --json`:
+
+| Class | Exit code | Meaning |
+|---|---|---|
+| `usage` | 2 | A choice is needed, or an option is wrong |
+| `access` | 4 | A login, a right or a tool is missing |
+| `conflict` | 6 | The project runs already, or its stored copy differs |
+| `blocked` | 7 | The source refuses this network or limits its requests |
+| `quota` | 7 | The quota of an API key is used up. It comes back with time; a proxy does not help |
+| `unavailable` | 8 | The resource is gone, not found or closed |
+| `unreachable` | 8 | The source does not answer: DNS, the connection, the certificate |
+| `storage` | 8 | The storage is not there |
+| `network` | 1 | The connection broke in the middle of a download |
+| `error` | 1 | Anything else |
+
+`error_class` is `null` in the result of a run without an error. More classes may be added;
+go by the exit code for the ones you do not know.
 
 ## describe
 

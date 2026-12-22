@@ -23,7 +23,7 @@ The full contract is in the [machine interface reference](../reference/machine-i
 | 4 | `needs_access` | Authorization or user input is needed, or a required external tool is missing |
 | 5 | `invalid` | Validation failed: a project file, or a checksum such as `expected_sha256` |
 | 6 | `conflict` | The project is already running, or its stored copy was changed and differs |
-| 7 | `blocked` | The source blocks requests or rate limits hard. A resumable strategy keeps the `.partial` capture: run the same command later to continue. The others keep nothing |
+| 7 | `blocked` | The source blocks requests (HTTP 403 or 451, a bot check), rate limits hard, or the quota of an API is used up. A resumable strategy keeps the `.partial` capture: run the same command later to continue. The others keep nothing |
 | 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable; or the disk of the storage is not connected |
 
 A run stopped by Ctrl+C or `SIGTERM` exits with 130. A resumable strategy continues on the

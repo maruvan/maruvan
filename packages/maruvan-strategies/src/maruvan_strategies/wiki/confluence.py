@@ -17,7 +17,14 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
+from maruvan_core.errors import (
+    AccessDenied,
+    Blocked,
+    MaruvanError,
+    Unavailable,
+    Unreachable,
+    UsageError,
+)
 from maruvan_core.plugin_api import (
     PLUGIN_API_VERSION,
     Assessment,
@@ -200,7 +207,7 @@ class ConfluenceCapture(WikiCapture):
             probe = f"{base}/api/v2/spaces" if v2 else f"{base}/rest/api/space"
             try:
                 data = await self.api.get_json(probe, {"limit": 1})
-            except (AccessDenied, Unreachable):
+            except (AccessDenied, Blocked, Unreachable):
                 raise
             except MaruvanError:
                 continue

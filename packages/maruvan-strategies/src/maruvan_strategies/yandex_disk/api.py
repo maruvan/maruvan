@@ -19,7 +19,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 from maruvan_core.context import JobContext
 from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
-from maruvan_core.http import Captured
+from maruvan_core.http import Captured, refusal
 
 from ..detectors import _YANDEX_HOSTS
 
@@ -161,13 +161,15 @@ class PublicApi:
         return await self.get("resources", params)
 
 
-def raise_for(response: ApiResponse, link: str) -> dict[str, Any]:
+def raise_for(response: ApiResponse, link: str, *, proxied: bool = False) -> dict[str, Any]:
     """The document of a successful answer; otherwise the error of its class (FR-JOB-07)."""
     if response.status == 200 and response.document is not None:
         return response.document
     status = response.status
     if status == 200:
         raise MaruvanError(f"{link}: the API answered with something other than JSON")
+    if status == 451 or (status == 403 and response.document is None):
+        raise refusal(response.url, status, proxied=proxied)  # not an answer of the API
     if status in (401, 403):
         raise AccessDenied(
             f"{link}: the public API refuses access ({response.error}); the owner may have "

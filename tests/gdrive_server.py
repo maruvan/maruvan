@@ -89,6 +89,9 @@ class DriveConfig:
     extra: list[Node] = field(default_factory=list)
     page_size: int = 2
     rate_limit_once: bool = False
+    quota_after: int | None = None
+    """API calls left before every one answers 403 with ``quota_reason``."""
+    quota_reason: str = "dailyLimitExceeded"
     requests: list[str] = field(default_factory=list)
     headers: list[dict[str, str]] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -367,6 +370,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.config.rate_limit_once = False
             self.api_error(403, "userRateLimitExceeded", "User rate limit exceeded.")
             return
+        if self.config.quota_after is not None:
+            if self.config.quota_after <= 0:
+                self.api_error(403, self.config.quota_reason, "Quota exceeded.")
+                return
+            self.config.quota_after -= 1
         if rest == "files":
             self.api_list(query)
             return

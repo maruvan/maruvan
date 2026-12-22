@@ -31,14 +31,13 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field, model_validator
 from maruvan_core.context import JobContext
 from maruvan_core.errors import (
     AccessDenied,
-    Blocked,
     MaruvanError,
     Unavailable,
     Unreachable,
     UsageError,
 )
 from maruvan_core.events import utc_now
-from maruvan_core.http import REDIRECT_STATUSES, Captured, describe_error
+from maruvan_core.http import REDIRECT_STATUSES, REFUSALS, Captured, describe_error
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
@@ -489,8 +488,8 @@ class PreviewCapture:
         page = await self.fetch_text(cursor, "page")
         if page is None or page.status != 200:
             status = page.status if page is not None else 0
-            if status == 429:
-                raise Blocked(f"Telegram limits requests (HTTP 429 for {cursor}); retry later")
+            if status in REFUSALS:
+                raise self.ctx.http.refusal(cursor, status)  # the same command continues later
             if not self.state.count("messages"):
                 if page is None:
                     raise self._no_answer(cursor)

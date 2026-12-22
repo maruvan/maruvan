@@ -9,6 +9,10 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Classes of errors** (FR-JOB-15): the result of `maruvan run --json`, the `finished` event and
+  the job name the class of an error in `error_class`, such as `blocked`, `access` or `quota`,
+  because one exit code covers several causes. A used-up quota of a Google Drive API key is
+  `quota`: the run stops with exit code 7 and goes on from there when the quota is back.
 - **Rebuilding entities** (FR-ENT-03, FR-ENT-07, ADR-0036): `maruvan normalize` builds the
   entities of finished captures again from their raw files, without a request, so captures
   made by an older version gain from a better reading of pages, messages and posts. The
@@ -296,6 +300,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Changed
 
+- **A site that refuses a capture is a block** (FR-JOB-15): HTTP 403 without a reason and 451
+  end a run with exit code 7 and suggest a proxy. Before, a crawl saved the "access denied" page
+  as a complete capture, or said that `robots.txt` forbids the site, and `file.http` ended with
+  code 4 or 1. A crawl that a site starts to refuse halfway stops, keeps its queue and goes on
+  with the same command, later or through a proxy. 401, a refused login and a right the source
+  says is missing are still exit code 4.
 - **Application passwords and API keys go only to the sites the user named** (FR-AUTH-11,
   ADR-0033). **Action needed once for each secret after the update**, or runs that use it exit
   with code 4 and print the command: `maruvan auth add app_password --label NAME --host HOST`,

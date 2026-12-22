@@ -239,9 +239,10 @@ name: `maruvan run NAME`.
   (`experimental: true`), `robots_policy: ignore` and `save_disallowed_seeds: true` only when
   the user asked for them in so many words; explain the consequences first.
 - **Never bypass protections.** No workarounds for paywalls, DRM, CAPTCHA, login walls or
-  rate limits. Do not change the user agent, add proxies or raise `per_host_rps` and
+  rate limits. Do not change the user agent, choose a proxy or raise `per_host_rps` and
   `per_host_connections` to get past a block. Exit code 7 means the source blocks requests:
-  stop and report. Raise politeness settings above `defaults` only when the user explicitly
+  stop and report. Only a proxy the user names, for a site that refuses their network or
+  country, goes into the project ([references/web.md](references/web.md)). Raise politeness settings above `defaults` only when the user explicitly
   asks for a faster crawl of a site they run, and never after a block.
 - **Respect volume.** If the estimate is large (many pages, many gigabytes, many hours) or
   unknown, say so, write concrete limits into the project and name them in the plan
@@ -269,7 +270,7 @@ The names and meanings come from `exit_codes` in `describe`. What to do:
 | 4 | `needs_access` | Explain what is missing: a login or access the user confirms, or an external tool or extra the user installs (`maruvan tools status --json` shows tools and install hints). Never log in or install for them |
 | 5 | `invalid` | Fix the project file using `problems`, validate again |
 | 6 | `conflict` | The project is running, or the stored copy differs: ask before using `--force`. After `reindex`: another process is changing the search index; run it again later (it has no `--force`). After `jobs cancel`: the job is not running |
-| 7 | `blocked` | The source blocks or rate limits hard. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`) |
+| 7 | `blocked` | The source blocks (HTTP 403 or 451, a bot check), rate limits hard, or an API quota is used up: `error_class` in the result is `blocked` or `quota`. Stop, report, suggest trying later; a resumable capture keeps its state (check `captures list NAME`). When the message suggests a proxy, ask whether the user has one to use; never for a quota or a rate limit |
 | 8 | `unavailable` | The resource is gone, not found, closed or unreachable (DNS, connection, TLS certificate); nothing was saved. Report the message (for a local import: the path is wrong). For `jobs` and `reindex`: the catalog of the storage cannot be opened (made by a newer Maruvan, or locked); report the message. When the message says that the storage is not there, its disk is not connected: ask the user to connect it, never choose another storage yourself |
 | 1 | `error` | Report the message; rerun with `--debug` only to diagnose. If it says to run the same command later (a broken download, a site that stopped answering), the partial capture is kept: offer to run it again later |
 

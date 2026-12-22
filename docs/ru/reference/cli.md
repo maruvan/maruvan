@@ -328,7 +328,7 @@ maruvan run example-org
 | `--queue` | Ничего не скачивать: проверить и зарегистрировать проект, затем добавить его в очередь, которую выполняет [`maruvan worker`](#maruvan-worker). Не вместе с `--dry-run`, `--no-register` или `--output` |
 | `--priority N` | С `--queue`: большее выполняется раньше, от -100 до 100 (по умолчанию 0) |
 | `-v`, `-q`, `--debug` | Подробность вывода, как у глобальных параметров |
-| `--json` | Напечатать результат: код выхода, сообщение, путь к снимку, папку проекта, манифест, план, проблемы. Для папки: `exit_code` и `runs`, по одному такому результату на проект с его `path` |
+| `--json` | Напечатать результат: код выхода, сообщение, [`error_class`](machine-interface.md#классы-ошибок), путь к снимку, папку проекта, манифест, план, проблемы. Для папки: `exit_code` и `runs`, по одному такому результату на проект с его `path` |
 
 Что делает `run`:
 
@@ -403,7 +403,7 @@ maruvan jobs list --state running --json
 | `--project NAME` | Только задания этого проекта, по имени или id `prj_` |
 | `--limit N` | Не больше N заданий (по умолчанию 50) |
 | `--storage DIR` | Корень хранилища |
-| `--json` | `catalog` (путь к `maruvan.db`) и `jobs`: `job_id`, `kind`, `origin` (`run` для прямого запуска, `queue` для задания из очереди, `mcp` для снимка MCP-сервера), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `capture_id`, `options` (что воркер передаёт в `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` и другое |
+| `--json` | `catalog` (путь к `maruvan.db`) и `jobs`: `job_id`, `kind`, `origin` (`run` для прямого запуска, `queue` для задания из очереди, `mcp` для снимка MCP-сервера), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `error` (его `class` и `message`), `capture_id`, `options` (что воркер передаёт в `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` и другое |
 
 Идущее задание держит аренду, которую его процесс продлевает каждые 10 секунд. Если процесс
 завершился, не закончив задание (его убили, компьютер выключили), аренда истекает через

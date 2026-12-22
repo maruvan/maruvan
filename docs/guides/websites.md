@@ -290,6 +290,9 @@ See [the capture package](../concepts/capture-package.md) and [export](export.md
   the same capture with the URLs that were left. A run that saves no new page because the
   site is still silent finishes the capture as `partial` (exit code 3), and
   `coverage.unreachable_hosts` names the host.
+- A site that starts to refuse requests stops the crawl with exit code 7: see
+  [Sites that block your network](#sites-that-block-your-network). When a limit ends such a
+  crawl first, the capture is `partial` and `coverage.blocked_hosts` names the host.
 
 ### Sites with a broken certificate
 
@@ -333,6 +336,23 @@ maruvan project new example.org --proxy socks5://127.0.0.1:1080 -o example/proje
 A proxy URL with a password does not go into the project: it gets
 `proxy: ${MARUVAN_PROXY}`, and you set `MARUVAN_PROXY` before the run. See
 [Through a proxy](../reference/cli.md#through-a-proxy).
+
+A capture that meets such a refusal stops with exit code 7 and a message that suggests a
+proxy, instead of saving "access denied" pages (development version of 0.2). A site refuses
+you when:
+
+- the first page answers 403 or 451, or `robots.txt` does. Nothing is saved. When only
+  `robots.txt` is refused and the site itself opens, set `network.robots_policy: ignore`;
+- pages that opened at first are refused later. After ten refusals in a row the crawl asks
+  again for pages it already has. When they are refused too, it stops, and the `.partial`
+  capture keeps its queue: run the same command later or through a proxy, and the crawl goes
+  on with the URLs that are left. A changed proxy does not start a new capture.
+
+Pages that are closed one by one do not stop a crawl: their 403 is saved as the answer of
+the site. A page that asks for a login (401) as the first page is exit code 4.
+
+Use a proxy only where you may. Maruvan never looks for one and never changes the network by
+itself.
 
 ## Record pages in a browser: `web.page.browser`
 

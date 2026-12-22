@@ -228,7 +228,7 @@ def test_requests_ask_for_identity_encoding(tmp_path: Path, base_url: str) -> No
     )
 
 
-@pytest.mark.parametrize(("path", "code"), [("/missing", 8), ("/denied", 4)])
+@pytest.mark.parametrize(("path", "code"), [("/missing", 8), ("/denied", 7)])
 def test_http_errors_map_to_exit_codes(tmp_path: Path, base_url: str, path: str, code: int) -> None:
     project = write_project(tmp_path, f"{base_url}{path}")
     result = run(project, tmp_path / "storage")

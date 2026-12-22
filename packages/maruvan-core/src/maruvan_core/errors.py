@@ -9,22 +9,49 @@ from .exitcodes import ExitCode
 
 class MaruvanError(Exception):
     exit_code: ClassVar[ExitCode] = ExitCode.ERROR
+    error_class: ClassVar[str] = "error"
+    """What went wrong, for a program (FR-JOB-07): some classes share an exit code."""
 
 
 class UsageError(MaruvanError):
     exit_code = ExitCode.USAGE
+    error_class = "usage"
 
 
 class AccessDenied(MaruvanError):
+    """A login, a right or something only the user can give is missing."""
+
     exit_code = ExitCode.NEEDS_ACCESS
+    error_class = "access"
 
 
 class ConflictError(MaruvanError):
     exit_code = ExitCode.CONFLICT
+    error_class = "conflict"
 
 
 class Blocked(MaruvanError):
+    """The source refuses to answer this client: a rate limit, a ban, a country (FR-JOB-15).
+
+    Temporary (FR-JOB-07): the runner keeps the partial capture of a resumable strategy.
+    A refusal that may depend on the network is made by :func:`maruvan_core.http.refusal`,
+    which suggests a proxy.
+    """
+
+    nothing_saved: bool = False
+    """The source refused the first request: there is no partial capture worth keeping."""
     exit_code = ExitCode.BLOCKED
+    error_class = "blocked"
+
+
+class QuotaExceeded(Blocked):
+    """The quota of an API is used up (FR-JOB-15).
+
+    Not a matter of the network, so no proxy is suggested: the quota comes back with time,
+    or another key has its own.
+    """
+
+    error_class = "quota"
 
 
 class ConnectionLost(MaruvanError):
@@ -36,10 +63,12 @@ class ConnectionLost(MaruvanError):
     """
 
     exit_code = ExitCode.ERROR
+    error_class = "network"
 
 
 class Unavailable(MaruvanError):
     exit_code = ExitCode.UNAVAILABLE
+    error_class = "unavailable"
 
 
 class StorageUnavailable(MaruvanError):
@@ -50,6 +79,7 @@ class StorageUnavailable(MaruvanError):
     """
 
     exit_code = ExitCode.UNAVAILABLE
+    error_class = "storage"
 
 
 class Unreachable(MaruvanError):
@@ -61,3 +91,4 @@ class Unreachable(MaruvanError):
     """
 
     exit_code = ExitCode.UNAVAILABLE
+    error_class = "unreachable"

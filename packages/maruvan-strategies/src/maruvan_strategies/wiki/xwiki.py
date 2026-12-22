@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
 from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
+from maruvan_core.http import REFUSALS
 from maruvan_core.plugin_api import (
     PLUGIN_API_VERSION,
     Assessment,
@@ -40,6 +41,7 @@ from .base import (
     WikiOptions,
     WikiState,
     file_path,
+    raise_for_status,
 )
 
 PAGE_SIZE = 100
@@ -196,6 +198,7 @@ class XWikiCapture(WikiCapture):
                 c for c in rest_candidates(self.candidate.canonical_url) if c not in candidates
             ]
         version = None
+        refused = None
         for rest in candidates:
             try:
                 response = await self.api.request(
@@ -209,6 +212,8 @@ class XWikiCapture(WikiCapture):
                 continue
             if response.status == 401:
                 raise AccessDenied(f"{rest}: the XWiki REST API needs a login")
+            if response.status in REFUSALS:
+                refused = refused or response
             if response.status != 200:
                 continue
             try:
@@ -221,6 +226,8 @@ class XWikiCapture(WikiCapture):
                 version = header or str(data["version"] if isinstance(data, dict) else "")
                 break
         else:
+            if refused is not None:
+                raise_for_status(refused)
             raise UsageError(
                 f"no XWiki REST API found at {self.candidate.canonical_url}; set the strategy "
                 "option rest_url, such as https://example.org/xwiki/rest"

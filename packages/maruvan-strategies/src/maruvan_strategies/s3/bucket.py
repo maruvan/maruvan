@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from typing import Literal
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
+from maruvan_core.http import REFUSALS
+
 Style = Literal["virtual", "path"]
 
 MAX_LISTING_BYTES = 20_000_000
@@ -118,6 +120,15 @@ class ListPage:
 
 class NotAListing(ValueError):
     """The answer is not ``ListBucketResult``."""
+
+
+class ListingRefused(NotAListing):
+    """HTTP 403, 429 or 451 without the XML error of S3: not the bucket answers (FR-JOB-15)."""
+
+    def __init__(self, url: str, status: int) -> None:
+        super().__init__(f"HTTP {status} for {url}")
+        self.url = url
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -223,11 +234,13 @@ async def resolve(
 ) -> tuple[BucketRef, ListPage]:
     """Find the bucket behind a link by listing one key; raises :class:`NotAListing`."""
     problems: list[str] = []
+    refused: ListingRefused | None = None
     for base, prefix, guess_style in candidates(url, style):
         params = {"list-type": "2", "max-keys": "1"}
         if prefix:
             params["prefix"] = prefix
-        status, body = await fetch(BucketRef(base, "", prefix, guess_style).listing_url(params))
+        listing = BucketRef(base, "", prefix, guess_style).listing_url(params)
+        status, body = await fetch(listing)
         error = parse_error(body)
         if error is not None:
             problems.append(f"{error.code or status}: {error.message}".strip(": "))
@@ -235,7 +248,10 @@ async def resolve(
         try:
             page = parse_listing(body)
         except NotAListing as exc:
-            problems.append(f"HTTP {status}: {exc}")
+            if status in REFUSALS:
+                refused = refused or ListingRefused(listing, status)
+            else:
+                problems.append(f"HTTP {status}: {exc}")
             continue
         ref = bucket_of((base, prefix, guess_style), page)
         if ref is None:
@@ -243,6 +259,8 @@ async def resolve(
             problems.append(f"the listing names bucket {page.name!r}, not {segment!r}")
             continue
         return ref, page
+    if refused is not None and not problems:
+        raise refused
     raise NotAListing("; ".join(problems) or "no bucket in the link")
 
 
@@ -251,6 +269,7 @@ __all__ = [
     "Fetch",
     "Guess",
     "ListPage",
+    "ListingRefused",
     "NotAListing",
     "ObjectInfo",
     "S3Error",

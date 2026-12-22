@@ -308,6 +308,9 @@ and PDF, Drawings to SVG and PNG. `export_formats` replaces the formats of one k
 - Google limits the downloads of a popular file for a day. Such a file is tried again at
   the end of the run (`quota_retries`); if it still fails, the capture is partial (exit
   code 3). Run the same command later: saved files are not fetched again.
+- The quota of your API key is another one: when it is used up, the run stops with exit code
+  7, the class `quota` and the reason Google gives (development version of 0.2). The capture
+  keeps what it has, and the same command goes on from there when the quota is back.
 - Items that ask to sign in, files whose owner disabled downloads and items that cannot be
   exported are not saved. `logs/skipped.tsv` lists them with the reason. A start link that
   asks to sign in ends the run with exit code 4.

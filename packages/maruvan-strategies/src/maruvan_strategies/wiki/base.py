@@ -111,6 +111,13 @@ class Response:
         except LookupError:
             return self.body.decode("utf-8", errors="replace")
 
+    @property
+    def is_json(self) -> bool:
+        try:
+            return isinstance(json.loads(self.body), dict | list)
+        except ValueError:
+            return False
+
     def json(self) -> Any:
         try:
             return json.loads(self.body)
@@ -131,10 +138,26 @@ def with_params(url: str, params: dict[str, Any] | None) -> str:
     return urlunsplit(parts._replace(query=query))
 
 
+class WikiRefused(AccessDenied):
+    """HTTP 403 or 451 that is not an answer of the wiki API (FR-JOB-15).
+
+    One page or list closed like this is a missing right, as with other
+    :class:`AccessDenied`. At the start of a capture it is a refusal of the whole site:
+    :meth:`WikiCapture.find_wiki` reports a block then.
+    """
+
+    def __init__(self, url: str, status: int) -> None:
+        super().__init__(f"HTTP {status} for {url}: the server refuses the request")
+        self.url = url
+        self.status = status
+
+
 def raise_for_status(response: Response) -> None:
     status = response.status
     if status < 400:
         return
+    if status == 451 or (status == 403 and not response.is_json):
+        raise WikiRefused(response.url, status)
     if status in (401, 403):
         raise AccessDenied(f"HTTP {status} for {response.url}: the API needs access rights")
     if status in (404, 410):
@@ -640,10 +663,20 @@ class WikiCapture:
         """Pages, revisions and files expected, from the site description."""
         return {}
 
+    async def find_wiki(self) -> dict[str, Any]:
+        """:meth:`discover`; a server that refuses the first requests blocks (FR-JOB-15)."""
+        try:
+            return await self.discover()
+        except WikiRefused as exc:
+            error = self.ctx.http.refusal(exc.url, exc.status)
+            if isinstance(error, Blocked):
+                error.nothing_saved = True
+            raise error from exc
+
     # --- dry run ------------------------------------------------------------------------------
 
     async def plan(self) -> dict[str, Any]:
-        site = await self.discover()
+        site = await self.find_wiki()
         self.site = site
         estimate = self.estimate_from(site)
         warnings: list[str] = []
@@ -696,7 +729,7 @@ class WikiCapture:
         try:
             site = state.get("site")
             if site is None:
-                site = await self.discover()
+                site = await self.find_wiki()
                 state.put("site", site)
                 self._log(f"{self.summary()}: {site.get('api', self.candidate.canonical_url)}")
             else:
@@ -750,6 +783,8 @@ class WikiCapture:
                 return None
             try:
                 results = await self.capture_pages(items)
+            except Blocked:
+                raise  # HTTP 429 after all the waits: the pages stay queued for the next run
             except MaruvanError as exc:
                 self.errors += 1
                 failures += 1

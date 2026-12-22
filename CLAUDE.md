@@ -229,6 +229,14 @@ Telegram sessions (`telegram:NAME`, ADR-0003) are 0700 folders with the client s
 user's API keys, made by `maruvan auth login telegram` (phone, code and 2FA only at its prompts,
 never arguments); a lock file lets one job use a session at a time. The runner keeps the
 partial capture of a resumable strategy on `Blocked` (exit 7) so the same command continues.
+Refusals (FR-JOB-15): raise `ctx.http.refusal(url, status)` for 401, 403, 429 and 451. 403 and
+451 are `Blocked` with a proxy hint, 401 and a 403 to a login `AccessDenied`; an API that names
+the missing right is `AccessDenied` with its words, a used-up API quota `QuotaExceeded`.
+`Blocked.nothing_saved` drops the partial capture when the first request is refused.
+`web.site.http` (`Crawl._judge`) asks again for pages that opened before after `BLOCK_SIGNS`
+refusals in a row and stops when they are refused too; the queue stays, and a resume asks the
+refused URLs again. `error_class` of the exception goes into the result, the `finished` event
+and the job. Tests in `tests/test_blocks.py`.
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder
