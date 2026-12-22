@@ -1,6 +1,7 @@
 # Credentials
 
-Maruvan keeps credentials on the user's computer, in folders only their OS user can open.
+Maruvan keeps credentials on the user's computer, in folders only their OS user can open and in
+the keyring of the operating system.
 A project refers to them by name in `credentials` (`kind:name`), never by value. Listing a
 credential makes the capture mask cookies in WARC.
 
@@ -68,9 +69,8 @@ with the command above.
 maruvan auth add client_cert --label NAME --cert CERT.pem --key KEY.pem --host portal.example.org
 ```
 
-The user runs it: an encrypted key asks for its passphrase. The project lists
-`client_cert:NAME` in `credentials`. The passphrase is not stored; for unattended runs the
-user sets the environment variable that the command names. Do not set it for them.
+The user runs it: an encrypted key asks for its passphrase, which goes to the keyring of the
+operating system. The project lists `client_cert:NAME` in `credentials`.
 
 ## WordPress application passwords
 
@@ -80,33 +80,35 @@ never in the project and never passes through you:
 
 - The user creates the application password for a separate account with the least role
   that can read what they need. The run warns about this.
-- The user sets the environment variable `MARUVAN_CRED_<NAME>` to `LOGIN:PASSWORD` in their
-  own shell, or puts that line into a file only they can read and sets
-  `MARUVAN_CRED_<NAME>_FILE` to its path. `<NAME>` is NAME in upper case with other
-  characters as `_`; the exit message names the variable. Tell the user; do not set it.
-- The user names the site it is for, once, in their own terminal:
-  `maruvan auth add app_password --label NAME --host blog.example.org`. Without it, or for
-  another site, the run exits with code 4 and prints the command. Show the user the command
-  and the site and let them run it: this is where they decide who gets the password.
+- The user adds it once, in their own terminal, with the site it is for:
+  `maruvan auth add app_password --label NAME --host blog.example.org`. The command asks for
+  the login and the password and keeps them in the keyring of the operating system. Without
+  it, or for another site, the run exits with code 4 and prints the command. Show the user the
+  command and the site and let them run it: this is where they type the password and decide
+  who gets it. Run by you, without a terminal, it cannot ask. Never use `--secret-stdin`.
+- On a computer without a keyring the command says so. The user then sets the environment
+  variable `MARUVAN_CRED_<NAME>` to `LOGIN:PASSWORD` in their own shell, or puts that line into
+  a file only they can read and sets `MARUVAN_CRED_<NAME>_FILE` to its path. `<NAME>` is NAME in
+  upper case with other characters as `_`. Tell the user; do not set it.
 - The project sets the strategy option `app_password: app_password:NAME` and lists
   `app_password:NAME` in `credentials`.
-- HTTPS only. Exit code 4 that names the variable means it is not set in the shell where
-  `maruvan run` runs.
-- When the user says the variable is set, go on with the dry run and the run as usual. If
-  the run still exits with code 4 naming it, the variable is only in the user's terminal:
-  give them the `maruvan run` command to run there.
+- HTTPS only. Exit code 4 that says the keyring is locked or did not answer means the user
+  has to unlock it or allow the access their system asks for.
+- When the user says it is done, go on with the dry run and the run as usual. If they set a
+  variable and the run still exits with code 4, the variable is only in their terminal: give
+  them the `maruvan run` command to run there.
 
-`maruvan auth list` shows the sites of an application password, never the password.
+`maruvan auth list` shows the sites of an application password and where it is kept, never the
+password.
 
 ## API keys (Google Drive with a key)
 
 `cloud.gdrive.public` works without a key; a Google API key gives complete folder listings
-and checked checksums. The project lists `api_key:NAME` in `credentials`. The key is not
-stored by Maruvan: the user sets `MARUVAN_CRED_<NAME>` (or `MARUVAN_CRED_<NAME>_FILE`, a file
-with the key) in their own shell before the run, and once runs
-`maruvan auth add api_key --label NAME --host www.googleapis.com`. Exit code 4 that names
-the variable means it is not set; one that prints `auth add` means the user has not named
-the site: tell the user, do not do either for them.
+and checked checksums. The project lists `api_key:NAME` in `credentials`. The user runs once,
+in their own terminal, `maruvan auth add api_key --label NAME --host www.googleapis.com` and
+types the key there. Without a keyring they set `MARUVAN_CRED_<NAME>` (or
+`MARUVAN_CRED_<NAME>_FILE`, a file with the key) in their own shell instead. Exit code 4 prints
+the command that is missing: tell the user, do not run it for them.
 
 ## Look and clean up
 

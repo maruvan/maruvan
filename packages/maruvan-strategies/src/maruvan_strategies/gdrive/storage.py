@@ -7,9 +7,10 @@ Two ways in, both without signing in (spec section 20, prototype item 3):
   is confirmed the way a person presses "Download anyway"), Google documents from the export
   endpoints of Docs, Sheets, Slides and Drawings. These pages are not an API: Google may change
   them, sizes and checksums are not known before the download.
-- ``api_key``: Drive API v3 with an API key (``api_key:NAME`` in ``credentials``, the secret in
-  ``MARUVAN_CRED_<NAME>``): complete paged listings with sizes and MD5/SHA-1/SHA-256, which
-  are checked, ``alt=media`` downloads, ``files.export`` (over 10 MB the web export instead).
+- ``api_key``: Drive API v3 with an API key (``api_key:NAME`` in ``credentials``, the key in the
+  OS keyring or ``MARUVAN_CRED_<NAME>``): complete paged listings with sizes and
+  MD5/SHA-1/SHA-256, which are checked, ``alt=media`` downloads, ``files.export`` (over 10 MB
+  the web export instead).
   The key travels as ``key=`` and is masked in WARC and messages (FR-REC-02).
 
 Every exchange goes to ``data/api/gdrive-*.warc.gz``; files go to ``files/`` in the folder
@@ -121,7 +122,8 @@ class CloudGdrivePublicOptions(BaseModel):
         default=None,
         description=(
             "Credential reference api_key:NAME, also listed in credentials; the key itself "
-            "comes from MARUVAN_CRED_<NAME>. Without it, auto mode takes the only api_key "
+            "comes from the OS keyring, where `maruvan auth add api_key` saves it, or from "
+            "MARUVAN_CRED_<NAME>. Without it, auto mode takes the only api_key "
             "reference of credentials, if there is one."
         ),
     )
@@ -688,8 +690,8 @@ def _api_key(ctx: JobContext, opts: CloudGdrivePublicOptions) -> str | None:
         if opts.mode == "api_key":
             raise UsageError(
                 "mode api_key needs a key: add `credentials: [api_key:NAME]` to the project, "
-                "set MARUVAN_CRED_<NAME> to the key, and `api_key: api_key:NAME` if several "
-                "keys are listed"
+                "and `api_key: api_key:NAME` if several keys are listed; the user saves the key "
+                "with `maruvan auth add api_key --label NAME --host www.googleapis.com`"
             )
         return None
     return ctx.credentials.api_key(ref, urlsplit(links.endpoints().api).hostname)

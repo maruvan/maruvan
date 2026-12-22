@@ -54,7 +54,8 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `web.py` | WACZ layout inside `data/web/`: SURT, CDXJ index, `pages.jsonl`, `datapackage.json` |
 | `http.py` | `HttpSession` over httpx: retries, `Retry-After`, redirects, size limits, proxy, client certificates, host overrides, recording of every exchange to WARC |
 | `context.py` | `JobContext`, the object a strategy receives |
-| `credentials.py` | Browser profiles and client certificates on this computer; `Credentials` resolves only the references a project lists |
+| `credentials.py` | Browser profiles, client certificates, passwords and keys with their sites on this computer; `Credentials` resolves only the references a project lists |
+| `secretstore.py` | Secrets of credentials in the keyring of the operating system, through the `keyring` library ([ADR-0034](../adr/0034-os-keyring.md), in Russian) |
 | `events.py` | `Emitter` of progress and job events (schema `event`) |
 | `describe.py` | The `maruvan describe --json` document |
 | `registry.py` | Discovery of strategies, detectors and crawl hooks from entry points |

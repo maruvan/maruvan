@@ -57,10 +57,18 @@ ALLOWED = frozenset(
 
 # Licenses checked by hand, used before the metadata: packages whose metadata is ambiguous
 # ("BSD License") and packages not installed on every platform. The dependencies of a
-# package that is not installed here are not walked, so list only packages without any.
+# package that is not installed here are read from REQUIREMENTS.
 OVERRIDES: dict[str, str] = {
     "colorama": "BSD-3-Clause",  # typer needs it on Windows only
+    "jeepney": "MIT",  # keyring needs it on Linux only
     "pywin32": "PSF-2.0",  # the MCP SDK needs it on Windows only
+    "pywin32-ctypes": "BSD-3-Clause",  # keyring needs it on Windows only
+    "secretstorage": "BSD-3-Clause",  # keyring needs it on Linux only
+}
+
+# Dependencies of the packages above that have any, for the platforms without them.
+REQUIREMENTS: dict[str, tuple[str, ...]] = {
+    "secretstorage": ("cryptography>=2.0", "jeepney>=0.6"),
 }
 
 # Values of the License field that are not SPDX identifiers, lower case.
@@ -298,10 +306,11 @@ def _metadata(name: str) -> importlib.metadata.PackageMetadata | None:
 
 
 def _requirements(name: str) -> Iterator[Requirement]:
+    lines: Iterable[str]
     try:
         lines = importlib.metadata.requires(name) or []
     except importlib.metadata.PackageNotFoundError:
-        return
+        lines = REQUIREMENTS.get(name, ())
     for line in lines:
         yield Requirement(line)
 

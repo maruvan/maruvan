@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import os
 import socket
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar
 
+import keyring
 import pytest
+from keyring.backends.null import Keyring as NullKeyring
 from pydantic import BaseModel, ConfigDict
 
 from capture_contract import check_capture
+from keyring_fixture import KEYRING_FILE_ENV, FileKeyring
 from maruvan_core import search as search_module
 from maruvan_core.catalog import db as catalog_db
 from maruvan_core.diskspace import RESERVE_ENV
@@ -97,6 +102,31 @@ def _settings_file(
     path = tmp_path_factory.mktemp("config") / "maruvan" / "config.yaml"
     monkeypatch.setenv(SETTINGS_ENV, str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def _no_keyring(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Tests never see the keyring of the user (FR-AUTH-02): there is none, for the processes
+    a test starts too. The fixture ``os_keyring`` gives one made of a file."""
+    before = keyring.core._keyring_backend
+    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
+    keyring.set_keyring(NullKeyring())
+    yield
+    keyring.core._keyring_backend = before
+
+
+@pytest.fixture
+def os_keyring(_no_keyring: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FileKeyring:
+    """A keyring of the test, shared with the processes it starts."""
+    monkeypatch.setenv(KEYRING_FILE_ENV, str(tmp_path / "os-keyring.json"))
+    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring_fixture.FileKeyring")
+    monkeypatch.setenv(
+        "PYTHONPATH",
+        os.pathsep.join([str(Path(__file__).parent), os.environ.get("PYTHONPATH", "")]),
+    )
+    fake = FileKeyring()
+    keyring.set_keyring(fake)
+    return fake
 
 
 @pytest.fixture(autouse=True)

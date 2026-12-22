@@ -201,10 +201,14 @@ Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` i
 are kept in the profile between browser runs. Tests never use the real credentials folder.
 Client certificates (`client_cert:NAME`, ADR-0021) are PEM files in the same kind of folder,
 mounted by `HttpSession` only for the hosts they are bound to; tests make them with `trustme`.
-Application passwords (`app_password:NAME`) hold `LOGIN:PASSWORD` in `MARUVAN_CRED_<NAME>` (or a
-file named by `MARUVAN_CRED_<NAME>_FILE`), set by the user, never by an agent or a project.
-API keys (`api_key:NAME`) are not stored: `Credentials.api_key` reads `MARUVAN_CRED_<NAME>` or
-the file named by `MARUVAN_CRED_<NAME>_FILE`; `key=` is masked in WARC (FR-REC-02).
+Application passwords (`app_password:NAME`, `LOGIN:PASSWORD`) and API keys (`api_key:NAME`) come
+from `MARUVAN_CRED_<NAME>`, the file named by `MARUVAN_CRED_<NAME>_FILE` or the OS keyring, in
+this order, given by the user, never by an agent or a project; `key=` is masked in WARC
+(FR-REC-02). `secretstore.py` (FR-AUTH-02, ADR-0034) is the only user of the `keyring` library:
+`maruvan auth add` saves the secret there (the passphrase of a certificate key too), the
+credential folder keeps a reference in `secret`; a backend below priority 1 counts as none, and
+a saved secret does not follow to a new site without a person at the terminal. Tests have no
+keyring; the fixture `os_keyring` (`tests/keyring_fixture.py`) gives one made of a file.
 Both go only to the hosts the user bound them to with `maruvan auth add KIND --host`
 (`CredentialStore.bind_secret`, FR-AUTH-11, ADR-0033): `Credentials.app_password(ref, host)` and
 `api_key(ref, host)` refuse any other host (exit 4) and an unverified TLS; `strategies` in the

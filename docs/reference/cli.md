@@ -1286,8 +1286,8 @@ or password exits with code 4 and saves nothing. See
 
 ## maruvan auth add
 
-Add a TLS client certificate, or name the sites an application password or an API key may be
-sent to.
+Add an application password or an API key with the sites it may be sent to, or a TLS client
+certificate. The secret is typed at the terminal and kept in the keyring of the system.
 
 ```bash
 maruvan auth add client_cert --label portal --cert portal.pem --key portal.key --host portal.example.org
@@ -1299,29 +1299,40 @@ maruvan auth add app_password --label blog --host blog.example.org
 
 | Argument or option | Meaning |
 |---|---|
-| `KIND` | What to add: `client_cert`, `app_password` or `api_key` |
+| `KIND` | What to add: `app_password`, `api_key` or `client_cert` |
 | `--label NAME` | Name; projects refer to it as `KIND:NAME` (default `main`) |
 | `--cert FILE` | PEM certificate, with the chain if needed |
 | `--key FILE` | PEM private key, unless it is in the `--cert` file |
 | `--host HOST` | A site it may be sent to, or `*.example.org` for all subdomains; repeat for several. Required |
 | `--strategy ID` | Keep it to this strategy; repeat for several. By default any strategy that can use this kind (development version of 0.2) |
 | `--replace` | Replace an existing one with this name |
-| `--json` | Machine-readable output |
+| `--secret-stdin` | Read the secret from stdin, as one line, instead of asking: `LOGIN:PASSWORD`, the key or the passphrase (development version of 0.2) |
+| `--no-keyring` | Do not keep the secret in the keyring, and delete one kept there earlier (development version of 0.2) |
+| `--json` | Machine-readable output; `app_password` and `api_key` do not ask for the secret then |
 
-A certificate and its key are copied into a folder only your OS user can open. The
-passphrase of an encrypted key is not stored. Give it in the environment variable
-`MARUVAN_CRED_<NAME>` for each run; the command asks for it only to check the key.
+`app_password` and `api_key` (development version of 0.2, FR-AUTH-02, FR-AUTH-11) ask for the
+secret at the terminal, without showing it, and keep it in the
+[keyring of the system](../guides/logins-and-certificates.md#the-keyring-of-your-system).
+Without a terminal, with Enter instead of the secret, or on a computer without a keyring, only
+the sites are saved, and each run needs `MARUVAN_CRED_<NAME>`. That variable wins over the
+keyring. In the `--json` document `secret_in` is `keyring` or `environment`.
 
-`app_password` and `api_key` (development version of 0.2, FR-AUTH-11) neither ask for the
-secret nor store it: it still comes from `MARUVAN_CRED_<NAME>` in each run. The command
-stores where it may go. Until then, a run that needs the secret exits with code 4 and prints
-the command; a project that would send it to another site exits with code 4 too. See
+Until the command names a site, a run that needs the secret exits with code 4 and prints the
+command; a project that would send it to another site exits with code 4 too. With `--replace`
+and no new secret, the one in the keyring stays; a site it was not for has to be confirmed at
+the terminal (exit code 2 without one). See
 [Where a secret may go](../guides/logins-and-certificates.md#where-a-secret-may-go).
+
+A certificate and its key are copied into a folder only your OS user can open. The passphrase
+of an encrypted key is asked for, checked and kept in the keyring; with `--no-keyring` it is
+only checked. If `MARUVAN_CRED_<NAME>` is set, the command takes the passphrase from there and
+does not save it.
 
 ## maruvan auth list
 
 List the credentials of this computer — browser profiles, client certificates, Telegram
-sessions, and the sites of application passwords and API keys — without their secrets.
+sessions, application passwords and API keys — with their sites and where a secret is, never
+the secret.
 
 ```bash
 maruvan auth list
@@ -1335,8 +1346,9 @@ maruvan auth list
 
 Delete a browser profile with its login, or a client certificate, from this computer. The
 session on the site itself is not ended: log out on the site first if that matters. A
-Telegram session is ended on Telegram's side, then deleted. For `app_password:NAME` and
-`api_key:NAME` it deletes the sites, so the secret goes nowhere until they are named again.
+Telegram session is ended on Telegram's side, then deleted. `app_password:NAME` and
+`api_key:NAME` are deleted with their sites, and what is in the keyring of the system is
+deleted there. If the keyring is locked, nothing is deleted and the exit code is 4.
 
 ```bash
 maruvan auth logout browser_profile:work

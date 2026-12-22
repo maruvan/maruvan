@@ -7,9 +7,11 @@ that only the OS user can open (mode 0700): the user logs in there with
 A client certificate (``client_cert:NAME``) is a PEM certificate and key in a folder of the
 same kind, bound to the hosts it was issued for (ADR-0021).
 A login with an application password (``app_password:NAME``), such as a WordPress
-application password, is not stored at all: it comes from the environment of the run
-(FR-CLI-07) and only the reference stays in the project. An API key (``api_key:NAME``),
-such as a Google API key for public Drive files, comes from the environment the same way.
+application password, and an API key (``api_key:NAME``), such as a Google API key for public
+Drive files, are kept in the keyring of the operating system (FR-AUTH-02, ADR-0034): the
+folder of the credential has only a reference to the entry. The environment of a run can
+give the secret instead and wins over the keyring (FR-CLI-07). The passphrase of an encrypted
+certificate key works the same way.
 A Telegram session (``telegram:NAME``) is a folder of the same kind with the session file
 of the MTProto client and the api_id/api_hash it was created with; the user logs in with
 ``maruvan auth login telegram`` and types the phone, code and password in the terminal
@@ -26,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import ssl
 import sys
@@ -37,6 +40,7 @@ from typing import Any
 
 import platformdirs
 
+from . import secretstore
 from .errors import AccessDenied, ConflictError, UsageError
 from .events import utc_now
 
@@ -53,7 +57,8 @@ CERT_INFO = "maruvan-credential.json"
 """Non-secret metadata of a client certificate: hosts, subject, issuer, expiry, dates."""
 TELEGRAM = "telegram"
 SECRET_KINDS = (APP_PASSWORD, API_KEY)
-"""Kinds whose secret stays in the environment: the store keeps only where it may go."""
+"""Kinds whose secret is one line: in the OS keyring or in the environment. The folder of
+the credential keeps where it may go."""
 KINDS = frozenset({BROWSER_PROFILE, CLIENT_CERT, APP_PASSWORD, API_KEY, TELEGRAM})
 """Kinds of credentials this release resolves; a strategy declares those it uses as
 ``credentials:<kind>`` in its permissions (FR-PLG-04)."""
@@ -192,6 +197,11 @@ def host_allowed(host: str, allowed: Iterable[str]) -> bool:
     return any(
         name.endswith(item[1:]) if item.startswith("*.") else name == item for item in allowed
     )
+
+
+def _covers(old: str, new: str) -> bool:
+    """Every host that ``new`` names is one that ``old`` names."""
+    return old == new or (old.startswith("*.") and new.removeprefix("*.").endswith(old[1:]))
 
 
 def _decode_certificate(path: Path) -> dict[str, Any]:
@@ -335,33 +345,45 @@ class ClientCertificate:
         return [str(host) for host in self.info().get("hosts") or []]
 
     def password(self) -> str:
-        """The passphrase from the environment; asked for only if the key is encrypted.
+        """The passphrase from the environment, else from the OS keyring; asked for only if
+        the key is encrypted.
 
-        Without the variable the error names it, instead of OpenSSL asking on the terminal.
+        Without either the error names the variable, instead of OpenSSL asking on the
+        terminal.
         """
         value = os.environ.get(self.password_env)
+        if value is None:
+            value = _keyring_secret(self.ref, self.info(), self.password_env)
         if value is None:
             raise UsageError(
                 f"the key of {self.ref} is encrypted: set {self.password_env} to its passphrase"
             )
         return value
 
-    def load_into(self, context: ssl.SSLContext) -> None:
+    def load_into(self, context: ssl.SSLContext, passphrase: str | None = None) -> None:
         """Add the certificate and key to a TLS context."""
         key = self.key_file
         try:
             context.load_cert_chain(
-                str(self.cert_file), str(key) if key else None, password=self.password
+                str(self.cert_file),
+                str(key) if key else None,
+                password=self.password if passphrase is None else passphrase,
             )
         except ssl.SSLError as exc:
+            source = "" if passphrase is not None else f" in {self._passphrase_source()}"
             raise UsageError(
-                f"{self.ref}: the certificate and key do not match or the passphrase in "
-                f"{self.password_env} is wrong ({exc.reason or exc})"
+                f"{self.ref}: the certificate and key do not match or the passphrase{source} "
+                f"is wrong ({exc.reason or exc})"
             ) from None
+
+    def _passphrase_source(self) -> str:
+        in_keyring = self.password_env not in os.environ and secretstore.stored(self.info())
+        return "the OS keyring" if in_keyring else self.password_env
 
     def describe(self) -> dict[str, Any]:
         """Metadata for ``maruvan auth list``: never the key."""
         info = self.info()
+        encrypted = bool(info.get("encrypted_key"))
         return {
             "credential": self.ref,
             "kind": CLIENT_CERT,
@@ -372,7 +394,8 @@ class ClientCertificate:
             "subject": info.get("subject"),
             "issuer": info.get("issuer"),
             "not_after": info.get("not_after"),
-            "encrypted_key": bool(info.get("encrypted_key")),
+            "encrypted_key": encrypted,
+            "passphrase_in": _secret_in(info) if encrypted else None,
             "created_at": info.get("created_at"),
             "last_used_at": info.get("last_used_at"),
         }
@@ -504,7 +527,7 @@ class SecretBinding:
         return [str(host) for host in self.info().get("hosts") or []]
 
     def describe(self) -> dict[str, Any]:
-        """Metadata for ``maruvan auth list``: the variable of the secret, not its value."""
+        """Metadata for ``maruvan auth list``: where the secret is, not its value."""
         info = self.info()
         return {
             "credential": self.ref,
@@ -513,7 +536,9 @@ class SecretBinding:
             "path": str(self.path),
             "hosts": info.get("hosts") or [],
             "strategies": info.get("strategies") or [],
+            "secret_in": _secret_in(info),
             "secret_env": self.secret_env,
+            "saved_at": (secretstore.stored(info) or {}).get("saved_at"),
             "created_at": info.get("created_at"),
         }
 
@@ -566,11 +591,13 @@ class CredentialStore:
         hosts: list[str],
         *,
         replace: bool = False,
+        passphrase: str | None = None,
+        save_passphrase: bool = False,
     ) -> ClientCertificate:
         """Copy a PEM certificate and key into the store after checking that they match.
 
-        The passphrase of an encrypted key is read from ``MARUVAN_CRED_<NAME>`` for the check
-        and is never stored (FR-AUTH-04).
+        The passphrase of an encrypted key is ``passphrase``, else ``MARUVAN_CRED_<NAME>``.
+        It is kept only in the OS keyring, and only with ``save_passphrase`` (FR-AUTH-02).
         """
         cert = self.client_cert(name)
         bound = sorted({check_host(host) for host in hosts})
@@ -592,9 +619,14 @@ class CredentialStore:
             write_private(staging / CERT_FILE, cert_pem)
             if key_pem is not None:
                 write_private(staging / KEY_FILE, key_pem)
-            ClientCertificate(name, staging).load_into(probe)
+            ClientCertificate(name, staging).load_into(probe, passphrase)
             details = _decode_certificate(staging / CERT_FILE)
             make_private(self.certs_dir)
+            secret: dict[str, Any] = {}
+            if encrypted and passphrase is not None and save_passphrase:
+                secret = {"secret": secretstore.save(cert.ref, self.root, passphrase)}
+            else:
+                _forget(cert.ref, cert.info(), cert.path)
             if cert.path.exists():
                 shutil.rmtree(cert.path)
             staging.rename(cert.path)
@@ -604,6 +636,7 @@ class CredentialStore:
             hosts=bound,
             encrypted_key=encrypted,
             created_at=utc_now(),
+            **secret,
             **details,
         )
         return cert
@@ -621,6 +654,7 @@ class CredentialStore:
         cert = self.client_cert(name)
         if not cert.path.exists():
             return False
+        _forget(cert.ref, cert.info(), cert.path)
         shutil.rmtree(cert.path)
         return True
 
@@ -637,16 +671,10 @@ class CredentialStore:
         """The binding of ``app_password:NAME`` or ``api_key:NAME`` (FR-AUTH-11)."""
         return SecretBinding(kind, check_name(name), self.root / f"{kind}s" / name)
 
-    def bind_secret(
-        self,
-        kind: str,
-        name: str,
-        hosts: Iterable[str],
-        strategies: Iterable[str] = (),
-        *,
-        replace: bool = False,
-    ) -> SecretBinding:
-        """Name the sites a secret of the environment may go to (FR-AUTH-11)."""
+    def check_binding(
+        self, kind: str, name: str, hosts: Iterable[str], *, replace: bool = False
+    ) -> list[str]:
+        """The hosts of a new binding as they are kept, before a secret is asked for."""
         binding = self.secret(kind, name)
         bound = sorted({check_host(ascii_host(host)) for host in hosts})
         if not bound:
@@ -656,16 +684,59 @@ class CredentialStore:
                 f"{binding.ref} is bound to {', '.join(binding.hosts)} already; add --replace "
                 "to change it"
             )
+        return bound
+
+    def bind_secret(
+        self,
+        kind: str,
+        name: str,
+        hosts: Iterable[str],
+        strategies: Iterable[str] = (),
+        *,
+        replace: bool = False,
+        secret: str | None = None,
+        keep_secret: bool = False,
+        forget_secret: bool = False,
+    ) -> SecretBinding:
+        """Name the sites a secret may go to (FR-AUTH-11) and, with ``secret``, keep it in the
+        OS keyring (FR-AUTH-02).
+
+        A secret kept earlier stays when the binding is replaced without a new one. It does
+        not follow to a site it was not for: ``keep_secret`` says that the user, asked in
+        person, wants that. ``forget_secret`` deletes it from the keyring.
+        """
+        bound = self.check_binding(kind, name, hosts, replace=replace)
+        binding = self.secret(kind, name)
+        info = binding.info()
+        kept = secretstore.stored(info)
+        if secret is not None:
+            check_secret(kind, secret, f"the secret of {binding.ref}")
+        elif kept and not (keep_secret or forget_secret):
+            new = [host for host in bound if not any(_covers(old, host) for old in binding.hosts)]
+            if new:
+                raise UsageError(
+                    f"the secret of {binding.ref} in the OS keyring is for "
+                    f"{', '.join(binding.hosts)}, not for {', '.join(new)}: run this command in "
+                    "your own terminal to confirm the new site or to type another secret"
+                )
         for folder in (self.root, binding.path.parent, binding.path):
             make_private(folder)
-        info = {
+        if secret is not None:
+            kept = secretstore.save(binding.ref, self.root, secret)
+        elif forget_secret:
+            _forget(binding.ref, info, binding.path)
+            kept = None
+        document = {
             "kind": kind,
             "name": name,
             "hosts": bound,
             "strategies": sorted(set(strategies)),
             "created_at": utc_now(),
+            **({"secret": kept} if kept else {}),
         }
-        write_private(binding.path / BINDING_INFO, json.dumps(info, ensure_ascii=False, indent=2))
+        write_private(
+            binding.path / BINDING_INFO, json.dumps(document, ensure_ascii=False, indent=2)
+        )
         return binding
 
     def secrets(self) -> list[SecretBinding]:
@@ -682,6 +753,7 @@ class CredentialStore:
         binding = self.secret(kind, name)
         if not binding.exists():
             return False
+        _forget(binding.ref, binding.info(), binding.path)
         shutil.rmtree(binding.path)
         return True
 
@@ -739,7 +811,7 @@ class CredentialStore:
 
 @dataclass(frozen=True)
 class AppPassword:
-    """A login and an application password for HTTP Basic, read from the environment."""
+    """A login and an application password for HTTP Basic."""
 
     name: str
     login: str
@@ -864,22 +936,14 @@ class Credentials:
         ``host`` is the site the login goes to, by default the one of ``target.url``; the
         user must have bound the secret to it (FR-AUTH-11).
 
-        Nothing is stored: the secret ``LOGIN:PASSWORD`` comes from ``MARUVAN_CRED_<NAME>``
-        or from the file named by ``MARUVAN_CRED_<NAME>_FILE``. Error messages never
-        repeat it.
+        The secret ``LOGIN:PASSWORD`` comes from ``MARUVAN_CRED_<NAME>``, from the file named
+        by ``MARUVAN_CRED_<NAME>_FILE``, or from the OS keyring. Error messages never repeat
+        it.
         """
         name = self._bound_secret(ref, APP_PASSWORD, host)
-        variable = secret_env(name)
-        value = _env_secret(ref, variable)
-        if not value:
-            raise AccessDenied(
-                f"{ref} needs its secret: set {variable} (or {variable}{SECRET_FILE_SUFFIX}, "
-                "a file) to LOGIN:PASSWORD before the run; Maruvan does not store it"
-            )
-        login, colon, password = value.partition(":")
-        if not colon or not login.strip() or not password.strip():
-            raise UsageError(f"{variable} of {ref} must hold LOGIN:PASSWORD")
-        return AppPassword(name, login.strip(), password.strip())
+        value, source = self._secret_value(ref, APP_PASSWORD, name, "LOGIN:PASSWORD")
+        login, password = check_secret(APP_PASSWORD, value, source)
+        return AppPassword(name, login, password)
 
     def api_key(self, ref: str, host: str | None = None) -> str:
         """A listed API key (FR-AUTH-01, FR-CLI-07).
@@ -887,20 +951,30 @@ class Credentials:
         ``host`` is the site the key goes to, by default the one of ``target.url``; the user
         must have bound the key to it (FR-AUTH-11).
 
-        Nothing is stored: the key comes from ``MARUVAN_CRED_<NAME>`` or from the file named
-        by ``MARUVAN_CRED_<NAME>_FILE``. Error messages never repeat it.
+        The key comes from ``MARUVAN_CRED_<NAME>``, from the file named by
+        ``MARUVAN_CRED_<NAME>_FILE``, or from the OS keyring. Error messages never repeat it.
         """
         name = self._bound_secret(ref, API_KEY, host)
+        value, source = self._secret_value(ref, API_KEY, name, "the key")
+        return check_secret(API_KEY, value, source)[0]
+
+    def _secret_value(self, ref: str, kind: str, name: str, what: str) -> tuple[str, str]:
+        """The secret and where it came from: the environment of this run wins (FR-CLI-07)."""
         variable = secret_env(name)
-        value = (_env_secret(ref, variable) or "").strip()
-        if not value:
-            raise AccessDenied(
-                f"{ref} needs its secret: set {variable} (or {variable}{SECRET_FILE_SUFFIX}, "
-                "a file) to the key before the run; Maruvan does not store it"
-            )
-        if any(c.isspace() for c in value):
-            raise UsageError(f"{variable} of {ref} must hold one key without spaces")
-        return value
+        value = _env_secret(ref, variable)
+        if value and value.strip():
+            return value, f"{variable} of {ref}"
+        binding = self.store.secret(kind, name)
+        value = _keyring_secret(ref, binding.info(), variable)
+        if value:
+            return value, f"the OS keyring entry of {ref}"
+        hosts = " ".join(f"--host {shlex.quote(host)}" for host in binding.hosts)
+        raise AccessDenied(
+            f"{ref} needs its secret: the user saves it once in the OS keyring with "
+            f"`maruvan auth add {kind} --label {name} {hosts} --replace`, in their own "
+            f"terminal, or sets {variable} (or {variable}{SECRET_FILE_SUFFIX}, a file) to "
+            f"{what} before the run"
+        )
 
     def telegram_session(self, ref: str) -> TelegramSession:
         """A listed Telegram session that exists on this machine (FR-AUTH-06)."""
@@ -912,6 +986,57 @@ class Credentials:
             )
         session.protect()
         return session
+
+
+def check_secret(kind: str, value: str, source: str) -> tuple[str, ...]:
+    """The parts of a secret, checked: login and password, or the key alone.
+
+    ``source`` names the secret in an error, which never repeats it.
+    """
+    text = value.strip()
+    if kind == API_KEY:
+        if not text or any(c.isspace() for c in text):
+            raise UsageError(f"{source} must hold one key without spaces")
+        return (text,)
+    login, colon, password = text.partition(":")
+    if not colon or not login.strip() or not password.strip() or "\n" in text:
+        raise UsageError(f"{source} must hold LOGIN:PASSWORD")
+    return login.strip(), password.strip()
+
+
+def _secret_in(info: dict[str, Any]) -> str:
+    """Where a run finds the secret when its environment does not have it."""
+    return secretstore.STORE if secretstore.stored(info) else "environment"
+
+
+def _keyring_secret(ref: str, info: dict[str, Any], variable: str) -> str | None:
+    """The secret in the OS keyring, if the metadata says it is there (FR-AUTH-02)."""
+    try:
+        value = secretstore.read(info)
+    except secretstore.KeyringUnavailable as exc:
+        raise AccessDenied(
+            f"the secret of {ref} is in the OS keyring and could not be read: {exc}. Unlock "
+            f"the keyring, or set {variable} for this run"
+        ) from None
+    if value is None and secretstore.stored(info):
+        kind, name = parse_ref(ref)
+        raise AccessDenied(
+            f"the secret of {ref} is no longer in the OS keyring: the user saves it again with "
+            f"`maruvan auth add {kind} --label {name} --replace …` in their own terminal, or "
+            f"sets {variable} for this run"
+        )
+    return value
+
+
+def _forget(ref: str, info: dict[str, Any], folder: Path) -> None:
+    """Delete the secret of a credential from the OS keyring before its folder goes."""
+    try:
+        secretstore.forget(info)
+    except secretstore.KeyringUnavailable as exc:
+        raise AccessDenied(
+            f"nothing was changed: the secret of {ref} is still in the OS keyring, and {exc}. "
+            f"Unlock the keyring and try again; if it is gone for good, delete {folder}"
+        ) from None
 
 
 def _env_secret(ref: str, variable: str) -> str | None:
@@ -946,6 +1071,7 @@ __all__ = [
     "TelegramSession",
     "check_host",
     "check_name",
+    "check_secret",
     "default_credentials_root",
     "make_private",
     "parse_ref",

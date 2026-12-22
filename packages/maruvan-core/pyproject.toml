@@ -38,6 +38,7 @@ dependencies = [
     "snowballstemmer>=2.2",
     "sqlalchemy>=2.0.36",
     "alembic>=1.14",
+    "keyring>=25",
 ]
 
 [project.urls]

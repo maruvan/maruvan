@@ -200,8 +200,15 @@ your OS user can open (mode `0700`):
 credentials/
 ├── browser_profiles/<name>/     browser profile with a login (browser_profile:<name>)
 ├── client_certs/<name>/         PEM certificate and key (client_cert:<name>)
-└── telegram/<name>/             Telegram session and API keys (telegram:<name>)
+├── telegram/<name>/             Telegram session and API keys (telegram:<name>)
+├── app_passwords/<name>/        sites of an application password (app_password:<name>)
+└── api_keys/<name>/             sites of an API key (api_key:<name>)
 ```
+
+An application password, an API key and the passphrase of a certificate key are not in these
+folders: `maruvan auth add` keeps them in the
+[keyring of the system](../guides/logins-and-certificates.md#the-keyring-of-your-system),
+under names such as `maruvan/app_password:blog` (development version of 0.2).
 
 Manage them only with `maruvan auth`: see [Logins and client certificates](../guides/logins-and-certificates.md).
 
@@ -238,7 +245,7 @@ environment with `maruvan-install.json`, when you ask; you can also put a tool t
 | `MARUVAN_UV` | The uv executable `maruvan tools install` runs; `uv` on `PATH` by default |
 | `MARUVAN_PACING_FILE` | The file of the turns of hosts shared by Maruvan processes (FR-NET-15); by default `pacing.sqlite` in the cache folder. Empty: each process paces itself |
 | `MARUVAN_MIN_FREE_SPACE` | The free space a capture keeps on the disk of its package, such as `2GB`; below it the capture pauses (FR-JOB-09). By default the larger of 5 GB and 5% of the disk; `0` turns the check off |
-| `MARUVAN_CRED_<NAME>` | The secret of a credential: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
+| `MARUVAN_CRED_<NAME>` | The secret of a credential, instead of the one in the keyring of the system: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
 | `MARUVAN_CRED_<NAME>_FILE` | Path to a file with the secret of `app_password:<name>` or `api_key:<name>`, used when `MARUVAN_CRED_<NAME>` is not set |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | The Telegram application keys `maruvan auth login telegram` uses instead of asking for them |
 | `MARUVAN_JOB_ID`, `MARUVAN_JOB_OWNER` | Internal: set by the [MCP server](mcp.md) and by [`maruvan worker`](cli.md#maruvan-worker) for the runs they start, so the run records the job they chose in the catalog. Do not set them yourself |

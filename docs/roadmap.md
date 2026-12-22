@@ -167,13 +167,15 @@ In the development version already:
   reliability and speed, with pros and cons in English and Russian and an estimate of
   requests and time. See
   [How Maruvan works](concepts/how-it-works.md#strategies-and-the-recommendation).
+- **Secrets in the OS keyring**: application passwords, API keys and the passphrases of
+  certificate keys. See
+  [Logins and client certificates](guides/logins-and-certificates.md#the-keyring-of-your-system).
 
 Planned:
 
 - Moved from 0.1 ([ADR-0023](adr/0023-release-0-1-known-limits.md)): benchmarks and CI on
   three systems.
 - Messages of the CLI and a user guide in **Russian**.
-- Secrets in the **OS keyring**.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - A **Docker image**.
 - A local viewer: `maruvan view`.
