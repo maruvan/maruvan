@@ -311,3 +311,42 @@ def test_dry_run(tmp_path: Path) -> None:
     assert result.plan["services"]["photos"] == 7
     assert result.plan["estimate"]["files"] == len(EXPECTED)
     assert not (tmp_path / "storage").exists()
+
+
+# --- entities from the raw layer ------------------------------------------------------
+
+
+def test_fr_ent_07_names_that_were_made_safe(tmp_path: Path) -> None:
+    """The names of the export are in ``raw/takeout/``: ``files/`` has safe ones."""
+    folder = 'Takeout/Google Фото/Лето: "2024"'
+    files = {
+        f"{folder}/A?.JPG": JPEG,
+        f"{folder}/A?.JPG.json": sidecar("A?.JPG", description="one"),
+        f"{folder}/A*.JPG": JPEG + b"2",  # the same safe name
+        f"{folder}/A*.JPG.json": sidecar("A*.JPG", description="two"),
+        f"{folder}/A?.JPG(1).json": sidecar("other.JPG"),
+        f"{folder}/broken.JPG.json": b"{",
+    }
+    write_zip(tmp_path / "takeout.zip", files)
+    result = run(write_project(tmp_path, "takeout.zip"), tmp_path / "storage")
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir and result.manifest
+    path = result.capture_dir / "data" / takeout_storage.FILES
+    listed = [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+    assert [row["path"] for row in listed] == [name.removeprefix("Takeout/") for name in files]
+    assert {row["part"] for row in listed} == {"takeout.zip"}
+    assert listed[0]["file"] == "data/files/Google Фото/Лето_ _2024_/A_.JPG"
+    assert listed[2]["file"] == "data/files/Google Фото/Лето_ _2024_/A_-1.JPG"
+    found = {e["title"]: e for e in entities(result.capture_dir)}
+    assert (found["A?.JPG"]["text"], found["A*.JPG"]["text"]) == ("one", "two")
+    schemas = {a["path"]: a.get("schema") for a in result.manifest["artifacts"]}
+    assert schemas[f"data/{takeout_storage.FILES}"] == "urn:maruvan:format:takeout-files:1.0"
+
+
+def test_fr_ent_07_photos_without_metadata(tmp_path: Path) -> None:
+    write_zip(tmp_path / "takeout.zip", members())
+    options = "    photos_metadata: false\n"
+    result = run(write_project(tmp_path, "takeout.zip", options), tmp_path / "storage")
+    assert result.capture_dir, result.message
+    photo = next(e for e in entities(result.capture_dir) if e["title"] == "IMG_0001.JPG")
+    assert photo["created_at"] is None  # and so it is when they are rebuilt, see conftest.py

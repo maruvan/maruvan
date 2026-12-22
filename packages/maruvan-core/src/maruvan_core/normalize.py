@@ -170,6 +170,14 @@ class CaptureReader:
             {name: value for name, value in self.options.items() if name in model.model_fields}
         )
 
+    def package_entities(self) -> Iterator[dict[str, Any]]:
+        """The entities the strategy wrote into the package. A normalizer reads them only for
+        a capture of an older version whose raw files lack what the strategy learned during
+        the capture: nothing else in the package has it."""
+        capture = self.data.parent
+        if (capture / PACKAGE_ENTITIES).is_file():
+            yield from iter_entities(capture, original=True)
+
     def _listed(self) -> dict[str, dict[str, Any]]:
         if self._artifacts is None:
             listed = self.manifest.get("artifacts") or []
@@ -199,6 +207,17 @@ class CaptureReader:
             }
         except OSError as exc:
             raise MaruvanError(f"cannot read data/{name}: {exc}") from None
+
+    def sound(self, name: str) -> Path:
+        """A file under ``data/`` that has the SHA-256 of the manifest; a damaged one is an
+        error, like a file that is not there."""
+        path = self.path(name)
+        try:
+            if sha256_file(path) == self.file_info(name)["sha256"]:
+                return path
+        except OSError as exc:
+            raise MaruvanError(f"cannot read data/{name}: {exc}") from None
+        raise MaruvanError(f"data/{name} is damaged: it is not the file of the manifest")
 
     def raw_ref(self, artifact: str, locator: str | None = None) -> dict[str, Any]:
         """``raw_ref`` of an entity: a file under ``data/`` and the place in it (FR-ENT-02)."""

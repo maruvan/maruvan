@@ -13,6 +13,7 @@ import asyncio
 import base64
 import hashlib
 import io
+import json
 import logging
 import time
 from collections import Counter
@@ -50,7 +51,8 @@ from maruvan_core.warc import COOKIE_HEADERS, mask_url
 from maruvan_core.web import WebIndex, index_entry
 
 from . import browser as browsers
-from .formats import extra_schema
+from .formats import BROWSER_FORMATS, extra_schema
+from .saved_files import Owner
 from .web_site_http import (
     CRAWL_LOG_HEADER,
     MAX_CRAWL_DELAY,
@@ -220,6 +222,7 @@ class WebPageBrowser:
         kinds=frozenset({"page"}),
         platform=None,
         extra_schema=extra_schema("web.page.browser"),
+        formats=BROWSER_FORMATS,
     )
     Options: ClassVar[type[BaseModel]] = WebPageBrowserOptions
 
@@ -922,7 +925,7 @@ class BrowserCapture:
             await asyncio.wait_for(self._behave(page, result), limit)
             info = await asyncio.wait_for(page.evaluate(browsers.PAGE_INFO_JS), timeout_ms / 1000)
             result.title = info.get("title")
-            result.text = str(info.get("text") or "").strip()
+            result.text = str(info.get("text") or "")
             result.lang = info.get("lang")
             await self._artifacts(page, tools, package, result, int(info.get("height") or 0))
             await self.quiet(SETTLE_TIMEOUT)
@@ -1091,7 +1094,7 @@ class BrowserCapture:
             raise MaruvanError(f"no page could be loaded: {reasons}")
         index = WebIndex(package.data / "web")
         index.entries = self.entries
-        entities = []
+        records: dict[int, dict[str, str]] = {}
         for result in saved:
             assert result.final_url is not None
             ids = self.recorded.get(result.final_url)
@@ -1106,7 +1109,14 @@ class BrowserCapture:
                 title=result.title,
                 status=result.status or 0,
             )
-            entities.append(self._entity(result, ids, browser_name))
+            records[result.n] = ids
+        rows = [_page_row(result, records.get(result.n)) for result in results]
+        with package.path(PAGES).open("w", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+        package.register(PAGES, "raw", "application/jsonl")
+        entities = [
+            page_entity(self.ctx, new_id("ent"), row, browser_name) for row in rows if row["record"]
+        ]
         logs = self._write_logs(package.data / "web" / "logs")
         recorder = self.ctx.recorder
         if recorder is not None:
@@ -1165,41 +1175,6 @@ class BrowserCapture:
             output.message = "; ".join(problems)
         return output
 
-    def _entity(self, result: PageResult, ids: dict[str, str], browser: str) -> dict[str, Any]:
-        assert result.final_url is not None
-        extra: dict[str, Any] = {
-            "status": result.status,
-            "mime": result.mime,
-            "browser": browser,
-            **{_EXTRA_NAMES[kind]: f"data/{path}" for kind, path in result.files.items()},
-        }
-        if result.final_url != result.url:
-            extra["requested_url"] = mask_url(result.url)
-        if result.notes:
-            extra["notes"] = sorted(set(result.notes))
-        content = f"{result.title or ''}\n{result.text}".encode()
-        return {
-            "id": new_id("ent"),
-            "project_id": self.ctx.project_id,
-            "kind": "page",
-            "platform": None,
-            "native_id": mask_url(result.final_url),
-            "url": mask_url(result.final_url),
-            "title": result.title,
-            "text": result.text or None,
-            "lang": result.lang,
-            "extra": extra,
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": f"data/web/archive/{ids['file']}",
-                "locator": f"offset:{ids['offset']}",
-            },
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": "sha256:" + hashlib.sha256(content).hexdigest(),
-        }
-
     def _write_logs(self, directory: Path) -> list[Path]:
         """``logs/crawl.log.tsv`` and ``logs/skipped.tsv`` as in ``web.site.http``."""
         directory.mkdir(parents=True, exist_ok=True)
@@ -1218,12 +1193,70 @@ class BrowserCapture:
         return written
 
 
-_EXTRA_NAMES = {
+PAGES = "raw/browser/pages.jsonl"
+FILE_FIELDS = {
     "screenshot": "screenshot",
     "thumbnail": "thumbnail",
     "pdf": "pdf",
     "dom": "dom_snapshot",
 }
+"""Fields of ``extra`` with the files of a page, by their kind."""
+
+
+def _page_row(result: PageResult, record: dict[str, str] | None) -> dict[str, Any]:
+    """A line of ``raw/browser/pages.jsonl``. The text of a page as it was on the screen is
+    nowhere else in the package: WARC has what the scripts made it from."""
+    return {
+        "n": result.n,
+        "url": mask_url(result.url),
+        "final_url": mask_url(result.final_url) if result.final_url else None,
+        "status": result.status,
+        "mime": result.mime,
+        "error": result.error,
+        "notes": sorted(set(result.notes)),
+        "title": result.title,
+        "lang": result.lang,
+        "text": result.text,
+        "files": {kind: f"data/{path}" for kind, path in result.files.items()},
+        "record": {"file": record["file"], "offset": int(record["offset"])} if record else None,
+    }
+
+
+def page_entity(owner: Owner, entity_id: str, row: dict[str, Any], browser: str) -> dict[str, Any]:
+    """The entity of a page from its line; ``browser`` has the name and version of it."""
+    extra: dict[str, Any] = {
+        "status": row["status"],
+        "mime": row["mime"],
+        "browser": browser,
+        **{FILE_FIELDS[kind]: path for kind, path in row["files"].items()},
+    }
+    if row["final_url"] != row["url"]:
+        extra["requested_url"] = row["url"]
+    if row["notes"]:
+        extra["notes"] = row["notes"]
+    text = row["text"].strip()
+    content = f"{row['title'] or ''}\n{text}".encode()
+    return {
+        "id": entity_id,
+        "project_id": owner.project_id,
+        "kind": "page",
+        "platform": None,
+        "native_id": row["final_url"],
+        "url": row["final_url"],
+        "title": row["title"],
+        "text": text or None,
+        "lang": row["lang"],
+        "extra": extra,
+        "raw_ref": {
+            "capture_id": owner.capture_id,
+            "artifact": f"data/web/archive/{row['record']['file']}",
+            "locator": f"offset:{row['record']['offset']}",
+        },
+        "first_seen_capture_id": owner.capture_id,
+        "last_seen_capture_id": owner.capture_id,
+        "deleted_detected_at": None,
+        "content_hash": "sha256:" + hashlib.sha256(content).hexdigest(),
+    }
 
 
 def _clean(headers: list[Any]) -> list[tuple[str, str]]:
@@ -1333,4 +1366,4 @@ def _page_coverage(result: PageResult) -> dict[str, Any]:
     return entry
 
 
-__all__ = ["WebPageBrowser", "WebPageBrowserOptions"]
+__all__ = ["PAGES", "WebPageBrowser", "WebPageBrowserOptions", "page_entity"]

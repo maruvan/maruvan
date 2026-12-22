@@ -22,17 +22,20 @@ from maruvan_core.detect import detect_sync
 from maruvan_core.events import Emitter
 from maruvan_core.export import export_capture
 from maruvan_core.http import HttpSession
+from maruvan_core.normalize import normalize_capture
+from maruvan_core.registry import discover_normalizers
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.storage import Storage
 from maruvan_strategies.gdrive import links
 from maruvan_strategies.gdrive import storage as gd_storage
+from maruvan_strategies.gdrive.entities import disposition_name, join_errors, split_errors
 from maruvan_strategies.gdrive.links import DriveLink, Endpoints, kind_of_mime
 from maruvan_strategies.gdrive.pages import (
     parse_api_error,
     parse_download_page,
     parse_folder_view,
 )
-from maruvan_strategies.gdrive.storage import CloudGdrivePublicOptions, disposition_name
+from maruvan_strategies.gdrive.storage import CloudGdrivePublicOptions
 
 ROOT = "1RootFolder000"
 README = b"Public folder of the project\n"
@@ -707,3 +710,64 @@ def test_detect_access() -> None:
     form = "https://docs.google.com/forms/d/1FrM/viewform"
     [candidate] = run_detect(form, public)["candidates"]
     assert "Forms cannot be exported" in candidate["strategies"][0]["warnings"][0]
+
+
+# --- entities from the raw layer ------------------------------------------------------
+# conftest.py rebuilds the entities of every capture above; these have what the others lack
+
+
+@pytest.mark.parametrize("policy", ["files-only", "warc-only"])
+@pytest.mark.parametrize("mode", ["web", "api_key"])
+def test_fr_ent_07_bodies_in_one_place_only(
+    tmp_path: Path, server: str, config: DriveConfig, with_key: str, mode: str, policy: str
+) -> None:
+    shared = config.nodes["1ReadmeFile000"]
+    config.nodes["1SubFolder0000"].children.append(shared)  # the first listing is its parent
+    result = run(
+        write_project(
+            tmp_path,
+            options=f"    payload_policy: {policy}\n    max_file_bytes: 1500\n",
+            credentials=with_key if mode == "api_key" else "",
+        ),
+        tmp_path / "storage",
+    )
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir and result.manifest
+    assert result.manifest["coverage"]["mode"] == mode
+    assert bool(files_of(result.capture_dir)) == (policy == "files-only")
+    found = {e["title"]: e for e in entities(result.capture_dir)}
+    assert found["readme.txt"]["parent_id"] == found["Архив проекта"]["id"]
+    assert found["readme.txt"]["content_hash"] == f"sha256:{hashlib.sha256(README).hexdigest()}"
+    check = normalize_capture(result.capture_dir, discover_normalizers())
+    assert (check.status, check.entities) == ("same", len(found))
+
+
+def test_fr_ent_07_a_document_with_a_failed_format(tmp_path: Path, server: str) -> None:
+    document = "https://docs.google.com/document/d/1DocAAAAAAAAAA/edit"
+    limit = len(Node("", "Протокол встречи", "document").export("pdf"))  # .docx is longer
+    options = (
+        f"    max_file_bytes: {limit}\n    export_formats:\n      document: [docx, pdf, odt, rtf]\n"
+    )
+    result = run(write_project(tmp_path, document, options), tmp_path / "storage")
+    assert result.capture_dir, result.message
+    main, *others = entities(result.capture_dir)
+    assert main["extra"]["export_errors"] == {"docx": "max_file_bytes"}
+    assert [e["format"] for e in main["extra"]["exports"]] == ["pdf", "odt", "rtf"]
+    assert [e["extra"]["format"] for e in others] == ["odt", "rtf"]
+
+
+def test_fr_ent_07_errors_of_formats_are_read_back() -> None:
+    errors = {"docx": "http_403: a; b (c)", "pdf": "not_a_file: x=1; y=2"}
+    assert split_errors(join_errors(errors)) == errors
+    assert split_errors(None) == split_errors("exclude") == {}
+
+
+def test_fr_ent_07_a_drive_capture_that_lost_a_record(tmp_path: Path, server: str) -> None:
+    result = run(write_project(tmp_path), tmp_path / "storage")
+    assert result.capture_dir
+    inventory = result.capture_dir / "data" / gd_storage.INVENTORY
+    text = inventory.read_text(encoding="utf-8")
+    inventory.chmod(0o644)
+    inventory.write_text(text.replace("1ReadmeFile000", "1OtherFile0000"), encoding="utf-8")
+    check = normalize_capture(result.capture_dir, discover_normalizers())
+    assert check.status == "failed" and "no listing has 1OtherFile0000" in str(check.message)

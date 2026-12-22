@@ -262,8 +262,14 @@ shares `parse_page` and `page_entity` with `web_site_normalize.py`. The file str
 `normalize.py`, which reads the WARC records through `WarcIndex` (`warcindex.py`: the last
 record of a URL counts, damage is an error) and finds the copy in `files/` with `SavedFiles`
 (`saved_files.py`); it looks for answers and never repeats the crawl.
-`tests/capture_contract.py` rebuilds every finished capture of the tests and wants the same
-entities; strategies without a normalizer are listed in `LATER` of `tests/test_normalize.py`.
+`cloud.gdrive.public` does the same with its `inventory.jsonl` and WARC. `web.page.browser`,
+`import.mail` and `import.google.takeout` write what only the capture knows into
+`data/raw/browser|mail|takeout/*.jsonl`; for captures of 0.1, without these files, their
+normalizers make the same lines from `CaptureReader.package_entities()`. The two imports fill
+their SQLite state again and share `iter_entities` of their `storage.py`.
+`tests/capture_contract.py` rebuilds every finished capture of the tests (also without the
+files of `NEW_FILES`) and wants the same entities. A built-in strategy without a normalizer
+fails `tests/test_normalize.py`.
 What `PackageWriter.register` says about a file is kept in `.tmp/registered.jsonl` for a
 resumed capture.
 Import (`package_import.py`, FR-IMP-06): `maruvan import` copies a package (BagIt ZIP or

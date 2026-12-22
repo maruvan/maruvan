@@ -32,10 +32,10 @@ import re
 import sqlite3
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Literal
-from urllib.parse import unquote, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator, model_validator
 
@@ -62,7 +62,24 @@ from maruvan_core.warc import mask_headers, mask_url
 from ..file_http import filename_from, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import GDRIVE_FORMATS, extra_schema
+from ..saved_files import SavedBody
 from . import links
+from .entities import (
+    Child,
+    Export,
+    Item,
+    Mode,
+    body_mime,
+    checksum_match,
+    children_of_answer,
+    children_of_page,
+    disposition_name,
+    document_entities,
+    file_entity,
+    folder_entity,
+    join_errors,
+    unsaved_entity,
+)
 from .links import (
     DEFAULT_FORMATS,
     DOC_KINDS,
@@ -70,7 +87,6 @@ from .links import (
     FORMATS,
     ODF_FORMATS,
     DriveLink,
-    kind_of_mime,
     web_url,
 )
 from .pages import MAX_PAGE_BYTES, parse_api_error, parse_download_page, parse_folder_view
@@ -98,19 +114,15 @@ FILE_FIELDS = (
     "id,name,mimeType,size,md5Checksum,sha1Checksum,sha256Checksum,createdTime,modifiedTime,"
     "description,resourceKey,shortcutDetails,capabilities(canDownload),owners(displayName)"
 )
-VERIFIED = ("md5", "sha1", "sha256")
 WEB_HEADERS = {"Accept-Language": "en-US,en;q=0.5"}
 """The texts of Drive pages (a quota error) are read in English."""
 SKIPPED_LOG_HEADER = ("path", "url", "reason")
 INVENTORY = "raw/gdrive/inventory.jsonl"
 RETRYABLE = ("quota_exceeded",)
-PLATFORM = "google_drive"
 WEB_LISTING_NOTE = (
     "the folder list comes from a web page of Google Drive, not from an API; it has no sizes "
     "or checksums and Google may change it. An API key (mode api_key) gives complete listings"
 )
-
-Mode = Literal["web", "api_key"]
 
 
 _API_KEY_REF = re.compile(rf"{API_KEY}:[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -238,101 +250,6 @@ class CloudGdrivePublicOptions(BaseModel):
         if self.odf and odf and odf not in chosen and chosen:
             chosen.append(odf)
         return list(dict.fromkeys(chosen))
-
-
-@dataclass
-class Child:
-    """An item named by a listing or by the start link."""
-
-    drive_id: str
-    gkind: str
-    name: str | None
-    resource_key: str | None = None
-    mime: str | None = None
-    size: int | None = None
-    checksums: dict[str, str] = field(default_factory=dict)
-    created: str | None = None
-    modified: str | None = None
-    info: dict[str, Any] = field(default_factory=dict)
-
-    @property
-    def kind(self) -> str:
-        return "folder" if self.gkind == "folder" else "file"
-
-    @classmethod
-    def from_api(cls, doc: dict[str, Any], *, follow_shortcuts: bool) -> Child:
-        mime = str(doc.get("mimeType") or "") or None
-        gkind = kind_of_mime(mime)
-        drive_id = str(doc.get("id") or "")
-        resource_key = doc.get("resourceKey") or None
-        info: dict[str, Any] = {}
-        if doc.get("description"):
-            info["description"] = str(doc["description"])
-        owners = [
-            str(o["displayName"])
-            for o in doc.get("owners") or []
-            if isinstance(o, dict) and o.get("displayName")
-        ]
-        if owners:
-            info["owners"] = owners
-        can_download = (doc.get("capabilities") or {}).get("canDownload")
-        if can_download is False:
-            info["can_download"] = False
-        if gkind == "shortcut":
-            details = doc.get("shortcutDetails") or {}
-            info["shortcut_id"] = drive_id
-            if follow_shortcuts and details.get("targetId"):
-                mime = details.get("targetMimeType") or None
-                gkind = kind_of_mime(mime)
-                drive_id = str(details["targetId"])
-                resource_key = details.get("targetResourceKey") or None
-        size = doc.get("size")
-        checksums = {
-            name: str(doc[key]).lower()
-            for name, key in (("md5", "md5Checksum"), ("sha1", "sha1Checksum"))
-            if doc.get(key)
-        }
-        if doc.get("sha256Checksum"):
-            checksums["sha256"] = str(doc["sha256Checksum"]).lower()
-        return cls(
-            drive_id=drive_id,
-            gkind=gkind,
-            name=str(doc.get("name") or "") or None,
-            resource_key=resource_key,
-            mime=mime,
-            size=int(size) if isinstance(size, (int, str)) and str(size).isdigit() else None,
-            checksums=checksums if gkind == "file" else {},
-            created=doc.get("createdTime") or None,
-            modified=doc.get("modifiedTime") or None,
-            info=info,
-        )
-
-
-@dataclass(frozen=True)
-class Item:
-    id: int
-    drive_id: str
-    kind: str
-    gkind: str
-    name: str | None
-    rel: str
-    depth: int
-    parent_entity: str | None
-    entity_id: str
-    resource_key: str | None
-    mime: str | None
-    size: int | None
-    checksums: dict[str, str]
-    created: str | None
-    modified: str | None
-    info: dict[str, Any]
-    attempts: int
-    listing: dict[str, str]
-    """WARC file and record of the listing that named the item."""
-
-    @property
-    def url(self) -> str:
-        return web_url(self.drive_id, self.gkind, self.resource_key)
 
 
 class DriveState:
@@ -958,11 +875,7 @@ class DriveClient:
             doc = json.loads(body.decode("utf-8", errors="replace"))
         except ValueError:
             return [], None, "listing: not JSON", ids
-        children = [
-            Child.from_api(item, follow_shortcuts=self.follow_shortcuts)
-            for item in doc.get("files") or []
-            if isinstance(item, dict) and item.get("id")
-        ]
+        children = children_of_answer(doc, follow_shortcuts=self.follow_shortcuts)
         return children, doc.get("nextPageToken") or None, None, ids
 
     async def web_listing(
@@ -986,17 +899,7 @@ class DriveClient:
         page = parse_folder_view(text)
         if page is None:
             return [], None, "listing: the answer is not a Drive folder list", ids
-        children = [
-            Child(
-                drive_id=entry.id,
-                gkind="file" if entry.kind == "unknown" else entry.kind,
-                name=entry.name,
-                resource_key=entry.resource_key,
-                info={"listed_modified": entry.modified} if entry.modified else {},
-            )
-            for entry in page.entries
-        ]
-        return children, _folder_title(page.title), None, ids
+        return children_of_page(page), _folder_title(page.title), None, ids
 
 
 def _folder_title(title: str | None) -> str | None:
@@ -1005,23 +908,6 @@ def _folder_title(title: str | None) -> str | None:
         return None
     cleaned = re.sub(r"\s*[-–—]\s*Google (?:Drive|Диск)\s*$", "", title).strip()
     return cleaned or None
-
-
-@dataclass
-class Body:
-    """One saved body: a file, or one export of a Google document."""
-
-    variant: str
-    local: str | None
-    size: int
-    mime: str | None
-    sha256: str
-    warc_file: str
-    record_id: str
-    source_url: str
-    checksum_match: bool | None = None
-    expected: dict[str, str] = field(default_factory=dict)
-    name: str | None = None
 
 
 class DriveCrawl:
@@ -1164,7 +1050,7 @@ class DriveCrawl:
             self.state.update(folder, name=title)
             folder = self.state.get(folder.id)
         added = sum(self._queue(folder, child, listing) for child in children)
-        entity = self._folder_entity(folder, len(children), len(records), listing)
+        entity = folder_entity(self.ctx, folder, self.mode, len(children), len(records), listing)
         self.state.done(folder, [entity])
         self._move("folder", "done")
         self.ctx.events.progress(
@@ -1282,12 +1168,16 @@ class DriveCrawl:
                     self.client.record(fetched.captured)
                 self._settle(item, problem)
                 return
-            body = self._store(item, "file", fetched.captured, None)
-            if item.name is None and body.name:
+            captured = fetched.captured
+            if item.name is None:
                 # a start link has no name: Drive tells it in Content-Disposition
-                self.state.update(item, name=body.name)
+                name = disposition_name(captured.header("content-disposition"))
+                self.state.update(item, name=name or filename_from(captured.url, None))
                 item = self.state.get(item.id)
-            self._finish(item, [self._file_entity(item, body)], body.size)
+            computed = self._verify(item, captured)
+            body = self._store(item, "file", captured, None)
+            entity = file_entity(self.ctx, item, self.mode, body, computed)
+            self._finish(item, [entity], body.size)
         finally:
             fetched.discard()
 
@@ -1377,7 +1267,7 @@ class DriveCrawl:
 
     async def _export(self, item: Item) -> None:
         formats = self.opts.formats_for(item.gkind)
-        bodies: list[Body] = []
+        exports: list[Export] = []
         errors: dict[str, str] = {}
         for fmt in formats:
             fetched = await self._export_one(item, fmt)
@@ -1399,18 +1289,20 @@ class DriveCrawl:
                         rel = item.rel or safe_filename(stem.replace("/", "_"))
                         self.state.update(item, name=stem, rel=rel)
                         item = self.state.get(item.id)
-                bodies.append(self._store(item, fmt, fetched.captured, fmt))
+                exports.append(Export(fmt, self._store(item, fmt, fetched.captured, fmt)))
             finally:
                 fetched.discard()
-        if not bodies:
+        if not exports:
             self._settle(item, next(iter(errors.values()), "no_export_formats"))
             return
         reason = None
         if errors:
-            reason = "partial_export: " + "; ".join(f"{f}={r}" for f, r in errors.items())
+            reason = join_errors(errors)
             self.ctx.events.warning(f"{item.url}: {reason}")
-        entities = self._document_entities(item, bodies, errors)
-        self._finish(item, entities, sum(b.size for b in bodies), reason)
+        entities = document_entities(
+            self.ctx, item, self.mode, exports, errors, [new_id("ent") for _ in exports[1:]]
+        )
+        self._finish(item, entities, sum(e.body.size for e in exports), reason)
 
     async def _export_one(self, item: Item, fmt: str) -> Fetched:
         assert item.gkind in DOC_KINDS
@@ -1458,37 +1350,29 @@ class DriveCrawl:
             current=item.url,
         )
 
-    def _store(self, item: Item, variant: str, captured: Captured, fmt: str | None) -> Body:
+    def _verify(self, item: Item, captured: Captured) -> dict[str, str]:
+        """The checksums of a file; a warning when it is not the one Drive listed."""
+        computed = {"sha256": captured.sha256, "sha1": captured.sha1}
+        if "md5" in item.checksums:
+            computed["md5"] = _md5(captured.body_path)
+        if checksum_match(item, computed)[1] is False:
+            self.ctx.events.warning(
+                f"{item.url}: the content does not match the checksums of Drive"
+            )
+        if item.size is not None and captured.size != item.size:
+            self.ctx.events.warning(
+                f"{item.url}: received {captured.size} bytes, Drive said {item.size}; "
+                "the file may have changed"
+            )
+        return computed
+
+    def _store(self, item: Item, variant: str, captured: Captured, fmt: str | None) -> SavedBody:
         """Write one body to ``files/`` and WARC as the payload policy says (FR-REC-04)."""
         size = captured.size
-        disposition = captured.header("content-disposition")
-        name = item.name or disposition_name(disposition) or filename_from(captured.url, None)
-        if fmt is None:
-            desired = item.rel or safe_filename(name.replace("/", "_"))
-            title = name
-        else:
-            base = item.rel or safe_filename((item.name or item.drive_id).replace("/", "_"))
-            desired = f"{base}.{fmt}"
-            title = f"{item.name or item.drive_id}.{fmt}"
-        expected: dict[str, str] = {}
-        checksum_match = None
-        if fmt is None:
-            expected = {a: v for a, v in item.checksums.items() if a in VERIFIED}
-            if expected:
-                computed = {"sha256": captured.sha256, "sha1": captured.sha1}
-                if "md5" in expected:
-                    computed["md5"] = _md5(captured.body_path)
-                checksum_match = all(computed[a] == v for a, v in expected.items())
-                if not checksum_match:
-                    self.ctx.events.warning(
-                        f"{item.url}: the content does not match the checksums of Drive"
-                    )
-            if item.size is not None and size != item.size:
-                self.ctx.events.warning(
-                    f"{item.url}: received {size} bytes, Drive said {item.size}; "
-                    "the file may have changed"
-                )
-        mime = _mime(captured) or (EXPORT_MIME.get(fmt) if fmt else item.mime)
+        desired = item.rel or safe_filename((item.name or item.drive_id).replace("/", "_"))
+        if fmt is not None:
+            desired = f"{desired}.{fmt}"
+        mime = body_mime(captured.header("content-type"), item, fmt)
         policy = self.opts.payload_policy
         if policy == "auto":
             policy = "both" if size <= self.opts.payload_threshold else "files-only"
@@ -1525,189 +1409,7 @@ class DriveCrawl:
                 },
             )
             record_id, warc_file = meta["metadata"], meta["file"]
-        return Body(
-            variant=variant,
-            local=local,
-            size=size,
-            mime=mime,
-            sha256=captured.sha256,
-            warc_file=warc_file,
-            record_id=record_id,
-            source_url=mask_url(captured.url),
-            checksum_match=checksum_match,
-            expected=expected,
-            name=title,
-        )
-
-    # --- entities ----------------------------------------------------------------------
-
-    def _raw_ref(self, warc_file: str, record_id: str) -> dict[str, str]:
-        return {
-            "capture_id": self.ctx.capture_id,
-            "artifact": f"data/api/{warc_file}" if warc_file else "data/api",
-            "locator": record_id,
-        }
-
-    def _entity(self, item: Item, **fields: Any) -> dict[str, Any]:
-        author = None
-        owners = item.info.get("owners")
-        if owners:
-            author = {"native_id": None, "name": ", ".join(owners), "entity_id": None}
-        entity: dict[str, Any] = {
-            "id": item.entity_id,
-            "project_id": self.ctx.project_id,
-            "kind": "file",
-            "platform": PLATFORM,
-            "native_id": item.drive_id,
-            "url": item.url,
-            "parent_id": item.parent_entity,
-            "author": author,
-            "created_at": item.created,
-            "edited_at": item.modified,
-            "title": item.name or item.drive_id,
-            "file": None,
-        }
-        entity.update(fields)
-        return entity
-
-    def _extra(self, item: Item) -> dict[str, Any]:
-        extra: dict[str, Any] = {"drive_id": item.drive_id, "path": item.rel, "mode": self.mode}
-        if item.gkind != "file":
-            extra["google_type"] = item.gkind
-        if item.mime:
-            extra["mime_type"] = item.mime
-        if item.resource_key:
-            extra["resource_key"] = item.resource_key
-        if item.size is not None:
-            extra["listed_size"] = item.size
-        if item.checksums:
-            extra["drive_checksums"] = item.checksums
-        for key in ("description", "listed_modified", "shortcut_id", "can_download"):
-            if key in item.info:
-                extra[key] = item.info[key]
-        return extra
-
-    def _file_info(self, body: Body) -> dict[str, Any] | None:
-        if body.local is None:
-            return None
-        return {
-            "path": f"data/{body.local}",
-            "size": body.size,
-            "mime": body.mime,
-            "sha256": body.sha256,
-            "source_checksums": body.expected,
-            "checksum_match": body.checksum_match,
-        }
-
-    def _file_entity(self, item: Item, body: Body) -> dict[str, Any]:
-        return self._entity(
-            item,
-            title=item.name or body.name,
-            file=self._file_info(body),
-            extra=self._extra(item),
-            raw_ref=self._raw_ref(body.warc_file, body.record_id),
-            first_seen_capture_id=self.ctx.capture_id,
-            last_seen_capture_id=self.ctx.capture_id,
-            deleted_detected_at=None,
-            content_hash=f"sha256:{body.sha256}",
-        )
-
-    def _document_entities(
-        self, item: Item, bodies: list[Body], errors: dict[str, str]
-    ) -> list[dict[str, Any]]:
-        """The document with its first export; each other export is an entity inside it."""
-        main, *others = bodies
-        others_ids = [new_id("ent") for _ in others]
-        extra = self._extra(item)
-        extra["exports"] = [
-            {
-                "format": b.variant,
-                "path": f"data/{b.local}" if b.local else None,
-                "size": b.size,
-                "sha256": b.sha256,
-                "mime": b.mime,
-            }
-            for b in bodies
-        ]
-        if errors:
-            extra["export_errors"] = errors
-        document = self._entity(
-            item,
-            file=self._file_info(main),
-            attachments=[
-                {"entity_id": i, "role": f"export:{b.variant}"}
-                for i, b in zip(others_ids, others, strict=True)
-            ],
-            extra=extra,
-            raw_ref=self._raw_ref(main.warc_file, main.record_id),
-            first_seen_capture_id=self.ctx.capture_id,
-            last_seen_capture_id=self.ctx.capture_id,
-            deleted_detected_at=None,
-            content_hash=f"sha256:{main.sha256}",
-        )
-        entities = [document]
-        for entity_id, body in zip(others_ids, others, strict=True):
-            entities.append(
-                {
-                    **self._entity(item),
-                    "id": entity_id,
-                    "native_id": f"{item.drive_id}#export={body.variant}",
-                    "url": _export_url(item, body.variant),
-                    "parent_id": item.entity_id,
-                    "title": body.name,
-                    "file": self._file_info(body),
-                    "extra": {
-                        "drive_id": item.drive_id,
-                        "export_of": item.entity_id,
-                        "format": body.variant,
-                    },
-                    "raw_ref": self._raw_ref(body.warc_file, body.record_id),
-                    "first_seen_capture_id": self.ctx.capture_id,
-                    "last_seen_capture_id": self.ctx.capture_id,
-                    "deleted_detected_at": None,
-                    "content_hash": f"sha256:{body.sha256}",
-                }
-            )
-        return entities
-
-    def _folder_entity(
-        self, folder: Item, entries: int, pages: int, listing: dict[str, str]
-    ) -> dict[str, Any]:
-        extra = self._extra(folder)
-        extra.pop("google_type", None)
-        extra.update({"entries": entries, "listing": "api" if self.mode == "api_key" else "web"})
-        if pages > 1:
-            extra["pages"] = pages
-        native = folder.drive_id
-        return self._entity(
-            folder,
-            kind="folder",
-            title=folder.name or folder.drive_id,
-            extra=extra,
-            raw_ref=self._raw_ref(listing.get("file", ""), listing.get("response", "")),
-            first_seen_capture_id=self.ctx.capture_id,
-            last_seen_capture_id=self.ctx.capture_id,
-            deleted_detected_at=None,
-            content_hash="sha256:"
-            + hashlib.sha256(f"{native} {folder.modified or ''} {entries}".encode()).hexdigest(),
-        )
-
-    def _unsaved_entity(self, item: Item, state: str, reason: str | None) -> dict[str, Any]:
-        """Metadata of an item that was not saved: it stays visible with its reason."""
-        extra = self._extra(item)
-        extra["not_saved"] = f"{state}:{reason}"
-        listing = item.listing
-        return self._entity(
-            item,
-            kind="folder" if item.kind == "folder" else "file",
-            extra=extra,
-            raw_ref=self._raw_ref(listing.get("file", ""), listing.get("response", "")),
-            first_seen_capture_id=self.ctx.capture_id,
-            last_seen_capture_id=self.ctx.capture_id,
-            deleted_detected_at=None,
-            content_hash="sha256:"
-            + hashlib.sha256(f"{item.drive_id} {state}:{reason}".encode()).hexdigest(),
-        )
+        return SavedBody(local, size, mime, captured.sha256, warc_file, record_id)
 
     # --- output ------------------------------------------------------------------------
 
@@ -1767,7 +1469,7 @@ class DriveCrawl:
             if saved:
                 entities.extend(saved)
             elif state in ("skipped", "failed", "deferred"):
-                entities.append(self._unsaved_entity(item, state, reason))
+                entities.append(unsaved_entity(self.ctx, item, self.mode, state, reason))
         skipped: list[dict[str, Any]] = [
             {"reason": reason, "count": count}
             for reason, count in sorted(self.state.reasons("skipped").items())
@@ -1844,47 +1546,11 @@ class DriveCrawl:
         return output
 
 
-_FILENAME_STAR = re.compile(r"filename\*\s*=\s*([\w!#$%&+^`{}~-]*)'[^']*'([^;\s]+)", re.IGNORECASE)
-_FILENAME = re.compile(r'filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]+))', re.IGNORECASE)
-
-
-def disposition_name(value: str | None) -> str | None:
-    """The file name of ``Content-Disposition``, ``filename*`` first (RFC 6266).
-
-    Drive puts the real title only there: its plain ``filename`` drops spaces and letters
-    outside ASCII. The name is returned as sent; paths make it safe themselves.
-    """
-    if not value:
-        return None
-    match = _FILENAME_STAR.search(value)
-    if match:
-        charset = match.group(1) or "utf-8"
-        try:
-            name = unquote(match.group(2), encoding=charset, errors="replace")
-        except LookupError:
-            name = unquote(match.group(2))
-        return name.strip() or None
-    match = _FILENAME.search(value)
-    if match:
-        name = match.group(1) if match.group(1) is not None else match.group(2)
-        return re.sub(r"\\(.)", r"\1", name).strip() or None
-    return None
-
-
 def _merge(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     merged: Counter[str] = Counter()
     for entry in entries:
         merged[str(entry["reason"])] += int(entry["count"])
     return [{"reason": reason, "count": count} for reason, count in sorted(merged.items())]
-
-
-def _export_url(item: Item, fmt: str) -> str:
-    return links.CANONICAL.export(
-        item.gkind,  # type: ignore[arg-type]
-        item.drive_id,
-        fmt,
-        item.resource_key,
-    )
 
 
 def _is_page(fetched: Fetched) -> bool:
@@ -1909,11 +1575,6 @@ def _copy(source: Path, target: Path) -> None:
     with source.open("rb") as src, target.open("wb") as dst:
         while chunk := src.read(1 << 20):
             dst.write(chunk)
-
-
-def _mime(captured: Captured) -> str | None:
-    value = captured.header("content-type")
-    return value.split(";", 1)[0].strip() if value else None
 
 
 __all__ = ["CloudGdrivePublic", "CloudGdrivePublicOptions", "DriveState"]

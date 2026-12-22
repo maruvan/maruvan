@@ -86,6 +86,9 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `source/` | mbox and PST files kept whole | `import.mail` (with `keep_source`) |
 | `raw/<tool>/` | Native output of an external tool | strategies that run external tools |
 | `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: every listed file with the result of its checksum check | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
+| `raw/browser/` | `pages.jsonl`: what the browser showed, page by page: title, language and text of the screen | `web.page.browser` |
+| `raw/takeout/` | `files.jsonl`: the archive and the original path of every imported file | `import.google.takeout` |
+| `raw/mail/` | `folders.jsonl` and `messages.jsonl`: where each folder and message was in the source | `import.mail` |
 | `logs/` | `maruvan.jsonl`, the job log: the events of the runs, secrets masked; strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | every capture (`maruvan.jsonl`); `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, strategies that run external tools |
 | `normalized/` | `entities.jsonl.gz`: normalized entities | all strategies that produce entities |
 
@@ -175,6 +178,10 @@ Formats of raw files:
 | `urn:maruvan:format:gdrive-inventory:1.0` | `raw/gdrive/inventory.jsonl` | `cloud.gdrive.public` | One line per listed item with the result of its download and checksum check |
 | `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public` | The same for Yandex Disk |
 | `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public` | `_metadata.json` of ydiskarc: the API answer for a folder |
+| `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser` | One line per page: requested and final URL, status, title, language, text of the screen, saved files, its WARC record |
+| `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | One line per file: its archive (`part`), its path in the export and its copy in the package |
+| `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | One line per mail folder: its path in the mail, its title and its folder in the package |
+| `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | One line per message: where it was in the source, its EML file, the flags of Maildir and the `From` line of mbox |
 | `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api` | Native output of `wparc dump`: JSONL per REST API route; the wparc version is in `software` |
 
 A change of the structure of a format or a schema gets a new version in its id; a reader

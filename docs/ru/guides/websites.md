@@ -442,6 +442,7 @@ data/
 ├── screenshots/<n>.thumb.webp   thumbnail
 ├── files/<n>.pdf                with pdf: true
 ├── files/<n>.html               with dom_snapshot: true
+├── raw/browser/pages.jsonl      title, language and text of each page as on the screen
 └── normalized/entities.jsonl.gz
 ```
 

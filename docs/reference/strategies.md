@@ -240,6 +240,7 @@ Cons:
 - Permissions: none (works offline)
 - Entities: `file`, `folder`, `media`; platform `google_takeout`
 - Schema of `extra`: `urn:maruvan:schema:extra:import.google.takeout:1.0`
+- Raw formats: `raw/takeout/files.jsonl` (`urn:maruvan:format:takeout-files:1.0`)
 
 | Option | Type | Default | Description |
 |---|---|---|---|
@@ -269,6 +270,7 @@ Cons:
 - Permissions: none (works offline)
 - Entities: `file`, `folder`, `message`; platform `mail`
 - Schema of `extra`: `urn:maruvan:schema:extra:import.mail:1.0`
+- Raw formats: `raw/mail/folders.jsonl` (`urn:maruvan:format:mail-folders:1.0`), `raw/mail/messages.jsonl` (`urn:maruvan:format:mail-messages:1.0`)
 
 | Option | Type | Default | Description |
 |---|---|---|---|
@@ -436,6 +438,7 @@ Cons:
 - Permissions: `browser`, `credentials:browser_profile`, `credentials:client_cert`, `network`
 - Entities: `page`; platform none (open web)
 - Schema of `extra`: `urn:maruvan:schema:extra:web.page.browser:1.0`
+- Raw formats: `raw/browser/pages.jsonl` (`urn:maruvan:format:browser-pages:1.0`)
 
 | Option | Type | Default | Description |
 |---|---|---|---|

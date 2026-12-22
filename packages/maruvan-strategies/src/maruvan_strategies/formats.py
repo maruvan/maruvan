@@ -118,6 +118,35 @@ YANDEX_DISK_FORMATS = (
     ),
 )
 
+BROWSER_FORMATS = (
+    ArtifactFormat(
+        "raw/browser/pages.jsonl",
+        format_id("browser-pages"),
+        "One line per page: what the browser showed, title and text included.",
+    ),
+)
+
+TAKEOUT_FORMATS = (
+    ArtifactFormat(
+        "raw/takeout/files.jsonl",
+        format_id("takeout-files"),
+        "One line per file: its archive, its path in the export and its copy in the package.",
+    ),
+)
+
+MAIL_FORMATS = (
+    ArtifactFormat(
+        "raw/mail/folders.jsonl",
+        format_id("mail-folders"),
+        "One line per mail folder: its path in the mail and its folder in the package.",
+    ),
+    ArtifactFormat(
+        "raw/mail/messages.jsonl",
+        format_id("mail-messages"),
+        "One line per message: where it was in the source and its EML file.",
+    ),
+)
+
 WPARC_FORMATS = (
     ArtifactFormat(
         "raw/wparc/*",
@@ -127,8 +156,11 @@ WPARC_FORMATS = (
 )
 
 __all__ = [
+    "BROWSER_FORMATS",
     "GDRIVE_FORMATS",
+    "MAIL_FORMATS",
     "MEDIAWIKI_FORMATS",
+    "TAKEOUT_FORMATS",
     "TELEGRAM_MTPROTO_FORMATS",
     "TELEGRAM_PREVIEW_FORMATS",
     "WIKI_FORMATS",

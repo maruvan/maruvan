@@ -76,6 +76,7 @@ data/
 ├── files/<service folder>/…     every file of the export with sha256, by its folder inside
 │                                Takeout/ (such as files/Google Photos/…), without the
 │                                Takeout/ prefix
+├── raw/takeout/files.jsonl      the archive and the original path of each file
 ├── logs/skipped.tsv             skipped files and why: services, exclude, unsafe path
 └── normalized/entities.jsonl.gz file and media entities
 ```
@@ -159,6 +160,7 @@ data/
 ├── mail/<folder>/000001.eml     each message as it was, one EML file per message
 ├── mail/<folder>/000001/…       its attachments, with extract_attachments: true
 ├── source/…                     mbox and PST files whole, with keep_source: true
+├── raw/mail/*.jsonl             where each folder and message was in the source
 └── normalized/entities.jsonl.gz message entities: sender, recipients, subject, date,
                                  text, thread and the list of attachments
 ```

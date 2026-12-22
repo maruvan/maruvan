@@ -243,6 +243,7 @@
 - Разрешения: нет (работает без сети)
 - Сущности: `file`, `folder`, `media`; платформа `google_takeout`
 - Схема `extra`: `urn:maruvan:schema:extra:import.google.takeout:1.0`
+- Исходные форматы: `raw/takeout/files.jsonl` (`urn:maruvan:format:takeout-files:1.0`)
 
 | Параметр | Тип | По умолчанию | Описание |
 |---|---|---|---|
@@ -272,6 +273,7 @@
 - Разрешения: нет (работает без сети)
 - Сущности: `file`, `folder`, `message`; платформа `mail`
 - Схема `extra`: `urn:maruvan:schema:extra:import.mail:1.0`
+- Исходные форматы: `raw/mail/folders.jsonl` (`urn:maruvan:format:mail-folders:1.0`), `raw/mail/messages.jsonl` (`urn:maruvan:format:mail-messages:1.0`)
 
 | Параметр | Тип | По умолчанию | Описание |
 |---|---|---|---|
@@ -439,6 +441,7 @@
 - Разрешения: `browser`, `credentials:browser_profile`, `credentials:client_cert`, `network`
 - Сущности: `page`; платформа нет (открытый веб)
 - Схема `extra`: `urn:maruvan:schema:extra:web.page.browser:1.0`
+- Исходные форматы: `raw/browser/pages.jsonl` (`urn:maruvan:format:browser-pages:1.0`)
 
 | Параметр | Тип | По умолчанию | Описание |
 |---|---|---|---|
