@@ -110,8 +110,10 @@ In the development version already:
   [AI agents](guides/ai-agents.md#claudeai).
 - A **catalog** of the storage, `maruvan.db` ([ADR-0032](adr/0032-catalog-and-jobs.md)):
   projects, captures and jobs. Every registered run is a job: `maruvan jobs list`, `show`
-  and `cancel`; `maruvan reindex` builds the catalog again. See
-  [Command line](reference/cli.md#maruvan-jobs-list).
+  and `cancel`; `maruvan reindex` builds the catalog again. A daily backup keeps the
+  history of jobs, and a damaged catalog is restored from it. See
+  [Command line](reference/cli.md#maruvan-jobs-list) and
+  [Storage and environment](reference/storage-and-environment.md#layout).
 - A persistent **job queue**: `maruvan run --queue` and `maruvan worker` with one limit
   over all workers, `maruvan jobs watch`. See [Command line](reference/cli.md#maruvan-worker).
 - The **MCP server's jobs in the catalog**: a capture over the limit waits in the queue,

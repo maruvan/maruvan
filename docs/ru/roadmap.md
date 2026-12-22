@@ -117,8 +117,10 @@
   [ИИ-агенты](guides/ai-agents.md#claudeai).
 - **Каталог** хранилища `maruvan.db` ([ADR-0032](../adr/0032-catalog-and-jobs.md)):
   проекты, снимки и задания. Каждый зарегистрированный запуск — задание: `maruvan jobs list`,
-  `show` и `cancel`; `maruvan reindex` строит каталог заново. См.
-  [справку по командной строке](reference/cli.md#maruvan-jobs-list).
+  `show` и `cancel`; `maruvan reindex` строит каталог заново. Ежедневная резервная копия
+  сохраняет историю заданий, и повреждённый каталог восстанавливается из неё. См.
+  [справку по командной строке](reference/cli.md#maruvan-jobs-list)
+  и [хранилище и окружение](reference/storage-and-environment.md#устройство).
 - Постоянная **очередь заданий**: `maruvan run --queue` и `maruvan worker` с одним
   ограничением на всех воркеров, `maruvan jobs watch`. См.
   [справку по командной строке](reference/cli.md#maruvan-worker).

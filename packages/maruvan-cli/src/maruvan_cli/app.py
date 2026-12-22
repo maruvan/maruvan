@@ -1005,6 +1005,7 @@ def project_rename(
         raise _fail(exc, json_output) from None
     try:
         with Catalog.open(root.root) as catalog:
+            _tell_recovery(catalog)
             sync_project(catalog, root.root, done.directory)
             if done.project_id:
                 rename_project_jobs(catalog, done.project_id, done.new)
@@ -1058,6 +1059,7 @@ def _sync_catalog(
     """Keep the catalog in line with a move of the trash; a catalog error only warns."""
     try:
         with Catalog.open(root) as catalog:
+            _tell_recovery(catalog)
             if forget is not None:
                 forget_project(catalog, forget)
             if project_dir is not None and (project_dir / "project.yaml").is_file():
@@ -1225,6 +1227,12 @@ def captures_queue(
         typer.echo(f"{item['state']:<8} {item['kind']:<9} {item['url']}{note}")
 
 
+def _tell_recovery(catalog: Catalog) -> None:
+    """Say it when this open found the catalog damaged (NFR-REL-02)."""
+    if catalog.recovery_note is not None:
+        typer.echo(f"warning: {catalog.recovery_note}", err=True)
+
+
 @contextmanager
 def _catalog(storage: Path | None, json_output: bool) -> Iterator[Catalog]:
     """The catalog of the storage; its errors end the command with their exit code."""
@@ -1233,12 +1241,7 @@ def _catalog(storage: Path | None, json_output: bool) -> Iterator[Catalog]:
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     try:
-        if catalog.recovered is not None:
-            typer.echo(
-                f"warning: the catalog was damaged and was moved to {catalog.recovered}; "
-                "the history of jobs is lost. Run maruvan reindex to list projects again",
-                err=True,
-            )
+        _tell_recovery(catalog)
         yield catalog
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None

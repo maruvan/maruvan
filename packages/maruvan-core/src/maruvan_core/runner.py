@@ -222,11 +222,8 @@ class _Job:
             return
         self.request.events.job_id = self.recorder.job_id
         self._stop_listening = self.request.events.listen(self.recorder)
-        if self.catalog.recovered is not None:
-            self.request.events.warning(
-                f"the catalog was damaged and was moved to {self.catalog.recovered}; the "
-                "history of jobs is lost. Run maruvan reindex to list projects again"
-            )
+        if self.catalog.recovery_note is not None:
+            self.request.events.warning(self.catalog.recovery_note)
         self.request.events.emit(
             "log", level="info", message=f"job {self.recorder.job_id} in {self.catalog.path}"
         )
@@ -306,6 +303,8 @@ def _enqueue(
     """Add the checked and registered project to the queue of ``maruvan worker``."""
     assert request.queue is not None
     with Catalog.open(root) as catalog:
+        if catalog.recovery_note is not None:
+            request.events.warning(catalog.recovery_note)
         job = enqueue(
             catalog,
             project_id=project_id,

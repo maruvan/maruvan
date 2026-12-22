@@ -9,6 +9,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Daily backups of the catalog** (NFR-REL-02): the first open of a catalog with jobs on
+  each day (UTC) copies `maruvan.db` with the backup API of SQLite to
+  `<storage>/backups/maruvan-YYYYMMDD.db`, and the 7 newest copies stay. A copy is kept only
+  after an integrity check, so a damaged catalog does not push out the good ones. A catalog
+  found damaged is now restored from the newest good backup instead of starting empty;
+  jobs that were queued or running in it become `interrupted`, so no worker runs them twice.
 - **Progress at least every 2 seconds** (FR-STR-17): while a capture runs and its strategy
   reports nothing (a big file, a slow tool, a long API call), the runner repeats the last
   progress event every 2 seconds with `data.repeat`, so the progress line, the job record

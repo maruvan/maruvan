@@ -3,7 +3,8 @@
 SQLite in WAL mode through SQLAlchemy 2 Core. Transactions that write start with
 ``BEGIN IMMEDIATE``, so two processes never deadlock on upgrading a read lock; reads start a
 plain ``BEGIN``. A storage that cannot be written keeps its catalog in the user cache, as
-the search index does (ADR-0030). The schema is brought to the newest revision on open.
+the search index does (ADR-0030). The schema is brought to the newest revision on open, and
+the first open of a day backs the catalog up (``backup.py``, NFR-REL-02).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import DatabaseError, DBAPIError, IntegrityError
 
 from ..errors import Unavailable, UsageError
+from .backup import backup_if_due, restore_latest
 
 CATALOG_FILE = "maruvan.db"
 CACHE_DIR = "catalog"
@@ -46,12 +48,39 @@ class CatalogUnavailable(Unavailable):
 class Catalog:
     """The catalog of one storage. Use as a context manager, or call :meth:`close`."""
 
-    def __init__(self, engine: Engine, path: Path, *, in_cache: bool, recovered: Path | None):
+    def __init__(
+        self,
+        engine: Engine,
+        path: Path,
+        *,
+        in_cache: bool,
+        recovered: Path | None,
+        restored_from: Path | None = None,
+    ):
         self.engine = engine
         self.path = path
         self.in_cache = in_cache
         self.recovered = recovered
         """Where a damaged catalog was moved when it was found, if it was."""
+        self.restored_from = restored_from
+        """The backup that took the place of the damaged catalog, if there was a good one."""
+
+    @property
+    def recovery_note(self) -> str | None:
+        """What to tell the user when this open found the catalog damaged."""
+        if self.recovered is None:
+            return None
+        if self.restored_from is None:
+            outcome = "there is no good backup, so the history of jobs is lost"
+        else:
+            outcome = (
+                f"it was restored from the backup {self.restored_from}: jobs recorded after "
+                "it are lost, and those queued or running in it are now interrupted"
+            )
+        return (
+            f"the catalog was damaged and was moved to {self.recovered}; {outcome}. Run "
+            "maruvan reindex to list projects again"
+        )
 
     @classmethod
     def open(cls, root: Path) -> Catalog:
@@ -78,6 +107,7 @@ class Catalog:
     @classmethod
     def _open(cls, path: Path, *, in_cache: bool) -> Catalog:
         recovered: Path | None = None
+        restored: Path | None = None
         engine = _engine(path)
         try:
             try:
@@ -85,15 +115,18 @@ class Catalog:
             except DBAPIError as exc:
                 if _code(exc) not in DAMAGED_BY_SQLITE:
                     raise
-                # projects and captures are built again from the folders; jobs are lost
+                # projects and captures are built again from the folders; the jobs come from
+                # the last backup, or are lost
                 engine.dispose()
                 recovered = _move_aside(path)
+                restored = restore_latest(path, utc_now())
                 engine = _engine(path)
                 _migrate(engine, path)
         except BaseException:
             engine.dispose()
             raise
-        return cls(engine, path, in_cache=in_cache, recovered=recovered)
+        backup_if_due(path, utc_now())
+        return cls(engine, path, in_cache=in_cache, recovered=recovered, restored_from=restored)
 
     def close(self) -> None:
         self.engine.dispose()
