@@ -9,6 +9,10 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Progress at least every 2 seconds** (FR-STR-17): while a capture runs and its strategy
+  reports nothing (a big file, a slow tool, a long API call), the runner repeats the last
+  progress event every 2 seconds with `data.repeat`, so the progress line, the job record
+  and agents see the capture still running; a `wait` and the state `waiting` stay quiet.
 - **The `limits` section for every strategy** (FR-JOB-16): `limits.max_items`,
   `max_bytes` and `max_duration` become the matching options of the strategy (`max_pages`,
   `max_files` or `max_messages`; `max_total_bytes` or `max_bytes`; `max_duration`),

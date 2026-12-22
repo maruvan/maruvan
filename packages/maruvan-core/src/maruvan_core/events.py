@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
+import math
 import sys
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import IO, Any
@@ -109,3 +112,59 @@ class Emitter:
 
     def finished(self, exit_code: int, state: str, message: str | None = None) -> None:
         self.emit("finished", exit_code=exit_code, state=state, message=message)
+
+
+PROGRESS_EVERY = 2.0
+"""A capture that runs reports progress at least this often, in seconds (FR-STR-17)."""
+_PROGRESS_FIELDS = ("phase", "done", "total", "bytes", "current", "message")
+
+
+class ProgressKeeper:
+    """Repeats the last progress of a capture while its strategy reports nothing (FR-STR-17).
+
+    Tapped into the events of a run, it notes each progress event; when none came for
+    :data:`PROGRESS_EVERY` seconds, it emits the last one again (``data.repeat``), so a
+    progress line, the job record and an agent see that the capture still runs, with its
+    elapsed time. A pause (a ``wait`` event for its seconds, the state ``waiting`` until
+    ``running``) is quiet: it is not activity.
+    """
+
+    def __init__(
+        self,
+        events: Emitter,
+        *,
+        every: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.events = events
+        self.every = PROGRESS_EVERY if every is None else every
+        self._clock = clock
+        self._last: dict[str, Any] = {"phase": None}
+        self._last_at = clock()
+        self._quiet_until = 0.0
+        self.repeated = 0
+
+    def __call__(self, record: dict[str, Any]) -> None:
+        now = self._clock()
+        kind = record.get("event")
+        if kind == "progress":
+            if not (record.get("data") or {}).get("repeat"):
+                self._last = {k: record.get(k) for k in _PROGRESS_FIELDS}
+            self._last_at = now
+        elif kind == "wait":
+            self._quiet_until = now + float(record.get("seconds") or 0)
+            self._last_at = now
+        elif kind == "state":
+            self._quiet_until = math.inf if record.get("state") == "waiting" else 0.0
+            self._last_at = now
+
+    async def run(self) -> None:
+        """Watch until cancelled; check a few times per interval."""
+        while True:
+            await asyncio.sleep(self.every / 4)
+            now = self._clock()
+            if now < self._quiet_until or now - self._last_at < self.every:
+                continue
+            self.repeated += 1
+            fields = {k: v for k, v in self._last.items() if v is not None}
+            self.events.emit("progress", level="info", data={"repeat": True}, **fields)
