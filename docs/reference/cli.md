@@ -323,7 +323,7 @@ maruvan run example-org
 | `--queue` | Download nothing: check and register the project, then add it to the queue that [`maruvan worker`](#maruvan-worker) runs. Not with `--dry-run`, `--no-register` or `--output` |
 | `--priority N` | With `--queue`: higher runs first, from -100 to 100 (default 0) |
 | `-v`, `-q`, `--debug` | Output detail, as the global options |
-| `--json` | Print the result: exit code, message, capture path, project folder, manifest, plan, problems. For a folder: `exit_code` and `runs`, one such result per project with its `path` |
+| `--json` | Print the result: exit code, message, [`error_class`](machine-interface.md#classes-of-errors), capture path, project folder, manifest, plan, problems. For a folder: `exit_code` and `runs`, one such result per project with its `path` |
 
 What `run` does:
 
@@ -398,7 +398,7 @@ maruvan jobs list --state running --json
 | `--project NAME` | Only jobs of this project, by name or `prj_` id |
 | `--limit N` | At most N jobs (default 50) |
 | `--storage DIR` | Storage root |
-| `--json` | `catalog` (the path of `maruvan.db`) and `jobs`: `job_id`, `kind`, `origin` (`run` for a direct run, `queue` for a queued one, `mcp` for a capture of an MCP server), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `capture_id`, `options` (what the worker passes to `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` and more |
+| `--json` | `catalog` (the path of `maruvan.db`) and `jobs`: `job_id`, `kind`, `origin` (`run` for a direct run, `queue` for a queued one, `mcp` for a capture of an MCP server), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `error` (its `class` and `message`), `capture_id`, `options` (what the worker passes to `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` and more |
 
 A running job holds a lease that its process renews every 10 seconds. When the process
 ends without finishing the job (it was killed, the computer was turned off), the lease
@@ -1426,4 +1426,5 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.2):** `view`, a scheduler and the server.
+- **Planned (0.3):** `serve`, the interface in the browser, and `view`.
+- **Planned (0.5):** the scheduler.

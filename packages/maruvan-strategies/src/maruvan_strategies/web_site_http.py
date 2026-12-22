@@ -29,15 +29,18 @@ from maruvan_core.context import JobContext
 from maruvan_core.cookies import ends_session
 from maruvan_core.diskspace import disk_space, gigabytes
 from maruvan_core.encoding import css_encoding, decode, encode_url, html_encoding, normalize
-from maruvan_core.errors import ConnectionLost, MaruvanError, Unavailable, UsageError
+from maruvan_core.errors import Blocked, ConnectionLost, MaruvanError, Unavailable, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import (
     DEFAULT_TIMEOUTS,
+    REFUSALS,
     Captured,
+    HttpSession,
     certificate_hint,
     certificate_problem,
     describe_error,
     error_class,
+    proxy_hint,
 )
 from maruvan_core.ids import new_id
 from maruvan_core.pacing import HostPacer
@@ -103,11 +106,14 @@ MAX_RETRY_DELAY = 600.0
 DEAD_HOST_FAILURES = 2
 HOST_PAUSE_FIRST = 30.0  # the first wait for a host that stopped answering (FR-CRW-09)
 HOST_PAUSE_MAX = 300.0
+BLOCK_SIGNS = 10  # URLs refused in a row before the crawl checks for a block (FR-JOB-15)
+BLOCKED = "blocked"  # skipped: the site refuses this client, the next run asks again
 COOKIE_SAVE_EVERY = 20
 CONTINUED = "continued"  # frontier state of a capture that continues another (FR-JOB-08)
 REPLAY_BATCH = 500  # saved responses read back between two checkpoints
 QUERY_TRAP = "trap:query_variants"  # skipped: its path has max_query_variants queries
 TRAP_NOTES = 20  # paths the log names when the guard starts to skip their queries
+ROBOTS = "robots "  # frontier state: how the site answered for the robots.txt of an origin
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
 LINK_RULES = 2
 """Version of the rules that find links in a saved response (FR-CRW-14).
@@ -437,8 +443,11 @@ class WebSiteHttp:
             and robots is not None
             and not robots.can_fetch(ROBOTS_AGENT, seed)
         ):
+            refused = crawl.robots_refusal(seed)
             warnings.append(
-                "robots.txt disallows the start URL (save_disallowed_seeds: true to save it)"
+                str(refused)
+                if refused is not None
+                else "robots.txt disallows the start URL (save_disallowed_seeds: true to save it)"
             )
         delay = crawl.crawl_delay(seed)
         if delay > MAX_CRAWL_DELAY:
@@ -582,12 +591,83 @@ class Frontier:
         self.db.execute("CREATE INDEX IF NOT EXISTS urls_queue ON urls (state, attempts, rank, id)")
         self.resumed = bool(self.db.execute("SELECT COUNT(*) FROM urls").fetchone()[0])
         # URLs in flight when the previous run stopped are fetched again, and so are the
-        # URLs of a host that stopped answering: the next run may find it back (FR-CRW-09)
+        # URLs of a host that stopped answering or refused this client: the next run may
+        # find it back (FR-CRW-09, FR-JOB-15)
         self.db.execute("UPDATE urls SET state = 'queued' WHERE state = 'active'")
+        self._forget_refusals()
         self.db.execute(
             "UPDATE urls SET state = 'queued', reason = NULL, not_before = NULL"
-            " WHERE state = 'skipped' AND reason = 'host_unreachable'"
+            " WHERE state = 'skipped' AND reason IN ('host_unreachable', ?)",
+            (BLOCKED,),
         )
+
+    def _forget_refusals(self) -> None:
+        """Drop the refusals of the URLs that are asked again: the new answer counts.
+
+        Their records stay in the WARC files. In the index they would stand beside the
+        page itself, and a replay could show the refusal instead.
+        """
+        statuses = ", ".join(str(status) for status in sorted(REFUSALS))
+        refused = {
+            str(row[0])
+            for row in self.db.execute(
+                f"SELECT DISTINCT r.url FROM results r JOIN urls u ON u.url = r.url"
+                f" WHERE u.state = 'skipped' AND u.reason = ? AND r.status IN ({statuses})",
+                (BLOCKED,),
+            )
+        }
+        for key, value in self.db.execute(
+            "SELECT key, value FROM meta WHERE substr(key, 1, ?) = ?", (len(ROBOTS), ROBOTS)
+        ):
+            if json.loads(value) not in (401, 403):  # a robots.txt that opened before
+                refused.add(str(key)[len(ROBOTS) :] + "/robots.txt")
+        if not refused:
+            return
+        self.db.executemany(
+            f"DELETE FROM results WHERE url = ? AND status IN ({statuses})",
+            [(url,) for url in refused],
+        )
+        shown = {mask_url(url) for url in refused}  # as the index has them
+        known = {str(status) for status in REFUSALS}
+        stale = []
+        for number, data in self.db.execute("SELECT id, data FROM cdx"):
+            entry = json.loads(data)
+            if entry.get("status") in known and entry["url"] in shown:
+                stale.append((number,))
+        self.db.executemany("DELETE FROM cdx WHERE id = ?", stale)
+
+    def opened(self, host: str | None = None) -> list[str]:
+        """The first and the last page that opened, of a host or of the whole crawl."""
+        where = "kind = 'page' AND status BETWEEN 200 AND 299"
+        params: tuple[str, ...] = ()
+        if host is not None:
+            where, params = where + " AND url_host(url) = ?", (host,)
+        found = [
+            self.db.execute(
+                f"SELECT url FROM results WHERE {where} ORDER BY id {order} LIMIT 1", params
+            ).fetchone()
+            for order in ("ASC", "DESC")
+        ]
+        return list(dict.fromkeys(str(row[0]) for row in found if row is not None))
+
+    def refused_start(self) -> tuple[str, int] | None:
+        """A start URL that the site answered with a refusal or a request to log in."""
+        statuses = ", ".join(str(status) for status in sorted({401, *REFUSALS}))
+        row = self.db.execute(
+            "SELECT r.url, r.status FROM results r JOIN seeds s ON s.url = r.url"
+            f" WHERE r.status IN ({statuses}) ORDER BY r.id LIMIT 1"
+        ).fetchone()
+        return (str(row[0]), int(row[1])) if row else None
+
+    def block_host(self, host: str, refused: Iterable[str]) -> None:
+        """Leave the queued URLs of a host, and those it refused, for the next run."""
+        self.db.execute(
+            "UPDATE urls SET state = 'skipped', reason = ?, ts = ?"
+            " WHERE state = 'queued' AND url_host(url) = ?",
+            (BLOCKED, utc_now(), host),
+        )
+        for url in refused:
+            self.done(url, "skipped", BLOCKED)
 
     def meta(self, key: str) -> Any:
         """A value kept with the crawl state, or ``None``."""
@@ -995,6 +1075,12 @@ class HostHealth:
     """Whether the host answered in this capture; ``None`` until a failure asks."""
     paused_until: float = 0.0
     pauses: int = 0
+    refused: dict[str, float] = field(default_factory=dict)
+    """URLs refused in a row, with the time of the answer (FR-JOB-15)."""
+    refusal: int = 0
+    """The status of the last refusal."""
+    block_signs: int = BLOCK_SIGNS
+    checking: bool = False
 
 
 @dataclass
@@ -1085,6 +1171,10 @@ class Crawl:
         self.dead_hosts: set[str] = set()
         self.lost_hosts: set[str] = set()
         """Hosts that answered, then stayed silent for ``max_host_outage``."""
+        self.blocked_hosts: dict[str, int] = {}
+        """Hosts of the site that refuse this client, with the status they answer."""
+        self._sent: dict[str, float] = {}  # when the URLs in flight were asked for
+        self._robots_refused: dict[str, int] = {}
         self._host_errors: dict[str, str] = {}  # the last failure of each host, for messages
         # trap guard: the queued URLs of each host and path that have a query, and the
         # paths the log has named
@@ -1331,6 +1421,8 @@ class Crawl:
                 if result:
                     result[0].body_path.unlink(missing_ok=True)
             parser = self._read_robots(origin, status, body)
+            if not self.dry_run:
+                self._robots_answered(origin, status)
         except Exception:
             parser = None
         self._robots[origin] = parser
@@ -1339,8 +1431,25 @@ class Crawl:
             self.limiter.delays[parts.netloc.lower()] = min(float(delay), MAX_CRAWL_DELAY)
         return parser
 
+    def _robots_answered(self, origin: str, status: int) -> None:
+        """Note a robots.txt that the site refuses now and did not refuse before (FR-JOB-15).
+
+        Taken for a rule, it would skip the whole queue of a capture that continues.
+        """
+        host = urlsplit(origin).netloc.lower()
+        if status and self.frontier.meta(ROBOTS + origin) is None:
+            self.frontier.set_meta(ROBOTS + origin, status)
+        elif self._robots_lost(origin, status) and host in self.scope_netlocs:
+            self._block(host, status, [])
+
+    def _robots_lost(self, origin: str, status: int) -> bool:
+        """The site refuses a robots.txt that it gave before: the rules known stay."""
+        before = self.frontier.meta(ROBOTS + origin)
+        return status in (401, 403) and before is not None and before not in (401, 403)
+
     def _read_robots(self, origin: str, status: int, body: bytes) -> RobotFileParser | None:
         """The rules of a robots.txt response; ``None`` when the site has none."""
+        self._robots_refused.pop(origin, None)
         if status == 200:
             text = body.decode("utf-8", errors="replace")
             parser = RobotFileParser()
@@ -1348,10 +1457,18 @@ class Crawl:
             self._robots_texts[origin] = text
             return parser
         if status in (401, 403):
+            self._robots_refused[origin] = status
             parser = RobotFileParser()
             parser.parse(["User-agent: *", "Disallow: /"])
             return parser
         return None
+
+    def robots_refusal(self, url: str) -> MaruvanError | None:
+        """The error when the site refuses its robots.txt itself (FR-JOB-15)."""
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        status = self._robots_refused.get(origin)
+        return robots_refusal(self.ctx.http, origin, status) if status else None
 
     def crawl_delay(self, url: str) -> float:
         parser = self._robots.get(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}")
@@ -1485,6 +1602,92 @@ class Crawl:
         health.answered = True
         health.failures, health.urls, health.pauses, health.paused_until = 0, set(), 0, 0.0
 
+    async def _judge(self, frontier: Frontier, url: str, status: int) -> None:
+        """Tell a block of this client from pages that are closed to everyone (FR-JOB-15).
+
+        Pages that answer 403 are common, so refusals alone prove nothing. After
+        ``BLOCK_SIGNS`` different URLs of the site in a row, the crawl asks again for pages
+        that opened before: when they are refused too, or no page of the host ever opened,
+        the site refuses the client, and its other URLs are left for the next run.
+        """
+        host = urlsplit(url).netloc.lower()
+        sent = self._sent.pop(url, 0.0)
+        if host not in self.scope_netlocs:
+            return  # a closed subdomain or a CDN does not stop the capture of the site
+        health = self._health.setdefault(host, HostHealth())
+        if status not in REFUSALS:
+            # an answer to a request that was on its way before a refusal does not refute it
+            health.refused = {u: at for u, at in health.refused.items() if at >= sent}
+            return
+        health.refusal = status
+        if host in self.blocked_hosts:
+            frontier.done(url, "skipped", BLOCKED)  # it was asked before the block was seen
+            return
+        health.refused[url] = time.monotonic()
+        if len(health.refused) >= health.block_signs and not health.checking:
+            await self._check_block(host, health, frontier.opened(host))
+
+    async def _check_block(self, host: str, health: HostHealth, known: list[str]) -> None:
+        """Ask again for ``known`` pages of a host that refused the last URLs (FR-JOB-15)."""
+        health.checking = True
+        try:
+            for url in known:
+                if not await self._refused(url):
+                    health.refused.clear()
+                    health.block_signs *= 2  # the site has closed pages: ask less often
+                    return
+        finally:
+            health.checking = False
+        if health.refused:  # empty: the site answered another URL meanwhile
+            self._block(host, health.refusal, health.refused)
+
+    async def _check_end(self) -> None:
+        """A block that came with the last URLs: too few of them for :meth:`_judge`."""
+        for host, health in list(self._health.items()):
+            known = self.frontier.opened(host) if health.refused else []
+            if known and host in self.scope_netlocs and host not in self.blocked_hosts:
+                await self._check_block(host, health, known)
+
+    def _block(self, host: str, status: int, refused: Iterable[str]) -> None:
+        self.blocked_hosts[host] = status
+        self.frontier.block_host(host, refused)
+        self.ctx.events.warning(
+            f"{host} refuses every request (HTTP {status}): the crawl stops asking it"
+        )
+
+    async def _refused(self, url: str) -> bool:
+        """Ask once more for a page that opened; only the status counts, it is not saved."""
+        host = urlsplit(url).netloc.lower()
+        async with self.limiter.semaphore(host):
+            await self.limiter.wait_turn(host)
+            try:
+                captured = await self.ctx.http.capture(
+                    url, max_bytes=int(self.opts.max_file_bytes), retries=AUX_RETRIES
+                )
+            except Exception:
+                return False  # silence is not a refusal: the rules of an outage judge it
+        captured.body_path.unlink(missing_ok=True)
+        return captured.status in REFUSALS
+
+    def _refused_at_once(self, error: MaruvanError) -> MaruvanError:
+        """The error of a site that refused the first requests; the next run starts over."""
+        if isinstance(error, Blocked):
+            error.nothing_saved = True
+        return error
+
+    def _refusal_note(self, blocked: list[str], left: int) -> str:
+        """Why the crawl of a site that refuses this client stopped, and what to do."""
+        shown = ", ".join(f"{host} (HTTP {self.blocked_hosts[host]})" for host in blocked)
+        login = (
+            "check that the login has not ended, or "
+            if self.ctx.http.has_login(self.seeds[0])
+            else ""
+        )
+        return (
+            f"the site started to refuse requests: {shown}; {left} URLs are left. Run the same "
+            f"command later to continue; {login}{proxy_hint(self.ctx.http.proxied(self.seeds[0]))}"
+        )
+
     def _paused_until(self, host: str) -> float:
         """When the URLs of a host that does not answer may be tried again; 0 if now."""
         health = self._health.get(host)
@@ -1500,6 +1703,9 @@ class Crawl:
         """Settle a URL of a given-up host, or queue it again while its host is down."""
         if host in self.dead_hosts:
             frontier.done(url, "skipped", "host_unreachable")
+            return True
+        if host in self.blocked_hosts:
+            frontier.done(url, "skipped", BLOCKED)
             return True
         if until := self._paused_until(host):
             frontier.postpone(url, until)
@@ -1523,6 +1729,7 @@ class Crawl:
             extra = sum(self._hook(name, hook.wait_time, 0.0, url) for name, hook in self.hooks)
             if extra > 0:  # hooks may only slow the crawl down (FR-AGT-07)
                 await asyncio.sleep(min(extra, MAX_HOOK_WAIT))
+            self._sent[url] = time.monotonic()
             try:
                 captured = await self.ctx.http.capture(
                     url,
@@ -1765,7 +1972,13 @@ class Crawl:
             for seed in self.seeds if starting else []:
                 frontier.add_seed(seed)
                 await self.robots_for(seed)
-                if not self.allowed(seed, "page") and not self.opts.save_disallowed_seeds:
+                if (
+                    not self.allowed(seed, "page")
+                    and not self.opts.save_disallowed_seeds
+                    and urlsplit(seed).netloc.lower() not in self.blocked_hosts
+                ):
+                    if (refused := self.robots_refusal(seed)) is not None:
+                        raise self._refused_at_once(refused)
                     raise UsageError(
                         f"robots.txt disallows {mask_url(seed)}; set the strategy option "
                         "save_disallowed_seeds: true to save it anyway, "
@@ -1784,7 +1997,8 @@ class Crawl:
                         f"{self.opts.max_duration})"
                     ),
                 )
-            if self.opts.use_sitemaps and self.scope != "page" and starting:
+            sitemaps = self.opts.use_sitemaps and self.scope != "page" and not self.blocked_hosts
+            if sitemaps and starting:
                 from_sitemaps = await self.sitemap_urls(self.seeds[0])
                 for url in from_sitemaps:
                     self._enqueue(frontier, url, "page", 1, "sitemap")
@@ -1799,6 +2013,8 @@ class Crawl:
                 for _ in range(self.opts.concurrency)
             ]
             await asyncio.gather(*workers)
+            if limits.stop_reason is None:
+                await self._check_end()
             queued_left = frontier.queued()
             skipped = frontier.skipped()
             totals = frontier.totals()
@@ -1810,6 +2026,13 @@ class Crawl:
                 raise Unavailable(
                     "the site cannot be reached, nothing was saved: " + self._failures(unreachable)
                 )
+            if not frontier.opened() and (start := frontier.refused_start()) is not None:
+                # FR-JOB-15: a page that says "access denied" is not a capture of the site
+                raise self._refused_at_once(self.ctx.http.refusal(*start))
+            blocked = sorted(self.blocked_hosts.keys() & self.scope_netlocs)
+            if blocked and limits.stop_reason is None:
+                # the runner keeps the partial capture; the next run asks for the rest
+                raise Blocked(self._refusal_note(blocked, skipped.get(BLOCKED, 0)))
             lost = sorted(self.lost_hosts & self.scope_netlocs)
             if lost and limits.stop_reason is None and totals.pages > pages_before:
                 # FR-JOB-07: the site went away for a while; the runner keeps the partial
@@ -1856,6 +2079,8 @@ class Crawl:
             coverage["queued_left"] = queued_left
         if unreachable:
             coverage["unreachable_hosts"] = unreachable
+        if blocked:
+            coverage["blocked_hosts"] = blocked
         if continued is not None:
             # FR-JOB-08: the WARC files of that capture are part of this one
             coverage["continues"] = {
@@ -1886,6 +2111,8 @@ class Crawl:
                 "the site stopped responding, the rest of it was not saved (see coverage): "
                 + self._failures(unreachable)
             )
+        if blocked:
+            messages.append(self._refusal_note(blocked, skipped.get(BLOCKED, 0)))
         if limits.stop_reason is not None:
             again = (
                 "the next run goes on from this capture (continue_partial)"
@@ -2081,6 +2308,10 @@ class Crawl:
     def _take(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
         """One saved record: into the index, and through the crawl when its URL is queued."""
         captured = saved.captured
+        if captured.status in REFUSALS and frontier.find(captured.url) is not None:
+            # the site may have refused that crawl, not the page: a later record of the URL
+            # counts, or the URL stays in the queue and is asked again (FR-JOB-15)
+            return
         self._saved_body(frontier, saved, archive, tmp)
         # WARC keeps URLs with secret parameters masked: such a URL is not found here and
         # stays in the queue, so the crawl asks for it again
@@ -2194,8 +2425,9 @@ class Crawl:
         if parts.path == "/robots.txt" and not parts.query:
             # the links are judged by the robots.txt the capture was made with
             origin = f"{parts.scheme}://{parts.netloc}"
-            body = captured.body_path.read_bytes()
-            self._robots[origin] = self._read_robots(origin, captured.status, body)
+            if not self._robots_lost(origin, captured.status):
+                body = captured.body_path.read_bytes()
+                self._robots[origin] = self._read_robots(origin, captured.status, body)
             return
         found = frontier.find(captured.url)
         if found is None or found[1] != "done":
@@ -2211,8 +2443,12 @@ class Crawl:
         parts = urlsplit(captured.url)
         origin = f"{parts.scheme}://{parts.netloc}"
         if parts.path == "/robots.txt" and not parts.query:
+            if self._robots_lost(origin, captured.status):
+                return
             body = captured.body_path.read_bytes()
             self._robots[origin] = self._read_robots(origin, captured.status, body)
+            if frontier.meta(ROBOTS + origin) is None:
+                frontier.set_meta(ROBOTS + origin, captured.status)
             return
         if not self.opts.use_sitemaps or self.scope == "page" or captured.status != 200:
             return
@@ -2305,6 +2541,9 @@ class Crawl:
             return
         if kind == "page" or self.robots_policy == "all":
             await self.robots_for(url)
+            if urlsplit(url).netloc.lower() in self.blocked_hosts:
+                frontier.done(url, "skipped", BLOCKED)  # it refuses its robots.txt now
+                return
             # a redirect may lead to a host whose robots.txt was unknown when it was queued
             if not self.allowed(url, kind) and not (
                 url in self.seed_urls and self.opts.save_disallowed_seeds
@@ -2313,6 +2552,7 @@ class Crawl:
                 return
         captured = await self._fetch(frontier, item)
         if captured is None:
+            self._sent.pop(url, None)
             return
         shown = mask_url(url)
         try:
@@ -2335,6 +2575,7 @@ class Crawl:
             self._follow(frontier, item, captured, ids)
         finally:
             captured.body_path.unlink(missing_ok=True)
+        await self._judge(frontier, url, captured.status)
 
     def _follow(
         self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
@@ -2581,6 +2822,19 @@ class Crawl:
         if isinstance(order, list) and len(order) > 3:
             shown += ", ..."
         return f", goal {self.opts.goal}, queue {shown}"
+
+
+def robots_refusal(http: HttpSession, origin: str, status: int) -> MaruvanError:
+    """The error of a site that answers 401 or 403 for its robots.txt (FR-JOB-15).
+
+    Such an answer counts as a ban on everything, but it is not a rule of the site: a site
+    that refuses the client refuses this file first.
+    """
+    error = http.refusal(f"{origin}/robots.txt", status)
+    return type(error)(
+        f"{error}. Without its robots.txt nothing is saved; if the site opens in a browser and "
+        "only this file is closed, set network.robots_policy: ignore (ADR-0006)"
+    )
 
 
 def parse_page(captured: Captured, encoding: str | None) -> tuple[str, ParsedPage]:

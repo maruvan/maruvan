@@ -24,6 +24,7 @@ import maruvan_schemas
 from maruvan_cli.app import app
 from maruvan_core import __version__
 from maruvan_core.drafts import _LABELS as KNOWN_RESOURCE_TYPES
+from maruvan_core.runner import RunResult
 from maruvan_core.search import search
 from maruvan_core.storage import Storage
 
@@ -160,6 +161,7 @@ def known_identifiers() -> set[str]:
     with tempfile.TemporaryDirectory() as tmp:
         document = search(Storage(Path(tmp)), "word")
     names.update(document, document["index"])
+    names.update(RunResult(exit_code=0).to_dict())  # the document of `maruvan run --json`
     return names
 
 

@@ -168,7 +168,7 @@ Options: [reference](../reference/strategies.md#importmail).
   built.
 - Other account exports (Facebook, VK, Telegram Desktop and more) are described in the
   [strategy catalog](../03-strategies.md) (in Russian); the import of Telegram Desktop
-  exports is **Planned (0.2)**, see the [roadmap](../roadmap.md).
+  exports is **Planned (0.6)**, see the [roadmap](../roadmap.md).
 - An account export holds personal data of other people: correspondents, people in photos.
   Check a package before you share it.
 

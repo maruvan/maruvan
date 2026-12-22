@@ -48,6 +48,7 @@ from ..saved_files import SavedBody, numbered_names
 from .bucket import (
     MAX_LISTING_BYTES,
     BucketRef,
+    ListingRefused,
     ListPage,
     NotAListing,
     ObjectInfo,
@@ -490,6 +491,8 @@ class S3Client:
         style: Style | None = None if opts.style == "auto" else opts.style
         try:
             return await resolve(url, self.get_bytes, style=style)
+        except ListingRefused as exc:
+            raise self.ctx.http.refusal(exc.url, exc.status) from None
         except NotAListing as exc:
             text = str(exc)
             if "AccessDenied" in text or "AllAccessDisabled" in text:

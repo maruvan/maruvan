@@ -256,8 +256,14 @@ decision records — is written in Russian and listed on the
 | Release | Focus |
 |---|---|
 | **0.1** | The `maruvan` CLI and the agent skill: detection, projects, strategies for websites, pages, Telegram, wikis, storages, imports; export and a static HTML view |
-| **0.2** | MCP server and Claude Code plugin, local viewer, scheduler and incremental captures, comparison of captures, full-text search, video |
-| **0.3** | Graphical interface: web UI and desktop app, viewers, optional LLM features with your own key |
+| **0.2** | MCP server and Claude Code plugin, job queue, search, secrets in the OS keyring, trash, checks and moves of the archive |
+| **0.3** | An interface in the browser on your own computer: from a link to a saved capture you can open |
+| **0.4** | Viewers for feeds, files and posts; search in the text of pages and PDF |
+| **0.5** | Schedules, incremental captures, comparison of captures |
+| **0.6** | New sources: browser crawling, video, RSS, WARC and Telegram Desktop imports |
+| **0.7** | Desktop app with an installer, Docker image |
+| **0.8** | Optional LLM features with your own key |
+| **0.9** | Social networks and more clouds |
 | **1.0** | Stable plugin API, multi-user server mode, signed WACZ and timestamps |
 
 Details: [roadmap](docs/roadmap.md).

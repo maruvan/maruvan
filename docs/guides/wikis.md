@@ -141,7 +141,9 @@ not saved yet. See [interrupted and large captures](large-captures.md).
   (development version of 0.2): then the wiki shows what your account sees. Pages whose
   source the wiki refuses (HTTP 401 or 403) are listed in `coverage.failed_pages` of the
   manifest, and the capture ends as `partial` with exit code 3; when the wiki refuses every
-  page, the run exits with code 4.
+  page, the run exits with code 4. A site that refuses its API altogether, with a page
+  instead of an answer of the API, blocks your network: exit code 7, see
+  [Sites that block your network](websites.md#sites-that-block-your-network).
 - The look of pages (skins, rendered HTML) is not saved, except the rendered HTML of
   Wiki.js. Crawl the wiki with `web.site.http` for it.
 - Other wiki engines and documentation platforms are described in the

@@ -497,6 +497,7 @@ class DavClient:
         """The endpoint that answers for this share and the entry the link points to."""
         problems: list[str] = []
         password = False
+        refused: tuple[str, int] | None = None
         for endpoint in share.endpoints():
             if choice != "auto" and endpoint.kind != choice:
                 continue
@@ -512,14 +513,18 @@ class DavClient:
                     return endpoint, start
                 problems.append(f"{endpoint.kind}: no entry for {share.path}")
                 continue
-            message = dav_error(body) or f"HTTP {status}"
-            problems.append(f"{endpoint.kind}: {message}")
+            reason = dav_error(body)
+            problems.append(f"{endpoint.kind}: {reason or f'HTTP {status}'}")
+            if status == 451 or (status == 403 and not reason):
+                refused = refused or (endpoint.url(share.path), status)  # not the cloud's answer
             password = password or status == 401
         if password:
             raise AccessDenied(
                 f"{share.page_url} asks for a password or the server refuses anonymous WebDAV "
                 f"({'; '.join(problems)}); shares with a password are not supported yet"
             )
+        if refused is not None:
+            raise self.ctx.http.refusal(*refused)
         raise Unavailable(f"{share.page_url}: the share does not answer ({'; '.join(problems)})")
 
     async def list_folder(self, endpoint: Endpoint, path: str) -> list[DavEntry]:

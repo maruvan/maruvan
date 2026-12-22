@@ -39,6 +39,7 @@ from .errors import (
     UsageError,
 )
 from .events import Emitter
+from .hosts import host_allowed
 from .warc import MASKED_HEADERS, WarcRecorder, mask_headers, mask_url, response_header_fields
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
@@ -263,6 +264,30 @@ class HttpSession:
         """A request for ``url`` carries the imported cookies of a login (FR-AUTH-12)."""
         return self._jar.login_for(url) is not None
 
+    def refusal(self, url: str, status: int) -> MaruvanError:
+        """The error of a 401, 403, 429 or 451 without a reason, for this session."""
+        parts = httpx.URL(url)
+        certificate = any(host_allowed(parts.host, cert.hosts) for cert in self.client_certs)
+        return refusal(
+            url,
+            status,
+            login=certificate or self.has_login(url),
+            proxied=self.proxied(url),
+        )
+
+    def _raise_for_status(self, response: httpx.Response, *, first: bool) -> None:
+        status, url = response.status_code, str(response.request.url)
+        if status < 400:
+            return
+        if status == 401 or status in REFUSALS:
+            error = self.refusal(url, status)
+            if isinstance(error, Blocked):
+                error.nothing_saved = first
+            raise error
+        if status in (404, 410):
+            raise Unavailable(f"HTTP {status} for {mask_url(url)}: the resource is not available")
+        raise MaruvanError(f"HTTP {status} for {mask_url(url)}")
+
     def _build_request(self, method: str, url: str, **options: Any) -> httpx.Request:
         request = self._client.build_request(method, url, **options)
         request.headers.encoding = "utf-8"
@@ -297,6 +322,11 @@ class HttpSession:
         except Exception:
             return None
         return str(address[0]) if isinstance(address, tuple) and address else None
+
+    def proxied(self, url: str) -> bool:
+        """Requests for ``url`` go through a proxy, of the project or of the environment."""
+        parts = httpx.URL(url)
+        return self._proxied(parts.host, parts.scheme)
 
     def _proxied(self, host: str, scheme: str) -> bool:
         if self.proxy:
@@ -561,7 +591,7 @@ class HttpSession:
             )
             return None
         try:
-            _raise_for_status(response, str(response.request.url))
+            self._raise_for_status(response, first=not offset)
         except MaruvanError as exc:
             if offset and type(exc) is MaruvanError:  # 5xx after the retries: try later
                 raise body.lost(shown, str(exc)) from exc
@@ -1026,18 +1056,40 @@ def raw_headers(headers: httpx.Headers) -> list[tuple[str, str]]:
     return [(name.decode("latin-1"), value.decode("latin-1")) for name, value in headers.raw]
 
 
-def _raise_for_status(response: httpx.Response, url: str) -> None:
-    status = response.status_code
-    if status < 400:
-        return
+REFUSALS = frozenset({403, 429, 451})
+"""Statuses of a server that refuses this client (FR-JOB-15); 401 asks for a login."""
+
+
+def proxy_hint(proxied: bool) -> str:
+    """What to try when the network or the country may be the reason (FR-JOB-15)."""
+    if proxied:
+        return "the request went through a proxy, which the site may refuse too: try another one"
+    return "try again through a proxy: network.proxy in the project file, or HTTPS_PROXY"
+
+
+def refusal(url: str, status: int, *, login: bool = False, proxied: bool = False) -> MaruvanError:
+    """The error of a 401, 403, 429 or 451 that says nothing about its reason (FR-JOB-15).
+
+    A 403 is taken for a block of the network, because the web gives no other sign of one,
+    unless the request carried a ``login``: then the login is the first thing to check. An
+    API that names a missing right in its answer is an :class:`AccessDenied` instead.
+    """
     shown = mask_url(url)  # messages reach events and logs (FR-REC-02)
-    if status in (401, 403):
-        raise AccessDenied(f"HTTP {status} for {shown}: access denied; check access or use a proxy")
-    if status in (404, 410):
-        raise Unavailable(f"HTTP {status} for {shown}: the resource is not available")
+    if status == 401:
+        return AccessDenied(f"HTTP 401 for {shown}: the server asks for a login")
     if status == 429:
-        raise Blocked(f"HTTP 429 for {shown}: the source limits requests; try again later")
-    raise MaruvanError(f"HTTP {status} for {shown}")
+        return Blocked(f"HTTP 429 for {shown}: the source limits requests; try again later")
+    if status == 403 and login:
+        return AccessDenied(
+            f"HTTP 403 for {shown}: the login used has no right to it or has ended; "
+            "check it in a browser and renew it"
+        )
+    reason = (
+        "closed for legal reasons, often only in some countries"
+        if status == 451
+        else "the site refuses it: it may block this network or country, or want a login"
+    )
+    return Blocked(f"HTTP {status} for {shown}: {reason}; {proxy_hint(proxied)}")
 
 
 def _retry_after(response: httpx.Response) -> float | None:

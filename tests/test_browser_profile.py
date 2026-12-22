@@ -182,9 +182,9 @@ def test_without_profile_the_page_asks_to_log_in(
 ) -> None:
     path = project(tmp_path, f"{base_url}/auth/private", "strategy:\n  id: web.page.browser\n")
     result = run(path, tmp_path, store)
-    assert result.capture_dir is not None
-    pages = {r["uri"]: r for r in records(result.capture_dir) if r["type"] == "response"}
-    assert "Войдите".encode() in pages[f"{base_url}/auth/private"]["body"]
+    # HTTP 403: the page that asks to log in is not the page asked for (FR-JOB-15)
+    assert result.exit_code == ExitCode.BLOCKED
+    assert "want a login" in (result.message or "") and "network.proxy" in (result.message or "")
 
 
 def test_profile_must_be_listed_in_credentials(

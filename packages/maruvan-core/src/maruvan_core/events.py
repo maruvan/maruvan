@@ -110,8 +110,16 @@ class Emitter:
     def state(self, state: str) -> None:
         self.emit("state", state=state)
 
-    def finished(self, exit_code: int, state: str, message: str | None = None) -> None:
-        self.emit("finished", exit_code=exit_code, state=state, message=message)
+    def finished(
+        self,
+        exit_code: int,
+        state: str,
+        message: str | None = None,
+        *,
+        error_class: str | None = None,
+    ) -> None:
+        data = {"error_class": error_class} if error_class is not None else None
+        self.emit("finished", exit_code=exit_code, state=state, message=message, data=data)
 
 
 PROGRESS_EVERY = 2.0

@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import AppPassword
 from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
+from maruvan_core.http import proxy_hint, refusal
 from maruvan_core.tools import Tool, ToolResult, ToolStatus, find_tool, version_matches
 from maruvan_core.warc import mask_url
 
@@ -269,12 +270,24 @@ def _status(text: str) -> int | None:
     return int(match.group(1) or match.group(2))
 
 
-def failure(result: ToolResult, site: Site, step: str) -> MaruvanError:
+def failure(
+    result: ToolResult, site: Site, step: str, *, login: bool = False, proxied: bool = False
+) -> MaruvanError:
     """A clear error for a failed ``ping`` or ``dump``: wparc exits 1 for everything."""
     text = "\n".join(result.tail)
     last = next((line for line in reversed(result.tail) if line.strip()), "")
     status = _status(text)
     where = f"{site.api_root}"
+    if status == 451:
+        return refusal(where, status, proxied=proxied)
+    if status == 403 and not login:
+        # WordPress answers 401 to a visitor without rights: a 403 comes from a security
+        # plugin or from the network protection of the site (FR-JOB-15)
+        return Blocked(
+            f"the REST API of {site.origin} refuses requests (HTTP 403): a security plugin "
+            "closes it, or the site blocks this network or country; the web copy "
+            f"(web.site.http) may still work, or {proxy_hint(proxied)}"
+        )
     if status in (401, 403):
         return AccessDenied(
             f"the REST API of {site.origin} is closed (HTTP {status}): a security plugin or "

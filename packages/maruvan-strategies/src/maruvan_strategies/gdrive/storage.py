@@ -41,9 +41,9 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator, mo
 
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import API_KEY, parse_ref
-from maruvan_core.errors import AccessDenied, Unavailable, UsageError
+from maruvan_core.errors import AccessDenied, QuotaExceeded, Unavailable, UsageError
 from maruvan_core.exitcodes import ExitCode
-from maruvan_core.http import Captured
+from maruvan_core.http import Captured, refusal
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
@@ -82,6 +82,14 @@ MAX_REDIRECTS = 10
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 MAX_JSON_BYTES = 50_000_000
 RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+QUOTA_REASONS = RATE_LIMIT_REASONS | {
+    "dailyLimitExceeded",
+    "dailyLimitExceededUnreg",
+    "quotaExceeded",
+    "RATE_LIMIT_EXCEEDED",
+}
+"""The quota of the API key is used up (FR-JOB-15). ``downloadQuotaExceeded`` is not here: it
+is the quota of one file, which is tried again while the others are saved."""
 RATE_LIMIT_RETRIES = 4
 RATE_LIMIT_WAIT = 5.0
 """Seconds before the first retry of a rate-limited API call; doubles each time."""
@@ -637,7 +645,7 @@ class CloudGdrivePublic:
             }
         children, error = await client.list_once(start)
         if error is not None:
-            raise _start_error(start, error)
+            raise _start_error(start, error, proxied=ctx.http.proxied(link.web_url()))
         files = [c for c in children if c.kind == "file"]
         return {
             "kind": "folder",
@@ -707,13 +715,15 @@ def _check_start(start: Child) -> None:
         )
 
 
-def _start_error(start: Child, reason: str) -> Exception:
+def _start_error(start: Child, reason: str, *, proxied: bool = False) -> Exception:
     url = web_url(start.drive_id, start.gkind, start.resource_key)
     if reason.startswith("needs_sign_in"):
         return AccessDenied(
             f"{url}: Google asks to sign in, the item is not shared with anyone who has the "
             "link; this strategy saves only public items and does not sign in"
         )
+    if start.gkind == "folder" and reason == "http_403":
+        return refusal(url, 403, proxied=proxied)  # a closed folder asks to sign in instead
     if reason.startswith(("not_found", "http_404")):
         return Unavailable(f"{url}: Google answers that the item does not exist ({reason})")
     return Unavailable(f"{url}: {reason}")
@@ -813,6 +823,10 @@ class DriveClient:
                 captured.body_path.unlink(missing_ok=True)
                 target = location
                 continue
+            if captured.status in (429, 451) and not self.key:
+                self.record(captured)
+                captured.body_path.unlink(missing_ok=True)
+                raise self.ctx.http.refusal(target, captured.status)  # of Google, not of a file
             return Fetched(captured, self.record(captured) if record else None)
         raise Unavailable(f"too many redirects starting at {mask_url(url)}")
 
@@ -833,19 +847,29 @@ class DriveClient:
         record: bool = True,
         check: Callable[[Captured], str | None] | None = None,
     ) -> Fetched:
-        """An API call; a 403 for the rate limit waits and repeats (429 is the session's)."""
+        """An API call; a 403 for the rate limit waits and repeats (429 is the session's).
+
+        A quota that is used up raises :class:`QuotaExceeded`: no other request with this
+        key would do better, and the next run goes on from here (FR-JOB-15).
+        """
         for attempt in range(RATE_LIMIT_RETRIES + 1):
             fetched = await self.request(
                 url, headers=headers, max_bytes=max_bytes, record=record, check=check
             )
-            if fetched.status != 403 or attempt == RATE_LIMIT_RETRIES:
+            if fetched.status not in (403, 429):
                 return fetched
             error = parse_api_error(fetched.read(100_000))
-            if error.reason not in RATE_LIMIT_REASONS:
+            if fetched.status == 403 and error.reason not in QUOTA_REASONS:
                 return fetched
             if fetched.record_ids is None:
                 self.record(fetched.captured)
             fetched.discard()
+            if attempt == RATE_LIMIT_RETRIES or error.reason not in RATE_LIMIT_REASONS:
+                raise QuotaExceeded(
+                    f"the Drive API quota of the API key is used up: {error.describe()}. It "
+                    "comes back with time, a daily one within a day: run the same command "
+                    "later, or ask Google for a higher quota in the Google Cloud console"
+                )
             delay = RATE_LIMIT_WAIT * 2**attempt
             self.ctx.events.wait(delay, f"Drive API: {error.reason}, waiting")
             await asyncio.sleep(delay)
@@ -1074,7 +1098,9 @@ class DriveCrawl:
         first, first_state, first_reason = self.state.start()
         if first_state == "failed" and first_reason and not self.tally[("file", "done")]:
             raise _start_error(
-                Child(first.drive_id, first.gkind, first.name, first.resource_key), first_reason
+                Child(first.drive_id, first.gkind, first.name, first.resource_key),
+                first_reason,
+                proxied=self.ctx.http.proxied(self.link.web_url()),
             )
         for written, role, mime in (
             (self._write_log(), "log", "text/tab-separated-values"),

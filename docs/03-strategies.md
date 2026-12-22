@@ -34,8 +34,8 @@
   - [1.13. `cloud.nextcloud.public` — публичная ссылка Nextcloud или ownCloud](#113-cloudnextcloudpublic--публичная-ссылка-nextcloud-или-owncloud)
   - [1.14. `import.google.takeout` — импорт Google Takeout](#114-importgoogletakeout--импорт-google-takeout)
   - [1.15. `import.mail` — импорт почты из mbox, EML, Maildir и PST](#115-importmail--импорт-почты-из-mbox-eml-maildir-и-pst)
-- [2. Стратегии релиза 0.2](#2-стратегии-релиза-02)
-- [3. Стратегии релиза 0.3 и позже](#3-стратегии-релиза-03-и-позже)
+- [2. Стратегии релиза 0.6](#2-стратегии-релиза-06)
+- [3. Стратегии релиза 0.9 и позже](#3-стратегии-релиза-09-и-позже)
 - [4. Профили обхода для CMS](#4-профили-обхода-для-cms)
 - [5. Специализированные платформы](#5-специализированные-платформы)
 
@@ -50,7 +50,7 @@
 
 **Применимость.** Любой ресурс вида `website.*` или `web.page`. Для сайтов,
 распознанных как SPA, стратегия показывает предупреждение и рекомендует
-`web.site.browser` (0.2) или `web.page.browser`.
+`web.site.browser` (0.6) или `web.page.browser`.
 
 **Реализация.** Новая разработка: встроенный асинхронный обходчик на httpx и warcio.
 
@@ -151,7 +151,7 @@
 | `robots_policy` | `pages` / `all` / `ignore` | `pages` | Политика `robots.txt` ([ADR-0006](adr/0006-robots-policy.md)) |
 | `per_host_rps`, `per_host_connections` | float, int | 2, 2 | Вежливость |
 | `ignore_sets` | список id наборов | `[global, nosortedindex]` | Наборы исключений (раздел 4.1). `[]` отключает все |
-| `crawl_profile` | `auto` / id профиля / `none` | `auto` | Профиль CMS (раздел 4), с 0.2. Его исключения добавляются к `ignore_sets` |
+| `crawl_profile` | `auto` / id профиля / `none` | `auto` | Профиль CMS (раздел 4), с 0.6. Его исключения добавляются к `ignore_sets` |
 | `strip_params` | список | см. FR-DET-01 | Удаляемые параметры URL |
 | `strip_session_ids` | bool | `true` | Удалять сессионные идентификаторы (FR-CRW-08) |
 | `external_links` | `none` / `depth1` | `none` | Сохранять внешние страницы, на которые ссылается сайт (FR-CRW-06) |
@@ -182,7 +182,7 @@
 | `web/logs/skipped.tsv` | Несохранённые URL: время, URL, источник ссылки, причина (FR-CRW-10) |
 | `screenshots/` | Не создаётся (только браузерные стратегии) |
 
-**Инкрементальность (0.2).** Условные запросы `If-None-Match` и `If-Modified-Since`
+**Инкрементальность (0.5).** Условные запросы `If-None-Match` и `If-Modified-Since`
 по индексу предыдущего снимка. Ответ `304` пишется записью `revisit`
 по профилю server-not-modified. Новые и изменённые страницы пишутся полностью.
 
@@ -240,7 +240,7 @@
    - запуск видео и аудио без звука; их файлы загружаются целиком.
 
    После каждого поведения — ожидание покоя сети. Профили поведений
-   для платформ и плагины — в 0.2 ([ADR-0005](adr/0005-browser-crawling.md)).
+   для платформ и плагины — в 0.6 ([ADR-0005](adr/0005-browser-crawling.md)).
 5. Скриншот всей страницы в PNG (высота до 20 000 пикселей) и миниатюра WebP
    шириной 400 пикселей, которую кодирует сам браузер. Опционально — PDF
    (только без видимого окна) и DOM-снимок в одном HTML-файле: отрисованный DOM
@@ -330,14 +330,14 @@ Apache-2.0) запускается отдельным процессом чер�
 
 | Шаг | Команда | Назначение |
 |---|---|---|
-| 1 | `wparc ping <domain>` | Проверка `/wp-json/`: 401/403 — код 4, 404/410 — код 8, 429 — код 7 |
+| 1 | `wparc ping <domain>` | Проверка `/wp-json/`: 401 и 403 при входе — код 4, 403 без входа, 451 и 429 — код 7, 404/410 — код 8 |
 | 2 | `wparc dump <domain>` | JSONL по всем публичным маршрутам в `raw/wparc/<domain>/data/` |
 | 3 | `wparc getfiles <domain>` | Медиафайлы из отфильтрованного списка `wp_v2_media.jsonl` |
 
 `wparc analyze` не вызывается: классификация маршрутов не нужна для снимка. `wparc warc` не
 вызывается: он собирает WARC из уже сохранённых JSON, а не из ответов сервера, поэтому
 такой WARC не был бы записью обмена. Запись ответов API в WARC требует прокси-записи
-(FR-REC-03, 0.2). Без WARC снимок опирается на родной JSONL wparc с контрольными суммами
+(FR-REC-03, 0.6). Без WARC снимок опирается на родной JSONL wparc с контрольными суммами
 BagIt.
 
 Возможности версий wparc различаются. В 1.0.8 (выпуск на PyPI) нет флагов частоты запросов,
@@ -426,7 +426,7 @@ wparc 1.0.x всегда выгружает все маршруты (`--all`), �
 получает только недостающие файлы, а самые новые файлы прерванной загрузки удаляются и
 скачиваются снова.
 
-**Инкрементальность (0.2, требует доработки wparc).**
+**Инкрементальность (0.5, требует доработки wparc).**
 
 - Изменённые записи — параметр `modified_after` (WordPress 5.7+).
 - Удаления — сравнение полных множеств ID (`?_fields=id`) с предыдущим снимком.
@@ -436,9 +436,9 @@ wparc 1.0.x всегда выгружает все маршруты (`--all`), �
 
 - Только публичные данные, если нет пароля приложения: маршруты с ответом 401 или 403
   пропускаются и указываются в покрытии.
-- WARC записей API нет до прокси-записи (FR-REC-03, 0.2).
+- WARC записей API нет до прокси-записи (FR-REC-03, 0.6).
 - Сайт на нестандартном порту и WordPress в подпапке не поддерживаются wparc 1.0.x.
-- Оформление и вид страниц не сохраняются. Для них есть `cms.wordpress.hybrid` (релиз 0.2)
+- Оформление и вид страниц не сохраняются. Для них есть `cms.wordpress.hybrid` (релиз 0.6)
   или отдельный снимок `web.site.http`.
 - Плагины безопасности могут ограничивать API, например закрывать `/wp/v2/users`.
 - `max_media_bytes` пока нет: wparc не умеет ограничивать размер файла (ТЗ, раздел 21).
@@ -456,7 +456,7 @@ wparc 1.0.x всегда выгружает все маршруты (`--all`), �
 **Назначение.** Данные через API и полная веб-копия всех записей и страниц.
 Без дублей из архивов по датам, меткам и пагинации.
 
-**Релиз:** 0.2 ([ADR-0022](adr/0022-release-0-1-scope.md)). В 0.1 данные сохраняет
+**Релиз:** 0.6 ([ADR-0037](adr/0037-smaller-releases.md)). В 0.1 данные сохраняет
 `cms.wordpress.api`, вид страниц — отдельный проект `web.site.http`.
 
 **Реализация.** Комбинированная стратегия (FR-STR-10), шаги выполняются в одном снимке.
@@ -475,7 +475,7 @@ wparc 1.0.x всегда выгружает все маршруты (`--all`), �
 |---|---|---|
 | `web_include` | `posts, pages, home` | Что включить в веб-копию: `posts`, `pages`, `home`, `categories`, `tags`, `authors` |
 | `taxonomy_pagination` | `false` | Обходить страницы рубрик и меток со всей пагинацией |
-| `web_renderer` | `http` | `http` или `browser` (0.2) |
+| `web_renderer` | `http` | `http` или `browser` (0.6) |
 
 **Выход:** объединение выходов 1.1 и 1.3.
 
@@ -540,7 +540,7 @@ wparc 1.0.x всегда выгружает все маршруты (`--all`), �
 `raw/telegram_preview/messages.jsonl` (результат разбора с путями файлов медиа),
 `raw/telegram_preview/channel.json`.
 
-**Инкрементальность (0.2).** Загрузка с новейших сообщений до первого уже известного ID.
+**Инкрементальность (0.5).** Загрузка с новейших сообщений до первого уже известного ID.
 Правки обнаруживаются только при повторном просмотре окна последних сообщений.
 Размер окна — параметр `recheck_last`, по умолчанию 100.
 
@@ -671,7 +671,7 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 - Реализовано в 0.1: при `incremental: true` новые сообщения загружаются с `min_id`
   последнего сохранённого (`coverage.newest_id` предыдущего снимка того же чата),
   `parent_capture_id` манифеста указывает на него.
-- Правки и удаления (0.2) — повторный запрос сообщений окна `recheck_window` по ID.
+- Правки и удаления (0.5) — повторный запрос сообщений окна `recheck_window` по ID.
   Пустой ответ означает удаление, отличная `edit_date` — правку. Пока не реализовано.
 
 **Нормализация.** Сущности `channel`, `message`, `comment`, `media`, `account`
@@ -682,7 +682,7 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 (FR-ENT-04). URL сообщений — `https://t.me/<name>/<id>` или `https://t.me/c/<id>/<id>`,
 комментариев — `…?comment=<id>`.
 
-**Экспорт (0.2).** Формат Telegram Desktop (`result.json`), FR-EXP-04.
+**Экспорт (0.6).** Формат Telegram Desktop (`result.json`), FR-EXP-04.
 
 **Ограничения.**
 
@@ -740,8 +740,9 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 
    Ответы пишутся в `api/yadisk-api-*.warc.gz`. Опись сохраняется в `.tmp/`: прерванный
    снимок её не повторяет. Папка, которую не удалось перечислить, делает снимок
-   частичным. Ошибки корня: 404 — код 8, 401 и 403 — код 4 (владелец мог запретить
-   скачивание, запрет не обходится), 429 после повторов — код 7.
+   частичным. Ошибки корня: 404 — код 8, 401 и 403 с ошибкой API — код 4 (владелец мог
+   запретить скачивание, запрет не обходится), 403 без неё, 451 и 429 после повторов —
+   код 7.
 2. **Загрузка папки:** `ydiskarc sync <ссылка> -o data/raw/ydiskarc --verbose`.
    `--update` — при продолжении прерванного снимка, `--nofiles` — в режиме
    `metadata_only`, `--parallel <N>` — только для ydiskarc 1.2 и новее.
@@ -789,7 +790,7 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 | `logs/ydiskarc.log` | Вывод ydiskarc |
 | `logs/skipped.tsv` | Несохранённые файлы и неперечисленные папки с причиной |
 
-**Инкрементальность (0.2).** Повторный снимок сравнивает инвентаризацию с предыдущей.
+**Инкрементальность (0.5).** Повторный снимок сравнивает инвентаризацию с предыдущей.
 Загружаются только новые и изменённые файлы (по размеру и `sha256`).
 Неизменённые файлы связываются через `blobs/` (FR-STO-07). Удалённые — помечаются.
 
@@ -833,7 +834,7 @@ ydiskarc и живым Яндекс.Диском не проверено.
 с `/a/<домен>/` и параметром `resourcekey`. Документы, опубликованные в вебе (`/d/e/<id>`),
 не имеют Drive ID: это задача `web.page.browser`. Детектор `google_drive` открывает ссылку
 (один запрос из бюджета) и сообщает доступ: перенаправление на `accounts.google.com` —
-`needs_auth`, 404 — `unavailable`, иначе `public` с названием. С OAuth (0.2) — также
+`needs_auth`, 404 — `unavailable`, иначе `public` с названием. С OAuth (0.9) — также
 ресурсы, доступные пользователю.
 
 **Реализация.** Встроенная, `maruvan_strategies.gdrive` на сетевом слое Maruvan. Все
@@ -875,10 +876,12 @@ API v3 и на живом ключе не проверялся.
    - экспорт — `files.export?mimeType=`. При `exportSizeLimitExceeded` (лимит 10 МБ)
      формат берётся веб-экспортом;
    - `403 rateLimitExceeded`/`userRateLimitExceeded` повторяется до 4 раз с удвоением
-     паузы от 5 секунд; частота по умолчанию 2 запроса в секунду.
+     паузы от 5 секунд; частота по умолчанию 2 запроса в секунду. Если не помогло или
+     исчерпана дневная квота ключа (`dailyLimitExceeded`), запуск останавливается с кодом 7
+     и классом `quota`, частичный снимок сохраняется (FR-JOB-15).
 3. `mode: auto` выбирает `api_key`, если ключ указан параметром `api_key` или в
    `credentials` перечислен ровно один `api_key:`, иначе `web`.
-4. **Режим OAuth (0.2)**, право `drive.readonly`.
+4. **Режим OAuth (0.9)**, право `drive.readonly`.
 5. **Ярлыки.** В режиме `api_key` ярлык раскрывается в цель (`follow_shortcuts`).
    Веб-список показывает ярлык как обычный элемент с ID цели.
 6. **Закрытые элементы не обходятся** (FR-STR-09, FR-AGT-07). Ответ, перенаправляющий на
@@ -926,7 +929,7 @@ API v3 и на живом ключе не проверялся.
 Состояние — `.tmp/gdrive.sqlite`: режим, элементы, локальные имена. Прерванный снимок
 продолжается (`resumable`) в том же режиме; сохранённые файлы повторно не запрашиваются.
 
-**Инкрементальность (0.2).** По `modifiedTime` и `md5Checksum`, как в 1.7.
+**Инкрементальность (0.5).** По `modifiedTime` и `md5Checksum`, как в 1.7.
 
 **Нормализация.** Сущности `folder` и `file` с `platform: google_drive`, связанные через
 `parent_id`; `native_id` — Drive ID, `url` — страница элемента на хостах Google.
@@ -945,7 +948,7 @@ WARC, `file.source_checksums` — на суммы Drive.
 - Закрытые элементы внутри публичной папки на живом Google не проверялись. Стратегия
   ожидает перенаправление ко входу; другие ответы отмечаются как неудачные с кодом HTTP.
 - Ключ API не открывает закрытые файлы: он только снимает ограничения веб-листинга.
-- OAuth, общие диски по ID диска и история версий — в 0.2.
+- OAuth, общие диски по ID диска и история версий — в 0.9.
 
 **Приёмка:** AC-10 ТЗ. `tests/test_cloud_gdrive.py` на локальном поддельном Drive
 (`tests/gdrive_server.py`): разбор ссылок, веб-листинг и форма подтверждения, экспорт
@@ -1085,7 +1088,7 @@ WARC, `file.source_checksums` — на суммы Drive.
 в `extra`. Сущность `file` на сохранённый файл; вложение Confluence и XWiki ссылается
 на страницу через `parent_id`. `raw_ref` — строка `pages.jsonl` или `files.jsonl`.
 
-**Инкрементальность (0.2).** MediaWiki — `list=recentchanges` с момента прошлого снимка,
+**Инкрементальность (0.5).** MediaWiki — `list=recentchanges` с момента прошлого снимка,
 XWiki — `/wikis/{wiki}/modifications`, Confluence — CQL `lastmodified`, DokuWiki —
 `feed.php` или `do=recent`. Новые правки догружаются к сохранённой истории.
 
@@ -1573,7 +1576,9 @@ Thunderbird с `.sbd` и `.msf`, папка EML, Apple Mail `.emlx`, mbox в gzi
 
 ---
 
-## 2. Стратегии релиза 0.2
+## 2. Стратегии релиза 0.6
+
+Состав релизов — по [ADR-0037](adr/0037-smaller-releases.md).
 
 | ID | Назначение | Реализация и ключевые параметры | Ограничения |
 |---|---|---|---|
@@ -1585,7 +1590,11 @@ Thunderbird с `.sbd` и `.msf`, папка EML, Apple Mail `.emlx`, mbox в gzi
 | `import.telegram_desktop` | Импорт экспорта Telegram Desktop | Разбор `result.json` и медиа в нормализованные сущности | Только то, что попало в экспорт |
 | `import.wparc`, `import.ydiskarc` | Импорт готовых каталогов инструментов | Перенос в `raw/` и нормализация | — |
 
-## 3. Стратегии релиза 0.3 и позже
+## 3. Стратегии релиза 0.9 и позже
+
+Соцсети, `media.gallerydl` и облака выходят в 0.9, остальные стратегии таблицы — после 1.0,
+в порядке запросов пользователей ([ADR-0037](adr/0037-smaller-releases.md)). Стратегия не зависит от остальных и может
+выйти раньше, в том числе как плагин.
 
 | ID | Назначение | Реализация | Авторизация | Ограничения и риски |
 |---|---|---|---|---|
@@ -1626,7 +1635,7 @@ Thunderbird с `.sbd` и `.msf`, папка EML, Apple Mail `.emlx`, mbox в gzi
 
 Профиль применяется к `web.site.http` и `web.site.browser`, если распознана CMS
 (FR-DET-14) и `crawl_profile: auto`. Профили — данные (YAML) и расширяются плагинами.
-Профили появляются в 0.2 вместе с определением CMS ([ADR-0023](adr/0023-release-0-1-known-limits.md)).
+Профили появляются в 0.6 вместе с определением CMS ([ADR-0037](adr/0037-smaller-releases.md)).
 
 | CMS | Дополнительная затравка | Исключения | Удаляемые параметры |
 |---|---|---|---|
@@ -1756,22 +1765,22 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 
 | Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
 |---|---|---|---|---|---|---|
-| WordPress | См. 1.3 | REST API | wparc (Apache-2.0) | Обёртка | `cms.wordpress.api`, `cms.wordpress.hybrid` | 0.1 (`hybrid` — 0.2) |
-| Drupal 8+ | `X-Generator: Drupal`, атрибуты `data-drupal-*`, `/core/misc/drupal.js` | JSON:API `/jsonapi`: модуль есть в ядре, но включает его администратор. Если выключен — WARC | apibackuper | API-профиль, иначе WARC-профиль | `cms.drupal.jsonapi` | 0.3 |
-| Joomla | `generator` Joomla!, `/media/system/js/` | Web Services API (Joomla 4+) требует токен, публично обычно закрыт | — | WARC-профиль | профиль `joomla` | 0.2 |
-| Ghost | `generator` Ghost, `/ghost/api/`, атрибут `data-key` у скрипта поиска или Portal | Content API: по документации Ghost ключ безопасен для браузера, так как даёт доступ только к публичным данным. `?key=`, `limit` до 100, `page` | apibackuper | API-профиль, ключ берётся со страницы | `cms.ghost.content_api` | 0.3 |
-| Blogger | `*.blogspot.com`, `generator` Blogger | Публичные ленты `/feeds/posts/default?alt=json` и `/feeds/comments/default?alt=json` | apibackuper | API-профиль и веб-копия страниц записей, как в `cms.wordpress.hybrid` | `blog.blogger.feed` | 0.3 |
-| LiveJournal, Dreamwidth | `*.livejournal.com`, `*.dreamwidth.org` | Свой журнал — XML-RPC со входом. Чужой публичный журнал — API нет, обход по календарю `/ГГГГ/ММ/ДД/` с комментариями | ljdump (MIT, нужен вход в свой журнал) | Свой журнал — обёртка. Публичный — WARC-профиль, затем новый инструмент `ljarc` ([ТЗ](tools/ljarc.md)) | `blog.livejournal.own`, `blog.livejournal.public` | 0.3 |
-| Tumblr | `*.tumblr.com` | API v2 с ключом приложения (OAuth Consumer Key) | tumblr-utils (GPL-3.0); gallery-dl (GPL-2.0, OAuth) | Обёртка tumblr-utils | `blog.tumblr.backup` | 0.3 |
-| Substack | `*.substack.com`, ресурсы `substackcdn.com` | Неофициальный JSON: `/api/v1/archive?sort=new&offset=&limit=`, затем `/api/v1/posts/{slug}`. Платные записи — только анонс | apibackuper | API-профиль и веб-копия записей | `blog.substack.api` | 0.3 |
-| Telegra.ph | `telegra.ph/<path>` | `api.telegra.ph/getPage/<path>?return_content=true`, изображения по ссылкам. Отсутствие авторизации для `getPage` проверить | gallery-dl (поддерживает Telegraph) | Встроенная. Опция «сохранять связанные статьи Telegraph» в стратегиях Telegram | `blog.telegraph.page` | 0.3 |
+| WordPress | См. 1.3 | REST API | wparc (Apache-2.0) | Обёртка | `cms.wordpress.api`, `cms.wordpress.hybrid` | 0.1 (`hybrid` — 0.6) |
+| Drupal 8+ | `X-Generator: Drupal`, атрибуты `data-drupal-*`, `/core/misc/drupal.js` | JSON:API `/jsonapi`: модуль есть в ядре, но включает его администратор. Если выключен — WARC | apibackuper | API-профиль, иначе WARC-профиль | `cms.drupal.jsonapi` | позже |
+| Joomla | `generator` Joomla!, `/media/system/js/` | Web Services API (Joomla 4+) требует токен, публично обычно закрыт | — | WARC-профиль | профиль `joomla` | 0.6 |
+| Ghost | `generator` Ghost, `/ghost/api/`, атрибут `data-key` у скрипта поиска или Portal | Content API: по документации Ghost ключ безопасен для браузера, так как даёт доступ только к публичным данным. `?key=`, `limit` до 100, `page` | apibackuper | API-профиль, ключ берётся со страницы | `cms.ghost.content_api` | позже |
+| Blogger | `*.blogspot.com`, `generator` Blogger | Публичные ленты `/feeds/posts/default?alt=json` и `/feeds/comments/default?alt=json` | apibackuper | API-профиль и веб-копия страниц записей, как в `cms.wordpress.hybrid` | `blog.blogger.feed` | позже |
+| LiveJournal, Dreamwidth | `*.livejournal.com`, `*.dreamwidth.org` | Свой журнал — XML-RPC со входом. Чужой публичный журнал — API нет, обход по календарю `/ГГГГ/ММ/ДД/` с комментариями | ljdump (MIT, нужен вход в свой журнал) | Свой журнал — обёртка. Публичный — WARC-профиль, затем новый инструмент `ljarc` ([ТЗ](tools/ljarc.md)) | `blog.livejournal.own`, `blog.livejournal.public` | позже |
+| Tumblr | `*.tumblr.com` | API v2 с ключом приложения (OAuth Consumer Key) | tumblr-utils (GPL-3.0); gallery-dl (GPL-2.0, OAuth) | Обёртка tumblr-utils | `blog.tumblr.backup` | позже |
+| Substack | `*.substack.com`, ресурсы `substackcdn.com` | Неофициальный JSON: `/api/v1/archive?sort=new&offset=&limit=`, затем `/api/v1/posts/{slug}`. Платные записи — только анонс | apibackuper | API-профиль и веб-копия записей | `blog.substack.api` | позже |
+| Telegra.ph | `telegra.ph/<path>` | `api.telegra.ph/getPage/<path>?return_content=true`, изображения по ссылкам. Отсутствие авторизации для `getPage` проверить | gallery-dl (поддерживает Telegraph) | Встроенная. Опция «сохранять связанные статьи Telegraph» в стратегиях Telegram | `blog.telegraph.page` | позже |
 | Habr | `habr.com` | Неофициальный JSON для статей и комментариев — исследовать | — | Исследовать, до этого WARC-профиль | `blog.habr.api` (экспериментальная) | C |
 | vc.ru, DTF | `vc.ru`, `dtf.ru` | Публичный API — исследовать | — | Исследовать, до этого браузерная запись | — | C |
 | Medium | `medium.com`, `generator` Medium | RSS даёт только последние записи, страницы на JS | — | WARC-профиль в браузерном режиме | `web.site.browser` | C |
 | Дзен | `dzen.ru` | Страницы на JS, открытого API нет | — | Браузерная запись | `web.site.browser`, `web.page.browser` | C |
-| 1С-Битрикс, Tilda | См. раздел 4 | — | — | WARC-профиль | профили `bitrix`, `tilda` | 0.2 |
-| uCoz | Ресурсы на доменах `ucoz`, метка uCoz в HTML | — | — | WARC-профиль | профиль `ucoz` | 0.2 |
-| Wix, Squarespace | Ресурсы `static.wixstatic.com`; `generator` Squarespace | Страницы на JS, затравка из `/sitemap.xml` | — | WARC-профиль в браузерном режиме | профили `wix`, `squarespace` | 0.2 |
+| 1С-Битрикс, Tilda | См. раздел 4 | — | — | WARC-профиль | профили `bitrix`, `tilda` | 0.6 |
+| uCoz | Ресурсы на доменах `ucoz`, метка uCoz в HTML | — | — | WARC-профиль | профиль `ucoz` | 0.6 |
+| Wix, Squarespace | Ресурсы `static.wixstatic.com`; `generator` Squarespace | Страницы на JS, затравка из `/sitemap.xml` | — | WARC-профиль в браузерном режиме | профили `wix`, `squarespace` | 0.6 |
 | Shopify | Ресурсы `cdn.shopify.com` | Каталог `/products.json?limit=&page=` | apibackuper | API-профиль | `shop.shopify.catalog` | C |
 | WooCommerce | Маршруты `/wp-json/wc/store/` | Store API — маршруты WordPress | wparc (`analyze` находит маршруты) | Входит в `cms.wordpress.api` | — | 0.1 |
 
@@ -1779,42 +1788,42 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 
 | Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
 |---|---|---|---|---|---|---|
-| MediaWiki, Fandom, Miraheze, wiki.gg | `generator` MediaWiki, ссылка `EditURI`, `api.php?action=query&meta=siteinfo` | Action API: история правок, файлы, XML-дамп export-0.11 (1.10). Для вики без API — XML-дамп wikiteam3 | wikiteam3 (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.mediawiki.api`; `wiki.mediawiki.wikiteam` | 0.1; 0.3 |
+| MediaWiki, Fandom, Miraheze, wiki.gg | `generator` MediaWiki, ссылка `EditURI`, `api.php?action=query&meta=siteinfo` | Action API: история правок, файлы, XML-дамп export-0.11 (1.10). Для вики без API — XML-дамп wikiteam3 | wikiteam3 (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.mediawiki.api`; `wiki.mediawiki.wikiteam` | 0.1; позже |
 | Проекты Викимедиа | `*.wikipedia.org`, `*.wikimedia.org` и др. | Официальные дампы `dumps.wikimedia.org` вместо обхода | — | Встроенная: выбор дампа и загрузка через `file.http` | `wiki.wikimedia.dumps` | C |
-| DokuWiki | `generator` DokuWiki, `doku.php`, `lib/exe/` | Действия читателя: `do=index`, `do=revisions`, `do=export_raw`, медиа (1.10). Удалённый API (JSON-RPC с 2024-02-06) по умолчанию закрыт | dokuwiki-dumper (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.dokuwiki.api`; `wiki.dokuwiki.dumper` | 0.1; 0.3 |
+| DokuWiki | `generator` DokuWiki, `doku.php`, `lib/exe/` | Действия читателя: `do=index`, `do=revisions`, `do=export_raw`, медиа (1.10). Удалённый API (JSON-RPC с 2024-02-06) по умолчанию закрыт | dokuwiki-dumper (GPL-3.0) — запасной вариант | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); обёртка — позже | `wiki.dokuwiki.api`; `wiki.dokuwiki.dumper` | 0.1; позже |
 | Confluence, публичные пространства | Метатеги `ajs-*`, `confluence-base-url`, заголовок `X-Confluence-Request-Time`, `*.atlassian.net/wiki` | REST v1 (Server, Data Center), REST v2 (Cloud): страницы и блоги с версиями, комментарии, вложения (1.10) | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)) | `wiki.confluence.api` | 0.1 |
 | XWiki | Атрибуты `data-xwiki-*`, заголовок `XWiki-Version` | REST API: страницы с исходным текстом и версиями, вложения, объекты (1.10) | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)) | `wiki.xwiki.api` | 0.1 |
 | Wiki.js 2.x | `var siteConfig`, ресурсы `/_assets/`, `/healthz` | GraphQL `/graphql`: список страниц, комментарии, ассеты; исходный текст из `/s/` и история — если гостям выданы `read:source` и `read:history`, иначе отрисованный HTML (1.10). С API-ключом — полная выгрузка | — | Встроенная ([ADR-0019](adr/0019-wiki-strategies.md)); с ключом — после хранилища учётных данных | `wiki.wikijs.graphql` | 0.1 |
 | BookStack | Признаки — исследовать | REST API `/api/` только с токеном (`Authorization: Token <id>:<secret>`), `count`/`offset` | — | Встроенная с токеном; без токена — WARC | `wiki.bookstack.api` | C |
 | Outline | `*.getoutline.com`, свой хост | `POST /api/:method` с токеном; без входа — только публичные ссылки (`shares.info`, `documents.info` с `shareId`) | — | Встроенная: публичная ссылка без входа, пространство с токеном | `wiki.outline.api` | C |
 | TiddlyWiki | Один HTML-файл | Вся вики — один файл | — | `file.http` | `file.http` | 0.1 |
-| Вики GitHub, GitLab, Gitea | `/<owner>/<repo>/wiki` | Git-репозиторий `<repo>.wiki.git` с историей | git | В составе `code.git.mirror` | `code.git.mirror` | 0.3 |
+| Вики GitHub, GitLab, Gitea | `/<owner>/<repo>/wiki` | Git-репозиторий `<repo>.wiki.git` с историей | git | В составе `code.git.mirror` | `code.git.mirror` | позже |
 | Notion, публичные страницы | `*.notion.site` | Внутренний API не документирован. Своё пространство — официальный API с токеном | — | Браузерная запись. Официальный API — позже | `web.page.browser` | C |
 | ReadTheDocs | `*.readthedocs.io` | API `/api/v3/` с ссылками на выгрузки HTML, PDF, EPUB | — | Встроенная | `docs.readthedocs` | C |
-| Sphinx, MkDocs, Docusaurus, GitBook | `generator`, характерные пути | Статические сайты документации | — | WARC-профиль: исключить лишние версии и языки по выбору | профиль `docs` | 0.2 |
+| Sphinx, MkDocs, Docusaurus, GitBook | `generator`, характерные пути | Статические сайты документации | — | WARC-профиль: исключить лишние версии и языки по выбору | профиль `docs` | 0.6 |
 
 ### 5.5. Форумы, сообщества, рассылки
 
 | Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
 |---|---|---|---|---|---|---|
-| Discourse | `generator` Discourse | Публичный JSON: `/latest.json?page=`, `/t/{id}.json`, сообщения порциями `/t/{id}/posts.json?post_ids[]=`, `/categories.json`. На форумах с обязательным входом — только с учётной записью. Конечные точки сверить при реализации | apibackuper | API-профиль и веб-копия тем по выбору | `forum.discourse.api` | 0.3 |
-| phpBB, vBulletin, XenForo, Invision, SMF, MyBB | `generator`, характерные пути: `viewtopic.php`, `showthread.php`, `/threads/` | API нет | Наборы исключений grab-site (MIT): `forums` и др. — как образец шаблонов | WARC-профиль | профили по движкам (раздел 4) | 0.2 |
+| Discourse | `generator` Discourse | Публичный JSON: `/latest.json?page=`, `/t/{id}.json`, сообщения порциями `/t/{id}/posts.json?post_ids[]=`, `/categories.json`. На форумах с обязательным входом — только с учётной записью. Конечные точки сверить при реализации | apibackuper | API-профиль и веб-копия тем по выбору | `forum.discourse.api` | позже |
+| phpBB, vBulletin, XenForo, Invision, SMF, MyBB | `generator`, характерные пути: `viewtopic.php`, `showthread.php`, `/threads/` | API нет | Наборы исключений grab-site (MIT): `forums` и др. — как образец шаблонов | WARC-профиль | профили по движкам (раздел 4) | 0.6 |
 | Reddit | `reddit.com/r/…` | Официальный API с OAuth-приложением | gallery-dl (GPL-2.0, OAuth) — медиа | Обёртка, экспериментальная | `social.reddit` | C |
-| Mailman 2 (Pipermail) | Пути `/pipermail/<список>/` | Помесячные архивы mbox `*.txt.gz` | — | Встроенная | `list.mailman` | 0.3 |
-| Mailman 3 (HyperKitty) | Пути `/hyperkitty/list/` | Выгрузка mbox по списку и периоду | — | Встроенная | `list.mailman` | 0.3 |
+| Mailman 2 (Pipermail) | Пути `/pipermail/<список>/` | Помесячные архивы mbox `*.txt.gz` | — | Встроенная | `list.mailman` | позже |
+| Mailman 3 (HyperKitty) | Пути `/hyperkitty/list/` | Выгрузка mbox по списку и периоду | — | Встроенная | `list.mailman` | позже |
 | Google Groups | `groups.google.com` | API нет | — | Браузерная запись | `web.site.browser` | C |
 
 ### 5.6. Данные, наука, геоданные
 
 | Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
 |---|---|---|---|---|---|---|
-| CKAN | `/api/3/action/status_show` | Action API: наборы, ресурсы, файлы | ckanapi (MIT): `ckanapi dump datasets --all --datapackages=DIR -r URL` | Обёртка | `data.ckan.ckanapi` | 0.3 |
-| Произвольный REST API | — | Пагинация по конфигурации | apibackuper (MIT) | Обёртка с мастером `apibackuper detect` и черновиком от LLM (FR-LLM-23) | `data.api.apibackuper` | 0.3 |
+| CKAN | `/api/3/action/status_show` | Action API: наборы, ресурсы, файлы | ckanapi (MIT): `ckanapi dump datasets --all --datapackages=DIR -r URL` | Обёртка | `data.ckan.ckanapi` | позже |
+| Произвольный REST API | — | Пагинация по конфигурации | apibackuper (MIT) | Обёртка с мастером `apibackuper detect` и черновиком от LLM (FR-LLM-23) | `data.api.apibackuper` | позже |
 | Socrata | Пути `/api/views/` | Каталог, метаданные, выгрузка CSV и JSON | apibackuper | API-профиль | `data.socrata` | C |
 | OpenDataSoft | Пути `/api/explore/v2.1/` | Каталог и выгрузка `exports/{формат}` | apibackuper | API-профиль | `data.opendatasoft` | C |
-| ArcGIS REST, ArcGIS Hub | `/arcgis/rest/services?f=json` | Перечень сервисов и слоёв, выгрузка объектов в GeoJSON | pyesridump (MIT): `esri2geojson`, библиотека `EsriDumper` | Обёртка как библиотека | `geo.arcgis.rest` | 0.3 |
+| ArcGIS REST, ArcGIS Hub | `/arcgis/rest/services?f=json` | Перечень сервисов и слоёв, выгрузка объектов в GeoJSON | pyesridump (MIT): `esri2geojson`, библиотека `EsriDumper` | Обёртка как библиотека | `geo.arcgis.rest` | позже |
 | OGC WFS (GeoServer, MapServer) | Ответ на `GetCapabilities` | Слои и объекты постранично | OWSLib (лицензию сверить) | Встроенная | `geo.ogc.wfs` | C |
-| OAI-PMH: DSpace, EPrints, OJS, Islandora | Ответ на `?verb=Identify` | Метаданные (Dublin Core и др.) и полные тексты по ссылкам из записей | metha (GPL-3.0, только метаданные); Sickle (лицензию сверить) | Новый инструмент `oaiarc` ([ТЗ](tools/oaiarc.md)) | `repository.oaipmh` | 0.3 |
+| OAI-PMH: DSpace, EPrints, OJS, Islandora | Ответ на `?verb=Identify` | Метаданные (Dublin Core и др.) и полные тексты по ссылкам из записей | metha (GPL-3.0, только метаданные); Sickle (лицензию сверить) | Новый инструмент `oaiarc` ([ТЗ](tools/oaiarc.md)) | `repository.oaipmh` | позже |
 | Zenodo | `zenodo.org/records/`, DOI с префиксом 10.5281 | REST API записей, файлы с контрольными суммами | zenodo_get (AGPL-3.0) | Встроенная на REST API | `data.zenodo` | C |
 | OSF | `osf.io` | API OSF | osfclient (BSD-3-Clause): `osf init`, `osf clone` | Обёртка | `data.osf` | C |
 | Hugging Face | `huggingface.co/datasets/…`, `huggingface.co/<org>/<model>` | Наборы данных и модели | huggingface_hub (Apache-2.0): `snapshot_download`, `hf download` | Обёртка как библиотека | `data.huggingface` | C |
@@ -1833,7 +1842,7 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 |---|---|---|---|---|---|---|
 | IIIF | `info.json`, манифест IIIF | Манифест → холсты → изображения через Image API (`full/max`), метаданные | dezoomify-rs (GPL-3.0) архивирован 2026-11-02 | Новый инструмент `iiifarc` ([ТЗ](tools/iiifarc.md)) или встроенная | `media.iiif` | C |
 | Omeka S | Путь `/api/items` | Публичный REST API: объекты и медиа | apibackuper | API-профиль | `repository.omeka` | C |
-| Wayback Machine | Ресурс недоступен (FR-DET-09) | CDX API → исходные копии с модификатором `id_` → WARC с пометкой, что содержимое взято из веб-архива | waybackpack (MIT), wayback-machine-downloader (MIT, Ruby). Оба пишут файлы, а не WARC | Встроенная, затем новый инструмент `waybackarc` ([ТЗ](tools/waybackarc.md)) | `web.recover.wayback` | 0.3 |
+| Wayback Machine | Ресурс недоступен (FR-DET-09) | CDX API → исходные копии с модификатором `id_` → WARC с пометкой, что содержимое взято из веб-архива | waybackpack (MIT), wayback-machine-downloader (MIT, Ruby). Оба пишут файлы, а не WARC | Встроенная, затем новый инструмент `waybackarc` ([ТЗ](tools/waybackarc.md)) | `web.recover.wayback` | позже |
 | Internet Archive | `archive.org/details/…` | API элементов, файлы с контрольными суммами | internetarchive (лицензию сверить) | Обёртка | `archive.ia.item` | C |
 | Каталоги OPDS | `Content-Type: application/atom+xml;profile=opds-catalog`, OPDS 2.0 в JSON | Обход навигационных фидов, книги по ссылкам `http://opds-spec.org/acquisition/open-access`. Ссылки на покупку и книги с DRM пропускаются | — | Встроенная | `library.opds` | C |
 
@@ -1841,7 +1850,7 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 
 | Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
 |---|---|---|---|---|---|---|
-| FTP, FTPS, SFTP | Схема `ftp://`, приветствие сервера; позже `ftps://`, `sftp://` | Рекурсивный обход каталогов, докачка (1.11) | `ftplib`; rclone (MIT) для SFTP | Встроенная, SFTP — обёртка | `storage.ftp` | 0.1 — анонимный FTP; 0.3 — FTPS, учётные записи, SFTP |
+| FTP, FTPS, SFTP | Схема `ftp://`, приветствие сервера; позже `ftps://`, `sftp://` | Рекурсивный обход каталогов, докачка (1.11) | `ftplib`; rclone (MIT) для SFTP | Встроенная, SFTP — обёртка | `storage.ftp` | 0.1 — анонимный FTP; позже — FTPS, учётные записи, SFTP |
 | Amazon S3 и совместимые: MinIO, Yandex Object Storage | Ответ `ListBucketResult`, домены `*.s3.amazonaws.com`, `storage.yandexcloud.net`, заголовки `x-amz-*` | `ListObjectsV2` без подписи, V1 для старых серверов (1.12) | rclone (MIT) | Встроенная | `storage.s3.public` | 0.1 |
 | Nextcloud, ownCloud | Пути `/s/<token>`, `/index.php/s/<token>`, ресурсы Nextcloud в HTML | WebDAV публичной ссылки: `/public.php/dav/files/<token>/` и `/public.php/webdav/` (1.13) | rclone `webdav` (MIT) | Встроенная | `cloud.nextcloud.public` | 0.1 |
 | Seafile | Пути `/f/<token>/`, `/d/<token>/` | API публичных ссылок — исследовать | — | Исследовать | — | C |
@@ -1854,11 +1863,11 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 
 | Платформа | Признаки | Способ | Существующий код | Решение | ID | Релиз |
 |---|---|---|---|---|---|---|
-| Почтовый ящик IMAP | Сервер и учётную запись задаёт пользователь | Папки и письма в EML и mbox, инкремент по `UID` (раздел 3) | `imaplib` | Встроенная | `mail.imap` | 0.3 |
+| Почтовый ящик IMAP | Сервер и учётную запись задаёт пользователь | Папки и письма в EML и mbox, инкремент по `UID` (раздел 3) | `imaplib` | Встроенная | `mail.imap` | позже |
 | mbox, EML, Maildir, PST | Строка `From ` в начале mbox, сигнатура `!BDN` у PST | Письма в EML, сущности писем с цепочками (1.15) | readpst (libpst, GPL-2.0) для PST | Встроенная, PST — обёртка | `import.mail` | 0.1 |
 | Google Takeout | ZIP с папкой `Takeout/` и `archive_browser.html` | Файлы по службам, метаданные Google Фото (1.14) | — | Встроенная | `import.google.takeout` | 0.1 |
-| Facebook, Instagram, Threads | ZIP экспорта Meta с JSON | Публикации, медиа, комментарии | — | Встроенная | `import.social.meta` | 0.3 |
-| ВКонтакте | Архив данных с `index.html` и папками разделов | Стена, фото, сообщения | — | Встроенная | `import.social.vk` | 0.3 |
+| Facebook, Instagram, Threads | ZIP экспорта Meta с JSON | Публикации, медиа, комментарии | — | Встроенная | `import.social.meta` | позже |
+| ВКонтакте | Архив данных с `index.html` и папками разделов | Стена, фото, сообщения | — | Встроенная | `import.social.vk` | позже |
 | Slack, Mattermost | ZIP с `channels.json` и `users.json` | Каналы и сообщения, файлы по ссылкам | — | Встроенная | `import.messenger.slack` | C |
 
 ### 5.10. Мессенджеры и прямой эфир
@@ -1867,7 +1876,7 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 |---|---|---|---|---|---|---|
 | Max, публичные каналы | Домен `max.ru` | Веб-превью без входа — исследовать. Личные чаты не поддерживаются (5.13) | — | Исследовать | `max.channel.preview` (экспериментальная) | C |
 | Matrix, публичные комнаты | Ссылки `matrix.to/#/#комната:сервер`, `/.well-known/matrix/client` | Client-Server API: `/rooms/{id}/messages` постранично, медиа. Гостевой доступ к комнатам с `history_visibility: world_readable`, иначе аккаунт | — | Встроенная | `matrix.room.api` | C |
-| Трансляции: YouTube, VK Видео, RuTube, Twitch | `is_live` в метаданных yt-dlp | Запись потока сразу или по расписанию (раздел 3) | streamlink (BSD-2-Clause), yt-dlp (Unlicense) | Обёртка | `video.live.record` | 0.3 |
+| Трансляции: YouTube, VK Видео, RuTube, Twitch | `is_live` в метаданных yt-dlp | Запись потока сразу или по расписанию (раздел 3) | streamlink (BSD-2-Clause), yt-dlp (Unlicense) | Обёртка | `video.live.record` | позже |
 | Интернет-радио: Icecast, SHOUTcast | Заголовки `icy-*`, `audio/*` без `Content-Length`, плейлисты `.pls` и `.m3u` | Запись потока заданной длительности. Смена `StreamTitle` — в `tracks.jsonl`. `web.site.http` такие потоки обрывает (FR-CRW-07) | — | Встроенная | `audio.radio.stream` | C |
 
 ### 5.11. Код, ПО и учебные платформы
@@ -1876,7 +1885,7 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 |---|---|---|---|---|---|---|
 | Gitea, Forgejo, Codeberg | Метатеги Gitea и Forgejo, ответ `/api/v1/version` | Зеркало git и API v1: задачи, pull requests, релизы, wiki | — | Расширение `code.git.mirror` | `code.git.mirror` | C |
 | GitFlic, GitVerse | `gitflic.ru`, `gitverse.ru` | Зеркало git. API задач и релизов — исследовать | — | Расширение `code.git.mirror` | `code.git.mirror` | C |
-| Android-приложения | `play.google.com/store/apps/details?id=`, `f-droid.org/packages/` | APK выбранных версий и метаданные карточки (раздел 3) | apkeep (MIT) | Обёртка | `app.android.apk` | 0.3 |
+| Android-приложения | `play.google.com/store/apps/details?id=`, `f-droid.org/packages/` | APK выбранных версий и метаданные карточки (раздел 3) | apkeep (MIT) | Обёртка | `app.android.apk` | позже |
 | RuStore | `rustore.ru/catalog/app/` | Исследовать | — | Исследовать | — | C |
 | Образы Docker и OCI | Ссылки `docker.io/…`, `ghcr.io/…` и другие реестры | Образ с манифестами всех платформ в OCI-архив | skopeo (Apache-2.0): `skopeo copy --all docker://… oci-archive:…` | Обёртка | `package.oci.image` | C |
 | PyPI, npm | `pypi.org/project/…`, `npmjs.com/package/…` | JSON API реестра: все версии и файлы с контрольными суммами, загрузка через `file.http` | — | Встроенная | `package.registry.api` | C |

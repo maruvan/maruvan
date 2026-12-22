@@ -225,9 +225,9 @@ later. The current version validates them but does not act on them; `project val
 
 | Section | Purpose | Status |
 |---|---|---|
-| `schedule` | `every` or `cron`, `mode` (`full`, `incremental`), `window`, `catch_up` | **Planned (0.2)** with the scheduler |
+| `schedule` | `every` or `cron`, `mode` (`full`, `incremental`), `window`, `catch_up` | **Planned (0.5)** with the scheduler |
 | `export` | Exports after each run: `format` (`wacz`, `bagit`, `jsonl`, `csv`, `html`), `profile`, `to` | **Planned.** Use `maruvan export` today |
-| `llm` | `policy` (`off`, `local_only`, `allowed`) and `tasks` | **Planned (0.3)**, see [ADR-0012](../adr/0012-llm-byok.md) |
+| `llm` | `policy` (`off`, `local_only`, `allowed`) and `tasks` | **Planned (0.8)**, see [ADR-0012](../adr/0012-llm-byok.md) |
 
 ## Where project files live
 

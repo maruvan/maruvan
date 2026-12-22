@@ -48,7 +48,7 @@ from maruvan_core.plugin_api import (
     RunOutput,
     Text,
 )
-from maruvan_core.tools import ToolMissing
+from maruvan_core.tools import ToolMissing, ToolResult
 
 from ..formats import WPARC_FORMATS, extra_schema
 from .content import media_path
@@ -413,7 +413,7 @@ class WordpressCapture:
                 secrets=self.secrets,
             )
             if not result.ok:
-                raise failure(result, self.site, "ping")
+                raise self._failure(result, "ping")
             self.state.finish("ping")
         if not self.state.done("dump"):
             await self._dump()
@@ -423,6 +423,10 @@ class WordpressCapture:
             if not self.state.done("files"):
                 media = await self._files()
         return self._output(media)
+
+    def _failure(self, result: ToolResult, step: str) -> MaruvanError:
+        proxied = self.ctx.http.proxied(self.site.origin)
+        return failure(result, self.site, step, login=bool(self.secrets), proxied=proxied)
 
     async def _dump(self) -> None:
         args = ["dump", *self.wparc.common(self.site, self.ctx.network, self.opts.timeout)]
@@ -456,7 +460,7 @@ class WordpressCapture:
             watch=self.data_dir,
         )
         if not result.ok:
-            raise failure(result, self.site, "dump")
+            raise self._failure(result, "dump")
         self.state.finish(
             "dump",
             routes={

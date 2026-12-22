@@ -57,7 +57,7 @@ only zips it; WARC files and indexes are stored uncompressed inside the ZIP, as 
 requires. For other captures the command stops: they have no web part.
 
 To view it, open the file in [ReplayWeb.page](https://replayweb.page): the site opens as it
-was, offline, in your browser. A local viewer, `maruvan view`, is **Planned (0.2)**; see the
+was, offline, in your browser. A local viewer, `maruvan view`, is **Planned (0.3)**; see the
 [roadmap](../roadmap.md).
 
 To check the file, use py-wacz, the reference validator:

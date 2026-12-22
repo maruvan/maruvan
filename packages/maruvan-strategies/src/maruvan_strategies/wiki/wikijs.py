@@ -24,7 +24,14 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
+from maruvan_core.errors import (
+    AccessDenied,
+    Blocked,
+    MaruvanError,
+    Unavailable,
+    Unreachable,
+    UsageError,
+)
 from maruvan_core.plugin_api import (
     PLUGIN_API_VERSION,
     Assessment,
@@ -43,6 +50,7 @@ from .base import (
     WikiCapture,
     WikiError,
     WikiOptions,
+    WikiRefused,
     WikiState,
     file_path,
     plain_text,
@@ -152,8 +160,8 @@ class WikiJsCapture(WikiCapture):
             body=json.dumps({"query": query, "variables": variables or {}}).encode("utf-8"),
             headers={"Content-Type": "application/json", "Accept": "application/json"},
         )
-        if response.status in (401, 403):
-            raise AccessDenied(f"HTTP {response.status} for {response.url}")
+        if response.status in (401, 403, 451):
+            raise_for_status(response)
         try:
             data = response.json()
         except WikiError:
@@ -185,9 +193,11 @@ class WikiJsCapture(WikiCapture):
             pass
         try:
             data = await self.gql("query { pages { list(limit: 1) { id } } }")
+        except WikiRefused:
+            raise
         except AccessDenied as exc:
             raise AccessDenied(f"{exc}; guests may not read the pages of this wiki") from exc
-        except Unreachable:
+        except (Blocked, Unreachable):
             raise
         except MaruvanError as exc:
             raise UsageError(

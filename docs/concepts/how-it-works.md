@@ -197,11 +197,11 @@ See [export](../guides/export.md).
 
 ## What is not built yet
 
-The design goes further than the current version. Scheduled and incremental captures,
-comparison of captures, full-text search, viewers and the graphical interface are
-**Planned (0.2 and 0.3)**; see the [roadmap](../roadmap.md). The top-level `limits`,
-`schedule`, `export` and `llm` sections of the project file are accepted by the schema but
-not used yet; limits of a capture are set in the strategy options.
+The design goes further than the current version. An interface in the browser is
+**Planned (0.3)**, viewers for feeds and files **Planned (0.4)**, scheduled and incremental
+captures and their comparison **Planned (0.5)**; see the [roadmap](../roadmap.md). The
+top-level `schedule`, `export` and `llm` sections of the project file are accepted by the
+schema but not used yet.
 
 Background, in Russian: [concept, section 5](../01-concept.md) and the
 [technical specification](../02-technical-specification.md).
