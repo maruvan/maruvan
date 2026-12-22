@@ -16,7 +16,7 @@ from urllib.parse import unquote_plus, urlencode, urlsplit
 
 from . import __version__
 from .events import utc_now
-from .package import sha256_file
+from .package import is_companion, sha256_file
 
 WACZ_VERSION = "1.1.1"
 MAX_REQUEST_QUERY = 4096
@@ -237,7 +237,7 @@ class WebIndex:
         resources = []
         for path in sorted(p for p in self.web_dir.rglob("*") if p.is_file()):
             rel = path.relative_to(self.web_dir).as_posix()
-            if rel in ("datapackage.json", "datapackage-digest.json"):
+            if rel in ("datapackage.json", "datapackage-digest.json") or is_companion(path):
                 continue
             resources.append(
                 {

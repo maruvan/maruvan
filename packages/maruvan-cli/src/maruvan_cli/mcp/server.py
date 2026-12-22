@@ -316,6 +316,22 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
         return register
 
+    async def stored(
+        body: Callable[[], Any], *, thread: bool = False, report: bool = False
+    ) -> CallToolResult:
+        """``_call`` for a tool that works with the storage: refused while its disk is away
+        (exit code 8) or while it is being moved (6) (FR-STO-14)."""
+
+        def ready() -> Any:
+            jobs.require_storage()
+            return body()
+
+        async def ready_async() -> Any:
+            jobs.require_storage()
+            return await body()
+
+        return await _call(ready if thread else ready_async, thread=thread, report=report)
+
     # --- reading (FR-AGT-21) -------------------------------------------------------
 
     @tool("describe", "Describe Maruvan", read_only=True)
@@ -363,7 +379,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 "next_cursor": next_cursor,
             }
 
-        return await _call(body, thread=True)
+        return await stored(body, thread=True)
 
     @tool("get_project", "Show a project", read_only=True)
     async def get_project(project: str, collection: str | None = None) -> CallToolResult:
@@ -379,7 +395,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 "latest_capture": captures[-1] if captures else None,
             }
 
-        return await _call(body, thread=True)
+        return await stored(body, thread=True)
 
     @tool("list_captures", "List captures", read_only=True)
     async def list_captures_tool(
@@ -398,7 +414,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             add_integrity(storage.root, page)
             return {"total": len(items), "items": page, "next_cursor": next_cursor}
 
-        return await _call(body, thread=True)
+        return await stored(body, thread=True)
 
     @tool("get_capture_manifest", "Show the manifest of a capture", read_only=True)
     async def get_capture_manifest(
@@ -416,7 +432,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             manifest["artifacts"] = artifacts[:limit]
             return {"path": str(path), "artifacts_total": len(artifacts), "manifest": manifest}
 
-        return await _call(body, thread=True)
+        return await stored(body, thread=True)
 
     @tool("capture_queue", "Show the crawl queue", read_only=True)
     async def capture_queue(
@@ -435,7 +451,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 crawl, status=status, host=host, group_by=group_by, limit=_limit(limit)
             )
 
-        return await _call(body, thread=True)
+        return await stored(body, thread=True)
 
     @tool("verify_capture", "Verify captures", read_only=True)
     async def verify_capture_tool(
@@ -461,7 +477,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 "captures": reports,
             }
 
-        return await _call(body, thread=True, report=True)
+        return await stored(body, thread=True, report=True)
 
     @tool("job_status", "Job status", read_only=True)
     async def job_status(
@@ -485,7 +501,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             return await jobs.status(job_id, since)
 
         # exit_code is the capture's: null while it runs, then that of `maruvan run`
-        return await _call(body, report=True)
+        return await stored(body, report=True)
 
     @tool("list_jobs", "List jobs", read_only=True)
     async def list_jobs(limit: int = DEFAULT_LIMIT, cursor: str | None = None) -> CallToolResult:
@@ -500,7 +516,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         async def body() -> dict[str, Any]:
             return await jobs.page(_limit(limit), cursor or None)
 
-        return await _call(body)
+        return await stored(body)
 
     @tool("search", "Search the archive", read_only=True)
     async def search_tool(
@@ -548,7 +564,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                     untrusted[f"results[{index}].created_at"] = item.pop("created_at")
             return {**document, **_untrusted_section(untrusted)}
 
-        return await _call(body, thread=True)
+        return await stored(body, thread=True)
 
     @tool("get_entity", "Show an entity", read_only=True)
     async def get_entity(
@@ -574,7 +590,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             path, entity = find_entity(storage, entity_id, capture=capture, collection=collection)
             return _entity_document(path, entity, part, offset, max_chars)
 
-        return await _call(body, thread=True)
+        return await stored(body, thread=True)
 
     # --- writing (FR-AGT-22) -------------------------------------------------------
 
@@ -706,7 +722,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             document.update(registered)
             return {**document, **_untrusted_section(untrusted)}
 
-        return await _call(body)
+        return await stored(body)
 
     async def confirm(
         project: str,
@@ -829,7 +845,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 "next_step": follow,
             }
 
-        return await _call(body)
+        return await stored(body)
 
     async def _queue(plan: Plan, fresh: bool, policy: str | None) -> str:
         """Check, register and queue the project as a job that this server runs (ADR-0032):
@@ -896,7 +912,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             await jobs.cancel(job_id)
             return await jobs.status(job_id)
 
-        return await _call(body, report=True)
+        return await stored(body, report=True)
 
     @tool("export_capture", "Export a capture", read_only=False)
     async def export_capture_tool(
@@ -927,7 +943,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 "warnings": warnings,
             }
 
-        return await _call(body, thread=True)
+        return await stored(body, thread=True)
 
     return server
 

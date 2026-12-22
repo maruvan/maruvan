@@ -14,6 +14,7 @@ from maruvan_core.diskspace import RESERVE_ENV
 from maruvan_core.pacing import PACING_ENV
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
+from maruvan_core.settings import SETTINGS_ENV
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -84,6 +85,17 @@ def _pacing_file(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.M
     user's cache (FR-NET-15); processes a test starts inherit it."""
     path = tmp_path_factory.mktemp("pacing") / "pacing.sqlite"
     monkeypatch.setenv(PACING_ENV, str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
+def _settings_file(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """The settings file of a test, not there at first, never the one of the user
+    (FR-STO-14); processes a test starts inherit it."""
+    path = tmp_path_factory.mktemp("config") / "maruvan" / "config.yaml"
+    monkeypatch.setenv(SETTINGS_ENV, str(path))
     return path
 
 

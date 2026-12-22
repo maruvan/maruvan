@@ -117,6 +117,14 @@ from maruvan_core.integrity import (
     damage_note,
 )
 from maruvan_core.linklists import read_links
+from maruvan_core.location import (
+    first_use,
+    is_storage,
+    require_storage,
+    same,
+    storage_status,
+    use_storage,
+)
 from maruvan_core.netconfig import check_proxy
 from maruvan_core.package_import import find_packages, import_package, newest_first
 from maruvan_core.plugin_api import OLDEST_PLUGIN_API, PLUGIN_API_VERSION, credential_kinds
@@ -128,6 +136,7 @@ from maruvan_core.project import (
     validate_project,
 )
 from maruvan_core.registry import discover_strategies, plugin_report
+from maruvan_core.relocate import move_storage, plan_move
 from maruvan_core.rename import rename_project
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
@@ -135,7 +144,7 @@ from maruvan_core.search import MAX_LIMIT as SEARCH_MAX_LIMIT
 from maruvan_core.search import cursor_offset, entity_kinds
 from maruvan_core.search import reindex as reindex_storage
 from maruvan_core.search import search as search_entities
-from maruvan_core.storage import Storage, default_storage_root
+from maruvan_core.storage import Storage, builtin_storage_root, default_storage_root
 from maruvan_core.toolinstall import (
     InstallPlan,
     install,
@@ -216,6 +225,11 @@ jobs_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(jobs_app, name="jobs")
+storage_app = typer.Typer(
+    help="The storage: the folder that keeps projects and captures (FR-STO-14).",
+    no_args_is_help=True,
+)
+app.add_typer(storage_app, name="storage")
 trash_app = typer.Typer(
     help="The trash: deleted captures and projects, until you empty it (FR-STO-09).",
     no_args_is_help=True,
@@ -430,7 +444,11 @@ def run(
     if priority and not queue:
         raise _fail(UsageError("--priority goes with --queue"), json_output)
     try:
-        targets = resolve_run_target(target, Storage(storage or default_storage_root()), collection)
+        if no_register:
+            root = storage or default_storage_root()  # the capture does not go there
+        else:
+            root = _first_root(storage, json_output, ask=not (dry_run or yes))
+        targets = resolve_run_target(target, Storage(root), collection)
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     level = OUTPUT.level(verbose=verbose, quiet=quiet, debug=debug)
@@ -487,7 +505,7 @@ def run(
         console.close()
         reset_logging()
     if job_id is None and not dry_run and not no_register:
-        _tell_damage(storage or default_storage_root())
+        _tell_damage(root)
     results = [result for _, result in runs]
     exit_code = aggregate_exit_code(results)
     if json_output:
@@ -927,11 +945,11 @@ def captures_list(
 ) -> None:
     """List captures of a project, including interrupted ones."""
     try:
-        directory = find_project(Storage(storage or default_storage_root()), project, collection)
+        directory = find_project(Storage(_root(storage, json_output)), project, collection)
     except MaruvanError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(int(exc.exit_code)) from None
-    items = add_integrity(storage or default_storage_root(), list_captures(directory))
+    items = add_integrity(_root(storage, json_output), list_captures(directory))
     if json_output:
         _print_json(items)
         return
@@ -963,7 +981,7 @@ def captures_show(
     """Show the provenance manifest of a capture and its annotations; --json is the
     manifest as it is."""
     try:
-        path = find_capture(Storage(storage or default_storage_root()), capture, collection)
+        path = find_capture(Storage(_root(storage, json_output)), capture, collection)
     except MaruvanError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(int(exc.exit_code)) from None
@@ -1006,7 +1024,7 @@ def captures_delete(
     trash restore` brings it back, and only `maruvan trash empty` deletes it for good. A
     capture of a project that runs now is refused (exit code 6).
     """
-    root = Storage(storage or default_storage_root())
+    root = Storage(_root(storage, json_output))
     trashed: list[TrashItem] = []
     try:
         for ref in captures:
@@ -1049,7 +1067,7 @@ def project_rename(
     --force of `maruvan run` to make a new project on purpose. A project that runs now is
     refused (exit code 6).
     """
-    root = Storage(storage or default_storage_root())
+    root = Storage(_root(storage, json_output))
     try:
         done = rename_project(root, find_project(root, name, collection), new_name, external=file)
     except MaruvanError as exc:
@@ -1085,7 +1103,7 @@ def project_delete(
     `maruvan trash restore NAME` brings it back. A project that runs now is refused (exit
     code 6). Your own project file outside the storage is not touched.
     """
-    root = Storage(storage or default_storage_root())
+    root = Storage(_root(storage, json_output))
     try:
         item = trash_project(root, find_project(root, name, collection))
     except MaruvanError as exc:
@@ -1123,7 +1141,7 @@ def _sync_catalog(
 def trash_list(storage: StorageOption = None, json_output: JsonOption = False) -> None:
     """List the trash: what each item was, when it was deleted, its size, and whether it has
     been kept for 30 days (expired)."""
-    items = list_trash(Storage(storage or default_storage_root()))
+    items = list_trash(Storage(_root(storage, json_output)))
     total = sum(item.bytes for item in items)
     if json_output:
         _print_json({"items": [item.to_dict() for item in items], "bytes": total})
@@ -1153,7 +1171,7 @@ def trash_restore(
 
     A place that is taken again (a new project of the same name) is refused with exit code
     6; a capture needs its project in the storage."""
-    root = Storage(storage or default_storage_root())
+    root = Storage(_root(storage, json_output))
     restored: list[dict[str, Any]] = []
     try:
         for item in find_items(root, items):
@@ -1194,7 +1212,7 @@ def trash_empty(
     In a terminal the command asks; without a terminal, or with --json, it stops with exit
     code 2 and the list until --yes is given (FR-AGT-08).
     """
-    root = Storage(storage or default_storage_root())
+    root = Storage(_root(storage, json_output))
     try:
         chosen = find_items(root, items) if items else list_trash(root)
     except MaruvanError as exc:
@@ -1260,7 +1278,7 @@ def captures_queue(
 ) -> None:
     """Show the queue of a running or interrupted crawl, to spot a trap (FR-CLI-11)."""
     try:
-        capture = find_crawl(Storage(storage or default_storage_root()), target, collection)
+        capture = find_crawl(Storage(_root(storage, json_output)), target, collection)
         result = read_queue(capture, status=status, host=host, group_by=group_by, limit=limit)
     except MaruvanError as exc:
         typer.echo(str(exc), err=True)
@@ -1284,6 +1302,189 @@ def _tell_recovery(catalog: Catalog) -> None:
         typer.echo(f"warning: {catalog.recovery_note}", err=True)
 
 
+def _root(storage: Path | None, json_output: bool) -> Path:
+    """The storage root of a command. A storage that is away ends the command with exit
+    code 8, one that is being moved with 6 (FR-STO-14)."""
+    try:
+        return require_storage(storage or default_storage_root())
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+
+
+def _first_root(storage: Path | None, json_output: bool, *, ask: bool = True) -> Path:
+    """The storage root of a command that adds to the storage. The first one of a user in a
+    terminal asks where to keep captures; without a terminal nothing asks (FR-CLI-02)."""
+    try:
+        if storage is None and ask and not json_output and can_ask() and first_use():
+            _ask_storage()
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    return _root(storage, json_output)
+
+
+def _ask_storage() -> None:
+    typer.echo(
+        "Maruvan keeps projects and captures in one folder, the storage. Press Enter for the "
+        "usual place, or type another folder, for example on an external disk; `maruvan "
+        "storage move` moves it later.",
+        err=True,
+    )
+    while True:
+        answer = typer.prompt("Storage folder", default=str(builtin_storage_root()), err=True)
+        try:
+            chosen = use_storage(Path(answer.strip()))
+        except MaruvanError as exc:
+            typer.echo(str(exc), err=True)
+            continue
+        typer.echo(f"storage: {chosen.root}", err=True)
+        return
+
+
+@storage_app.command("show")
+def storage_show(storage: StorageOption = None, json_output: JsonOption = False) -> None:
+    """Show which folder is the storage, what chose it and whether it is there.
+
+    The storage is chosen by --storage, then MARUVAN_STORAGE, then the setting of `maruvan
+    storage use`, then the default folder. Exit code 8 when the storage of the setting is
+    not there (its disk is not connected), 6 while it is being moved.
+    """
+    try:
+        status = storage_status(storage)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json(status)
+    else:
+        chosen = {
+            "option": "--storage",
+            "environment": "MARUVAN_STORAGE",
+            "setting": status["config"],
+            "default": "the default folder",
+        }[status["source"]]
+        typer.echo(status["storage"])
+        typer.echo(f"chosen by: {chosen}", err=True)
+        if status["message"]:
+            typer.echo(status["message"], err=True)
+        elif not status["exists"]:
+            typer.echo("nothing is stored there yet", err=True)
+    if status["exit_code"]:
+        raise typer.Exit(status["exit_code"])
+
+
+@storage_app.command("use")
+def storage_use(
+    folder: Annotated[
+        Path, typer.Argument(help="A storage, or a new or empty folder to make one in.")
+    ],
+    json_output: JsonOption = False,
+) -> None:
+    """Keep projects and captures in FOLDER from now on.
+
+    Writes the folder into the settings file. Nothing is moved: `maruvan storage move` does
+    that. Exit code 6 when the folder has other files, 8 when it cannot be made.
+    """
+    try:
+        chosen = use_storage(folder)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json({"exit_code": 0, **chosen.to_dict()})
+    else:
+        typer.echo(f"storage: {chosen.root}{' (new)' if chosen.created else ''}")
+        if not same(chosen.root, chosen.previous) and is_storage(chosen.previous):
+            typer.echo(
+                f"what was stored before stays in {chosen.previous}: use it with --storage",
+                err=True,
+            )
+    _tell_environment(chosen.root)
+
+
+@storage_app.command("move")
+def storage_move(
+    folder: Annotated[Path, typer.Argument(help="A new or empty folder, on any disk.")],
+    keep_old: Annotated[
+        bool, typer.Option("--keep-old", help="Copy, and leave the old folder as it is.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Move without asking.")] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Move the storage with everything in it to FOLDER (FR-STO-14).
+
+    On the same disk the folder is renamed. To another disk every file is copied and
+    checked by SHA-256, and the old folder is deleted after the whole copy is there. After
+    an interruption the same command goes on. The setting of `maruvan storage use` follows.
+
+    In a terminal the command asks first; without a terminal, or with --json, it stops with
+    exit code 2 and the plan until --yes is given (FR-AGT-08). Exit code 6 while jobs run in
+    the storage or when FOLDER has other files.
+    """
+    try:
+        plan = plan_move(storage or default_storage_root(), folder)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    what = f"{plan.files} files, {human_bytes(plan.bytes)}, from {plan.source} to {plan.target}"
+    if keep_old:
+        how = "copy"
+        then = "The old folder stays."
+    elif plan.same_disk and not plan.continues:
+        how = "move"
+        then = "Both folders are on one disk: the folder is renamed."
+    else:
+        how = "move"
+        then = "The old folder is deleted after the copy is complete and checked."
+    if not yes:
+        asked = not json_output and _interactive()
+        if asked:
+            typer.echo(f"{how} {what}", err=True)
+            typer.echo(then, err=True)
+        if not asked or not typer.confirm(f"{how.capitalize()} the storage?", err=True):
+            message = f"nothing was moved; run again with --yes to {how} {what}. {then}"
+            if json_output:
+                _print_json(
+                    {"exit_code": int(ExitCode.USAGE), "message": message, "plan": plan.to_dict()}
+                )
+            else:
+                typer.echo(message, err=True)
+            raise typer.Exit(int(ExitCode.USAGE))
+    level = OUTPUT.level()
+    console = Console(verbosity=QUIET if json_output and level <= NORMAL else level)
+    try:
+        result = move_storage(plan, keep_old=keep_old, events=Emitter(console))
+    except MaruvanError as exc:
+        console.close()
+        raise _fail(exc, json_output) from None
+    finally:
+        console.close()
+    if result.leftover:
+        typer.echo(
+            f"warning: the storage is in {plan.target}, but the old folder {plan.source} could "
+            f"not be deleted whole: {result.leftover}",
+            err=True,
+        )
+    if json_output:
+        _print_json({"exit_code": 0, **result.to_dict()})
+    else:
+        typer.echo(f"storage: {plan.target}")
+        if result.config is None and not os.environ.get("MARUVAN_STORAGE"):
+            typer.echo(
+                f"the default storage is another one: use this one with --storage {plan.target}",
+                err=True,
+            )
+    _tell_environment(plan.target)
+
+
+def _tell_environment(root: Path) -> None:
+    """MARUVAN_STORAGE wins over the setting: say so when it names another folder."""
+    env = os.environ.get("MARUVAN_STORAGE")
+    if env and not same(Path(env), root):
+        typer.echo(
+            f"warning: MARUVAN_STORAGE is {env} and wins over the setting: change it to {root} "
+            "or remove it",
+            err=True,
+        )
+
+
 def _tell_damage(root: Path) -> None:
     """After a run in a terminal: captures that an integrity check found damaged
     (FR-STO-16). An unusable catalog was reported by the run itself."""
@@ -1302,7 +1503,7 @@ def _tell_damage(root: Path) -> None:
 def _catalog(storage: Path | None, json_output: bool) -> Iterator[Catalog]:
     """The catalog of the storage; its errors end the command with their exit code. What
     the user has to know about the storage goes to stderr first."""
-    root = storage or default_storage_root()
+    root = _root(storage, json_output)
     try:
         catalog = Catalog.open(root)
     except MaruvanError as exc:
@@ -1348,7 +1549,7 @@ def annotations_add(
     A finished capture is never changed: annotations are kept in the catalog of the storage,
     and `maruvan annotations export` writes them to a file of their own.
     """
-    root = Storage(storage or default_storage_root())
+    root = Storage(_root(storage, json_output))
     with _catalog(storage, json_output) as catalog:
         found = find_target(root, catalog, target, capture=capture, collection=collection)
         item = add_annotation(catalog, found, text, tags=tags or (), author=author)
@@ -1537,7 +1738,7 @@ def jobs_list(
     A job whose process ended without finishing it (killed, the computer turned off) is
     shown as interrupted once its lease runs out, 60 s after the last heartbeat.
     """
-    root = storage or default_storage_root()
+    root = _root(storage, json_output)
     if not root.is_dir():
         items: list[dict[str, Any]] = []  # no storage yet, so no jobs
         path = root / "maruvan.db"
@@ -1682,7 +1883,7 @@ def jobs_cancel(
     its state, and the same command continues it. With --discard the partial capture goes
     to the trash instead (FR-JOB-14). Exit code 6 when the job has ended.
     """
-    root = Storage(storage or default_storage_root())
+    root = Storage(_root(storage, json_output))
     trashed: list[TrashItem] = []
     with _catalog(storage, json_output) as catalog:
         document = request_cancel(catalog, job_id, discard=discard)
@@ -1735,7 +1936,7 @@ def jobs_resume(
     """Queue a paused job again (FR-JOB-14). `maruvan worker` runs it, and a resumable
     capture continues where it stopped. Exit code 6 when the job is not paused.
     """
-    root = storage or default_storage_root()
+    root = _root(storage, json_output)
     with _catalog(storage, json_output) as catalog:
         document = request_resume(catalog, job_id, root)
     if json_output:
@@ -1781,10 +1982,14 @@ def worker_command(
     Ctrl+C would and puts their jobs back in the queue; a second Ctrl+C kills them. Exit
     code 0, or 130 when stopped.
 
+    When the disk of the storage goes away, the jobs pause: the worker stops their runs,
+    looks for the storage every second and runs them again once it is back. With
+    --exit-when-idle it ends with exit code 8 instead (FR-STO-14).
+
     On start and once a day it also runs `maruvan verify --due` beside the jobs, at a low
     priority, and warns about damaged captures (FR-STO-16).
     """
-    root = storage or default_storage_root()
+    root = _root(storage, json_output)
 
     def report(kind: str, item: dict[str, Any]) -> None:
         if json_output and kind != "warning":
@@ -1802,6 +2007,8 @@ def worker_command(
                 f"{len(item['damaged'])} damaged",
                 err=True,
             )
+        elif kind == "resumed":
+            typer.echo(f"the storage {root} is back: the jobs go on", err=True)
         else:
             typer.echo(f"warning: {item['message']}", err=True)
 
@@ -1880,7 +2087,7 @@ def search_command(
     """
     try:
         document = search_entities(
-            Storage(storage or default_storage_root()),
+            Storage(_root(storage, json_output)),
             query,
             project=project,
             collection=collection,
@@ -1947,7 +2154,7 @@ def reindex_command(
     captures are not changed. Exit code 3 when some projects or captures could not be read,
     6 when another process is updating the index.
     """
-    root = storage or default_storage_root()
+    root = _root(storage, json_output)
     catalog_document: dict[str, Any] | None = None
     if not search_only:
         with _catalog(storage, json_output) as catalog:
@@ -2017,7 +2224,7 @@ def export_command(
     """
     warnings: list[str] = []
     try:
-        capture = find_capture(Storage(storage or default_storage_root()), target, collection)
+        capture = find_capture(Storage(_root(storage, json_output)), target, collection)
         check_format(fmt)
         destination = output or default_output(capture, fmt, Path.cwd())
         warnings = personal_data_warnings(capture)
@@ -2112,7 +2319,7 @@ def project_export(
     ``maruvan project import``.
     """
     try:
-        exported = export_project(Storage(storage or default_storage_root()), name, collection)
+        exported = export_project(Storage(_root(storage, json_output)), name, collection)
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     if output is not None:
@@ -2158,7 +2365,7 @@ def project_import(
     id under the same name, or a stored copy changed since its last run, is a conflict.
     """
     files, missing = collect_project_files(paths)
-    target = Storage(storage or default_storage_root())
+    target = Storage(_first_root(storage, json_output))
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     results = [import_project(target, path, strategies, force=force) for path in files]
     items = [result.to_dict() for result in results]
@@ -2217,7 +2424,7 @@ def import_command(
     package. A capture that is there already is skipped. Exit code 5 for a damaged package
     or a file that is not one, 6 when another project has the name or the project runs now.
     """
-    root = Storage(storage or default_storage_root())
+    root = Storage(_first_root(storage, json_output))
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     items: list[dict[str, Any]] = []
 
@@ -2287,7 +2494,7 @@ def cite_command(
     try:
         if fmt not in CITE_FORMATS:
             raise UsageError(f"unknown citation format {fmt!r}: use {', '.join(CITE_FORMATS)}")
-        root = Storage(storage or default_storage_root())
+        root = Storage(_root(storage, json_output))
         items = [citation(find_capture(root, ref, collection)) for ref in captures]
     except MaruvanError as exc:
         if json_output:
@@ -2362,7 +2569,7 @@ def verify_command(
     with the rest the next time. Exit code 6 when such a check already runs. `maruvan
     worker` does this once a day by itself.
     """
-    root = Storage(storage or default_storage_root())
+    root = Storage(_root(storage, json_output))
 
     def show(report: VerifyReport) -> None:
         if not json_output:
@@ -3318,7 +3525,10 @@ def mcp_command(
         raise _fail(ExtraMissing(problem), json_output)
     from .mcp.server import ServerConfig, serve
 
-    root = (storage or default_storage_root()).expanduser().resolve()
+    try:
+        root = (storage or default_storage_root()).expanduser().resolve()
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
     config = ServerConfig(
         storage_root=root,
         read_only=read_only,

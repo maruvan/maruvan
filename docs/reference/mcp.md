@@ -124,7 +124,9 @@ Each tool takes the options of the matching CLI command and returns the same JSO
 as its `--json` output, with an `exit_code` from the
 [shared table](machine-interface.md#exit-codes). The document is in `structuredContent` and,
 as text, in `content`. A tool that cannot do its job returns an error result
-(`isError: true`) with `exit_code` and `message`. A lone surrogate from a package Maruvan
+(`isError: true`) with `exit_code` and `message`. While the disk of the storage is not
+connected, the tools that use the storage answer with exit code 8, and with 6 while it is
+being moved; they work again without a restart of the server. A lone surrogate from a package Maruvan
 did not write (a JSON escape such as `\udc80`) is sent as U+FFFD. Results are at most
 100,000 characters; long lists come in pages with `limit` and `cursor` (pass `next_cursor`
 back).

@@ -15,14 +15,66 @@ Every registered project and its captures live under one storage root:
 | Linux | `~/.local/share/maruvan/storage` (or `$XDG_DATA_HOME/maruvan/storage`) |
 | Windows | `%LOCALAPPDATA%\maruvan\storage` |
 
-To use another folder, for example an external disk, pass `--storage DIR` to `run`,
-`export` and `captures`, or set `MARUVAN_STORAGE`. `maruvan run` prints the project folder
-and the capture folder when it starts.
+To use another folder, for example on an external disk, choose it once with
+[`maruvan storage use DIR`](cli.md#maruvan-storage-use) (development version of 0.2). The
+first capture in a terminal asks for the folder too. A command takes the first of these:
+
+1. `--storage DIR`;
+2. the environment variable `MARUVAN_STORAGE`;
+3. `storage:` in the settings file;
+4. the default folder of the table above.
+
+`maruvan storage show` tells which folder is in use and why. `maruvan run` prints the
+project folder and the capture folder when it starts.
+
+### The settings file
+
+| OS | Settings file |
+|---|---|
+| macOS, Linux | `~/.config/maruvan/config.yaml` (or `$XDG_CONFIG_HOME/maruvan/config.yaml`) |
+| Windows | `%APPDATA%\maruvan\config.yaml` |
+
+```yaml
+storage: /Volumes/Archive/maruvan
+```
+
+`storage` is the only setting so far; the path is absolute or starts with `~`. A file with
+an unknown setting, a relative path or broken YAML stops the command with exit code 2, so a
+typo never sends captures to another folder. The file holds no secrets.
+
+### Moving the storage
+
+[`maruvan storage move DIR`](cli.md#maruvan-storage-move) moves the storage to another
+folder or disk, checks the copy and changes the setting. Do not move the folder by hand
+while something runs in it. A folder moved by hand works after `maruvan storage use DIR`.
+
+### When the storage is not there
+
+An external disk may be disconnected, or be connected later than the scheduled run starts.
+
+- The storage of the setting must be there: when its folder is missing or is an empty mount
+  point, commands stop with exit code 8 and create nothing. Connect the disk, or choose
+  another folder with `maruvan storage use DIR`. For a new folder given with `--storage` or
+  `MARUVAN_STORAGE` this check is off: the first capture makes the folder, as before. For an
+  external disk prefer the setting.
+- When the disk goes away during a capture, the capture stops with exit code 8. On the
+  disk stays what was saved until then. Run the same command again: a resumable strategy
+  goes on, others start over.
+- [`maruvan worker`](cli.md#maruvan-worker) waits for the disk and then goes on with its
+  jobs. The tools of the [MCP server](mcp.md#tools) answer with exit code 8 until it is back.
+
+Eject the disk rather than pull it out: the system then writes everything to it first. On
+macOS and Linux pulling it out may also kill a running capture before it prints a reason.
+
+A disk formatted as ExFAT or FAT keeps no file permissions, so the files of its packages are
+not read-only. macOS puts a file `._NAME` beside each file there; Maruvan leaves these out of
+packages and exports, and `maruvan verify` does not count them.
 
 ## Layout
 
 ```text
 <storage-root>/
+├── maruvan-storage.json                   marks the folder as a storage
 ├── maruvan.db                             catalog: projects, captures, jobs (SQLite)
 ├── backups/                               daily copies of the catalog, the last 7
 ├── search/                                search index, built again when deleted
@@ -179,7 +231,8 @@ environment with `maruvan-install.json`, when you ask; you can also put a tool t
 
 | Variable | Meaning |
 |---|---|
-| `MARUVAN_STORAGE` | Storage root; same as `--storage` |
+| `MARUVAN_STORAGE` | Storage root; same as `--storage`. Wins over the settings file |
+| `MARUVAN_CONFIG` | Another [settings file](#the-settings-file). Meant for tests and isolated setups |
 | `MARUVAN_CREDENTIALS_DIR` | Credentials folder. Meant for tests and isolated setups; tests never use the real one |
 | `MARUVAN_TOOLS_DIR` | Managed tools folder, for tests and portable installations |
 | `MARUVAN_UV` | The uv executable `maruvan tools install` runs; `uv` on `PATH` by default |

@@ -87,6 +87,9 @@ effect, the limits and an estimate of the size where the strategy can make one.
 maruvan run project.yaml
 ```
 
+The first capture asks where to keep the storage, the folder of all projects and captures
+(development version of 0.2). Press Enter for the usual folder.
+
 Progress goes to the terminal as the crawl runs (shortened; the storage path is the Linux
 default, see [storage and environment](../reference/storage-and-environment.md)):
 

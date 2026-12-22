@@ -16,6 +16,7 @@ the logs of external tools (FR-REC-02).
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -41,6 +42,7 @@ class JobLog:
         self._lock = threading.Lock()
         self._buffer: list[dict[str, Any]] = []
         self._file: IO[str] | None = None
+        self._path: Path | None = None
         self._masker: LogMasker | None = None
         self._closed = False
         self._last: dict[str, float] = {}
@@ -71,6 +73,7 @@ class JobLog:
             if self._closed or self._file is not None:
                 return
             self._masker = LogMasker((), capture)
+            self._path = path
             self._file = path.open("a", encoding="utf-8")
             waiting, self._buffer = self._buffer, []
             for event in waiting:
@@ -85,7 +88,11 @@ class JobLog:
             self._closed = True
             self._buffer = []
             if self._file is not None:
-                self._file.close()
+                try:
+                    self._file.close()
+                except OSError:
+                    if not self._gone():
+                        raise
                 self._file = None
 
     def _release(self, which: Callable[[str], bool]) -> None:
@@ -99,8 +106,17 @@ class JobLog:
             return
         assert self._masker is not None
         record = _mask(mask_urls(event), self._masker)
-        self._file.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-        self._file.flush()
+        try:
+            self._file.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+            self._file.flush()
+        except OSError:
+            if not self._gone():
+                raise
+
+    def _gone(self) -> bool:
+        """The disk of the package went away (FR-STO-14): the run stops for that reason, not
+        because its log cannot be written."""
+        return self._path is not None and not os.path.exists(self._path)
 
 
 def _mask(value: Any, masker: LogMasker) -> Any:

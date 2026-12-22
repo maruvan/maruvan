@@ -140,6 +140,10 @@ In the development version already:
   projects, captures and entities beside the archive and exports them to a file of their
   own; the files of a finished package lose the write permission. See
   [Command line](reference/cli.md#maruvan-annotations-add).
+- **A storage of your choice**: `maruvan storage use` picks the folder once,
+  `maruvan storage move` moves it to another disk with a checked copy, and captures wait
+  when that disk is not connected. See
+  [Storage and environment](reference/storage-and-environment.md#storage-root).
 - **Secrets bound to sites**: an application password or an API key goes only to the hosts
   named with `maruvan auth add`, whatever a project file says. See
   [Logins](guides/logins-and-certificates.md#where-a-secret-may-go).

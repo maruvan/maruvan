@@ -564,7 +564,7 @@ server.
 | `run_project` is refused: the size is not known or above the threshold | The client has no elicitation. Set `max_bytes` in the project and make a new dry run, or run the capture in a terminal |
 | `run_project` is refused: the `plan_id` is of another project, or the project changed | Make a new dry run and use its `plan_id` |
 | `job_status`, or the question before a capture, ends with a timeout of the client | Raise the tool timeout of the client above 60 seconds; ZCode gives 30 seconds by default and counts your answer to the question toward them. Or ask the agent to call `job_status` with a smaller `wait_seconds` |
-| The agent and your terminal see different projects | They use different storages. Pass the same `--storage` to both, or set `MARUVAN_STORAGE` for both |
+| The agent and your terminal see different projects | They use different storages. Choose one with `maruvan storage use DIR` and remove `--storage` and `MARUVAN_STORAGE`, or give the same value to both. `maruvan storage show` tells which one your terminal uses |
 | A capture with an application password or an API key stops with exit code 4 | If the message has a `maruvan auth add` command, the secret is not bound to the site yet: check the site and run the command in your terminal. Otherwise the server does not see `MARUVAN_CRED_<NAME>` or `MARUVAN_CRED_<NAME>_FILE`: set the `_FILE` variable in the client's settings for the server |
 | The agent does not use the skill | The folder must be named `maruvan` and hold `SKILL.md`. Start a new session, or call the skill by name |
 | The skill says its version differs from the CLI | Copy the skill from the tag of your Maruvan version |

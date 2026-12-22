@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import errno
 import fnmatch
 import hashlib
 import json
@@ -111,6 +112,8 @@ class PackageWriter:
         target = (self.data / relpath).resolve()
         if not target.is_relative_to(self.data.resolve()):
             raise ValueError(f"path escapes the package: {relpath}")
+        if not self.data.is_dir():  # its disk is gone: no new tree in its place (FR-STO-14)
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(self.data))
         target.parent.mkdir(parents=True, exist_ok=True)
         return target
 
@@ -142,9 +145,12 @@ class PackageWriter:
         readme: str,
         bag_info: dict[str, str],
     ) -> Path:
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        # asked before the file goes: it is ours, and no strategy writes beside it
+        companions = is_companion(self.root / f"._{RESUME_FILE}")
+        with contextlib.suppress(OSError):
+            delete_tree(self.tmp)
         (self.root / RESUME_FILE).unlink(missing_ok=True)
-        artifacts = self._artifacts()
+        artifacts = self._artifacts(skip_companions=companions)
         manifest = build_manifest(artifacts)
         (self.root / "maruvan.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -178,13 +184,16 @@ class PackageWriter:
         return self.final_dir
 
     def discard(self) -> None:
-        shutil.rmtree(self.root, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            delete_tree(self.root)
 
-    def _artifacts(self) -> list[Artifact]:
+    def _artifacts(self, *, skip_companions: bool = False) -> list[Artifact]:
         result = []
         for file in sorted(p for p in self.data.rglob("*") if p.is_file()):
             rel = "data/" + file.relative_to(self.data).as_posix()
             inner = rel[len("data/") :]
+            if skip_companions and inner not in self._roles and is_companion(file):
+                continue
             entry = self._roles.get(inner) or _Registration(_default_role(file.name))
             schema = entry.schema or self._format_of(inner)
             result.append(
@@ -215,6 +224,37 @@ def _default_role(name: str) -> str:
     if name == "pages.jsonl":
         return "pages"
     return "raw"
+
+
+def is_companion(path: Path) -> bool:
+    """A file ``._NAME`` with the attributes of the file ``NAME`` beside it.
+
+    macOS keeps them there on a disk whose file system has no attributes of its own, such as
+    ExFAT, and makes, changes and deletes them by itself: they are not a part of a package.
+    A site or a cloud folder may have such files too; those are in the manifest."""
+    if not path.name.startswith("._") or not path.with_name(path.name[2:]).exists():
+        return False
+    try:
+        with path.open("rb") as handle:
+            return handle.read(4) == b"\x00\x05\x16\x07"  # AppleDouble
+    except OSError:
+        return False
+
+
+def delete_tree(path: Path) -> None:
+    """Delete a folder with its read-only files, and with files that go by themselves:
+    macOS deletes the companion of a file together with it (:func:`is_companion`)."""
+
+    def again(function: Any, name: str, exc: BaseException) -> None:
+        if isinstance(exc, FileNotFoundError):
+            return
+        # a read-only file or folder of a package: make it and its folder writable, again
+        for target in (os.path.dirname(name), name):
+            if os.path.lexists(target) and not os.path.islink(target):
+                os.chmod(target, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+        function(name)
+
+    shutil.rmtree(path, onexc=again)
 
 
 def fsync_file(path: Path) -> None:

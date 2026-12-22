@@ -42,6 +42,16 @@ class Unavailable(MaruvanError):
     exit_code = ExitCode.UNAVAILABLE
 
 
+class StorageUnavailable(MaruvanError):
+    """The folder of the storage is not there: a disk that is not connected (FR-STO-14).
+
+    Exit code 8 like :class:`Unavailable`, but not a subclass of it, for the same reason as
+    :class:`Unreachable`. The runner keeps the partial capture of a resumable strategy.
+    """
+
+    exit_code = ExitCode.UNAVAILABLE
+
+
 class Unreachable(MaruvanError):
     """The server cannot be reached: DNS, refused connection, TLS handshake (FR-CRW-09).
 

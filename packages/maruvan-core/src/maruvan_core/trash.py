@@ -18,13 +18,13 @@ import datetime as dt
 import json
 import os
 import shutil
-import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .errors import ConflictError, MaruvanError, UsageError
 from .export import MANIFEST
+from .package import delete_tree
 from .storage import Storage, read_id
 
 TRASH = "trash"
@@ -188,7 +188,7 @@ def restore(storage: Storage, item: TrashItem) -> Path:
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         _rename(item.content, target)
-    _remove_tree(item.folder)
+    remove_tree(item.folder)
     return target
 
 
@@ -196,7 +196,7 @@ def purge(items: list[TrashItem]) -> int:
     """Delete items of the trash for good; returns the bytes freed."""
     freed = 0
     for item in items:
-        _remove_tree(item.folder)
+        remove_tree(item.folder)
         freed += item.bytes
     return freed
 
@@ -266,16 +266,9 @@ def _rename(source: Path, target: Path) -> None:
         raise MaruvanError(f"cannot move {source} to {target}: {exc.strerror or exc}") from exc
 
 
-def _remove_tree(path: Path) -> None:
-    def writable(function: Any, name: str, _exc: BaseException) -> None:
-        # a read-only file or folder of a package: make it and its folder writable, again
-        for target in (os.path.dirname(name), name):
-            if os.path.lexists(target) and not os.path.islink(target):
-                os.chmod(target, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
-        function(name)
-
+def remove_tree(path: Path) -> None:
     try:
-        shutil.rmtree(path, onexc=writable)
+        delete_tree(path)
     except OSError as exc:
         raise MaruvanError(f"cannot delete {path}: {exc.strerror or exc}") from exc
 

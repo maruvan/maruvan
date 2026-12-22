@@ -9,6 +9,17 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **A storage of your choice** (FR-STO-14): `maruvan storage use DIR` keeps projects and
+  captures in another folder from now on, through the new settings file
+  `~/.config/maruvan/config.yaml`; `--storage` and `MARUVAN_STORAGE` still win.
+  `maruvan storage show` tells which folder is in use and why, and `maruvan storage move DIR`
+  moves the storage: by renaming on one disk, by a copy checked with SHA-256 to another. The
+  first `run`, `import` or `project import` of a user in a terminal asks for the folder.
+- **Captures wait for a disconnected disk** (FR-STO-14): when the storage of the setting is not
+  there, commands stop with exit code 8 instead of making a new one in its place. A capture
+  whose disk goes away stops with exit code 8 and can go on later, `maruvan worker` waits for
+  the disk and puts its jobs back into the queue, and the MCP tools answer with exit code 8
+  until the disk is back.
 - **Annotations** (FR-STO-15): `maruvan annotations add` writes a remark, with tags and an
   author if you give them, to a project, a capture or an entity; `list`, `edit`, `delete` and
   `export` do the rest, and `captures show` prints those of a capture. They are kept in the
@@ -260,6 +271,9 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Fixed
 
+- Captures on a disk formatted as ExFAT, on macOS: the files `._NAME` that macOS adds beside
+  each file no longer get into new packages and exports, `maruvan verify` does not report
+  them as damage, and `maruvan trash empty` deletes such folders whole.
 Fixes of the unreleased MCP server, from the review of its first version
 ([ADR-0028](docs/adr/0028-mcp-server.md)):
 

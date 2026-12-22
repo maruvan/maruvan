@@ -24,7 +24,7 @@ The full contract is in the [machine interface reference](../reference/machine-i
 | 5 | `invalid` | Validation failed: a project file, or a checksum such as `expected_sha256` |
 | 6 | `conflict` | The project is already running, or its stored copy was changed and differs |
 | 7 | `blocked` | The source blocks requests or rate limits hard. A resumable strategy keeps the `.partial` capture: run the same command later to continue. The others keep nothing |
-| 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable |
+| 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable; or the disk of the storage is not connected |
 
 A run stopped by Ctrl+C or `SIGTERM` exits with 130. A resumable strategy continues on the
 next run; the others start over. See
@@ -74,8 +74,13 @@ point every command at one storage:
 export MARUVAN_STORAGE=/srv/maruvan/storage
 ```
 
-Or pass `--storage DIR` to `run`, `export` and `captures`. To write one package into a
-folder without a storage, use `--no-register --output DIR`:
+Or choose it once for the user with `maruvan storage use /srv/maruvan/storage`, or pass
+`--storage DIR` to every command. Prefer `maruvan storage use` for an external or network
+disk: when the disk is not connected, a scheduled run then stops with exit code 8 instead of
+making a new storage in the empty mount folder
+([details](../reference/storage-and-environment.md#when-the-storage-is-not-there)).
+
+To write one package into a folder without a storage, use `--no-register --output DIR`:
 
 ```bash
 maruvan run project.yaml --no-register --output /srv/out/example

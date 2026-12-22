@@ -41,6 +41,7 @@ from .errors import (
     ConflictError,
     ConnectionLost,
     MaruvanError,
+    StorageUnavailable,
     Unavailable,
     UsageError,
 )
@@ -50,6 +51,7 @@ from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
 from .limits import apply_limits
+from .location import StorageWatch, require_storage
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .pacing import HostPacer, pacing_path
 from .package import RESUME_FILE, Artifact, PackageWriter
@@ -157,7 +159,12 @@ def run_project(request: RunRequest) -> RunResult:
             # FR-NET-15: the turns of each host are shared with the other processes
             pacer = HostPacer(pacing_path(), warn=request.events.warning)
             try:
-                result = asyncio.run(_run(request, job, job_log, pacer))
+                result = _result_of(request, job, job_log, pacer)
+            except StorageUnavailable as exc:
+                # its catalog is gone with it: the lease of the job runs out by itself
+                request.events.error(str(exc))
+                request.events.finished(int(exc.exit_code), "failed", str(exc))
+                return RunResult(int(exc.exit_code), str(exc), job_id=job.job_id)
             except MaruvanError as exc:
                 request.events.error(str(exc))
                 request.events.finished(int(exc.exit_code), "failed", str(exc))
@@ -185,6 +192,17 @@ def run_project(request: RunRequest) -> RunResult:
         job.close()
 
 
+def _result_of(request: RunRequest, job: _Job, job_log: JobLog, pacer: HostPacer) -> RunResult:
+    """The run; whatever error a storage that went away caused is a StorageUnavailable."""
+    try:
+        return asyncio.run(_run(request, job, job_log, pacer))
+    except Exception as exc:
+        problem = None if job.storage is None else job.storage.problem()
+        if isinstance(problem, StorageUnavailable):
+            raise problem from exc
+        raise
+
+
 class _Job:
     """The job of a registered run in the catalog (ADR-0032). A catalog that cannot be
     used is reported once as a warning; the run goes on without it."""
@@ -194,6 +212,7 @@ class _Job:
         self.catalog: Catalog | None = None
         self.recorder: JobRecorder | None = None
         self.root: Path | None = None
+        self.storage: StorageWatch | None = None
         self.project_dir: Path | None = None
         self._stop_listening: Callable[[], None] | None = None
         self._job_id_before = request.events.job_id
@@ -204,8 +223,10 @@ class _Job:
 
     def start(self, root: Path, project_id: str, project_dir: Path, data: dict[str, Any]) -> None:
         self.root, self.project_dir = root, project_dir
+        self.storage = StorageWatch(root)
         try:
             self.catalog = Catalog.open(root)
+            self.storage.problem()  # the catalog may be new
             self.recorder = JobRecorder.start(
                 self.catalog,
                 project_id=project_id,
@@ -341,6 +362,8 @@ async def _run(
     pacer = pacer or HostPacer()
     if not request.register and request.output_dir is None:
         raise UsageError("--no-register needs --output DIR")
+    if request.register:
+        require_storage(request.storage_root or default_storage_root())  # FR-STO-14
     try:
         text = request.path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -554,6 +577,8 @@ async def _run(
     package_text = mask_urls_in_text(stored_text)
 
     with Storage.lock(lock_dir):
+        if request.register:
+            require_storage(storage.root)  # a move may have started before the lock
         masked_options = mask_urls(options.model_dump(mode="json"))
         package, capture_id, started_iso, resume = _open_capture(
             captures_dir, cls, masked_options, request
@@ -646,18 +671,24 @@ async def _run(
             try:
                 await guard.wait(now=True)  # a capture does not start on a full disk
                 output = await _run_with_progress(
-                    request.events, strategy.run(ctx, candidate, options)
+                    request.events,
+                    _while_there(strategy.run(ctx, candidate, options), package, request.events),
                 )
             except BaseException as exc:
                 if ctx.recorder is not None:
-                    ctx.recorder.close()
+                    try:
+                        ctx.recorder.close()
+                    except OSError:
+                        if not _gone(package):
+                            raise
                 # an interruption, an unforeseen error, a block (a rate limit longer
                 # than the strategy waits, exit code 7) or a download that broke off
-                # with its part kept (AC-11) keeps the partial capture of a resumable
-                # strategy: the next run continues it (FR-JOB-06, FR-JOB-07); other
-                # expected failures (MaruvanError) leave nothing worth continuing
+                # with its part kept (AC-11), or a disk that went away (FR-STO-14) keeps
+                # the partial capture of a resumable strategy: the next run continues it
+                # (FR-JOB-06, FR-JOB-07); other expected failures (MaruvanError) leave
+                # nothing worth continuing
                 keep = not isinstance(exc, MaruvanError) or isinstance(
-                    exc, Blocked | ConnectionLost
+                    exc, Blocked | ConnectionLost | StorageUnavailable
                 )
                 discard = job.recorder is not None and job.recorder.stop_mode == "discard"
                 if "resumable" in cls.capabilities and keep and discard:
@@ -775,6 +806,42 @@ async def _run_with_progress(events: Emitter, run: Awaitable[RunOutput]) -> RunO
             ticking.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await ticking
+
+
+STORAGE_CHECK = 0.25
+"""Seconds between looks at the folder of a running capture (FR-STO-14)."""
+
+
+async def _while_there(
+    run: Awaitable[RunOutput], package: PackageWriter, events: Emitter
+) -> RunOutput:
+    """The run of a strategy, stopped as by Ctrl+C when the folder of its package is gone.
+
+    An error raised inside the strategy would not do: many go on after an error of one page,
+    and would mark the rest of the site as failed. The databases of a strategy map a file of
+    the disk into memory, and the system may kill the process that touches it afterwards
+    (SIGBUS): the reason is told first, and the capture is as safe as after ``kill -9``."""
+    task = asyncio.ensure_future(run)
+    try:
+        while not (await asyncio.wait({task}, timeout=STORAGE_CHECK))[0]:
+            if _gone(package):
+                events.warning(f"the folder of the capture is gone: {package.root}; stopping")
+                raise StorageUnavailable(
+                    f"the folder of the capture is gone: {package.root}; connect its disk and "
+                    "run the same command again to go on"
+                )
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task})
+            if not task.cancelled():
+                task.exception()  # what the cleanup ran into does not matter any more
+
+
+def _gone(package: PackageWriter) -> bool:
+    # the folder alone may have been made again by the run itself
+    return not os.path.exists(package.root / RESUME_FILE)
 
 
 def _stored_captures(request: RunRequest, data: Mapping[str, Any]) -> Path | None:

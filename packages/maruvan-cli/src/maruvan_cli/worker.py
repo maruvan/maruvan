@@ -10,6 +10,10 @@ When the worker stops (Ctrl+C, SIGTERM), it stops its runs as Ctrl+C would and p
 jobs back in the queue: a resumable capture continues when a worker takes the job again.
 A second Ctrl+C kills the runs.
 
+While the storage is away (its disk was disconnected, FR-STO-14) the worker stops its runs,
+takes nothing and waits; when the storage is back, their jobs return to the queue without a
+counted attempt and go on.
+
 On start and every :data:`CHECK_EVERY` seconds the worker also starts ``maruvan verify
 --due`` (FR-STO-16), one process at a low priority that does not take the place of a job,
 and reports the damage it finds.
@@ -35,6 +39,7 @@ from maruvan_core.catalog import Catalog, claim, hold, settle
 from maruvan_core.catalog.jobs import HEARTBEAT, owner
 from maruvan_core.errors import MaruvanError
 from maruvan_core.exitcodes import ExitCode
+from maruvan_core.location import StorageWatch
 from maruvan_core.warc import mask_urls_in_text
 
 from .parent import JOB_ID, JOB_OWNER
@@ -48,9 +53,12 @@ CHECK_EVERY = 86400.0
 TAIL = 2000
 """Characters of the end of the stderr of a run kept for the message of a failed run."""
 
+STOPPED = "the worker stopped before the end"
+AWAY = "the storage was away for a while"
+
 Report = Callable[[str, dict[str, Any]], None]
 """Called with ``started`` or ``finished`` and the job, ``checked`` and the outcome of an
-integrity check, or ``warning`` and a message."""
+integrity check, ``resumed`` when the storage is back, or ``warning`` and a message."""
 
 
 @dataclass
@@ -61,6 +69,8 @@ class _Run:
     stderr: IO[bytes]
     stopped_at: float | None = None
     killed: bool = False
+    paused: bool = False
+    """Stopped because the storage went away, not because the worker stops."""
 
 
 class Worker:
@@ -88,6 +98,12 @@ class Worker:
         self.checks: list[dict[str, Any]] = []
         """The outcomes of the integrity checks that had something to check."""
         self._next_check = 0.0
+        self.storage = StorageWatch(root)
+        self.away: MaruvanError | None = None
+        """Why the storage cannot be used now (FR-STO-14)."""
+        self._nothing: tuple[Any, ...] | None = None
+        """The catalog file as it was when there was nothing to take."""
+        self._look_at = 0.0
         self.stops = 0
         """How many times the worker was told to stop: once stops the runs, twice kills."""
 
@@ -102,13 +118,22 @@ class Worker:
     def run(self, catalog: Catalog) -> None:
         next_beat = 0.0
         while True:
+            if self._storage_away(catalog):
+                if not any(run.process.poll() is None for run in self._processes()):
+                    if self.stopping:
+                        return  # the leases of the jobs run out by themselves
+                    if self.exit_when_idle and self.away is not None:
+                        raise self.away
+                time.sleep(POLL)
+                next_beat = 0.0  # its leases first, once the storage is back
+                continue
             idle = False
             if self.stopping:
                 self._stop_runs()
             else:
                 idle = self._take(catalog)
                 self._start_check()
-            if time.monotonic() >= next_beat:
+            if self.runs and time.monotonic() >= next_beat:
                 self._quietly(lambda: hold(catalog, self.holder))
                 next_beat = time.monotonic() + HEARTBEAT
             self._collect(catalog)
@@ -118,11 +143,38 @@ class Worker:
                 return
             time.sleep(POLL)
 
+    def _storage_away(self, catalog: Catalog) -> bool:
+        """Whether the storage is gone; its runs are stopped then, as they cannot write."""
+        problem = self.storage.problem()
+        if problem is None:
+            if self.away is not None:
+                self.away = None
+                self._quietly(lambda: hold(catalog, self.holder))
+                self.report("resumed", {})
+            return False
+        if self.away is None:
+            self.report("warning", {"message": f"{problem}; the jobs wait until it is back"})
+        self.away = problem
+        self._stop_runs(paused=True)
+        for run in self._processes():
+            if run.process.poll() is None:
+                self._kill_if_late(run)
+        return True
+
+    def _processes(self) -> list[_Run]:
+        return [*self.runs.values(), *([self.check] if self.check else [])]
+
     def _take(self, catalog: Catalog) -> bool:
         """Start runs for free places; True when there was a free place and nothing to take."""
         while len(self.runs) < self.workers:
+            if self._nothing == _file_state(catalog.path) and time.monotonic() < self._look_at:
+                return True
             job = self._quietly(lambda: claim(catalog, self.holder, limit=self.workers))
             if job is None:
+                # opening the catalog makes and deletes files beside it: an idle worker does it
+                # when the catalog changed, and now and then, as a lease runs out silently
+                self._nothing = _file_state(catalog.path)
+                self._look_at = time.monotonic() + HEARTBEAT
                 return True
             self._start(catalog, job)
         return False
@@ -191,6 +243,7 @@ class Worker:
                     message=message,
                     stopped=run.stopped_at is not None,
                     signalled=code < 0 and run.stopped_at is None,
+                    stopped_why=AWAY if run.paused else STOPPED,
                 )
             except MaruvanError as exc:
                 self.report("warning", {"message": str(exc)})
@@ -280,11 +333,12 @@ class Worker:
             self.finished.append(settled)
             self.report("finished", settled)
 
-    def _stop_runs(self) -> None:
-        for run in [*self.runs.values(), *([self.check] if self.check else [])]:
+    def _stop_runs(self, *, paused: bool = False) -> None:
+        for run in self._processes():
             if run.stopped_at is None:
                 _interrupt(run.process)
                 run.stopped_at = time.monotonic()
+                run.paused = paused
 
     def _quietly(self, call: Callable[[], Any]) -> Any:
         """A busy or broken catalog is a warning: the worker tries again at the next look."""
@@ -293,6 +347,18 @@ class Worker:
         except MaruvanError as exc:
             self.report("warning", {"message": str(exc)})
             return None
+
+
+def _file_state(path: Path) -> tuple[Any, ...]:
+    """Size and time of the catalog and of its write-ahead log."""
+    state: list[Any] = []
+    for name in (path, path.with_name(path.name + "-wal")):
+        try:
+            info = name.stat()
+            state += [info.st_size, info.st_mtime_ns]
+        except OSError:
+            state.append(None)
+    return tuple(state)
 
 
 def _spawn(

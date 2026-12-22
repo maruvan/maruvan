@@ -39,6 +39,17 @@ unless asked.
   the folders do not hold, and survive `reindex` and the deletion of their target. Finished
   and imported packages are read-only (`package.make_read_only`, files only): a test that
   damages one makes the file writable first. Tests in `tests/test_annotations.py`.
+  `location.py` (FR-STO-14): which folder is the storage (`--storage`, `MARUVAN_STORAGE`,
+  `storage:` of the settings file in `settings.py`, the built-in one) and whether it is
+  there; `StorageWatch` is for processes that live long. A missing storage raises
+  `StorageUnavailable` (exit 8, not an `Unavailable` resource), and nothing may be created in
+  its place: the runner looks at the package folder every `STORAGE_CHECK` seconds. Catalog
+  connections are not kept open between transactions, because the system kills a process that
+  touches the WAL index of a disk that is gone. `relocate.py` is `maruvan storage move`
+  (`maruvan-moving.json` in both folders while it copies). `package.is_companion` knows the
+  `._NAME` files of macOS on ExFAT, `delete_tree` deletes such trees. Tests in
+  `tests/test_storage_location.py`; `MARUVAN_CONFIG` names a temporary settings file in all
+  tests.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous
