@@ -295,6 +295,7 @@ erDiagram
 | `artifacts` | id, capture_id, role (`warc`, `cdxj`, `pages`, `raw`, `file`, `normalized`, `screenshot`, `pdf`, `log`), path, bytes, sha256, mime, meta_json |
 | `jobs` | id, kind (`detect`, `capture`, `normalize`, `export`, `import`, `verify`, `reindex`), project_id, state, priority, progress_json, checkpoint_ref, attempts, error_json, lease_owner, lease_expires_at, created_at, started_at, finished_at |
 | `job_events` | id, job_id, ts, level, type, payload_json |
+| `integrity_checks` | capture_id, package_path, checked_at, valid, files, bytes, problems, problems_json: последняя проверка снимка (FR-STO-16) |
 | `entities` | id, project_id, kind, native_id, parent_id, url, author_entity_id, created_at, edited_at, title, text, first_seen_capture_id, last_seen_capture_id, deleted_detected_at, content_hash |
 | `entity_versions` | entity_id, capture_id, content_hash, data_json, raw_ref_json |
 | `schedules` | id, project_id, rule (интервал или cron), mode (`full`, `incremental`), next_run_at, enabled, catch_up |
@@ -732,7 +733,7 @@ stateDiagram-v2
 | FR-STO-13 | Когда файл WARC закрыт (ротация или конец снимка), публикуется событие `log` с полем `data.warc_segment`: путь в пакете, текущее расположение, размер и sha256. По нему внешний скрипт может скопировать сегмент на другой диск или в облако. Перенос сегментов из пакета силами Maruvan — в серверном режиме | C | 1.0 |
 | FR-STO-14 | Корневая папка хранилища задаётся при первом запуске и меняется позже с переносом данных. Если хранилище недоступно, задания приостанавливаются, интерфейс показывает предупреждение | M | 0.2 |
 | FR-STO-15 | Финализированному пакету, где возможно, ставятся атрибуты «только чтение». Аннотации хранятся в каталоге и экспортируются отдельным файлом | M | 0.2 |
-| FR-STO-16 | Проверка целостности по расписанию (по умолчанию ежемесячно). О расхождениях приходит уведомление | M | 0.2 |
+| FR-STO-16 | Проверка целостности по расписанию (по умолчанию ежемесячно). О расхождениях приходит уведомление. В 0.2 проверяет `maruvan verify --due` как задание вида `verify`: его раз в день запускает `maruvan worker` или планировщик ОС. Каталог хранит последнюю проверку каждого снимка (`integrity_checks`), о повреждённых снимках предупреждают `worker`, `run`, `jobs` и `captures list`, пока проверка не пройдёт. Уведомления ОС — с 0.3 (FR-JOB-11) | M | 0.2 |
 
 ## 10. Просмотр
 

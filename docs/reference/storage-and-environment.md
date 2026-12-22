@@ -83,10 +83,11 @@ each process paces its requests by itself.
 [ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian): a SQLite database in WAL mode,
 with `maruvan.db-wal` and `maruvan.db-shm` beside it while it is open. It lists the
 projects and captures, made from the folders, and keeps the jobs: every registered
-`maruvan run`, with its state and events (see [`maruvan jobs`](cli.md#maruvan-jobs-list)).
+`maruvan run`, with its state and events (see [`maruvan jobs`](cli.md#maruvan-jobs-list)),
+and the last [integrity check](cli.md#maruvan-verify) of each capture.
 The projects and captures are built again by [`maruvan reindex`](cli.md#maruvan-reindex);
-the jobs are history that the folders do not hold, so deleting the file loses them, and
-nothing else. When the storage cannot be written, the catalog lives in the user cache, as the search
+the jobs and checks are history that the folders do not hold, so deleting the file loses
+them, and nothing else. When the storage cannot be written, the catalog lives in the user cache, as the search
 index does: `catalog/<key>/maruvan.db` under the cache folder of Maruvan. A catalog made
 by a newer Maruvan is not opened: commands that need it exit with code 8, and a run warns
 and captures without recording its job.

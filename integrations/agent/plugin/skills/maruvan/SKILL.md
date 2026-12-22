@@ -126,7 +126,8 @@ user is in a hurry or says "just do it".
 
    `verify` checks the sha256 of every file of the package against its manifests: `valid`
    is `true`, or `problems` name the `kind` and the file. Exit code 5 means the package is
-   damaged: tell the user and do not export it. `captures show` returns the manifest:
+   damaged: tell the user and do not export it. When a command warns that other captures are
+   damaged, pass the warning on: only the user can restore them. `captures show` returns the manifest:
    `status` (`complete`, `partial`, `failed`), `stats`, `coverage`. Export only if the user asks for a file to open or share. Formats:
    `wacz` for web captures (opens in ReplayWeb.page), `html` for a static view of any capture
    that opens in a browser without Maruvan (`-o` is a folder, or a ZIP if it ends in `.zip`),

@@ -207,6 +207,9 @@ def test_describe_detect_project_dry_run_run(tmp_path: Path, base_url: str, mode
             assert manifest["manifest"]["strategy"]["id"] == "file.http"
             verified = await call(c, "verify_capture", targets=["report"])
             assert verified["valid"] is True and verified["exit_code"] == 0
+            assert captures["items"][0]["integrity"] is None  # FR-STO-16: not checked before
+            checked = (await call(c, "list_captures", project="report"))["items"][0]
+            assert checked["integrity"]["valid"] is True
             exported = await call(c, "export_capture", capture="report", format="bagit")
             assert Path(exported["path"]).parent == tmp_path / "storage" / "exports"
             assert Path(exported["path"]).stat().st_size == exported["bytes"]
