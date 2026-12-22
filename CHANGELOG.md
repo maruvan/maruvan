@@ -18,10 +18,11 @@ All notable changes to Maruvan are recorded here. The format follows
   made by an older version gain from a better reading of pages, messages and posts. The
   package stays as it is; entities that differ are kept in `normalized/` of the storage under
   their old ids, and search, the exports, annotations and the MCP server use them.
-  `--dry-run` says what would change. It works for `web.site.http`, `wiki.*`, `telegram.*`,
-  `cms.wordpress.api`, `file.http`, `storage.ftp`, `storage.s3.public`,
-  `cloud.nextcloud.public` and `cloud.yandex_disk.public`; plugins add their own through the
-  new entry point group `maruvan.normalizers`, and `maruvan plugins list` shows them.
+  `--dry-run` says what would change. It works for every built-in strategy; plugins add their
+  own normalizers through the new entry point group `maruvan.normalizers`, and
+  `maruvan plugins list` shows them. Packages of `web.page.browser`, `import.google.takeout`
+  and `import.mail` now keep in `data/raw/` what only the capture knew: the text on the
+  screen, and the places of files and messages in their source.
 - **Cookies of a login** (FR-AUTH-12, ADR-0035): `maruvan auth add cookies --file cookies.txt
   --host HOST` takes the cookies of the named sites from a file that a browser extension
   exported, and a project lists them as `cookies:NAME`. `web.site.http`, `file.http` and the

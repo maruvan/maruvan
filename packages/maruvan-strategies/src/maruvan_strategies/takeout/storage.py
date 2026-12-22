@@ -19,6 +19,7 @@ import posixpath
 import shutil
 import sqlite3
 from collections import Counter
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
@@ -39,11 +40,13 @@ from maruvan_core.plugin_api import (
 )
 
 from ..file_http import safe_filename
-from ..formats import extra_schema
+from ..formats import TAKEOUT_FORMATS, extra_schema
+from ..saved_files import Owner
 from .archive import ExportReader, Member, find_parts, known_size
 from .services import (
     MEDIA_KINDS,
     SERVICES,
+    PhotoMeta,
     is_sidecar_name,
     parse_json,
     parse_photo_meta,
@@ -56,6 +59,9 @@ SPACE_MARGIN = 1_000_000_000
 MAX_SIDECAR_BYTES = 1_000_000
 CHUNK = 1 << 20
 SKIPPED_LOG_HEADER = ("part", "path", "reason")
+FILES = "raw/takeout/files.jsonl"
+"""What the package keeps nowhere else: the archive each file came from, and its path there,
+which a safe name in ``files/`` may differ from."""
 
 
 class ImportGoogleTakeoutOptions(BaseModel):
@@ -103,7 +109,11 @@ class TakeoutState:
         " path TEXT, PRIMARY KEY (folder, title))",
     )
 
-    def __init__(self, path: Path) -> None:
+    def __init__(
+        self, path: Path, folder_id: Callable[[str], str] = lambda _native_id: new_id("ent")
+    ) -> None:
+        self.folder_id = folder_id
+        """Gives the id of a new folder entity by its ``native_id``."""
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL")
         for statement in self.SCHEMA:
@@ -144,8 +154,15 @@ class TakeoutState:
         row = self.db.execute("SELECT entity_id FROM folders WHERE path = ?", (path,)).fetchone()
         return None if row is None else str(row[0])
 
-    def add_folder(self, path: str, parent: str | None, service: str, title: str) -> str:
-        entity_id = new_id("ent")
+    def add_folder(self, path: str, service: str) -> str:
+        """The folder entity of ``path``, made with its parents when it is new."""
+        known = self.folder(path)
+        if known is not None:
+            return known
+        parent = self.add_folder(posixpath.dirname(path), service) if path else None
+        title = posixpath.basename(path) or "Google Takeout"
+        service = service if path else ""
+        entity_id = self.folder_id(native_folder_id(path))
         self.db.execute(
             "INSERT INTO folders (path, entity_id, parent_entity, service, title, seq)"
             " VALUES (?, ?, ?, ?, ?, ?)",
@@ -162,10 +179,17 @@ class TakeoutState:
             {**row, "seq": self.next_seq()},
         )
 
-    def add_sidecar(self, folder: str, title: str, meta: dict[str, Any], path: str) -> None:
+    def add_sidecar(self, path: str, meta: PhotoMeta | None) -> None:
+        if meta is None:
+            return  # a JSON file of something else
         self.db.execute(
             "INSERT OR REPLACE INTO sidecars (folder, title, meta, path) VALUES (?, ?, ?, ?)",
-            (folder, title, json.dumps(meta, ensure_ascii=False), path),
+            (
+                posixpath.dirname(path),
+                meta.title,
+                json.dumps(meta.__dict__, ensure_ascii=False),
+                path,
+            ),
         )
 
     def sidecar(self, folder: str, title: str) -> tuple[dict[str, Any], str] | None:
@@ -238,6 +262,7 @@ class ImportGoogleTakeout:
         kinds=frozenset({"file", "folder", "media"}),
         platform="google_takeout",
         extra_schema=extra_schema("import.google.takeout"),
+        formats=TAKEOUT_FORMATS,
     )
     Options: ClassVar[type[BaseModel]] = ImportGoogleTakeoutOptions
 
@@ -320,19 +345,18 @@ class TakeoutImport:
             raise UsageError(str(exc)) from None
         self._check_space(parts)
         sources = self._describe_parts(parts)
-        root = self.state.folder("")
-        if root is None:
-            root = self.state.add_folder("", None, "", "Google Takeout")
+        self.state.add_folder("", "")
         unsafe: list[tuple[str, str]] = []
         for part in parts:
             reader = ExportReader(part)
             self.ctx.events.emit("log", level="info", message=f"Takeout: reading {reader.name}")
             for member, stream in reader.iterate():
-                self._import(member, stream, root)
+                self._import(member, stream)
             unsafe += [(reader.name, name) for name in reader.unsafe]
         for part_name, name in unsafe:
             self.ctx.events.warning(f"{part_name}: skipped {name!r}: it would leave the export")
-        entities = self._entities()
+        entities = list(iter_entities(self.ctx, self.state))
+        self._write_rows()
         written = self._write_log(unsafe)
         if written:
             self.package.register(written, "log", "text/tab-separated-values")
@@ -368,7 +392,7 @@ class TakeoutImport:
         self.state.set_meta("parts", json.dumps(described))
         return described
 
-    def _import(self, member: Member, stream: IO[bytes], root: str) -> None:
+    def _import(self, member: Member, stream: IO[bytes]) -> None:
         key = f"{member.part}\x00{member.path}"
         seen = self.state.status(key)
         if seen is not None and seen[0] in ("done", "skipped"):
@@ -414,10 +438,10 @@ class TakeoutImport:
             size=size,
             sha256=digest,
             mime=mime,
-            parent_entity=self._folder_entity_id(posixpath.dirname(rel), service, root),
+            parent_entity=self.state.add_folder(posixpath.dirname(rel), service),
         )
         if service == "photos" and self.opts.photos_metadata and is_sidecar_name(target.name):
-            self._read_sidecar(target, rel)
+            self.state.add_sidecar(rel, read_sidecar(target))
         self.state.add_file(row)
         self.copied += 1
         self.bytes += size
@@ -446,139 +470,19 @@ class TakeoutImport:
             counter += 1
         return local
 
-    def _folder_entity_id(self, folder: str, service: str, root: str) -> str:
-        """The folder entity of ``folder``, created with its parents."""
-        if not folder:
-            return root
-        existing = self.state.folder(folder)
-        if existing is not None:
-            return existing
-        parent = self._folder_entity_id(posixpath.dirname(folder), service, root)
-        return self.state.add_folder(folder, parent, service, posixpath.basename(folder))
-
-    def _read_sidecar(self, target: Path, rel: str) -> None:
-        if target.stat().st_size > MAX_SIDECAR_BYTES:
-            return
-        meta = parse_photo_meta(parse_json(target.read_bytes()))
-        if meta is None:
-            return
-        self.state.add_sidecar(posixpath.dirname(rel), meta.title, meta.__dict__, rel)
-
-    def _photo_meta(self, row: sqlite3.Row) -> tuple[dict[str, Any], str] | None:
-        """The sidecar of a media file; ``-edited`` copies share the original's."""
-        name = posixpath.basename(row["path"])
-        found = self.state.sidecar(row["folder"], name)
-        if found is None:
-            stem, _, ext = name.rpartition(".")
-            for suffix in ("-edited", "-изменено"):
-                if stem.endswith(suffix):
-                    found = self.state.sidecar(row["folder"], f"{stem[: -len(suffix)]}.{ext}")
-                    break
-        return found
-
-    def _entities(self) -> list[dict[str, Any]]:
-        entities: list[dict[str, Any]] = []
-        for folder in self.state.folders():
-            path = folder["path"]
-            entities.append(
-                self._entity(
-                    entity_id=folder["entity_id"],
-                    kind="folder",
-                    native_id=f"takeout:{path}/" if path else "takeout:/",
-                    parent=folder["parent_entity"],
-                    title=folder["title"],
-                    extra={"service": folder["service"] or None, "path": path},
-                    content=f"takeout:{path}".encode(),
-                )
-            )
-        for row in self.state.files("done"):
-            name = posixpath.basename(row["path"])
-            mime = row["mime"] or ""
-            media = row["service"] == "photos" and mime.startswith(MEDIA_KINDS)
-            if row["service"] == "photos" and is_sidecar_name(name):
-                continue  # its data is in the media entity; the file stays in files/
-            extra: dict[str, Any] = {"service": row["service"], "path": row["path"]}
-            found = self._photo_meta(row) if media else None
-            created_at = text = url = None
-            if found is not None:
-                meta, sidecar = found
-                created_at = meta.get("taken_at") or meta.get("created_at")
-                text = meta.get("description")
-                url = meta.get("url")
-                extra["sidecar"] = sidecar
-                for key in ("geo", "people", "views"):
-                    if meta.get(key):
-                        extra[key] = meta[key]
-            entities.append(
-                self._entity(
-                    entity_id=row["entity_id"],
-                    kind="media" if media else "file",
-                    native_id=url or f"takeout:{row['path']}",
-                    parent=row["parent_entity"],
-                    title=name,
-                    extra=extra,
-                    file={
-                        "path": f"data/{row['local']}",
-                        "size": row["size"],
-                        "mime": row["mime"],
-                        "sha256": row["sha256"],
-                        "source_checksums": {},
-                        "checksum_match": None,
-                    },
-                    created_at=created_at,
-                    text=text,
-                    url=url,
-                    locator=f"{row['part']}:{row['path']}",
-                    artifact=f"data/{row['local']}",
-                    sha256=row["sha256"],
-                )
-            )
-        return entities
-
-    def _entity(
-        self,
-        *,
-        entity_id: str,
-        kind: str,
-        native_id: str,
-        parent: str | None,
-        title: str,
-        extra: dict[str, Any],
-        file: dict[str, Any] | None = None,
-        created_at: str | None = None,
-        text: str | None = None,
-        url: str | None = None,
-        locator: str = "",
-        artifact: str = "",
-        sha256: str | None = None,
-        content: bytes = b"",
-    ) -> dict[str, Any]:
-        entity: dict[str, Any] = {
-            "id": entity_id,
-            "project_id": self.ctx.project_id,
-            "kind": kind,
-            "platform": "google_takeout",
-            "native_id": native_id,
-            "url": url,
-            "parent_id": parent,
-            "author": None,
-            "created_at": created_at,
-            "title": title,
-            "file": file,
-            "extra": {k: v for k, v in extra.items() if v is not None},
-            "raw_ref": {
-                "capture_id": self.ctx.capture_id,
-                "artifact": artifact or "data/files",
-                "locator": locator or native_id,
-            },
-            "first_seen_capture_id": self.ctx.capture_id,
-            "last_seen_capture_id": self.ctx.capture_id,
-            "deleted_detected_at": None,
-            "content_hash": f"sha256:{sha256 or hashlib.sha256(content).hexdigest()}",
-        }
-        if text is not None:
-            entity["text"] = text
-        return entity
+    def _write_rows(self) -> None:
+        """``raw/takeout/files.jsonl``: with ``files/``, all that the entities are made from."""
+        with self.package.path(FILES).open("w", encoding="utf-8") as fh:
+            for row in self.state.files("done"):
+                line = {
+                    "part": row["part"],
+                    "path": row["path"],
+                    "file": f"data/{row['local']}",
+                    "size": row["size"],
+                    "sha256": row["sha256"],
+                }
+                fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+        self.package.register(FILES, "raw", "application/jsonl")
 
     def _write_log(self, unsafe: list[tuple[str, str]]) -> str | None:
         skipped = [
@@ -635,6 +539,138 @@ class TakeoutImport:
         return output
 
 
+def native_folder_id(path: str) -> str:
+    """``native_id`` of a folder of the export."""
+    return f"takeout:{path}/" if path else "takeout:/"
+
+
+def read_sidecar(file: Path) -> PhotoMeta | None:
+    """The metadata of Google Photos in a JSON file, for the media next to it."""
+    if file.stat().st_size > MAX_SIDECAR_BYTES:
+        return None
+    return parse_photo_meta(parse_json(file.read_bytes()))
+
+
+def sidecar_titles(name: str) -> Iterator[str]:
+    """What the JSON of a media file may have as its title: the name of the file, or that of
+    the original of an ``-edited`` copy."""
+    yield name
+    stem, _, ext = name.rpartition(".")
+    for suffix in ("-edited", "-изменено"):
+        if stem.endswith(suffix):
+            yield f"{stem[: -len(suffix)]}.{ext}"
+
+
+def _photo_meta(state: TakeoutState, row: sqlite3.Row) -> tuple[dict[str, Any], str] | None:
+    """The sidecar of a media file."""
+    titles = sidecar_titles(posixpath.basename(row["path"]))
+    found = (state.sidecar(row["folder"], title) for title in titles)
+    return next((sidecar for sidecar in found if sidecar is not None), None)
+
+
+def iter_entities(owner: Owner, state: TakeoutState) -> Iterator[dict[str, Any]]:
+    """The folders, then the files. A file that nothing refers to has the id of its row."""
+    for folder in state.folders():
+        path = folder["path"]
+        yield _entity(
+            owner,
+            entity_id=folder["entity_id"],
+            kind="folder",
+            native_id=native_folder_id(path),
+            parent=folder["parent_entity"],
+            title=folder["title"],
+            extra={"service": folder["service"] or None, "path": path},
+            content=f"takeout:{path}".encode(),
+        )
+    for row in state.files("done"):
+        name = posixpath.basename(row["path"])
+        mime = row["mime"] or ""
+        media = row["service"] == "photos" and mime.startswith(MEDIA_KINDS)
+        if row["service"] == "photos" and is_sidecar_name(name):
+            continue  # its data is in the media entity; the file stays in files/
+        extra: dict[str, Any] = {"service": row["service"], "path": row["path"]}
+        found = _photo_meta(state, row) if media else None
+        created_at = text = url = None
+        if found is not None:
+            meta, sidecar = found
+            created_at = meta.get("taken_at") or meta.get("created_at")
+            text = meta.get("description")
+            url = meta.get("url")
+            extra["sidecar"] = sidecar
+            for key in ("geo", "people", "views"):
+                if meta.get(key):
+                    extra[key] = meta[key]
+        yield _entity(
+            owner,
+            entity_id=row["entity_id"],
+            kind="media" if media else "file",
+            native_id=url or f"takeout:{row['path']}",
+            parent=row["parent_entity"],
+            title=name,
+            extra=extra,
+            file={
+                "path": f"data/{row['local']}",
+                "size": row["size"],
+                "mime": row["mime"],
+                "sha256": row["sha256"],
+                "source_checksums": {},
+                "checksum_match": None,
+            },
+            created_at=created_at,
+            text=text,
+            url=url,
+            locator=f"{row['part']}:{row['path']}",
+            artifact=f"data/{row['local']}",
+            sha256=row["sha256"],
+        )
+
+
+def _entity(
+    owner: Owner,
+    *,
+    entity_id: str,
+    kind: str,
+    native_id: str,
+    parent: str | None,
+    title: str,
+    extra: dict[str, Any],
+    file: dict[str, Any] | None = None,
+    created_at: str | None = None,
+    text: str | None = None,
+    url: str | None = None,
+    locator: str = "",
+    artifact: str = "",
+    sha256: str | None = None,
+    content: bytes = b"",
+) -> dict[str, Any]:
+    entity: dict[str, Any] = {
+        "id": entity_id,
+        "project_id": owner.project_id,
+        "kind": kind,
+        "platform": "google_takeout",
+        "native_id": native_id,
+        "url": url,
+        "parent_id": parent,
+        "author": None,
+        "created_at": created_at,
+        "title": title,
+        "file": file,
+        "extra": {k: v for k, v in extra.items() if v is not None},
+        "raw_ref": {
+            "capture_id": owner.capture_id,
+            "artifact": artifact or "data/files",
+            "locator": locator or native_id,
+        },
+        "first_seen_capture_id": owner.capture_id,
+        "last_seen_capture_id": owner.capture_id,
+        "deleted_detected_at": None,
+        "content_hash": f"sha256:{sha256 or hashlib.sha256(content).hexdigest()}",
+    }
+    if text is not None:
+        entity["text"] = text
+    return entity
+
+
 def _copy(stream: IO[bytes], target: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     size = 0
@@ -646,4 +682,13 @@ def _copy(stream: IO[bytes], target: Path) -> tuple[str, int]:
     return digest.hexdigest(), size
 
 
-__all__ = ["ImportGoogleTakeout", "ImportGoogleTakeoutOptions", "TakeoutState"]
+__all__ = [
+    "FILES",
+    "ImportGoogleTakeout",
+    "ImportGoogleTakeoutOptions",
+    "TakeoutState",
+    "iter_entities",
+    "native_folder_id",
+    "read_sidecar",
+    "sidecar_titles",
+]

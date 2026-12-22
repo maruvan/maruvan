@@ -24,10 +24,12 @@ from warcio.archiveiterator import ArchiveIterator
 import maruvan_schemas
 from http_server import serve
 from maruvan_core.exitcodes import ExitCode
+from maruvan_core.normalize import normalize_capture
 from maruvan_core.plugin_api import ResourceCandidate
+from maruvan_core.registry import discover_normalizers
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies import browser as browsers
-from maruvan_strategies.web_page_browser import WebPageBrowser, WebPageBrowserOptions
+from maruvan_strategies.web_page_browser import PAGES, WebPageBrowser, WebPageBrowserOptions
 from maruvan_strategies.web_site_http import WebSiteHttp
 
 pytest.importorskip("playwright")
@@ -260,6 +262,34 @@ def test_pages_and_logs_in_wacz(js_capture: RunResult) -> None:
     assert any("\tpage\t" in line and line.split("\t")[5].endswith("/js/") for line in log)
 
 
+def test_fr_ent_07_the_text_of_the_screen_is_in_the_raw_layer(js_capture: RunResult) -> None:
+    capture = js_capture.capture_dir
+    assert capture is not None and js_capture.manifest is not None
+    lines = (capture / "data" / PAGES).read_text(encoding="utf-8").splitlines()
+    first, second = (json.loads(line) for line in lines)
+    page = entities(capture)[0]
+    assert first["url"].endswith("/js/redirect") and first["final_url"] == page["url"]
+    assert first["text"].strip() == page["text"]
+    assert (first["title"], first["status"], first["error"]) == ("JS page", 200, None)
+    assert first["files"]["dom"] == page["extra"]["dom_snapshot"]
+    assert f"offset:{first['record']['offset']}" == page["raw_ref"]["locator"]
+    assert second["n"] == 2 and second["title"] == "Plain"
+    schemas = {a["path"]: a.get("schema") for a in js_capture.manifest["artifacts"]}
+    assert schemas[f"data/{PAGES}"] == "urn:maruvan:format:browser-pages:1.0"
+
+
+def test_fr_ent_07_two_addresses_of_one_page(tmp_path: Path, base_url: str) -> None:
+    options = f"    urls: [{base_url}/js/]\n    autoscroll: false\n    screenshot: false\n"
+    result = run(project(tmp_path, f"{base_url}/js/redirect", options), tmp_path)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir is not None
+    first, second = entities(result.capture_dir)
+    assert first["native_id"] == second["native_id"] and first["id"] != second["id"]
+    assert "requested_url" in first["extra"] and "requested_url" not in second["extra"]
+    check = normalize_capture(result.capture_dir, discover_normalizers())
+    assert (check.status, check.entities) == ("same", 2)
+
+
 def test_dry_run_reports_browser_and_pages(tmp_path: Path, base_url: str) -> None:
     path = project(tmp_path, f"{base_url}/js/", f"    urls: [{base_url}/js/plain]\n")
     result = run(path, tmp_path, dry_run=True)
@@ -288,6 +318,9 @@ def test_failed_page_makes_the_capture_partial(tmp_path: Path, base_url: str) ->
     assert result.manifest is not None
     pages = result.manifest["coverage"]["pages"]
     assert pages[0]["status"] == 200 and "error" in pages[1]
+    assert result.capture_dir is not None
+    rows = (result.capture_dir / "data" / PAGES).read_text(encoding="utf-8").splitlines()
+    assert [json.loads(row)["record"] is None for row in rows] == [False, True]
 
 
 def test_fr_rec_02_secret_url_parameters_are_masked(tmp_path: Path, base_url: str) -> None:

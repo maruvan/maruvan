@@ -866,11 +866,13 @@ second run gives the same result.
 | `unsupported` | The strategy has no normalizer |
 | `failed` | The raw files could not be read, see `message`; what an earlier run wrote stays |
 
-There are normalizers for `web.site.http`, `wiki.*`, `telegram.channel.preview`,
-`telegram.channel.mtproto`, `cms.wordpress.api`, `file.http`, `storage.ftp`,
-`storage.s3.public`, `cloud.nextcloud.public` and `cloud.yandex_disk.public`. The other
-built-in strategies are **Planned (0.2)**; `maruvan plugins list` shows the normalizers that
-are installed.
+Every built-in strategy has a normalizer; for the strategy of a plugin it comes with the
+plugin. `maruvan plugins list` shows the normalizers that are installed.
+
+A few things only the moment of capture knew: the text on the screen of a browser, the place
+of a message in a mailbox, the path of a file in a Google Takeout archive. Captures of 0.2 and
+later keep them under `data/raw/`. For a capture of Maruvan 0.1 they come from the entities
+of its package, so the text of a page from `web.page.browser` stays as it was read then.
 
 Exit codes: 1 when a capture `failed` (the others are done), 2 when all the named captures
 are `unsupported`, a target was not found or no target was given, 0 otherwise. With `--all`

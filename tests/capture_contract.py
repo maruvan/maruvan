@@ -26,6 +26,12 @@ from maruvan_core.plugin_api import Normalizer, Produces, produces_of
 from maruvan_core.registry import discover_normalizers, discover_strategies
 
 ENTITIES = "data/normalized/entities.jsonl.gz"
+NEW_FILES = {
+    "web.page.browser": ("raw/browser/pages.jsonl",),
+    "import.google.takeout": ("raw/takeout/files.jsonl",),
+    "import.mail": ("raw/mail/folders.jsonl", "raw/mail/messages.jsonl"),
+}
+"""Raw files that captures of Maruvan 0.1 do not have: their normalizers do without."""
 
 
 @cache
@@ -109,6 +115,11 @@ def check_normalizer(capture: Path, strategy_id: str) -> None:
             give_random_ids(copy / ENTITIES)
         result = normalize_capture(copy, _normalizers(), dry_run=True)
         assert result.status == "same", f"{strategy_id}: {result}"
+        if strategy_id in NEW_FILES:
+            for name in NEW_FILES[strategy_id]:
+                (copy / "data" / name).unlink()
+            result = normalize_capture(copy, _normalizers(), dry_run=True)
+            assert result.status == "same", f"{strategy_id} of an older version: {result}"
 
 
 def give_random_ids(path: Path) -> dict[str, str]:

@@ -288,6 +288,8 @@ class ExampleNormalizer:
   annotations stay with it. When several entities of a capture share a `native_id`, pass
   their number, from 0, as `nth`.
 - Yield entities in the order of the capture, and do not keep a large capture in memory.
+- A damaged raw file is an error, not a shorter list of entities. `sound(name)` gives the path
+  of a file after comparing it with the SHA-256 of the manifest.
 
 A strategy that has written its raw files can build its own entities with the same code, so
 that the two never differ:
@@ -312,6 +314,13 @@ capture may have fetched it twice. Look for the answers you need instead of repe
 crawl, or a capture made by an older version, which sent other requests, cannot be read. A
 record does not have the name of the copy in `data/files/`: `SavedFiles`
 (`maruvan_strategies/saved_files.py`) finds it.
+
+The raw layer must hold all that the entities say. What only the moment of capture knows,
+such as the text on the screen or a file name that was made safe, goes into a small JSON
+Lines file under `data/raw/`, with a [format](../concepts/capture-package.md) of its own:
+`web.page.browser`, `import.mail` and `import.google.takeout` do so. If a released version of
+the strategy did not write that file, `capture.package_entities()` gives the entities of the
+package, and the normalizer makes the missing lines from them.
 
 ## Errors and exit codes
 

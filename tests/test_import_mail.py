@@ -37,8 +37,11 @@ from mail_fixture import (
     write_thunderbird,
 )
 from maruvan_core.events import Emitter
+from maruvan_core.export import iter_entities
+from maruvan_core.normalize import normalize_capture
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import RunOutput
+from maruvan_core.registry import discover_normalizers
 from maruvan_core.runner import RunRequest, RunResult, _write_entities, run_project
 from maruvan_core.storage import Storage
 from maruvan_strategies.mail import storage as mail_storage
@@ -574,3 +577,76 @@ def test_not_enough_space(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     result = run(write_project(tmp_path, "box.mbox"), tmp_path / "storage")
     assert result.exit_code == 2
     assert result.message and "FR-JOB-09" in result.message
+
+
+# --- entities from the raw layer --------------------------------------------------------
+
+
+def rows(capture: Path, name: str) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in (capture / "data" / name).read_text("utf-8").splitlines()]
+
+
+def test_fr_ent_07_the_places_of_messages_are_in_the_raw_layer(tmp_path: Path) -> None:
+    write_maildir(tmp_path / "source")
+    result = run(write_project(tmp_path, "source"), tmp_path / "storage")
+    assert result.capture_dir and result.manifest, result.message
+    folders = rows(result.capture_dir, mail_storage.FOLDERS)
+    assert folders[0] == {"path": "", "title": "source", "directory": "data/mail"}
+    assert {"path": "Archive/2024", "title": "2024", "directory": "data/mail/Archive/2024"} in (
+        folders
+    )
+    found = rows(result.capture_dir, mail_storage.MESSAGES)
+    assert len(found) == 4
+    answered = next(row for row in found if row["folder"] == "" and row["flags"])
+    assert answered["source"] == "cur/1714557600.M1P1.host:2,RS"
+    assert answered["flags"] == ["replied", "seen"] and answered["mbox_from"] is None
+    schemas = {a["path"]: a.get("schema") for a in result.manifest["artifacts"]}
+    assert schemas[f"data/{mail_storage.MESSAGES}"] == "urn:maruvan:format:mail-messages:1.0"
+
+
+def test_fr_ent_07_copies_of_a_message_with_attachments(tmp_path: Path) -> None:
+    # copies share their native_id, and so do their attachments
+    write_mbox(tmp_path / "box.mbox", [second(), first(), second()])
+    result = run(
+        write_project(tmp_path, "box.mbox", "    extract_attachments: true\n"),
+        tmp_path / "storage",
+    )
+    assert result.capture_dir, result.message
+    found = entities(result.capture_dir)
+    assert len({e["id"] for e in found}) == len(found) == 9
+    check = normalize_capture(result.capture_dir, discover_normalizers())
+    assert (check.status, check.entities) == ("same", 9)
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_fr_ent_07_a_better_parser_reaches_imported_mail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, older: bool
+) -> None:
+    monkeypatch.setattr(mail_storage, "MAX_PARSE_BYTES", 100)  # headers only
+    write_mbox(tmp_path / "box.mbox", [first(), second()])
+    result = run(write_project(tmp_path, "box.mbox"), tmp_path / "storage")
+    monkeypatch.undo()
+    assert result.capture_dir, result.message
+    if older:  # a capture of Maruvan 0.1 has no raw/mail/
+        (result.capture_dir / "data" / mail_storage.FOLDERS).unlink()
+        (result.capture_dir / "data" / mail_storage.MESSAGES).unlink()
+    before = messages_of(result.capture_dir)
+    check = normalize_capture(result.capture_dir, discover_normalizers())
+    assert (check.status, check.changed, check.added, check.removed) == ("rebuilt", 2, 0, 0)
+    after = {e["title"]: e for e in iter_entities(result.capture_dir) if e["kind"] == "message"}
+    assert {t: e["id"] for t, e in after.items()} == {t: e["id"] for t, e in before.items()}
+    reply = after["Re: Отчёт за май"]
+    assert before["Re: Отчёт за май"]["text"] is None and "вложении" in reply["text"]
+    assert reply["reply_to_id"] == after["Отчёт за май"]["id"]
+    assert [a["name"] for a in reply["extra"]["attachments"]] == ["Отчёт.pdf", "logo.png"]
+
+
+def test_fr_ent_07_a_damaged_message_is_an_error(tmp_path: Path) -> None:
+    write_mbox(tmp_path / "box.mbox", [first()])
+    result = run(write_project(tmp_path, "box.mbox"), tmp_path / "storage")
+    assert result.capture_dir, result.message
+    message = result.capture_dir / "data/mail/box/000001.eml"
+    message.chmod(0o644)
+    message.write_bytes(message.read_bytes()[:-10])
+    check = normalize_capture(result.capture_dir, discover_normalizers())
+    assert check.status == "failed" and "000001.eml is damaged" in str(check.message)

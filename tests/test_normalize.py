@@ -46,13 +46,6 @@ PAGES = {
     "/note?token=1": "<title>First note</title><p>Storm warning.</p>",
     "/note?token=2": "<title>Second note</title><p>Calm sea.</p>",
 }
-LATER = {
-    "web.page.browser",
-    "cloud.gdrive.public",
-    "import.google.takeout",
-    "import.mail",
-}
-"""Strategies without a normalizer yet: remove one from here together with writing it."""
 
 
 class Site(BaseHTTPRequestHandler):
@@ -163,9 +156,8 @@ def test_fr_ent_03_ids_come_from_the_identity_of_an_entity() -> None:
     assert re.fullmatch(r"ent_[0-9A-HJKMNP-TV-Z]{26}", first)
 
 
-def test_fr_ent_07_the_strategies_with_a_normalizer() -> None:
-    strategies = {entry.strategy.id for entry in discover_strategies()}
-    assert strategies - set(discover_normalizers()) == LATER
+def test_fr_ent_07_every_built_in_strategy_has_a_normalizer() -> None:
+    assert {entry.strategy.id for entry in discover_strategies()} == set(discover_normalizers())
 
 
 # --- rebuilding ---------------------------------------------------------------------------
@@ -315,11 +307,11 @@ def test_a_damaged_capture_keeps_its_entities(old: Path, storage: Path) -> None:
 def test_a_strategy_without_a_normalizer(old: Path, storage: Path) -> None:
     other = search_fixture.capture(storage, "files", [search_fixture.entity("1", "text")])
     manifest = json.loads((other / "maruvan.json").read_text(encoding="utf-8"))
-    manifest["strategy"]["id"] = "import.mail"
+    manifest["strategy"]["id"] = "acme.forum"  # of a plugin
     (other / "maruvan.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     (item,) = document(storage, "normalize", "files", code=2)["captures"]
-    assert item["status"] == "unsupported" and "import.mail" in item["message"]
+    assert item["status"] == "unsupported" and "acme.forum" in item["message"]
     document(storage, "normalize", "files", "site")
     result = cli(storage, "normalize", "--all")
     assert result.exit_code == 0 and "1 captures left" in result.output

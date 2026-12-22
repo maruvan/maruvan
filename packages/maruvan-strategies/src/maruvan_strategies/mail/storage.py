@@ -41,8 +41,16 @@ from maruvan_core.plugin_api import (
 from maruvan_core.tools import ToolMissing
 
 from ..file_http import safe_filename
-from ..formats import extra_schema
-from .message import MAX_PARSE_BYTES, ParsedMessage, iso_date, parse_message, summary
+from ..formats import MAIL_FORMATS, extra_schema
+from ..saved_files import Owner
+from .message import (
+    MAX_PARSE_BYTES,
+    Attachment,
+    ParsedMessage,
+    iso_date,
+    parse_message,
+    summary,
+)
 from .readpst import INSTALL_HINT, ReadPst, converted_messages
 from .sources import MboxReader, Scan, Source, emlx_span, folder_name, open_source, scan
 
@@ -50,6 +58,10 @@ SPACE_MARGIN = 1_000_000_000
 """Free space kept on the disk besides the mail itself (FR-JOB-09)."""
 CHUNK = 1 << 20
 SKIPPED_LOG_HEADER = ("path", "reason")
+FOLDERS = "raw/mail/folders.jsonl"
+MESSAGES = "raw/mail/messages.jsonl"
+"""What the package keeps nowhere else: names that were made safe, the place of a message in
+its source, the flags of Maildir and the ``From`` lines of mbox."""
 PRIVACY_WARNING = "Письма содержат персональные данные третьих лиц: храните пакет как личный архив"
 PRIVACY_WARNING_EN = (
     "the messages hold personal data of other people: keep the package as a private archive"
@@ -156,8 +168,15 @@ class MailState:
         rows = self._rows("SELECT * FROM folders WHERE path = ?", (path,))
         return rows[0] if rows else None
 
-    def add_folder(self, path: str, parent: str | None, title: str, local_dir: str) -> str:
-        entity_id = new_id("ent")
+    def add_folder(
+        self,
+        path: str,
+        parent: str | None,
+        title: str,
+        local_dir: str,
+        entity_id: str | None = None,
+    ) -> str:
+        entity_id = entity_id or new_id("ent")
         self.db.execute(
             "INSERT INTO folders (path, entity_id, parent_entity, title, local_dir, seq)"
             " VALUES (?, ?, ?, ?, ?, ?)",
@@ -180,11 +199,13 @@ class MailState:
         row = self.db.execute("SELECT state, local FROM messages WHERE key = ?", (key,)).fetchone()
         return None if row is None else (str(row[0]), row[1])
 
-    def reserve(self, key: str, source: str, folder: str, local: str) -> None:
+    def reserve(
+        self, key: str, source: str, folder: str, local: str, entity_id: str | None = None
+    ) -> None:
         self.db.execute(
             "INSERT INTO messages (key, seq, source, folder, local, state, entity_id)"
             " VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-            (key, self.next_seq(), source, folder, local, new_id("ent")),
+            (key, self.next_seq(), source, folder, local, entity_id or new_id("ent")),
         )
 
     def finish(self, key: str, **values: Any) -> None:
@@ -205,6 +226,27 @@ class MailState:
     def skipped(self) -> list[tuple[str, str]]:
         rows = self.db.execute("SELECT rel, reason FROM skipped ORDER BY rel")
         return [(str(rel), str(reason)) for rel, reason in rows]
+
+    def folder_rows(self) -> Iterator[dict[str, Any]]:
+        for path, title, local in self.db.execute(
+            "SELECT path, title, local_dir FROM folders ORDER BY seq"
+        ):
+            yield {"path": path, "title": title, "directory": f"data/{local}"}
+
+    def message_rows(self) -> Iterator[dict[str, Any]]:
+        for local, size, sha256, data in self.db.execute(
+            "SELECT local, size, sha256, data FROM messages WHERE state = 'done' ORDER BY seq"
+        ):
+            extra = json.loads(data)["extra"]
+            yield {
+                "source": extra["source"],
+                "folder": extra["folder"],
+                "file": f"data/{local}",
+                "size": size,
+                "sha256": sha256,
+                "flags": extra.get("flags") or [],
+                "mbox_from": extra.get("mbox_from"),
+            }
 
     def scalar(self, query: str) -> int:
         return int(self.db.execute(query).fetchone()[0] or 0)
@@ -272,6 +314,7 @@ class ImportMail:
         kinds=frozenset({"file", "folder", "message"}),
         platform="mail",
         extra_schema=extra_schema("import.mail"),
+        formats=MAIL_FORMATS,
     )
     optional_requires: ClassVar[tuple[str, ...]] = ("tool:readpst",)
     """readpst converts PST and OST files; other mail needs no external tool."""
@@ -425,6 +468,7 @@ class MailImport:
             except OSError as exc:
                 self.ctx.events.warning(f"{source.rel}: cannot be read: {exc}")
                 self.state.skip(source.rel, "unreadable")
+        self._write_rows()
         log = self._write_log()
         if log:
             self.package.register(log, "log", "text/tab-separated-values")
@@ -622,87 +666,43 @@ class MailImport:
         folder: str | None = None,
         locator: str | None = None,
     ) -> None:
-        target = self.package.path(local)
-        large = sink.size > MAX_PARSE_BYTES
-        with target.open("rb") as fh:
-            data = fh.read(1024 * 1024 if large else sink.size)
-        parsed = parse_message(data, headers_only=large)
-        del data
-        extra = summary(parsed)
-        extra["folder"] = source.folder if folder is None else folder
-        extra["source"] = locator or key
-        if source.flags:
-            extra["flags"] = list(source.flags)
-        created_at = parsed.date
-        if envelope:
-            line = envelope.decode("utf-8", "replace").strip()
-            extra["mbox_from"] = line
-            if created_at is None:  # From sender@host Wed May 01 10:00:00 2024
-                created_at = iso_date(line.split(" ", 2)[2] if line.count(" ") >= 2 else None)
+        parsed = read_message(self.package.path(local), sink.size)
+        row: dict[str, Any] = {
+            "source": locator or key,
+            "folder": source.folder if folder is None else folder,
+            "size": sink.size,
+            "sha256": sink.digest.hexdigest(),
+            "flags": list(source.flags),
+            "mbox_from": envelope.decode("utf-8", "replace").strip() or None,
+        }
         attachments = self._attachments(parsed, local)
-        if attachments:
-            extra["attachments"] = [
-                {k: v for k, v in item.items() if k not in ("local", "entity_id")}
-                for item in attachments
-            ]
-        sha = sink.digest.hexdigest()
         self.package.register(local, "file", "message/rfc822")
-        self.state.finish(
-            key,
-            size=sink.size,
-            sha256=sha,
-            message_id=parsed.message_id,
-            in_reply_to=parsed.in_reply_to,
-            refs=json.dumps(parsed.references),
-            data=json.dumps(
-                {
-                    "title": parsed.subject,
-                    "author": parsed.author,
-                    "created_at": created_at,
-                    "text": parsed.text,
-                    "html": parsed.html,
-                    "extra": extra,
-                    "attachments": attachments,
-                },
-                ensure_ascii=False,
-            ),
-        )
+        self.state.finish(key, **message_values(parsed, row, attachments))
         self.done += 1
         if self.done % 100 == 0:
-            self.ctx.events.progress("import", done=self.done, current=extra["source"])
+            self.ctx.events.progress("import", done=self.done, current=row["source"])
 
     def _attachments(self, parsed: ParsedMessage, local: str) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
-        folder = local.removesuffix(".eml")
-        names: set[str] = set()
-        for item in parsed.attachments:
-            entry: dict[str, Any] = {
-                "name": item.name,
-                "mime": item.mime,
-                "size": len(item.data),
-                "sha256": hashlib.sha256(item.data).hexdigest(),
-            }
-            if item.inline:
-                entry["inline"] = True
+        for item, path, entry in attachments_of(parsed, local):
             if self.opts.extract_attachments:
-                name = safe_filename(item.name)
-                stem, dot, ext = name.rpartition(".")
-                if not dot:
-                    stem, ext = name, ""
-                counter = 1
-                while name in names:
-                    name = f"{stem}-{counter}.{ext}" if ext else f"{stem}-{counter}"
-                    counter += 1
-                names.add(name)
-                path = f"{folder}/{name}"
                 self.package.path(path).write_bytes(item.data)
                 self.package.register(path, "file", item.mime)
-                entry["local"] = path
-                entry["entity_id"] = new_id("ent")
+                entry.update(local=path, entity_id=new_id("ent"))
             result.append(entry)
         return result
 
     # results
+
+    def _write_rows(self) -> None:
+        """``raw/mail/``: with the EML files, all that the entities are made from."""
+        for name, rows in (
+            (FOLDERS, self.state.folder_rows()),
+            (MESSAGES, self.state.message_rows()),
+        ):
+            with self.package.path(name).open("w", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+            self.package.register(name, "raw", "application/jsonl")
 
     def _write_log(self) -> str | None:
         skipped = self.state.skipped()
@@ -764,9 +764,7 @@ class MailImport:
         if extracted:
             kinds["file"] = extracted
         output = RunOutput(
-            entities=iter_entities(
-                state.path, self.ctx.project_id, self.ctx.capture_id, self.root_entity
-            ),
+            entities=iter_entities(self.ctx, state.path, self.root_entity),
             stats={"entities": kinds, "files": messages, "bytes": size, "errors": errors},
             coverage=coverage,
             status="partial" if errors else "complete",
@@ -778,9 +776,97 @@ class MailImport:
         return output
 
 
-def iter_entities(
-    db_path: Path, project_id: str, capture_id: str, root_entity: str
-) -> Iterator[dict[str, Any]]:
+def read_message(path: Path, size: int) -> ParsedMessage:
+    """A saved message; one too large to be parsed is read for its headers only."""
+    large = size > MAX_PARSE_BYTES
+    with path.open("rb") as fh:
+        return parse_message(fh.read(1024 * 1024 if large else size), headers_only=large)
+
+
+def attachments_of(
+    parsed: ParsedMessage, local: str
+) -> Iterator[tuple[Attachment, str, dict[str, Any]]]:
+    """The attachments of the message saved as ``local``: each one, the path it has when it is
+    saved as a file, and what the entity of the message says about it."""
+    folder = local.removesuffix(".eml")
+    names: set[str] = set()
+    for item in parsed.attachments:
+        name = safe_filename(item.name)
+        stem, dot, ext = name.rpartition(".")
+        if not dot:
+            stem, ext = name, ""
+        counter = 1
+        while name in names:
+            name = f"{stem}-{counter}.{ext}" if ext else f"{stem}-{counter}"
+            counter += 1
+        names.add(name)
+        entry: dict[str, Any] = {
+            "name": item.name,
+            "mime": item.mime,
+            "size": len(item.data),
+            "sha256": hashlib.sha256(item.data).hexdigest(),
+        }
+        if item.inline:
+            entry["inline"] = True
+        yield item, f"{folder}/{name}", entry
+
+
+def message_values(
+    parsed: ParsedMessage, row: dict[str, Any], attachments: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The columns of a message in the state, from its file and its line in ``MESSAGES``."""
+    extra = summary(parsed)
+    extra["folder"] = row["folder"]
+    extra["source"] = row["source"]
+    if row["flags"]:
+        extra["flags"] = row["flags"]
+    created_at = parsed.date
+    if line := row["mbox_from"]:
+        extra["mbox_from"] = line
+        if created_at is None:  # From sender@host Wed May 01 10:00:00 2024
+            created_at = iso_date(line.split(" ", 2)[2] if line.count(" ") >= 2 else None)
+    if attachments:
+        extra["attachments"] = [
+            {k: v for k, v in item.items() if k not in ("local", "entity_id")}
+            for item in attachments
+        ]
+    return {
+        "size": row["size"],
+        "sha256": row["sha256"],
+        "message_id": parsed.message_id,
+        "in_reply_to": parsed.in_reply_to,
+        "refs": json.dumps(parsed.references),
+        "data": json.dumps(
+            {
+                "title": parsed.subject,
+                "author": parsed.author,
+                "created_at": created_at,
+                "text": parsed.text,
+                "html": parsed.html,
+                "extra": extra,
+                "attachments": attachments,
+            },
+            ensure_ascii=False,
+        ),
+    }
+
+
+def folder_id(path: str) -> str:
+    """``native_id`` of a mail folder."""
+    return f"mail:{path}/" if path else "mail:/"
+
+
+def message_id(parsed_id: str | None, sha256: str) -> str:
+    """``native_id`` of a message: its ``Message-ID``, or its bytes when it has none."""
+    return parsed_id or f"sha256:{sha256}"
+
+
+def attachment_id(message: str, name: str) -> str:
+    """``native_id`` of an attachment saved as a file."""
+    return f"{message}#{name}"
+
+
+def iter_entities(owner: Owner, db_path: Path, root_entity: str) -> Iterator[dict[str, Any]]:
     """Folder, message and attachment entities, read from the state as they are written.
 
     The runner writes them after the import, so a large mailbox is never held in memory.
@@ -791,11 +877,10 @@ def iter_entities(
         for folder in db.execute("SELECT * FROM folders ORDER BY seq"):
             path = folder["path"]
             yield _entity(
-                project_id,
-                capture_id,
+                owner,
                 entity_id=folder["entity_id"],
                 kind="folder",
-                native_id=f"mail:{path}/" if path else "mail:/",
+                native_id=folder_id(path),
                 parent_id=folder["parent_entity"],
                 title=folder["title"],
                 extra={"path": path, "local": f"data/{folder['local_dir']}"},
@@ -846,11 +931,10 @@ def iter_entities(
                 )
             artifact = f"data/{row['local']}"
             entity = _entity(
-                project_id,
-                capture_id,
+                owner,
                 entity_id=own,
                 kind="message",
-                native_id=row["message_id"] or f"sha256:{row['sha256']}",
+                native_id=message_id(row["message_id"], row["sha256"]),
                 parent_id=folders.get(row["folder"], root_entity),
                 title=data["title"],
                 extra=extra,
@@ -878,11 +962,10 @@ def iter_entities(
                 if not item.get("local"):
                     continue
                 yield _entity(
-                    project_id,
-                    capture_id,
+                    owner,
                     entity_id=item["entity_id"],
                     kind="file",
-                    native_id=f"{entity['native_id']}#{item['name']}",
+                    native_id=attachment_id(entity["native_id"], item["name"]),
                     parent_id=own,
                     title=item["name"],
                     extra={"inline": True} if item.get("inline") else {},
@@ -900,8 +983,7 @@ def iter_entities(
 
 
 def _entity(
-    project_id: str,
-    capture_id: str,
+    owner: Owner,
     *,
     entity_id: str,
     kind: str,
@@ -916,7 +998,7 @@ def _entity(
 ) -> dict[str, Any]:
     return {
         "id": entity_id,
-        "project_id": project_id,
+        "project_id": owner.project_id,
         "kind": kind,
         "platform": "mail",
         "native_id": native_id,
@@ -927,9 +1009,9 @@ def _entity(
         "title": title,
         "file": file,
         "extra": {k: v for k, v in extra.items() if v is not None},
-        "raw_ref": {"capture_id": capture_id, "artifact": artifact, "locator": locator},
-        "first_seen_capture_id": capture_id,
-        "last_seen_capture_id": capture_id,
+        "raw_ref": {"capture_id": owner.capture_id, "artifact": artifact, "locator": locator},
+        "first_seen_capture_id": owner.capture_id,
+        "last_seen_capture_id": owner.capture_id,
         "deleted_detected_at": None,
         "content_hash": f"sha256:{content_hash}",
     }
@@ -951,4 +1033,17 @@ def _source_mime(source: Source) -> str:
     return "application/mbox"
 
 
-__all__ = ["ImportMail", "ImportMailOptions", "MailState", "iter_entities"]
+__all__ = [
+    "FOLDERS",
+    "MESSAGES",
+    "ImportMail",
+    "ImportMailOptions",
+    "MailState",
+    "attachment_id",
+    "attachments_of",
+    "folder_id",
+    "iter_entities",
+    "message_id",
+    "message_values",
+    "read_message",
+]

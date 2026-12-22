@@ -175,7 +175,7 @@ In the development version already:
   [Cookies from your browser](guides/logins-and-certificates.md#cookies-from-your-browser).
 - **Rebuilding entities** of captures you already have: `maruvan normalize` reads their raw
   files with the current version, without the network, and leaves the packages as they are.
-  For sites, wikis, Telegram, WordPress, files, FTP, S3, Nextcloud and Yandex Disk so far. See
+  It works for every built-in strategy. See
   [Command line](reference/cli.md#maruvan-normalize).
 - **Blocks told apart**: a site that refuses a capture (HTTP 403, a block by country) stops
   it with exit code 7 and suggests a proxy, a crawl that is banned halfway keeps its queue,
@@ -184,8 +184,6 @@ In the development version already:
 
 Left before the release ([ADR-0037](adr/0037-smaller-releases.md)):
 
-- `maruvan normalize` for the other strategies: Google Drive, single pages in a browser, mail
-  and Google Takeout.
 - Crawls of a million addresses within 500 MB of memory, to the end of the capture.
 
 ## 0.3 — an interface to save and view
