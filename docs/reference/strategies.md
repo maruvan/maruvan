@@ -210,7 +210,7 @@ Cons:
 - Version: `0.1.0`
 - Resource types: `file`
 - Capabilities: `resumable`, `warc_output`
-- Permissions: `credentials:client_cert`, `network`
+- Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`; platform none (open web)
 - Schema of `extra`: `urn:maruvan:schema:extra:file.http:1.0`
 
@@ -470,7 +470,7 @@ Cons:
 - Version: `0.1.0`
 - Resource types: `web.page`, `website`
 - Capabilities: `resumable`, `warc_output`
-- Permissions: `credentials:client_cert`, `network`
+- Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Options an interrupted capture can be resumed with a new value of: `concurrency`, `max_bytes`, `max_duration`, `max_query_variants`
 - Entities: `page`; platform none (open web)
 - Schema of `extra`: `urn:maruvan:schema:extra:web.site.http:1.0`
@@ -530,7 +530,7 @@ Cons:
 - Version: `0.1.0`
 - Resource types: `website.confluence`
 - Capabilities: `resumable`, `warc_output`
-- Permissions: `credentials:client_cert`, `network`
+- Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `confluence`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.confluence.api:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -569,7 +569,7 @@ Cons:
 - Version: `0.1.0`
 - Resource types: `website.dokuwiki`
 - Capabilities: `resumable`, `warc_output`
-- Permissions: `credentials:client_cert`, `network`
+- Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `dokuwiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.dokuwiki.api:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -605,7 +605,7 @@ Cons:
 - Version: `0.1.0`
 - Resource types: `website.mediawiki`
 - Capabilities: `resumable`, `warc_output`
-- Permissions: `credentials:client_cert`, `network`
+- Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `mediawiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.mediawiki.api:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`), `wiki/logs.jsonl.gz` (`urn:maruvan:format:mediawiki-logs:1.0`), `wiki/dump.xml.gz` (`urn:maruvan:format:mediawiki-export-xml:1.0`)
@@ -643,7 +643,7 @@ Cons:
 - Version: `0.1.0`
 - Resource types: `website.wikijs`
 - Capabilities: `resumable`, `warc_output`
-- Permissions: `credentials:client_cert`, `network`
+- Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `wikijs`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.wikijs.graphql:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)
@@ -680,7 +680,7 @@ Cons:
 - Version: `0.1.0`
 - Resource types: `website.xwiki`
 - Capabilities: `resumable`, `warc_output`
-- Permissions: `credentials:client_cert`, `network`
+- Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `xwiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.xwiki.api:1.0`
 - Raw formats: `wiki/site.json` (`urn:maruvan:format:wiki-site:1.0`), `wiki/pages.jsonl` (`urn:maruvan:format:wiki-pages:1.0`), `wiki/revisions.jsonl.gz` (`urn:maruvan:format:wiki-revisions:1.0`), `wiki/files.jsonl` (`urn:maruvan:format:wiki-files:1.0`)

@@ -63,7 +63,7 @@ REQUIRED_CATEGORIES = {
     "refusal",
 }
 OUTCOMES = {"capture", "export", "question", "stop", "refusal"}
-FILE_NAMES = {"project.yaml", "maruvan.json"}
+FILE_NAMES = {"project.yaml", "maruvan.json", "cookies.txt"}
 
 
 def load_yaml(text: str) -> Any:
@@ -254,7 +254,7 @@ def test_fr_agt_05_quoted_strategy_ids_and_types_exist() -> None:
             token = snippet.strip()
             if not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z0-9_]+)+", token):
                 continue
-            if token.endswith((".yaml", ".md", ".json")):
+            if token.endswith((".yaml", ".md", ".json", ".txt")):
                 found = token in FILE_NAMES or any(SKILL.rglob(token))
                 assert found, f"{path.relative_to(ROOT)}: no file `{token}` in the skill"
                 continue

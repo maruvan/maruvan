@@ -235,7 +235,7 @@ COOKIES = [("Set-Cookie", f"sid={SECRET}; Path=/; HttpOnly"), ("Set-Cookie", "la
         ),
         (
             COOKIES,
-            "credentials: [cookies:wiki]\n",
+            "credentials: [token:wiki]\n",
             [("response-header-set-cookie", "<masked>")] * 2,
         ),
         (

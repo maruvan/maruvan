@@ -2,11 +2,13 @@
 
 [Русская версия](../ru/guides/logins-and-certificates.md)
 
-Most strategies save what anyone can see without a login. Five kinds of credentials let
+Most strategies save what anyone can see without a login. Six kinds of credentials let
 Maruvan go further:
 
 - a **browser profile** with your login to a site, for `web.page.browser`
   ([ADR-0018](../adr/0018-browser-profiles.md));
+- the **cookies of a login**, exported from your own browser, for `web.site.http`,
+  `file.http` and the wikis ([ADR-0035](../adr/0035-cookies-import.md), in Russian);
 - a **TLS client certificate** for sites that ask for one
   ([ADR-0021](../adr/0021-client-certificates.md));
 - a **Telegram session** of your own account, for `telegram.channel.mtproto`
@@ -14,8 +16,8 @@ Maruvan go further:
 - a **WordPress application password** for `cms.wordpress.api`;
 - an **API key**, such as a Google API key for `cloud.gdrive.public`.
 
-Profiles, certificates and Telegram sessions live on this computer, in folders that only
-your OS user can open (mode 0700). Application passwords, API keys and the passphrases of
+Profiles, cookies, certificates and Telegram sessions live on this computer, in folders that
+only your OS user can open (mode 0700). Application passwords, API keys and the passphrases of
 certificate keys are kept in [the keyring of your system](#the-keyring-of-your-system), or
 come from an environment variable at run time. Project files refer to credentials by name, as
 `kind:name`; secrets never go into project files, logs, WARC or packages.
@@ -92,7 +94,59 @@ A capture with a profile acts as your account on the site. A site may limit or c
 account that automation uses, and its terms of use apply, so log in with a separate account
 made for archiving. The dry-run plan and every run say so in a warning.
 
-Today only `web.page.browser` uses browser profiles.
+Only `web.page.browser` uses browser profiles. To crawl a whole site with a login, use
+[its cookies](#cookies-from-your-browser).
+
+## Cookies from your browser
+
+A whole forum, a private wiki or a file for members needs a login too, and `web.site.http`,
+`file.http` and the wiki strategies do not open a browser. They can use the cookies of a login
+you already have in your own browser (development version of 0.2, FR-AUTH-12).
+
+1. Log in to the site in your browser, best with a separate account made for archiving that
+   can only read.
+2. Export the cookies of the site into a `cookies.txt` file in the Netscape format: the format
+   of curl, wget and yt-dlp, which browser extensions such as "Get cookies.txt LOCALLY" write.
+   An extension that reads cookies can read all your logins, so choose it with care.
+3. Add the file once, in your own terminal, with the sites the cookies are for:
+
+   ```bash
+   maruvan auth add cookies --label forum --file cookies.txt --host forum.example.org
+   ```
+
+4. Delete `cookies.txt`: an export often has the logins of every site you use. Maruvan copies
+   only the cookies of the `--host` sites and says how many it left out.
+5. List the cookies in the project:
+
+   ```yaml
+   credentials:
+     - cookies:forum
+   strategy:
+     id: web.site.http
+   ```
+
+What Maruvan does with them:
+
+- **They go only to the sites you named**, even when the browser would send them to every
+  subdomain of `example.org`. Name each site with its own `--host`, such as `example.org` and
+  `www.example.org`; `*.example.org` means all subdomains. What these sites set during the
+  capture goes back only to them too.
+- **A project about another site** exits with code 4 and sends nothing. The cookies are also
+  not sent when the project turns off the certificate check, or opens a site without HTTPS
+  through its own `network.proxy` or `network.host_overrides`.
+- **A crawl does not open links that log out**, such as `/logout` or `?action=logout`: the site
+  would end the session, in your browser too. They are in `logs/skipped.tsv` with the reason
+  `logout`. Other links that change something on the site are not recognised. An account that
+  can only read is the safe choice; `exclude` keeps the crawl away from an address.
+- **Cookies are masked in WARC** and never get into a package. The manifest names
+  `cookies:forum` and its sites.
+- **The end of a login.** A login ends when its cookies expire or when you log out in the
+  browser. When all of them have expired, a run exits with code 4: export them again and add
+  them with `--replace`. When the site ends the login earlier, Maruvan does not notice and
+  saves what the site shows without it, so look at the first pages of the capture.
+
+Detection works without the login: name the strategy in the project yourself when the site
+shows nothing to strangers.
 
 ## Client certificates
 
@@ -316,8 +370,8 @@ network:
 maruvan auth list
 ```
 
-`maruvan auth list` shows browser profiles, client certificates and Telegram sessions with
-their non-secret details (hosts, expiry, dates), never the secrets. For application
+`maruvan auth list` shows browser profiles, client certificates, Telegram sessions and
+imported cookies with their non-secret details (hosts, expiry, dates), never the secrets. For application
 passwords and API keys it shows the sites and where the secret is: in the OS keyring or in a
 variable.
 
@@ -325,8 +379,8 @@ variable.
 maruvan auth logout browser_profile:work
 ```
 
-`maruvan auth logout` deletes a profile with its login, or a certificate, from this
-computer. It accepts `KIND:NAME` or a bare profile name. It does not end the session on the
+`maruvan auth logout` deletes a profile with its login, a certificate or imported cookies from
+this computer. It accepts `KIND:NAME` or a bare profile name. It does not end the session on the
 site: log out on the site first if that matters. An application password or an API key is
 deleted with its sites, from the keyring too; so is the passphrase of a certificate key.
 
@@ -346,7 +400,7 @@ By default, in the `credentials` folder of the Maruvan user data folder; the var
 
 ## Not supported yet
 
-OAuth tokens, API keys of other services, `cookies.txt` import and
+OAuth tokens, API keys of other services and
 logins for other strategies (FTP accounts, password-protected Nextcloud shares) are
 described in the [technical specification](../02-technical-specification.md) (in Russian).
 They are not built yet, see the [roadmap](../roadmap.md).

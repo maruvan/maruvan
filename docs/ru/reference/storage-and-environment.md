@@ -193,8 +193,8 @@ Maruvan, не открывается: команды, которым он нуж
 
 ## Папка учётных данных
 
-Браузерные профили и клиентские сертификаты хранятся рядом с хранилищем, в папках, которые
-может открыть только ваш пользователь ОС (режим `0700`):
+Браузерные профили, клиентские сертификаты и импортированные cookies хранятся рядом
+с хранилищем, в папках, которые может открыть только ваш пользователь ОС (режим `0700`):
 
 | ОС | Папка учётных данных по умолчанию |
 |---|---|
@@ -206,6 +206,7 @@ Maruvan, не открывается: команды, которым он нуж
 credentials/
 ├── browser_profiles/<name>/     browser profile with a login (browser_profile:<name>)
 ├── client_certs/<name>/         PEM certificate and key (client_cert:<name>)
+├── cookies/<name>/              cookies of a login and their sites (cookies:<name>)
 ├── telegram/<name>/             Telegram session and API keys (telegram:<name>)
 ├── app_passwords/<name>/        sites of an application password (app_password:<name>)
 └── api_keys/<name>/             sites of an API key (api_key:<name>)

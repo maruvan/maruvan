@@ -481,11 +481,21 @@ async def _run(
         # FR-AUTH-11: a secret goes only where the user bound it, whatever the project says
         strategy=cls.id,
         target_host=urlsplit(str(target.get("url") or "")).hostname,
+        target_scheme=urlsplit(str(target.get("url") or "")).scheme,
         unverified=_unverified_tls(network, storage_root),
         diverted=bool(network.get("proxy") or network.get("host_overrides")),
     )
     client_certs = credentials.client_certs()  # ADR-0021: each for its own hosts
     cert_bindings = [{"credential": c.ref, "hosts": c.hosts} for c in client_certs]
+    cookie_logins = credentials.cookie_logins()  # ADR-0035: each for its own hosts
+    login_bindings = [{"credential": c.ref, "hosts": c.hosts} for c in cookie_logins]
+    if cookie_logins and credentials.target_scheme == "http":
+        warning = (
+            f"{credentials.target_host} is opened over http: cookies of the login that are not "
+            "marked Secure go over the network unencrypted"
+        )
+        warnings.append(warning)
+        request.events.warning(warning)
     # FR-REC-05: headers the project masks; sending one is like using credentials (ADR-0016)
     secret_headers = [str(name).lower() for name in network.get("mask_headers") or ()]
     sends_secret = any(str(name).lower() in secret_headers for name in network.get("headers") or {})
@@ -517,6 +527,7 @@ async def _run(
             host_overrides=overrides,
             local_address=local,
             client_certs=client_certs,
+            cookie_logins=cookie_logins,
             retries=request.http_retries,
             backoff=request.http_backoff,
         )
@@ -541,7 +552,12 @@ async def _run(
         disk = estimate_warning(
             disk_space(place), estimate.get("bytes") if isinstance(estimate, dict) else None
         )
-        extra = [*warnings, *(s.message for s in unusable), *([disk] if disk else [])]
+        logins = [
+            f"{login.ref}: the capture is made with a login and contains what its account sees, "
+            "maybe personal data; cookies are masked in WARC"
+            for login in cookie_logins
+        ]
+        extra = [*warnings, *logins, *(s.message for s in unusable), *([disk] if disk else [])]
         if extra:
             plan = {**plan, "warnings": [*plan.get("warnings", []), *extra]}
         return RunResult(
@@ -594,6 +610,13 @@ async def _run(
         request.events.state("running")
         for cert in client_certs:
             cert.update_info(last_used_at=utc_now())
+        for login in cookie_logins:
+            login.update_info(last_used_at=utc_now())
+            request.events.emit(
+                "log",
+                level="info",
+                message=f"{login.ref}: requests to {', '.join(login.hosts)} carry its cookies",
+            )
         async with session() as http:
             http.temp_dir = package.tmp
             guard = DiskGuard(package.root, request.events)  # FR-JOB-09
@@ -653,6 +676,16 @@ async def _run(
                             )
                         }
                         if cert_bindings
+                        else {}
+                    ),
+                    **(
+                        {
+                            "maruvan-cookies": "; ".join(
+                                f"{b['credential']} ({', '.join(b['hosts'])})"
+                                for b in login_bindings
+                            )
+                        }
+                        if login_bindings
                         else {}
                     ),
                 },
@@ -755,6 +788,7 @@ async def _run(
                 user_agent=user_agent,
                 masked_headers=masked_headers,
                 client_certificates=cert_bindings,
+                cookie_logins=login_bindings,
                 artifacts=artifacts,
             )
             manifest_holder["manifest"] = manifest
@@ -956,6 +990,7 @@ def _manifest(
     user_agent: str,
     masked_headers: frozenset[str],
     client_certificates: list[dict[str, Any]],
+    cookie_logins: list[dict[str, Any]],
     artifacts: list[Artifact],
 ) -> dict[str, Any]:
     manifest: dict[str, Any] = {
@@ -1001,6 +1036,7 @@ def _manifest(
             ),
             # which certificate went to which hosts; never its subject: a person (ADR-0021)
             **({"client_certificates": client_certificates} if client_certificates else {}),
+            **({"cookies": cookie_logins} if cookie_logins else {}),  # and which login (ADR-0035)
             **output.environment,
         },
         "artifacts": [artifact.to_dict() for artifact in artifacts],

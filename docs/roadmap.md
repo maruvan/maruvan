@@ -170,6 +170,9 @@ In the development version already:
 - **Secrets in the OS keyring**: application passwords, API keys and the passphrases of
   certificate keys. See
   [Logins and client certificates](guides/logins-and-certificates.md#the-keyring-of-your-system).
+- **Cookies of a login** from a `cookies.txt` file, for sites, files and wikis behind a login:
+  they go only to the sites you name. See
+  [Cookies from your browser](guides/logins-and-certificates.md#cookies-from-your-browser).
 
 Planned:
 

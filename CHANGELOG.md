@@ -9,6 +9,13 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Cookies of a login** (FR-AUTH-12, ADR-0035): `maruvan auth add cookies --file cookies.txt
+  --host HOST` takes the cookies of the named sites from a file that a browser extension
+  exported, and a project lists them as `cookies:NAME`. `web.site.http`, `file.http` and the
+  wiki strategies then see what the account sees. The cookies, and those the sites set during
+  the capture, go only to the named sites, are masked in WARC and never get into a package. A
+  crawl with them does not open links that log out: they are in `skipped.tsv` with the reason
+  `logout`.
 - **Secrets in the OS keyring** (FR-AUTH-02, ADR-0034): `maruvan auth add` asks for an
   application password or an API key at the terminal and keeps it in the macOS Keychain, the
   Windows Credential Manager or the Secret Service of a Linux desktop, so runs, `maruvan
@@ -294,6 +301,8 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Fixed
 
+- A site that sets a cookie with letters outside ASCII, such as `city=Москва`, no longer stops
+  a capture with `UnicodeEncodeError` at the next request.
 - Captures on a disk formatted as ExFAT, on macOS: the files `._NAME` that macOS adds beside
   each file no longer get into new packages and exports, `maruvan verify` does not report
   them as damage, and `maruvan trash empty` deletes such folders whole.

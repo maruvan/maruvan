@@ -274,7 +274,7 @@ def test_files_only_policy_writes_metadata(tmp_path: Path, base_url: str) -> Non
     ("extra", "cookies"),
     [
         ("", ["session=supersecret; Path=/", "lang=ru; Path=/"]),
-        ("credentials: [cookies:site]\n", ["<masked>", "<masked>"]),
+        ("credentials: [token:site]\n", ["<masked>", "<masked>"]),
     ],
     ids=["anonymous", "credentials"],
 )
@@ -383,7 +383,7 @@ def test_safe_filename_limits_length() -> None:
     ("extra", "query"),
     [
         ("network:\n  mask_cookies: always\n", ""),
-        ("credentials: [cookies:site]\n", ""),
+        ("credentials: [token:site]\n", ""),
         ("", "?token=abc"),  # a link with a secret works as a login
     ],
 )

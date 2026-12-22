@@ -39,6 +39,32 @@ maruvan auth login browser --label NAME --url LOGIN_URL
 Exit code 4 with "no browser profile" means the login was not done yet: give the user the
 command above.
 
+## Cookies of a login (whole sites, files and wikis)
+
+`web.site.http`, `file.http` and the wiki strategies can use a login the user already has in
+their own browser. Use it when a whole site is behind a login; for a few pages prefer
+`web.page.browser` with a browser profile.
+
+```bash
+maruvan auth add cookies --label NAME --file cookies.txt --host forum.example.org
+```
+
+- The user logs in to the site in their browser, exports its cookies in the Netscape format
+  (`cookies.txt`) and runs this command in their own terminal. **Never open, read or print the
+  file, and never ask for its content**: it is a login, often to every site they use.
+- `--host` names each site the cookies are for; repeat it when the site also answers with
+  `www.` in front. The command copies only their cookies. Remind the user to delete the file.
+- The project lists `cookies:NAME` in `credentials`; there is no strategy option. Detection runs
+  without the login: name the strategy yourself when it finds nothing.
+- Suggest an account made for archiving that can only read: a crawl opens every link. Links
+  that log out are skipped by themselves (reason `logout` in the log of skipped URLs); add `exclude` patterns for
+  links such as "delete" or "mark as read".
+- After the capture check that the pages show the content and not the login form: Maruvan does
+  not notice when the site ended the login.
+
+Exit code 4 that says the cookies are missing, expired or for another site prints the command:
+the user exports the cookies again and runs it with `--replace`.
+
 ## Telegram login (channels, groups and chats through the user's account)
 
 For `telegram.channel.mtproto`, the user logs in once with their Telegram account:
@@ -117,8 +143,8 @@ maruvan auth list --json
 maruvan auth logout NAME
 ```
 
-`auth list` shows profiles, certificates and Telegram logins without secrets: use it to
-check that a login exists. `auth logout` deletes a profile or certificate, or ends a Telegram
+`auth list` shows profiles, cookies, certificates and Telegram logins without secrets: use it to
+check that a login exists. `auth logout` deletes a profile, cookies or a certificate, or ends a Telegram
 session (`maruvan auth logout telegram:NAME`): only when the user asks for it.
 
 ## What is not supported

@@ -1286,8 +1286,9 @@ or password exits with code 4 and saves nothing. See
 
 ## maruvan auth add
 
-Add an application password or an API key with the sites it may be sent to, or a TLS client
-certificate. The secret is typed at the terminal and kept in the keyring of the system.
+Add an application password or an API key with the sites it may be sent to, a TLS client
+certificate, or the cookies of a login. A secret is typed at the terminal and kept in the
+keyring of the system.
 
 ```bash
 maruvan auth add client_cert --label portal --cert portal.pem --key portal.key --host portal.example.org
@@ -1297,12 +1298,17 @@ maruvan auth add client_cert --label portal --cert portal.pem --key portal.key -
 maruvan auth add app_password --label blog --host blog.example.org
 ```
 
+```bash
+maruvan auth add cookies --label forum --file cookies.txt --host forum.example.org
+```
+
 | Argument or option | Meaning |
 |---|---|
-| `KIND` | What to add: `app_password`, `api_key` or `client_cert` |
+| `KIND` | What to add: `app_password`, `api_key`, `client_cert` or `cookies` (development version of 0.2) |
 | `--label NAME` | Name; projects refer to it as `KIND:NAME` (default `main`) |
 | `--cert FILE` | PEM certificate, with the chain if needed |
 | `--key FILE` | PEM private key, unless it is in the `--cert` file |
+| `--file FILE` | `cookies`: a `cookies.txt` file in the Netscape format, exported from a browser (development version of 0.2) |
 | `--host HOST` | A site it may be sent to, or `*.example.org` for all subdomains; repeat for several. Required |
 | `--strategy ID` | Keep it to this strategy; repeat for several. By default any strategy that can use this kind (development version of 0.2) |
 | `--replace` | Replace an existing one with this name |
@@ -1328,10 +1334,18 @@ of an encrypted key is asked for, checked and kept in the keyring; with `--no-ke
 only checked. If `MARUVAN_CRED_<NAME>` is set, the command takes the passphrase from there and
 does not save it.
 
+`cookies` (development version of 0.2, FR-AUTH-12) copies the cookies that go to the `--host`
+sites into such a folder and leaves the rest of the file out. The command never prints a cookie.
+In the `--json` document `cookies` is the number of cookies that are still valid, `expired` of
+those that are not, `ignored` of those of other sites, and `unreadable_lines` lists the lines
+that are not cookies. A file without cookies for the sites, or with expired ones only, is
+refused (exit code 2). See
+[Cookies from your browser](../guides/logins-and-certificates.md#cookies-from-your-browser).
+
 ## maruvan auth list
 
 List the credentials of this computer — browser profiles, client certificates, Telegram
-sessions, application passwords and API keys — with their sites and where a secret is, never
+sessions, imported cookies, application passwords and API keys — with their sites and where a secret is, never
 the secret.
 
 ```bash
@@ -1344,9 +1358,9 @@ maruvan auth list
 
 ## maruvan auth logout
 
-Delete a browser profile with its login, or a client certificate, from this computer. The
-session on the site itself is not ended: log out on the site first if that matters. A
-Telegram session is ended on Telegram's side, then deleted. `app_password:NAME` and
+Delete a browser profile with its login, a client certificate or imported cookies from this
+computer. The session on the site itself is not ended: log out on the site first if that
+matters. A Telegram session is ended on Telegram's side, then deleted. `app_password:NAME` and
 `api_key:NAME` are deleted with their sites, and what is in the keyring of the system is
 deleted there. If the keyring is locked, nothing is deleted and the exit code is 4.
 

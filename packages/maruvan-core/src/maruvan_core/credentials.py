@@ -16,6 +16,9 @@ A Telegram session (``telegram:NAME``) is a folder of the same kind with the ses
 of the MTProto client and the api_id/api_hash it was created with; the user logs in with
 ``maruvan auth login telegram`` and types the phone, code and password in the terminal
 (FR-AUTH-06, ADR-0003).
+Cookies of a login (``cookies:NAME``) come from a ``cookies.txt`` file the user exported from
+a browser: the folder keeps those of the sites the user named, and only these sites get them
+(FR-AUTH-12, ADR-0035).
 An application password or an API key goes only to the sites the user bound it to with
 ``maruvan auth add``, and any credential can be kept to some strategies: a project file, which
 may come from somebody else, names a credential but never decides where it goes (FR-AUTH-11,
@@ -25,6 +28,7 @@ A reference in ``credentials`` also makes the capture mask cookies in WARC (ADR-
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
@@ -41,8 +45,10 @@ from typing import Any
 import platformdirs
 
 from . import secretstore
-from .errors import AccessDenied, ConflictError, UsageError
+from .cookies import StoredCookie, cookies_txt, parse_cookies_txt
+from .errors import AccessDenied, ConflictError, MaruvanError, UsageError
 from .events import utc_now
+from .hosts import HOST_RE, ascii_host, check_host, covers, host_allowed
 
 CREDENTIALS_ENV = "MARUVAN_CREDENTIALS_DIR"
 BROWSER_PROFILE = "browser_profile"
@@ -56,10 +62,17 @@ KEY_FILE = "key.pem"
 CERT_INFO = "maruvan-credential.json"
 """Non-secret metadata of a client certificate: hosts, subject, issuer, expiry, dates."""
 TELEGRAM = "telegram"
+COOKIES = "cookies"
+"""Cookies of a login, imported from ``cookies.txt`` (FR-AUTH-12, ADR-0035)."""
+COOKIES_FILE = "cookies.txt"
+COOKIES_INFO = "maruvan-credential.json"
+"""Non-secret metadata of imported cookies: hosts, strategies, dates."""
+MAX_COOKIES_FILE = 20_000_000
+"""Bytes of an export: larger files are something else."""
 SECRET_KINDS = (APP_PASSWORD, API_KEY)
 """Kinds whose secret is one line: in the OS keyring or in the environment. The folder of
 the credential keeps where it may go."""
-KINDS = frozenset({BROWSER_PROFILE, CLIENT_CERT, APP_PASSWORD, API_KEY, TELEGRAM})
+KINDS = frozenset({BROWSER_PROFILE, CLIENT_CERT, APP_PASSWORD, API_KEY, TELEGRAM, COOKIES})
 """Kinds of credentials this release resolves; a strategy declares those it uses as
 ``credentials:<kind>`` in its permissions (FR-PLG-04)."""
 BINDING_INFO = "maruvan-credential.json"
@@ -75,9 +88,6 @@ PASSWORD_ENV_PREFIX = "MARUVAN_CRED_"
 an encrypted key, ``LOGIN:PASSWORD`` of an application password, an API key."""
 SECRET_FILE_SUFFIX = "_FILE"
 """``MARUVAN_CRED_<NAME>_FILE`` names a file with the secret instead (FR-CLI-07)."""
-HOST_RE = re.compile(
-    r"^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
-)
 NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]*"
 REF_RE = re.compile(rf"^([a-z][a-z0-9_]*):({NAME_PATTERN})$")
 """A reference ``kind:name``, as in the ``credentials`` list of the project schema."""
@@ -170,38 +180,6 @@ def write_private(path: Path, text: str | bytes) -> None:
     with os.fdopen(fd, "wb") as fh:
         fh.write(data)
     os.replace(tmp, path)
-
-
-def check_host(host: str) -> str:
-    """A host name or ``*.domain`` for a client certificate: no scheme, port or path."""
-    value = host.strip().lower().rstrip(".")
-    if not HOST_RE.match(value):
-        raise UsageError(
-            f"{host!r} is not a host name: give names such as portal.example.org or *.example.org"
-        )
-    return value
-
-
-def ascii_host(host: str) -> str:
-    """A host name as it is compared: lower case, international names in punycode."""
-    value = host.strip().rstrip(".").lower()
-    try:
-        return value.encode("idna").decode("ascii")
-    except UnicodeError:
-        return value
-
-
-def host_allowed(host: str, allowed: Iterable[str]) -> bool:
-    """``host`` is one of ``allowed``; ``*.domain`` is its subdomains, not the domain itself."""
-    name = ascii_host(host)
-    return any(
-        name.endswith(item[1:]) if item.startswith("*.") else name == item for item in allowed
-    )
-
-
-def _covers(old: str, new: str) -> bool:
-    """Every host that ``new`` names is one that ``old`` names."""
-    return old == new or (old.startswith("*.") and new.removeprefix("*.").endswith(old[1:]))
 
 
 def _decode_certificate(path: Path) -> dict[str, Any]:
@@ -543,6 +521,94 @@ class SecretBinding:
         }
 
 
+@dataclass(frozen=True)
+class CookieLogin:
+    """Cookies of a login to the sites the user named (FR-AUTH-12, ADR-0035)."""
+
+    name: str
+    path: Path
+
+    @property
+    def ref(self) -> str:
+        return f"{COOKIES}:{self.name}"
+
+    @property
+    def file(self) -> Path:
+        """The cookies, in the format of ``cookies.txt`` (secret)."""
+        return self.path / COOKIES_FILE
+
+    def exists(self) -> bool:
+        return self.file.is_file()
+
+    def info(self) -> dict[str, Any]:
+        try:
+            data = json.loads((self.path / COOKIES_INFO).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def update_info(self, **changes: Any) -> dict[str, Any]:
+        info = {"kind": COOKIES, "name": self.name, **self.info(), **changes}
+        write_private(self.path / COOKIES_INFO, json.dumps(info, ensure_ascii=False, indent=2))
+        return info
+
+    @property
+    def hosts(self) -> list[str]:
+        return [str(host) for host in self.info().get("hosts") or []]
+
+    def cookies(self) -> list[StoredCookie]:
+        try:
+            text = self.file.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            raise AccessDenied(
+                f"the cookies of {self.ref} cannot be read: add them again with "
+                f"`{self.add_command(replace=True)}`"
+            ) from None
+        return parse_cookies_txt(text, self.ref)[0]
+
+    def add_command(self, *, replace: bool = False) -> str:
+        hosts = " ".join(f"--host {shlex.quote(host)}" for host in self.hosts) or "--host HOST"
+        return f"maruvan auth add {COOKIES} --label {self.name} --file cookies.txt {hosts}" + (
+            " --replace" if replace else ""
+        )
+
+    def describe(self) -> dict[str, Any]:
+        """Metadata for ``maruvan auth list``: how many cookies, never their names or values."""
+        info = self.info()
+        try:
+            cookies = self.cookies()
+        except MaruvanError:
+            cookies = []
+        alive = [cookie for cookie in cookies if not cookie.expired()]
+        until = [cookie.expires for cookie in alive]
+        last = None if None in until else max((t for t in until if t is not None), default=None)
+        return {
+            "credential": self.ref,
+            "kind": COOKIES,
+            "name": self.name,
+            "path": str(self.path),
+            "hosts": info.get("hosts") or [],
+            "strategies": info.get("strategies") or [],
+            "cookies": len(alive),
+            "expired": len(cookies) - len(alive),
+            # when the last of them ends; the site may end the login earlier
+            "expires_at": _utc(last) if last else None,
+            "created_at": info.get("created_at"),
+            "last_used_at": info.get("last_used_at"),
+        }
+
+
+@dataclass(frozen=True)
+class CookieImport:
+    """What ``add_cookies`` did with a file."""
+
+    login: CookieLogin
+    imported: int
+    ignored: int
+    """Cookies of other sites: they were not copied."""
+    unreadable_lines: list[int]
+
+
 class CredentialStore:
     """Credentials of this OS user: ``<user data>/maruvan/credentials`` (FR-AUTH-05)."""
 
@@ -712,7 +778,7 @@ class CredentialStore:
         if secret is not None:
             check_secret(kind, secret, f"the secret of {binding.ref}")
         elif kept and not (keep_secret or forget_secret):
-            new = [host for host in bound if not any(_covers(old, host) for old in binding.hosts)]
+            new = [host for host in bound if not any(covers(old, host) for old in binding.hosts)]
             if new:
                 raise UsageError(
                     f"the secret of {binding.ref} in the OS keyring is for "
@@ -759,13 +825,15 @@ class CredentialStore:
 
     def strategies(self, kind: str, name: str) -> list[str]:
         """Strategies the credential is kept to; empty: any that declares its kind."""
-        found: BrowserProfile | ClientCertificate | TelegramSession | SecretBinding
+        found: BrowserProfile | ClientCertificate | TelegramSession | SecretBinding | CookieLogin
         if kind == BROWSER_PROFILE:
             found = self.browser_profile(name)
         elif kind == CLIENT_CERT:
             found = self.client_cert(name)
         elif kind == TELEGRAM:
             found = self.telegram_session(name)
+        elif kind == COOKIES:
+            found = self.cookie_login(name)
         else:
             found = self.secret(kind, name)
         return [str(item) for item in found.info().get("strategies") or []]
@@ -808,6 +876,82 @@ class CredentialStore:
         shutil.rmtree(session.path)
         return True
 
+    @property
+    def cookies_dir(self) -> Path:
+        return self.root / COOKIES
+
+    def cookie_login(self, name: str) -> CookieLogin:
+        return CookieLogin(check_name(name), self.cookies_dir / name)
+
+    def add_cookies(
+        self,
+        name: str,
+        file: Path,
+        hosts: Iterable[str],
+        strategies: Iterable[str] = (),
+        *,
+        replace: bool = False,
+    ) -> CookieImport:
+        """Copy the cookies that go to ``hosts`` from a ``cookies.txt`` file (FR-AUTH-12).
+
+        The rest of the file is left out: an export has the logins of every site.
+        """
+        login = self.cookie_login(name)
+        bound = sorted({check_host(ascii_host(host)) for host in hosts})
+        if not bound:
+            raise UsageError(f"{login.ref} needs --host: the sites the cookies are for")
+        if login.exists() and not replace:
+            raise ConflictError(f"{login.ref} exists; add --replace to change it")
+        try:
+            size = file.stat().st_size if file.is_file() else None
+            if size is None:
+                raise UsageError(f"{file} is not a file")
+            if size > MAX_COOKIES_FILE:
+                raise UsageError(f"{file} is too large to be a cookies.txt file")
+            text = file.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise UsageError(f"cannot read {file}: {exc.strerror or exc}") from None
+        except UnicodeDecodeError:
+            raise UsageError(f"{file} is not a text file in UTF-8") from None
+        found, unreadable = parse_cookies_txt(text, str(file))
+        kept = [cookie for cookie in found if any(cookie.reaches(host) for host in bound)]
+        sites = ", ".join(bound)
+        if not kept:
+            raise UsageError(
+                f"{file} has no cookies for {sites}: log in to the site in the browser, open "
+                "its page and export the cookies there"
+            )
+        if all(cookie.expired() for cookie in kept):
+            raise UsageError(
+                f"the cookies for {sites} in {file} have expired: log in to the site in the "
+                "browser again and export them anew"
+            )
+        for folder in (self.root, self.cookies_dir):
+            make_private(folder)
+        if login.path.exists():  # the old cookies never stay with the new sites
+            shutil.rmtree(login.path)
+        make_private(login.path)
+        login.update_info(hosts=bound, strategies=sorted(set(strategies)), created_at=utc_now())
+        write_private(login.file, cookies_txt(kept))
+        return CookieImport(login, len(kept), len(found) - len(kept), unreadable)
+
+    def cookie_logins(self) -> list[CookieLogin]:
+        if not self.cookies_dir.is_dir():
+            return []
+        found = [
+            CookieLogin(path.name, path)
+            for path in sorted(self.cookies_dir.iterdir())
+            if path.is_dir() and NAME_RE.match(path.name)
+        ]
+        return [login for login in found if login.exists()]
+
+    def remove_cookies(self, name: str) -> bool:
+        login = self.cookie_login(name)
+        if not login.path.exists():
+            return False
+        shutil.rmtree(login.path)
+        return True
+
 
 @dataclass(frozen=True)
 class AppPassword:
@@ -834,6 +978,7 @@ class Credentials:
     """Id of the strategy that runs, for credentials kept to some strategies (FR-AUTH-11)."""
     target_host: str | None = None
     """Host of ``target.url``: where a secret goes when the strategy names no other host."""
+    target_scheme: str | None = None
     unverified: str | None = None
     """Why the project cannot be sure whom it talks to over TLS, if so."""
     diverted: bool = False
@@ -930,6 +1075,61 @@ class Credentials:
             found.append(cert)
         return found
 
+    def cookie_logins(self) -> list[CookieLogin]:
+        """Imported cookies the project lists: each goes only to its own sites (FR-AUTH-12).
+
+        One of them must be for the site of the project: otherwise the capture would run
+        without the login, and nobody would notice.
+        """
+        found: list[CookieLogin] = []
+        for ref in self.refs:
+            if parse_ref(ref)[0] != COOKIES:
+                continue
+            login = self.store.cookie_login(self.require(ref, COOKIES))
+            if not login.exists():
+                raise AccessDenied(
+                    f"no cookies {login.name!r} on this computer: the user exports them from "
+                    f"their browser and runs once: `{login.add_command()}`"
+                )
+            for other in found:
+                if any(covers(a, b) or covers(b, a) for a in login.hosts for b in other.hosts):
+                    raise UsageError(
+                        f"{other.ref} and {ref} are for the same site: list one of them in the "
+                        "project"
+                    )
+            if all(cookie.expired() for cookie in login.cookies()):
+                raise AccessDenied(
+                    f"the cookies of {ref} have expired: the user logs in to the site in their "
+                    f"browser, exports them again and runs `{login.add_command(replace=True)}`"
+                )
+            make_private(login.path)
+            found.append(login)
+        if not found:
+            return []
+        refs = ", ".join(login.ref for login in found)
+        hosts = [host for login in found for host in login.hosts]
+        site = ascii_host(self.target_host or "")
+        if not host_allowed(site, hosts):
+            raise AccessDenied(
+                f"{refs}: only for {', '.join(hosts)}, and the project is about {site or 'no site'}"
+                ": the cookies were not sent. If they are for that site too, the user adds them "
+                "again with `maruvan auth add cookies --replace` and a --host for each site "
+                "(FR-AUTH-11)"
+            )
+        if self.unverified:
+            raise UsageError(
+                f"{refs}: not sent: {self.unverified}, so another server could answer for "
+                f"{site} and read the cookies. For a private CA set network.ca_bundle to its "
+                "certificate"
+            )
+        if self.diverted and self.target_scheme != "https":
+            raise UsageError(
+                f"{refs}: not sent: {site} is opened without HTTPS and through network.proxy or "
+                "network.host_overrides of the project, so that server could read the cookies. "
+                "Set the proxy in the environment (HTTP_PROXY) instead (FR-AUTH-11)"
+            )
+        return found
+
     def app_password(self, ref: str, host: str | None = None) -> AppPassword:
         """A listed login with an application password (FR-AUTH-01, FR-CLI-07).
 
@@ -1004,6 +1204,10 @@ def check_secret(kind: str, value: str, source: str) -> tuple[str, ...]:
     return login.strip(), password.strip()
 
 
+def _utc(moment: int) -> str:
+    return dt.datetime.fromtimestamp(moment, dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _secret_in(info: dict[str, Any]) -> str:
     """Where a run finds the secret when its environment does not have it."""
     return secretstore.STORE if secretstore.stored(info) else "environment"
@@ -1059,12 +1263,15 @@ __all__ = [
     "APP_PASSWORD",
     "BROWSER_PROFILE",
     "CLIENT_CERT",
+    "COOKIES",
     "CREDENTIALS_ENV",
     "SECRET_KINDS",
     "TELEGRAM",
     "AppPassword",
     "BrowserProfile",
     "ClientCertificate",
+    "CookieImport",
+    "CookieLogin",
     "CredentialStore",
     "Credentials",
     "SecretBinding",
@@ -1073,6 +1280,7 @@ __all__ = [
     "check_name",
     "check_secret",
     "default_credentials_root",
+    "host_allowed",
     "make_private",
     "parse_ref",
     "secret_env",

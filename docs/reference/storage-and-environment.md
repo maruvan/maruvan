@@ -187,8 +187,8 @@ files.
 
 ## Credentials folder
 
-Browser profiles and client certificates are kept next to the storage, in folders only
-your OS user can open (mode `0700`):
+Browser profiles, client certificates and imported cookies are kept next to the storage, in
+folders only your OS user can open (mode `0700`):
 
 | OS | Default credentials folder |
 |---|---|
@@ -200,6 +200,7 @@ your OS user can open (mode `0700`):
 credentials/
 ├── browser_profiles/<name>/     browser profile with a login (browser_profile:<name>)
 ├── client_certs/<name>/         PEM certificate and key (client_cert:<name>)
+├── cookies/<name>/              cookies of a login and their sites (cookies:<name>)
 ├── telegram/<name>/             Telegram session and API keys (telegram:<name>)
 ├── app_passwords/<name>/        sites of an application password (app_password:<name>)
 └── api_keys/<name>/             sites of an API key (api_key:<name>)

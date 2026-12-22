@@ -171,6 +171,7 @@ A list of references to credentials, by kind and name:
 credentials:
   - browser_profile:work
   - client_cert:portal
+  - cookies:forum
   - app_password:blog
   - api_key:drive
 ```
@@ -179,6 +180,7 @@ credentials:
 |---|---|---|
 | `browser_profile:NAME` | `maruvan auth login browser --label NAME` | `web.page.browser` (option `profile`) |
 | `client_cert:NAME` | `maruvan auth add client_cert --label NAME …` | HTTP(S) requests to the certificate's hosts; not used by browser strategies and `storage.ftp` |
+| `cookies:NAME` | `maruvan auth add cookies --label NAME --file cookies.txt --host HOST` | `web.site.http`, `file.http` and the wiki strategies, for requests to the sites the cookies were added for (development version of 0.2) |
 | `app_password:NAME` | `maruvan auth add app_password --label NAME --host HOST`; or `LOGIN:PASSWORD` in `MARUVAN_CRED_<NAME>` (or a file named by `MARUVAN_CRED_<NAME>_FILE`) at run time | `cms.wordpress.api` (option `app_password`), over HTTPS only |
 | `api_key:NAME` | `maruvan auth add api_key --label NAME --host HOST`; or the key in `MARUVAN_CRED_<NAME>` (or a file named by `MARUVAN_CRED_<NAME>_FILE`) at run time | `cloud.gdrive.public` (mode `api_key`) |
 

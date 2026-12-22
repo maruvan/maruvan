@@ -501,7 +501,9 @@ class WikiJsGraphql:
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
-    permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
+    permissions: ClassVar[frozenset[str]] = frozenset(
+        {"network", "credentials:client_cert", "credentials:cookies"}
+    )
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file", "page"}),
         platform="wikijs",
