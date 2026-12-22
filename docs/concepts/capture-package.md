@@ -258,8 +258,9 @@ maruvan verify example-org
 ```
 
 A project name checks all of its finished captures, `--all` every capture in the storage,
-and a path any bag. Exit code 5 means a file is missing, changed or not listed; see
-[Command line](../reference/cli.md#maruvan-verify).
+and a path any bag. Exit code 5 means a file is missing, changed, unreadable or not listed;
+see [Command line](../reference/cli.md#maruvan-verify). Maruvan can also
+[check every capture once a month](../guides/automation-and-agents.md#check-captures-every-month).
 
 Any other BagIt tool can check a capture too. With [bagit-python](https://github.com/LibraryOfCongress/bagit-python):
 

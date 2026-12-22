@@ -67,7 +67,9 @@ WAITING = ("paused", "awaiting_input")
 """How a requested stop ends a job: ``pause`` (the job is ``paused`` and ``resume`` queues it
 again) or ``discard`` (cancelled, its partial capture moved to the trash) (FR-JOB-14)."""
 ACTIVE = ("queued", "running")
-KINDS = ("capture",)
+KINDS = ("capture", "verify")
+"""``capture`` a run of a project; ``verify`` an integrity check of the storage, which has no
+project and runs once at a time (FR-STO-16)."""
 ORIGINS = ("run", "queue", "mcp")
 """``run`` a direct run, ``queue`` a job for ``maruvan worker``, ``mcp`` a capture that an
 MCP server queued for itself."""
@@ -529,6 +531,11 @@ def request_pause(catalog: Catalog, job_id: str) -> dict[str, Any]:
             raise ConflictError(
                 f"job {job_id} is {row.state}: only a queued or running job is paused"
             )
+        if row.kind == "verify":
+            raise ConflictError(
+                f"job {job_id} is an integrity check: cancel it instead; the next check goes "
+                "on with the captures it did not reach"
+            )
         if row.state == "queued":
             conn.execute(
                 update(jobs)
@@ -678,9 +685,9 @@ class JobRecorder:
         cls,
         catalog: Catalog,
         *,
-        project_id: str,
-        project_name: str,
-        collection: str,
+        project_id: str | None,
+        project_name: str | None,
+        collection: str | None,
         job_id: str | None = None,
         kind: str = "capture",
         claimed_by: str | None = None,
@@ -690,13 +697,15 @@ class JobRecorder:
 
         With ``claimed_by``, the job is a queued one that the worker ``claimed_by`` took:
         the run records it under the lease of that worker instead of creating it, and a
-        job no longer held by that worker is a conflict.
+        job no longer held by that worker is a conflict. A second ``verify`` job while one
+        runs is a conflict too.
         """
         job_id = job_id or new_id("job")
         if not JOB_ID.match(job_id):
             raise UsageError(f"not a job id: {job_id!r}")
         recorder = cls(catalog, job_id, **options)
         if claimed_by is not None:
+            assert project_id is not None
             recorder.owner = claimed_by
             recorder._adopt(project_id)
             recorder._thread.start()
@@ -705,6 +714,14 @@ class JobRecorder:
         try:
             with catalog.write() as conn:
                 reap(conn, now)
+                if kind == "verify":
+                    other = conn.execute(
+                        select(jobs.c.id).where(jobs.c.kind == kind, jobs.c.state == "running")
+                    ).first()
+                    if other is not None:
+                        raise ConflictError(
+                            f"an integrity check of this storage already runs as job {other.id}"
+                        )
                 conn.execute(
                     insert(jobs).values(
                         id=job_id,

@@ -31,7 +31,7 @@ CATALOG_FILE = "maruvan.db"
 CACHE_DIR = "catalog"
 BUSY_TIMEOUT = 30.0
 """Seconds to wait for another process that writes the catalog."""
-REVISIONS = ("0001", "0002", "0003")
+REVISIONS = ("0001", "0002", "0003", "0004")
 """Every revision in ``migrations/versions``, oldest first; the last one is the head."""
 REFUSED = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
 REFUSED_BY_SQLITE = (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM, sqlite3.SQLITE_CANTOPEN)
@@ -105,6 +105,14 @@ class Catalog:
             ) from None
 
     @classmethod
+    def open_existing(cls, root: Path) -> Catalog | None:
+        """The catalog of the storage at ``root`` when it has one: for commands that only
+        look and must not create it."""
+        if (root / CATALOG_FILE).is_file() or (_cache_folder(root) / CATALOG_FILE).is_file():
+            return cls.open(root)
+        return None
+
+    @classmethod
     def _open(cls, path: Path, *, in_cache: bool) -> Catalog:
         recovered: Path | None = None
         restored: Path | None = None
@@ -176,13 +184,17 @@ def user_cache_root() -> Path:
 
 def cache_path(root: Path) -> Path:
     """The catalog of a storage that cannot be written, in the user cache."""
-    key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
-    folder = user_cache_root() / CACHE_DIR / key
+    folder = _cache_folder(root)
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise CatalogUnavailable(f"cannot make the catalog folder {folder}: {exc}") from None
     return folder / CATALOG_FILE
+
+
+def _cache_folder(root: Path) -> Path:
+    key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+    return user_cache_root() / CACHE_DIR / key
 
 
 def utc_now() -> dt.datetime:

@@ -136,12 +136,45 @@ This moves the project files only. To move captures too, export them with
 `--format bagit` and add the ZIP files with
 [`maruvan import`](../reference/cli.md#maruvan-import).
 
-Check the captures from time to time, for example after copying the storage to another
-disk. `maruvan verify` exits with 5 when a file is missing or changed:
+After copying the storage to another disk, check all captures. `maruvan verify` exits with 5
+when a file is missing, changed or unreadable:
 
 ```bash
 maruvan verify --all --storage /srv/maruvan/storage --json
 ```
+
+## Check captures every month
+
+Disks fail silently, so Maruvan compares each capture with its checksums once a month
+(development version of 0.2). A running [`maruvan worker`](../reference/cli.md#maruvan-worker)
+does this by itself. Without a worker, run the check from cron, for example every night: it
+reads only the captures that were not checked for 30 days.
+
+```bash
+30 4 * * * /usr/local/bin/maruvan verify --due --storage /srv/maruvan/storage > /dev/null
+```
+
+Damage and errors go to stderr, so cron mails them. The exit code is 5 when the check finds
+damage, and 8 when the disk of the storage is not connected.
+
+### When a capture is damaged
+
+`maruvan run`, `maruvan jobs` and `maruvan worker` warn about damaged captures, and `maruvan
+captures list` marks them. Maruvan never repairs a capture by itself.
+
+1. See which files are damaged:
+
+   ```bash
+   maruvan verify --damaged --storage /srv/maruvan/storage
+   ```
+2. Copy these files, or the whole capture folder, from a backup of the storage. Without a
+   backup the files are lost: run the project again if the resource is still there.
+3. Run the same command again. When the capture passes, the warning ends. It also ends when
+   you delete the capture with `maruvan captures delete`.
+
+A problem of kind `extra` is a file that something else put into the package, such as
+`.DS_Store` of Finder on macOS: delete that file. If several captures are damaged, or files
+are `unreadable`, check the disk before you write to it again.
 
 ## Run on a schedule
 

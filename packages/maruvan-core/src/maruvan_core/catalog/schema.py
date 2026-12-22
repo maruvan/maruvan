@@ -1,8 +1,8 @@
 """Tables of the catalog (spec 5.2, ADR-0032).
 
 ``projects`` and ``captures`` are derived from the folders of the storage and can be built
-again (``maruvan reindex``); ``jobs`` and ``job_events`` are history and are kept. A change
-here needs a migration in ``migrations/versions/``.
+again (``maruvan reindex``); ``jobs``, ``job_events`` and ``integrity_checks`` are history and
+are kept. A change here needs a migration in ``migrations/versions/``.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     DateTime,
     Dialect,
@@ -96,6 +97,21 @@ captures = Table(
     Column("package_path", Text, nullable=False),
     Column("manifest_sha256", String),
     Index("ix_captures_project_id", "project_id"),
+)
+
+# the last integrity check of each capture (FR-STO-16)
+integrity_checks = Table(
+    "integrity_checks",
+    metadata,
+    # no foreign key: a check outlives a rebuild of the captures
+    Column("capture_id", String, primary_key=True),
+    Column("package_path", Text, nullable=False),
+    Column("checked_at", UtcDateTime, nullable=False),
+    Column("valid", Boolean, nullable=False),
+    Column("files", Integer, nullable=False),
+    Column("bytes", Integer, nullable=False),
+    Column("problems", Integer, nullable=False),
+    Column("problems_json", JSON),
 )
 
 jobs = Table(

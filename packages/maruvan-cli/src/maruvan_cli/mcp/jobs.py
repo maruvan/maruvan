@@ -486,7 +486,7 @@ class JobManager:
             else:
                 row, _ = await self.db(events_after, job_id, 0, limit=0)
                 active, progress, state = row["state"] in ACTIVE, row["progress"], row["state"]
-                project = str(row["project"])
+                project = str(row["project"] or "integrity check")
             if not active:
                 return
             if progress and progress != reported:
@@ -516,6 +516,7 @@ class JobManager:
             capture = own.result.get("capture")
         return {
             "job_id": row["job_id"],
+            "kind": row["kind"],
             "project": row["project"],
             "collection": row["collection"],
             "origin": row["origin"],

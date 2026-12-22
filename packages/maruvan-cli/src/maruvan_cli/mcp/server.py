@@ -51,6 +51,7 @@ from maruvan_core.export import (
     personal_data_warnings,
 )
 from maruvan_core.ids import new_ulid
+from maruvan_core.integrity import add_integrity, check_now
 from maruvan_core.project import (
     Problem,
     ProjectFileError,
@@ -64,7 +65,7 @@ from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import find_entity
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage, read_id
-from maruvan_core.verify import capture_targets, verify_capture
+from maruvan_core.verify import capture_targets
 from maruvan_core.warc import mask_url
 
 from ..console import human_bytes, human_duration
@@ -387,11 +388,14 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         limit: int = DEFAULT_LIMIT,
         cursor: str | None = None,
     ) -> CallToolResult:
-        """Captures of a project, oldest first, including interrupted ones (`captures list`)."""
+        """Captures of a project, oldest first, including interrupted ones (`captures list`).
+        `integrity` is the last check of a capture against its manifests, null before the
+        first one; `valid: false` means damaged files: tell the user."""
 
         def body() -> dict[str, Any]:
             items = list_captures(find_project(storage, project, collection))
             page, next_cursor = _page(items, limit, cursor)
+            add_integrity(storage.root, page)
             return {"total": len(items), "items": page, "next_cursor": next_cursor}
 
         return await _call(body, thread=True)
@@ -443,13 +447,13 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
         `targets` are capture ids, project names (all their captures) or capture paths;
         `all_captures` checks every finished capture. Exit code 5 when a file is missing,
-        changed or not listed."""
+        changed, unreadable or not listed. The catalog keeps the last check of a capture."""
 
         def body() -> dict[str, Any]:
             paths = capture_targets(
                 storage, targets or [], collection=collection, every=all_captures
             )
-            reports = [verify_capture(path).to_dict() for path in paths]
+            reports = [report.to_dict() for report in check_now(storage.root, paths)]
             valid = all(report["valid"] for report in reports)
             return {
                 "exit_code": int(ExitCode.OK if valid else ExitCode.INVALID),
@@ -487,7 +491,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     async def list_jobs(limit: int = DEFAULT_LIMIT, cursor: str | None = None) -> CallToolResult:
         """Jobs of the storage, the newest first: captures started by run_project here or
         by another MCP server, and runs started in a terminal or by `maruvan worker`. Each
-        has job_id, project, origin (`mcp`, `run` or `queue`), state, the latest progress
+        has job_id, kind (`capture`, or `verify` for an integrity check of the storage, which
+        has no project; a failed one with exit code 5 found damaged captures), project,
+        origin (`mcp`, `run` or `queue`), state, the latest progress
         and, once ended, the capture path; `total` and `running` count all jobs. Follow one
         with job_status. A page neither repeats nor skips a job while others start or end."""
 

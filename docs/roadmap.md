@@ -133,6 +133,9 @@ In the development version already:
 - **Pause and resume of jobs**: `maruvan jobs pause` and `jobs resume`, and
   `jobs cancel --discard` sends the partial capture to the trash. See
   [Command line](reference/cli.md#maruvan-jobs-pause).
+- **Monthly integrity checks**: `maruvan worker`, or `maruvan verify --due` from cron,
+  compares every capture with its checksums and warns about damage. See
+  [Automation](guides/automation-and-agents.md#check-captures-every-month).
 - **Secrets bound to sites**: an application password or an API key goes only to the hosts
   named with `maruvan auth add`, whatever a project file says. See
   [Logins](guides/logins-and-certificates.md#where-a-secret-may-go).

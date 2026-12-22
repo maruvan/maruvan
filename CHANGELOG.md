@@ -9,6 +9,17 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Added
 
+- **Integrity checks on a schedule** (FR-STO-16): `maruvan verify --due` checks the captures
+  that were not checked for 30 days (`--max-age`), as a job of kind `verify` that can be
+  stopped and goes on the next time. `maruvan worker` starts it when it starts and once a day,
+  at a low priority; `--verify-every DAYS` changes the interval, `0` turns it off. **The first
+  check reads every capture older than 30 days**, which takes a while on a big storage. The
+  catalog keeps the last check of each capture. `maruvan run`, `jobs` and `worker` warn about
+  damaged captures until a check passes, `captures list` and the MCP tool `list_captures` show
+  the last check, and `maruvan verify --damaged` checks the damaged ones again. A file the disk
+  cannot read is reported as `unreadable` instead of ending the command, `--all` finds
+  captures that lost their `maruvan.json`, and a storage that disappears during a scheduled
+  check is an error (exit code 8), not damage.
 - **`--strategy` in `maruvan auth add` and `auth login`** (FR-AUTH-11) keeps a credential of any
   kind to the named strategies. `auth list` and `auth logout` know application passwords and
   API keys: their sites and the variable with the secret, never its value.

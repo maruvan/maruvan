@@ -3,12 +3,14 @@
 A capture is a BagIt 1.0 bag (spec section 9.2). :func:`verify_capture` recomputes the
 sha256 of every payload file listed in ``manifest-sha256.txt`` and of every tag file listed
 in ``tagmanifest-sha256.txt``, checks ``Payload-Oxum`` and reports files that are missing,
-changed, or present under ``data/`` without a manifest line. It reads the bag only.
+changed, unreadable, or present under ``data/`` without a manifest line. It reads the bag
+only. ``integrity.py`` keeps the outcome and checks captures on a schedule (FR-STO-16).
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -22,7 +24,10 @@ from .storage import Storage
 PAYLOAD_MANIFEST = "manifest-sha256.txt"
 TAG_MANIFEST = "tagmanifest-sha256.txt"
 
-ProblemKind = Literal["format", "missing", "changed", "extra", "oxum", "unsafe_path"]
+CAPTURE_ID = re.compile(r"-(cap_[0-9A-HJKMNP-TV-Z]{26})$")
+"""The capture id at the end of the name of a capture folder."""
+
+ProblemKind = Literal["format", "missing", "changed", "unreadable", "extra", "oxum", "unsafe_path"]
 
 
 @dataclass(frozen=True)
@@ -63,13 +68,21 @@ class VerifyReport:
 def verify_capture(path: Path) -> VerifyReport:
     """Check one bag. Never raises for a damaged bag: damage is a problem in the report."""
     report = VerifyReport(path=path, capture_id=_capture_id(path))
+    try:
+        _verify(path, report)
+    except OSError as exc:  # a folder of a failing disk that cannot be listed
+        report.problems.append(VerifyProblem("unreadable", f"cannot read it: {exc}"))
+    return report
+
+
+def _verify(path: Path, report: VerifyReport) -> None:
     if not (path / "bagit.txt").is_file():
         report.problems.append(VerifyProblem("format", "bagit.txt is missing: not a BagIt bag"))
-        return report
+        return
     manifest = path / PAYLOAD_MANIFEST
     if not manifest.is_file():
         report.problems.append(VerifyProblem("format", f"{PAYLOAD_MANIFEST} is missing"))
-        return report
+        return
 
     listed: set[str] = set()
     for relpath, expected in _read_manifest(manifest, report):
@@ -102,7 +115,6 @@ def verify_capture(path: Path) -> VerifyReport:
                 )
                 continue
             _check_file(path, relpath, expected, report, count=False)
-    return report
 
 
 def capture_targets(
@@ -120,7 +132,7 @@ def capture_targets(
     if every and targets:
         raise UsageError("give capture targets or --all, not both")
     if every:
-        return list(_all_captures(storage))
+        return list(all_captures(storage))
     if not targets:
         raise UsageError("nothing to verify: give a capture id, a project name, a path or --all")
     result: list[Path] = []
@@ -138,9 +150,17 @@ def capture_targets(
     return list(dict.fromkeys(result))
 
 
-def _all_captures(storage: Storage) -> Iterator[Path]:
+def all_captures(storage: Storage) -> Iterator[Path]:
+    """Every finished capture of the storage, project by project."""
     for project_file in sorted((storage.root / "collections").glob("*/projects/*/project.yaml")):
-        yield from capture_dirs(project_file.parent)
+        folder = project_file.parent / "captures"
+        if folder.is_dir():
+            # a finished capture that lost its maruvan.json is damaged, not absent
+            yield from sorted(
+                p
+                for p in folder.iterdir()
+                if p.is_dir() and (CAPTURE_ID.search(p.name) or (p / MANIFEST).is_file())
+            )
 
 
 def _read_manifest(manifest: Path, report: VerifyReport) -> Iterator[tuple[str, str]]:
@@ -179,10 +199,16 @@ def _check_file(
     if not file.is_file():
         report.problems.append(VerifyProblem("missing", "listed in a manifest, not found", relpath))
         return
-    actual = sha256_file(file)
     if count:
         report.files += 1
         report.bytes += file.stat().st_size
+    try:
+        actual = sha256_file(file)
+    except OSError as exc:  # a failing disk shows itself here
+        report.problems.append(
+            VerifyProblem("unreadable", f"cannot read it: {exc.strerror or exc}", relpath)
+        )
+        return
     if actual != expected:
         report.problems.append(
             VerifyProblem("changed", f"sha256 {actual}, the manifest says {expected}", relpath)
@@ -223,11 +249,14 @@ def _safe(relpath: str) -> bool:
 
 
 def _capture_id(path: Path) -> str | None:
-    manifest = path / MANIFEST
-    if manifest.is_file():
-        try:
-            value = json.loads(manifest.read_text(encoding="utf-8")).get("capture_id")
-        except (OSError, ValueError):
-            return None
-        return str(value) if value else None
-    return None
+    """The id in ``maruvan.json``; for a damaged one, that in the name of the folder."""
+    value: Any = None
+    try:
+        loaded = json.loads((path / MANIFEST).read_text(encoding="utf-8"))
+        value = loaded.get("capture_id") if isinstance(loaded, dict) else None
+    except (OSError, ValueError):
+        pass
+    if value:
+        return str(value)
+    name = CAPTURE_ID.search(path.resolve().name)
+    return name.group(1) if name else None

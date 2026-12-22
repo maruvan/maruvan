@@ -32,7 +32,9 @@ needs Maruvan 0.2 or newer with its MCP extra (`uv tool install "maruvan[mcp]"`)
 1. `list_jobs`: the jobs of the storage, the newest first, those started in a terminal
    too. For each running or queued one, give the project, the state, the latest
    `progress` (done, total, bytes) and its `job_id`; for finished ones, the state and the
-   capture path.
+   capture path. A job of kind `verify` is an integrity check of the storage: when the
+   latest one failed with exit code 5, say first that captures are damaged and give its
+   `message`.
 2. `list_projects`: the projects of the storage, with their collection and number of
    captures. For up to 10 of them, `get_project` gives the latest capture: its status and
    when it ended.
@@ -40,7 +42,8 @@ needs Maruvan 0.2 or newer with its MCP extra (`uv tool install "maruvan[mcp]"`)
 **With a project name:**
 
 1. `get_project` and `list_captures`: the captures of the project, oldest first, with
-   their status (`complete`, `partial`, `failed`) and interrupted ones.
+   their status (`complete`, `partial`, `failed`) and interrupted ones. `integrity` with
+   `valid: false` means damaged files: tell the user to run `maruvan verify --damaged`.
 2. `list_jobs`: whether a capture of this project runs or waits now; if so, `job_status`
    with its `job_id` for the latest progress and events.
 3. For a running or interrupted crawl, `capture_queue` with `group_by=host` shows where

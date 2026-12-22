@@ -16,7 +16,7 @@ import signal
 import sys
 import time
 import traceback
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -36,6 +36,7 @@ from maruvan_core.batch import (
 from maruvan_core.catalog import STATES as JOB_STATES
 from maruvan_core.catalog import (
     Catalog,
+    damaged_captures,
     events_after,
     forget_project,
     get_job,
@@ -101,6 +102,14 @@ from maruvan_core.export import (
     output_size,
     personal_data_warnings,
 )
+from maruvan_core.integrity import (
+    MAX_AGE_DAYS,
+    DueCheck,
+    add_integrity,
+    check_due,
+    check_now,
+    damage_note,
+)
 from maruvan_core.linklists import read_links
 from maruvan_core.netconfig import check_proxy
 from maruvan_core.package_import import find_packages, import_package, newest_first
@@ -140,7 +149,7 @@ from maruvan_core.trash import (
     trash_capture,
     trash_project,
 )
-from maruvan_core.verify import capture_targets, verify_capture
+from maruvan_core.verify import VerifyReport, capture_targets
 from maruvan_core.warc import mask_urls_in_text
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.telegram import client as telegram
@@ -466,6 +475,8 @@ def run(
     finally:
         console.close()
         reset_logging()
+    if job_id is None and not dry_run and not no_register:
+        _tell_damage(storage or default_storage_root())
     results = [result for _, result in runs]
     exit_code = aggregate_exit_code(results)
     if json_output:
@@ -909,7 +920,7 @@ def captures_list(
     except MaruvanError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(int(exc.exit_code)) from None
-    items = list_captures(directory)
+    items = add_integrity(storage or default_storage_root(), list_captures(directory))
     if json_output:
         _print_json(items)
         return
@@ -919,8 +930,16 @@ def captures_list(
         size = f"{item['bytes'] / 1_000_000:.1f} MB" if item.get("bytes") is not None else ""
         typer.echo(
             f"{item['capture_id']}  {item['status']:<11} {item.get('started_at') or '':<20} "
-            f"{item.get('strategy') or '':<16} {size}"
+            f"{item.get('strategy') or '':<16} {size:<11} {_integrity_text(item)}".rstrip()
         )
+
+
+def _integrity_text(item: dict[str, Any]) -> str:
+    """The last integrity check of a capture in a list (FR-STO-16)."""
+    check = item["integrity"]
+    if check is None:
+        return ""
+    return f"{'ok' if check['valid'] else 'DAMAGED'} on {check['checked_at'][:10]}"
 
 
 @captures_app.command("show")
@@ -1238,15 +1257,34 @@ def _tell_recovery(catalog: Catalog) -> None:
         typer.echo(f"warning: {catalog.recovery_note}", err=True)
 
 
+def _tell_damage(root: Path) -> None:
+    """After a run in a terminal: captures that an integrity check found damaged
+    (FR-STO-16). An unusable catalog was reported by the run itself."""
+    try:
+        catalog = Catalog.open_existing(root)
+        if catalog is not None:
+            with catalog:
+                note = damage_note(catalog, root)
+            if note is not None:
+                typer.echo(f"warning: {note}", err=True)
+    except MaruvanError:
+        pass
+
+
 @contextmanager
 def _catalog(storage: Path | None, json_output: bool) -> Iterator[Catalog]:
-    """The catalog of the storage; its errors end the command with their exit code."""
+    """The catalog of the storage; its errors end the command with their exit code. What
+    the user has to know about the storage goes to stderr first."""
+    root = storage or default_storage_root()
     try:
-        catalog = Catalog.open(storage or default_storage_root())
+        catalog = Catalog.open(root)
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     try:
         _tell_recovery(catalog)
+        note = damage_note(catalog, root)
+        if note is not None:
+            typer.echo(f"warning: {note}", err=True)
         yield catalog
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
@@ -1291,9 +1329,16 @@ def jobs_list(
         code = "" if item["exit_code"] is None else f"exit {item['exit_code']}"
         typer.echo(
             f"{item['job_id']}  {item['state']:<11} {item['created_at'] or '':<20} "
-            f"{item['project'] or item['project_id'] or '':<24} {code:<8} "
+            f"{_job_subject(item):<24} {code:<8} "
             f"{item['capture_id'] or ''}".rstrip()
         )
+
+
+def _job_subject(job: dict[str, Any]) -> str:
+    """What a job is about: its project, or the storage for an integrity check."""
+    if job["kind"] == "verify":
+        return "(integrity check)"
+    return str(job["project"] or job["project_id"] or "")
 
 
 @jobs_app.command("show")
@@ -1313,6 +1358,7 @@ def jobs_show(
         return
     for key in (
         "job_id",
+        "kind",
         "state",
         "project",
         "collection",
@@ -1488,6 +1534,16 @@ def worker_command(
         bool,
         typer.Option("--exit-when-idle", help="Stop once nothing is left to take and to run."),
     ] = False,
+    verify_every: Annotated[
+        int,
+        typer.Option(
+            "--verify-every",
+            min=0,
+            metavar="DAYS",
+            help=f"Check captures not checked for this many days (default {MAX_AGE_DAYS}); "
+            "0: no integrity checks.",
+        ),
+    ] = MAX_AGE_DAYS,
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -1499,6 +1555,9 @@ def worker_command(
     storage, and one job of a project at a time. Ctrl+C or SIGTERM stops the runs as
     Ctrl+C would and puts their jobs back in the queue; a second Ctrl+C kills them. Exit
     code 0, or 130 when stopped.
+
+    On start and once a day it also runs `maruvan verify --due` beside the jobs, at a low
+    priority, and warns about damaged captures (FR-STO-16).
     """
     root = storage or default_storage_root()
 
@@ -1512,11 +1571,23 @@ def worker_command(
         elif kind == "finished":
             code = "" if item["exit_code"] is None else f", exit {item['exit_code']}"
             typer.echo(f"{item['state']} {item['job_id']}: {item['project']}{code}", err=True)
+        elif kind == "checked":
+            typer.echo(
+                f"integrity check {item['job_id']}: {item['captures']} captures, "
+                f"{len(item['damaged'])} damaged",
+                err=True,
+            )
         else:
             typer.echo(f"warning: {item['message']}", err=True)
 
     with _catalog(storage, json_output) as catalog:
-        worker = Worker(root, workers=workers, exit_when_idle=exit_when_idle, report=report)
+        worker = Worker(
+            root,
+            workers=workers,
+            exit_when_idle=exit_when_idle,
+            verify_every=verify_every,
+            report=report,
+        )
 
         def on_signal(signum: int, frame: object) -> None:
             if worker.stops == 0 and not json_output:
@@ -1540,7 +1611,14 @@ def worker_command(
         path = catalog.path
     code = 130 if worker.stopping else int(ExitCode.OK)
     if json_output:
-        _print_json({"exit_code": code, "catalog": str(path), "jobs": worker.finished})
+        _print_json(
+            {
+                "exit_code": code,
+                "catalog": str(path),
+                "jobs": worker.finished,
+                "integrity_checks": worker.checks,
+            }
+        )
     raise typer.Exit(code)
 
 
@@ -2027,39 +2105,116 @@ def verify_command(
     every: Annotated[
         bool, typer.Option("--all", help="Every finished capture in the storage.")
     ] = False,
+    due: Annotated[
+        bool,
+        typer.Option(
+            "--due", help="Captures not checked for --max-age days, as a job; for a schedule."
+        ),
+    ] = False,
+    max_age: Annotated[
+        int | None,
+        typer.Option(
+            "--max-age",
+            min=0,
+            metavar="DAYS",
+            help=f"With --due: days between two checks of a capture (default {MAX_AGE_DAYS}).",
+        ),
+    ] = None,
+    damaged: Annotated[
+        bool, typer.Option("--damaged", help="Captures whose last check found damage.")
+    ] = False,
     storage: StorageOption = None,
     collection: CollectionOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Check captures against their BagIt manifests: sha256 of every file (FR-STO-06).
 
-    Exit code 0 when every file matches, 5 when a file is missing, changed or not listed.
+    Exit code 0 when every file matches, 5 when a file is missing, changed, unreadable or
+    not listed. The catalog keeps the last check of each capture of the storage.
+
+    With --due, for cron and other schedulers (FR-STO-16): only the captures that nobody
+    checked for --max-age days, the longest waiting first; a check that was stopped goes on
+    with the rest the next time. Exit code 6 when such a check already runs. `maruvan
+    worker` does this once a day by itself.
     """
-    try:
-        captures = capture_targets(
-            Storage(storage or default_storage_root()),
-            targets or [],
-            collection=collection,
-            every=every,
+    root = Storage(storage or default_storage_root())
+
+    def show(report: VerifyReport) -> None:
+        if not json_output:
+            _print_check(report)
+
+    if due + damaged + every + bool(targets) > 1:
+        raise _fail(
+            UsageError("give capture targets, --all, --due or --damaged: one of them"), json_output
         )
-    except MaruvanError as exc:
-        raise _fail(exc, json_output) from None
-    reports = [verify_capture(path) for path in captures]
+    if max_age is not None and not due:
+        raise _fail(UsageError("--max-age goes with --due"), json_output)
+    if due:
+        days = MAX_AGE_DAYS if max_age is None else max_age
+        check = _check_due(root, days, show, json_output)
+        document: dict[str, Any] = {"job_id": check.job_id}
+        reports = check.reports
+        nothing = f"nothing to check: no capture waited for {days} days"
+    else:
+        document = {}
+        nothing = "no finished captures to verify"
+        try:
+            if damaged:
+                captures = _damaged_paths(root.root)
+                nothing = "no damaged captures"
+            else:
+                captures = capture_targets(root, targets or [], collection=collection, every=every)
+            reports = check_now(
+                root.root,
+                captures,
+                on_report=show,
+                on_warning=lambda text: typer.echo(f"warning: {text}", err=True),
+            )
+        except MaruvanError as exc:
+            raise _fail(exc, json_output) from None
     valid = all(report.valid for report in reports)
     if json_output:
-        _print_json({"valid": valid, "captures": [report.to_dict() for report in reports]})
-    else:
-        for report in reports:
-            for problem in report.problems:
-                where = f"{problem.path}: " if problem.path else ""
-                typer.echo(f"{report.path}: {problem.kind}: {where}{problem.message}", err=True)
-            status = "ok" if report.valid else f"{len(report.problems)} problem(s)"
-            size = human_bytes(report.bytes)
-            typer.echo(f"{report.path}: {status} ({report.files} files, {size})")
-        if not reports:
-            typer.echo("no finished captures to verify")
+        document = {"valid": valid, "captures": [r.to_dict() for r in reports], **document}
+        _print_json(document)
+    elif not reports:
+        typer.echo(nothing)
     if not valid:
         raise typer.Exit(int(ExitCode.INVALID))
+
+
+def _print_check(report: VerifyReport) -> None:
+    for problem in report.problems:
+        where = f"{problem.path}: " if problem.path else ""
+        typer.echo(f"{report.path}: {problem.kind}: {where}{problem.message}", err=True)
+    status = "ok" if report.valid else f"{len(report.problems)} problem(s)"
+    typer.echo(f"{report.path}: {status} ({report.files} files, {human_bytes(report.bytes)})")
+
+
+def _check_due(
+    storage: Storage, days: int, show: Callable[[VerifyReport], None], json_output: bool
+) -> DueCheck:
+    """`maruvan verify --due`: a schedule must hear of a storage that is not there."""
+    if not (storage.root / "collections").is_dir():
+        raise _fail(
+            Unavailable(f"no captures at {storage.root}: is the storage connected?"), json_output
+        )
+    try:
+        with Catalog.open(storage.root) as catalog:
+            _tell_recovery(catalog)
+            return check_due(storage, catalog, days=days, on_cancel=stop_main, on_report=show)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    except KeyboardInterrupt:
+        typer.echo("stopped; the next check goes on with the rest", err=True)
+        raise typer.Exit(130) from None
+
+
+def _damaged_paths(root: Path) -> list[Path]:
+    catalog = Catalog.open_existing(root)
+    if catalog is None:
+        return []
+    with catalog:
+        return [item["path"] for item in damaged_captures(catalog, root)]
 
 
 def _format_problem(path: str, problem: dict[str, Any]) -> str:

@@ -136,10 +136,10 @@ Tools that read:
 | `describe` | Version, strategies, exit codes, events, defaults. Strategies come without option schemas; `strategy=ID` gives one strategy with its `options_schema`, `full=true` the whole document | `describe --json` |
 | `list_projects` | Projects of the storage: name, collection, id, title, number of captures | — |
 | `get_project` | The stored project file, its id and the latest capture | `project export` |
-| `list_captures` | Captures of a project, oldest first, with interrupted ones | `captures list` |
+| `list_captures` | Captures of a project, oldest first, with interrupted ones and the last integrity check of each (`integrity`) | `captures list` |
 | `get_capture_manifest` | The provenance manifest of a capture; `artifacts_limit` cuts the artifact list | `captures show` |
 | `capture_queue` | The queue of a running or interrupted crawl | `captures queue` |
-| `verify_capture` | Check captures against their BagIt manifests; exit code 5 when a file is missing or changed | `verify` |
+| `verify_capture` | Check captures against their BagIt manifests; exit code 5 when a file is missing, changed or unreadable | `verify` |
 | `job_status` | State, progress and events of a job of the storage, such as a capture started by `run_project` | `jobs watch` |
 | `list_jobs` | Jobs of the storage, the newest first: captures of MCP servers, runs of a terminal and of `maruvan worker`, and how many run; pages do not shift while jobs start and end | `jobs list` |
 | `search` | Find posts, messages, pages and files in the captures; see [Searching the archive](#searching-the-archive) | `search` |
@@ -214,6 +214,9 @@ at once, or, while `--max-jobs` captures of the storage run, as soon as one ends
 is `queued` meanwhile). `maruvan worker` never takes the jobs of an MCP server. The capture
 applies the same rate limits, `robots.txt` policy and secret masking as the command line.
 
+- A job of `kind` `verify` is an [integrity check](cli.md#maruvan-verify) of the storage,
+  started by `maruvan worker` or `maruvan verify --due`. It has no `project`; `failed` with
+  exit code 5 means that it found damaged captures.
 - `job_status` returns `state` (`queued`, `running`, `completed`, `partial`, `failed`,
   `cancelled`, `paused`, `awaiting_input`, `interrupted`), `origin` (`mcp` for a capture of an MCP server, `run` for a
   run in a terminal, `queue` for a job of `maruvan worker`), the latest `progress`, up to

@@ -29,6 +29,11 @@ unless asked.
   checked project; `maruvan worker` (`maruvan_cli/worker.py`) runs each queued job as a
   `maruvan run` process with `MARUVAN_JOB_ID` and `MARUVAN_JOB_OWNER`, which records the job
   under the worker's lease (`claimed_by`); tests in `tests/test_queue.py`.
+  `integrity.py` (FR-STO-16): `check_due` checks captures not checked for 30 days as a job of
+  kind `verify` (no project, one at a time); `catalog/checks.py` keeps the last check of a
+  capture in `integrity_checks`, which `reindex` leaves alone; `damage_note` is the warning of
+  `run`, `jobs` and `worker`. The worker starts `maruvan verify --due` once a day; tests in
+  `tests/test_integrity.py`.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
   entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous

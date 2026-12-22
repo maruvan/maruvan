@@ -364,7 +364,8 @@ List the jobs of the storage, the newest first. New in the development version o
 ([ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian). Every `maruvan run` that
 registers its project is a job, also the captures started by the [MCP server](mcp.md),
 under the same `job_id` as there: the server queues them in the catalog and runs them
-itself.
+itself. A check of [`maruvan verify --due`](#maruvan-verify) is a job of kind `verify`
+without a project, shown as `(integrity check)`; exit code 5 means it found damage.
 
 ```bash
 maruvan jobs list
@@ -490,8 +491,9 @@ maruvan worker --workers 4 --exit-when-idle
 |---|---|
 | `--workers N` | Jobs run at the same time, from 1 to 64 (default 2) |
 | `--exit-when-idle` | Stop once nothing is left to take and nothing runs, for scripts and cron |
+| `--verify-every DAYS` | Check captures that were not checked for this many days (default 30); `0` turns the integrity checks off |
 | `--storage DIR` | Storage root |
-| `--json` | At the end: `exit_code`, `catalog` and `jobs`, the jobs that ended or went back to the queue, as in `jobs list` |
+| `--json` | At the end: `exit_code`, `catalog`, `jobs`, the jobs that ended or went back to the queue, as in `jobs list`, and `integrity_checks`: per check `job_id`, `captures` (how many) and `damaged`, entries as in `maruvan verify --json` |
 
 The worker takes the jobs added by `maruvan run --queue`, the highest `--priority` first,
 then the oldest, and runs each as a `maruvan run` process of its own. The limit is common:
@@ -512,6 +514,12 @@ back in the queue, without counting the attempt. A resumable capture continues w
 worker takes the job again. A second Ctrl+C kills the runs. Exit code 0, or 130 when the
 worker was stopped.
 
+When it starts and once a day after that, the worker also starts
+[`maruvan verify --due`](#maruvan-verify) (FR-STO-16): one process with a low priority
+beside the jobs, which does not take one of the `--workers` places. The worker prints a
+warning for each damaged capture. The first check of a storage reads every capture older
+than 30 days. With `--exit-when-idle` the worker waits for the check to end.
+
 ## maruvan captures list
 
 List the captures of a project, newest last, including interrupted ones.
@@ -526,6 +534,10 @@ maruvan captures list example-org
 | `--storage DIR` | Storage root |
 | `--collection NAME` | Collection, when the name is not unique |
 | `--json` | Captures as JSON |
+
+The last column is the last [integrity check](#maruvan-verify): `ok on DATE` or `DAMAGED on
+DATE`, empty before the first one. In JSON it is `integrity`: `checked_at`, `valid` and
+`problems`, how many, or `null`.
 
 ## maruvan captures show
 
@@ -690,23 +702,40 @@ exits with code 2 until you run it again with `--yes` (FR-AGT-08).
 
 Check captures against their BagIt manifests: the sha256 of every payload and tag file,
 `Payload-Oxum`, missing files, and files under `data/` that no manifest lists. The command
-only reads the captures.
+only reads the captures. The [catalog](storage-and-environment.md#layout) keeps the last
+check of each finished capture of the storage (development version of 0.2).
 
 ```bash
 maruvan verify example-org
 maruvan verify --all --json
+maruvan verify --due
 ```
 
 | Argument or option | Meaning |
 |---|---|
 | `TARGETS…` | Capture ids, project names (all their finished captures) or paths to capture folders. A path may be any BagIt bag, such as a package written with `--no-register --output` |
 | `--all` | Every finished capture in the storage |
+| `--due` | Captures that were not checked for `--max-age` days, the longest waiting first |
+| `--max-age DAYS` | With `--due`: days between two checks of a capture (default 30); `0` means all captures |
+| `--damaged` | Captures whose last check found damage |
 | `--storage DIR`, `--collection NAME` | Where to look |
-| `--json` | `valid` and one entry per capture: `path`, `capture_id`, `valid`, `files`, `bytes`, `problems` (`kind`, `path`, `message`) |
+| `--json` | `valid` and one entry per capture: `path`, `capture_id`, `valid`, `files`, `bytes`, `problems` (`kind`, `path`, `message`); with `--due` also `job_id`, null when nothing was due |
 
-Problem kinds are `missing`, `changed`, `extra`, `oxum`, `format` and `unsafe_path`.
-Exit code 0 means every capture matches; 5 means at least one does not; 2 means no
-target, a target that was not found, or `--all` together with targets.
+Give targets, `--all`, `--due` or `--damaged`: one of them. Problem kinds are `missing`,
+`changed`, `unreadable` (the disk returned an error), `extra`, `oxum`, `format` and
+`unsafe_path`. Exit code 0 means every capture matches; 5 means at least one does not; 2
+means no target, a target that was not found, or options that do not go together.
+
+`--due` is for a schedule (FR-STO-16). [`maruvan worker`](#maruvan-worker) runs it by
+itself; without a worker, run it from cron or another scheduler. The first check of a new
+capture is due 30 days after its end. The check is a [job](#maruvan-jobs-list) of kind
+`verify`: `maruvan jobs cancel` or Ctrl+C stops it (exit code 130), and the next one goes on
+with the captures it did not reach. Exit code 6 means such a check already runs; 8 means
+there are no captures at the storage, for example because its disk is not connected.
+
+A damaged capture stays known: `maruvan run`, `maruvan jobs` and `maruvan worker` print a
+warning on stderr until a later check of the capture passes, or until you delete it. See
+[When a capture is damaged](../guides/automation-and-agents.md#when-a-capture-is-damaged).
 
 ## maruvan export
 
