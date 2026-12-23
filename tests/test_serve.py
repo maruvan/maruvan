@@ -3,11 +3,13 @@ what the API gives, live events, the queue inside the server and captures opened
 
 from __future__ import annotations
 
+import datetime as dt
 import http.client
 import json
 import os
 import signal
 import socket
+import statistics
 import subprocess
 import sys
 import threading
@@ -21,6 +23,7 @@ from urllib.parse import urlencode, urlsplit
 
 import pytest
 from jsonschema import Draft202012Validator
+from sqlalchemy import insert
 from typer.testing import CliRunner
 
 from browser_fixture import browser_available, open_browser
@@ -35,6 +38,7 @@ from maruvan_cli.serve import views as views_module
 from maruvan_cli.serve.routes import ROUTES, openapi
 from maruvan_core import viewer as viewer_module
 from maruvan_core.catalog import Catalog, JobRecorder, get_job, list_jobs, request_cancel
+from maruvan_core.catalog.schema import captures, job_events, jobs, projects
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import iter_entities
 from maruvan_core.settings import settings_path
@@ -1060,6 +1064,101 @@ def test_nfr_perf_01_serve_starts_fast_and_its_jobs_survive_a_stop(
     with Catalog.open(storage) as catalog:
         (job,) = list_jobs(catalog)
     assert job["state"] == "queued" and job["attempts"] == 0
+
+
+def fill(storage: Path, count: int) -> None:
+    """A library of many projects, with three captures and two jobs each; the first job has a
+    long journal. Only the catalog has them, which is all that the lists read."""
+    rows: dict[Any, list[dict[str, Any]]] = {projects: [], captures: [], jobs: [], job_events: []}
+    for n in range(count):
+        name, moment = (
+            f"site-{n:05}",
+            dt.datetime(2026, 1, 1, tzinfo=dt.UTC) + dt.timedelta(hours=n),
+        )
+        folder = f"collections/default/projects/{name}"
+        rows[projects].append(
+            {
+                "id": f"prj_{name}",
+                "collection_id": "default",
+                "name": name,
+                "title": f"Сайт {n}",
+                "input_url": f"https://{name}.example/",
+                "resource_type": "website",
+                "strategy_id": "web.site.http",
+                "file_path": f"{folder}/project.yaml",
+                "last_capture_at": moment,
+                "updated_at": moment,
+            }
+        )
+        rows[captures] += [
+            {
+                "id": f"cap_{name}-{k}",
+                "project_id": f"prj_{name}",
+                "status": "complete",
+                "started_at": moment,
+                "finished_at": moment,
+                "bytes": 1000,
+                "package_path": f"{folder}/captures/{k}",
+            }
+            for k in range(3)
+        ]
+        rows[jobs] += [
+            {
+                "id": f"job_{name}-{k}",
+                "kind": "capture",
+                "project_id": f"prj_{name}",
+                "project_name": name,
+                "state": "succeeded" if n % 50 else "paused",
+                "created_at": moment,
+            }
+            for k in range(2)
+        ]
+    rows[job_events] = [
+        {
+            "job_id": "job_site-00000-0",
+            "ts": dt.datetime(2026, 1, 1, tzinfo=dt.UTC),
+            "level": "info",
+            "type": "log",
+            "payload_json": {"message": f"line {k}"},
+        }
+        for k in range(10_000)
+    ]
+    with Catalog.open(storage) as catalog, catalog.write() as conn:
+        for table, values in rows.items():
+            conn.execute(insert(table), values)
+
+
+def test_nfr_perf_01_actions_are_answered_fast(
+    interface: Interface, storage: Path, website: str
+) -> None:
+    job = save(interface, website)
+    fill(storage, 2000)
+    ids = {"project_id": job["project_id"], "capture_id": job["capture_id"]}
+    # a detection waits for the resource, not for the server
+    paths = [
+        route.path.format(**ids, job_id="job_site-00000-0")
+        for route in ROUTES
+        if route.method == "GET" and not route.path.startswith(("/detect", "/events"))
+    ]
+    cursor = ask(interface, "GET", "/projects")[1]["next_cursor"]
+    actions: list[tuple[str, str, Any]] = [
+        *(("GET", path, None) for path in paths),
+        ("GET", f"/projects?{urlencode({'cursor': cursor})}", None),
+        ("GET", f"/projects?{urlencode({'q': 'сайт 1'})}", None),
+        ("GET", "/projects?q=nothing-has-this", None),
+        ("GET", "/jobs?group=attention", None),
+        ("POST", f"/captures/{ids['capture_id']}/view", {}),
+    ]
+    times: dict[str, list[float]] = {}
+    for _ in range(10):
+        for method, path, body in actions:
+            began = time.monotonic()
+            status, document = ask(interface, method, path, body)
+            times.setdefault(path, []).append(time.monotonic() - began)
+            assert status < 300, (path, document)
+    everything = [seconds for each in times.values() for seconds in each]
+    slowest = {path: round(max(each), 3) for path, each in times.items()}
+    assert statistics.quantiles(everything, n=20)[-1] <= 0.2, slowest  # p95
 
 
 def test_serve_refuses_a_taken_port_and_a_foreign_folder(storage: Path, tmp_path: Path) -> None:

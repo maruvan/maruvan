@@ -326,7 +326,8 @@ and `worker.js` loads the unmodified wabac.js and adds the CSP to what it answer
 pages share its origin. Other captures go through `LiveView` of `view.py`, page by page, in the
 language of the user (`view_texts.py`) and in local time; an exported view is English and UTC.
 `ShellServer` is the page around it (`shell.js`, `shell.css`, `texts.py` in ru and en) and never
-gets saved HTML. `tests/test_view.py` attacks it in a real browser (AC-21).
+gets saved HTML. `tests/test_view.py` attacks it in a real browser (AC-21), `tests/test_replay.py`
+replays a saved site of 500 pages with the site switched off (AC-03).
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
 

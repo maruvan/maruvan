@@ -101,8 +101,14 @@ AC-04).
 - **The view of a hostile page** (AC-21) is `tests/test_view.py`: a saved page tries every way
   to the page of Maruvan and to another host, which must see no connection. A new way out that
   you learn of belongs into its `WAYS_OUT`.
+- **A site that is replayed** (AC-03) is `tests/test_replay.py`: it saves a site of 500 pages,
+  switches the site off and compares every page in ReplayWeb.page with what the site had. When
+  the crawl or the replay learns of a new difficulty of real sites, add it to this site.
 - **The server of the interface** is `tests/test_serve.py`: requests go over HTTP to a running
-  `Interface`, with real capture processes. A new path needs a test that it wants the token.
+  `Interface`, with real capture processes. A new path needs a test that it wants the token. Its
+  time is measured on a large library without a further test (NFR-PERF-01), if it is a `GET`.
+- **Keep the proxy of the shell out.** Maruvan obeys `HTTP_PROXY`, so a test that names its
+  server `localhost` sets `NO_PROXY`. `127.0.0.1` needs it too on a computer with a proxy.
 - **The pages of the interface** have two files. `tests/test_ui.py` needs no browser: both
   languages have every text and every plural form (AC-15), the types of the API and the built
   pages are up to date. `tests/test_ui_browser.py` goes the way of the user in a browser, from a
