@@ -25,6 +25,8 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 from typer.testing import CliRunner
+from warcio.statusandheaders import StatusAndHeaders
+from warcio.warcwriter import WARCWriter
 
 from browser_fixture import browser_available, open_browser
 from mail_fixture import messages, write_mbox
@@ -36,7 +38,8 @@ from maruvan_core.events import Emitter
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.view_texts import Language, local_time
 from maruvan_core.viewer import Viewer, replay_assets
-from maruvan_core.wacz import VirtualWacz, main_page, search_pages
+from maruvan_core.wacz import VirtualWacz, main_page, other_scheme, search_pages
+from maruvan_core.web import WebIndex
 
 runner = CliRunner()
 needs_browser = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
@@ -142,6 +145,42 @@ def web(tmp_path_factory: pytest.TempPathFactory, canary: Canary) -> Iterator[Pa
     assert result.exit_code == 0 and result.capture_dir, result.message
     canary.seen.clear()
     yield result.capture_dir
+
+
+@pytest.fixture(scope="module")
+def two_schemes(web: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A capture whose main page is saved under https and the page it links to under http, as
+    when the sitemap has http addresses and the crawl did not get to the others."""
+    capture = tmp_path_factory.mktemp("view-schemes") / web.name
+    folder = capture / "data" / "web"
+    (folder / "archive").mkdir(parents=True)
+    shutil.copy(web / "maruvan.json", capture)
+    index = WebIndex(folder)
+    pages = {
+        "https://harbour.example/": '<title>Harbour</title><a href="/ships.html#oak">ships</a>'
+        ' <a href="/lost.html">lost</a>',
+        "http://harbour.example/ships.html": '<title>Ships</title><h1 id="oak">Oak</h1>',
+    }
+    date = "2026-12-20T12:43:40Z"
+    archive = folder / "archive" / "harbour.warc.gz"
+    with archive.open("wb") as out:
+        writer = WARCWriter(out, gzip=True, warc_version="WARC/1.1")
+        for url, text in pages.items():
+            offset = out.tell()
+            answer = StatusAndHeaders("200 OK", [("Content-Type", "text/html")], "HTTP/1.1")
+            record = writer.create_warc_record(
+                url, "response", io.BytesIO(text.encode()), http_headers=answer,
+                warc_headers_dict={"WARC-Date": date},
+            )  # fmt: skip
+            writer.write_record(record)
+            index.add_record(
+                url=url, warc_date=date, mime="text/html", status=200, filename=archive.name,
+                digest=record.rec_headers.get_header("WARC-Payload-Digest"),
+                offset=str(offset), length=str(out.tell() - offset),
+            )  # fmt: skip
+            index.add_page(url=url, warc_date=date, title=None, status=200)
+    index.write(title="Harbour", main_page="https://harbour.example/")
+    return capture
 
 
 @pytest.fixture(scope="module")
@@ -300,6 +339,33 @@ def test_fr_view_12_search_of_pages(web: Path) -> None:
     assert first["pages"] + rest["pages"] == everything["pages"]
 
 
+def test_fr_view_10_other_scheme_of_a_saved_page(tmp_path: Path) -> None:
+    index = WebIndex(tmp_path)
+
+    def save(*urls: str) -> None:
+        for url in urls:
+            index.add_record(
+                url=url, warc_date="2026-12-20T12:43:40Z", mime="text/html", status=200,
+                digest="sha1:A", length="1", offset="0", filename="a.warc.gz",
+            )  # fmt: skip
+
+    paths = [f"/{'long/' * (n % 7)}{n}.html" for n in range(200)]
+    save(*(f"http://a.example{path}" for path in paths))
+    save("https://a.example/", "http://a.example/both", "https://a.example/both")
+    save("http://a.example/Case", "http://www.a.example/www", "http://a.example/q?b=2&a=1")
+    index.write(title="A", main_page=None)
+    for path in (*paths, "/q?b=2&a=1"):
+        assert other_scheme(tmp_path, f"https://a.example{path}") == f"http://a.example{path}"
+        assert other_scheme(tmp_path, f"http://a.example{path}") is None
+    assert other_scheme(tmp_path, "http://a.example/") == "https://a.example/"
+    # the same key in the index is not the same address
+    for path in ("/both", "/case", "/www", "/q?a=1&b=2", "/none", "/zzz"):
+        assert other_scheme(tmp_path, f"https://a.example{path}") is None
+    for url in ("", "a.example/", "ftp://a.example/", "https://[", "https://a.example:x/"):
+        assert other_scheme(tmp_path, url) is None
+    assert other_scheme(tmp_path / "nothing", "https://a.example/1.html") is None
+
+
 # --- the servers (NFR-SEC-01, NFR-SEC-02) -------------------------------------------------
 
 
@@ -391,6 +457,7 @@ def test_nfr_sec_02_every_answer_has_the_policy(web_viewer: Viewer) -> None:
         (f"{base}ui.js", {}, 200),
         (f"{base}sw.js?serveIndex=1", worker, 200),
         (f"{base}wabac.js", {}, 200),
+        (f"{base}saved?url=https://a.example/", {}, 200),
         (f"{replay.base_url}{replay.wacz_name}", {"Range": "bytes=0-9"}, 206),
         (f"{base}w/api/index", {}, 404),
         (base, {"Host": "evil.example"}, 421),
@@ -609,6 +676,30 @@ def test_fr_view_11_large_site_is_replayed(
         page.goto(viewer.url)
         saved_page(page, "Harbour museum").click("text=ships")
         assert saved_page(page, "Ship models").inner_text("h1") == "Ship models"
+        page.close()
+
+
+@needs_browser
+@pytest.mark.parametrize("large", [False, True])
+def test_fr_view_10_link_to_the_other_scheme_opens_the_saved_page(
+    chromium: Any, two_schemes: Path, monkeypatch: pytest.MonkeyPatch, large: bool
+) -> None:
+    if large:
+        monkeypatch.setattr(wacz_module, "PLAIN_INDEX", 1)
+        monkeypatch.setattr(wacz_module, "INDEX_BLOCK", 1)
+    with Viewer(two_schemes) as viewer:
+        page = chromium.new_page()
+        page.goto(viewer.url)
+        saved_page(page, "Harbour").click("text=ships")
+        ships = saved_page(page, "Ships")
+        assert ships.url.endswith("mp_/http://harbour.example/ships.html#oak")
+        assert ships.inner_text("h1") == "Oak"
+        page.goto("about:blank")
+        page.goto(viewer.url)
+        # what is not saved at all is told under the address of the link
+        saved_page(page, "Harbour").click("text=lost")
+        lost = saved_page(page, "Archived Page Not Found")
+        assert "https://harbour.example/lost.html" in lost.inner_text("body")
         page.close()
 
 

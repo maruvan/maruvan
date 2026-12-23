@@ -13,7 +13,8 @@ with one version.
 - **`maruvan view`** (FR-EXP-11, ADR-0038): opens a capture in the browser, on this computer,
   without a network and without an export. A saved website is replayed as a site by
   ReplayWeb.page, straight from the files of the package, so that a site of 100,000 pages opens
-  at once; a list of its pages has a search by address and title. Any other capture opens as the
+  at once; a list of its pages has a search by address and title. A link to `https` opens the page
+  saved under `http`, and the other way round. Any other capture opens as the
   static HTML view, page by page. Saved pages run on an address of their own, in a frame that
   cannot leave the page, and cannot ask other hosts (NFR-SEC-02, AC-21).
 - **`maruvan-replay`**, a fifth package, holds ReplayWeb.page 2.5.8 as its authors publish it,
