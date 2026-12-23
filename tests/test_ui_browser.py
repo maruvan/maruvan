@@ -449,7 +449,9 @@ def test_nfr_a11y_01_the_keyboard_is_enough(page: Any, interface: Interface, sit
 def test_nfr_a11y_01_axe_finds_nothing(
     page: Any, interface: Interface, site: SlowSite, language: str, theme: str
 ) -> None:
-    """WCAG 2.1 A and AA on every screen. The saved content is not ours to judge."""
+    """WCAG 2.1 A and AA on every screen, which fits into the narrowest window that is promised
+    (FR-UI-09). The saved content is not ours to judge."""
+    page.set_viewport_size({"width": 1024, "height": 768})
     status, _ = ask(interface, "POST", "/preferences", {"language": language, "theme": theme})
     assert status == 200
     source = AXE.read_text(encoding="utf-8")
@@ -465,6 +467,8 @@ def test_nfr_a11y_01_axe_finds_nothing(
             RULES,
         )
         assert found == [], where
+        if frame is None:
+            assert page.evaluate("document.documentElement.scrollWidth") <= 1024, where
 
     origin = interface.server.origin
     page.goto(f"{origin}/")
