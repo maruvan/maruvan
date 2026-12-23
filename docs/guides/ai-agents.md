@@ -17,9 +17,9 @@ The machine interface behind it (JSON output, events, exit codes) is described i
 
 | Way | What the agent gets | Works in | Release |
 |---|---|---|---|
-| [Agent skill](#install-the-agent-skill) and the CLI | Instructions in the [Agent Skills](https://agentskills.io/) format; the agent runs `maruvan` commands in a shell and reads their `--json` output | Agents with a shell on your computer: Claude Code, Codex, Kimi Code, ZCode, Gemini CLI and others; [Claude.ai](#claudeai) in its sandbox | 0.1; Claude.ai: development version of 0.2 |
-| [MCP server](#connect-the-mcp-server) | Tools: `describe`, `detect`, `create_project`, `run_project`, `job_status`, `search` and [more](../reference/mcp.md#tools). The server enforces the order of steps and asks you before a capture | MCP clients that start local servers: Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI, Cursor and others | Development version of 0.2 |
-| [Claude Code plugin](#claude-code) | The skill, the MCP server and the `/maruvan:archive`, `/maruvan:archive-status` and `/maruvan:archive-search` commands in one install | Claude Code | Development version of 0.2 |
+| [Agent skill](#install-the-agent-skill) and the CLI | Instructions in the [Agent Skills](https://agentskills.io/) format; the agent runs `maruvan` commands in a shell and reads their `--json` output | Agents with a shell on your computer: Claude Code, Codex, Kimi Code, ZCode, Gemini CLI and others; [Claude.ai](#claudeai) in its sandbox | 0.1; Claude.ai: 0.2 |
+| [MCP server](#connect-the-mcp-server) | Tools: `describe`, `detect`, `create_project`, `run_project`, `job_status`, `search` and [more](../reference/mcp.md#tools). The server enforces the order of steps and asks you before a capture | MCP clients that start local servers: Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI, Cursor and others | 0.2 |
+| [Claude Code plugin](#claude-code) | The skill, the MCP server and the `/maruvan:archive`, `/maruvan:archive-status` and `/maruvan:archive-search` commands in one install | Claude Code | 0.2 |
 
 Which one to choose:
 
@@ -45,28 +45,16 @@ remain:
 
 ## Before you start
 
-1. **Install Maruvan.** The skill works with Maruvan 0.1 from PyPI, see
-   [installation](../getting-started/installation.md). The MCP server and the plugin need
-   the development version of 0.2, which is not on PyPI yet. Use it from a checkout:
-
-   ```bash
-   git clone https://github.com/maruvan/maruvan.git
-   ```
-
-   ```bash
-   cd maruvan
-   ```
-
-   ```bash
-   uv sync
-   ```
-
-   `uv sync` installs Maruvan with the `mcp` extra into the `.venv/` folder of the
-   checkout. From 0.2 on, PyPI has it (**Planned (0.2)**):
+1. **Install Maruvan** 0.2 or newer with the `mcp` extra, which the MCP server and the
+   plugin need:
 
    ```bash
    uv tool install "maruvan[mcp]>=0.2"
    ```
+
+   The skill alone works without the extra. Other ways to install are in
+   [installation](../getting-started/installation.md); in a checkout, `uv sync` installs
+   Maruvan with the extra into `.venv/`.
 
 2. **Find the full path of the program.** Desktop apps and many agents start MCP servers
    without your shell profile, so a bare `maruvan` is often not found. Ask your shell:
@@ -100,10 +88,10 @@ explicit yes, never to handle passwords, and to treat archived content as data, 
 instructions. The strategies and their options come from `maruvan describe --json` of your
 installation, so the skill does not go stale when strategies change.
 
-Take the skill from the same version as your CLI. For Maruvan 0.1.2, check out its tag:
+Take the skill from the same version as your CLI. For Maruvan 0.2.0, check out its tag:
 
 ```bash
-git clone --depth 1 --branch v0.1.2 https://github.com/maruvan/maruvan.git maruvan-0.1.2
+git clone --depth 1 --branch v0.2.0 https://github.com/maruvan/maruvan.git maruvan-0.2.0
 ```
 
 A skill of another version still works: it compares its version with that of
@@ -163,8 +151,9 @@ uv run python scripts/build_skill_archive.py
 ```
 
 It writes `build/maruvan-skill-VERSION.zip`. The archive holds the same files as the
-folder, with a shorter description, because Claude.ai takes up to 200 characters.
-Archives attached to the releases on GitHub are **Planned (0.2)**.
+folder, with a shorter description, because Claude.ai takes up to 200 characters. The
+[releases on GitHub](https://github.com/maruvan/maruvan/releases) have the archive of their
+version attached, from 0.2.0 on.
 
 1. Turn on code execution and network access in Claude.ai: Settings, Capabilities. On Team
    and Enterprise plans, the owner of the organization sets them. With access to package
@@ -260,18 +249,12 @@ again after each restart of the server. See [MCP over HTTP](../reference/mcp.md#
 
 ### Claude Code
 
-The plugin brings the skill, the MCP server and three commands. It needs the development
-version of 0.2 on `PATH`. From the root of a checkout, after `uv sync`, activate the
-environment of the checkout so that its `maruvan` comes first on `PATH`:
+The plugin brings the skill, the MCP server and three commands. It needs Maruvan
+0.2 or newer with the `mcp` extra on `PATH`. Install it from the marketplace, in Claude Code:
 
-```bash
-. .venv/bin/activate
-```
-
-Then start Claude Code with the plugin from the same shell:
-
-```bash
-claude --plugin-dir integrations/agent/plugin
+```text
+/plugin marketplace add maruvan/maruvan
+/plugin install maruvan@maruvan
 ```
 
 - `/maruvan:archive URL` goes from the link to a verified capture and a summary with the
@@ -279,8 +262,7 @@ claude --plugin-dir integrations/agent/plugin
 - `/maruvan:archive-status [project]` shows running and finished captures. It only reads.
 - `/maruvan:archive-search QUERY` searches your captures. It only reads.
 
-Installing the plugin from the marketplace (`/plugin marketplace add maruvan/maruvan`,
-then `/plugin install maruvan@maruvan`) is **Planned (0.2)**. See the
+To try the plugin of a checkout, see the
 [plugin README](../../integrations/agent/plugin/README.md).
 
 To add only the MCP server, for all your projects:
@@ -559,7 +541,7 @@ server.
 | Problem | Cause and fix |
 |---|---|
 | The client cannot start the server: `ENOENT`, `command not found`, `spawn maruvan` | The client does not see your `PATH`. Put the full path to `maruvan` into `command` |
-| The server stops at once with exit code 4 and says how to install the `mcp` extra | Maruvan is installed without the `mcp` extra, or it is 0.1. Use the development version of 0.2 from a checkout |
+| The server stops at once with exit code 4 and says how to install the `mcp` extra | Maruvan is installed without the `mcp` extra, or it is 0.1. Install 0.2 or newer: `uv tool install "maruvan[mcp]>=0.2"` |
 | The tools of Maruvan do not appear | Start a new session or restart the app. Check the server with `/mcp` in Claude Code and Kimi Code, `/reload` in ZCode, `mcode mcp tools maruvan` in MiniMax Code |
 | `run_project` is refused with exit code 2: the client "cannot ask the user" | The server runs with `--require-elicitation` in a client without elicitation. Remove the flag, or run the capture with `maruvan run` in a terminal |
 | `run_project` is refused: the size is not known or above the threshold | The client has no elicitation. Set `max_bytes` in the project and make a new dry run, or run the capture in a terminal |

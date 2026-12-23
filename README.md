@@ -28,9 +28,9 @@ maruvan run project.yaml
 ```
 
 > **Status: early development.** The `maruvan` command line tool works today with
-> 18 built-in strategies, and so does the agent skill. The MCP server is in the development
-> version of 0.2; the graphical interface is planned. See the [roadmap](docs/roadmap.md). Formats and options may still
-> change before 1.0.
+> 18 built-in strategies, and so does the agent skill. The MCP server and the Claude Code
+> plugin came with 0.2; the graphical interface is planned for 0.3. See the
+> [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
 
 ## Key features
 
@@ -108,8 +108,8 @@ such as windows-1251, file type filters, cut-off for endless streams, deferred r
 
 `maruvan auth login browser` opens a visible browser with a separate profile; you log in
 yourself and Maruvan never sees the password. TLS client certificates are added with
-`maruvan auth add client_cert` and sent only to the hosts they are bound to. In the
-development version of 0.2, a WordPress application password or a Google API key is kept in
+`maruvan auth add client_cert` and sent only to the hosts they are bound to. Since 0.2,
+a WordPress application password or a Google API key is kept in
 the keyring of your system, the cookies of a login come from a `cookies.txt` file of your
 browser, and each goes only to the sites you named. Projects refer to credentials by name
 (`browser_profile:main`, `client_cert:portal`, `cookies:forum`, `app_password:blog`,

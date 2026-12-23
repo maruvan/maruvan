@@ -33,8 +33,7 @@ pip install maruvan
 uv tool install "maruvan[browser,telegram]"
 ```
 
-Дополнение `mcp` добавляет [MCP-сервер](../reference/mcp.md) для ИИ-агентов (версия 0.2
-в разработке).
+Дополнение `mcp` добавляет [MCP-сервер](../reference/mcp.md) для ИИ-агентов (с версии 0.2).
 
 Проверьте, что всё работает:
 
@@ -196,7 +195,7 @@ cp -r integrations/agent/skill ~/.claude/skills/maruvan
 | Linux | `~/.local/share/maruvan/storage` |
 | Windows | `%LOCALAPPDATA%\maruvan\storage` |
 
-Выберите другую папку командой `maruvan storage use DIR` (версия 0.2 в разработке), через
+Выберите другую папку командой `maruvan storage use DIR` (с версии 0.2), через
 `--storage DIR` или переменную окружения `MARUVAN_STORAGE`. `maruvan storage move DIR`
 переносит хранилище позже, в том числе на другой диск.
 Подробности: [Хранилище и окружение](../reference/storage-and-environment.md).

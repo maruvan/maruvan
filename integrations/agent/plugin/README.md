@@ -18,11 +18,8 @@ manifest. This plugin brings it into Claude Code:
 ## Requirements
 
 Maruvan 0.2 or newer with the `mcp` extra on `PATH`: Claude Code starts the plugin's
-server as `maruvan mcp --require-elicitation`. The plugin does not install Maruvan.
-
-Maruvan 0.2 is not on PyPI yet, and `uv tool install "maruvan[mcp]"` today installs 0.1,
-which has no MCP server. Until the release, use Maruvan from a checkout, as below. From 0.2
-on (**Planned (0.2)**):
+server as `maruvan mcp --require-elicitation`. The plugin does not install Maruvan. Install it
+yourself:
 
 ```bash
 uv tool install "maruvan[mcp]>=0.2"
@@ -59,7 +56,7 @@ claude --plugin-dir integrations/agent/plugin
 
 ## Install from the marketplace
 
-**Planned (0.2)**: this needs Maruvan 0.2 from PyPI.
+In Claude Code:
 
 ```text
 /plugin marketplace add maruvan/maruvan

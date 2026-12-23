@@ -2,8 +2,8 @@
 
 [Русская версия](../ru/reference/cli.md)
 
-The `maruvan` command is the main interface of Maruvan in release 0.1. This page lists every
-command and option of the current development version. `maruvan COMMAND --help` prints the
+The `maruvan` command is the main interface of Maruvan. This page lists every
+command and option of the current version. `maruvan COMMAND --help` prints the
 same from the installed version.
 
 Rules that hold for every command:
@@ -335,15 +335,15 @@ What `run` does:
    choice into the stored copy.
 4. Resumes an interrupted capture of the project if there is one, or starts a new one.
 5. Writes the package to a `.partial` folder and renames it when done.
-6. Records the run as a job in the catalog of the storage, `maruvan.db` (development
-   version of 0.2): its state, events and capture, see [`maruvan jobs`](#maruvan-jobs-list).
+6. Records the run as a job in the catalog of the storage, `maruvan.db` (since 0.2):
+   its state, events and capture, see [`maruvan jobs`](#maruvan-jobs-list).
    With `--progress json` the events carry its `job_id`. A catalog that cannot be written is
    a warning; the capture goes on without it. Dry runs and runs with `--no-register` are not
    jobs.
 
 With `--queue`, steps 1 to 3 run as above, so a wrong project, a missing tool or a choice
 of strategy is reported at once, and a folder above the thresholds still needs `--yes`.
-Then the job is added to the queue (development version of 0.2) and the command prints
+Then the job is added to the queue (since 0.2) and the command prints
 `queued: JOB_ID`; with `--json` the result has `job_id` and no capture. A project waits in
 the queue once: a second `--queue` while its job waits exits with code 6. The worker runs
 the same file later, or the stored copy for a project given by name.
@@ -358,7 +358,7 @@ download that broke off, a site that stopped answering): a strategy with the `re
 capability continues its capture, the others start over.
 
 The first `run`, `import` or `project import` in a terminal asks where to keep the storage
-(development version of 0.2). Enter takes the usual folder. Nothing asks when a storage is
+(since 0.2). Enter takes the usual folder. Nothing asks when a storage is
 there or chosen, without a terminal, or with `--json`, `--yes` or `--dry-run`.
 
 ### Running a folder
@@ -380,7 +380,7 @@ size estimate, such as most websites, do not count towards the bytes.
 
 ## maruvan jobs list
 
-List the jobs of the storage, the newest first. New in the development version of 0.2
+List the jobs of the storage, the newest first. New in 0.2
 ([ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian). Every `maruvan run` that
 registers its project is a job, also the captures started by the [MCP server](mcp.md),
 under the same `job_id` as there: the server queues them in the catalog and runs them
@@ -452,7 +452,7 @@ job becomes `cancelled`. Exit code 6 when the job has ended.
 
 ## maruvan jobs pause
 
-Pause a job (FR-JOB-14). New in the development version of 0.2.
+Pause a job (FR-JOB-14). New in 0.2.
 
 ```bash
 maruvan jobs pause job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
@@ -500,7 +500,7 @@ it has none, 130 when it was cancelled before it ran). Ctrl+C stops watching, no
 
 ## maruvan worker
 
-Run the queued jobs of the storage. New in the development version of 0.2.
+Run the queued jobs of the storage. New in 0.2.
 
 ```bash
 maruvan worker
@@ -606,7 +606,7 @@ maruvan captures queue example-org --group-by prefix
 
 ## maruvan captures delete
 
-Move captures to the trash of the storage. New in the development version of 0.2
+Move captures to the trash of the storage. New in 0.2
 (FR-STO-09).
 
 ```bash
@@ -628,7 +628,7 @@ searches stop finding the capture.
 
 ## maruvan project rename
 
-Rename a project of the storage. New in the development version of 0.2 (FR-PRJ-12).
+Rename a project of the storage. New in 0.2 (FR-PRJ-12).
 
 ```bash
 maruvan project rename example-org example-org-site --file example-org.yaml
@@ -728,8 +728,7 @@ exits with code 2 until you run it again with `--yes` (FR-AGT-08).
 
 ## maruvan storage show
 
-Show which folder is the storage, what chose it and whether it is there (FR-STO-14). New in
-the development version of 0.2.
+Show which folder is the storage, what chose it and whether it is there (FR-STO-14). New in 0.2.
 
 ```bash
 maruvan storage show
@@ -745,8 +744,7 @@ not connected; 6 while the storage is being moved.
 
 ## maruvan storage use
 
-Keep projects and captures in another folder from now on. New in the development version of
-0.2.
+Keep projects and captures in another folder from now on. New in 0.2.
 
 ```bash
 maruvan storage use /Volumes/Archive/maruvan
@@ -764,8 +762,7 @@ it cannot be made.
 
 ## maruvan storage move
 
-Move the storage with everything in it to another folder, on any disk. New in the development
-version of 0.2.
+Move the storage with everything in it to another folder, on any disk. New in 0.2.
 
 ```bash
 maruvan storage move /Volumes/Archive/maruvan
@@ -798,7 +795,7 @@ and exits with code 2 until you run it again with `--yes` (FR-AGT-08).
 Check captures against their BagIt manifests: the sha256 of every payload and tag file,
 `Payload-Oxum`, missing files, and files under `data/` that no manifest lists. The command
 only reads the captures. The [catalog](storage-and-environment.md#layout) keeps the last
-check of each finished capture of the storage (development version of 0.2).
+check of each finished capture of the storage (since 0.2).
 
 ```bash
 maruvan verify example-org
@@ -835,7 +832,7 @@ warning on stderr until a later check of the capture passes, or until you delete
 ## maruvan normalize
 
 Rebuild the entities of finished captures from their raw files, without a request to the
-source (FR-ENT-03, FR-ENT-07). New in the development version of 0.2. Use it after an update
+source (FR-ENT-03, FR-ENT-07). New in 0.2. Use it after an update
 of Maruvan that reads pages, messages or posts better: captures made before gain from it too.
 
 ```bash
@@ -901,7 +898,7 @@ data of other people. What each format holds: [Export](../guides/export.md).
 
 ## maruvan import
 
-Bring captures of another computer into the storage. New in the development version of 0.2
+Bring captures of another computer into the storage. New in 0.2
 (FR-IMP-06).
 
 ```bash
@@ -970,7 +967,7 @@ finished captures are cited.
 ## maruvan annotations add
 
 Write an annotation to a project, a capture or an entity: a remark, a doubt, a decision. New
-in the development version of 0.2 (FR-STO-15). A finished capture is never changed, so
+in 0.2 (FR-STO-15). A finished capture is never changed, so
 annotations are kept beside it, in the [catalog](storage-and-environment.md#layout) of the
 storage.
 
@@ -1002,7 +999,7 @@ cache that may be cleared.
 ## maruvan annotations list
 
 List annotations, the oldest first. [`maruvan captures show`](#maruvan-captures-show) also
-prints those of a capture. New in the development version of 0.2.
+prints those of a capture. New in 0.2.
 
 ```bash
 maruvan annotations list
@@ -1018,7 +1015,7 @@ maruvan annotations list example-org --tag to-check
 
 ## maruvan annotations edit
 
-Change the text or the tags of an annotation. New in the development version of 0.2.
+Change the text or the tags of an annotation. New in 0.2.
 
 ```bash
 maruvan annotations edit ann_01JDX0A1B2C3D4E5F6G7H8J9KP "Two images are missing."
@@ -1036,8 +1033,7 @@ maruvan annotations edit ann_01JDX0A1B2C3D4E5F6G7H8J9KP --tag checked
 
 ## maruvan annotations delete
 
-Delete annotations for good: they do not go to the trash. New in the development version
-of 0.2.
+Delete annotations for good: they do not go to the trash. New in 0.2.
 
 ```bash
 maruvan annotations delete ann_01JDX0A1B2C3D4E5F6G7H8J9KP
@@ -1056,7 +1052,7 @@ In a terminal the command shows the annotations and asks. Without a terminal, or
 ## maruvan annotations export
 
 Write annotations to a JSON file of their own, to share or to keep beside exported captures.
-New in the development version of 0.2.
+New in 0.2.
 
 ```bash
 maruvan annotations export example-org -o example-org-annotations.json
@@ -1076,8 +1072,8 @@ Exports of captures do not contain annotations. Maruvan does not read the file b
 
 ## maruvan search
 
-Search the normalized entities of the captures: posts, messages, pages, files, mail. New in
-the development version of 0.2. Before each search the command brings the search index
+Search the normalized entities of the captures: posts, messages, pages, files, mail. New in 0.2.
+Before each search the command brings the search index
 in the storage up to date with the finished captures: it adds new ones and drops deleted
 ones, so the first search after a large capture takes longer.
 
@@ -1126,8 +1122,8 @@ whose full-text table this SQLite cannot open (made by a newer SQLite) is built 
 
 ## maruvan reindex
 
-Build the catalog and the search index of the storage again from its folders. New in the
-development version of 0.2. The catalog `maruvan.db` lists the projects and captures
+Build the catalog and the search index of the storage again from its folders. New in 0.2.
+The catalog `maruvan.db` lists the projects and captures
 again from the project files and packages; its history of jobs and the annotations stay,
 and captures find their jobs again. Every search brings the index up to date by itself, so this is rarely
 needed: use it when the catalog or the results seem wrong, after a capture was changed by
@@ -1169,7 +1165,7 @@ Python lacks full-text search (the index is left for one that has it).
 ## maruvan plugins list
 
 List the installed plugins: strategies, detectors, normalizers and crawl hooks of Python
-packages, built-in ones included. New in the development version of 0.2.
+packages, built-in ones included. New in 0.2.
 
 ```bash
 maruvan plugins list
@@ -1197,7 +1193,7 @@ removing plugins from Maruvan (`plugins install`, `plugins remove`) is **Planned
 
 ## maruvan tools install
 
-Install Python tools into the managed tools folder. New in the development version of 0.2
+Install Python tools into the managed tools folder. New in 0.2
 (FR-TOOL-03, FR-TOOL-09).
 
 ```bash
@@ -1270,10 +1266,10 @@ with code 4 and the install hint.
 
 Run the MCP server for AI agents. Over stdio, an MCP client such as Claude Code starts the
 command and talks to it on stdin and stdout; over HTTP, the server listens on a loopback
-address until Ctrl+C and every request needs the token of the run. New in the development
-version of 0.2; needs
-the `mcp` extra (in a checkout, `uv sync` installs it; from PyPI
-`uv tool install "maruvan[mcp]>=0.2"` once 0.2 is released, **Planned (0.2)**). Tools,
+address until Ctrl+C and every request needs the token of the run. New in 0.2;
+needs
+the `mcp` extra (`uv tool install "maruvan[mcp]>=0.2"`; in a checkout, `uv sync` installs
+it). Tools,
 confirmation of captures and jobs: [MCP server](mcp.md).
 
 ```bash
@@ -1320,7 +1316,7 @@ maruvan auth login telegram --label main
 | `--url URL` | Page to open, such as the login page |
 | `--browser auto\|chrome\|msedge\|chromium` | Which browser to use (default `auto`: Chrome, then Edge, then Chromium for Playwright) |
 | `--timeout SECONDS` | Close the browser after this time; `0` means no limit (default 1800) |
-| `--strategy ID` | Keep the login to this strategy; repeat for several. By default any strategy that can use this kind (development version of 0.2) |
+| `--strategy ID` | Keep the login to this strategy; repeat for several. By default any strategy that can use this kind (since 0.2) |
 | `--json` | Machine-readable output |
 
 The browser login needs browser support: see
@@ -1353,19 +1349,19 @@ maruvan auth add cookies --label forum --file cookies.txt --host forum.example.o
 
 | Argument or option | Meaning |
 |---|---|
-| `KIND` | What to add: `app_password`, `api_key`, `client_cert` or `cookies` (development version of 0.2) |
+| `KIND` | What to add: `app_password`, `api_key`, `client_cert` or `cookies` (since 0.2) |
 | `--label NAME` | Name; projects refer to it as `KIND:NAME` (default `main`) |
 | `--cert FILE` | PEM certificate, with the chain if needed |
 | `--key FILE` | PEM private key, unless it is in the `--cert` file |
-| `--file FILE` | `cookies`: a `cookies.txt` file in the Netscape format, exported from a browser (development version of 0.2) |
+| `--file FILE` | `cookies`: a `cookies.txt` file in the Netscape format, exported from a browser (since 0.2) |
 | `--host HOST` | A site it may be sent to, or `*.example.org` for all subdomains; repeat for several. Required |
-| `--strategy ID` | Keep it to this strategy; repeat for several. By default any strategy that can use this kind (development version of 0.2) |
+| `--strategy ID` | Keep it to this strategy; repeat for several. By default any strategy that can use this kind (since 0.2) |
 | `--replace` | Replace an existing one with this name |
-| `--secret-stdin` | Read the secret from stdin, as one line, instead of asking: `LOGIN:PASSWORD`, the key or the passphrase (development version of 0.2) |
-| `--no-keyring` | Do not keep the secret in the keyring, and delete one kept there earlier (development version of 0.2) |
+| `--secret-stdin` | Read the secret from stdin, as one line, instead of asking: `LOGIN:PASSWORD`, the key or the passphrase (since 0.2) |
+| `--no-keyring` | Do not keep the secret in the keyring, and delete one kept there earlier (since 0.2) |
 | `--json` | Machine-readable output; `app_password` and `api_key` do not ask for the secret then |
 
-`app_password` and `api_key` (development version of 0.2, FR-AUTH-02, FR-AUTH-11) ask for the
+`app_password` and `api_key` (since 0.2, FR-AUTH-02, FR-AUTH-11) ask for the
 secret at the terminal, without showing it, and keep it in the
 [keyring of the system](../guides/logins-and-certificates.md#the-keyring-of-your-system).
 Without a terminal, with Enter instead of the secret, or on a computer without a keyring, only
@@ -1383,7 +1379,7 @@ of an encrypted key is asked for, checked and kept in the keyring; with `--no-ke
 only checked. If `MARUVAN_CRED_<NAME>` is set, the command takes the passphrase from there and
 does not save it.
 
-`cookies` (development version of 0.2, FR-AUTH-12) copies the cookies that go to the `--host`
+`cookies` (since 0.2, FR-AUTH-12) copies the cookies that go to the `--host`
 sites into such a folder and leaves the rest of the file out. The command never prints a cookie.
 In the `--json` document `cookies` is the number of cookies that are still valid, `expired` of
 those that are not, `ignored` of those of other sites, and `unreadable_lines` lists the lines

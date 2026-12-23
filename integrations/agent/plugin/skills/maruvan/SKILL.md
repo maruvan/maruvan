@@ -14,7 +14,7 @@ compatibility: >-
   the browser extra and an installed Chrome or Edge; WordPress through its REST API needs the
   wparc tool; Telegram through an account needs the telegram extra.
 metadata:
-  version: "0.2.0.dev0"
+  version: "0.2.0"
   describe-schema: "maruvan.describe/1"
   short-description: >-
     Archive websites, Telegram channels, wikis, cloud folders, files and mailboxes into

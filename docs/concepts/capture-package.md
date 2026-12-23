@@ -121,7 +121,7 @@ entity was built from.
 
 The file says what the version of Maruvan that made the capture read out of the source. A
 later version can build the entities again with
-[`maruvan normalize`](../reference/cli.md#maruvan-normalize) (development version of 0.2); they
+[`maruvan normalize`](../reference/cli.md#maruvan-normalize) (since 0.2); they
 are kept in the storage, outside the package, under the same ids.
 
 `maruvan export CAPTURE --format jsonl` writes them as a plain `.jsonl` file.
@@ -268,7 +268,7 @@ still finalized as a valid package. `bag-info.txt` says `Maruvan-Status: partial
 
 ## A finished package does not change
 
-Maruvan never writes to a finished capture. In the development version of 0.2 it also takes
+Maruvan never writes to a finished capture. Since 0.2 it also takes
 the write permission off the files of a package when a capture is finished or imported, so an
 editor or a script does not change them by accident. The folders stay writable, because a
 package has to move to the trash and with a renamed project. This is a guard against accidents

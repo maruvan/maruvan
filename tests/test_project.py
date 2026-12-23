@@ -120,6 +120,32 @@ def test_secrets_are_rejected() -> None:
     assert any("secrets are not allowed" in m for m in messages)
 
 
+@pytest.mark.parametrize(
+    ("option", "listed", "allowed"),
+    [
+        ("api_key: api_key:drive", "[api_key:drive]", True),
+        ("api_key: api_key:drive", "[]", False),
+        ("api_key: api_key:drive", "[api_key:other]", False),
+        ("api_key: AIzaSyExample", "[api_key:drive]", False),
+        ("token: api_key:drive", "[api_key:drive]", False),
+    ],
+)
+def test_fr_prj_04_an_option_may_name_a_listed_credential(
+    option: str, listed: str, allowed: bool
+) -> None:
+    text = (
+        MINIMAL + f"strategy:\n  id: cloud.gdrive.public\n  options:\n    {option}\n"
+        f"credentials: {listed}\n"
+    )
+    refused = any("secrets are not allowed" in message for message in errors(text))
+    assert refused is not allowed
+
+
+def test_a_reference_outside_the_options_is_still_a_secret() -> None:
+    text = MINIMAL + "x-a:\n  api_key: api_key:drive\ncredentials: [api_key:drive]\n"
+    assert any("secrets are not allowed" in message for message in errors(text))
+
+
 def test_unknown_strategy_is_a_warning() -> None:
     text = MINIMAL + "strategy:\n  id: cms.unknown.api\n"
     problems = validate_project(parse_project_text(text), {})

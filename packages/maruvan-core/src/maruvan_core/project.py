@@ -295,12 +295,27 @@ def _to_plain(
 
 def _check_secrets(project: ProjectFile) -> list[Problem]:
     problems: list[Problem] = []
+    listed = project.data.get("credentials")
+    references = {item for item in listed if isinstance(item, str)} if listed else set()
+
+    def is_reference(key: str, item: Any, path: PathKey) -> bool:
+        """A strategy option may name a listed credential of its kind: ``api_key: api_key:NAME``."""
+        return (
+            path[:2] == ("strategy", "options")
+            and isinstance(item, str)
+            and item in references
+            and item.partition(":")[0] == key.lower()
+        )
 
     def walk(value: Any, path: PathKey) -> None:
         if isinstance(value, dict):
             for key, item in value.items():
                 child = (*path, key)
-                if key.lower() in _SECRET_KEYS and item not in (None, "", [], {}):
+                if (
+                    key.lower() in _SECRET_KEYS
+                    and item not in (None, "", [], {})
+                    and not is_reference(key, item, path)
+                ):
                     line, column = project.position(child)
                     problems.append(
                         Problem(

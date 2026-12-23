@@ -26,8 +26,7 @@ Maruvan behaves like a careful visitor by default.
   page shows only a bot check (`cf-mitigated: challenge`), the run stops with exit code 7
   (`blocked`) instead of pushing harder. `web.site.http` is the exception for single URLs: it
   retries a 429 later, records the final answer and goes on with the crawl. When a site
-  refuses everything, the pages that opened before too, the crawl stops as well (development
-  version of 0.2).
+  refuses everything, the pages that opened before too, the crawl stops as well (since 0.2).
 - **Limits.** Crawling strategies stop at limits of pages, bytes, files and time
   (`max_pages`, `max_bytes`, `max_duration` and others), and `--dry-run` shows the plan and
   estimate before anything is downloaded.

@@ -562,6 +562,18 @@ def test_dry_run(tmp_path: Path, server: str) -> None:
 # --- API mode -------------------------------------------------------------------------
 
 
+def test_the_option_names_one_of_two_api_keys(tmp_path: Path, server: str, with_key: str) -> None:
+    """``api_key: api_key:NAME`` of a listed credential is a reference, not a secret (FR-PRJ-04)."""
+    project = write_project(
+        tmp_path,
+        options="    api_key: api_key:google\n",
+        credentials=with_key + "  - api_key:other\n",
+    )
+    result = run(project, tmp_path / "storage")
+    assert result.manifest is not None, result.message
+    assert result.manifest["coverage"]["mode"] == "api_key"
+
+
 def test_folder_with_an_api_key(
     tmp_path: Path, server: str, config: DriveConfig, with_key: str
 ) -> None:

@@ -20,7 +20,7 @@ anyio                      MIT
 attrs                      MIT
 certifi                    MPL-2.0
 cffi                       MIT-0
-click                      BSD-3-Clause                mcp
+click                      BSD-3-Clause
 colorama                   BSD-3-Clause                Windows
 cryptography               Apache-2.0 OR BSD-3-Clause
 greenlet                   MIT AND PSF-2.0             browser

@@ -10,6 +10,20 @@ or cookie, and do not type one anywhere: not into a browser window, not into a p
 into `--set`, not into an environment variable, not into a URL. If the user pastes a secret
 into the chat, do not use it or repeat it, and tell them to log in themselves instead.
 
+The order of work is the same for every kind:
+
+1. Choose a NAME and give the user the command that adds the credential, with that NAME. Say in
+   the same message that the project refers to it as `kind:NAME` in `credentials`, so nothing
+   secret goes into the project.
+2. Write the project with that reference while the user runs the command, unless they still have
+   to choose something that changes it.
+3. When they say it is done, check it with `maruvan auth list --json`, then make the dry run and
+   show the plan.
+
+An address without a path, like `https://portal.example.org`, means the whole site when the user
+names no part of it. Do not ask which part they want, even though detection cannot see a site
+behind a login: write the project for the site, set limits and say so in the plan.
+
 ## Browser login (sites behind the user's own account)
 
 For `web.page.browser`, the user logs in once in a visible browser with a separate profile:
@@ -96,7 +110,9 @@ maruvan auth add client_cert --label NAME --cert CERT.pem --key KEY.pem --host p
 ```
 
 The user runs it: an encrypted key asks for its passphrase, which goes to the keyring of the
-operating system. The project lists `client_cert:NAME` in `credentials`.
+operating system. The project lists `client_cert:NAME` in `credentials`. Detection runs without
+the certificate, so the portal comes back as refused or unreachable, with no candidates: write
+the project by hand from [../examples/projects/website.yaml](../examples/projects/website.yaml).
 
 ## WordPress application passwords
 

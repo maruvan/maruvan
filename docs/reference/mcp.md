@@ -7,16 +7,12 @@ lets an AI agent without a command line archive resources through Maruvan: detec
 create a project, make a dry run, run the capture after the user confirms it, then verify
 and export it. The design is in [ADR-0028](../adr/0028-mcp-server.md) (in Russian).
 
-New in the development version of 0.2; not in the 0.1 releases. See the
-[roadmap](../roadmap.md).
+New in 0.2; not in the 0.1 releases.
 
 ## Install and start
 
-The server needs Maruvan 0.2 with the `mcp` extra, which installs the official MCP Python
-SDK. Until 0.2 is released, use it from a checkout: `uv sync` installs the extra, and
-`uv run maruvan mcp` starts the server (see below). From 0.2 on, PyPI has it
-(**Planned (0.2)**; `uv tool install "maruvan[mcp]"` today gets 0.1, which has no MCP
-server):
+The server needs Maruvan 0.2 or newer with the `mcp` extra, which installs the official MCP
+Python SDK:
 
 ```bash
 uv tool install "maruvan[mcp]>=0.2"
@@ -39,7 +35,7 @@ Or write `.mcp.json` by hand:
 }
 ```
 
-In a checkout, use `uv run maruvan mcp` as the command. Other clients take the same command
+In a checkout, `uv sync` installs the extra; use `uv run maruvan mcp` as the command. Other clients take the same command
 and arguments; settings for Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini
 CLI and others are in [connect Maruvan to AI agents](../guides/ai-agents.md#connect-the-mcp-server). The [Claude Code plugin](../../integrations/agent/plugin/README.md) adds the
 server together with the skill and the `/maruvan:archive` command.
@@ -205,7 +201,10 @@ asks the user again but needs no new dry run.
 A capture stopped by a limit (`max_pages`, `max_files`, `max_bytes`, `max_duration` and
 the like) ends as `partial` (exit code 3) and is not continued. The next run, even with a
 higher limit, starts a new capture from the first page; the question to the user says so.
-Only a cancelled or interrupted capture of a resumable strategy continues.
+The exception is a crawl of `web.site.http` with
+[`continue_partial`](../guides/large-captures.md) in its project: the new capture copies what
+the stopped one saved and downloads the rest. A cancelled or interrupted capture of a
+resumable strategy continues.
 
 ## Jobs
 
@@ -240,7 +239,7 @@ applies the same rate limits, `robots.txt` policy and secret masking as the comm
 - One run per project of a collection at a time: `run_project` of a project that is
   queued or running gets exit code 6.
 
-Jobs live in the catalog of the storage (development version of 0.2), so `list_jobs` and
+Jobs live in the catalog of the storage (since 0.2), so `list_jobs` and
 `job_status` show them after the server has ended, and `maruvan jobs list`, `jobs watch`
 and `jobs cancel` reach them from a terminal. Over stdio, when the client closes the
 connection, the server cancels its captures; over HTTP, they live until the server stops,

@@ -101,7 +101,7 @@ Only `web.page.browser` uses browser profiles. To crawl a whole site with a logi
 
 A whole forum, a private wiki or a file for members needs a login too, and `web.site.http`,
 `file.http` and the wiki strategies do not open a browser. They can use the cookies of a login
-you already have in your own browser (development version of 0.2, FR-AUTH-12).
+you already have in your own browser (since 0.2, FR-AUTH-12).
 
 1. Log in to the site in your browser, best with a separate account made for archiving that
    can only read.
@@ -166,8 +166,8 @@ The pair is checked and copied into the credentials folder. The certificate is s
 its hosts, even if another server asks for it.
 
 For an encrypted key the command asks for its passphrase, checks the key and keeps the
-passphrase in [the keyring of your system](#the-keyring-of-your-system) (development version
-of 0.2). With `--no-keyring` it only checks the key, and you set
+passphrase in [the keyring of your system](#the-keyring-of-your-system) (since 0.2).
+With `--no-keyring` it only checks the key, and you set
 [a variable](#without-the-keyring) for each run.
 
 List the certificate in the project:
@@ -277,7 +277,7 @@ When a run finds no key, it exits with code 4 and prints the command.
 ## The keyring of your system
 
 `maruvan auth add` keeps an application password, an API key and the passphrase of a
-certificate key in the keyring of the operating system (development version of 0.2): the
+certificate key in the keyring of the operating system (since 0.2): the
 Keychain on macOS, the Credential Manager on Windows, the Secret Service (GNOME Keyring,
 KeePassXC) or KWallet on Linux. The entry is named `maruvan/app_password:blog`. The credentials
 folder has only a reference to it, with the sites and dates.
@@ -310,8 +310,8 @@ the passphrase of a certificate key). These variables win over the keyring.
 
 ## Where a secret may go
 
-An application password or an API key is sent only to the sites you named (development
-version of 0.2). Do it once for each secret:
+An application password or an API key is sent only to the sites you named (since 0.2).
+Do it once for each secret:
 
 ```bash
 maruvan auth add app_password --label blog --host blog.example.org

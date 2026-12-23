@@ -18,9 +18,9 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 
 | Способ | Что получает агент | Где работает | Релиз |
 |---|---|---|---|
-| [Скилл](#установка-скилла) и CLI | Инструкции в формате [Agent Skills](https://agentskills.io/); агент запускает команды `maruvan` в оболочке и читает их вывод `--json` | Агенты с оболочкой на вашем компьютере: Claude Code, Codex, Kimi Code, ZCode, Gemini CLI и другие; [Claude.ai](#claudeai) в своей песочнице | 0.1; Claude.ai: версия 0.2 в разработке |
-| [MCP-сервер](#подключение-mcp-сервера) | Инструменты: `describe`, `detect`, `create_project`, `run_project`, `job_status`, `search` и [другие](../reference/mcp.md#инструменты). Сервер следит за порядком шагов и сам спрашивает вас перед снимком | MCP-клиенты, которые запускают локальные серверы: Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI, Cursor и другие | Версия 0.2 в разработке |
-| [Плагин Claude Code](#claude-code) | Скилл, MCP-сервер и команды `/maruvan:archive`, `/maruvan:archive-status` и `/maruvan:archive-search` одной установкой | Claude Code | Версия 0.2 в разработке |
+| [Скилл](#установка-скилла) и CLI | Инструкции в формате [Agent Skills](https://agentskills.io/); агент запускает команды `maruvan` в оболочке и читает их вывод `--json` | Агенты с оболочкой на вашем компьютере: Claude Code, Codex, Kimi Code, ZCode, Gemini CLI и другие; [Claude.ai](#claudeai) в своей песочнице | 0.1; Claude.ai: 0.2 |
+| [MCP-сервер](#подключение-mcp-сервера) | Инструменты: `describe`, `detect`, `create_project`, `run_project`, `job_status`, `search` и [другие](../reference/mcp.md#инструменты). Сервер следит за порядком шагов и сам спрашивает вас перед снимком | MCP-клиенты, которые запускают локальные серверы: Claude Code, Claude Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI, Cursor и другие | 0.2 |
+| [Плагин Claude Code](#claude-code) | Скилл, MCP-сервер и команды `/maruvan:archive`, `/maruvan:archive-status` и `/maruvan:archive-search` одной установкой | Claude Code | 0.2 |
 
 Что выбрать:
 
@@ -46,28 +46,16 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 
 ## Перед началом
 
-1. **Установите Maruvan.** Скилл работает с Maruvan 0.1 из PyPI, см.
-   [установку](../getting-started/installation.md). MCP-серверу и плагину нужна версия
-   0.2 в разработке, её пока нет на PyPI. Возьмите её из рабочей копии репозитория:
-
-   ```bash
-   git clone https://github.com/maruvan/maruvan.git
-   ```
-
-   ```bash
-   cd maruvan
-   ```
-
-   ```bash
-   uv sync
-   ```
-
-   `uv sync` ставит Maruvan с дополнением `mcp` в папку `.venv/` рабочей копии. С версии
-   0.2 она будет на PyPI (**Planned (0.2)**):
+1. **Установите Maruvan** 0.2 или новее с дополнением `mcp`, которое нужно MCP-серверу
+   и плагину:
 
    ```bash
    uv tool install "maruvan[mcp]>=0.2"
    ```
+
+   Одному скиллу дополнение не нужно. Другие способы — на странице
+   [Установка](../getting-started/installation.md); в рабочей копии `uv sync` ставит Maruvan
+   с дополнением в папку `.venv/`.
 
 2. **Узнайте полный путь к программе.** Десктопные приложения и многие агенты запускают
    MCP-серверы без профиля вашей оболочки, поэтому просто `maruvan` часто не находится.
@@ -102,10 +90,10 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 параметры скилл берёт из `maruvan describe --json` вашей установки, поэтому он не
 устаревает, когда меняются стратегии.
 
-Берите скилл той же версии, что и CLI. Для Maruvan 0.1.2 возьмите его тег:
+Берите скилл той же версии, что и CLI. Для Maruvan 0.2.0 возьмите его тег:
 
 ```bash
-git clone --depth 1 --branch v0.1.2 https://github.com/maruvan/maruvan.git maruvan-0.1.2
+git clone --depth 1 --branch v0.2.0 https://github.com/maruvan/maruvan.git maruvan-0.2.0
 ```
 
 Скилл другой версии тоже работает: он сверяет свою версию с `maruvan describe --json`,
@@ -165,8 +153,9 @@ uv run python scripts/build_skill_archive.py
 ```
 
 Он пишет `build/maruvan-skill-ВЕРСИЯ.zip`. В архиве те же файлы, что в папке, но описание
-короче: Claude.ai принимает до 200 символов. Архивы в выпусках на GitHub —
-**Planned (0.2)**.
+короче: Claude.ai принимает до 200 символов. К [выпускам на
+GitHub](https://github.com/maruvan/maruvan/releases) приложен архив их версии, начиная
+с 0.2.0.
 
 1. Включите в Claude.ai выполнение кода и доступ к сети: Settings, Capabilities. На
    тарифах Team и Enterprise их задаёт владелец организации. С доступом только
@@ -262,18 +251,12 @@ claude mcp add-json maruvan '{"type": "http", "url": "http://127.0.0.1:6786/mcp"
 
 ### Claude Code
 
-Плагин приносит скилл, MCP-сервер и три команды. Ему нужна версия 0.2 в разработке на
-`PATH`. В корне рабочей копии после `uv sync` активируйте её окружение, чтобы первым на
-`PATH` был её `maruvan`:
+Плагин приносит скилл, MCP-сервер и три команды. Ему нужен Maruvan 0.2 или
+новее с дополнением `mcp` на `PATH`. Установите плагин из каталога, в Claude Code:
 
-```bash
-. .venv/bin/activate
-```
-
-Затем запустите Claude Code с плагином из той же оболочки:
-
-```bash
-claude --plugin-dir integrations/agent/plugin
+```text
+/plugin marketplace add maruvan/maruvan
+/plugin install maruvan@maruvan
 ```
 
 - `/maruvan:archive URL` проходит путь от ссылки до проверенного снимка и сводки с путём
@@ -282,8 +265,7 @@ claude --plugin-dir integrations/agent/plugin
   читает.
 - `/maruvan:archive-search QUERY` ищет по вашим снимкам. Только читает.
 
-Установка плагина из каталога (`/plugin marketplace add maruvan/maruvan`, затем
-`/plugin install maruvan@maruvan`) — **Planned (0.2)**. См.
+Как попробовать плагин из рабочей копии, написано в
 [README плагина](../../../integrations/agent/plugin/README.md).
 
 Чтобы добавить только MCP-сервер, для всех ваших проектов:
@@ -562,7 +544,7 @@ Claude Code работает с их моделями. Maruvan не зависи
 | Проблема | Причина и решение |
 |---|---|
 | Клиент не может запустить сервер: `ENOENT`, `command not found`, `spawn maruvan` | Клиент не видит ваш `PATH`. Укажите в `command` полный путь к `maruvan` |
-| Сервер сразу завершается с кодом 4 и говорит, как поставить дополнение `mcp` | Maruvan установлен без дополнения `mcp` или это версия 0.1. Возьмите версию 0.2 в разработке из рабочей копии |
+| Сервер сразу завершается с кодом 4 и говорит, как поставить дополнение `mcp` | Maruvan установлен без дополнения `mcp` или это версия 0.1. Установите 0.2 или новее: `uv tool install "maruvan[mcp]>=0.2"` |
 | Инструменты Maruvan не появляются | Начните новую сессию или перезапустите приложение. Проверьте сервер: `/mcp` в Claude Code и Kimi Code, `/reload` в ZCode, `mcode mcp tools maruvan` в MiniMax Code |
 | `run_project` отклонён с кодом 2: клиент «cannot ask the user» | Сервер запущен с `--require-elicitation` в клиенте без elicitation. Уберите флаг или запустите снимок командой `maruvan run` в терминале |
 | `run_project` отклонён: размер неизвестен или выше порога | У клиента нет elicitation. Задайте `max_bytes` в проекте и сделайте новый пробный запуск или запустите снимок в терминале |

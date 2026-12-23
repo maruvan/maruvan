@@ -72,7 +72,7 @@ may be added; ignore the ones you do not know.
 | `awaiting_input` | User input is needed. Reserved for interactive logins | `message` |
 | `state` | The job changed state | `state` (required): `queued`, `running`, `paused`, `waiting`, `awaiting_input`, `completed`, `partial`, `failed`, `cancelled` |
 | `log` | A log record: `info` milestones, `debug` details. A closed WARC segment comes as a `log` event with `data.warc_segment` (path, size, sha256) | `level`, `message`, `data` |
-| `finished` | The run ended. After an error, `data.error_class` names its [class](#classes-of-errors) (development version of 0.2) | `exit_code` (required), `state` |
+| `finished` | The run ended. After an error, `data.error_class` names its [class](#classes-of-errors) (since 0.2) | `exit_code` (required), `state` |
 
 ### The job log in the package
 
@@ -111,7 +111,7 @@ values are defined in `maruvan_core.exitcodes.ExitCode`.
 ### Classes of errors
 
 A run that ends with an error also names its class, because one exit code covers several
-causes (development version of 0.2, FR-JOB-15). It is `error_class` in the result of
+causes (since 0.2, FR-JOB-15). It is `error_class` in the result of
 `maruvan run --json`, `data.error_class` in the `finished` event and `error.class` of a job
 in `maruvan jobs show --json`:
 

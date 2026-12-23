@@ -26,7 +26,7 @@ exports to WACZ without repacking.
 | Content appears only after scripts run, or on scroll | `web.page.browser` |
 | You need a screenshot or a PDF of the page | `web.page.browser` |
 | The page needs your login | `web.page.browser` with a [browser profile](logins-and-certificates.md) |
-| A whole site needs your login, such as a forum | `web.site.http` with [the cookies of your login](logins-and-certificates.md#cookies-from-your-browser) (development version of 0.2) |
+| A whole site needs your login, such as a forum | `web.site.http` with [the cookies of your login](logins-and-certificates.md#cookies-from-your-browser) (since 0.2) |
 | The posts, pages and comments of a WordPress site as data | `cms.wordpress.api` |
 
 For a link to a site, detection offers `web.site.http`. For a link to a single page, both
@@ -273,7 +273,7 @@ See [the capture package](../concepts/capture-package.md) and [export](export.md
   pages.
 - It does not fill in login forms. With a login it works through
   [the cookies of your browser](logins-and-certificates.md#cookies-from-your-browser)
-  (development version of 0.2) or a
+  (since 0.2) or a
   [client certificate](logins-and-certificates.md#client-certificates).
 - Defaults stop a crawl at 10,000 pages, 5 GB or 12 hours (`max_pages`, `max_bytes`,
   `max_duration`). A crawl stopped by a limit is finished as `partial`, exit code 3. With
@@ -338,7 +338,7 @@ A proxy URL with a password does not go into the project: it gets
 [Through a proxy](../reference/cli.md#through-a-proxy).
 
 A capture that meets such a refusal stops with exit code 7 and a message that suggests a
-proxy, instead of saving "access denied" pages (development version of 0.2). A site refuses
+proxy, instead of saving "access denied" pages (since 0.2). A site refuses
 you when:
 
 - the first page answers 403 or 451, or `robots.txt` does. Nothing is saved. When only
