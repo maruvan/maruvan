@@ -30,6 +30,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from .package import is_companion
+from .web import surt
 
 INDEX = "indexes/index.cdxj"
 PAGES = "pages/pages.jsonl"
@@ -153,6 +154,53 @@ def search_pages(web: Path, query: str = "", *, offset: int = 0, limit: int = 50
             return {"pages": pages, "more": True}
         pages.append({"url": url, "title": title, "ts": _timestamp(page.get("ts"))})
     return {"pages": pages, "more": False}
+
+
+def other_scheme(web: Path, url: str) -> str | None:
+    """The same URL with ``http`` for ``https``, or the other way round, when only that one
+    is saved. Pages of a site that has both link to both, and a crawl may have only one."""
+    scheme, separator, rest = url.partition("://")
+    other = {"http": "https", "https": "http"}.get(scheme)
+    index = web / INDEX
+    if other is None or not index.is_file():
+        return None
+    try:
+        key = surt(url)
+    except ValueError:  # not an address
+        return None
+    twin = f"{other}{separator}{rest}"
+    found = {entry.get("url") for entry in _index_entries(index, key)}
+    return twin if twin in found and url not in found else None
+
+
+def _index_entries(index: Path, key: str) -> Iterator[dict[str, Any]]:
+    """The records of a key, found by halving the file: its lines are in order."""
+    wanted = f"{key} ".encode()
+    with index.open("rb") as file:
+
+        def line_after(position: int) -> bytes:
+            file.seek(position)
+            if position:
+                file.readline()
+            return file.readline()
+
+        low, high = 0, index.stat().st_size
+        while low < high:
+            middle = (low + high) // 2
+            line = line_after(middle)
+            if line and line < wanted:
+                low = middle + 1
+            else:
+                high = middle
+        line = line_after(low)
+        while line.startswith(wanted):
+            try:
+                entry = json.loads(line.split(b" ", 2)[2])
+            except (IndexError, ValueError):
+                entry = None
+            if isinstance(entry, dict):
+                yield entry
+            line = file.readline()
 
 
 # --- forms of a large site ------------------------------------------------------------------

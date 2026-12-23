@@ -323,8 +323,10 @@ on 127.0.0.1 (`server.py`: `Host`, `Origin`, a secret in the path, ranges, one C
 answer). `ReplayServer` is the origin of the saved content: `wacz.py` gives `data/web` as a WACZ
 made on the fly (`VirtualWacz`; a large index in blocks and extra pages in a temporary folder),
 and `worker.js` loads the unmodified wabac.js and adds the CSP to what it answers, because saved
-pages share its origin. Other captures go through `LiveView` of `view.py`, page by page, in the
-language of the user (`view_texts.py`) and in local time; an exported view is English and UTC.
+pages share its origin. What wabac.js does not find it asks for at `replay/saved`:
+`other_scheme` of `wacz.py` looks in the index for the same URL under `http` or `https`. Other
+captures go through `LiveView` of `view.py`, page by page, in the language of the user
+(`view_texts.py`) and in local time; an exported view is English and UTC.
 `ShellServer` is the page around it (`shell.js`, `shell.css`, `texts.py` in ru and en) and never
 gets saved HTML. `tests/test_view.py` attacks it in a real browser (AC-21).
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real

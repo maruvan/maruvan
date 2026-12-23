@@ -34,7 +34,7 @@ from ..errors import AccessDenied, UsageError
 from ..export import MANIFEST, has_web, write_wacz
 from ..view import LiveView
 from ..view_texts import Language, local_time
-from ..wacz import VirtualWacz, main_page, search_pages
+from ..wacz import VirtualWacz, main_page, other_scheme, search_pages
 from ..warc import mask_url
 from .server import Answer, LocalServer, Request
 from .texts import TEXTS
@@ -141,6 +141,11 @@ class ReplayServer(LocalServer):
         if request.path == "replay/wabac.js" and not request.service_worker:
             # only a part of our worker: a saved page must not start it without the policy
             return Answer(self.assets / "sw.js", script)
+        if request.path == "replay/saved":
+            # worker.js asks about an address that wabac.js did not find
+            url = parse_qs(request.query).get("url", [""])[0]
+            saved = other_scheme(self.capture / "data" / "web", url)
+            return Answer(json.dumps({"url": saved}), "application/json")
         if request.path == self.wacz_name:
             return self._wacz(request, self.wacz)
         return None
