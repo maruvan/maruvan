@@ -8,11 +8,12 @@ line and AI agents first, the graphical interface later, one finished subject pe
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-23, release `0.2.0`.
+Last updated: 2026-12-24, release `0.3.0`.
 
 ## Built so far
 
-Release 0.2.0 (2026-12-23, see the [changelog](../CHANGELOG.md)). What it added is under
+Release 0.3.0 (2026-12-24, see the [changelog](../CHANGELOG.md)). What it added is under
+[0.3](#03--an-interface-to-save-and-view), what 0.2 added under
 [0.2](#02--agents-and-the-archive); this is what the 0.1 releases brought:
 
 - **CLI**: `version`, `describe`, `detect`, `project new|validate|export|import`, `run`,
@@ -190,14 +191,18 @@ Released as 0.2.0 on 2026-12-23. New since 0.1:
 
 ## 0.3 — an interface to save and view
 
-From here on every release has one subject and finishes it. The order after 0.4 may change.
+Released as 0.3.0 on 2026-12-24. From here on every release has one subject and finishes it; the
+order after 0.4 may change.
 
 - `maruvan serve` opens a page in your browser, on your own computer: paste a link, choose a
-  strategy, watch the capture, find it in the library and open it.
+  strategy, watch the capture, find it in the library and open it. See
+  [The interface in the browser](guides/interface.md).
 - A saved site opens as a site, in the bundled ReplayWeb.page; the other captures open in the
   static view of `maruvan export --format html`.
-- `maruvan view` opens one capture from the command line.
+- `maruvan view` opens one capture from the command line. See
+  [View a capture](guides/export.md#view-a-capture).
 - The agent skill saves the **sources of a text** as one collection, with a citation for each.
+  See [Save the sources of a text](guides/automation-and-agents.md#save-the-sources-of-a-text).
 - English and Russian, usable from the keyboard, no requests to other hosts.
 
 ## 0.4 — viewers and search

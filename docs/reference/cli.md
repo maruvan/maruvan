@@ -549,7 +549,7 @@ than 30 days. With `--exit-when-idle` the worker waits for the check to end.
 ## maruvan serve
 
 Open the interface in your browser, on this computer only: save a link, follow the capture, open
-it. How to use it: [The interface in the browser](../guides/interface.md). New in 0.3
+it. How to use it: [The interface in the browser](../guides/interface.md). New in 0.3.
 
 ```bash
 maruvan serve
@@ -563,7 +563,7 @@ maruvan serve --port 8730 --no-open
 | `--verify-every DAYS` | As in `maruvan worker`: check captures that were not checked for this many days (default 30); `0` turns the integrity checks off |
 | `--open` / `--no-open` | Open the address in the default browser (the default), or only print it |
 | `--storage DIR` | Storage root. A folder that is missing or empty becomes a storage |
-| `--json` | One line when the server is ready: `url`, `storage`, `opened`, `pid` |
+| `--json` | One line when the server is ready: `url`, `storage`, `opened`, `pid`, and `log`, the path of the log file (`null` when it cannot be written) |
 
 The command runs until Ctrl+C. It also runs the queued jobs, as
 [`maruvan worker`](#maruvan-worker) does, each as a process of its own, so a capture that
@@ -581,6 +581,9 @@ captures: see [View a capture](../guides/export.md#view-a-capture).
 Ctrl+C, SIGTERM or closing the terminal window stops the captures and puts their jobs back in
 the queue: the next `maruvan serve` or `maruvan worker` goes on with them. A second Ctrl+C
 kills them. When the disk of the storage goes away, the server stays and waits for it.
+
+Errors, warnings and the jobs that the server ran are in a
+[log file](storage-and-environment.md#log-folder), also after the terminal is closed.
 
 Exit codes: 0 after Ctrl+C, 6 when the port is taken or the folder has other files and is not
 a storage, 8 when the storage is away.
@@ -938,7 +941,7 @@ data of other people. What each format holds: [Export](../guides/export.md).
 
 ## maruvan view
 
-Look at a capture in your browser, without a network. New in 0.3
+Look at a capture in your browser, without a network. New in 0.3.
 
 ```bash
 maruvan view example-org

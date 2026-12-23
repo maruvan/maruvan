@@ -21,7 +21,7 @@ Use only the reading tools of the `maruvan` MCP server of this plugin
 their language.
 
 If these tools are not available, the server did not start: tell the user that the plugin
-needs Maruvan 0.2 or newer with its MCP extra (`uv tool install "maruvan[mcp]>=0.2"`) and
+needs Maruvan 0.3 or newer with its MCP extra (`uv tool install "maruvan[mcp]>=0.3"`) and
 stop.
 
 1. **Make the query** from the user's words. Keep the words as the user wrote them: the

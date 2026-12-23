@@ -2,17 +2,18 @@
 
 Command line tool of Maruvan: save websites, WordPress sites, Telegram channels, wikis, FTP
 servers, S3 buckets, Nextcloud shares, Yandex Disk and Google Drive folders, mail and Google
-Takeout exports into open formats (WARC/WACZ, BagIt, JSON Lines). Commands: `version`,
-`describe`, `detect`, `project new|validate|export|import`, `run` with 18 built-in
-strategies, `captures list|show|queue`, `verify`, `export` (WACZ, BagIt ZIP, JSON Lines,
-CSV and a static HTML view), `auth login|add|list|logout` and `tools status`.
+Takeout exports into open formats (WARC/WACZ, BagIt, JSON Lines), with 18 built-in strategies.
+Work in a browser window with `maruvan serve`, or with the commands: `detect`, `project new`,
+`run`, `view`, `search`, `verify`, `export` (WACZ, BagIt ZIP, JSON Lines, CSV and a static HTML
+view), `cite` and [others](https://github.com/maruvan/maruvan/blob/main/docs/reference/cli.md).
 
 ```bash
 uv tool install maruvan
 ```
 
-Extras: `maruvan[browser]` for browser recording (Playwright), `maruvan[telegram]` for
-Telegram with an account (Telethon).
+Extras: `maruvan[view]` replays saved websites (ReplayWeb.page, under AGPL-3.0-or-later),
+`maruvan[browser]` records pages in a browser (Playwright), `maruvan[telegram]` reads Telegram
+with an account (Telethon), `maruvan[mcp]` is the MCP server for AI agents.
 
 Documentation: [docs/README.md](https://github.com/maruvan/maruvan/blob/main/docs/README.md).
 

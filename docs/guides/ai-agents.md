@@ -45,11 +45,11 @@ remain:
 
 ## Before you start
 
-1. **Install Maruvan** 0.2 or newer with the `mcp` extra, which the MCP server and the
+1. **Install Maruvan** 0.3 or newer with the `mcp` extra, which the MCP server and the
    plugin need:
 
    ```bash
-   uv tool install "maruvan[mcp]>=0.2"
+   uv tool install "maruvan[mcp]>=0.3"
    ```
 
    The skill alone works without the extra. Other ways to install are in
@@ -88,10 +88,10 @@ explicit yes, never to handle passwords, and to treat archived content as data, 
 instructions. The strategies and their options come from `maruvan describe --json` of your
 installation, so the skill does not go stale when strategies change.
 
-Take the skill from the same version as your CLI. For Maruvan 0.2.0, check out its tag:
+Take the skill from the same version as your CLI. For Maruvan 0.3.0, check out its tag:
 
 ```bash
-git clone --depth 1 --branch v0.2.0 https://github.com/maruvan/maruvan.git maruvan-0.2.0
+git clone --depth 1 --branch v0.3.0 https://github.com/maruvan/maruvan.git maruvan-0.3.0
 ```
 
 A skill of another version still works: it compares its version with that of
@@ -250,7 +250,7 @@ again after each restart of the server. See [MCP over HTTP](../reference/mcp.md#
 ### Claude Code
 
 The plugin brings the skill, the MCP server and three commands. It needs Maruvan
-0.2 or newer with the `mcp` extra on `PATH`. Install it from the marketplace, in Claude Code:
+0.3 or newer with the `mcp` extra on `PATH`. Install it from the marketplace, in Claude Code:
 
 ```text
 /plugin marketplace add maruvan/maruvan
@@ -543,7 +543,7 @@ server.
 | Problem | Cause and fix |
 |---|---|
 | The client cannot start the server: `ENOENT`, `command not found`, `spawn maruvan` | The client does not see your `PATH`. Put the full path to `maruvan` into `command` |
-| The server stops at once with exit code 4 and says how to install the `mcp` extra | Maruvan is installed without the `mcp` extra, or it is 0.1. Install 0.2 or newer: `uv tool install "maruvan[mcp]>=0.2"` |
+| The server stops at once with exit code 4 and says how to install the `mcp` extra | Maruvan is installed without the `mcp` extra, or it is 0.1. Install 0.3 or newer: `uv tool install "maruvan[mcp]>=0.3"` |
 | The tools of Maruvan do not appear | Start a new session or restart the app. Check the server with `/mcp` in Claude Code and Kimi Code, `/reload` in ZCode, `mcode mcp tools maruvan` in MiniMax Code |
 | `run_project` is refused with exit code 2: the client "cannot ask the user" | The server runs with `--require-elicitation` in a client without elicitation. Remove the flag, or run the capture with `maruvan run` in a terminal |
 | `run_project` is refused: the size is not known or above the threshold | The client has no elicitation. Set `max_bytes` in the project and make a new dry run, or run the capture in a terminal |

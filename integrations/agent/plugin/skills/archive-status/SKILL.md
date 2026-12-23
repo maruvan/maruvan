@@ -25,7 +25,7 @@ Use only the reading tools of the `maruvan` MCP server of this plugin
 their language, briefly.
 
 If these tools are not available, the server did not start: tell the user that the plugin
-needs Maruvan 0.2 or newer with its MCP extra (`uv tool install "maruvan[mcp]"`) and stop.
+needs Maruvan 0.3 or newer with its MCP extra (`uv tool install "maruvan[mcp]"`) and stop.
 
 **Without a project name:**
 

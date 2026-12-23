@@ -30,6 +30,7 @@ from browser_fixture import browser_available, open_browser
 from http_server import FILE_BODY, serve
 from maruvan_cli import serve as serve_module
 from maruvan_cli.app import app
+from maruvan_cli.logfile import logging_to_file
 from maruvan_cli.serve import Interface
 from maruvan_cli.serve import detections as detections_module
 from maruvan_cli.serve import events as events_module
@@ -1064,6 +1065,30 @@ def test_nfr_perf_01_serve_starts_fast_and_its_jobs_survive_a_stop(
     with Catalog.open(storage) as catalog:
         (job,) = list_jobs(catalog)
     assert job["state"] == "queued" and job["attempts"] == 0
+    # NFR-MAINT-07: the log tells what the server did, and has no key to it
+    log = Path(document["log"]).read_text(encoding="utf-8")
+    lines = [json.loads(line) for line in log.splitlines()]
+    assert [line["message"] for line in lines] == [
+        "the interface started", "a job started", "a job ended", "the interface stopped",
+    ]  # fmt: skip
+    assert lines[0]["data"]["storage"] == str(storage)
+    assert lines[1]["data"]["job_id"] == job_id and lines[2]["data"]["state"] == "queued"
+    assert parts.fragment.removeprefix("token=") not in log
+
+
+def test_nfr_maint_07_an_unexpected_error_is_in_the_log(
+    interface: Interface, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the shelf broke")
+
+    monkeypatch.setattr("maruvan_cli.serve.api.list_collections", broken)
+    with logging_to_file() as path:
+        status, document = ask(interface, "GET", "/collections")
+    assert status == 500 and path is not None
+    message = document["error"]["message"]
+    assert "RuntimeError" in message and str(path) in message and "shelf" not in message
+    assert "the shelf broke" in path.read_text(encoding="utf-8")
 
 
 def fill(storage: Path, count: int) -> None:

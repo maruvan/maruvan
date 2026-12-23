@@ -116,7 +116,13 @@ Do these steps in one pull request from `main`.
    uvx pip-audit --requirement /tmp/maruvan-requirements.txt --require-hashes --disable-pip
    ```
 
-   It must report no known vulnerabilities. A vulnerable dependency is updated (then run
+   The pages of the interface have npm packages of their own:
+
+   ```bash
+   (cd ui && npm audit)
+   ```
+
+   Both must report no known vulnerabilities. A vulnerable dependency is updated (then run
    `uv lock` and the license check again) or, when no fix exists, the release notes say
    why it does not affect Maruvan.
 

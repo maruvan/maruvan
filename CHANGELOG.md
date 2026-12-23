@@ -8,6 +8,11 @@ with one version.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+An interface in the browser of your own computer: from a link to a capture that you can open,
+without commands.
+
 ### Added
 
 - **`maruvan view`** (FR-EXP-11, ADR-0038): opens a capture in the browser, on this computer,
@@ -20,7 +25,6 @@ with one version.
 - **`maruvan-replay`**, a fifth package, holds ReplayWeb.page 2.5.8 as its authors publish it,
   under AGPL-3.0-or-later. The extra `maruvan[view]` installs it; the other packages stay under
   MIT OR Apache-2.0 and do not need it.
-
 - **`maruvan serve`** (FR-UI-05, FR-PRJ-07, ADR-0039): the server of the interface, on this
   computer only. It recognizes links, saves projects, runs the queue as `maruvan worker` does,
   tells live what happens to every job of the storage, and opens captures on an address of
@@ -33,6 +37,9 @@ with one version.
 - A capture that stopped at a limit goes on from the page of the job with a higher limit, which is
   written into the project (FR-JOB-16).
 - `language` and `theme` in the settings file, written by the interface (FR-UI-06, FR-UI-07).
+- A **log file** of `maruvan serve` (NFR-MAINT-07): JSON Lines with levels in the log folder of
+  the user, rotated at 1 MB, with the jobs, warnings and errors of the server and without
+  requests or secrets. A message about an unexpected error names it.
 - **The sources of a text** (FR-AGT-09): the skill saves the addresses a text refers to as one
   collection and gives each its capture and its citation line. `maruvan project new
   --from-file LIST --scope page` saves only what is at each address, never the site around it,
@@ -521,7 +528,8 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/maruvan/maruvan/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/maruvan/maruvan/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/maruvan/maruvan/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/maruvan/maruvan/releases/tag/v0.1.1

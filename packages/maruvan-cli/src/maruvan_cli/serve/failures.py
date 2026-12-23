@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from maruvan_core.errors import MaruvanError, UsageError
 from maruvan_core.transfer import InvalidProject
 
+from ..logfile import log_path
 from .models import ErrorDocument, Failure, Problem
 
 log = logging.getLogger(__name__)
@@ -69,7 +70,8 @@ def failure_of(exc: BaseException) -> tuple[int, Failure]:
             problems=problems,
         )
     log.error("unexpected error", exc_info=exc)
-    return 500, Failure(code="error", message=f"unexpected error: {type(exc).__name__}")
+    where = f"; the log has the details: {log_path()}" if log_path().is_file() else ""
+    return 500, Failure(code="error", message=f"unexpected error: {type(exc).__name__}{where}")
 
 
 def error_document(failure: Failure) -> str:

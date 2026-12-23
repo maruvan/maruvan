@@ -31,6 +31,15 @@ log = logging.getLogger(__name__)
 
 RESTART = 5.0
 """Seconds before the worker starts again after an error nobody expected."""
+REPORTS = {
+    "started": "a job started",
+    "finished": "a job ended",
+    "checked": "an integrity check ended",
+    "resumed": "the storage is back",
+}
+"""What the log says about a report of the worker."""
+REPORTED = ("job_id", "project", "collection", "state", "exit_code", "message", "captures")
+"""What the log keeps of it."""
 STOP_TRIES = 3
 """How often a worker that has to stop may fail before its captures are killed."""
 
@@ -152,8 +161,12 @@ class Interface:
 
     def _report(self, kind: str, item: dict[str, Any]) -> None:
         if kind == "warning":
+            log.warning("%s", item["message"])
             self.hub.warn("worker", str(item["message"]))
-        elif kind == "checked" and item["damaged"]:
+            return
+        data = {name: item[name] for name in REPORTED if item.get(name) is not None}
+        log.info("%s", REPORTS[kind], extra={"data": data})
+        if kind == "checked" and item["damaged"]:
             self.hub.warn(
                 "damaged",
                 "an integrity check found damaged captures",

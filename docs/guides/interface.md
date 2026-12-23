@@ -3,7 +3,7 @@
 [Русская версия](../ru/guides/interface.md)
 
 Save a resource, watch the capture and open it, all in a browser window on your own computer.
-New in 0.3
+New in 0.3.
 
 The interface does the same as the commands and uses the same storage: a project made here is
 a `project.yaml` that `maruvan run` can use, and a capture started in a terminal shows up here.
@@ -79,6 +79,13 @@ in the [settings file](../reference/storage-and-environment.md#the-settings-file
 shown in the time zone of your computer.
 
 Everything works from the keyboard, and the pages are checked against WCAG 2.1 AA.
+
+## When something goes wrong
+
+A message says what happened and what to do. For an error that Maruvan did not expect, the
+details are in the [log file](../reference/storage-and-environment.md#log-folder), and the
+message names its path. Add the last lines when you report the problem: they have no
+passwords or tokens, but they name your projects.
 
 ## What still needs the terminal
 

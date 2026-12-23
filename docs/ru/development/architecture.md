@@ -37,7 +37,8 @@ flowchart TB
 и берёт стратегии из `maruvan describe --json`; `tests/test_agent_skill.py` следит, чтобы
 скилл не расходился с CLI.
 
-**Planned:** `ui/` (0.3, страницы интерфейса), `desktop/` (0.7). См. [дорожную карту](../roadmap.md).
+В `ui/` — исходники страниц интерфейса (ниже). **Planned:** `desktop/` (0.7), см.
+[дорожную карту](../roadmap.md).
 
 ## Модули ядра
 
