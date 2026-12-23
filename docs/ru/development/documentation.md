@@ -68,7 +68,7 @@
 | Страница | Генератор | Источник |
 |---|---|---|
 | [английская `reference/strategies.md`](../../reference/strategies.md) и её перевод [`ru/reference/strategies.md`](../reference/strategies.md) | `scripts/gen_strategy_reference.py` | `maruvan describe --json`: классы стратегий и модели их параметров; перевод берёт тексты `ru` названий и описаний стратегий, описания параметров остаются на английском |
-| [`THIRD_PARTY_LICENSES`](../../../packages/maruvan-cli/THIRD_PARTY_LICENSES) пакета `maruvan` | `scripts/check_licenses.py --write` | метаданные установленных зависимостей времени выполнения |
+| [`THIRD_PARTY_LICENSES`](../../../packages/maruvan-cli/THIRD_PARTY_LICENSES) пакета `maruvan` | `scripts/check_licenses.py --write` | метаданные установленных зависимостей времени выполнения и `licenses.txt` собранных страниц |
 
 Никогда не правьте генерируемую страницу вручную. Измените код (например, `description`
 параметра в pydantic-модели стратегии) и запустите генератор:
@@ -123,6 +123,7 @@ uv run python scripts/gen_strategy_reference.py
 | Значения по умолчанию для вежливости, маскирования или учётных данных | [Безопасность и этика](../concepts/safety-and-ethics.md), [Вход в аккаунты и клиентские сертификаты](../guides/logins-and-certificates.md) |
 | Папки хранилища или переменные окружения | [`reference/storage-and-environment.md`](../reference/storage-and-environment.md) |
 | Установку или зависимости | [Установку](../getting-started/installation.md); для зависимости времени выполнения запустите `scripts/check_licenses.py --write` (её лицензия должна быть в списке разрешённых лицензий [ADR-0001](../../adr/0001-license.md)) |
+| Экран интерфейса | [Интерфейс в браузере](../guides/interface.md), оба языка в `ui/src/locales/` и сборку в `ui/` ([архитектура](architecture.md#страницы)) |
 | Структуру пакетов или ход запуска | [Архитектуру](architecture.md) и `CLAUDE.md` для агентов, которые пишут код |
 | Релиз | [Журнал изменений](../../../CHANGELOG.md), [дорожную карту](../roadmap.md) (перенесите пункты из запланированного в сделанное), строку версии в начале [`docs/README.md`](../README.md), пометки **Planned**, которые уже выполнены; шаги описаны на странице [Выпуск релиза](releasing.md) |
 
@@ -159,8 +160,7 @@ uv run python scripts/gen_strategy_reference.py
 обязательства:
 
 - **Больше руководств** для каждого нового вида источников (видео, социальные сети, CMS
-  через их API) и для новых форм продукта: MCP-сервера и плагина для агента (0.2),
-  графического интерфейса (0.3).
+  через их API) и для новых форм продукта, например для десктоп-приложения (0.7).
 - **Статический сайт.** Генератор вроде MkDocs может прочитать это дерево как есть: папки
   станут разделами, а файлы `README.md` — их начальными страницами. Относительные ссылки
   продолжат работать.

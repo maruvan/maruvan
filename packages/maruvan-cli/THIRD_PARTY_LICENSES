@@ -10,6 +10,9 @@ maruvan-replay holds ReplayWeb.page and wabac.js of Webrecorder, unmodified. Mar
 these files to the browser and does not import them; the package has their license and names
 the source of the exact versions.
 
+The pages of `maruvan serve` contain the npm packages marked "pages"; their license texts are
+in maruvan_cli/serve/ui/licenses.txt.
+
 External programs that Maruvan runs as separate processes (readpst, wparc, ydiskarc) and
 the browsers it drives are not part of the packages: users install them, each under its
 own license.
@@ -82,3 +85,10 @@ typing-extensions          PSF-2.0
 typing-inspection          MIT
 uvicorn                    BSD-3-Clause                mcp
 warcio                     Apache-2.0
+@tanstack/query-core       MIT                         pages
+@tanstack/react-query      MIT                         pages
+i18next                    MIT                         pages
+react                      MIT                         pages
+react-dom                  MIT                         pages
+react-i18next              MIT                         pages
+scheduler                  MIT                         pages

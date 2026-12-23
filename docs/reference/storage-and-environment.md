@@ -36,11 +36,19 @@ project folder and the capture folder when it starts.
 
 ```yaml
 storage: /Volumes/Archive/maruvan
+language: en
+theme: dark
 ```
 
-`storage` is the only setting so far; the path is absolute or starts with `~`. A file with
-an unknown setting, a relative path or broken YAML stops the command with exit code 2, so a
-typo never sends captures to another folder. The file holds no secrets.
+| Setting | Meaning |
+|---|---|
+| `storage` | The root of the storage; the path is absolute or starts with `~` |
+| `language` | Language of [the interface](../guides/interface.md): `en` or `ru`; without it, that of the computer. Since 0.3 |
+| `theme` | Theme of the interface: `system` (the default), `light` or `dark`. Since 0.3 |
+
+The interface writes `language` and `theme` itself when you choose them there. A file with an
+unknown setting, a relative path or broken YAML stops the command with exit code 2, so a typo
+never sends captures to another folder. The file holds no secrets.
 
 ### Moving the storage
 

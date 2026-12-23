@@ -1,7 +1,8 @@
 """Detections that run while the page waits and can be cancelled (FR-UI-02).
 
-Each runs in a thread with an event loop of its own. The results are kept in memory: the page
-makes a project from one, and nobody needs them after the server stops.
+Each runs in a thread with an event loop of its own. The results are kept in memory, in every
+language of the interface: the user may change it while looking at one (FR-UI-06). The page makes
+a project from a result, and nobody needs them after the server stops.
 """
 
 from __future__ import annotations
@@ -11,9 +12,9 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, get_args
 
-from maruvan_core.detect import detect, normalize_url
+from maruvan_core.detect import detect_in, normalize_url
 from maruvan_core.drafts import default_name, draft_texts
 from maruvan_core.errors import UsageError
 from maruvan_core.events import utc_now
@@ -25,6 +26,7 @@ from .models import Detection, Draft, Failure, Language
 RUNNING = 4
 """Detections at the same time; each asks its site at the per-host rate anyway."""
 KEPT = 50
+LANGUAGES: tuple[Language, ...] = get_args(Language)
 
 Emit = Callable[[str, dict[str, Any]], None]
 
@@ -33,11 +35,11 @@ Emit = Callable[[str, dict[str, Any]], None]
 class _Item:
     detection_id: str
     url: str
-    language: Language
     tls_verify: bool
     started_at: str = field(default_factory=utc_now)
     state: str = "running"
-    result: dict[str, Any] | None = None
+    results: dict[str, dict[str, Any]] | None = None
+    """The document of the detection by language."""
     error: Failure | None = None
     cancelled: bool = False
     stop: Callable[[], object] | None = None
@@ -54,7 +56,7 @@ class Detections:
             normalize_url(url)
         except ValueError as exc:
             raise UsageError(f"not a link: {exc}") from None
-        item = _Item(f"det_{new_ulid()}", url, language, tls_verify)
+        item = _Item(f"det_{new_ulid()}", url, tls_verify)
         with self._lock:
             running = sum(1 for one in self._items.values() if one.state == "running")
             if running >= RUNNING:
@@ -66,19 +68,19 @@ class Detections:
         threading.Thread(
             target=self._work, args=(item,), name="maruvan-detect", daemon=True
         ).start()
-        return _document(item)
+        return _document(item, language)
 
-    def get(self, detection_id: str) -> Detection:
-        return _document(self._item(detection_id))
+    def get(self, detection_id: str, language: Language) -> Detection:
+        return _document(self._item(detection_id), language)
 
-    def result(self, detection_id: str) -> dict[str, Any]:
+    def result(self, detection_id: str, language: Language) -> dict[str, Any]:
         """The detection document of a finished detection."""
         item = self._item(detection_id)
-        if item.result is None:
+        if item.results is None:
             raise UsageError(f"detection {detection_id} is {item.state}: it has no result")
-        return item.result
+        return item.results[language]
 
-    def cancel(self, detection_id: str) -> Detection:
+    def cancel(self, detection_id: str, language: Language) -> Detection:
         item = self._item(detection_id)
         with self._lock:
             item.cancelled = True
@@ -86,11 +88,11 @@ class Detections:
                 item.state = "cancelled"
                 if item.stop is not None:
                     item.stop()
-        return _document(item)
+        return _document(item, language)
 
     def close(self) -> None:
         for detection_id in list(self._items):
-            self.cancel(detection_id)
+            self.cancel(detection_id, "en")
 
     def _item(self, detection_id: str) -> _Item:
         with self._lock:
@@ -100,10 +102,10 @@ class Detections:
         return item
 
     def _work(self, item: _Item) -> None:
-        result: dict[str, Any] | None = None
+        results: dict[str, dict[str, Any]] | None = None
         error: Failure | None = None
         try:
-            result = asyncio.run(self._detect(item))
+            results = asyncio.run(self._detect(item))
         except asyncio.CancelledError:
             pass
         except Exception as exc:
@@ -111,11 +113,11 @@ class Detections:
         with self._lock:
             item.stop = None
             if item.state == "running":
-                item.result, item.error = result, error
-                item.state = "done" if result is not None else "failed"
+                item.results, item.error = results, error
+                item.state = "done" if results is not None else "failed"
         self._emit("detect.finished", {"detection_id": item.detection_id, "state": item.state})
 
-    async def _detect(self, item: _Item) -> dict[str, Any]:
+    async def _detect(self, item: _Item) -> dict[str, dict[str, Any]]:
         loop, task = asyncio.get_running_loop(), asyncio.current_task()
         assert task is not None
         with self._lock:
@@ -124,16 +126,17 @@ class Detections:
             # called under the same lock, so the loop still runs then
             item.stop = lambda: loop.call_soon_threadsafe(task.cancel)
         try:
-            return await detect(item.url, language=item.language, tls_verify=item.tls_verify)
+            return await detect_in(item.url, LANGUAGES, tls_verify=item.tls_verify)
         finally:
             with self._lock:
                 item.stop = None
 
 
-def _document(item: _Item) -> Detection:
+def _document(item: _Item, language: Language) -> Detection:
+    result = None if item.results is None else item.results[language]
     drafts = {}
-    for candidate in (item.result or {}).get("candidates", []):
-        title, description = draft_texts(candidate, language=item.language)
+    for candidate in (result or {}).get("candidates", []):
+        title, description = draft_texts(candidate, language=language)
         drafts[candidate["candidate_id"]] = Draft(
             name=default_name(candidate, None), title=title, description=description
         )
@@ -144,7 +147,7 @@ def _document(item: _Item) -> Detection:
             "state": item.state,
             "started_at": item.started_at,
             "error": item.error,
-            "result": item.result,
+            "result": result,
             "drafts": drafts,
         }
     )

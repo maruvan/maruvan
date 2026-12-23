@@ -43,9 +43,11 @@ from .export import (
     _atomic,
     has_entities,
     iter_entities,
+    personal_data_reasons,
     personal_data_warnings,
     stored_project,
 )
+from .view_texts import Language, local_time, translate
 from .warc import mask_url, mask_urls, mask_urls_in_text
 
 VIEW_MARKER = "maruvan-view.json"
@@ -57,6 +59,13 @@ TABLE_PAGE_SIZE = 500
 
 CONTENT_KINDS = ("post", "message", "comment", "video", "page")
 FILE_KINDS = ("file", "media")
+WARNINGS = {
+    "credentials": "this capture was made with credentials and may contain personal data of "
+    "other people (FR-EXP-08); check before sharing",
+    "import": "this capture is an import of a personal archive and contains personal data of "
+    "other people (FR-EXP-08); check before sharing",
+}
+"""Those of ``personal_data_warnings`` without the name of the strategy, for a live view."""
 HEADER_KINDS = ("channel", "account")
 SECTIONS = {
     "post": "Posts",
@@ -242,10 +251,12 @@ def export_view(
 class LiveView:
     """The view of ``maruvan view`` (FR-EXP-11): a page is made when it is asked for, and
     files are read from the package, so that nothing is copied and a large capture opens as
-    soon as its entities are read. Links to originals open in a new tab."""
+    soon as its entities are read. Links to originals open in a new tab. The texts are in the
+    ``language`` of the user and the times on the clock of this computer; an exported view
+    goes to other people and has neither."""
 
-    def __init__(self, capture: Path, workdir: Path) -> None:
-        self._view = _View(capture, workdir, True, PAGE_SIZE, TABLE_PAGE_SIZE, live=True)
+    def __init__(self, capture: Path, workdir: Path, language: Language = "en") -> None:
+        self._view = _View(capture, workdir, True, PAGE_SIZE, TABLE_PAGE_SIZE, live=language)
         self._lock = threading.Lock()
         """Requests come from several threads, and they share one SQLite connection."""
         try:
@@ -283,7 +294,7 @@ class _View:
         page_size: int,
         table_page_size: int,
         *,
-        live: bool = False,
+        live: Language | None = None,
     ) -> None:
         self.capture = capture
         self.root = capture.resolve()
@@ -293,8 +304,11 @@ class _View:
         self.project = stored_project(capture)
         self.warnings = personal_data_warnings(capture)
         self._tmp = tempfile.TemporaryDirectory(prefix=".maruvan-view-", dir=workdir)
-        self.db = sqlite3.connect(Path(self._tmp.name) / "view.sqlite", check_same_thread=not live)
+        self.db = sqlite3.connect(
+            Path(self._tmp.name) / "view.sqlite", check_same_thread=live is None
+        )
         self.live = live
+        """The language of a view made page by page; None for an exported one."""
         self.sections: dict[str, _Section] = {}
         self.kinds: dict[str, int] = {}
         self.entities = 0
@@ -455,6 +469,20 @@ class _View:
             "warnings": self.warnings,
         }
 
+    def t(self, text: str) -> str:
+        return translate(text, self.live or "en")
+
+    def _time(self, value: Any) -> str:
+        text = str(value or "")
+        if not text:
+            return ""
+        shown = local_time(text) if self.live else text.replace("T", " ")
+        return f'<time datetime="{_e(text)}">{_e(shown)}</time>'
+
+    def _size(self, size: int) -> str:
+        amount, unit = _size(size).split(" ")
+        return f"{amount.replace('.', ',') if self.live == 'ru' else amount} {self.t(unit)}"
+
     def _title(self) -> str:
         project = self.manifest.get("project", {})
         return str(project.get("title") or project.get("name") or "Maruvan capture")
@@ -466,7 +494,7 @@ class _View:
             body = EXTERNAL_LINK.sub('<a target="_blank" ', body)
         return (
             "<!DOCTYPE html>\n"
-            '<html lang="und">\n<head>\n<meta charset="utf-8">\n'
+            f'<html lang="{self.live or "und"}">\n<head>\n<meta charset="utf-8">\n'
             f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             '<meta name="referrer" content="no-referrer">\n'
@@ -476,10 +504,10 @@ class _View:
         )
 
     def _bar(self) -> str:
-        links = ['<a href="index.html">Overview</a>']
+        links = [f'<a href="index.html">{self.t("Overview")}</a>']
         for section in self.sections.values():
             links.append(
-                f'<a href="{section.page_name(1)}">{SECTIONS[section.key]}</a>'
+                f'<a href="{section.page_name(1)}">{self.t(SECTIONS[section.key])}</a>'
                 f' <span class="muted">{section.count}</span>'
             )
         return f'<nav class="bar">{"".join(f"<span>{link}</span>" for link in links)}</nav>\n'
@@ -491,7 +519,10 @@ class _View:
         description = self.project.get("description")
         if description:
             parts.append(f'<p class="muted text">{_e(mask_urls_in_text(str(description)))}</p>')
-        parts.extend(f'<p class="warning">Warning: {_e(text)}</p>' for text in self.warnings)
+        warnings = self.warnings
+        if self.live:
+            warnings = [self.t(WARNINGS[one]) for one in personal_data_reasons(self.capture)]
+        parts.extend(f'<p class="warning">{self.t("Warning")}: {_e(w)}</p>' for w in warnings)
         source = project.get("input_url") or project.get("input_path")
         about = [
             ("Source", _link(mask_url(source)) if project.get("input_url") else _e(source)),
@@ -505,29 +536,32 @@ class _View:
                 ),
             ),
             ("Capture", f"<code>{_e(manifest.get('capture_id'))}</code>"),
-            ("Started", _e(manifest.get("started_at"))),
-            ("Finished", _e(manifest.get("finished_at"))),
-            ("Status", _e(manifest.get("status"))),
+            ("Started", self._time(manifest.get("started_at"))),
+            ("Finished", self._time(manifest.get("finished_at"))),
+            ("Status", _e(self.t(str(manifest.get("status") or "")))),
         ]
         coverage = manifest.get("coverage") or {}
         if coverage.get("complete") is False:
-            about.append(("Coverage", "incomplete: some items were not captured"))
+            about.append(("Coverage", self.t("incomplete: some items were not captured")))
         if manifest.get("operator"):
             about.append(("Operator", _e(manifest["operator"].get("label"))))
-        kinds = ", ".join(f"{kind} {count}" for kind, count in self.kinds.items())
-        about.append(("Entities", _e(kinds) or "none"))
-        rows = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in about if value)
+        kinds = ", ".join(f"{self.t(kind)} {count}" for kind, count in self.kinds.items())
+        about.append(("Entities", _e(kinds) or self.t("none")))
+        rows = "".join(f"<dt>{self.t(name)}</dt><dd>{value}</dd>" for name, value in about if value)
         parts.append(f'<dl class="about">{rows}</dl>')
         parts.extend(self._header_cards())
         if self.sections:
             items = "".join(
-                f'<li><a href="{s.page_name(1)}">{SECTIONS[s.key]}</a> '
+                f'<li><a href="{s.page_name(1)}">{self.t(SECTIONS[s.key])}</a> '
                 f'<span class="muted">{s.count}</span></li>'
                 for s in self.sections.values()
             )
-            parts.append(f'<h2>Contents</h2><ul class="sections">{items}</ul>')
+            parts.append(f'<h2>{self.t("Contents")}</h2><ul class="sections">{items}</ul>')
         else:
-            parts.append("<p>This capture has no normalized entities to show.</p>")
+            empty = self.t("This capture has no normalized entities to show.")
+            parts.append(f"<p>{empty}</p>")
+        if self.live:  # the page around this one says the rest
+            return self._document(self._title(), "\n".join(parts))
         if (self.capture / "data" / "web" / "datapackage.json").exists():
             parts.append(
                 "<p>The capture has a web copy: export it with "
@@ -556,12 +590,12 @@ class _View:
         for (data,) in rows:
             entity = json.loads(data)
             extra = entity.get("extra") or {}
-            meta = [f'<span class="badge">{_e(entity.get("kind"))}</span>']
+            meta = [f'<span class="badge">{_e(self.t(str(entity.get("kind"))))}</span>']
             if entity.get("url"):
                 meta.append(_link(mask_url(str(entity["url"]))))
             subscribers = extra.get("subscribers") if isinstance(extra, dict) else None
             if subscribers is not None:
-                meta.append(f"subscribers: {_e(subscribers)}")
+                meta.append(f"{self.t('subscribers')}: {_e(subscribers)}")
             text = entity.get("text")
             yield (
                 f'<div class="card"><h2>{_e(entity.get("title") or entity.get("native_id"))}'
@@ -580,17 +614,18 @@ class _View:
         entities = [json.loads(data) for (data,) in rows]
         start = (page - 1) * size + 1
         heading = (
-            f"<h1>{SECTIONS[section.key]}</h1>"
-            f'<p class="muted">{start}–{start + len(entities) - 1} of {section.count}</p>'
+            f"<h1>{self.t(SECTIONS[section.key])}</h1>"
+            f'<p class="muted">{start}–{start + len(entities) - 1} {self.t("of")} '
+            f"{section.count}</p>"
         )
-        nav = _pager(section, page)
+        nav = self._pager(section, page)
         if section.key == "files":
             body = self._files_table(entities)
         elif section.key == "other":
             body = self._other_table(entities)
         else:
             body = "\n".join(self._item(entity) for entity in entities)
-        title = f"{SECTIONS[section.key]} {page}/{section.pages} — {self._title()}"
+        title = f"{self.t(SECTIONS[section.key])} {page}/{section.pages} — {self._title()}"
         return self._document(title, f"{heading}{nav}\n{body}\n{nav}")
 
     # -- entities ----------------------------------------------------------------------------
@@ -614,11 +649,11 @@ class _View:
             return ""
         entity, href = found
         name = entity.get("title") or entity.get("native_id") or entity_id
-        return f'<span>{label} <a href="{_e(href)}">{_e(_short(str(name)))}</a></span>'
+        return f'<span>{self.t(label)} <a href="{_e(href)}">{_e(_short(str(name)))}</a></span>'
 
     def _item(self, entity: dict[str, Any]) -> str:
         entity_id = str(entity.get("id"))
-        meta = [f'<span class="badge">{_e(entity.get("kind"))}</span>']
+        meta = [f'<span class="badge">{_e(self.t(str(entity.get("kind"))))}</span>']
         author = entity.get("author") or {}
         if isinstance(author, dict) and (author.get("name") or author.get("native_id")):
             name = _e(author.get("name") or author.get("native_id"))
@@ -629,15 +664,16 @@ class _View:
         extra = extra if isinstance(extra, dict) else {}
         for field in ("to", "cc"):
             if extra.get(field):
-                meta.append(f"<span>{field} {_e(_addresses(extra[field]))}</span>")
+                meta.append(f"<span>{self.t(field)} {_e(_addresses(extra[field]))}</span>")
         if entity.get("created_at"):
-            meta.append(_time(str(entity["created_at"])))
+            meta.append(self._time(entity["created_at"]))
         if entity.get("edited_at"):
-            meta.append(f"<span>edited {_time(str(entity['edited_at']))}</span>")
+            meta.append(f"<span>{self.t('edited')} {self._time(entity['edited_at'])}</span>")
         if entity.get("deleted_detected_at"):
-            meta.append(f"<span>deleted (detected {_e(entity['deleted_detected_at'])})</span>")
+            detected = self._time(entity["deleted_detected_at"])
+            meta.append(f"<span>{self.t('deleted (detected')} {detected})</span>")
         if entity.get("url"):
-            meta.append(_link(mask_url(str(entity["url"])), "original"))
+            meta.append(_link(mask_url(str(entity["url"])), self.t("original")))
         meta.append(f'<a href="#{_anchor(entity_id)}">#</a>')
         parts = [f'<article class="item" id="{_anchor(entity_id)}">']
         parts.append(f'<div class="meta">{"".join(meta)}</div>')
@@ -666,19 +702,19 @@ class _View:
             footer.append(self._ref(entity.get("parent_id"), "in"))
         file = entity.get("file")
         if isinstance(file, dict) and file.get("path"):
-            footer.append(f"<span>source file {self._file_link(file)}</span>")
+            footer.append(f"<span>{self.t('source file')} {self._file_link(file)}</span>")
         footer = [item for item in footer if item]
         if footer:
             parts.append(f'<div class="meta">{"".join(footer)}</div>')
-        parts.append(_details(entity))
+        parts.append(self._details(entity))
         parts.append("</article>")
         return "".join(parts)
 
     def _attachment(self, ref: dict[str, Any]) -> str:
-        role = _e(ref.get("role") or "attachment")
+        role = _e(self.t(str(ref.get("role") or "attachment")))
         found = self._lookup(ref.get("entity_id"))
         if found is None:
-            return f'<span class="muted">{role}: not in this capture</span>'
+            return f'<span class="muted">{role}: {self.t("not in this capture")}</span>'
         entity, href = found
         file = entity.get("file")
         if not isinstance(file, dict) or not file.get("path"):
@@ -706,7 +742,9 @@ class _View:
         name = _e(label or PurePosixPath(path).name)
         size = file.get("size")
         info = ", ".join(
-            part for part in (_size(size) if isinstance(size, int) else "", _mime(file)) if part
+            part
+            for part in (self._size(size) if isinstance(size, int) else "", _mime(file))
+            if part
         )
         note_html = f' <span class="muted">({_e(info)})</span>' if info and note else ""
         if path in self.linked:
@@ -720,25 +758,29 @@ class _View:
             if file and file.get("path"):
                 name = self._file_link(file, entity.get("title"), note=False)
                 path = f'<br><span class="muted">{_e(str(file["path"])[5:])}</span>'
-                size = _size(file["size"]) if isinstance(file.get("size"), int) else ""
+                size = self._size(file["size"]) if isinstance(file.get("size"), int) else ""
                 sha = str(file.get("sha256") or "")
-                check = {True: " ✓", False: " ✗ mismatch"}.get(file.get("checksum_match"), "")
+                check = {True: " ✓", False: f" ✗ {self.t('mismatch')}"}.get(
+                    file.get("checksum_match"), ""
+                )
                 digest = f'<code title="{_e(sha)}">{_e(sha[:12])}</code>{check}' if sha else ""
                 mime = _mime(file)
             else:
                 name = _e(entity.get("title") or entity.get("native_id"))
-                path = '<br><span class="muted">not downloaded</span>'
+                path = f'<br><span class="muted">{self.t("not downloaded")}</span>'
                 size = digest = mime = ""
-            original = _link(mask_url(str(entity["url"])), "original") if entity.get("url") else ""
+            original = (
+                _link(mask_url(str(entity["url"])), self.t("original")) if entity.get("url") else ""
+            )
             parent = self._ref(entity.get("parent_id"), "")
             rows.append(
                 f'<tr id="{_anchor(str(entity.get("id")))}"><td>{name}{path}</td>'
                 f'<td class="num">{_e(size)}</td><td>{_e(mime)}</td>'
-                f"<td>{_e(entity.get('created_at') or '')}</td><td>{digest}</td>"
+                f"<td>{self._time(entity.get('created_at'))}</td><td>{digest}</td>"
                 f"<td>{original}</td><td>{parent}</td></tr>"
             )
         head = "".join(
-            f"<th>{name}</th>"
+            f"<th>{self.t(name)}</th>"
             for name in ("Name", "Size", "Type", "Date", "SHA-256", "Original", "Part of")
         )
         return f'<div class="table"><table><tr>{head}</tr>{"".join(rows)}</table></div>'
@@ -746,50 +788,53 @@ class _View:
     def _other_table(self, entities: list[dict[str, Any]]) -> str:
         rows = []
         for entity in entities:
-            original = _link(mask_url(str(entity["url"])), "original") if entity.get("url") else ""
+            original = (
+                _link(mask_url(str(entity["url"])), self.t("original")) if entity.get("url") else ""
+            )
             rows.append(
                 f'<tr id="{_anchor(str(entity.get("id")))}">'
-                f"<td>{_e(entity.get('kind'))}</td>"
-                f"<td>{_e(entity.get('title') or '')}{_details(entity)}</td>"
+                f"<td>{_e(self.t(str(entity.get('kind'))))}</td>"
+                f"<td>{_e(entity.get('title') or '')}{self._details(entity)}</td>"
                 f"<td><code>{_e(entity.get('native_id'))}</code></td>"
                 f"<td>{original}</td><td>{self._ref(entity.get('parent_id'), '')}</td></tr>"
             )
         head = "".join(
-            f"<th>{name}</th>" for name in ("Kind", "Title", "Native id", "Original", "Part of")
+            f"<th>{self.t(name)}</th>"
+            for name in ("Kind", "Title", "Native id", "Original", "Part of")
         )
         return f'<div class="table"><table><tr>{head}</tr>{"".join(rows)}</table></div>'
 
+    def _pager(self, section: _Section, page: int) -> str:
+        if section.pages <= 1:
+            return ""
+        shown = sorted(
+            {1, section.pages, *range(max(1, page - 3), min(section.pages, page + 3) + 1)}
+        )
+        links = []
+        if page > 1:
+            links.append(f'<a href="{section.page_name(page - 1)}">← {self.t("previous")}</a>')
+        last = 0
+        for number in shown:
+            if number - last > 1:
+                links.append('<span class="muted">…</span>')
+            if number == page:
+                links.append(f"<strong>{number}</strong>")
+            else:
+                links.append(f'<a href="{section.page_name(number)}">{number}</a>')
+            last = number
+        if page < section.pages:
+            links.append(f'<a href="{section.page_name(page + 1)}">{self.t("next")} →</a>')
+        return f'<nav class="pages">{"".join(links)}</nav>'
 
-def _pager(section: _Section, page: int) -> str:
-    if section.pages <= 1:
-        return ""
-    shown = sorted({1, section.pages, *range(max(1, page - 3), min(section.pages, page + 3) + 1)})
-    links = []
-    if page > 1:
-        links.append(f'<a href="{section.page_name(page - 1)}">← previous</a>')
-    last = 0
-    for number in shown:
-        if number - last > 1:
-            links.append('<span class="muted">…</span>')
-        if number == page:
-            links.append(f"<strong>{number}</strong>")
-        else:
-            links.append(f'<a href="{section.page_name(number)}">{number}</a>')
-        last = number
-    if page < section.pages:
-        links.append(f'<a href="{section.page_name(page + 1)}">next →</a>')
-    return f'<nav class="pages">{"".join(links)}</nav>'
-
-
-def _details(entity: dict[str, Any]) -> str:
-    """Provenance and platform fields of an entity, folded."""
-    shown = {
-        key: entity[key]
-        for key in ("native_id", "platform", "lang", "raw_ref", "extra")
-        if entity.get(key) not in (None, "", {}, [])
-    }
-    text = json.dumps(mask_urls(shown), ensure_ascii=False, indent=2)
-    return f"<details><summary>Details</summary><pre>{_e(text)}</pre></details>"
+    def _details(self, entity: dict[str, Any]) -> str:
+        """Provenance and platform fields of an entity, folded."""
+        shown = {
+            key: entity[key]
+            for key in ("native_id", "platform", "lang", "raw_ref", "extra")
+            if entity.get(key) not in (None, "", {}, [])
+        }
+        text = json.dumps(mask_urls(shown), ensure_ascii=False, indent=2)
+        return f"<details><summary>{self.t('Details')}</summary><pre>{_e(text)}</pre></details>"
 
 
 def _e(value: Any) -> str:
@@ -806,10 +851,6 @@ def _link(url: Any, label: str | None = None) -> str:
     if not text.lower().startswith(("http://", "https://", "mailto:")):
         return _e(label or text)
     return f'<a href="{_e(text)}" rel="noreferrer noopener nofollow">{_e(label or text)}</a>'
-
-
-def _time(value: str) -> str:
-    return f'<time datetime="{_e(value)}">{_e(value.replace("T", " "))}</time>'
 
 
 def _addresses(value: Any) -> str:

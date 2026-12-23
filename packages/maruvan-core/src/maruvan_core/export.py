@@ -14,7 +14,7 @@ import shutil
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, Literal
 
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
@@ -369,22 +369,31 @@ def personal_data_warnings(capture: Path) -> list[str]:
 
     Shown before every export of such a capture and on the first page of its HTML view.
     """
-    warnings = []
+    texts = {
+        "credentials": "this capture was made with credentials and may contain personal data "
+        "of other people (FR-EXP-08); check before sharing",
+        "import": f"this capture is an import of a personal archive ({_strategy_of(capture)}) and "
+        "contains personal data of other people (FR-EXP-08); check before sharing",
+    }
+    return [texts[reason] for reason in personal_data_reasons(capture)]
+
+
+def personal_data_reasons(capture: Path) -> list[Literal["credentials", "import"]]:
+    """Why a capture may hold personal data, for an interface that says it in its own words."""
+    reasons: list[Literal["credentials", "import"]] = []
     if credentials_used(capture):
-        warnings.append(
-            "this capture was made with credentials and may contain personal data "
-            "of other people (FR-EXP-08); check before sharing"
-        )
-    manifest_path = capture / MANIFEST
-    if manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        strategy = str(manifest.get("strategy", {}).get("id", ""))
-        if strategy in PERSONAL_DATA_STRATEGIES:
-            warnings.append(
-                f"this capture is an import of a personal archive ({strategy}) and contains "
-                "personal data of other people (FR-EXP-08); check before sharing"
-            )
-    return warnings
+        reasons.append("credentials")
+    if _strategy_of(capture) in PERSONAL_DATA_STRATEGIES:
+        reasons.append("import")
+    return reasons
+
+
+def _strategy_of(capture: Path) -> str:
+    try:
+        manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ""
+    return str(manifest.get("strategy", {}).get("id", ""))
 
 
 class _atomic:

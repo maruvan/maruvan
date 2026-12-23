@@ -33,6 +33,7 @@ from ..drafts import locale_language
 from ..errors import AccessDenied, UsageError
 from ..export import MANIFEST, has_web, write_wacz
 from ..view import LiveView
+from ..view_texts import Language, local_time
 from ..wacz import VirtualWacz, main_page, search_pages
 from ..warc import mask_url
 from .server import Answer, LocalServer, Request
@@ -88,7 +89,9 @@ def replay_assets() -> Path | None:
 class ReplayServer(LocalServer):
     """The origin of the saved content of one capture."""
 
-    def __init__(self, capture: Path, workdir: Path, assets: Path | None) -> None:
+    def __init__(
+        self, capture: Path, workdir: Path, assets: Path | None, language: Language = "en"
+    ) -> None:
         self.capture = capture
         self.assets = assets
         self.view: LiveView | None = None
@@ -98,7 +101,7 @@ class ReplayServer(LocalServer):
         if assets is not None:
             self.wacz = VirtualWacz(capture / "data" / "web", workdir)
         else:
-            self.view = LiveView(capture, workdir)
+            self.view = LiveView(capture, workdir, language)
         self.shell_origin = ""
         super().__init__()
 
@@ -222,7 +225,8 @@ class Shell:
         url = str(project.get("input_url") or "")
         if self.replay.wacz is not None and not url:
             url = main_page(self.web)[0]
-        facts = [f"<time>{_e(str(manifest['started_at']).replace('T', ' '))}</time>"]
+        started = str(manifest["started_at"])
+        facts = [f'<time datetime="{_e(started)}">{_e(local_time(started))}</time>']
         if manifest.get("status") != "complete":
             facts.append(f"<strong>{texts['partial']}</strong>")
         if url.lower().startswith(("http://", "https://")):
@@ -324,10 +328,10 @@ class Viewer:
         self._tmp = tempfile.TemporaryDirectory(prefix="maruvan-view-")
         self._servers: list[LocalServer] = []
         try:
-            self.replay = ReplayServer(capture, Path(self._tmp.name), assets)
-            self._servers.append(self.replay)
             if language is None:
                 language = "ru" if locale_language() == "ru" else "en"
+            self.replay = ReplayServer(capture, Path(self._tmp.name), assets, language)
+            self._servers.append(self.replay)
             self.shell = Shell(self.replay, language)
             self._page: ShellServer | None = None
             if shell_origin is None:

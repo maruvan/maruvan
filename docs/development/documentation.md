@@ -65,7 +65,7 @@ Some pages are built from the code, so they cannot drift from it.
 | Page | Generator | Source |
 |---|---|---|
 | [`reference/strategies.md`](../reference/strategies.md) and its translation [`ru/reference/strategies.md`](../ru/reference/strategies.md) | `scripts/gen_strategy_reference.py` | `maruvan describe --json`: strategy classes and their options models; the translation takes the `ru` titles and descriptions of the strategies, the descriptions of options stay in English |
-| [`THIRD_PARTY_LICENSES`](../../packages/maruvan-cli/THIRD_PARTY_LICENSES) of the `maruvan` package | `scripts/check_licenses.py --write` | metadata of the installed runtime dependencies |
+| [`THIRD_PARTY_LICENSES`](../../packages/maruvan-cli/THIRD_PARTY_LICENSES) of the `maruvan` package | `scripts/check_licenses.py --write` | metadata of the installed runtime dependencies, and `licenses.txt` of the built pages |
 
 Never edit a generated page by hand. Change the code (for example the `description` of an
 option in the strategy's pydantic model) and run the generator:
@@ -118,6 +118,7 @@ Update the documentation in the same change.
 | Defaults of politeness, masking or credentials | [safety and ethics](../concepts/safety-and-ethics.md), [logins and client certificates](../guides/logins-and-certificates.md) |
 | Storage folders or environment variables | [`reference/storage-and-environment.md`](../reference/storage-and-environment.md) |
 | Installation or dependencies | [installation](../getting-started/installation.md); for a runtime dependency, run `scripts/check_licenses.py --write` (its license must be on the allow-list of [ADR-0001](../adr/0001-license.md)) |
+| A screen of the interface | [the interface in the browser](../guides/interface.md), both languages of `ui/src/locales/`, and the build in `ui/` ([architecture](architecture.md#the-pages)) |
 | The package structure or the run flow | [architecture](architecture.md), and `CLAUDE.md` for coding agents |
 | A release | The [changelog](../../CHANGELOG.md), the [roadmap](../roadmap.md) (move items from planned to built), the version line at the top of [`docs/README.md`](../README.md), **Planned** markers that are now done; the steps are in [releasing](releasing.md) |
 
@@ -153,8 +154,7 @@ The structure is meant to stay as it is while the product grows. These are ideas
 not commitments:
 
 - **More guides** for each new kind of source (video, social networks, CMS through their
-  APIs) and for new forms of the product: the MCP server and the agent plugin (0.2), the
-  graphical interface (0.3).
+  APIs) and for new forms of the product, such as the desktop app (0.7).
 - **A static site.** A generator such as MkDocs can read this tree as it is: the folders
   become sections and `README.md` files become their index pages. Relative links keep
   working.

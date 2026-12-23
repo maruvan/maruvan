@@ -1,0 +1,508 @@
+"""The pages of ``maruvan serve`` in a real browser: from a link to a capture that opens
+without its source (AC-23), jobs (FR-UI-05, FR-JOB-14, FR-JOB-16), both languages and themes
+(AC-15, FR-UI-06, FR-UI-07), errors (FR-UI-10) and accessibility (NFR-A11Y-01)."""
+
+from __future__ import annotations
+
+import contextlib
+import re
+import threading
+from collections.abc import Iterator
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+
+import telegram_fixture as tg
+from browser_fixture import browser_available, open_browser
+from http_server import serve
+from maruvan_cli.serve import Interface
+from maruvan_cli.serve import detections as detections_module
+from maruvan_core.detect import ProbeContext, detect_in
+from maruvan_core.plugin_api import ResourceCandidate
+from maruvan_core.registry import discover_detectors
+from nextcloud_server import NextcloudConfig, ShareConfig, serve_nextcloud
+from test_serve import ask, save, wait_for
+
+pytestmark = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
+AXE = Path(__file__).resolve().parent.parent / "ui/node_modules/axe-core/axe.min.js"
+RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]
+
+
+class SlowSite(ThreadingHTTPServer):
+    """A website whose pages after the first wait until the test lets them go."""
+
+    daemon_threads = True
+
+    def __init__(self, pages: int = 3) -> None:
+        super().__init__(("127.0.0.1", 0), _SlowPage)
+        links = "".join(f"<a href='/keeper-{'x' * n}.html'>{n}</a>" for n in range(1, pages))
+        self.pages = {"/": f"<title>Lighthouse</title><h1>Lighthouse</h1>{links}"}
+        for n in range(1, pages):
+            words = " ".join(chr(97 + (n * k) % 26) * 5 for k in range(1, 40))
+            self.pages[f"/keeper-{'x' * n}.html"] = f"<title>Keeper {n}</title><p>{words}</p>"
+        self.go = threading.Event()
+        self.url = f"http://127.0.0.1:{self.server_port}/"
+        threading.Thread(target=self.serve_forever, args=(0.02,), daemon=True).start()
+
+    def close(self) -> None:
+        self.go.set()
+        self.shutdown()
+        self.server_close()
+
+
+class _SlowPage(BaseHTTPRequestHandler):
+    server: SlowSite
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        text = self.server.pages.get(self.path)
+        if self.path.startswith("/keeper"):
+            self.server.go.wait(30)
+        data = (text or "").encode()
+        self.send_response(404 if text is None else 200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        with contextlib.suppress(OSError):  # the capture was cancelled
+            self.wfile.write(data)
+
+
+@pytest.fixture
+def site() -> Iterator[SlowSite]:
+    server = SlowSite()
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def interface(tmp_path: Path) -> Iterator[Interface]:
+    with Interface(tmp_path / "storage", verify_every=0) as running:
+        yield running
+
+
+@pytest.fixture(scope="module")
+def chromium() -> Iterator[Any]:
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = open_browser(playwright)
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def page(chromium: Any, interface: Interface) -> Iterator[Any]:
+    """The interface as the command opens it. It asks nobody but this computer, and nothing
+    goes wrong in its code."""
+    context = chromium.new_context(locale="en-GB", viewport={"width": 1200, "height": 900})
+    page = context.new_page()
+    broken: list[str] = []
+    page.on("pageerror", lambda error: broken.append(str(error)))
+    page.on("console", lambda line: broken.append(line.text) if "Refused" in line.text else None)
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.goto(interface.server.browser_url())
+    yield page
+    context.close()
+    assert broken == []
+    elsewhere = [url for url in asked if not re.match(r"(http://127\.0\.0\.1:|data:|blob:)", url)]
+    assert elsewhere == []
+
+
+def choose(page: Any, link: str) -> Any:
+    """Paste a link and wait for the ways to save it."""
+    page.get_by_label("Link").fill(link)
+    page.keyboard.press("Enter")
+    ways = page.get_by_role("group", name="How to save it")
+    ways.wait_for(timeout=30_000)
+    return ways
+
+
+def frame_with(page: Any, text: str) -> Any:
+    """The frame of a frame that shows the saved content."""
+
+    def look() -> Any:
+        page.wait_for_timeout(50)
+        for frame in page.frames[1:]:
+            if frame.locator("body").count() and text in frame.locator("body").inner_text():
+                return frame
+        return None
+
+    return wait_for(look, f"a frame with {text!r}")
+
+
+def capture_page(page: Any, origin: str) -> Any:
+    """The frame with the page around the capture."""
+
+    def look() -> Any:
+        page.wait_for_timeout(50)  # Playwright learns of frames only while it waits
+        return next((frame for frame in page.frames if frame.url.startswith(origin)), None)
+
+    frame = wait_for(look, "the page around the capture")
+    frame.locator("h1").wait_for()
+    return frame
+
+
+# --- AC-23: save and look -----------------------------------------------------------------
+
+
+def test_ac_23_a_website_from_the_link_to_the_capture(
+    page: Any, interface: Interface, site: SlowSite
+) -> None:
+    from playwright.sync_api import expect
+
+    ways = choose(page, site.url)
+    ways.get_by_role("radio", name="Website copy (HTTP crawl)").check()
+    expect(ways.get_by_text("Recommended")).to_be_visible()
+    # the evidence is there, but not in the way (FR-DET-05)
+    evidence = ways.get_by_text("How it was recognized")
+    expect(evidence).to_be_hidden()
+    ways.get_by_text("Details").click()
+    expect(evidence).to_be_visible()
+    page.get_by_label("Title").fill("The lighthouse")
+    page.get_by_role("button", name="Save", exact=True).click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("The lighthouse")
+    expect(page.get_by_text("Running")).to_be_visible(timeout=20_000)
+    expect(page.locator(".progress")).to_contain_text("Crawling", timeout=20_000)
+    expect(page.get_by_role("link", name=re.compile("^Jobs ?1$"))).to_be_visible()
+    site.go.set()
+
+    expect(page.get_by_role("button", name="Save again")).to_be_visible(timeout=30_000)
+    site.shutdown()
+    site.server_close()  # nobody can look at the original any more
+    page.reload()
+    frame_with(page, "Lighthouse")
+    expect(page.get_by_role("tabpanel")).to_be_visible()
+
+    page.get_by_role("tab", name="Captures").click()
+    expect(page.get_by_role("row", name=re.compile("Complete 3 pages"))).to_be_visible()
+    page.get_by_role("link", name=re.compile("^Details: ")).click()
+    expect(page.get_by_text("Everything that was to be saved is saved.")).to_be_visible()
+    project = ask(interface, "GET", "/projects")[1]["projects"][0]
+    capture = ask(interface, "GET", f"/captures/{project['latest']['capture_id']}")[1]
+    expect(page.get_by_text(capture["manifest_sha256"]).first).to_be_visible()
+    expect(page.get_by_text(capture["citation"]["text"], exact=True)).to_be_visible()
+
+
+def test_ac_23_a_folder_with_files(page: Any) -> None:
+    from playwright.sync_api import expect
+
+    tree = {"reports": {"2026.txt": b"twelve"}, "read me.txt": b"hello"}
+    config = NextcloudConfig({"AbCdEf123456": ShareConfig(tree, name="Archive")})
+    with serve_nextcloud(config) as url:
+        ways = choose(page, f"{url}/s/AbCdEf123456")
+        ways.get_by_role("radio", name="Public share of Nextcloud or ownCloud").check()
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_role("button", name="Save again")).to_be_visible(timeout=30_000)
+    page.reload()
+    view = frame_with(page, "Contents")
+    view.get_by_role("link", name="Files").first.click()
+    files = frame_with(page, "2026.txt")
+    expect(files.get_by_text("read me.txt").first).to_be_visible()
+
+
+def test_fr_ui_03_a_way_that_needs_a_login_says_so(
+    page: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(_LocalTelegram, "address", f"https://t.me/{tg.CHANNEL}")
+    monkeypatch.setattr(
+        detections_module, "detect_in", partial(detect_in, detectors=[_LocalTelegram])
+    )
+    with serve() as url:
+        ways = choose(page, f"{url}/{tg.CHANNEL}")
+    expect(ways.get_by_role("radio", name=re.compile("without an account"))).to_be_checked()
+    expect(ways.get_by_role("radio", name=re.compile("with an account"))).to_be_disabled()
+    expect(ways.get_by_text("Needs a login, which is set up in the terminal")).to_be_visible()
+
+
+class _LocalTelegram:
+    """The channel of ``telegram_fixture`` on this computer. The real detector asks t.me."""
+
+    id: ClassVar[str] = "telegram.local"
+    priority: ClassVar[int] = 90
+    generic: ClassVar[bool] = False
+    address: ClassVar[str] = ""
+
+    def match_url(self, url: str) -> float:
+        return 1.0 if url.endswith(f"/{tg.CHANNEL}") else 0.0
+
+    async def probe(self, url: str, ctx: ProbeContext) -> list[ResourceCandidate]:
+        return [
+            ResourceCandidate(
+                candidate_id="c1",
+                resource_type="telegram.channel",
+                scope="channel",
+                canonical_url=self.address or url,
+                title="Archive test",
+                confidence=0.95,
+                platform="telegram",
+                evidence=["the test says so"],
+                access={"level": "public"},
+                attributes={"username": tg.CHANNEL, "preview": True},
+            )
+        ]
+
+
+def test_ac_23_a_feed_of_messages(page: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from playwright.sync_api import expect
+
+    detectors = [_LocalTelegram, *discover_detectors()]
+    monkeypatch.setattr(detections_module, "detect_in", partial(detect_in, detectors=detectors))
+    with serve() as url:
+        ways = choose(page, f"{url}/{tg.CHANNEL}")
+        ways.get_by_role("radio", name=re.compile("without an account")).check()
+        page.get_by_label("Messages at most").fill("5")
+        page.get_by_text("All settings of the strategy").click()
+        page.get_by_label("page_delay").fill("0")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_text("Saving stopped at a limit")).to_be_visible(timeout=60_000)
+    page.reload()
+    view = frame_with(page, "Contents")
+    view.get_by_role("link", name="Messages").first.click()
+    assert "message" in frame_with(page, "2026-03-0").locator("article").first.inner_text()
+
+
+# --- jobs ---------------------------------------------------------------------------------
+
+
+def test_fr_job_14_pause_continue_and_cancel(page: Any, interface: Interface) -> None:
+    from playwright.sync_api import expect
+
+    site = SlowSite(pages=15)  # a second for each page: the run is stopped long before the end
+    choose(page, site.url)
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.get_by_role("link", name=re.compile("^Jobs")).first.click()
+    card = page.get_by_role("listitem").filter(has=page.get_by_role("heading", name="Lighthouse"))
+    expect(card.locator(".progress")).to_contain_text("Crawling", timeout=20_000)
+    card.get_by_role("button", name="Journal: Lighthouse").click()
+    expect(card.get_by_role("region", name="Journal")).to_contain_text("crawling")
+    card.get_by_role("button", name="Pause: Lighthouse").click()
+    site.go.set()  # the run stops between two requests
+    expect(card.get_by_text("Paused")).to_be_visible(timeout=20_000)
+    expect(page.get_by_role("heading", name="Needs your attention")).to_be_visible()
+    site.go.clear()
+    card.get_by_role("button", name="Continue: Lighthouse").click()
+    expect(card.get_by_text("Running")).to_be_visible(timeout=20_000)
+
+    dialog = page.get_by_role("dialog", name="Cancel saving?")
+    card.get_by_role("button", name="Cancel: Lighthouse").click()
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(card.get_by_role("button", name="Cancel: Lighthouse")).to_be_focused()
+    card.get_by_role("button", name="Cancel: Lighthouse").click()
+    dialog.get_by_role("button", name="Stop and move to the trash").click()
+    site.go.set()
+    expect(card.get_by_text("Cancelled")).to_be_visible(timeout=20_000)
+    trash = wait_for(lambda: list((interface.root / "trash").glob("*")), "the partial capture")
+    assert len(trash) == 1
+    site.close()
+
+
+def test_fr_job_16_a_limit_is_raised_on_the_page(page: Any, site: SlowSite) -> None:
+    from playwright.sync_api import expect
+
+    site.go.set()
+    choose(page, site.url)
+    page.get_by_label("Pages at most").fill("1")
+    page.get_by_role("button", name="Save", exact=True).click()
+    stopped = page.get_by_text("Saving stopped at a limit you can raise: the number of pages, 1")
+    expect(stopped).to_be_visible(timeout=30_000)
+    expect(page.get_by_label("New limit")).to_have_value("2")
+    page.get_by_label("New limit").fill("1")
+    page.get_by_role("button", name="Raise and continue").click()
+    expect(page.get_by_role("alert")).to_contain_text("Something is wrong in the settings")
+    page.get_by_label("New limit").fill("50")
+    page.get_by_role("button", name="Raise and continue").click()
+    expect(page.get_by_role("button", name="Save again")).to_be_visible(timeout=30_000)
+    page.get_by_role("tab", name="Captures").click()
+    expect(page.get_by_role("row", name=re.compile("Complete 3 pages"))).to_be_visible()
+
+
+# --- errors (FR-UI-10) --------------------------------------------------------------------
+
+
+def test_fr_ui_10_errors_say_what_to_do(page: Any, interface: Interface, site: SlowSite) -> None:
+    from playwright.sync_api import expect
+
+    def recognize(link: str) -> Any:
+        page.get_by_label("Link").fill(link)
+        page.keyboard.press("Enter")
+        return page.get_by_role("alert")
+
+    expect(recognize("http://127.0.0.1:1/")).to_contain_text("The site cannot be reached")
+    expect(recognize(f"{site.url}none")).to_contain_text("there is no such page")
+    expect(recognize("ftp//nonsense")).to_contain_text("This is not a link")
+
+    site.go.set()
+    assert save(interface, site.url, name="lighthouse")["state"] == "completed"
+    choose(page, site.url)
+    page.get_by_label("Name of the folder").fill("lighthouse")
+    page.get_by_role("button", name="Save", exact=True).click()
+    taken = page.get_by_role("alert")
+    expect(taken).to_contain_text("There is a project with this name")
+    expect(taken.get_by_role("link", name="Open the project")).to_be_visible()
+    taken.get_by_role("button", name="Name it lighthouse-2").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Lighthouse")
+    expect(page.get_by_role("button", name="Save again")).to_be_visible(timeout=30_000)
+    names = {p["name"] for p in ask(interface, "GET", "/projects")[1]["projects"]}
+    assert names == {"lighthouse", "lighthouse-2"}
+
+    page.goto(f"{interface.server.origin}/projects/prj_none")
+    expect(page.get_by_role("alert")).to_contain_text("Not found")
+
+
+def test_nfr_sec_01_a_page_without_the_key_has_nothing(chromium: Any, interface: Interface) -> None:
+    from playwright.sync_api import expect
+
+    context = chromium.new_context(locale="ru-RU")
+    page = context.new_page()
+    page.goto(f"{interface.server.origin}/library")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Откройте адрес из терминала")
+    expect(page.get_by_text("maruvan serve", exact=True)).to_be_visible()
+    # the right address works in the same tab, and the key does not stay in it
+    page.goto(f"{interface.server.origin}/library#token={interface.server.token}")
+    page.reload()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Library")
+    assert interface.server.token not in page.url
+    context.close()
+
+
+def test_the_page_says_when_maruvan_is_gone(page: Any, interface: Interface) -> None:
+    from playwright.sync_api import expect
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("Save")
+    interface.close()
+    expect(page.get_by_text("Maruvan does not answer. Check the terminal")).to_be_visible(
+        timeout=15_000
+    )
+
+
+# --- languages, themes, accessibility -----------------------------------------------------
+
+
+def test_fr_ui_06_fr_ui_07_language_and_theme_change_at_once(
+    page: Any, interface: Interface, site: SlowSite
+) -> None:
+    from playwright.sync_api import expect
+
+    def background() -> str:
+        return str(page.evaluate("getComputedStyle(document.body).backgroundColor"))
+
+    choose(page, site.url)
+    page.get_by_label("Title").fill("My words")
+    page.get_by_label("Language").select_option("ru")
+    # the texts of the server change too, what the user typed stays
+    expect(page.get_by_role("group", name="Как сохранить")).to_contain_text("Веб-копия сайта")
+    expect(page.get_by_label("Название")).to_have_value("My words")
+    expect(page.get_by_label("Описание")).to_have_value(f"Веб-сайт: {site.url}.")
+    assert page.evaluate("document.documentElement.lang") == "ru"
+    light = background()
+    page.get_by_label("Тема").select_option("dark")
+    wait_for(lambda: background() != light, "the dark theme")
+
+    page.reload()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Сохранить")
+    assert background() != light
+    status = ask(interface, "GET", "/status")[1]
+    assert (status["language"], status["theme"]) == ("ru", "dark")
+
+
+def test_nfr_a11y_01_the_keyboard_is_enough(page: Any, interface: Interface, site: Any) -> None:
+    from playwright.sync_api import expect
+
+    site.go.set()
+    save(interface, site.url)
+    page.reload()
+    expect(page.get_by_role("heading", level=1)).to_be_focused()
+    for _ in range(6):  # over the theme, the language and three sections
+        page.keyboard.press("Shift+Tab")
+    skip = page.get_by_role("link", name="Skip to the content")
+    expect(skip).to_be_focused()
+    expect(skip).to_be_in_viewport()
+    page.get_by_role("link", name="Library").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", level=1)).to_be_focused()
+    page.get_by_role("link", name="Lighthouse").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", level=1)).to_be_focused()
+    page.get_by_role("tab", name="View").focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.get_by_role("tab", name="Captures")).to_be_focused()
+    expect(page.get_by_role("tab", name="Captures")).to_have_attribute("aria-selected", "true")
+    page.keyboard.press("End")
+    expect(page.get_by_role("tab", name="Details")).to_be_focused()
+    page.go_back()
+    expect(page.get_by_role("tab", name="Captures")).to_have_attribute("aria-selected", "true")
+
+
+@pytest.mark.skipif(not AXE.is_file(), reason="axe-core is not installed: npm ci in ui/")
+@pytest.mark.parametrize(("language", "theme"), [("en", "light"), ("ru", "dark")])
+def test_nfr_a11y_01_axe_finds_nothing(
+    page: Any, interface: Interface, site: SlowSite, language: str, theme: str
+) -> None:
+    """WCAG 2.1 A and AA on every screen. The saved content is not ours to judge."""
+    status, _ = ask(interface, "POST", "/preferences", {"language": language, "theme": theme})
+    assert status == 200
+    source = AXE.read_text(encoding="utf-8")
+
+    def check(where: str, frame: Any = None) -> None:
+        target = frame or page
+        target.evaluate(f"{source}; 0")
+        found = target.evaluate(
+            "(tags) => Promise.race(["
+            "axe.run(document, {iframes: false, runOnly: tags}).then((r) => r.violations"
+            ".map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 200)).join(' | ')}`)),"
+            "new Promise((done) => setTimeout(() => done('no answer from axe'), 15000))])",
+            RULES,
+        )
+        assert found == [], where
+
+    origin = interface.server.origin
+    page.goto(f"{origin}/")
+    page.locator("#link").fill(site.url)
+    page.keyboard.press("Enter")
+    page.locator(".strategy").first.wait_for(timeout=30_000)
+    page.evaluate("for (const lid of document.querySelectorAll('details')) lid.open = true")
+    check("the choice card")
+    page.locator("form button[type=submit]").last.click()
+    page.wait_for_url("**/projects/**")
+    page.locator(".progress").wait_for(timeout=20_000)
+    check("a running project")
+    page.goto(f"{origin}/jobs")
+    page.locator(".progress").wait_for(timeout=20_000)
+    page.locator("li.card button[aria-expanded]").click()
+    page.locator(".journal").wait_for()
+    check("a running job")
+    page.locator("li.card .actions .actions button").nth(1).click()
+    page.locator("dialog").wait_for()
+    check("the question before cancelling")
+    page.keyboard.press("Escape")
+    site.go.set()
+    wait_for(lambda: ask(interface, "GET", "/projects")[1]["projects"][0]["latest"], "the capture")
+    page.goto(f"{origin}/library")
+    page.locator("table").wait_for()
+    check("the library")
+    href = page.locator("table a").first.get_attribute("href")
+    page.goto(f"{origin}{href}")
+    page.locator("iframe").wait_for()
+    shell = capture_page(page, f"{origin}/view/")
+    check("a project")
+    check("the page around the capture", shell)
+    page.locator("select").last.select_option("static")
+    plain = frame_with(page, "Contents" if language == "en" else "Содержание")
+    alone = page.context.new_page()  # its frame runs no scripts, those of axe included
+    alone.goto(plain.url)
+    check("the plain view", alone)
+    for tab in ("captures", "details"):
+        page.goto(f"{origin}{href}?tab={tab}")
+        page.locator("table, dl").first.wait_for()
+        check(tab)

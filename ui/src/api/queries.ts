@@ -1,0 +1,188 @@
+import {
+  keepPreviousData,
+  QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import type { Language } from "../format.ts";
+import { ended, progressed } from "../live.ts";
+import { ApiError, call } from "./client.ts";
+import { follow } from "./events.ts";
+import type {
+  Capture,
+  Job,
+  JobDetail,
+  JobEvent,
+  JobProgress,
+  ProjectRequest,
+  View,
+} from "./schema.ts";
+import type { ServerEvent } from "./sse.ts";
+
+export type Group = "open" | "attention" | "finished";
+const JOURNAL = 500;
+
+/** The server says what changed, so nothing gets old by itself and nothing is asked twice. */
+export function newClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: Number.POSITIVE_INFINITY,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        networkMode: "always", // this computer answers without a network too
+        retry: (failed, error) =>
+          failed < 2 && error instanceof ApiError && error.failure.code === "offline",
+      },
+      mutations: { networkMode: "always" },
+    },
+  });
+}
+
+/** Keep the data as the server has it (FR-UI-05). Gives whether Maruvan answers. */
+export function useEvents(): boolean {
+  const client = useQueryClient();
+  const [connected, setConnected] = useState(true);
+  useEffect(() => follow((event) => take(client, event), setConnected), [client]);
+  return connected;
+}
+
+function take(client: QueryClient, { name, data }: ServerEvent): void {
+  const again = (...key: string[]) => void client.invalidateQueries({ queryKey: key });
+  const jobId = String(data.job_id ?? "");
+  switch (name) {
+    case "ready":
+      void client.invalidateQueries();
+      break;
+    case "job.progress":
+      progressed(jobId, data.progress as JobProgress);
+      break;
+    case "job.state": {
+      const job = data as unknown as Job;
+      if (job.state !== "running") ended(jobId);
+      again("jobs");
+      again("job", jobId);
+      again("projects");
+      if (job.project_id) again("project", job.project_id);
+      break;
+    }
+    case "job.log": {
+      const line = data as unknown as JobEvent;
+      client.setQueryData<JobDetail>(["job", jobId], (known) => {
+        if (!known || (known.events.at(-1)?.seq ?? 0) >= line.seq) return known;
+        return { ...known, events: [...known.events, line].slice(-JOURNAL) };
+      });
+      break;
+    }
+    case "capture.finished":
+    case "project.updated":
+      again("projects");
+      again("collections");
+      again("project", ...(data.project_id ? [String(data.project_id)] : []));
+      break;
+    case "detect.finished":
+      again("detection", String(data.detection_id));
+      break;
+    case "storage.warning":
+      again("status");
+      if (data.kind === "damaged") again("project");
+      break;
+  }
+}
+
+export const useStatus = () =>
+  useQuery({ queryKey: ["status"], queryFn: () => call("status"), refetchInterval: 60_000 });
+
+export const useStrategies = () =>
+  useQuery({ queryKey: ["strategies"], queryFn: () => call("strategies") });
+
+export const useCollections = () =>
+  useQuery({ queryKey: ["collections"], queryFn: () => call("collections") });
+
+export const useDetection = (id: string | null, language: Language) =>
+  useQuery({
+    queryKey: ["detection", id, language],
+    queryFn: () =>
+      call("get_detection", { path: { detection_id: id as string }, query: { language } }),
+    enabled: id !== null,
+    placeholderData: keepPreviousData, // while the texts come in another language
+    refetchInterval: ({ state }) => (state.data?.state === "running" ? 2000 : false),
+  });
+
+export const useProjects = (query: { q?: string; collection?: string; limit?: number }) =>
+  useInfiniteQuery({
+    queryKey: ["projects", query],
+    queryFn: ({ pageParam }) => call("projects", { query: { ...query, cursor: pageParam } }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    placeholderData: keepPreviousData,
+  });
+
+export const useProject = (id: string) =>
+  useQuery({
+    queryKey: ["project", id],
+    queryFn: () => call("project", { path: { project_id: id } }),
+  });
+
+export const useCapture = (id: string) =>
+  useQuery({
+    queryKey: ["capture", id],
+    queryFn: () => call("capture", { path: { capture_id: id } }),
+  });
+
+export type Mode = "auto" | "replay" | "static";
+export const useView = (capture: Capture, mode: Mode, language: Language) =>
+  useQuery<View>({
+    queryKey: ["view", capture.capture_id, mode, language],
+    queryFn: () =>
+      call("view", { path: { capture_id: capture.capture_id }, body: { mode, language } }),
+    gcTime: 0, // the server closes captures that were not looked at for long
+  });
+
+export const useJobs = (group: Group, limit = 50) =>
+  useInfiniteQuery({
+    queryKey: ["jobs", group, limit],
+    queryFn: ({ pageParam }) => call("jobs", { query: { group, limit, cursor: pageParam } }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+  });
+
+export const useJob = (id: string, enabled = true) =>
+  useQuery({
+    queryKey: ["job", id],
+    queryFn: () => call("job", { path: { job_id: id }, query: { limit: JOURNAL } }),
+    enabled,
+  });
+
+export const useDetect = () =>
+  useMutation({
+    mutationFn: (body: { url: string; tls_verify?: boolean }) =>
+      call("detect", { body: { tls_verify: true, ...body } }),
+  });
+
+export function useCreateProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ProjectRequest) => call("create_project", { body }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["projects"] });
+      void client.invalidateQueries({ queryKey: ["collections"] });
+    },
+  });
+}
+
+/** What the user does with a job or a project; the lists follow through events. */
+export function useJobAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (action: () => Promise<{ job: Job }>) => action(),
+    onSuccess: ({ job }) => {
+      for (const key of [["jobs"], ["job", job.job_id], ["project", job.project_id]]) {
+        void client.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}

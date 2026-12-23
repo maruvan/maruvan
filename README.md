@@ -29,8 +29,8 @@ maruvan run project.yaml
 
 > **Status: early development.** The `maruvan` command line tool works today with
 > 18 built-in strategies, and so does the agent skill. The MCP server and the Claude Code
-> plugin came with 0.2; the graphical interface is planned for 0.3. See the
-> [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
+> plugin came with 0.2; the interface in the browser is ready on `main` and comes with 0.3. See
+> the [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
 
 ## Key features
 
@@ -128,6 +128,13 @@ protections.
 Per-project HTTP(S) proxy, `User-Agent`, custom CA bundle, timeouts, extra
 request headers, a host-to-IP override for sites whose domain has lapsed, a local bind
 address and IP family, and random jitter between requests.
+
+### An interface in your browser
+
+`maruvan serve` (on `main`, for 0.3) opens a page on your own computer: paste a link, choose how to
+save it, follow the capture and open it without a network. It works with the same projects and
+the same storage as the commands, in English and Russian, from the keyboard too, and asks
+nothing of other hosts. See [The interface in the browser](docs/guides/interface.md).
 
 ### Export and offline view
 
@@ -244,7 +251,7 @@ The documentation is also [in Russian](docs/ru/README.md).
 |---|---|
 | [Documentation home](docs/README.md) | Map of all documentation |
 | [Getting started](docs/getting-started/installation.md) | Installation and the first capture |
-| [Guides](docs/guides/README.md) | Websites, Telegram, wikis, file storages, imports, logins, large captures, export, automation |
+| [Guides](docs/guides/README.md) | The interface, websites, Telegram, wikis, file storages, imports, logins, large captures, export, automation |
 | [Concepts](docs/concepts/how-it-works.md) | How Maruvan works, the capture package, safety and ethics |
 | [Reference](docs/reference/README.md) | CLI, project file, strategies, machine interface, storage |
 | [Development](docs/development/README.md) | Architecture, writing a strategy, testing, documentation |

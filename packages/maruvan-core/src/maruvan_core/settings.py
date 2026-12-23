@@ -1,9 +1,11 @@
 """The settings file of the user: ``~/.config/maruvan/config.yaml`` (spec 12.1).
 
 ``$XDG_CONFIG_HOME`` moves it, on Windows it is ``%APPDATA%\\maruvan\\config.yaml``, and
-``MARUVAN_CONFIG`` names another file. It has one setting so far, ``storage``: the root
-folder of the storage (FR-STO-14). A file that cannot be read, or that has an unknown
-setting, stops the command: a typo must not send captures to another folder.
+``MARUVAN_CONFIG`` names another file. ``storage`` is the root folder of the storage
+(FR-STO-14), ``language`` (``ru`` or ``en``) and ``theme`` (``system``, ``light`` or ``dark``)
+are what the user chose in the interface (FR-UI-06, FR-UI-07). A file that cannot be read, or
+that has an unknown setting, stops the command: a typo must not send captures to another
+folder.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -22,8 +25,12 @@ from ruamel.yaml.error import YAMLError
 from .errors import MaruvanError, UsageError
 
 SETTINGS_ENV = "MARUVAN_CONFIG"
-KNOWN = ("storage",)
-_STORAGE_LINE = re.compile(r"^storage[ \t]*:.*(?:\n|\Z)", re.MULTILINE)
+INTERFACE: dict[str, tuple[str, ...]] = {
+    "language": ("ru", "en"),
+    "theme": ("system", "light", "dark"),
+}
+"""The settings of the interface and their values."""
+KNOWN = ("storage", *INTERFACE)
 
 
 def settings_path() -> Path:
@@ -65,16 +72,38 @@ def storage_setting() -> Path | None:
 def set_storage_setting(root: Path | None) -> Path:
     """Write the storage root into the settings file, or take it out with None; the rest of
     the file stays as it is. Returns the path of the file."""
+    return _change({"storage": None if root is None else str(root)})
+
+
+def interface_settings() -> dict[str, str]:
+    """What the user chose for the interface: ``language`` and ``theme``, each only if it is
+    set to a value the interface knows."""
+    settings = read_settings()
+    return {key: settings[key] for key, values in INTERFACE.items() if settings.get(key) in values}
+
+
+def set_interface_settings(chosen: Mapping[str, str]) -> Path:
+    """Write ``language`` and ``theme`` into the settings file. Returns its path."""
+    for key, value in chosen.items():
+        if value not in INTERFACE.get(key, ()):
+            raise UsageError(f"{key} cannot be {value!r}")
+    return _change(chosen)
+
+
+def _change(values: Mapping[str, str | None]) -> Path:
+    """Write settings into the file; None takes one out. The rest stays as it is."""
     path = settings_path()
     read_settings()  # a file that cannot be read is not changed
     try:
         # a settings file kept elsewhere through a link stays a link
         path = path.resolve()
         text = path.read_text(encoding="utf-8") if path.exists() else ""
-        text = _STORAGE_LINE.sub("", text) if root is None else _with_storage(text, root)
-        value = _parse(text, path).get("storage")
-        if value != (None if root is None else str(root)):
-            raise UsageError(f"cannot change storage in {path}: edit the file by hand")
+        for key, value in values.items():
+            text = _with(text, key, value)
+        written = _parse(text, path)
+        for key, value in values.items():
+            if written.get(key) != value:
+                raise UsageError(f"cannot change {key} in {path}: edit the file by hand")
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(path.name + ".tmp")
         temporary.write_text(text, encoding="utf-8")
@@ -84,11 +113,14 @@ def set_storage_setting(root: Path | None) -> Path:
     return path
 
 
-def _with_storage(text: str, root: Path) -> str:
-    # a JSON string is a YAML string too, whatever the path has in it
-    line = f"storage: {json.dumps(str(root), ensure_ascii=False)}\n"
-    if _STORAGE_LINE.search(text):
-        return _STORAGE_LINE.sub(lambda _: line, text, count=1)
+def _with(text: str, key: str, value: str | None) -> str:
+    old = re.compile(rf"^{key}[ \t]*:.*(?:\n|\Z)", re.MULTILINE)
+    if value is None:
+        return old.sub("", text)
+    # a JSON string is a YAML string too, whatever the value has in it
+    line = f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
+    if old.search(text):
+        return old.sub(lambda _: line, text, count=1)
     if text and not text.endswith("\n"):
         text += "\n"
     return text + line

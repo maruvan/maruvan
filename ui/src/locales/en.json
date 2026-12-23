@@ -1,0 +1,457 @@
+{
+  "app": {
+    "skip": "Skip to the content",
+    "sections": "Sections",
+    "language": "Language",
+    "theme": "Theme"
+  },
+  "nav": {
+    "save": "Save",
+    "jobs": "Jobs",
+    "library": "Library"
+  },
+  "theme": {
+    "system": "As in the system",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "action": {
+    "cancel": "Cancel",
+    "more": "Show more",
+    "copy": "Copy",
+    "copied": "Copied",
+    "details": "Details",
+    "new_tab": "Open in a new tab"
+  },
+  "loading": "Loading…",
+  "session": {
+    "title": "Open the address from the terminal",
+    "text": "This page has no access to Maruvan: the address was opened without its key, or Maruvan was started again since. Start it again, and it opens the right address:",
+    "note": "The full address is also printed in the terminal. Do not show it to others: whoever has it controls Maruvan while it runs."
+  },
+  "notice": {
+    "offline": "Maruvan does not answer. Check the terminal where it runs: this page goes on by itself when it is back.",
+    "away": "The storage is not there: {{path}}. Connect its disk. Captures wait for it.",
+    "low": "The disk is nearly full: {{free}} are left. Captures wait until there is more space.",
+    "queue": "The queue does not work now. It starts again by itself in a few seconds.",
+    "damaged_one": "{{count}} capture is damaged: its files changed after they were saved.",
+    "damaged_other": "{{count}} captures are damaged: their files changed after they were saved."
+  },
+  "error": {
+    "error": {
+      "title": "Something went wrong",
+      "action": "Try again. If it happens again, the details below help to find the cause."
+    },
+    "usage": {
+      "title": "Something is wrong in the settings",
+      "action": "Correct what the details name and try again."
+    },
+    "invalid": {
+      "title": "The project has errors",
+      "action": "Correct the fields named below."
+    },
+    "invalid_request": {
+      "title": "A field has a wrong value",
+      "action": "Correct the fields named below."
+    },
+    "access": {
+      "title": "Access is missing",
+      "action": "The source asks for a login, a key or a program that is not set up. The details name the command that sets it up."
+    },
+    "conflict": {
+      "title": "Something else is in the way",
+      "action": "Another capture may be running, or the name is taken. The details say which."
+    },
+    "blocked": {
+      "title": "The source refuses to answer",
+      "action": "It limits requests or closes itself to your network. Try later, or set a proxy in the project."
+    },
+    "quota": {
+      "title": "The quota of the source is used up",
+      "action": "It comes back with time, usually the next day. Then continue."
+    },
+    "network": {
+      "title": "The connection broke off",
+      "action": "What was saved is kept. Check the network and continue."
+    },
+    "unreachable": {
+      "title": "The server cannot be reached",
+      "action": "Check the address and the network. The site may be down."
+    },
+    "unavailable": {
+      "title": "The resource is not there",
+      "action": "It was deleted, moved or closed. Check the link."
+    },
+    "storage": {
+      "title": "The storage is not there",
+      "action": "Connect its disk and continue."
+    },
+    "not_found": {
+      "title": "Not found",
+      "action": "It may have been deleted or moved. Look in the library."
+    },
+    "unauthorized": {
+      "title": "No access to Maruvan",
+      "action": "Start Maruvan again and open the address from the terminal."
+    },
+    "project_exists": {
+      "title": "There is a project with this name",
+      "action": "Open it and save it again, or give the new project another name."
+    },
+    "job_open": {
+      "title": "The project is being saved already",
+      "action": "Wait for its job, or cancel it."
+    },
+    "busy": {
+      "title": "Too much at once",
+      "action": "Wait a little and try again."
+    },
+    "offline": {
+      "title": "Maruvan does not answer",
+      "action": "Check that maruvan serve still runs in the terminal."
+    }
+  },
+  "type": {
+    "cloud_gdrive": "Google Drive",
+    "cloud_nextcloud": "Nextcloud",
+    "cloud_yandex_disk": "Yandex Disk",
+    "export_google_takeout": "Google Takeout",
+    "export_mail": "Mail",
+    "file": "File",
+    "ftp": "FTP",
+    "storage_s3": "S3 bucket",
+    "telegram_account": "Telegram account",
+    "telegram_channel": "Telegram channel",
+    "telegram_chat": "Telegram chat",
+    "telegram_group": "Telegram group",
+    "telegram_post": "Telegram post",
+    "web_page": "Web page",
+    "website": "Website",
+    "website_confluence": "Confluence",
+    "website_dokuwiki": "DokuWiki",
+    "website_mediawiki": "MediaWiki",
+    "website_wikijs": "Wiki.js",
+    "website_wordpress": "WordPress",
+    "website_xwiki": "XWiki"
+  },
+  "scope": {
+    "page": "One page",
+    "site": "The whole site",
+    "post": "One post",
+    "channel": "The whole channel",
+    "account": "The account",
+    "folder": "The whole folder",
+    "file": "One file",
+    "playlist": "The whole playlist",
+    "repository": "The whole repository",
+    "collection": "The whole collection",
+    "list": "The list of addresses"
+  },
+  "entities": {
+    "account_one": "{{count, number}} account",
+    "account_other": "{{count, number}} accounts",
+    "channel_one": "{{count, number}} channel",
+    "channel_other": "{{count, number}} channels",
+    "comment_one": "{{count, number}} comment",
+    "comment_other": "{{count, number}} comments",
+    "file_one": "{{count, number}} file",
+    "file_other": "{{count, number}} files",
+    "folder_one": "{{count, number}} folder",
+    "folder_other": "{{count, number}} folders",
+    "media_one": "{{count, number}} media file",
+    "media_other": "{{count, number}} media files",
+    "message_one": "{{count, number}} message",
+    "message_other": "{{count, number}} messages",
+    "page_one": "{{count, number}} page",
+    "page_other": "{{count, number}} pages",
+    "playlist_one": "{{count, number}} playlist",
+    "playlist_other": "{{count, number}} playlists",
+    "post_one": "{{count, number}} post",
+    "post_other": "{{count, number}} posts",
+    "taxonomy_one": "{{count, number}} heading",
+    "taxonomy_other": "{{count, number}} headings",
+    "video_one": "{{count, number}} video",
+    "video_other": "{{count, number}} videos"
+  },
+  "count": {
+    "captures_one": "{{count, number}} capture",
+    "captures_other": "{{count, number}} captures",
+    "files_one": "{{count, number}} file",
+    "files_other": "{{count, number}} files",
+    "requests_one": "{{count, number}} request",
+    "requests_other": "{{count, number}} requests"
+  },
+  "state": {
+    "queued": "In the queue",
+    "running": "Running",
+    "completed": "Done",
+    "partial": "Saved in part",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+    "paused": "Paused",
+    "awaiting_input": "Waits for you",
+    "interrupted": "Interrupted",
+    "stopping": "Stopping…"
+  },
+  "capture_status": {
+    "complete": "Complete",
+    "partial": "In part",
+    "failed": "Failed"
+  },
+  "save": {
+    "title": "Save",
+    "lead": "Paste a link to a site, a page, a channel, a folder or a file. Maruvan finds out what it is and offers ways to save it.",
+    "link": "Link",
+    "placeholder": "https://…",
+    "submit": "Recognize",
+    "running": "Looking at the link",
+    "elapsed": "{{elapsed}} of about {{limit}} at most",
+    "cancelled": "Recognition was cancelled.",
+    "invalid": "This is not a link",
+    "invalid_action": "A link starts with https://, http:// or ftp://, such as https://example.org/.",
+    "recent": "Recent projects",
+    "recent_none": "Nothing is saved yet. Your projects will be here.",
+    "active": "Now",
+    "storage": "Storage",
+    "storage_free": "{{free}} free of {{total}}",
+    "version": "Maruvan {{version}}"
+  },
+  "unavailable": {
+    "none": {
+      "title": "Nothing to save was found here",
+      "action": "Check the link: it should open what you want to keep, not a search or a login page."
+    },
+    "not_found": {
+      "title": "The site answers that there is no such page",
+      "action": "Check the link for a missing or an extra character."
+    },
+    "gone": {
+      "title": "The page was deleted",
+      "action": "The site says it will not come back. A copy may be in the Internet Archive."
+    },
+    "blocked": {
+      "title": "The site refuses to answer",
+      "action": "It limits requests or closes itself to your network. Try later or from another network."
+    },
+    "unreachable": {
+      "title": "The site cannot be reached",
+      "action": "Check the address and the network. The site may be down."
+    },
+    "tls_error": {
+      "title": "The certificate of the site is not valid",
+      "action": "Maruvan cannot be sure that this is the real site. If you know the reason, such as a certificate that expired, you can save it without the check. This is recorded in the project."
+    },
+    "without_check": "Recognize without the check"
+  },
+  "choice": {
+    "found": "What was found",
+    "what": "What to save",
+    "how": "How to save it",
+    "recommended": "Recommended",
+    "nothing": "No installed strategy can save this.",
+    "for": "Good",
+    "against": "Bad",
+    "warning": "Mind",
+    "estimate": "Estimate",
+    "takes": "about {{time}}",
+    "size": "about {{size}}",
+    "needs_login": "Needs a login, which is set up in the terminal. Use the maruvan command for it.",
+    "needs_tool": "Needs the program {{name}}. Install it with this command and open this page again:",
+    "unusable": "Cannot be used now:",
+    "details": "Details",
+    "evidence": "How it was recognized",
+    "confidence": "Confidence",
+    "strategy": "Strategy",
+    "rating": "Rating",
+    "completeness": "completeness",
+    "speed": "speed",
+    "access": "access",
+    "reliability": "reliability",
+    "address": "Address",
+    "platform": "Platform",
+    "limits": "What to save and how much",
+    "limits_note": "Saving stops at the first limit it reaches. You can raise it later and go on.",
+    "options": "All settings of the strategy",
+    "options_note": "The names and the descriptions come from the strategy and are in English for now.",
+    "default": "by default: {{value}}",
+    "no_limit": "no limit",
+    "lines": "One value per line",
+    "project": "Project",
+    "name": "Title",
+    "description": "Description",
+    "folder": "Name of the folder",
+    "folder_note": "Small Latin letters, digits and hyphens.",
+    "collection": "Collection",
+    "collection_note": "A group of projects. Leave it empty for the common one.",
+    "submit": "Save",
+    "submitting": "Saving…",
+    "other": "Another link",
+    "exists": "Open the project",
+    "rename": "Name it {{name}}",
+    "not_queued": "The project was made, but saving did not start.",
+    "open": "Open the project"
+  },
+  "option": {
+    "max_pages": "Pages at most",
+    "max_files": "Files at most",
+    "max_messages": "Messages at most",
+    "max_total_bytes": "Size at most",
+    "max_bytes": "Size at most",
+    "max_file_bytes": "Skip files larger than",
+    "max_duration": "Time at most",
+    "size_hint": "Such as 500MB or 20GB",
+    "duration_hint": "Such as 30m, 12h or 2d",
+    "date_from": "From the date",
+    "date_to": "To the date",
+    "date_hint": "Such as 2026-01-31",
+    "download_media": "Save photos and videos too",
+    "history": "Save earlier versions of pages",
+    "files": "Save attached files",
+    "comments": "Save comments",
+    "external_requisites": "Save pictures and styles from other sites",
+    "screenshot": "Save a picture of the page",
+    "pdf": "Save the page as PDF",
+    "metadata_only": "Save only the list, without files"
+  },
+  "limit": {
+    "max_pages": "the number of pages",
+    "max_files": "the number of files",
+    "max_messages": "the number of messages",
+    "max_total_bytes": "the size",
+    "max_bytes": "the size",
+    "max_duration": "the time"
+  },
+  "jobs": {
+    "title": "Jobs",
+    "attention": "Needs your attention",
+    "open": "Running and in the queue",
+    "open_none": "Nothing is being saved now.",
+    "finished": "Finished",
+    "finished_none": "No finished jobs yet.",
+    "check": "Integrity check",
+    "progress": "Progress",
+    "of": "{{done}} of {{total}}",
+    "done": "{{done}} done",
+    "left": "about {{time}} left",
+    "speed": "{{size}}/s",
+    "started": "Started {{date}}",
+    "finished_at": "Finished {{date}}",
+    "created": "Queued {{date}}",
+    "pause": "Pause",
+    "resume": "Continue",
+    "cancel": "Cancel",
+    "again": "Save again",
+    "journal": "Journal",
+    "journal_empty": "The journal is empty.",
+    "view": "Open the capture",
+    "for": "{{action}}: {{name}}",
+    "limit_text": "Saving stopped at a limit you can raise: {{name}}, {{value}} at most. What was saved is kept.",
+    "limit_new": "New limit",
+    "limit_submit": "Raise and continue",
+    "paused_text": "What was saved is kept. Continue when you like.",
+    "cancel_title": "Cancel saving?",
+    "cancel_text": "“{{name}}” stops. What was saved so far can stay, and the next capture goes on from there, or it goes to the trash.",
+    "cancel_keep": "Stop and keep",
+    "cancel_discard": "Stop and move to the trash",
+    "cancel_no": "Go on saving"
+  },
+  "phase": {
+    "download": "Downloading",
+    "crawl": "Crawling",
+    "pages": "Pages",
+    "files": "Files",
+    "messages": "Messages",
+    "listing": "Reading the list",
+    "hash": "Checking",
+    "import": "Importing",
+    "verify": "Checking"
+  },
+  "library": {
+    "title": "Library",
+    "search": "Search by title and address",
+    "collections": "Collections",
+    "all": "All projects",
+    "none": "Nothing is saved yet. Start with a link:",
+    "none_action": "Save a link",
+    "not_found": "No project has these words in its title or address.",
+    "column_project": "Project",
+    "column_type": "Type",
+    "column_last": "Last capture",
+    "column_captures": "Captures",
+    "column_size": "Size",
+    "never": "none yet"
+  },
+  "project": {
+    "again": "Save again",
+    "queued": "The capture is in the queue.",
+    "tabs": "Project",
+    "tab_view": "View",
+    "tab_captures": "Captures",
+    "tab_details": "Details",
+    "none": "There is no finished capture yet.",
+    "none_running": "Saving is under way. The capture opens here when it is done.",
+    "unfinished": "The last capture was interrupted. The next one goes on from there.",
+    "capture": "Capture",
+    "mode": "Show as",
+    "mode_replay": "Site",
+    "mode_static": "Plain pages",
+    "frame": "Saved content: {{title}}",
+    "opening": "Opening the capture…",
+    "replay_missing": "Shown as plain pages. To see the site as it was, install the viewer and start Maruvan again:",
+    "column_date": "Date",
+    "column_status": "Status",
+    "column_content": "Content",
+    "column_size": "Size",
+    "column_check": "Check",
+    "column_open": "Open",
+    "check_none": "not checked yet",
+    "check_ok": "in order, {{date}}",
+    "check_bad": "damaged, {{date}}",
+    "view": "View",
+    "details": "Details"
+  },
+  "capture": {
+    "origin": "Origin",
+    "address": "Address",
+    "strategy": "Strategy",
+    "started": "Started",
+    "finished": "Finished",
+    "took": "Took",
+    "id": "Capture ID",
+    "folder": "Folder",
+    "content": "Content",
+    "size": "Size",
+    "personal_credentials": "Made with a login: it may hold personal data of other people. Check it before you share it.",
+    "personal_import": "An import of a personal archive: it holds personal data of other people. Check it before you share it.",
+    "completeness": "Completeness",
+    "complete": "Everything that was to be saved is saved.",
+    "incomplete": "Not everything was saved.",
+    "stopped": "Stopped at the limit: {{name}}.",
+    "skipped": "Skipped",
+    "integrity": "Checksums",
+    "integrity_text": "Every file has a SHA-256 checksum in the package. The checksum of the manifest covers them all.",
+    "manifest_sha256": "SHA-256 of the manifest",
+    "checked": "Last check",
+    "check_none": "Not checked yet. maruvan serve checks captures once a month.",
+    "check_ok": "{{date}}: all files are as they were saved.",
+    "check_bad_one": "{{date}}: {{count, number}} problem. The files changed after they were saved.",
+    "check_bad_other": "{{date}}: {{count, number}} problems. The files changed after they were saved.",
+    "citation": "Citation",
+    "citation_text": "Text",
+    "manifest": "Manifest (maruvan.json)"
+  },
+  "skipped": {
+    "robots": "closed to robots by the site",
+    "exclude": "excluded in the settings",
+    "max_depth": "deeper than the limit",
+    "max_file_bytes": "larger than the limit",
+    "max_media_bytes": "larger than the limit",
+    "max_redirects": "too many redirects",
+    "not_found": "the server says there is no such file",
+    "failed": "could not be downloaded",
+    "logout": "links that log out",
+    "trap_query_variants": "too many variants of one address",
+    "media_types": "of types not asked for",
+    "skip_types": "of types not asked for"
+  }
+}

@@ -1,0 +1,425 @@
+import { type ReactNode, useId, useState } from "react";
+import { call } from "../api/client.ts";
+import {
+  type Mode,
+  useCapture,
+  useJobAction,
+  useProject,
+  useStrategies,
+  useView,
+} from "../api/queries.ts";
+import type { Capture, CaptureDetail, ProjectDetail } from "../api/schema.ts";
+import {
+  Button,
+  Command,
+  CopyButton,
+  Loading,
+  Problem,
+  Tabs,
+  Title,
+} from "../components/basic.tsx";
+import { JobActions, JobState, Progress, Waiting } from "../components/jobs.tsx";
+import { CaptureStatus } from "../components/projects.tsx";
+import { secondsBetween } from "../format.ts";
+import { useText } from "../i18n.ts";
+import { Link, navigate, useAddress, withQuery } from "../router.tsx";
+
+/** One project (FR-VIEW-04): a look at a capture, all its captures, and what is known of one. */
+export function Project({ id }: { id: string }) {
+  const { t } = useText();
+  const { query } = useAddress();
+  const project = useProject(id);
+  if (project.isPending) return <Loading />;
+  if (project.isError) {
+    return (
+      <>
+        <Title tab={t("project.tabs")}>{t("project.tabs")}</Title>
+        <Problem error={project.error} />
+        <Link href="/library">{t("library.title")}</Link>
+      </>
+    );
+  }
+  const { captures } = project.data;
+  const wanted = query.get("capture");
+  const capture = captures.find((one) => one.capture_id === wanted) ?? captures[0];
+  const empty = (
+    <p>{t(project.data.job?.state === "running" ? "project.none_running" : "project.none")}</p>
+  );
+  return (
+    <>
+      <Head project={project.data} />
+      <Tabs
+        label={t("project.tabs")}
+        open={query.get("tab") ?? "view"}
+        onOpen={(tab) => navigate(withQuery({ tab: tab === "view" ? null : tab }))}
+        tabs={[
+          {
+            id: "view",
+            label: t("project.tab_view"),
+            content: capture ? (
+              <Viewer key={capture.capture_id} capture={capture} project={project.data} />
+            ) : (
+              empty
+            ),
+          },
+          {
+            id: "captures",
+            label: t("project.tab_captures"),
+            content: captures.length > 0 ? <Captures captures={captures} /> : empty,
+          },
+          {
+            id: "details",
+            label: t("project.tab_details"),
+            content: capture ? (
+              <>
+                <ChooseCapture captures={captures} capture={capture} />
+                <Details key={capture.capture_id} id={capture.capture_id} />
+              </>
+            ) : (
+              empty
+            ),
+          },
+        ]}
+      />
+    </>
+  );
+}
+
+function Head({ project }: { project: ProjectDetail }) {
+  const { t, named, bytes, language } = useText();
+  const strategies = useStrategies().data?.strategies;
+  const action = useJobAction();
+  const strategy = strategies?.find((one) => one.id === project.strategy);
+  const size = project.captures.reduce((sum, one) => sum + one.bytes, 0);
+  const facts = [
+    project.resource_type && named("type", project.resource_type),
+    strategy?.title[language],
+    size > 0 && t("count.captures", { count: project.captures.length }),
+    size > 0 && bytes(size),
+  ].filter(Boolean);
+  const { job } = project;
+  return (
+    <header className="project">
+      <div className="head">
+        <Title tab={project.title}>{project.title}</Title>
+        {job === null && (
+          <Button
+            kind="main"
+            disabled={action.isPending}
+            onClick={() =>
+              action.mutate(() =>
+                call("run_project", {
+                  path: { project_id: project.project_id },
+                  body: { fresh: false },
+                }),
+              )
+            }
+          >
+            {t("project.again")}
+          </Button>
+        )}
+      </div>
+      {project.description && <p>{project.description}</p>}
+      <p className="muted">
+        {project.url && (
+          <a href={project.url} target="_blank" rel="noreferrer noopener" className="wrap">
+            {project.url}
+          </a>
+        )}{" "}
+        {facts.join(" · ")}
+      </p>
+      {action.isError && <Problem error={action.error} />}
+      {job && (
+        <section className="card" aria-label={t("jobs.progress")}>
+          <div className="head">
+            <JobState job={job} />
+            {job.state === "queued" && <span>{t("project.queued")}</span>}
+            <Link href="/jobs">{t("jobs.title")}</Link>
+          </div>
+          <Progress job={job} />
+          <Waiting job={job} />
+          <JobActions job={job} />
+        </section>
+      )}
+      {job === null && project.unfinished && <p className="note">{t("project.unfinished")}</p>}
+    </header>
+  );
+}
+
+function ChooseCapture({ captures, capture }: { captures: Capture[]; capture: Capture }) {
+  const { t, date, named } = useText();
+  const id = useId();
+  return (
+    <div className="row">
+      <label htmlFor={id}>{t("project.capture")}</label>
+      <select
+        id={id}
+        value={capture.capture_id}
+        onChange={(event) => navigate(withQuery({ capture: event.target.value }))}
+      >
+        {captures.map((one) => (
+          <option key={one.capture_id} value={one.capture_id}>
+            {`${one.finished_at ? date(one.finished_at) : one.capture_id}, ${named(
+              "capture_status",
+              one.status,
+            ).toLowerCase()}`}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** The saved content in a frame of its own origin (FR-VIEW-01, FR-VIEW-03). */
+function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail }) {
+  const { t, language } = useText();
+  const [mode, setMode] = useState<Mode>("auto");
+  const view = useView(capture, mode, language);
+  const id = useId();
+  const shown = view.data?.mode;
+  return (
+    <div className="viewer">
+      <div className="row">
+        <ChooseCapture captures={project.captures} capture={capture} />
+        {view.data?.can_replay && !view.data.replay_missing && (
+          <div className="row">
+            <label htmlFor={id}>{t("project.mode")}</label>
+            <select id={id} value={shown} onChange={(event) => setMode(event.target.value as Mode)}>
+              <option value="replay">{t("project.mode_replay")}</option>
+              <option value="static">{t("project.mode_static")}</option>
+            </select>
+          </div>
+        )}
+        {view.data && (
+          <a href={view.data.url} target="_blank" rel="noopener">
+            {t("action.new_tab")}
+          </a>
+        )}
+      </div>
+      {view.data?.replay_missing && (
+        <div className="note">
+          <p>{t("project.replay_missing")}</p>
+          <Command>{"pip install 'maruvan[view]'"}</Command>
+        </div>
+      )}
+      {view.isPending && <p role="status">{t("project.opening")}</p>}
+      {view.isError && <Problem error={view.error} />}
+      {view.data && (
+        <iframe src={view.data.url} title={t("project.frame", { title: project.title })} />
+      )}
+    </div>
+  );
+}
+
+function contentOf(stats: Record<string, unknown>, counted: (k: string, n: number) => string) {
+  const entities = (stats.entities ?? {}) as Record<string, number>;
+  return Object.entries(entities)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => counted(kind, count))
+    .join(", ");
+}
+
+function Captures({ captures }: { captures: Capture[] }) {
+  const { t, date, bytes, counted } = useText();
+  return (
+    <table aria-label={t("project.tab_captures")}>
+      <thead>
+        <tr>
+          <th scope="col">{t("project.column_date")}</th>
+          <th scope="col">{t("project.column_status")}</th>
+          <th scope="col">{t("project.column_content")}</th>
+          <th scope="col" className="number">
+            {t("project.column_size")}
+          </th>
+          <th scope="col">{t("project.column_check")}</th>
+          <th scope="col">{t("project.column_open")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {captures.map((capture) => {
+          const when = capture.finished_at ? date(capture.finished_at) : capture.capture_id;
+          const check = capture.integrity;
+          const open = (tab: string | null) => withQuery({ tab, capture: capture.capture_id });
+          return (
+            <tr key={capture.capture_id}>
+              <th scope="row">{when}</th>
+              <td>
+                <CaptureStatus status={capture.status} />
+              </td>
+              <td>{contentOf(capture.stats, counted)}</td>
+              <td className="number" data-label={t("project.column_size")}>
+                {bytes(capture.bytes)}
+              </td>
+              <td
+                className={check && !check.valid ? "bad" : "muted"}
+                data-label={t("project.column_check")}
+              >
+                {check === null
+                  ? t("project.check_none")
+                  : t(check.valid ? "project.check_ok" : "project.check_bad", {
+                      date: date(check.checked_at),
+                    })}
+              </td>
+              <td>
+                <Link href={open(null)} aria-label={`${t("project.view")}: ${when}`}>
+                  {t("project.view")}
+                </Link>{" "}
+                <Link href={open("details")} aria-label={`${t("project.details")}: ${when}`}>
+                  {t("project.details")}
+                </Link>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Details({ id }: { id: string }) {
+  const { t, date, bytes, duration, counted, language } = useText();
+  const capture = useCapture(id);
+  const strategies = useStrategies().data?.strategies;
+  if (capture.isPending) return <Loading />;
+  if (capture.isError) return <Problem error={capture.error} />;
+  const about = capture.data;
+  const strategy = about.manifest.strategy as { id: string; version: string };
+  const title = strategies?.find((one) => one.id === strategy.id)?.title[language];
+  const check = about.integrity;
+  return (
+    <div className="details">
+      {about.personal_data.map((reason) => (
+        <p key={reason} className="note">
+          {t(`capture.personal_${reason}`)}
+        </p>
+      ))}
+      <section>
+        <h2>{t("capture.origin")}</h2>
+        <Facts
+          facts={[
+            [t("capture.address"), about.url],
+            [t("capture.strategy"), `${title ?? ""} (${strategy.id} ${strategy.version})`.trim()],
+            [t("capture.started"), about.started_at && date(about.started_at)],
+            [t("capture.finished"), about.finished_at && date(about.finished_at)],
+            [
+              t("capture.took"),
+              about.started_at &&
+                about.finished_at &&
+                duration(secondsBetween(about.started_at, about.finished_at)),
+            ],
+            [t("capture.content"), contentOf(about.stats, counted)],
+            [
+              t("capture.size"),
+              `${bytes(about.bytes)}, ${t("count.files", { count: about.files })}`,
+            ],
+            [t("capture.id"), <code key="id">{about.capture_id}</code>],
+            [t("capture.folder"), <code key="folder">{about.folder}</code>],
+          ]}
+        />
+      </section>
+      <Completeness capture={about} />
+      <section>
+        <h2>{t("capture.integrity")}</h2>
+        <p>{t("capture.integrity_text")}</p>
+        <Facts
+          facts={[
+            [
+              t("capture.manifest_sha256"),
+              <span key="sum">
+                <code className="wrap">{about.manifest_sha256}</code>{" "}
+                <CopyButton text={about.manifest_sha256} />
+              </span>,
+            ],
+            [
+              t("capture.checked"),
+              check === null
+                ? t("capture.check_none")
+                : check.valid
+                  ? t("capture.check_ok", { date: date(check.checked_at) })
+                  : t("capture.check_bad", {
+                      count: check.problems,
+                      date: date(check.checked_at),
+                    }),
+            ],
+          ]}
+        />
+      </section>
+      <section>
+        <h2>{t("capture.citation")}</h2>
+        <Quote label={t("capture.citation_text")} text={about.citation.text} />
+        <Quote label="BibTeX" text={about.citation.bibtex} />
+        <Quote label="CSL JSON" text={JSON.stringify(about.citation.csl, null, 2)} />
+      </section>
+      <details>
+        <summary>{t("capture.manifest")}</summary>
+        <Code label={t("capture.manifest")}>{JSON.stringify(about.manifest, null, 2)}</Code>
+      </details>
+    </div>
+  );
+}
+
+function Completeness({ capture }: { capture: CaptureDetail }) {
+  const { t, named, number } = useText();
+  const { coverage } = capture;
+  const stopped = typeof coverage.stopped_by === "string" ? coverage.stopped_by : null;
+  const skipped = (coverage.skipped ?? []) as { reason: string; count?: number }[];
+  return (
+    <section>
+      <h2>{t("capture.completeness")}</h2>
+      <p>
+        <CaptureStatus status={capture.status} />{" "}
+        {t(capture.status === "complete" ? "capture.complete" : "capture.incomplete")}{" "}
+        {stopped && t("capture.stopped", { name: named("limit", stopped) })}
+      </p>
+      {skipped.length > 0 && (
+        <>
+          <h3>{t("capture.skipped")}</h3>
+          <ul>
+            {skipped.map((one) => (
+              <li key={one.reason}>
+                {named("skipped", one.reason)}
+                {typeof one.count === "number" && `: ${number(one.count)}`}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Facts({ facts }: { facts: [string, ReactNode][] }) {
+  return (
+    <dl>
+      {facts
+        .filter(([, value]) => value)
+        .map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd className="wrap">{value}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+function Quote({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="quote">
+      <div className="head">
+        <h3>{label}</h3>
+        <CopyButton text={text} />
+      </div>
+      <Code label={label}>{text}</Code>
+    </div>
+  );
+}
+
+function Code({ label, children }: { label: string; children: string }) {
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls needs the keyboard
+    <section className="code" tabIndex={0} aria-label={label}>
+      <pre>{children}</pre>
+    </section>
+  );
+}

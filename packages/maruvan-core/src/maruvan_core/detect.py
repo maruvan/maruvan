@@ -276,6 +276,32 @@ async def detect(
     ``language`` (``en`` or ``ru``) is the language of the pros, cons and warnings of the
     strategies (FR-STR-15).
     """
+    documents = await detect_in(
+        value,
+        (language,),
+        detectors=detectors,
+        strategies=strategies,
+        http=http,
+        tls_verify=tls_verify,
+        unverified_http=unverified_http,
+        network=network,
+    )
+    return documents[language]
+
+
+async def detect_in(
+    value: str,
+    languages: Sequence[str],
+    *,
+    detectors: Sequence[type[Detector]] | None = None,
+    strategies: Mapping[str, type[Strategy]] | None = None,
+    http: HttpSession | None = None,
+    tls_verify: bool = True,
+    unverified_http: HttpSession | None = None,
+    network: Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Recognize one link once, with a document for each language (FR-UI-06): they differ
+    only in the texts of the strategies. The other arguments are those of :func:`detect`."""
     sessions = _Sessions(http, unverified_http, network)
     try:
         return await _detect(
@@ -284,7 +310,7 @@ async def detect(
             strategies=strategies,
             sessions=sessions,
             tls_verify=tls_verify,
-            language=language,
+            languages=languages,
         )
     finally:
         await sessions.aclose()
@@ -297,8 +323,8 @@ async def _detect(
     strategies: Mapping[str, type[Strategy]] | None,
     sessions: _Sessions,
     tls_verify: bool,
-    language: str,
-) -> dict[str, Any]:
+    languages: Sequence[str],
+) -> dict[str, dict[str, Any]]:
     detector_classes = list(detectors) if detectors is not None else discover_detectors()
     strategy_classes = (
         dict(strategies)
@@ -352,7 +378,7 @@ async def _detect(
     candidates.sort(
         key=lambda c: (not (deep and c.scope in ("page", "post", "file")), -c.confidence)
     )
-    return {
+    facts = {
         "input": value,
         "normalized_url": normalized,
         "final_url": final_url,
@@ -360,11 +386,15 @@ async def _detect(
         "availability": availability,
         **tls,
         **({"proxy": "configured"} if sessions.network.get("proxy") else {}),
-        "language": language,
-        "candidates": [
-            _candidate_doc(c, strategy_classes, language, per_host_rps(sessions.network))
-            for c in candidates
-        ],
+    }
+    rps = per_host_rps(sessions.network)
+    return {
+        language: {
+            **facts,
+            "language": language,
+            "candidates": [_candidate_doc(c, strategy_classes, language, rps) for c in candidates],
+        }
+        for language in languages
     }
 
 
@@ -448,14 +478,15 @@ async def detect_many(
         host_limit = hosts.setdefault(host, asyncio.Semaphore(per_host))
         async with host_limit, limit:
             try:
-                return await _detect(
+                documents = await _detect(
                     value,
                     detectors=detector_classes,
                     strategies=strategy_classes,
                     sessions=sessions,
                     tls_verify=tls_verify,
-                    language=language,
+                    languages=(language,),
                 )
+                return documents[language]
             except Exception as exc:  # one link must not stop the list
                 return {"input": value, "error": f"{type(exc).__name__}: {exc}"}
 

@@ -123,7 +123,39 @@ What ends up in the package: [the capture package](../concepts/capture-package.m
 | `views.py` | Open captures, each with an origin of its own ([ADR-0038](../adr/0038-local-view.md)) |
 
 To add a path, add its models, a method of `Api` and a line of `ROUTES`. The description and
-the tests of it follow.
+the tests of it follow. Then run `scripts/gen_api_types.py`, which writes the types of the pages.
+
+### The pages
+
+The pages are React and TypeScript in `ui/`
+([ADR-0040](../adr/0040-interface-pages.md), in Russian). The built files are in the
+repository, in `serve/ui/`, so that nobody needs Node.js to install Maruvan.
+
+| Path in `ui/src/` | What it holds |
+|---|---|
+| `screens/` | The four screens: `Save.tsx` and `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Project.tsx` |
+| `components/` | What several screens use: tabs, dialogs, messages, the form of options, a job |
+| `api/` | `schema.ts` (generated), requests, the event stream and what an event makes stale |
+| `locales/` | All texts, in `en.json` and `ru.json` |
+| `session.ts`, `router.tsx`, `i18n.ts`, `format.ts` | The token, the addresses, the language, numbers and dates |
+
+To change them you need Node.js 24 or newer:
+
+```bash
+cd ui && npm ci --ignore-scripts
+```
+
+```bash
+cd ui && npm run check && npm test && npm run build
+```
+
+Commit the result of the build together with the sources: a test compares them. `npm run watch`
+builds after every change; reload the page of a running `maruvan serve` to see it. A new npm
+package goes to every user with the pages, so it needs a license of the allow-list and a good
+reason.
+
+The plain view of a capture, which the interface also shows, is made by `view.py` of the core; its
+Russian texts are in `view_texts.py`.
 
 ## Detection flow
 

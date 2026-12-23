@@ -1,0 +1,49 @@
+import { type AnchorHTMLAttributes, type MouseEvent, useSyncExternalStore } from "react";
+
+// Four screens need no library: the path names the screen, the query what is open on it.
+const CHANGED = "maruvan:address";
+
+function watch(tell: () => void): () => void {
+  addEventListener("popstate", tell);
+  addEventListener(CHANGED, tell);
+  return () => {
+    removeEventListener("popstate", tell);
+    removeEventListener(CHANGED, tell);
+  };
+}
+
+export function useAddress(): { path: string; query: URLSearchParams } {
+  const address = useSyncExternalStore(watch, () => location.pathname + location.search);
+  const [path = "/", query] = address.split("?");
+  return { path, query: new URLSearchParams(query) };
+}
+
+export function navigate(to: string, { replace = false } = {}): void {
+  if (to === location.pathname + location.search) return;
+  if (replace) history.replaceState(null, "", to);
+  else history.pushState(null, "", to);
+  dispatchEvent(new Event(CHANGED));
+}
+
+/** The address with some parameters changed; null takes one out. */
+export function withQuery(changes: Record<string, string | null>): string {
+  const query = new URLSearchParams(location.search);
+  for (const [key, value] of Object.entries(changes)) {
+    if (value) query.set(key, value);
+    else query.delete(key);
+  }
+  return location.pathname + (query.size ? `?${query}` : "");
+}
+
+export function Link({
+  href,
+  ...more
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+  const follow = (event: MouseEvent) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(href);
+  };
+  return <a href={href} onClick={follow} {...more} />;
+}

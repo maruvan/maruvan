@@ -545,15 +545,13 @@ than 30 days. With `--exit-when-idle` the worker waits for the check to end.
 
 ## maruvan serve
 
-The server of the interface, on this computer only. New in 0.3
+Open the interface in your browser, on this computer only: save a link, follow the capture, open
+it. How to use it: [The interface in the browser](../guides/interface.md). New in 0.3
 
 ```bash
 maruvan serve
 maruvan serve --port 8730 --no-open
 ```
-
-**Planned (0.3):** the pages of the interface. Until they are there the address shows a short
-note, and the server gives only the API that the pages will use.
 
 | Option | Meaning |
 |---|---|
@@ -1488,5 +1486,4 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.3):** `serve`, the interface in the browser.
 - **Planned (0.5):** the scheduler.

@@ -32,11 +32,15 @@ from .models import (
     JobQuery,
     Jobs,
     JobsQuery,
+    LanguageQuery,
+    Preferences,
+    PreferencesRequest,
     ProjectCreated,
     ProjectDetail,
     ProjectRequest,
     Projects,
     ProjectsQuery,
+    ResumeRequest,
     RunRequest,
     Session,
     SessionRequest,
@@ -76,8 +80,18 @@ class Route:
 ROUTES = (
     Route("POST", "/session", Api.session, Session, SessionRequest, token=False, storage=False),
     Route("GET", "/status", Api.status, Status, storage=False),
+    Route(
+        "POST", "/preferences", Api.set_preferences, Preferences, PreferencesRequest, storage=False
+    ),
     Route("POST", "/detect", Api.detect, Detection, DetectRequest, status=202, storage=False),
-    Route("GET", "/detect/{detection_id}", Api.get_detection, Detection, storage=False),
+    Route(
+        "GET",
+        "/detect/{detection_id}",
+        Api.get_detection,
+        Detection,
+        query=LanguageQuery,
+        storage=False,
+    ),
     Route("DELETE", "/detect/{detection_id}", Api.cancel_detection, Detection, storage=False),
     Route("GET", "/strategies", Api.strategies, Strategies, storage=False),
     Route("GET", "/collections", Api.collections, Collections),
@@ -90,7 +104,7 @@ ROUTES = (
     Route("GET", "/jobs", Api.jobs, Jobs, query=JobsQuery),
     Route("GET", "/jobs/{job_id}", Api.job, JobDetail, query=JobQuery),
     Route("POST", "/jobs/{job_id}/pause", Api.pause_job, Started),
-    Route("POST", "/jobs/{job_id}/resume", Api.resume_job, Started),
+    Route("POST", "/jobs/{job_id}/resume", Api.resume_job, Started, ResumeRequest),
     Route("POST", "/jobs/{job_id}/cancel", Api.cancel_job, Started, CancelRequest),
 )
 
