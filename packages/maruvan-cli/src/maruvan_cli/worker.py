@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from maruvan_core.catalog import Catalog, claim, hold, settle
+from maruvan_core.catalog import Catalog, claim, file_state, hold, settle
 from maruvan_core.catalog.jobs import HEARTBEAT, owner
 from maruvan_core.errors import MaruvanError
 from maruvan_core.exitcodes import ExitCode
@@ -59,6 +59,21 @@ AWAY = "the storage was away for a while"
 Report = Callable[[str, dict[str, Any]], None]
 """Called with ``started`` or ``finished`` and the job, ``checked`` and the outcome of an
 integrity check, ``resumed`` when the storage is back, or ``warning`` and a message."""
+
+
+def queue_options(
+    path: Path, *, fresh: bool = False, force: bool = False, policy: str | None = None
+) -> dict[str, Any]:
+    """What `maruvan worker` passes to `maruvan run` for a queued project: the same file
+    (or the stored copy of a project given by name), as an absolute path."""
+    options: dict[str, Any] = {"target": str(path.resolve())}
+    if fresh:
+        options["fresh"] = True
+    if force:
+        options["force"] = True
+    if policy:
+        options["policy"] = policy
+    return options
 
 
 @dataclass
@@ -115,6 +130,13 @@ class Worker:
         """Stop taking jobs and stop the runs; safe to call from a signal handler."""
         self.stops += 1
 
+    def abandon(self) -> None:
+        """Kill what still runs, without the catalog. The leases of the jobs run out, and the
+        next worker takes them."""
+        for run in self._processes():
+            _kill(run.process)
+            run.killed = True
+
     def run(self, catalog: Catalog) -> None:
         next_beat = 0.0
         while True:
@@ -167,13 +189,13 @@ class Worker:
     def _take(self, catalog: Catalog) -> bool:
         """Start runs for free places; True when there was a free place and nothing to take."""
         while len(self.runs) < self.workers:
-            if self._nothing == _file_state(catalog.path) and time.monotonic() < self._look_at:
+            if self._nothing == file_state(catalog.path) and time.monotonic() < self._look_at:
                 return True
             job = self._quietly(lambda: claim(catalog, self.holder, limit=self.workers))
             if job is None:
                 # opening the catalog makes and deletes files beside it: an idle worker does it
                 # when the catalog changed, and now and then, as a lease runs out silently
-                self._nothing = _file_state(catalog.path)
+                self._nothing = file_state(catalog.path)
                 self._look_at = time.monotonic() + HEARTBEAT
                 return True
             self._start(catalog, job)
@@ -347,18 +369,6 @@ class Worker:
         except MaruvanError as exc:
             self.report("warning", {"message": str(exc)})
             return None
-
-
-def _file_state(path: Path) -> tuple[Any, ...]:
-    """Size and time of the catalog and of its write-ahead log."""
-    state: list[Any] = []
-    for name in (path, path.with_name(path.name + "-wal")):
-        try:
-            info = name.stat()
-            state += [info.st_size, info.st_mtime_ns]
-        except OSError:
-            state.append(None)
-    return tuple(state)
 
 
 def _spawn(

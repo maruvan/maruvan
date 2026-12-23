@@ -53,7 +53,6 @@ from maruvan_core.export import (
 from maruvan_core.ids import new_ulid
 from maruvan_core.integrity import add_integrity, check_now
 from maruvan_core.project import (
-    Problem,
     ProjectFileError,
     load_project,
     parse_project_text,
@@ -65,6 +64,7 @@ from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import find_entity
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage, read_id
+from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
 from maruvan_core.verify import capture_targets
 from maruvan_core.warc import mask_url
 
@@ -909,8 +909,8 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     async def cancel_job(job_id: str) -> CallToolResult:
         """Stop a job like Ctrl+C: a resumable strategy keeps its partial capture, and the
         next run of the project continues it. A queued job is cancelled at once. Waits
-        until the capture has stopped; a job of another process stops at its next
-        heartbeat."""
+        until the capture has stopped; a job of another process stops a few
+        seconds later."""
 
         async def body() -> dict[str, Any]:
             await jobs.cancel(job_id)
@@ -1203,29 +1203,17 @@ def _project_item(path: Path) -> dict[str, Any]:
 def _register(storage: Storage, text: str, *, replace: bool) -> dict[str, Any]:
     """Validate a project file and store it (FR-PRJ-03); an invalid one is not stored."""
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
-
-    def invalid(problems: list[Problem]) -> _Refusal:
-        return _Refusal(
-            int(ExitCode.INVALID),
-            "invalid project file; nothing was stored",
-            {"text": text, "problems": [p.to_dict() for p in problems]},
-        )
-
     try:
-        project = parse_project_text(text)
-    except ProjectFileError as exc:
-        raise invalid(exc.problems) from None
-    problems = validate_project(project, strategies)
-    if any(p.severity == "error" for p in problems):
-        raise invalid(problems)
-    collection = str(project.data.get("collection") or DEFAULT_COLLECTION)
-    name = str(project.data["name"])
-    if (storage.project_dir(collection, name) / "project.yaml").exists() and not replace:
+        stored = store_project(storage, text, strategies, replace=replace)
+    except InvalidProject as exc:
+        problems = [p.to_dict() for p in exc.problems]
+        raise _Refusal(int(exc.exit_code), str(exc), {"text": text, "problems": problems}) from None
+    except ProjectExists as exc:
         raise ConflictError(
-            f"project {collection}/{name} exists; pass replace=true to update its project "
+            f"{exc}; pass replace=true to update its project "
             "file (its captures stay), or choose another name"
-        )
-    registered = storage.register(project.data, text)
+        ) from None
+    registered = stored.registered
     return {
         "project": {
             "name": registered.name,
@@ -1234,8 +1222,8 @@ def _register(storage: Storage, text: str, *, replace: bool) -> dict[str, Any]:
             "path": str(registered.directory / "project.yaml"),
         },
         "text": registered.text,
-        "strategy": (project.data.get("strategy") or {}).get("id"),
-        "problems": [p.to_dict() for p in problems],
+        "strategy": (stored.project.data.get("strategy") or {}).get("id"),
+        "problems": [p.to_dict() for p in stored.problems],
     }
 
 

@@ -235,7 +235,7 @@ applies the same rate limits, `robots.txt` policy and secret masking as the comm
   the processes it started (a browser, an external tool). A capture that has already
   ended keeps its own state: `completed` stays `completed`. A `queued` job is cancelled at
   once. A job of another process (a terminal, a worker, another MCP server) is marked in
-  the catalog and stops at its next heartbeat, within 10 seconds.
+  the catalog and stops within about 2 seconds.
 - One run per project of a collection at a time: `run_project` of a project that is
   queued or running gets exit code 6.
 

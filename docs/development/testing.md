@@ -101,6 +101,8 @@ AC-04).
 - **The view of a hostile page** (AC-21) is `tests/test_view.py`: a saved page tries every way
   to the page of Maruvan and to another host, which must see no connection. A new way out that
   you learn of belongs into its `WAYS_OUT`.
+- **The server of the interface** is `tests/test_serve.py`: requests go over HTTP to a running
+  `Interface`, with real capture processes. A new path needs a test that it wants the token.
 - **External tools are faked.** Tests never run real `readpst`, `wparc` or `ydiskarc`: they
   use fake tools (`tests/tool_fixture.py`, `tests/mail_fixture.py`,
   `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`).

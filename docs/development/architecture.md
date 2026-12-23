@@ -3,9 +3,8 @@
 [Русская версия](../ru/development/architecture.md)
 
 Maruvan is a Python monorepo managed as a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/).
-One core library serves every form of the product. Today that form is the command line;
-the server, the agent integrations and the graphical interface will be thin layers over the
-same core ([ADR-0010](../adr/0010-cli-and-repository.md), [ADR-0015](../adr/0015-cli-first.md)).
+One core library serves every form of the product: the command line, the agent
+integrations and the local server of the interface are thin layers over the same core ([ADR-0010](../adr/0010-cli-and-repository.md), [ADR-0015](../adr/0015-cli-first.md)).
 
 ## Packages
 
@@ -25,7 +24,7 @@ flowchart TB
 | `maruvan-schemas` | `schemas/` | JSON Schemas of the public formats: project, manifest, entity, detection, event, describe. `maruvan_schemas.load(name)` returns a schema. |
 | `maruvan-core` | `packages/maruvan-core/` | Data model, project format, detection, the runner, storage, the capture package, WARC and WACZ writing, the HTTP layer, credentials, events, the plugin API. No strategies and no CLI. |
 | `maruvan-strategies` | `packages/maruvan-strategies/` | Built-in strategies and detectors, registered through entry points like any plugin. The optional `browser` extra adds Playwright for `web.page.browser`. |
-| `maruvan` | `packages/maruvan-cli/` | The `maruvan` command (Typer). A thin layer over the core: parses arguments, prints results and events, maps errors to exit codes. Its `mcp` module is the MCP server `maruvan mcp` with the optional `mcp` extra ([ADR-0028](../adr/0028-mcp-server.md)); it runs captures as `maruvan run` processes. |
+| `maruvan` | `packages/maruvan-cli/` | The `maruvan` command (Typer). A thin layer over the core: parses arguments, prints results and events, maps errors to exit codes. Its `mcp` module is the MCP server `maruvan mcp` with the optional `mcp` extra ([ADR-0028](../adr/0028-mcp-server.md)); it runs captures as `maruvan run` processes. Its `serve` module is the server of the interface (below). |
 | `maruvan-replay` | `packages/maruvan-replay/` | ReplayWeb.page and its service worker, unmodified, under AGPL-3.0-or-later. No Python code: `maruvan_core.viewer` finds the folder and sends the files to the browser, nothing imports it. The `view` extra of `maruvan` installs it ([ADR-0038](../adr/0038-local-view.md)). |
 
 The workspace root (`pyproject.toml`) is not published. `pip install .` from a checkout
@@ -36,8 +35,7 @@ references per kind of resource, examples) and its test requests (`evals/evals.y
 skill drives the CLI and reads strategies from `maruvan describe --json`;
 `tests/test_agent_skill.py` keeps it in step with the CLI.
 
-**Planned:** `packages/maruvan-server` (the local server of the interface) and `ui/` (0.3),
-`desktop/` (0.7). See the [roadmap](../roadmap.md).
+**Planned:** `ui/` (0.3, the pages of the interface), `desktop/` (0.7). See the [roadmap](../roadmap.md).
 
 ## Modules of the core
 
@@ -107,6 +105,25 @@ All in `packages/maruvan-core/src/maruvan_core/`:
     the strategy set.
 
 What ends up in the package: [the capture package](../concepts/capture-package.md).
+
+## The server of the interface
+
+`maruvan serve` ([ADR-0039](../adr/0039-local-server.md), in Russian) is
+`packages/maruvan-cli/src/maruvan_cli/serve/`, on the standard library:
+
+| Module | What it does |
+|---|---|
+| `__init__.py` | `Interface`: puts the parts together, runs the queue worker in a thread and starts it again after an error |
+| `server.py` | HTTP: who may ask (`Host`, `Origin`, the token), the files of the pages, the page around a capture |
+| `routes.py` | The table of paths, and the OpenAPI 3.1 document made from it |
+| `api.py` | What the paths do, without HTTP: the same functions of the core as the commands |
+| `models.py`, `failures.py` | Pydantic models of requests and answers; errors with a code and a message |
+| `detections.py` | Detections in the background, with cancel |
+| `events.py` | Server-Sent Events: looks at the catalog and tells the pages what changed |
+| `views.py` | Open captures, each with an origin of its own ([ADR-0038](../adr/0038-local-view.md)) |
+
+To add a path, add its models, a method of `Api` and a line of `ROUTES`. The description and
+the tests of it follow.
 
 ## Detection flow
 

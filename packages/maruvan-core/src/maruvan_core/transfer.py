@@ -1,4 +1,5 @@
-"""Moving project files between storages: ``project export`` and ``project import`` (FR-PRJ-10).
+"""Project files in and out of a storage: ``project export``, ``project import`` (FR-PRJ-10)
+and new projects of the MCP server and of ``maruvan serve``.
 
 Only the project file moves, with its ``id``, so the project stays the same project in the
 other storage (AC-16). Captures are not copied. Project files hold no secrets (FR-PRJ-04).
@@ -11,11 +12,47 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .errors import ConflictError, UsageError
+from .errors import ConflictError, MaruvanError, UsageError
+from .exitcodes import ExitCode
 from .export import find_project
 from .plugin_api import Strategy
-from .project import Problem, ProjectFileError, load_project, validate_project
-from .storage import RegisteredProject, Storage, read_id
+from .project import (
+    Problem,
+    ProjectFile,
+    ProjectFileError,
+    load_project,
+    parse_project_text,
+    validate_project,
+)
+from .storage import DEFAULT_COLLECTION, RegisteredProject, Storage, read_id
+
+
+class InvalidProject(MaruvanError):
+    """The project file has errors; nothing was stored."""
+
+    exit_code = ExitCode.INVALID
+    error_class = "invalid"
+
+    def __init__(self, problems: list[Problem]) -> None:
+        super().__init__("invalid project file; nothing was stored")
+        self.problems = problems
+
+
+class ProjectExists(ConflictError):
+    """The collection has a project with this name."""
+
+    def __init__(self, collection: str, name: str) -> None:
+        super().__init__(f"project {collection}/{name} exists")
+        self.collection = collection
+        self.name = name
+
+
+@dataclass(frozen=True)
+class StoredProject:
+    project: ProjectFile
+    registered: RegisteredProject
+    problems: list[Problem]
+    """Warnings: a project with errors is not stored."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +105,29 @@ def export_project(storage: Storage, name: str, collection: str | None = None) -
         id=read_id(text),
         text=text,
     )
+
+
+def store_project(
+    storage: Storage,
+    text: str,
+    strategies: Mapping[str, type[Strategy]],
+    *,
+    replace: bool = False,
+) -> StoredProject:
+    """Validate the text of a project file and register it (FR-PRJ-03). An existing project
+    of that name is a conflict unless ``replace``, which updates its file."""
+    try:
+        project = parse_project_text(text)
+    except ProjectFileError as exc:
+        raise InvalidProject(exc.problems) from None
+    problems = validate_project(project, strategies)
+    if any(p.severity == "error" for p in problems):
+        raise InvalidProject(problems)
+    collection = str(project.data.get("collection") or DEFAULT_COLLECTION)
+    name = str(project.data["name"])
+    if (storage.project_dir(collection, name) / "project.yaml").exists() and not replace:
+        raise ProjectExists(collection, name)
+    return StoredProject(project, storage.register(project.data, text), problems)
 
 
 def import_project(

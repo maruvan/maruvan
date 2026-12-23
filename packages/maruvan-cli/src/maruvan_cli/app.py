@@ -15,6 +15,7 @@ import re
 import shlex
 import signal
 import sys
+import threading
 import time
 import traceback
 import webbrowser
@@ -193,7 +194,7 @@ from .parent import (
     stop_main,
     stop_when_stdin_closes,
 )
-from .worker import Worker
+from .worker import Worker, queue_options
 
 if TYPE_CHECKING:
     from .mcp.http import Endpoint
@@ -490,7 +491,7 @@ def run(
             _confirm_batch(targets.files, base, level=level, json_output=json_output)
         for path in targets.files:
             started = time.monotonic()
-            options = _queue_options(path, fresh=fresh, force=force, policy=policy)
+            options = queue_options(path, fresh=fresh, force=force, policy=policy)
             result = run_project(replace(base, path=path, queue=options if queue else None))
             runs.append((path, result))
             if not json_output:
@@ -520,19 +521,6 @@ def run(
         passed = sum(1 for result in results if result.exit_code == 0)
         typer.echo(f"{passed} of {len(results)} projects passed", err=True)
     raise typer.Exit(exit_code)
-
-
-def _queue_options(path: Path, *, fresh: bool, force: bool, policy: str | None) -> dict[str, Any]:
-    """What `maruvan worker` passes to `maruvan run` for a queued project: the same file
-    (or the stored copy of a project given by name), as an absolute path."""
-    options: dict[str, Any] = {"target": str(path.resolve())}
-    if fresh:
-        options["fresh"] = True
-    if force:
-        options["force"] = True
-    if policy:
-        options["policy"] = policy
-    return options
 
 
 def _confirm_batch(files: list[Path], base: RunRequest, *, level: int, json_output: bool) -> None:
@@ -1894,9 +1882,9 @@ def jobs_cancel(
     """Stop a job, from any process or computer that shares the storage (FR-JOB-05).
 
     A queued or paused job is cancelled at once. The run of a running job sees the request
-    at its next heartbeat, within 10 s, and stops as on Ctrl+C: a resumable capture keeps
-    its state, and the same command continues it. With --discard the partial capture goes
-    to the trash instead (FR-JOB-14). Exit code 6 when the job has ended.
+    within about 2 s and stops as on Ctrl+C: a resumable capture keeps its state, and the
+    same command continues it. With --discard the partial capture goes to the trash instead
+    (FR-JOB-14). Exit code 6 when the job has ended.
     """
     root = Storage(_root(storage, json_output))
     trashed: list[TrashItem] = []
@@ -1927,9 +1915,9 @@ def jobs_pause(
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Pause a job (FR-JOB-14): a queued one at once; a running one stops at its next
-    heartbeat, within 10 s, as on Ctrl+C, and a resumable capture keeps its state. `maruvan
-    jobs resume` queues it again. Exit code 6 when the job is not queued or running.
+    """Pause a job (FR-JOB-14): a queued one at once; a running one stops within
+    about 2 s, as on Ctrl+C, and a resumable capture keeps its state. `maruvan jobs resume`
+    queues it again. Exit code 6 when the job is not queued or running.
     """
     with _catalog(storage, json_output) as catalog:
         document = request_pause(catalog, job_id)
@@ -2317,6 +2305,95 @@ def view_command(
                     time.sleep(1)
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
+
+
+@app.command("serve")
+def serve_command(
+    port: Annotated[
+        int, typer.Option(min=0, max=65535, help="Port on 127.0.0.1; 0 takes a free one.")
+    ] = 0,
+    workers: Annotated[
+        int,
+        typer.Option(
+            "--workers",
+            min=1,
+            max=64,
+            help="Captures run at the same time, over all workers of the storage (default 2).",
+        ),
+    ] = 2,
+    open_browser: Annotated[
+        bool, typer.Option("--open/--no-open", help="Open the address in the browser (default).")
+    ] = True,
+    verify_every: Annotated[
+        int,
+        typer.Option(
+            "--verify-every",
+            min=0,
+            metavar="DAYS",
+            help=f"Check captures not checked for this many days (default {MAX_AGE_DAYS}); "
+            "0: no integrity checks.",
+        ),
+    ] = MAX_AGE_DAYS,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Open the interface of Maruvan in the browser of this computer, until Ctrl+C (FR-UI-05).
+
+    It saves links, shows the jobs and the library, and opens captures; saved websites need
+    the extra maruvan[view]. It also runs the queued jobs, as maruvan worker does. The address
+    works only on this computer and only while the command runs, and has a secret: whoever has
+    it can use the interface.
+
+    Ctrl+C stops the captures and puts their jobs back in the queue: the next maruvan serve or
+    maruvan worker goes on with them. A second Ctrl+C kills them. With --json the address is
+    one line of JSON on stdout.
+    """
+    from .serve import Interface
+
+    root = _first_root(storage, json_output)
+    stopping = threading.Event()
+    try:
+        interface = Interface(root, port=port, workers=workers, verify_every=verify_every)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    _tell_recovery(interface.catalog)
+
+    def on_signal(signum: int, frame: object) -> None:
+        if stopping.is_set() or interface.worker.runs:
+            interface.stop()
+        stopping.set()
+
+    handled = [signal.SIGINT, signal.SIGTERM]
+    if sys.platform == "win32":
+        handled.append(signal.SIGBREAK)
+    elif signal.getsignal(signal.SIGHUP) == signal.SIG_DFL:  # not under nohup
+        handled.append(signal.SIGHUP)  # the window of the terminal was closed
+    previous = {signum: signal.signal(signum, on_signal) for signum in handled}
+    try:
+        with interface:
+            opened = open_browser and _open_in_browser(interface.server.browser_url())
+            if json_output:
+                document = {
+                    "url": interface.server.url,
+                    "storage": str(root),
+                    "opened": opened,
+                    "pid": os.getpid(),
+                }
+                typer.echo(json.dumps(document, ensure_ascii=False))
+            else:
+                typer.echo(interface.server.url)
+                hint = "" if opened else "open the address in a browser on this computer; "
+                typer.echo(f"{hint}Ctrl+C stops the interface and its captures", err=True)
+            while not stopping.wait(1):
+                pass
+            if interface.worker.runs and not json_output:
+                with contextlib.suppress(OSError):  # the terminal may be gone
+                    typer.echo("stopping: the captures go back to the queue", err=True)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
 
 def _open_in_browser(url: str) -> bool:

@@ -184,6 +184,19 @@ class Catalog:
             ) from None
 
 
+def file_state(path: Path) -> tuple[Any, ...]:
+    """Size and time of a catalog file and of its write-ahead log: a cheap look whether
+    anything was written since the last one."""
+    state: list[Any] = []
+    for name in (path, path.with_name(path.name + "-wal")):
+        try:
+            info = name.stat()
+            state += [info.st_size, info.st_mtime_ns]
+        except OSError:
+            state.append(None)
+    return tuple(state)
+
+
 def user_cache_root() -> Path:
     return platformdirs.user_cache_path("maruvan", appauthor=False)
 

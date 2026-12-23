@@ -104,6 +104,8 @@ session = HttpSession(user_agent="test", transport=httpx.MockTransport(handler),
 - **Просмотр враждебной страницы** (AC-21) — `tests/test_view.py`: сохранённая страница
   пробует все дороги к странице Maruvan и к чужому хосту, и тот не должен увидеть ни одного
   соединения. Если вы узнали о новой дороге наружу, добавьте её в `WAYS_OUT`.
+- **Сервер интерфейса** — `tests/test_serve.py`: запросы идут по HTTP к работающему
+  `Interface`, снимки — настоящие процессы. Новому пути нужен тест, что он требует токен.
 - **Внешние инструменты подделаны.** Тесты никогда не запускают настоящие `readpst`,
   `wparc` или `ydiskarc`: они используют поддельные инструменты (`tests/tool_fixture.py`,
   `tests/mail_fixture.py`, `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`).

@@ -1,0 +1,200 @@
+"""The paths of the API of ``maruvan serve`` and their OpenAPI 3.1 description (spec 15.1).
+
+The table below is the only place where a path is named: the server answers from it, and the
+description, from which the client of the pages is generated (ADR-0004), is made from it.
+"""
+
+from __future__ import annotations
+
+import inspect
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import unquote
+
+from pydantic import BaseModel
+from pydantic.json_schema import models_json_schema
+
+from maruvan_core import __version__
+
+from .api import Api
+from .events import EVENTS
+from .failures import ApiError
+from .models import (
+    CancelRequest,
+    CaptureDetail,
+    Collections,
+    Detection,
+    DetectRequest,
+    ErrorDocument,
+    JobDetail,
+    JobQuery,
+    Jobs,
+    JobsQuery,
+    ProjectCreated,
+    ProjectDetail,
+    ProjectRequest,
+    Projects,
+    ProjectsQuery,
+    RunRequest,
+    Session,
+    SessionRequest,
+    Started,
+    Status,
+    Strategies,
+    View,
+    ViewRequest,
+)
+
+PREFIX = "/api/v1"
+EVENTS_PATH = f"{PREFIX}/events"
+OPENAPI_PATH = f"{PREFIX}/openapi.json"
+_PARAMETER = re.compile(r"\{(\w+)\}")
+
+
+@dataclass(frozen=True)
+class Route:
+    method: str
+    path: str
+    call: Callable[..., BaseModel]
+    answer: type[BaseModel]
+    body: type[BaseModel] | None = None
+    query: type[BaseModel] | None = None
+    status: int = 200
+    token: bool = True
+    """False: the request that gets the token."""
+    storage: bool = True
+    """False: works while the disk of the storage is away."""
+
+    def match(self, path: str) -> dict[str, str] | None:
+        pattern = _PARAMETER.sub(r"(?P<\1>[^/]+)", self.path)
+        found = re.fullmatch(pattern, path)
+        return None if found is None else {k: unquote(v) for k, v in found.groupdict().items()}
+
+
+ROUTES = (
+    Route("POST", "/session", Api.session, Session, SessionRequest, token=False, storage=False),
+    Route("GET", "/status", Api.status, Status, storage=False),
+    Route("POST", "/detect", Api.detect, Detection, DetectRequest, status=202, storage=False),
+    Route("GET", "/detect/{detection_id}", Api.get_detection, Detection, storage=False),
+    Route("DELETE", "/detect/{detection_id}", Api.cancel_detection, Detection, storage=False),
+    Route("GET", "/strategies", Api.strategies, Strategies, storage=False),
+    Route("GET", "/collections", Api.collections, Collections),
+    Route("GET", "/projects", Api.projects, Projects, query=ProjectsQuery),
+    Route("POST", "/projects", Api.create_project, ProjectCreated, ProjectRequest, status=201),
+    Route("GET", "/projects/{project_id}", Api.project, ProjectDetail),
+    Route("POST", "/projects/{project_id}/run", Api.run_project, Started, RunRequest, status=202),
+    Route("GET", "/captures/{capture_id}", Api.capture, CaptureDetail),
+    Route("POST", "/captures/{capture_id}/view", Api.view, View, ViewRequest),
+    Route("GET", "/jobs", Api.jobs, Jobs, query=JobsQuery),
+    Route("GET", "/jobs/{job_id}", Api.job, JobDetail, query=JobQuery),
+    Route("POST", "/jobs/{job_id}/pause", Api.pause_job, Started),
+    Route("POST", "/jobs/{job_id}/resume", Api.resume_job, Started),
+    Route("POST", "/jobs/{job_id}/cancel", Api.cancel_job, Started, CancelRequest),
+)
+
+
+def find(method: str, path: str) -> tuple[Route, dict[str, str]]:
+    """The route of a request and the parameters in its path (without the prefix)."""
+    allowed = []
+    for route in ROUTES:
+        parameters = route.match(path)
+        if parameters is None:
+            continue
+        if route.method == method:
+            return route, parameters
+        allowed.append(route.method)
+    if allowed:
+        raise ApiError(405, "invalid_request", f"{path} takes {', '.join(allowed)}")
+    raise ApiError(404, "not_found", f"no such path: {PREFIX}{path}")
+
+
+def openapi() -> dict[str, Any]:
+    """The description of the API, OpenAPI 3.1."""
+    taken = {model for route in ROUTES for model in (route.body, route.query) if model}
+    given = {route.answer for route in ROUTES} | {ErrorDocument}
+    names, schemas = models_json_schema(
+        [
+            *((model, "validation") for model in sorted(taken, key=lambda m: m.__name__)),
+            *((model, "serialization") for model in sorted(given, key=lambda m: m.__name__)),
+        ],
+        ref_template="#/components/schemas/{model}",
+    )
+    errors = {
+        "description": "An error: what went wrong and what to do.",
+        "content": _json(names[(ErrorDocument, "serialization")]),
+    }
+    paths: dict[str, dict[str, Any]] = {}
+    for route in ROUTES:
+        parameters = [
+            {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
+            for name in _PARAMETER.findall(route.path)
+        ]
+        if route.query is not None:
+            fields = schemas["$defs"][route.query.__name__]["properties"]
+            parameters += [{"name": k, "in": "query", "schema": v} for k, v in fields.items()]
+        operation: dict[str, Any] = {
+            "operationId": route.call.__name__,
+            "summary": _summary(route.call),
+            "responses": {
+                str(route.status): {
+                    "description": "OK",
+                    "content": _json(names[(route.answer, "serialization")]),
+                },
+                "default": errors,
+            },
+        }
+        if parameters:
+            operation["parameters"] = parameters
+        if route.body is not None:
+            required = any(field.is_required() for field in route.body.model_fields.values())
+            operation["requestBody"] = {
+                "required": required,
+                "content": _json(names[(route.body, "validation")]),
+            }
+        if not route.token:
+            operation["security"] = []
+        paths.setdefault(route.path, {})[route.method.lower()] = operation
+    paths["/events"] = {
+        "get": {
+            "operationId": "events",
+            "summary": "What happens, as Server-Sent Events. "
+            + " ".join(f"{name}: {what}" for name, what in EVENTS.items()),
+            "responses": {
+                "200": {
+                    "description": "OK",
+                    "content": {"text/event-stream": {"schema": {"type": "string"}}},
+                },
+                "default": errors,
+            },
+        }
+    }
+    components = schemas["$defs"]
+    for model in taken:
+        if any(route.query is model for route in ROUTES):
+            components.pop(model.__name__)  # written out as parameters
+    return {
+        "openapi": "3.1.0",
+        "info": {
+            "title": "Maruvan",
+            "version": __version__,
+            "description": "The API of the pages of maruvan serve. It is internal and changes "
+            "without notice until Maruvan 1.0.",
+        },
+        "servers": [{"url": PREFIX}],
+        "security": [{"token": []}],
+        "paths": paths,
+        "components": {
+            "schemas": components,
+            "securitySchemes": {"token": {"type": "http", "scheme": "bearer"}},
+        },
+    }
+
+
+def _json(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"application/json": {"schema": schema}}
+
+
+def _summary(call: Callable[..., Any]) -> str:
+    return " ".join((inspect.getdoc(call) or "").split())

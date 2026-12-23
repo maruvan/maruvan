@@ -40,7 +40,7 @@ def record_run(
     *,
     job_id: str | None,
 ) -> None:
-    """Bring the project of a run, and its new capture, into the catalog."""
+    """Bring the project of a run, and its new capture when there is one, into the catalog."""
     now = utc_now()
     project = project_row(root, project_dir, now)
     capture = None

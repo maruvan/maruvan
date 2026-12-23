@@ -28,7 +28,7 @@ import re
 import socket
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +39,7 @@ from ..errors import ConflictError, MaruvanError, UsageError
 from ..ids import new_id
 from ..warc import mask_urls
 from .db import Catalog, utc_now
-from .schema import captures, job_events, jobs
+from .schema import captures, job_events, jobs, projects
 
 log = logging.getLogger(__name__)
 
@@ -47,8 +47,12 @@ LEASE = 60.0
 """Seconds a lease lasts without a heartbeat (FR-JOB-13)."""
 HEARTBEAT = 10.0
 """Seconds between heartbeats (FR-JOB-13)."""
+PROGRESS_SHOWN = 1.0
+"""Seconds between two updates of the progress that a job shows (FR-UI-05)."""
+STOP_CHECK = 2.0
+"""Seconds between two looks of a run for a requested cancel or pause."""
 PROGRESS_EVERY = 5.0
-"""Seconds between progress records of a job (spec 4.3)."""
+"""Seconds between progress records in the events of a job (spec 4.3)."""
 EVENTS_SHOWN = 50
 STATES = (
     "queued",
@@ -61,9 +65,9 @@ STATES = (
     "awaiting_input",
     "interrupted",
 )
-STOP_MODES = ("pause", "discard")
 WAITING = ("paused", "awaiting_input")
 """Ended runs that wait for the user: ``jobs resume`` queues them again (FR-JOB-14, FR-JOB-16)."""
+STOP_MODES = ("pause", "discard")
 """How a requested stop ends a job: ``pause`` (the job is ``paused`` and ``resume`` queues it
 again) or ``discard`` (cancelled, its partial capture moved to the trash) (FR-JOB-14)."""
 ACTIVE = ("queued", "running")
@@ -431,9 +435,10 @@ def get_job(catalog: Catalog, job_id: str, *, events: int = EVENTS_SHOWN) -> dic
 
 
 def events_after(
-    catalog: Catalog, job_id: str, after: int = 0, *, limit: int = 1000
+    catalog: Catalog, job_id: str, after: int | None = 0, *, limit: int = 1000
 ) -> tuple[dict[str, Any], list[tuple[int, dict[str, Any]]]]:
-    """A job and its events newer than the event number ``after``, for following a job.
+    """A job and its events newer than the event number ``after``, for following a job;
+    with None, its last ``limit`` events.
 
     The job has ``capture_path`` too: its capture relative to the storage, once known."""
     with catalog.write() as conn:
@@ -442,25 +447,28 @@ def events_after(
         row = conn.execute(_with_capture().where(jobs.c.id == job_id)).first()
         if row is None:
             raise UsageError(f"no job {job_id!r} in the catalog {catalog.path}")
-        rows = conn.execute(
-            select(job_events)
-            .where(job_events.c.job_id == job_id, job_events.c.id > after)
-            .order_by(job_events.c.id)
-            .limit(limit)
-        ).all()
+        query = select(job_events).where(job_events.c.job_id == job_id).limit(limit)
+        if after is None:
+            rows = conn.execute(query.order_by(desc(job_events.c.id))).all()[::-1]
+        else:
+            query = query.where(job_events.c.id > after)
+            rows = conn.execute(query.order_by(job_events.c.id)).all()
     return _with_path(row), [(r.id, event_dict(r)) for r in rows]
 
 
 def page_jobs(
-    catalog: Catalog, *, limit: int, before: str | None = None
+    catalog: Catalog, *, limit: int, before: str | None = None, states: Sequence[str] = ()
 ) -> tuple[list[dict[str, Any]], bool, dict[str, int]]:
-    """Jobs, the newest first, older than the job ``before``; whether more are left; and
-    how many jobs there are in all and how many run. The cursor is a job, so a page never
-    repeats or skips one while others start and end. Jobs have ``capture_path`` too."""
+    """Jobs, the newest first, older than the job ``before``, in one of ``states`` when it
+    names any; whether more are left; and how many jobs there are in all and how many run.
+    The cursor is a job, so a page never repeats or skips one while others start and end.
+    Jobs have ``capture_path`` too."""
     with catalog.write() as conn:
         reap(conn)
     with catalog.read() as conn:
         query = _with_capture().order_by(desc(jobs.c.created_at), desc(jobs.c.id))
+        if states:
+            query = query.where(jobs.c.state.in_(states))
         if before is not None:
             mark = conn.execute(select(jobs.c.created_at).where(jobs.c.id == before)).first()
             if mark is None:
@@ -482,6 +490,33 @@ def page_jobs(
     return [_with_path(row) for row in rows[:limit]], len(rows) > limit, totals
 
 
+def changes_since(
+    catalog: Catalog, after: int | None, *, limit: int = 500
+) -> tuple[int, list[dict[str, Any]], list[dict[str, Any]]]:
+    """What happened to the jobs of the storage after the event number ``after``: the number
+    to ask with the next time, the new events with ``seq`` and ``job_id``, and the jobs they
+    belong to with every running one, whose progress changes without an event. Without
+    ``after`` there are no events: it only tells where to begin."""
+    with catalog.read() as conn:
+        if after is None:
+            last = conn.execute(select(func.max(job_events.c.id))).scalar_one() or 0
+            rows: Sequence[Row[Any]] = []
+        else:
+            rows = conn.execute(
+                select(job_events)
+                .where(job_events.c.id > after)
+                .order_by(job_events.c.id)
+                .limit(limit)
+            ).all()
+            last = rows[-1].id if rows else after
+        of_events = {row.job_id for row in rows}
+        found = conn.execute(
+            _with_capture().where(or_(jobs.c.state == "running", jobs.c.id.in_(of_events)))
+        ).all()
+    events = [{"seq": row.id, "job_id": row.job_id, **event_dict(row)} for row in rows]
+    return last, events, [_with_path(row) for row in found]
+
+
 def note(catalog: Catalog, job_id: str, level: str, message: str) -> None:
     """Add a ``log`` event to a job: what its supervisor saw (URL secrets masked)."""
     with catalog.write() as conn:
@@ -489,17 +524,24 @@ def note(catalog: Catalog, job_id: str, level: str, message: str) -> None:
 
 
 def _with_capture() -> Any:
-    return select(jobs, captures.c.package_path).outerjoin(
-        captures, captures.c.id == jobs.c.capture_id
+    return (
+        select(jobs, captures.c.package_path, projects.c.title.label("project_title"))
+        .outerjoin(captures, captures.c.id == jobs.c.capture_id)
+        .outerjoin(projects, projects.c.id == jobs.c.project_id)
     )
 
 
 def _with_path(row: Row[Any]) -> dict[str, Any]:
-    return {**job_dict(row), "capture_path": row.package_path}
+    return {
+        **job_dict(row),
+        "capture_path": row.package_path,
+        "project_title": row.project_title,
+    }
 
 
 def request_cancel(catalog: Catalog, job_id: str, *, discard: bool = False) -> dict[str, Any]:
-    """Mark a job to stop (FR-JOB-05); its owner stops it at the next heartbeat.
+    """Mark a job to stop (FR-JOB-05); its owner sees the mark within :data:`STOP_CHECK`
+    seconds and stops it.
 
     With ``discard``, the partial capture of the run goes to the trash instead of being kept
     for a resume (FR-JOB-14). A queued or paused job ends at once."""
@@ -550,8 +592,9 @@ def request_cancel(catalog: Catalog, job_id: str, *, discard: bool = False) -> d
 
 
 def request_pause(catalog: Catalog, job_id: str) -> dict[str, Any]:
-    """Pause a job (FR-JOB-14): a queued one at once, a running one at its next heartbeat,
-    where it stops as on a cancel and keeps its resumable state; ``resume`` queues it again."""
+    """Pause a job (FR-JOB-14): a queued one at once, a running one when its owner sees the
+    mark, where it stops as on a cancel and keeps its resumable state; ``resume`` queues it
+    again."""
     now = utc_now()
     with catalog.write() as conn:
         reap(conn, now)
@@ -709,6 +752,7 @@ class JobRecorder:
         self._queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
         self._last_progress: dict[str, Any] | None = None
         self._progress_written = 0.0
+        self._progress_shown = 0.0
         self._thread = threading.Thread(target=self._work, name="maruvan-job", daemon=True)
 
     @classmethod
@@ -856,29 +900,57 @@ class JobRecorder:
 
     def _work(self) -> None:
         next_beat = time.monotonic() + self._heartbeat
+        next_look = time.monotonic() + STOP_CHECK
         done = False
         while not done:
             items: list[dict[str, Any] | None] = []
+            wake = min(next_beat, next_look)
             try:
-                items.append(self._queue.get(timeout=max(0.0, next_beat - time.monotonic())))
+                items.append(self._queue.get(timeout=max(0.0, wake - time.monotonic())))
                 while True:
                     items.append(self._queue.get_nowait())
             except queue.Empty:
                 pass
             done = None in items
             beat = time.monotonic() >= next_beat
+            look = not beat and time.monotonic() >= next_look
             try:
                 self._write([item for item in items if item], beat=beat)
+                if look:
+                    self._look()
             except (SQLAlchemyError, OSError, MaruvanError) as exc:
                 self._break(exc)
                 return
             if beat:
                 next_beat = time.monotonic() + self._heartbeat
+            if beat or look:
+                next_look = time.monotonic() + STOP_CHECK
+
+    def _look(self) -> None:
+        """See a cancel or a pause between two heartbeats, without writing."""
+        if self.cancel_requested:
+            return
+        with self.catalog.read() as conn:
+            row = conn.execute(
+                select(jobs.c.cancel_requested_at, jobs.c.stop_mode).where(
+                    jobs.c.id == self.job_id, jobs.c.lease_owner == self.owner
+                )
+            ).first()
+        if row is not None and row.cancel_requested_at is not None:
+            self._cancel(row.stop_mode)
+
+    def _cancel(self, stop_mode: str | None) -> None:
+        self.stop_mode = stop_mode
+        if not self.cancel_requested:
+            self.cancel_requested = True
+            if self.on_cancel is not None:
+                self.on_cancel()
 
     def _write(self, records: list[dict[str, Any]], *, beat: bool) -> None:
         """Write the events worth keeping, the sampled progress and, on a beat, the lease."""
         events: list[tuple[str, Any, dict[str, Any]]] = []
         progress: dict[str, Any] | None = None
+        shown: dict[str, Any] | None = None
         for record in records:
             kind = str(record.get("event") or "")
             level = record.get("level")
@@ -886,6 +958,8 @@ class JobRecorder:
                 self._last_progress = record
                 if time.monotonic() - self._progress_written >= self._progress_every:
                     progress = record
+                elif time.monotonic() - self._progress_shown >= PROGRESS_SHOWN:
+                    shown = record
             elif kind in RECORDED or (kind == "log" and level in ("info", "warning", "error")):
                 payload = {
                     k: v
@@ -893,15 +967,18 @@ class JobRecorder:
                     if k not in ("ts", "event", "level", "job_id", "project")
                 }
                 events.append((kind, level, payload))
-        if not (events or progress or beat):
+        if not (events or progress or shown or beat):
             return
         now = utc_now()
         cancel = False
+        stop_mode = self.stop_mode
         with self.catalog.write() as conn:
             for kind, level, payload in events:
                 _event(conn, self.job_id, kind, level, payload, now)
             if progress is not None:
                 self._write_progress(conn, progress)
+            elif shown is not None:
+                self._show_progress(conn, shown)
             if beat:
                 row = conn.execute(
                     update(jobs)
@@ -912,19 +989,23 @@ class JobRecorder:
                 if row is None:
                     raise _LeaseLost(f"job {self.job_id} is no longer held by this process")
                 cancel = row.cancel_requested_at is not None
-                self.stop_mode = row.stop_mode
-        if cancel and not self.cancel_requested:
-            self.cancel_requested = True
-            if self.on_cancel is not None:
-                self.on_cancel()
+                stop_mode = row.stop_mode
+        if cancel:
+            self._cancel(stop_mode)
 
-    def _write_progress(self, conn: Connection, record: dict[str, Any]) -> None:
+    def _show_progress(self, conn: Connection, record: dict[str, Any]) -> dict[str, Any]:
+        """Update what the job shows; only :meth:`_write_progress` keeps it as an event."""
         payload = {
             k: v
             for k, v in mask_urls(record).items()
             if k in ("phase", "done", "total", "bytes", "current", "message")
         }
         conn.execute(update(jobs).where(jobs.c.id == self.job_id).values(progress_json=payload))
+        self._progress_shown = time.monotonic()
+        return payload
+
+    def _write_progress(self, conn: Connection, record: dict[str, Any]) -> None:
+        payload = self._show_progress(conn, record)
         _event(conn, self.job_id, "progress", "info", payload, utc_now())
         self._progress_written = time.monotonic()
         if record is self._last_progress:

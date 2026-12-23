@@ -309,9 +309,9 @@ def web_viewer(web: Path) -> Iterator[Viewer]:
 
 
 def test_nfr_sec_01_requests_must_name_the_server_and_the_secret(web_viewer: Viewer) -> None:
-    for server in (web_viewer.shell, web_viewer.replay):
+    for server in (web_viewer.page, web_viewer.replay):
         assert server.socket.getsockname()[0] == "127.0.0.1"
-        path = "" if server is web_viewer.shell else "replay/"
+        path = "" if server is web_viewer.page else "replay/"
         good = f"{server.base_url}{path}"
         response, _ = get(good)
         assert response.status == 200
@@ -324,9 +324,9 @@ def test_nfr_sec_01_requests_must_name_the_server_and_the_secret(web_viewer: Vie
         for path in ("/", "/wrong/", f"/{server.secret}", f"/{server.secret[:-1]}/"):
             assert get(f"{server.origin}{path}")[0].status == 404
         assert get(good, method="POST")[0].status == 501
-    assert web_viewer.shell.secret != web_viewer.replay.secret
+    assert web_viewer.page.secret != web_viewer.replay.secret
     # the page of one server is not on the other
-    assert get(f"{web_viewer.replay.origin}/{web_viewer.shell.secret}/")[0].status == 404
+    assert get(f"{web_viewer.replay.origin}/{web_viewer.page.secret}/")[0].status == 404
     # the server of saved pages is not allowed to ask the other one
     assert get(web_viewer.url, headers={"Origin": web_viewer.replay.origin})[0].status == 403
 
@@ -382,7 +382,7 @@ def test_fr_exp_11_shell_page(web_viewer: Viewer) -> None:
 
 def test_nfr_sec_02_every_answer_has_the_policy(web_viewer: Viewer) -> None:
     """Also an error and a script: a saved page can open any of them as a page of its origin."""
-    replay, shell = web_viewer.replay, web_viewer.shell
+    replay, shell = web_viewer.replay, web_viewer.page
     base = f"{replay.base_url}replay/"
     worker = {"Service-Worker": "script"}
     for url, headers, status in (
@@ -542,7 +542,7 @@ def test_fr_view_10_site_is_replayed_offline(chromium: Any, web_viewer: Viewer) 
 
     page = chromium.new_page()
     outside: list[str] = []
-    local = (web_viewer.shell.origin, web_viewer.replay.origin, "data:", "blob:")
+    local = (web_viewer.page.origin, web_viewer.replay.origin, "data:", "blob:")
     page.on("request", lambda r: None if r.url.startswith(local) else outside.append(r.url))
     page.goto(web_viewer.url)
     saved_page(page, "Harbour museum").click("text=ships")
