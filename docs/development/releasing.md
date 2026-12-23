@@ -90,6 +90,13 @@ Do these steps in one pull request from `main`.
    uv run python scripts/check_licenses.py
    ```
 
+   Measure the memory of a crawl of a million URLs (NFR-PERF-06), on macOS or Linux. It takes
+   about two minutes and 6 GB of temporary space, and fails above 500 MB:
+
+   ```bash
+   uv run python scripts/measure_crawl_memory.py
+   ```
+
 5. Check the runtime dependencies for known vulnerabilities (NFR-SEC-04). Export them with
    their hashes from the lock file, extras included, and audit the list:
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -215,24 +216,41 @@ class WebIndex:
     def add_page(self, *, url: str, warc_date: str, title: str | None, status: int) -> None:
         self.pages.append(page_entry(url=url, warc_date=warc_date, title=title, status=status))
 
-    def write(self, *, title: str, main_page: str | None) -> list[Path]:
-        """Write index, pages and datapackage. Returns the written files."""
+    def write(
+        self,
+        *,
+        title: str,
+        main_page: str | None,
+        entries: Iterable[tuple[str, str, dict[str, str]]] | None = None,
+        pages: Iterable[dict[str, Any]] | None = None,
+    ) -> list[Path]:
+        """Write index, pages and datapackage. Returns the written files.
+
+        A crawl keeps the index of a large site on the disk (NFR-PERF-06): it gives
+        ``entries``, in the order of the index (key, then time), and ``pages`` instead of the
+        collected lists, and they are written as they come.
+        """
+        if entries is None:
+            entries = sorted(self.entries, key=lambda e: (e[0], e[1]))
         indexes = self.web_dir / "indexes"
         pages_dir = self.web_dir / "pages"
         indexes.mkdir(parents=True, exist_ok=True)
         pages_dir.mkdir(parents=True, exist_ok=True)
         index_path = indexes / "index.cdxj"
         with index_path.open("w", encoding="utf-8") as fh:
-            for key, ts, data in sorted(self.entries, key=lambda e: (e[0], e[1])):
+            for key, ts, data in entries:
                 fh.write(
                     f"{key} {ts} {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n"
                 )
+        first: dict[str, Any] | None = None
         pages_path = pages_dir / "pages.jsonl"
         with pages_path.open("w", encoding="utf-8") as fh:
             header = {"format": "json-pages-1.0", "id": "pages", "title": "All Pages"}
             fh.write(json.dumps(header) + "\n")
-            for page in self.pages:
+            for page in self.pages if pages is None else pages:
                 fh.write(json.dumps(page, ensure_ascii=False) + "\n")
+                if first is None and page["url"] == main_page:
+                    first = page
 
         resources = []
         for path in sorted(p for p in self.web_dir.rglob("*") if p.is_file()):
@@ -258,7 +276,6 @@ class WebIndex:
         }
         if main_page:
             package["mainPageUrl"] = main_page
-            first = next((p for p in self.pages if p["url"] == main_page), None)
             if first:
                 package["mainPageDate"] = first["ts"]
         datapackage = self.web_dir / "datapackage.json"

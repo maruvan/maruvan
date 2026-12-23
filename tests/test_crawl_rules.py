@@ -297,18 +297,18 @@ def test_fr_crw_08_session_params() -> None:
 
 def test_fr_crw_11_ranges() -> None:
     from maruvan_core.errors import UsageError
-    from maruvan_strategies.seeds import expand, expand_all
+    from maruvan_strategies.seeds import check_count, expand
 
-    assert expand("http://a/p/{1..3}") == ["http://a/p/1", "http://a/p/2", "http://a/p/3"]
-    assert expand("http://a/{08..10}") == ["http://a/08", "http://a/09", "http://a/10"]
-    assert expand("http://a/{2..1}/{1..2}") == [
+    assert list(expand("http://a/p/{1..3}")) == ["http://a/p/1", "http://a/p/2", "http://a/p/3"]
+    assert list(expand("http://a/{08..10}")) == ["http://a/08", "http://a/09", "http://a/10"]
+    assert list(expand("http://a/{2..1}/{1..2}")) == [
         "http://a/2/1",
         "http://a/2/2",
         "http://a/1/1",
         "http://a/1/2",
     ]
     with pytest.raises(UsageError):
-        expand_all(["http://a/{1..1000000000}"], 10_000)  # refused before expanding
+        check_count(["http://a/{1..1000000000}"], 10_000)  # refused before expanding
 
 
 # --- FR-CRW-13, FR-CRW-14, FR-CRW-04 (plugins), FR-CRW-15 --------------------------------

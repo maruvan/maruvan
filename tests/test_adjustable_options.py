@@ -276,7 +276,7 @@ def test_trap_guard_counts_what_an_outage_leaves_for_the_next_run(tmp_path: Path
     crawl, frontier = offline(tmp_path, 3)
     frontier.rerank(None)
     crawl._retake(frontier)
-    assert frontier.skipped_for(QUERY_TRAP) == [("http://site.test/item?id=4", "page")]
+    assert list(frontier.skipped_for(QUERY_TRAP)) == [("http://site.test/item?id=4", "page")]
     item = frontier.find("http://site.test/item?id=3")
     assert item is not None and item[1] == "queued"
     frontier.close()

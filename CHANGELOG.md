@@ -301,6 +301,10 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Changed
 
+- **The memory of a crawl does not grow with the site** (NFR-PERF-06): `web.site.http` takes
+  about 100 MB for a million URLs, to the end of the capture. Before, it held the index, the
+  pages and their texts in memory to finish the capture, 900 MB for 100,000 pages, and all
+  start URLs of a `seeds_file`. The log names the first ten start URLs, not all of them.
 - **A site that refuses a capture is a block** (FR-JOB-15): HTTP 403 without a reason and 451
   end a run with exit code 7 and suggest a proxy. Before, a crawl saved the "access denied" page
   as a complete capture, or said that `robots.txt` forbids the site, and `file.http` ended with
@@ -321,6 +325,8 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Fixed
 
+- A crawl that was stopped while it queued its start URLs and sitemaps queues the rest of them
+  when it is resumed. Before, it left them out without a word (FR-JOB-06).
 - A resumed capture keeps the role and the MIME type of the files saved before it was
   interrupted. The manifest listed them as `raw` without a type (FR-JOB-06).
 - A site that sets a cookie with letters outside ASCII, such as `city=Москва`, no longer stops

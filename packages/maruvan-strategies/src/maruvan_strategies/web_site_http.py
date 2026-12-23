@@ -16,7 +16,7 @@ import sqlite3
 import time
 import zlib
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -112,8 +112,10 @@ COOKIE_SAVE_EVERY = 20
 CONTINUED = "continued"  # frontier state of a capture that continues another (FR-JOB-08)
 REPLAY_BATCH = 500  # saved responses read back between two checkpoints
 QUERY_TRAP = "trap:query_variants"  # skipped: its path has max_query_variants queries
+SEED_NOTES = 10  # start URLs the log names
 TRAP_NOTES = 20  # paths the log names when the guard starts to skip their queries
 ROBOTS = "robots "  # frontier state: how the site answered for the robots.txt of an origin
+STARTED = "started"  # frontier state: whether all start URLs and sitemaps are queued
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
 LINK_RULES = 2
 """Version of the rules that find links in a saved response (FR-CRW-14).
@@ -436,7 +438,7 @@ class WebSiteHttp:
         opts = WebSiteHttpOptions.model_validate(options.model_dump())
         crawl = Crawl(ctx, candidate, opts, dry_run=True)
         warnings: list[str] = []
-        seed = crawl.seeds[0]
+        seed = crawl.first_seed
         robots = await crawl.robots_for(seed)
         if (
             crawl.robots_policy != "ignore"
@@ -460,10 +462,9 @@ class WebSiteHttp:
                 f"robots.txt asks for Crawl-delay {delay:g} s: about {60 / delay:.0f} requests "
                 "per minute to this host"
             )
-        sitemap_urls = (
-            await crawl.sitemap_urls(seed) if opts.use_sitemaps and crawl.scope != "page" else []
-        )
-        pages = min(len(sitemap_urls), opts.max_pages) if sitemap_urls else None
+        pages: int | None = None
+        if opts.use_sitemaps and crawl.scope != "page":
+            pages = sum([len(urls) async for urls in crawl.sitemap_urls(seed)]) or None
         if pages is None:
             warnings.append("page count is unknown: no sitemap")
         plan: dict[str, Any] = {
@@ -535,11 +536,18 @@ def url_host(url: str | None) -> str:
     return urlsplit(url or "").netloc.lower()
 
 
+def url_path(url: str | None) -> str:
+    """The path of a URL, without its query."""
+    return urlsplit(url or "").path
+
+
 class Frontier:
     """Durable crawl state in SQLite (NFR-PERF-06, FR-JOB-06).
 
     Queue, index entries, pages, entities and payload digests survive ``kill -9``:
     the connection is in autocommit mode with WAL, so a new run continues the crawl.
+    What grows with the site stays here to the end of the capture: the index, the lists of
+    pages and entities and the logs are written row by row, never collected in memory.
     ``maruvan captures queue`` reads the ``urls`` table while the crawl runs (FR-CLI-11).
     """
 
@@ -561,6 +569,9 @@ class Frontier:
         "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)",
         # where the payload of a digest is in the WARC files read back (FR-JOB-08)
         "CREATE TABLE IF NOT EXISTS payloads (digest TEXT PRIMARY KEY, file TEXT, offset INTEGER)",
+        # the trap guard: how many URLs of a path with a query were queued (FR-JOB-17)
+        "CREATE TABLE IF NOT EXISTS variants (host TEXT, path TEXT, taken INTEGER,"
+        " PRIMARY KEY (host, path)) WITHOUT ROWID",
     )
     # columns added after the first release: a frontier of an earlier version gets them
     COLUMNS: ClassVar[dict[str, dict[str, str]]] = {
@@ -579,6 +590,7 @@ class Frontier:
     def __init__(self, path: Path) -> None:
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.create_function("url_host", 1, url_host, deterministic=True)
+        self.db.create_function("url_path", 1, url_path, deterministic=True)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         for statement in self.SCHEMA:
@@ -777,16 +789,16 @@ class Frontier:
             (url, kind, status, size, record_type, ts, mime, ip, truncated),
         )
 
-    def cdx_rows(self) -> list[tuple[str, str, dict[str, str]]]:
+    def cdx_rows(self) -> Iterator[tuple[str, str, dict[str, str]]]:
         rows = self.db.execute("SELECT surt, ts, data FROM cdx ORDER BY surt, ts, id")
-        return [(key, ts, json.loads(data)) for key, ts, data in rows]
+        return ((key, ts, json.loads(data)) for key, ts, data in rows)
 
-    def page_rows(self) -> list[dict[str, Any]]:
-        return [json.loads(row[0]) for row in self.db.execute("SELECT data FROM pages ORDER BY id")]
+    def page_rows(self) -> Iterator[dict[str, Any]]:
+        rows = self.db.execute("SELECT data FROM pages ORDER BY id")
+        return (json.loads(row[0]) for row in rows)
 
-    def entity_rows(self) -> list[dict[str, Any]]:
-        rows = self.db.execute("SELECT data FROM entities ORDER BY id")
-        return [json.loads(row[0]) for row in rows]
+    def entity_count(self) -> int:
+        return int(self.db.execute("SELECT COUNT(*) FROM entities").fetchone()[0])
 
     def totals(self) -> Stats:
         stats = Stats()
@@ -855,11 +867,24 @@ class Frontier:
             (*params, len(order)),
         )
 
-    def add_seed(self, url: str) -> None:
-        self.db.execute("INSERT OR IGNORE INTO seeds (url) VALUES (?)", (url,))
+    def add_seed(self, url: str) -> bool:
+        """Note a start URL; false when the crawl knows it already."""
+        cursor = self.db.execute("INSERT OR IGNORE INTO seeds (url) VALUES (?)", (url,))
+        return cursor.rowcount > 0
 
-    def seed_rows(self) -> list[str]:
-        return [str(row[0]) for row in self.db.execute("SELECT url FROM seeds")]
+    def is_seed(self, url: str) -> bool:
+        row = self.db.execute("SELECT 1 FROM seeds WHERE url = ?", (url,)).fetchone()
+        return row is not None
+
+    def seed_note(self) -> str:
+        """The first start URLs, for the log, and how many more there are."""
+        rows = self.db.execute("SELECT url FROM seeds ORDER BY rowid LIMIT ?", (SEED_NOTES,))
+        shown = ", ".join(mask_url(str(row[0])) for row in rows)
+        left = int(self.db.execute("SELECT COUNT(*) FROM seeds").fetchone()[0]) - SEED_NOTES
+        return f"{shown} and {left} more" if left > 0 else shown
+
+    def seed_rows(self) -> Iterator[str]:
+        return (str(row[0]) for row in self.db.execute("SELECT url FROM seeds"))
 
     def skip(
         self,
@@ -890,27 +915,54 @@ class Frontier:
         "max_redirects",
     )
 
-    def with_query(self) -> Iterator[str]:
-        """URLs with a query that were queued, whatever became of them.
+    def variants(self, url: str) -> int:
+        """How many URLs of the path of ``url`` with a query were queued."""
+        row = self.db.execute(
+            "SELECT taken FROM variants WHERE host = ? AND path = ?", (url_host(url), url_path(url))
+        ).fetchone()
+        return int(row[0]) if row else 0
 
-        The trap guard counts them (FR-JOB-17). A URL that was skipped before it was
-        queued has no class.
+    def add_variant(self, url: str) -> None:
+        self.db.execute(
+            "INSERT INTO variants (host, path, taken) VALUES (?, ?, 1)"
+            " ON CONFLICT (host, path) DO UPDATE SET taken = taken + 1",
+            (url_host(url), url_path(url)),
+        )
+
+    def count_variants(self) -> None:
+        """Count the queued URLs with a query again, whatever became of them.
+
+        The trap guard goes by them (FR-JOB-17). A URL that was skipped before it was
+        queued has no class. A frontier of an earlier version has no counts, and a run that
+        was killed may have queued a URL without counting it.
         """
         never = " OR ".join("reason LIKE ?" for _ in self.NEVER_QUEUED)
-        rows = self.db.execute(
-            "SELECT url FROM urls WHERE instr(url, '?') > 0"
-            f" AND NOT (state = 'skipped' AND (cls IS NULL OR {never}))",
+        self.db.execute("DELETE FROM variants")
+        self.db.execute(
+            "INSERT INTO variants (host, path, taken)"
+            " SELECT url_host(url), url_path(url), COUNT(*) FROM urls WHERE instr(url, '?') > 0"
+            f" AND NOT (state = 'skipped' AND (cls IS NULL OR {never})) GROUP BY 1, 2",
             self.NEVER_QUEUED,
         )
-        return (str(row[0]) for row in rows)
 
-    def skipped_for(self, reason: str) -> list[tuple[str, str]]:
-        """URLs skipped for a reason, with their kinds, in the order they were found."""
-        rows = self.db.execute(
-            "SELECT url, kind FROM urls WHERE state = 'skipped' AND reason = ? ORDER BY id",
-            (reason,),
-        )
-        return [(str(url), str(kind)) for url, kind in rows]
+    def skipped_for(self, reason: str) -> Iterator[tuple[str, str]]:
+        """URLs skipped for a reason, with their kinds, in the order they were found.
+
+        They are read in parts, so the caller may change the state of those it has got.
+        """
+        last = 0
+        while True:
+            # NOT INDEXED: the index of the queue would sort all of them for every part
+            rows = self.db.execute(
+                "SELECT id, url, kind FROM urls NOT INDEXED"
+                " WHERE id > ? AND state = 'skipped' AND reason = ? ORDER BY id LIMIT 1000",
+                (last, reason),
+            ).fetchall()
+            if not rows:
+                return
+            for number, url, kind in rows:
+                yield str(url), str(kind)
+                last = int(number)
 
     def unskip(self, url: str, cls: str, rank: int) -> None:
         """Queue a URL that was skipped before it was queued."""
@@ -1023,27 +1075,26 @@ class Frontier:
             counts[str(reason)] += int(count)
         return dict(counts)
 
-    def crawl_log(self) -> list[tuple[Any, ...]]:
+    def crawl_log(self) -> Iterator[tuple[Any, ...]]:
         """Rows of ``logs/crawl.log.tsv``: fetched URLs, then failed ones."""
-        fetched = self.db.execute(
+        yield from self.db.execute(
             "SELECT r.ts, r.status, r.bytes, r.mime, r.ip, r.url, u.via, u.depth, r.kind,"
             " r.record_type, COALESCE(r.truncated, u.reason) FROM results r"
             " LEFT JOIN urls u ON u.url = r.url"
             " ORDER BY r.id"
-        ).fetchall()
-        failed = self.db.execute(
+        )
+        yield from self.db.execute(
             "SELECT ts, NULL, 0, '', '', url, via, depth, kind, '', reason FROM urls"
             " WHERE state = 'failed' ORDER BY ts, id"
-        ).fetchall()
-        return [*fetched, *failed]
+        )
 
-    def skipped_log(self) -> list[tuple[Any, ...]]:
+    def skipped_log(self) -> Iterator[tuple[Any, ...]]:
         """Rows of ``logs/skipped.tsv``: URLs not saved and why."""
         return self.db.execute(
             "SELECT ts, url, via, reason FROM urls WHERE state = 'skipped'"
             " UNION ALL SELECT ts, url, via, reason FROM offsite"
             " WHERE url NOT IN (SELECT url FROM urls) ORDER BY 1, 2"
-        ).fetchall()
+        )
 
     def close(self) -> None:
         self.db.close()
@@ -1115,14 +1166,11 @@ class Crawl:
         )
         self._memory_checked = 0.0
         self.target_url = candidate.canonical_url
-        raw_seeds = [candidate.canonical_url, *opts.seeds]
-        if opts.seeds_file:
-            raw_seeds += seed_lists.read_file(ctx.project_dir, opts.seeds_file)
-        expanded = seed_lists.expand_all(raw_seeds, opts.max_pages)  # FR-CRW-11
-        seeds = [c for u in expanded if (c := self.canonical(u)) is not None]
-        self.seeds: list[str] = list(dict.fromkeys(seeds))
-        if not self.seeds:
+        seed_lists.check_count(self._seed_lines(), opts.max_pages)
+        first = next(self.start_urls(), None)
+        if first is None:
             raise UsageError("no valid start URL")
+        self.first_seed: str = first
         self.types = TypeFilter(opts.skip_types, opts.effective_accept_types())
         self.queue_order = opts.queue_order()
         self.ranks: dict[str, int] | None = (
@@ -1138,11 +1186,10 @@ class Crawl:
             else ("page" if candidate.scope == "page" else "host")
         )
         # start URLs, including targets of their redirects, define the scope (FR-CRW-01)
-        self.seed_urls: set[str] = set()
         self.scope_netlocs: set[str] = set()
         self.prefixes: set[tuple[str, str]] = set()
         self.domains: set[str] = set()
-        for seed in self.seeds:
+        for seed in self.start_urls():
             self._extend_scope(seed)
         sets: list[IgnoreSet | str] = [
             load_file(seed_lists.project_path(ctx.project_dir, name, "ignore_sets"))
@@ -1176,9 +1223,7 @@ class Crawl:
         self._sent: dict[str, float] = {}  # when the URLs in flight were asked for
         self._robots_refused: dict[str, int] = {}
         self._host_errors: dict[str, str] = {}  # the last failure of each host, for messages
-        # trap guard: the queued URLs of each host and path that have a query, and the
-        # paths the log has named
-        self._variants: Counter[tuple[str, str]] = Counter()
+        # the paths the log has named, up to TRAP_NOTES: their URLs are counted in the frontier
         self._trapped: set[tuple[str, str]] = set()
         # sitemaps read back from an earlier capture (FR-JOB-08): the ones other sitemaps
         # name, how many were read and how many pages they listed
@@ -1186,6 +1231,26 @@ class Crawl:
         self._saved_sitemaps = 0
         self._saved_sitemap_pages = 0
         self.stats = Stats()
+
+    # --- start URLs ----------------------------------------------------------------------
+
+    def _seed_lines(self) -> Iterator[str]:
+        """The target, ``seeds`` and the lines of ``seeds_file``, as they are written."""
+        yield self.target_url
+        yield from self.opts.seeds
+        if self.opts.seeds_file:
+            yield from seed_lists.read_file(self.ctx.project_dir, self.opts.seeds_file)
+
+    def start_urls(self) -> Iterator[str]:
+        """The start URLs of the project (FR-CRW-11); one may come twice.
+
+        Read again every time: the crawl keeps them in the frontier, not in memory.
+        """
+        for line in self._seed_lines():
+            for expanded in seed_lists.expand(line):
+                url = self.canonical(expanded)
+                if url is not None:
+                    yield url
 
     # --- URL rules ---------------------------------------------------------------------
 
@@ -1233,12 +1298,12 @@ class Crawl:
         elif self.scope == "domain":
             area["domains"] = sorted(self.domains)
         elif self.scope == "page":
-            area["pages"] = sorted(mask_url(u) for u in self.seed_urls)
+            area["pages"] = sorted({mask_url(url) for url in self.start_urls()})
         network = self.ctx.network or {}
         return {
             "scope": self.scope,
             **area,
-            "seeds": len(self.seeds),
+            "seeds": len(set(self.start_urls())),
             "include": opts.include,
             "exclude": opts.exclude,
             "ignore_sets": [
@@ -1277,18 +1342,17 @@ class Crawl:
         parts = urlsplit(url)
         netloc = parts.netloc.lower()
         path = parts.path if parts.path.endswith("/") else parts.path.rsplit("/", 1)[0] + "/"
-        self.seed_urls.add(url)
         self.scope_netlocs.add(netloc)
-        self.prefixes.add((netloc, path))
+        if self.scope == "prefix":
+            self.prefixes.add((netloc, path))
         self.domains.add((parts.hostname or "").lower().removeprefix("www."))
 
     def add_seed(self, url: str) -> None:
         """A start URL redirects to ``url``: the crawl scope grows from it (FR-CRW-01)."""
-        if url in self.seed_urls:
+        if not self.frontier.add_seed(url):
             return
         netlocs = set(self.scope_netlocs)
         self._extend_scope(url)
-        self.frontier.add_seed(url)
         if self.scope_netlocs != netlocs:
             self.ignore.compile(self.scope_netlocs)
             self.ctx.events.emit(
@@ -1301,7 +1365,7 @@ class Crawl:
         """The URL is inside the scope before include and exclude rules."""
         parts = urlsplit(url)
         if self.scope == "page":
-            return url in self.seed_urls
+            return self.frontier.is_seed(url)
         if self.scope == "domain":
             host = (parts.hostname or "").lower()
             return any(host == base or host.endswith("." + base) for base in self.domains)
@@ -1317,7 +1381,7 @@ class Crawl:
             return False
         return not any(p.search(url) for p in self.exclude)
 
-    def trap(self, url: str) -> str | None:
+    def trap(self, frontier: Frontier, url: str) -> str | None:
         if len(url) > MAX_URL_LENGTH:
             return "trap:url_length"
         parts = urlsplit(url)
@@ -1328,7 +1392,7 @@ class Crawl:
             if segments[i] == segments[i + 1] == segments[i + 2]:
                 return "trap:repeated_segments"
         # distinct URLs count, not links: the crawl takes max_query_variants of a path
-        taken = self._variants[parts.netloc, parts.path] if parts.query else 0
+        taken = frontier.variants(url) if parts.query else 0
         return QUERY_TRAP if taken >= self.opts.max_query_variants else None
 
     def _queue(
@@ -1345,22 +1409,19 @@ class Crawl:
         """Queue a URL the rules have let through; a new one counts for the trap guard."""
         cls = cls or url_class(url, kind)
         if frontier.add(url, kind, depth, via, hops, redirects, cls, self._rank(kind, cls)):
-            self._count_variant(url)
+            self._count_variant(frontier, url)
 
-    def _count_variant(self, url: str) -> None:
-        parts = urlsplit(url)
-        if parts.query:
-            self._variants[parts.netloc, parts.path] += 1
+    def _count_variant(self, frontier: Frontier, url: str) -> None:
+        if urlsplit(url).query:
+            frontier.add_variant(url)
 
     def _trap_note(self, url: str) -> None:
         """Say once that the queries of a path are skipped from now on."""
         parts = urlsplit(url)
         key = (parts.netloc, parts.path)
-        if key in self._trapped:
+        if key in self._trapped or len(self._trapped) >= TRAP_NOTES:
             return
         self._trapped.add(key)
-        if len(self._trapped) > TRAP_NOTES:
-            return
         more = " (further paths are not named, see logs/skipped.tsv)"
         self._note(
             f"trap guard: {self.opts.max_query_variants} URLs of "
@@ -1378,18 +1439,16 @@ class Crawl:
         order they were found, as in a crawl that had this limit from its start; their
         class in the queue comes from the URL alone, the tag that linked them is not kept.
         """
-        for url in frontier.with_query():
-            self._count_variant(url)
         limit, taken = self.opts.max_query_variants, 0
         frontier.begin()
         try:
+            frontier.count_variants()
             for url, kind in frontier.skipped_for(QUERY_TRAP):
-                parts = urlsplit(url)
-                if self._variants[parts.netloc, parts.path] >= limit:
+                if frontier.variants(url) >= limit:
                     continue
                 cls = url_class(url, kind)
                 frontier.unskip(url, cls, self._rank(kind, cls))
-                self._variants[parts.netloc, parts.path] += 1
+                frontier.add_variant(url)
                 taken += 1
             frontier.commit()
         except BaseException:
@@ -1483,23 +1542,25 @@ class Crawl:
         parser = self._robots.get(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}")
         return parser is None or parser.can_fetch(ROBOTS_AGENT, url)
 
-    async def sitemap_urls(self, seed: str) -> list[str]:
+    async def sitemap_urls(self, seed: str) -> AsyncIterator[list[str]]:
+        """The pages of the sitemaps of the site, up to ``max_pages``, one sitemap at a time."""
         parts = urlsplit(seed)
         origin = f"{parts.scheme}://{parts.netloc}"
         listed = robots_sitemaps(self._robots_texts.get(origin, ""))
         candidates = list(dict.fromkeys([*listed, origin + "/sitemap.xml"]))
-        found: list[str] = []
+        left = self.opts.max_pages
         visited = 0
-        while candidates and visited < MAX_SITEMAPS and len(found) < self.opts.max_pages:
+        while candidates and visited < MAX_SITEMAPS and left > 0:
             sitemap = candidates.pop(0)
             visited += 1
             data = await self._fetch_bytes(sitemap)
             if not data:
                 continue
             pages, nested = parse_sitemap(data)
-            found.extend(pages)
             candidates.extend(nested)
-        return found[: self.opts.max_pages]
+            if pages:
+                yield pages[:left]
+                left -= len(pages)
 
     async def _fetch_bytes(self, url: str) -> bytes | None:
         try:
@@ -1680,12 +1741,13 @@ class Crawl:
         shown = ", ".join(f"{host} (HTTP {self.blocked_hosts[host]})" for host in blocked)
         login = (
             "check that the login has not ended, or "
-            if self.ctx.http.has_login(self.seeds[0])
+            if self.ctx.http.has_login(self.first_seed)
             else ""
         )
+        proxy = proxy_hint(self.ctx.http.proxied(self.first_seed))
         return (
             f"the site started to refuse requests: {shown}; {left} URLs are left. Run the same "
-            f"command later to continue; {login}{proxy_hint(self.ctx.http.proxied(self.seeds[0]))}"
+            f"command later to continue; {login}{proxy}"
         )
 
     def _paused_until(self, host: str) -> float:
@@ -1904,7 +1966,11 @@ class Crawl:
                 frontier.close()
                 raise
         replaying = continued is not None and not continued["done"]
-        starting = not resuming or replaying  # start URLs, robots.txt and sitemaps are due
+        # start URLs, robots.txt and sitemaps are due, also when the run before was stopped
+        # while it queued them (FR-JOB-06); a queue of an earlier version has no such mark
+        starting = not resuming or replaying or frontier.meta(STARTED) is False
+        if starting:
+            frontier.set_meta(STARTED, False)
         # FR-CRW-14: a capture that other link rules started has its saved pages read
         # again; the files are listed before the WARC file of this run is opened
         links: dict[str, Any] | None = frontier.meta(LINKS)
@@ -1959,7 +2025,7 @@ class Crawl:
             if continued is not None and replaying:
                 # the earlier capture holds the responses of the start URLs: they are queued
                 # before it is read, and robots.txt is asked after it, as the site has it now
-                for seed in self.seeds:
+                for seed in self.start_urls():
                     frontier.add_seed(seed)
                     self._queue(frontier, seed, "page", 0, None)
                 await self._replay(frontier, package, continued)
@@ -1969,7 +2035,7 @@ class Crawl:
             if replaying or rereading:
                 # reading saved responses is not crawling: max_duration counts from here
                 limits.deadline = time.monotonic() + parse_duration(self.opts.max_duration)
-            for seed in self.seeds if starting else []:
+            for seed in self.start_urls() if starting else []:
                 frontier.add_seed(seed)
                 await self.robots_for(seed)
                 if (
@@ -1990,7 +2056,7 @@ class Crawl:
                     "log",
                     level="info",
                     message=(
-                        f"crawling {', '.join(map(mask_url, self.seeds))} (scope {self.scope}, "
+                        f"crawling {frontier.seed_note()} (scope {self.scope}, "
                         f"robots {self.robots_policy}{self._goal_note()}; "
                         f"limits: {self.opts.max_pages} pages, "
                         f"{self.opts.max_bytes.human_readable(decimal=True, separator=' ')}, "
@@ -1999,15 +2065,15 @@ class Crawl:
                 )
             sitemaps = self.opts.use_sitemaps and self.scope != "page" and not self.blocked_hosts
             if sitemaps and starting:
-                from_sitemaps = await self.sitemap_urls(self.seeds[0])
-                for url in from_sitemaps:
-                    self._enqueue(frontier, url, "page", 1, "sitemap")
+                from_sitemaps = 0
+                async for urls in self.sitemap_urls(self.first_seed):
+                    for url in urls:
+                        self._enqueue(frontier, url, "page", 1, "sitemap")
+                    from_sitemaps += len(urls)
                 if from_sitemaps:
-                    self.ctx.events.emit(
-                        "log",
-                        level="info",
-                        message=f"sitemaps: {len(from_sitemaps)} page URLs found",
-                    )
+                    self._note(f"sitemaps: {from_sitemaps} page URLs found")
+            if not self.blocked_hosts:
+                frontier.set_meta(STARTED, True)
             workers = [
                 asyncio.create_task(self._worker(frontier, limits))
                 for _ in range(self.opts.concurrency)
@@ -2042,22 +2108,21 @@ class Crawl:
                     "left; run the same command later, when it answers again, to continue: "
                     + self._failures(lost)
                 )
-            index = WebIndex(package.data / "web")
-            index.entries = frontier.cdx_rows()
-            index.pages = frontier.page_rows()
-            entities = frontier.entity_rows()
+            entities = frontier.entity_count()
+            # logs are written first: the datapackage of the WACZ lists them (FR-CRW-10),
+            # with the closed WARC files
             logs = write_logs(frontier, package.data / "web" / "logs")
+            if self.ctx.recorder is not None:
+                self.ctx.recorder.close()
+            written = WebIndex(package.data / "web").write(
+                title=self.ctx.warc_info.get("description", "Website"),
+                main_page=mask_url(self.first_seed),
+                entries=frontier.cdx_rows(),
+                pages=frontier.page_rows(),
+            )
         finally:
             self.ctx.http.save_cookies(self.cookie_path)
             frontier.close()
-        recorder = self.ctx.recorder
-        if recorder is not None:
-            recorder.close()
-        # logs are written first: the datapackage of the WACZ lists them (FR-CRW-10)
-        written = index.write(
-            title=self.ctx.warc_info.get("description", "Website"),
-            main_page=mask_url(self.seeds[0]),
-        )
         roles = {"pages.jsonl": "pages", "index.cdxj": "cdxj"}
         for path in written:
             package.register(path.relative_to(package.data).as_posix(), roles.get(path.name, "raw"))
@@ -2090,9 +2155,9 @@ class Crawl:
             for name in continued["files"]:
                 package.register(f"web/archive/{name}", "warc", "application/warc")
         output = RunOutput(
-            entities=entities,
+            entities=saved_entities(package.tmp / "frontier.sqlite"),
             stats={
-                "entities": {"page": len(entities)},
+                "entities": {"page": entities},
                 "pages": totals.pages,
                 "requisites": totals.requisites,
                 "revisits": totals.revisits,
@@ -2452,7 +2517,7 @@ class Crawl:
             return
         if not self.opts.use_sitemaps or self.scope == "page" or captured.status != 200:
             return
-        seed = urlsplit(self.seeds[0])
+        seed = urlsplit(self.first_seed)
         site = f"{seed.scheme}://{seed.netloc}"
         known = {
             *robots_sitemaps(self._robots_texts.get(site, "")),
@@ -2546,7 +2611,7 @@ class Crawl:
                 return
             # a redirect may lead to a host whose robots.txt was unknown when it was queued
             if not self.allowed(url, kind) and not (
-                url in self.seed_urls and self.opts.save_disallowed_seeds
+                self.opts.save_disallowed_seeds and frontier.is_seed(url)
             ):
                 frontier.done(url, "skipped", "robots.txt")
                 return
@@ -2722,7 +2787,7 @@ class Crawl:
         if item.redirects >= self.opts.max_redirects:
             frontier.skip(target, item.kind, item.depth, item.url, "max_redirects")
             return
-        if item.kind == "page" and item.url in self.seed_urls:
+        if item.kind == "page" and frontier.is_seed(item.url):
             self.add_seed(target)
         self._enqueue(
             frontier,
@@ -2791,7 +2856,7 @@ class Crawl:
         if ignored:
             frontier.skip(url, kind, depth, via, f"ignore:{ignored}")
             return
-        reason = self.trap(url)
+        reason = self.trap(frontier, url)
         if reason:
             if frontier.skip(url, kind, depth, via, reason, hops, redirects) and (
                 reason == QUERY_TRAP
@@ -2801,7 +2866,7 @@ class Crawl:
         if urlsplit(url).netloc.lower() in self.dead_hosts:
             # the next run queues it (FR-CRW-09), so the trap guard counts it as queued
             if frontier.skip(url, kind, depth, via, "host_unreachable", hops, redirects):
-                self._count_variant(url)
+                self._count_variant(frontier, url)
             return
         if not self.allowed(url, kind):
             frontier.skip(url, kind, depth, via, "robots.txt")
@@ -2874,6 +2939,17 @@ def page_entity(
         "deleted_detected_at": None,
         "content_hash": f"sha256:{captured.sha256}",
     }
+
+
+def saved_entities(path: Path) -> Iterator[dict[str, Any]]:
+    """The entities of a finished crawl, one by one: the text of a large site does not fit in
+    memory (NFR-PERF-06). The runner reads them before it seals the package."""
+    db = sqlite3.connect(path)
+    try:
+        for row in db.execute("SELECT data FROM entities ORDER BY id"):
+            yield json.loads(row[0])
+    finally:
+        db.close()
 
 
 def _decoded(captured: Captured) -> bytes:

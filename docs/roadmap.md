@@ -181,10 +181,13 @@ In the development version already:
   it with exit code 7 and suggests a proxy, a crawl that is banned halfway keeps its queue,
   and a used-up API quota is an error of its own. See
   [Sites that block your network](guides/websites.md#sites-that-block-your-network).
+- **Crawls of a million addresses** in about 100 MB of memory, to the end of the capture.
+  See [Large captures](guides/large-captures.md#memory-of-a-large-crawl).
 
 Left before the release ([ADR-0037](adr/0037-smaller-releases.md)):
 
-- Crawls of a million addresses within 500 MB of memory, to the end of the capture.
+- An automatic check that a crawl killed halfway and continued saves the same addresses as
+  one that was not.
 
 ## 0.3 — an interface to save and view
 
