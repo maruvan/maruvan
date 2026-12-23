@@ -227,6 +227,8 @@ maruvan cite example-news --format bibtex >> references.bib
 Строка называет исходный адрес, дату снимка, идентификатор снимка и SHA-256
 `maruvan.json`. Тот, кто позже получит пакет, сравнит контрольную сумму и проверит все
 файлы командой `maruvan verify`. `--format csl-json` даёт массив для Zotero или Pandoc.
+`maruvan cite --collection NAME` даёт цитирование всех проектов коллекции, например
+[источников текста](automation-and-agents.md#сохраните-источники-текста).
 См. [`maruvan cite`](../reference/cli.md#maruvan-cite).
 
 ## См. также

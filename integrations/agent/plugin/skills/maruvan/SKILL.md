@@ -5,8 +5,8 @@ description: >-
   servers, public S3 buckets, Nextcloud shares, public Yandex.Disk and Google Drive folders,
   Google Takeout exports and mailboxes into open formats (WARC/WACZ, BagIt, JSON) with the
   maruvan CLI. Use when the user asks to archive, save, preserve, back up, snapshot or make a
-  web copy of a link, site, channel, folder or export, or asks about maruvan projects and
-  captures.
+  web copy of a link, site, channel, folder or export, to save the sources a text cites, or
+  asks about maruvan projects and captures.
 license: Apache-2.0 OR MIT
 compatibility: >-
   Needs shell access and the maruvan CLI on PATH, or a hosted sandbox (Claude.ai, Claude
@@ -227,6 +227,12 @@ per project. Without `--yes`, a folder above the thresholds in `defaults`
 Add `--yes` only after the user said yes to that list. A registered project also runs by
 name: `maruvan run NAME`.
 
+**The sources of a text.** When the user wants to keep the pages that a report, an article or
+your own answer refers to, save them as one collection: `project new --from-file` with
+`--scope page`, which saves the page at each address and never the site around it, then
+`maruvan cite --collection NAME --json` for the capture and the citation line of every
+source. The steps are in [references/sources.md](references/sources.md).
+
 ## 3. Rules
 
 - **Ask when there is a choice.** Exit code 2 from `project new` or `run` means a choice is
@@ -290,6 +296,8 @@ Load the one that matches the resource, when you need it:
 - [references/files-and-storage.md](references/files-and-storage.md): files by URL, FTP,
   public S3 buckets, Nextcloud and ownCloud shares, public Yandex.Disk files and folders,
   public Google Drive.
+- [references/sources.md](references/sources.md): the sources of a text, saved as one
+  collection with a citation for each.
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports and
   mailboxes from local files.
 - [references/sandbox.md](references/sandbox.md): running in a hosted sandbox such as

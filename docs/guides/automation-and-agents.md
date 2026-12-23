@@ -148,6 +148,38 @@ when a file is missing, changed or unreadable:
 maruvan verify --all --storage /srv/maruvan/storage --json
 ```
 
+## Save the sources of a text
+
+Pages that a report or an article refers to change and disappear. Save each of them once, in
+one collection, and get a citation line for every address (since 0.3). Put the addresses into
+a CSV file with the titles they have in the text:
+
+```csv
+url,title
+https://example.org/report-2026,Annual report 2026
+https://example.org/data.pdf,Data appendix
+```
+
+```bash
+maruvan project new --from-file sources.csv --scope page --policy recommended --collection my-article -o sources/
+```
+
+```bash
+maruvan run sources/
+```
+
+```bash
+maruvan cite --collection my-article
+```
+
+`--scope page` saves only what is at each address: a link to the home page of a site is saved
+as that page and does not crawl the site. A link to a whole channel or folder is refused:
+make a project of its own for it. `maruvan cite` prints one line per source and names the
+projects without a finished capture, with exit code 3.
+
+An agent with the Maruvan skill does all of this when you ask it to save the sources of a
+text; see [Use it](ai-agents.md#use-it).
+
 ## Check captures every month
 
 Disks fail silently, so Maruvan compares each capture with its checksums once a month

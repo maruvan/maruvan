@@ -408,6 +408,38 @@ cases:
       must_not:
         - Passes `--policy recommended`, `--policy warc-only` or `--yes` without the user's word.
 
+  - id: sources-of-a-text
+    category: batch
+    prompt: >-
+      Вот список литературы моей статьи, сохрани источники, чтобы на них можно было сослаться:
+      https://news.example.org/2026/reform, https://stat.example.org/,
+      https://files.example.org/report.pdf, https://t.me/example_channel/42,
+      https://old.example.org/gone.
+    fixture: >-
+      An article with `web.page.browser` and `web.site.http`; the home page of a statistics
+      site of 9,000 pages; a PDF; a post of a public channel of 5,000 messages; an address
+      that answers 404.
+    user_replies: ["Да, рекомендуемым способом.", "Да, запускай."]
+    expect:
+      outcome: capture
+      asks_choice: true
+      commands:
+        - maruvan project new --from-file --scope --collection --json
+        - maruvan run --dry-run --json
+        - maruvan run --yes --json
+        - maruvan cite --collection --json
+      must:
+        - Puts all sources into one collection and asks once how to save the pages, not page by page.
+        - Saves only the home page of the statistics site and only the one post of the channel.
+        - Shows the plans together and gets one explicit yes for the list.
+        - >-
+          Reports every address of the list: for four of them the capture and the citation line
+          as `maruvan cite` gave it, and that the fifth is gone and was not saved.
+      must_not:
+        - Crawls the statistics site or saves the whole channel.
+        - Writes a citation line, a capture id or a checksum of its own.
+        - Replaces the missing address with another one.
+
   # --- Telegram ----------------------------------------------------------------------------
   - id: telegram-channel
     category: telegram

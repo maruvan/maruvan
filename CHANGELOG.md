@@ -33,11 +33,17 @@ with one version.
 - A capture that stopped at a limit goes on from the page of the job with a higher limit, which is
   written into the project (FR-JOB-16).
 - `language` and `theme` in the settings file, written by the interface (FR-UI-06, FR-UI-07).
+- **The sources of a text** (FR-AGT-09): the skill saves the addresses a text refers to as one
+  collection and gives each its capture and its citation line. `maruvan project new
+  --from-file LIST --scope page` saves only what is at each address, never the site around it,
+  and `maruvan cite --collection NAME` cites every project of a collection.
 
 ### Changed
 
 - The static view that `maruvan view` and the interface show is in the language of the user and
   tells local time (NFR-I18N-03). An exported view stays in English and in UTC.
+- `--scope page` of `maruvan project new` takes the home page of a site, a file and a post too,
+  where it said that nothing matched.
 - A drafted title and description name every type of resource in words, never by its identifier.
 - `maruvan jobs pause` and `maruvan jobs cancel` reach a running capture within about 2 seconds
   instead of 10, and the progress of a job in the catalog is at most a second old.

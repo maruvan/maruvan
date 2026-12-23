@@ -174,7 +174,7 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `--description TEXT` | Описание; по умолчанию черновик, который нужно доработать |
 | `--collection NAME` | Коллекция проекта |
 | `--strategy ID` | Использовать эту стратегию |
-| `--scope SCOPE` | Выбрать кандидата с этим охватом, например `site` или `page` |
+| `--scope SCOPE` | Выбрать кандидата с этим охватом, например `site` или `page`. `page` — это то, что открывается по самому адресу: страница, файл или пост, но не сайт и не канал вокруг. Главная страница сайта сохраняется как одна страница |
 | `--set KEY=VALUE` | Параметр стратегии; повторите для нескольких. Значения разбираются как YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
 | `--policy POLICY` | Когда подходят несколько стратегий: `recommended` берёт рекомендуемую; `warc-only` берёт простой веб-снимок (стратегию `web.*` или `file.http` с `payload_policy: warc-only`); `ask`, как и отсутствие политики, спрашивает в терминале, а в остальных случаях останавливается со списком; см. [Выбор в терминале](#выбор-в-терминале) |
 | `-o`, `--output FILE` | Записать файл сюда, создав недостающие папки; без него YAML идёт в stdout. С `--from-file` — папка для файлов проектов |
@@ -225,7 +225,8 @@ Choose a strategy, 1-2 or q to choose none [1]:
 
 С `--from-file` команда распознаёт ссылки списка параллельно, как `detect --from-file`,
 и пишет `DIR/<name>.yaml` для каждой ссылки, для которой есть одна стратегия, которую можно
-использовать. Вместе с ним работают только `--collection`, `--policy`, `--force` и `--json`.
+использовать. `--name`, `--title`, `--description`, `--strategy` и `--set` вместе с ним не
+работают.
 
 - Имя берётся из столбца `name` списка CSV или из названия или ссылки. Имя, которое
   встречается дважды, получает `-2`, `-3`.
@@ -236,9 +237,12 @@ Choose a strategy, 1-2 or q to choose none [1]:
   `maruvan project new URL --strategy ID`.
 - Ссылка, которую не удалось распознать или чей файл существует без `--force`, попадает
   в `failed`.
+- С `--scope page` каждая ссылка сохраняется как то, что открывается по её адресу, например
+  для [источников текста](../guides/automation-and-agents.md#сохраните-источники-текста).
+  Ссылка на целый канал или папку тогда попадает в `failed`.
 
 С `--json` результат содержит `exit_code`, `created` (`input`, `line`, `path`, `name`,
-`strategy`, `problems`), `ambiguous` (`input`, `line`, `normalized_url`, `message`,
+`title`, `url`, `scope`, `strategy`, `problems`), `ambiguous` (`input`, `line`, `normalized_url`, `message`,
 `candidates`) и `failed` (`input`, `line`, `error`, `exit_code`). Код выхода 0, если каждая
 ссылка получила корректный файл. Иначе это код, общий для всех проблем: 2 для выбора или
 плохой ссылки, 5 для некорректного файла, 6 для существующего файла, 7 или 8 для
@@ -1022,14 +1026,15 @@ maruvan import /media/usb/exports --storage ~/archive
 maruvan cite example-org
 maruvan cite cap_01JDX0A1B2C3D4E5F6G7H8J9KM --format bibtex
 maruvan cite example-org example-news --format csl-json > sources.json
+maruvan cite --collection my-article
 ```
 
 | Аргумент или параметр | Значение |
 |---|---|
-| `CAPTURE...` | Один или несколько идентификаторов снимков, имён проектов (их последний снимок) или путей |
+| `CAPTURE...` | Идентификаторы снимков, имена проектов (их последний снимок) или пути. Без них `--collection` даёт цитирование последнего снимка каждого проекта коллекции |
 | `--format FORMAT` | `text` (по строке на снимок, по умолчанию), `bibtex` (записи `@misc` с идентификатором снимка в качестве ключа, с `url` и `urldate` для biblatex) или `csl-json` (один массив для Zotero, Pandoc и других менеджеров библиографии) |
 | `--storage DIR`, `--collection NAME` | Где искать |
-| `--json` | `citations`: для каждого снимка `capture_id`, `path`, `title`, `url`, `captured_at`, `status`, `manifest_sha256` и все три формата (`text`, `bibtex`, `csl`) |
+| `--json` | `citations`: для каждого снимка `capture_id`, `project`, `path`, `title`, `url`, `captured_at`, `status`, `manifest_sha256` и все три формата (`text`, `bibtex`, `csl`). `missing`: проекты коллекции без завершённого снимка (`project`, `url`) |
 
 Строка текста выглядит так:
 

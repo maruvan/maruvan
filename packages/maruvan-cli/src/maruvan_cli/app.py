@@ -57,7 +57,15 @@ from maruvan_core.catalog import (
     request_resume,
     sync_project,
 )
-from maruvan_core.cite import CITE_FORMATS, as_bibtex, as_csl, as_text, citation, render
+from maruvan_core.cite import (
+    CITE_FORMATS,
+    as_bibtex,
+    as_csl,
+    as_text,
+    citation,
+    cite_collection,
+    render,
+)
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.credentials import (
     APP_PASSWORD,
@@ -726,7 +734,14 @@ def project_new(
     description: Annotated[str | None, typer.Option("--description")] = None,
     collection: Annotated[str | None, typer.Option("--collection")] = None,
     strategy: Annotated[str | None, typer.Option("--strategy", help="Strategy id.")] = None,
-    scope: Annotated[str | None, typer.Option("--scope", help="Pick a candidate by scope.")] = None,
+    scope: Annotated[
+        str | None,
+        typer.Option(
+            "--scope",
+            help="Pick a candidate by scope; page: only what is at the address (a page, a file "
+            "or a post), never the site around it.",
+        ),
+    ] = None,
     set_options: Annotated[
         list[str] | None, typer.Option("--set", help="Strategy option KEY=VALUE.")
     ] = None,
@@ -748,6 +763,7 @@ def project_new(
 
     With --from-file, create one project file per link of a list in the folder given by
     -o (FR-PRJ-09). Links with several strategies get no file unless --policy picks one.
+    With --scope page, a link to a home page is saved as that page, not as the whole site.
     With --no-tls-verify, a site whose certificate fails the check is detected without it
     and its project turns the check off (FR-NET-03). With --proxy, detection goes through
     the proxy and the project keeps it in network.proxy; a proxy with a password is written
@@ -775,7 +791,6 @@ def project_new(
             "--title": title,
             "--description": description,
             "--strategy": strategy,
-            "--scope": scope,
             "--set": set_options,
         }
         used = [flag for flag, value in single.items() if value]
@@ -790,6 +805,7 @@ def project_new(
             from_file,
             output,
             chosen,
+            scope,
             collection,
             force,
             json_output,
@@ -876,6 +892,7 @@ def _project_new_batch(
     source: Path,
     directory: Path,
     policy: Policy,
+    scope: str | None,
     collection: str | None,
     force: bool,
     json_output: bool,
@@ -906,6 +923,7 @@ def _project_new_batch(
             directory,
             strategies,
             policy=policy,
+            scope=scope,
             collection=collection,
             force=force,
             proxy=network["proxy"] if network else None,
@@ -2632,8 +2650,12 @@ def import_command(
 @app.command("cite")
 def cite_command(
     captures: Annotated[
-        list[str], typer.Argument(help="Capture ids, project names (latest) or paths.")
-    ],
+        list[str] | None,
+        typer.Argument(
+            help="Capture ids, project names (latest) or paths; none with --collection: every "
+            "project of the collection."
+        ),
+    ] = None,
     fmt: Annotated[str, typer.Option("--format", help=f"{', '.join(CITE_FORMATS)}.")] = "text",
     storage: StorageOption = None,
     collection: CollectionOption = None,
@@ -2644,12 +2666,21 @@ def cite_command(
     Each names the source address, the capture date, the capture id and the SHA-256 of
     the capture's manifest, so a reader can check the package is the one cited. Formats:
     one line of text, BibTeX entries, or a CSL-JSON array for reference managers.
+
+    With --collection and no captures, the latest capture of every project of the collection
+    is cited; projects without a finished capture are named, with exit code 3.
     """
+    missing: list[dict[str, Any]] = []
     try:
         if fmt not in CITE_FORMATS:
             raise UsageError(f"unknown citation format {fmt!r}: use {', '.join(CITE_FORMATS)}")
         root = Storage(_root(storage, json_output))
-        items = [citation(find_capture(root, ref, collection)) for ref in captures]
+        if captures:
+            items = [citation(find_capture(root, ref, collection)) for ref in captures]
+        elif collection:
+            items, missing = cite_collection(root, collection)
+        else:
+            raise UsageError("give captures, or --collection for all projects of a collection")
     except MaruvanError as exc:
         if json_output:
             _print_json({"error": str(exc)})
@@ -2662,6 +2693,7 @@ def cite_command(
                 "citations": [
                     {
                         "capture_id": item.capture_id,
+                        "project": item.project,
                         "path": str(item.path),
                         "title": item.title,
                         "url": item.url,
@@ -2673,11 +2705,18 @@ def cite_command(
                         "csl": as_csl(item),
                     }
                     for item in items
-                ]
+                ],
+                "missing": missing,
             }
         )
-        return
-    typer.echo(render(items, fmt))
+    else:
+        if items or fmt == "csl-json":
+            typer.echo(render(items, fmt))
+        for project in missing:
+            name = project["project"]
+            typer.echo(f"no finished capture yet: {name} ({project['url'] or '-'})", err=True)
+    if missing:
+        raise typer.Exit(int(ExitCode.PARTIAL))
 
 
 @app.command("verify")

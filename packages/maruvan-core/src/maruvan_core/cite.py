@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from .errors import UsageError
-from .export import MANIFEST
+from .export import MANIFEST, capture_dirs
+from .project import ProjectFileError, load_project
+from .storage import Storage
 
 CITE_FORMATS = ("text", "bibtex", "csl-json")
 
@@ -40,6 +42,8 @@ class Citation:
     """What a citation of one capture says."""
 
     capture_id: str
+    project: str | None
+    """The name of the project."""
     title: str
     url: str | None
     captured_at: str
@@ -92,6 +96,7 @@ def citation(capture: Path) -> Citation:
     operator = (manifest.get("operator") or {}).get("label")
     return Citation(
         capture_id=str(manifest["capture_id"]),
+        project=str(project["name"]) if project.get("name") else None,
         title=str(project.get("title") or project.get("name") or manifest["capture_id"]),
         url=project.get("canonical_url") or project.get("input_url") or None,
         captured_at=str(manifest["started_at"]),
@@ -101,6 +106,30 @@ def citation(capture: Path) -> Citation:
         status=str(manifest.get("status") or "complete"),
         path=capture,
     )
+
+
+def cite_collection(
+    storage: Storage, collection: str
+) -> tuple[list[Citation], list[dict[str, Any]]]:
+    """The latest finished capture of every project of a collection, by the name of the
+    project, and the projects that have none yet, as ``project`` and ``url`` (FR-AGT-09)."""
+    folder = storage.root / "collections" / collection / "projects"
+    projects = sorted(path.parent for path in folder.glob("*/project.yaml"))
+    if not projects:
+        raise UsageError(f"no projects in the collection {collection!r} of {storage.root}")
+    items: list[Citation] = []
+    missing: list[dict[str, Any]] = []
+    for project in projects:
+        captures = capture_dirs(project)
+        if captures:
+            items.append(citation(captures[-1]))
+            continue
+        try:
+            url = (load_project(project / "project.yaml").data.get("target") or {}).get("url")
+        except ProjectFileError:
+            url = None  # edited by hand and broken: its name says enough
+        missing.append({"project": project.name, "url": url})
+    return items, missing
 
 
 def as_text(item: Citation) -> str:
