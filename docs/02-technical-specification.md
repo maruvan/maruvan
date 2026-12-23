@@ -249,7 +249,7 @@ flowchart TB
 | Поиск | Tantivy (tantivy-py), стемминг Snowball ([ADR-0007](adr/0007-search-engine.md)) | SQLite FTS5 (запасная реализация) | BM25, фасеты, сниппеты на миллионах документов без отдельного сервера |
 | Извлечение текста | trafilatura, pypdf | readability | Основной текст страниц и PDF |
 | Санитизация HTML | nh3 | bleach | Безопасный показ HTML из API |
-| Replay | ReplayWeb.page (веб-компонент `<replay-web-page>`), отдельный немодифицированный компонент ([ADR-0001](adr/0001-license.md)) | pywb (отдельный процесс, приоритет C) | Воспроизведение WACZ на клиенте, работает офлайн |
+| Replay | ReplayWeb.page, отдельный немодифицированный компонент в пакете `maruvan-replay` ([ADR-0001](adr/0001-license.md), [ADR-0038](adr/0038-local-view.md)) | pywb (отдельный процесс, приоритет C) | Воспроизведение WACZ на клиенте, работает офлайн |
 | Фронтенд | TypeScript, React, Vite ([ADR-0004](adr/0004-frontend.md)) | — | Экосистема компонентов и виртуализации списков |
 | Локализация UI | i18next, ICU MessageFormat | — | Множественные формы русского языка |
 | Десктоп-оболочка | Electron + Python sidecar (PyInstaller) | — | Chromium на всех ОС: Service Worker для ReplayWeb.page работает везде. В WKWebView (Tauri на macOS) его нет. [ADR-0002](adr/0002-desktop-shell.md) |
@@ -756,8 +756,8 @@ stateDiagram-v2
 
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
-| FR-VIEW-10 | Воспроизведение через встроенный ReplayWeb.page (`<replay-web-page>`). Сервис-воркер и UI поставляются в комплекте, без CDN | M | 0.3 |
-| FR-VIEW-11 | Replay-сервер отдаёт веб-часть пакета как WACZ с поддержкой HTTP Range. Основной вариант — «виртуальный WACZ»: ZIP в режиме STORE формируется на лету из `data/web/` без копирования. CRC32 и смещения вычисляются при финализации. Запасной вариант — материализация `.wacz` при финализации. Выбор подтверждается прототипом | M | 0.3 |
+| FR-VIEW-10 | Воспроизведение через встроенный ReplayWeb.page. Сервис-воркер и UI поставляются пакетом `maruvan-replay` (дополнение `maruvan[view]`), без CDN ([ADR-0038](adr/0038-local-view.md)) | M | 0.3 |
+| FR-VIEW-11 | Replay-сервер отдаёт веб-часть пакета как WACZ с поддержкой HTTP Range. WACZ «виртуальный»: ZIP в режиме STORE формируется на лету из `data/web/` без копирования, смещения вычисляются при открытии, CRC32 не нужны. Большой индекс и большой список страниц отдаются частями. Подтверждено прототипом ([ADR-0038](adr/0038-local-view.md)) | M | 0.3 |
 | FR-VIEW-12 | Список страниц снимка с поиском по URL и заголовку. Миниатюры скриншотов — с 0.4 | M | 0.3 |
 | FR-VIEW-13 | Навигация по снимкам во времени для одного URL | S | 0.5 |
 | FR-VIEW-14 | Серверный replay через pywb (отдельный процесс) для клиентов без Service Worker. Десктопу не нужен ([ADR-0002](adr/0002-desktop-shell.md)) | C | 1.0 |
@@ -844,7 +844,7 @@ stateDiagram-v2
 | FR-EXP-08 | Перед экспортом снимков с авторизованным контентом показывается предупреждение о персональных данных | M | 0.1 |
 | FR-EXP-09 | Профиль экспорта для Ruarxive: BagIt и WACZ с метаданными по требованиям Ruarxive (название и описание проекта, тематика, условия использования, оператор). Состав полей согласуется с Ruarxive | S | 1.0 |
 | FR-EXP-10 | Отправка пакетов в Ruarxive из интерфейса и регистрация в ruarxive-db. Зависит от приёмного API на стороне Ruarxive | S | 1.0 |
-| FR-EXP-11 | `maruvan view PROJECT|CAPTURE` — локальный просмотр без графического интерфейса: веб-снимки воспроизводятся встроенным ReplayWeb.page на локальном Replay-origin (NFR-SEC-02), остальное открывается как статический HTML | S | 0.3 |
+| FR-EXP-11 | `maruvan view PROJECT|CAPTURE` — локальный просмотр без графического интерфейса: веб-снимки воспроизводятся встроенным ReplayWeb.page на локальном Replay-origin (NFR-SEC-02), остальное открывается как статический HTML. Ключи `--replay` и `--static` меняют выбор ([ADR-0038](adr/0038-local-view.md)) | S | 0.3 |
 
 **CSV сущностей (FR-EXP-03).** `maruvan export --format csv`: одна строка на сущность,
 UTF-8 без BOM, кавычки по RFC 4180. Столбцы идут в порядке полей приложения Г; вложенные
@@ -1071,7 +1071,7 @@ maruvan verify [--all | PROJECT | CAPTURE_ID]
 maruvan normalize [--all | PROJECT | CAPTURE_ID] [--dry-run]   # 0.2 (FR-ENT-03, FR-ENT-07)
 maruvan reindex [--search-only]            # 0.2 (FR-STO-08)
 maruvan search QUERY [--project P] [--collection C]   # 0.2 (FR-SRCH-01)
-maruvan view PROJECT|CAPTURE_ID           # локальный просмотр (FR-EXP-11)
+maruvan view PROJECT|CAPTURE_ID [--replay | --static] [--no-open]   # локальный просмотр (FR-EXP-11)
 maruvan cite PROJECT|CAPTURE_ID... [--format text|bibtex|csl-json]
 
 # Доступы, LLM, расширения
@@ -1302,7 +1302,7 @@ Maruvan может использовать большие языковые мо
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
 | NFR-SEC-01 | Сервер на своём компьютере слушает только 127.0.0.1 и ::1 на случайном порту. Секретный токен создаётся на каждый запуск. Белый список `Host` (защита от DNS rebinding), проверка `Origin`, CORS запрещён | M | 0.3 |
-| NFR-SEC-02 | Сохранённый контент воспроизводится только с отдельного Replay-origin (другой порт, в серверном режиме — другой поддомен с HTTPS) в iframe с `sandbox`. У Replay-origin нет токена. API отклоняет запросы с Replay-origin. CSP основного UI: `default-src 'self'`, `frame-src` — только Replay-origin | M | 0.3 |
+| NFR-SEC-02 | Сохранённый контент воспроизводится только с отдельного Replay-origin (другой порт, в серверном режиме — другой поддомен с HTTPS) в iframe с `sandbox`. У Replay-origin нет токена. API отклоняет запросы с Replay-origin. CSP основного UI: `default-src 'self'`, `frame-src` — только Replay-origin. CSP самого Replay-origin, включая ответы сервис-воркера, не даёт содержимому обращаться к чужим хостам ([ADR-0038](adr/0038-local-view.md)) | M | 0.3 |
 | NFR-SEC-03 | HTML из API санитизируется (FR-ENT-04) и показывается в песочнице | M | 0.1 |
 | NFR-SEC-04 | Зависимости фиксируются с хешами (`uv.lock`, lock-файл npm). Аудит уязвимостей (pip-audit, npm audit) в CI и при каждом выпуске. SBOM CycloneDX для релизов | M | 0.1 |
 | NFR-SEC-05 | Внешние процессы запускаются без shell, со списком аргументов. Пути из источников проходят FR-STO-12 | M | 0.1 |
@@ -1362,7 +1362,7 @@ Maruvan может использовать большие языковые мо
 | Telethon | MIT | Библиотека за абстракцией (ADR-0003) |
 | TDLib | BSL-1.0 | Библиотека (резерв, ADR-0003) |
 | Electron | MIT | Десктоп-оболочка (ADR-0002) |
-| ReplayWeb.page | AGPL-3.0 (возможна иная лицензия по запросу) | Отдельный немодифицированный компонент на Replay-origin (ADR-0001) |
+| ReplayWeb.page и wabac.js | AGPL-3.0-or-later (возможна иная лицензия по запросу) | Отдельный немодифицированный компонент на Replay-origin, пакет `maruvan-replay` (ADR-0001, ADR-0038) |
 | Browsertrix Crawler | AGPL-3.0+ | Отдельный процесс в Docker |
 | pywb | GPL-3.0 | Отдельный процесс (серверный replay, приоритет C) |
 | yt-dlp | Unlicense | Внешний инструмент |
@@ -1487,7 +1487,7 @@ Maruvan может использовать большие языковые мо
 
 | № | Вопрос | Варианты | Рекомендация |
 |---|---|---|---|
-| 1 | Лицензия проекта | AGPL-3.0; ядро MIT + приложение AGPL-3.0; всё под MIT/Apache-2.0 | **Решено:** `MIT OR Apache-2.0`, копилефт-компоненты только отдельно. Осталось: запрос к Webrecorder, лицензия wabac.js, заключение юриста ([ADR-0001](adr/0001-license.md)) |
+| 1 | Лицензия проекта | AGPL-3.0; ядро MIT + приложение AGPL-3.0; всё под MIT/Apache-2.0 | **Решено:** `MIT OR Apache-2.0`, копилефт-компоненты только отдельно. Лицензия wabac.js — AGPL-3.0-or-later ([ADR-0038](adr/0038-local-view.md)). Осталось: запрос к Webrecorder, заключение юриста ([ADR-0001](adr/0001-license.md)) |
 | 2 | Десктоп-оболочка | Tauri 2, Electron, pywebview, системный браузер | **Решено:** Electron ([ADR-0002](adr/0002-desktop-shell.md)) |
 | 3 | Клиент Telegram | Telethon, TDLib, форки Pyrogram | **Решено:** Telethon за `TelegramClientPort`, TDLib — резерв ([ADR-0003](adr/0003-telegram-client.md)) |
 | 4 | api_id/api_hash для Telegram | Собственная регистрация приложения проекта или ключи пользователя | **Решено:** ключи проекта в официальных сборках (из секретов CI) плюс свои ключи пользователя. Осталось: юридическая оценка условий Telegram о лицензировании контента и скрейпинге для ИИ ([ADR-0003](adr/0003-telegram-client.md)) |

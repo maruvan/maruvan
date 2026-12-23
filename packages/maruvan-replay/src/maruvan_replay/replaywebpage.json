@@ -1,0 +1,20 @@
+{
+  "name": "ReplayWeb.page",
+  "version": "2.5.8",
+  "license": "AGPL-3.0-or-later",
+  "source": "https://github.com/webrecorder/replayweb.page/tree/2aa0a4a3903a5728f1fd1f773ba9f46508c8fbf1",
+  "wabac.js": {
+    "version": "2.28.3",
+    "license": "AGPL-3.0-or-later",
+    "source": "https://github.com/webrecorder/wabac.js/tree/109e67fb297d7526a8da4a94c168aa839209f0f0"
+  },
+  "npm": {
+    "tarball": "https://registry.npmjs.org/replaywebpage/-/replaywebpage-2.5.8.tgz",
+    "integrity": "sha512-aiew8nVhnL27OW++dTWjS4NY+RYWoqhmhCFV75rGeDt0EJDW+gT/J+VVfm5Ad5iLCuFiwnS/c2OPKD6FcdyCBQ=="
+  },
+  "sha256": {
+    "ui.js": "a3d0c2b52c454bd8b02b6210ea5dd4e9c12ba00939a47891dbc946c09c89f92c",
+    "sw.js": "db8f3a37d1b528fec6b97fc9517b7b3ba97195f5f87ef6ebefbe29caf4a126cf",
+    "LICENSE": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef"
+  }
+}

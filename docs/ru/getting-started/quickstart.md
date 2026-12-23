@@ -138,7 +138,12 @@ maruvan export example-org --format wacz -o example-org.wacz
 ```
 
 Откройте файл WACZ в [ReplayWeb.page](https://replayweb.page/), чтобы просмотреть
-сохранённый сайт.
+сохранённый сайт. С [дополнением `view`](installation.md#необязательно-просмотр-сохранённых-сайтов)
+(с версии 0.3) снимок можно посмотреть и без экспорта:
+
+```bash
+maruvan view example-org
+```
 
 ## Что у вас теперь есть
 

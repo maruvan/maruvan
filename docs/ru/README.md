@@ -51,7 +51,7 @@ Maruvan сохраняет сайты, Telegram-каналы, вики, файл
   профили, клиентские сертификаты TLS, пароли приложений WordPress, API-ключи
 - [Прерванные и большие снимки](guides/large-captures.md) — продолжение, ограничения,
   очередь обхода, куда попадают большие файлы
-- [Экспорт](guides/export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, статический просмотр в HTML
+- [Просмотр и экспорт](guides/export.md) — `maruvan view`, WACZ, BagIt ZIP, JSON Lines, CSV, статический просмотр в HTML
 - [Автоматизация и ИИ-агенты](guides/automation-and-agents.md) — cron, CI, вывод JSON,
   коды выхода, скилл агента
 - [Подключение Maruvan к ИИ-агентам](guides/ai-agents.md) — скилл, MCP-сервер и плагин

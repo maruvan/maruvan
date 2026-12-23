@@ -9,6 +9,7 @@ dependencies = [
     "maruvan-schemas @ {root:uri}/schemas",
     "maruvan-core @ {root:uri}/packages/maruvan-core",
     "maruvan-strategies @ {root:uri}/packages/maruvan-strategies",
+    "maruvan-replay @ {root:uri}/packages/maruvan-replay",
     "maruvan @ {root:uri}/packages/maruvan-cli",
 ]
 
@@ -48,6 +49,7 @@ members = ["schemas", "packages/*"]
 [tool.uv.sources]
 maruvan = { workspace = true }
 maruvan-core = { workspace = true }
+maruvan-replay = { workspace = true }
 maruvan-schemas = { workspace = true }
 maruvan-strategies = { workspace = true }
 

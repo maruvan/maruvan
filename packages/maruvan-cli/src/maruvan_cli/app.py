@@ -7,6 +7,7 @@ The CLI is a thin interface over ``maruvan_core`` (ADR-0010). Every command supp
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import platform
@@ -16,6 +17,7 @@ import signal
 import sys
 import time
 import traceback
+import webbrowser
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -168,6 +170,7 @@ from maruvan_core.trash import (
     trash_project,
 )
 from maruvan_core.verify import VerifyReport, capture_targets
+from maruvan_core.viewer import Viewer
 from maruvan_core.warc import mask_urls_in_text
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.telegram import client as telegram
@@ -2264,6 +2267,68 @@ def export_command(
         typer.echo(f"exported: {path}")
         if fmt == "html" and path.is_dir():
             typer.echo(f"open: {(path / 'index.html').resolve().as_uri()}")
+
+
+@app.command("view")
+def view_command(
+    target: Annotated[str, typer.Argument(help="Capture id, project name (latest) or path.")],
+    open_browser: Annotated[
+        bool, typer.Option("--open/--no-open", help="Open the address in the browser (default).")
+    ] = True,
+    replay: Annotated[
+        bool | None,
+        typer.Option(
+            "--replay/--static",
+            help="Show the web copy, or the list of entities. By default websites are replayed.",
+        ),
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Look at a capture in the browser, without a network, until Ctrl+C (FR-EXP-11).
+
+    A saved website is replayed by ReplayWeb.page, with a list of its pages; it needs the
+    extra maruvan[view]. Any other capture is shown as the HTML view of maruvan export, and
+    with --static a website too, as the text of its pages. The
+    address works only on this computer and only while the command runs; whoever has it can
+    see the capture. With --json the address is one line of JSON on stdout.
+    """
+    root = _root(storage, json_output)
+    try:
+        capture = find_capture(Storage(root), target, collection)
+        with Viewer(capture, replay=replay) as viewer:
+            opened = open_browser and _open_in_browser(viewer.url)
+            if json_output:
+                document = {
+                    "url": viewer.url,
+                    "capture": str(capture),
+                    "mode": "replay" if viewer.web else "static",
+                    "opened": opened,
+                    "pid": os.getpid(),
+                }
+                typer.echo(json.dumps(document, ensure_ascii=False))
+            else:
+                typer.echo(viewer.url)
+                hint = "" if opened else "open the address in a browser on this computer; "
+                typer.echo(f"{hint}Ctrl+C stops the view", err=True)
+            with contextlib.suppress(KeyboardInterrupt):
+                while True:
+                    time.sleep(1)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+
+
+def _open_in_browser(url: str) -> bool:
+    """Open the default browser; False where there is no screen for one."""
+    if sys.platform.startswith("linux") and not (
+        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    ):
+        return False  # webbrowser would start a browser in this terminal
+    try:
+        return webbrowser.open(url)
+    except webbrowser.Error:
+        return False
 
 
 @project_app.command("validate")

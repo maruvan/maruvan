@@ -12,6 +12,7 @@ resolution-markers = [
 members = [
     "maruvan",
     "maruvan-core",
+    "maruvan-replay",
     "maruvan-schemas",
     "maruvan-strategies",
     "maruvan-workspace",
@@ -1137,12 +1138,16 @@ mcp = [
 telegram = [
     { name = "maruvan-strategies", extra = ["telegram"] },
 ]
+view = [
+    { name = "maruvan-replay" },
+]
 
 [package.metadata]
 requires-dist = [
     { name = "anyio", marker = "extra == 'mcp'", specifier = ">=4.9" },
     { name = "click", specifier = ">=8.4" },
     { name = "maruvan-core", editable = "packages/maruvan-core" },
+    { name = "maruvan-replay", marker = "extra == 'view'", editable = "packages/maruvan-replay" },
     { name = "maruvan-strategies", editable = "packages/maruvan-strategies" },
     { name = "maruvan-strategies", extras = ["browser"], marker = "extra == 'browser'", editable = "packages/maruvan-strategies" },
     { name = "maruvan-strategies", extras = ["telegram"], marker = "extra == 'telegram'", editable = "packages/maruvan-strategies" },
@@ -1150,7 +1155,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.12" },
     { name = "uvicorn", marker = "extra == 'mcp'", specifier = ">=0.31.1" },
 ]
-provides-extras = ["browser", "telegram", "mcp"]
+provides-extras = ["browser", "telegram", "mcp", "view"]
 
 [[package]]
 name = "maruvan-core"
@@ -1190,6 +1195,11 @@ requires-dist = [
 ]
 
 [[package]]
+name = "maruvan-replay"
+version = "0.3.0.dev0"
+source = { editable = "packages/maruvan-replay" }
+
+[[package]]
 name = "maruvan-schemas"
 version = "0.3.0.dev0"
 source = { editable = "schemas" }
@@ -1225,6 +1235,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "maruvan" },
     { name = "maruvan-core" },
+    { name = "maruvan-replay" },
     { name = "maruvan-schemas" },
     { name = "maruvan-strategies" },
 ]
@@ -1248,6 +1259,7 @@ dev = [
 requires-dist = [
     { name = "maruvan", editable = "packages/maruvan-cli" },
     { name = "maruvan-core", editable = "packages/maruvan-core" },
+    { name = "maruvan-replay", editable = "packages/maruvan-replay" },
     { name = "maruvan-schemas", editable = "schemas" },
     { name = "maruvan-strategies", editable = "packages/maruvan-strategies" },
 ]

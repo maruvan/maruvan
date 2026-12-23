@@ -97,8 +97,10 @@ AC-04).
 - **Keep fixtures valid.** The examples in `tests/fixtures/` are validated against the
   schemas in `tests/test_schemas.py`. When a schema changes, update the examples.
 - **Browser tests skip themselves** when Playwright cannot launch an installed Chrome, Edge
-  or Chromium (`pytest.mark.skipif` in `tests/test_web_page_browser.py`). They do not
-  download a browser.
+  or Chromium (`browser_available()` of `tests/browser_fixture.py`). They do not download a browser.
+- **The view of a hostile page** (AC-21) is `tests/test_view.py`: a saved page tries every way
+  to the page of Maruvan and to another host, which must see no connection. A new way out that
+  you learn of belongs into its `WAYS_OUT`.
 - **External tools are faked.** Tests never run real `readpst`, `wparc` or `ydiskarc`: they
   use fake tools (`tests/tool_fixture.py`, `tests/mail_fixture.py`,
   `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`).

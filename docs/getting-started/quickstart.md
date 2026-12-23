@@ -133,7 +133,13 @@ Export the latest capture as WACZ:
 maruvan export example-org --format wacz -o example-org.wacz
 ```
 
-Open the WACZ file in [ReplayWeb.page](https://replayweb.page/) to browse the saved site.
+Open the WACZ file in [ReplayWeb.page](https://replayweb.page/) to browse the saved site. With
+the [`view` extra](installation.md#optional-replaying-saved-websites) (since 0.3) you can look
+at the capture without an export:
+
+```bash
+maruvan view example-org
+```
 
 ## What you have now
 

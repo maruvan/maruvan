@@ -14,7 +14,7 @@ import shutil
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
@@ -225,19 +225,31 @@ def output_size(path: Path) -> int:
 
 
 def export_wacz(capture: Path, output: Path) -> Path:
-    """Zip ``data/web`` as WACZ 1.1.1: WARC files and indexes are stored uncompressed."""
-    web = capture / "data" / "web"
-    if not all((web / name).exists() for name in WACZ_REQUIRED):
+    """Zip ``data/web`` as WACZ 1.1.1."""
+    if not has_web(capture):
         raise UsageError(f"{capture.name} has no web capture: WACZ needs data/web (web strategies)")
+    with _atomic(output) as tmp, tmp.open("wb") as file:
+        write_wacz(capture, file)
+    return output
+
+
+def has_web(capture: Path) -> bool:
+    """True if the capture holds a web copy that a WACZ can be made of."""
+    return all((capture / "data" / "web" / name).exists() for name in WACZ_REQUIRED)
+
+
+def write_wacz(capture: Path, file: IO[bytes]) -> None:
+    """Write the WACZ to a file or to a stream that cannot seek, such as a socket. WARC files
+    and indexes are stored uncompressed."""
+    web = capture / "data" / "web"
     files = sorted(p for p in web.rglob("*") if p.is_file() and not is_companion(p))
-    with _atomic(output) as tmp, zipfile.ZipFile(tmp, "w") as archive:
+    with zipfile.ZipFile(file, "w") as archive:
         for path in files:
             name = path.relative_to(web).as_posix()
             method = (
                 zipfile.ZIP_STORED if name.startswith(STORED_PREFIXES) else zipfile.ZIP_DEFLATED
             )
             archive.write(path, name, compress_type=method)
-    return output
 
 
 def export_bagit(capture: Path, output: Path) -> Path:

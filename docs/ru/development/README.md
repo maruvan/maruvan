@@ -50,7 +50,7 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
 
-- `mypy` работает в строгом режиме на всех четырёх пакетах (см. `[tool.mypy]`
+- `mypy` работает в строгом режиме на четырёх пакетах с кодом (см. `[tool.mypy]`
   в `pyproject.toml`).
 - `ruff` проверяет код, тесты и `scripts/`. На `docs/` он не запускается.
 - Длина строки — 100.

@@ -131,6 +131,9 @@ address and IP family, and random jitter between requests.
 
 ### Export and offline view
 
+`maruvan view` opens a capture in your browser without a network (on `main`, for 0.3): a saved
+website as a site, with a searchable list of its pages, anything else as a static HTML view.
+
 `maruvan export` turns a capture into:
 
 - a **WACZ** file of the web part (passes `wacz validate` and opens in ReplayWeb.page);
@@ -292,4 +295,6 @@ Rules for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md) and
 
 Maruvan is dual-licensed under `MIT OR Apache-2.0`: see [LICENSE-MIT](LICENSE-MIT) and
 [LICENSE-APACHE](LICENSE-APACHE). Copyleft tools are used only as separate programs
-([ADR-0001](docs/adr/0001-license.md)).
+([ADR-0001](docs/adr/0001-license.md)). The optional package `maruvan-replay` holds
+[ReplayWeb.page](https://github.com/webrecorder/replayweb.page), unmodified, under
+AGPL-3.0-or-later ([ADR-0038](docs/adr/0038-local-view.md)).

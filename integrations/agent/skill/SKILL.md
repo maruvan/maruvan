@@ -134,7 +134,9 @@ user is in a hurry or says "just do it".
    `status` (`complete`, `partial`, `failed`), `stats`, `coverage`. Export only if the user asks for a file to open or share. Formats:
    `wacz` for web captures (opens in ReplayWeb.page), `html` for a static view of any capture
    that opens in a browser without Maruvan (`-o` is a folder, or a ZIP if it ends in `.zip`),
-   `csv` or `jsonl` for the entities as a table, `bagit` for the whole package as a ZIP. The
+   `csv` or `jsonl` for the entities as a table, `bagit` for the whole package as a ZIP. To
+   look at a capture on their own computer the user needs no export: give them the command
+   `maruvan view NAME`. It runs until Ctrl+C, so leave it to them. The
    export result lists `warnings` about personal data of other people: pass them to the user
    before they share the file. Report the project name, the capture path, the status, counts
    and size, errors, warnings and the export path. When the user needs to refer to the

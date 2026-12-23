@@ -9,21 +9,22 @@ tokens.
 
 ## What is released
 
-Four packages are released together, with one version:
+Five packages are released together, with one version:
 
 | Package | Folder | Contents |
 |---|---|---|
 | `maruvan-schemas` | `schemas/` | JSON Schemas of the formats |
 | `maruvan-core` | `packages/maruvan-core/` | data model, project format, plugin API |
 | `maruvan-strategies` | `packages/maruvan-strategies/` | built-in strategies, detectors, tool specs |
-| `maruvan` | `packages/maruvan-cli/` | the command line tool; extras `browser` and `telegram` |
+| `maruvan-replay` | `packages/maruvan-replay/` | ReplayWeb.page, unmodified, under AGPL-3.0-or-later; the extra `view` installs it ([ADR-0038](../adr/0038-local-view.md)) |
+| `maruvan` | `packages/maruvan-cli/` | the command line tool; extras `browser`, `telegram`, `mcp` and `view` |
 
 The root project `maruvan-workspace` is the development workspace and is never published;
 `uv build --all-packages` skips it.
 
-The version lives in seven places, and `tests/test_packaging.py` fails when they differ:
+The version lives in eight places, and `tests/test_packaging.py` fails when they differ:
 
-- `version` in the four `pyproject.toml` files;
+- `version` in the five `pyproject.toml` files;
 - `__version__` in `packages/maruvan-core/src/maruvan_core/__init__.py`;
 - `metadata.version` of the agent skill in `integrations/agent/skill/SKILL.md` (then copy
   the skill into the plugin with `uv run python scripts/sync_plugin_skill.py`);
@@ -33,10 +34,14 @@ The packages pin each other with `==` to that version, so an installation never 
 packages of different releases. The pins change with the version; `uv.lock` records the
 version too, so run `uv lock` after a bump.
 
-Each package ships `LICENSE-MIT` and `LICENSE-APACHE` (copies of the files at the root of
-the repository) as `License-File` entries; `maruvan-strategies` also ships the license of
+Each package except `maruvan-replay` ships `LICENSE-MIT` and `LICENSE-APACHE` (copies of the
+files at the root of the repository) as `License-File` entries; `maruvan-strategies` also ships the license of
 the grab-site ignore sets, and `maruvan` ships `THIRD_PARTY_LICENSES`, the list of its
-runtime dependencies and their licenses (NFR-LIC-02).
+runtime dependencies and their licenses (NFR-LIC-02). `maruvan-replay` ships the license of
+ReplayWeb.page and the links to the source of the exact versions. To take a newer
+ReplayWeb.page, a person downloads its npm archive and runs `scripts/vendor_replay.py`, which
+says how; then update the versions in the README of the package and run the tests of
+`tests/test_view.py` with a browser (AC-21).
 
 ## Owner decisions
 
@@ -46,14 +51,15 @@ runtime dependencies and their licenses (NFR-LIC-02).
   the URLs first.
 - **PyPI projects.** The names `maruvan`, `maruvan-core`, `maruvan-strategies` and
   `maruvan-schemas` were registered by the upload of 0.1.1 on 2026-12-06. Upload with one
-  token per project, not an account-wide token. Trusted publishing from GitHub Actions is
+  token per project, not an account-wide token. `maruvan-replay` is new in 0.3 and is
+  registered by its first upload, which a token of another project cannot do. Trusted publishing from GitHub Actions is
   not possible while Actions are switched off for the account.
 
 ## Prepare the release
 
 Do these steps in one pull request from `main`.
 
-1. Set the new version, for example `0.1.1`, in the seven places listed above, then update
+1. Set the new version, for example `0.1.1`, in the eight places listed above, then update
    the lock file:
 
    ```bash
@@ -132,7 +138,7 @@ Do these steps in one pull request from `main`.
    rm -rf dist && uv build --all-packages -o dist
    ```
 
-   The folder holds eight files: a wheel and a source archive of each package. Check that
+   The folder holds ten files: a wheel and a source archive of each package. Check that
    PyPI will accept the metadata and render the READMEs:
 
    ```bash
@@ -158,7 +164,7 @@ Do these steps in one pull request from `main`.
    installing them:
 
    ```bash
-   uv pip install --dry-run --python /tmp/maruvan-release "maruvan[browser,telegram] @ file://$PWD/dist/maruvan-0.1.1-py3-none-any.whl" dist/maruvan_*.whl
+   uv pip install --dry-run --python /tmp/maruvan-release "maruvan[browser,telegram,mcp,view] @ file://$PWD/dist/maruvan-0.1.1-py3-none-any.whl" dist/maruvan_*.whl
    ```
 
 9. Merge the pull request.
@@ -199,6 +205,10 @@ keyring. Never put a token in a project file, a script or a commit.
 
    ```bash
    uv publish dist/maruvan_strategies-*
+   ```
+
+   ```bash
+   uv publish dist/maruvan_replay-*
    ```
 
    ```bash
