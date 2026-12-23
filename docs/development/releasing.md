@@ -124,8 +124,7 @@ Do these steps in one pull request from `main`.
    `/maruvan:archive` on a local fixture from `tests/`, a person answers the server's
    question; the capture must end with a summary and the path of the package. `claude
    plugin validate integrations/agent/plugin` must pass. The marketplace serves the plugin
-   of `main`: once the release is on PyPI, check that `/plugin install maruvan@maruvan`
-   gets this version.
+   of the last release until step 5 of "Publish" moves it to this one.
 
 7. Build the packages into an empty folder:
 
@@ -232,7 +231,10 @@ keyring. Never put a token in a project file, a script or a commit.
    to download.
 
 5. Start the next development version, for example `0.2.0.dev0`, in a new pull request
-   (step 1 of the preparation).
+   (step 1 of the preparation). In the same pull request set `ref` in
+   `.claude-plugin/marketplace.json` to the new tag, so that the marketplace serves the
+   plugin of this release (ADR-0029); `tests/test_claude_plugin.py` checks it. After the
+   merge, check that `/plugin install maruvan@maruvan` gets this version.
 
 A published version cannot be replaced. If a release is broken, yank it on PyPI and
 publish a fixed version with a new number.

@@ -25,6 +25,7 @@ from typer.testing import CliRunner
 
 from maruvan_cli.app import app
 from maruvan_cli.mcp.server import ServerConfig, build_server
+from maruvan_core import __version__
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "integrations" / "agent" / "plugin"
@@ -89,8 +90,20 @@ def test_marketplace_lists_the_plugin() -> None:
     marketplace = load_json(ROOT / ".claude-plugin" / "marketplace.json")
     (entry,) = marketplace["plugins"]
     assert entry["name"] == "maruvan"
-    assert entry["source"] == "./integrations/agent/plugin"
-    assert (ROOT / entry["source"]).resolve() == PLUGIN
+    source = entry["source"]
+    assert source["source"] == "git-subdir"
+    assert source["url"] == "https://github.com/maruvan/maruvan.git"
+    assert (ROOT / source["path"]).resolve() == PLUGIN
+
+
+def test_marketplace_serves_the_last_release() -> None:
+    """The plugin of `main` may name commands that PyPI does not have yet (ADR-0029)."""
+    (entry,) = load_json(ROOT / ".claude-plugin" / "marketplace.json")["plugins"]
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    released = re.findall(r"^## \[(\d+\.\d+\.\d+)\] - ", changelog, re.MULTILINE)
+    # the pull request of a release dates its version before the tag exists
+    served = released[1] if __version__ == released[0] else released[0]
+    assert entry["source"]["ref"] == f"v{served}"
 
 
 def test_skill_copy_skips_files_git_ignores(tmp_path: Path) -> None:
