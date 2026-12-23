@@ -188,7 +188,8 @@ Memory of a crawl (NFR-PERF-06): what grows with the site is in the frontier and
 row, never collected in a list: `cdx_rows` and `page_rows` go into `WebIndex.write(entries=,
 pages=)`, `saved_entities` is the generator of `RunOutput.entities`, start URLs are read again
 from the project (`Crawl.start_urls`) and looked up with `Frontier.is_seed`. The mark `STARTED`
-says that all start URLs and sitemaps are queued; without it a resume queues them again.
+says whether all start URLs and sitemaps are queued; when it is false, a resume queues them
+again (a frontier of an earlier version has no mark and goes on with its queue).
 `tests/test_crawl_memory.py` measures with `tracemalloc`.
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
 budget, at the per-host rate and through the `network` settings of a capture (`netconfig.py`,
