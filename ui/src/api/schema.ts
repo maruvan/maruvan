@@ -1,0 +1,486 @@
+// Made by scripts/gen_api_types.py from the API of maruvan serve. Do not edit.
+
+export interface CancelRequest {
+  /** Move what was saved to the trash instead of keeping it to go on later. */
+  discard?: boolean;
+}
+
+export interface Capture {
+  capture_id: string;
+  project_id: string;
+  job_id: string | null;
+  status: "complete" | "partial" | "failed";
+  strategy: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  bytes: number;
+  /** stats of maruvan.json: entities, errors, … */
+  stats: Record<string, unknown>;
+  /** coverage of maruvan.json: complete, skipped, … */
+  coverage: Record<string, unknown>;
+  integrity: Integrity | null;
+}
+
+export interface CaptureDetail {
+  capture_id: string;
+  project_id: string;
+  job_id: string | null;
+  status: "complete" | "partial" | "failed";
+  strategy: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  bytes: number;
+  /** stats of maruvan.json: entities, errors, … */
+  stats: Record<string, unknown>;
+  /** coverage of maruvan.json: complete, skipped, … */
+  coverage: Record<string, unknown>;
+  integrity: Integrity | null;
+  project: string;
+  project_title: string;
+  collection: string;
+  url: string | null;
+  /** The folder of the package on this computer. */
+  folder: string;
+  files: number;
+  manifest_sha256: string;
+  /** maruvan.json without its list of files. */
+  manifest: Record<string, unknown>;
+  citation: Citation;
+  /** Why it may hold personal data of other people (FR-EXP-08): it was made with a login, or it is an import of a personal archive. */
+  personal_data: ("credentials" | "import")[];
+}
+
+export interface Citation {
+  text: string;
+  bibtex: string;
+  csl: Record<string, unknown>;
+}
+
+export interface Collection {
+  name: string;
+  projects: number;
+}
+
+export interface Collections {
+  collections: Collection[];
+}
+
+export interface DetectRequest {
+  url: string;
+  /** False: detect again without the check when the certificate fails it. */
+  tls_verify?: boolean;
+}
+
+export interface Detection {
+  detection_id: string;
+  url: string;
+  state: "running" | "done" | "failed" | "cancelled";
+  started_at: string;
+  error: Failure | null;
+  /** A document of the schema urn:maruvan:schema:detection:1.0. */
+  result: DetectionResult | null;
+  /** By candidate_id. */
+  drafts: Record<string, Draft>;
+}
+
+export interface Draft {
+  name: string;
+  title: string;
+  description: string;
+}
+
+export interface ErrorDocument {
+  error: Failure;
+}
+
+export interface Failure {
+  /** What went wrong, for the pages to say in the language of the user: the error class of a job, or not_found, invalid_request, unauthorized, project_exists, job_open, busy. */
+  code: string;
+  /** The details, in English. */
+  message: string;
+  /** The exit code of the CLI for the same error. */
+  exit_code: number | null;
+  problems: Problem[];
+  /** project_exists: project_id, name, collection and free_name; job_open: job_id. */
+  details: Record<string, unknown>;
+}
+
+export interface Integrity {
+  checked_at: string;
+  valid: boolean;
+  problems: number;
+  first_problems: (Record<string, unknown>)[];
+}
+
+export interface Job {
+  job_id: string;
+  kind: "capture" | "verify";
+  state: string;
+  /** The user asked to stop a running job, and it did not stop yet. */
+  stopping: "pause" | "discard" | "cancel" | null;
+  project_id: string | null;
+  /** The name of the project. */
+  project: string | null;
+  project_title: string | null;
+  collection: string | null;
+  attempts: number;
+  exit_code: number | null;
+  message: string | null;
+  /** class, for the pages to name, and message. */
+  error: Record<string, unknown> | null;
+  progress: JobProgress | null;
+  capture_id: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface JobDetail {
+  job: Job;
+  events: JobEvent[];
+  /** Only for a job that waits because it reached a limit. */
+  limit: JobLimit | null;
+}
+
+export interface JobEvent {
+  seq: number;
+  job_id: string;
+  ts: string;
+  event: string;
+  level: string | null;
+  message: string | null;
+  data: Record<string, unknown>;
+}
+
+export interface JobLimit {
+  /** The option of the strategy, such as max_pages. */
+  option: string;
+  kind: "count" | "bytes" | "duration";
+  /** Its value now: a number, bytes, or a duration such as 12h. */
+  value: number | string | null;
+}
+
+export interface JobProgress {
+  phase: string | null;
+  done: number | null;
+  total: number | null;
+  bytes: number | null;
+  current: string | null;
+  message: string | null;
+}
+
+export interface Jobs {
+  jobs: Job[];
+  next_cursor: string | null;
+}
+
+export interface LatestCapture {
+  capture_id: string;
+  status: string;
+  finished_at: string | null;
+}
+
+export interface OpenJob {
+  job_id: string;
+  state: string;
+}
+
+export interface Preferences {
+  language: "ru" | "en";
+  theme: "system" | "light" | "dark";
+}
+
+export interface PreferencesRequest {
+  language?: "ru" | "en" | null;
+  theme?: "system" | "light" | "dark" | null;
+}
+
+export interface Problem {
+  path: string;
+  message: string;
+  severity: "error" | "warning";
+}
+
+export interface Project {
+  project_id: string;
+  collection: string;
+  name: string;
+  title: string;
+  url: string | null;
+  resource_type: string | null;
+  strategy: string | null;
+  last_capture_at: string | null;
+}
+
+export interface ProjectCreated {
+  project: Project;
+  /** Warnings about the project file. */
+  problems: Problem[];
+  job: Job | null;
+  /** The project is stored, but its capture could not be queued. */
+  run_error: Failure | null;
+}
+
+export interface ProjectDetail {
+  project_id: string;
+  collection: string;
+  name: string;
+  title: string;
+  url: string | null;
+  resource_type: string | null;
+  strategy: string | null;
+  last_capture_at: string | null;
+  description: string | null;
+  scope: string | null;
+  options: Record<string, unknown>;
+  limits: Record<string, unknown>;
+  folder: string;
+  captures: Capture[];
+  unfinished: UnfinishedCapture | null;
+  job: Job | null;
+}
+
+export interface ProjectItem {
+  project_id: string;
+  collection: string;
+  name: string;
+  title: string;
+  url: string | null;
+  resource_type: string | null;
+  strategy: string | null;
+  last_capture_at: string | null;
+  captures: number;
+  /** The size of all its captures. */
+  bytes: number;
+  latest: LatestCapture | null;
+  /** Its job that waits, runs or needs the user. */
+  job: OpenJob | null;
+}
+
+export interface ProjectRequest {
+  detection_id: string;
+  candidate_id: string;
+  strategy_id: string;
+  options?: Record<string, unknown>;
+  name?: string | null;
+  title?: string | null;
+  description?: string | null;
+  collection?: string | null;
+  /** The language of a title and a description that are not given. */
+  language?: "ru" | "en" | null;
+  /** Save it now. */
+  run?: boolean;
+}
+
+export interface Projects {
+  projects: ProjectItem[];
+  next_cursor: string | null;
+}
+
+export interface ResumeRequest {
+  /** A higher value of the limit the job stopped at. */
+  limit?: number | string | null;
+}
+
+export interface RunRequest {
+  /** Start again instead of going on with an interrupted capture. */
+  fresh?: boolean;
+}
+
+export interface Session {
+  /** For the header Authorization: Bearer of every other request. */
+  token: string;
+}
+
+export interface SessionRequest {
+  /** The code after #code= in the address the browser was given. */
+  code: string;
+}
+
+export interface Started {
+  job: Job;
+}
+
+export interface Status {
+  version: string;
+  /** What the user chose, else the language of the computer. */
+  language: "ru" | "en";
+  theme: "system" | "light" | "dark";
+  storage: StorageStatus;
+  /** ReplayWeb.page is installed: saved sites can be replayed. */
+  replay: boolean;
+  /** Captures that run at the same time. */
+  workers: number;
+  /** False while the queue is not worked on. */
+  worker_running: boolean;
+  /** The longest time a detection takes, about. */
+  detect_timeout_s: number;
+  /** Captures whose last integrity check failed. */
+  damaged: string[];
+}
+
+export interface StorageStatus {
+  path: string;
+  available: boolean;
+  /** Why the storage cannot be used now. */
+  message: string | null;
+  /** Free bytes on its disk. */
+  free: number | null;
+  total: number | null;
+  /** Captures pause until there is more free space (FR-JOB-09). */
+  low: boolean;
+}
+
+export interface Strategies {
+  strategies: Strategy[];
+}
+
+export interface Strategy {
+  id: string;
+  version: string;
+  title: Record<string, string>;
+  description: Record<string, string>;
+  pros: Record<string, string[]>;
+  cons: Record<string, string[]>;
+  resource_types: string[];
+  capabilities: string[];
+  experimental: boolean;
+  available: boolean;
+  unavailable_reason: string | null;
+  options_schema: Record<string, unknown>;
+}
+
+export interface UnfinishedCapture {
+  capture_id: string | null;
+  strategy: string | null;
+  started_at: string | null;
+}
+
+export interface View {
+  capture_id: string;
+  /** The path of the page for an iframe or a new tab. */
+  url: string;
+  mode: "replay" | "static";
+  /** The capture has a web copy. */
+  can_replay: boolean;
+  /** A web copy is shown as plain pages: ReplayWeb.page is not installed. */
+  replay_missing: boolean;
+}
+
+export interface ViewRequest {
+  /** replay: the saved site; static: its content as plain pages. */
+  mode?: "auto" | "replay" | "static";
+  language?: "ru" | "en" | null;
+}
+
+export interface DetectionResult {
+  input: string;
+  normalized_url: string;
+  final_url?: string | null;
+  detected_at: string;
+  /** Overall reachability of the input (FR-DET-08). */
+  availability?: "available" | "redirected" | "not_found" | "gone" | "blocked" | "unreachable" | "tls_error";
+  /** Why the server certificate failed the check, in the words of OpenSSL, such as 'certificate has expired' (FR-DET-08). */
+  tls_problem?: string;
+  /** Present when the certificate failed the check and detection went on without it, as asked (--no-tls-verify); a project drafted from this result sets network.tls_verify: false (FR-NET-03). */
+  tls_verify?: false;
+  /** Present when detection went through a proxy given to it (--proxy, or network.proxy of the project); the URL is not shown, as it may hold a password (FR-DET-17). */
+  proxy?: "configured";
+  /** Language of the pros, cons and warnings of the strategies: ru or en, from the locale of the user. A text a plugin gives in one language only stays in it (FR-STR-15). */
+  language?: string;
+  candidates: Candidate[];
+}
+
+export interface Candidate {
+  candidate_id: string;
+  resource_type: string;
+  scope: string;
+  canonical_url: string;
+  platform?: string | null;
+  title?: string | null;
+  confidence: number;
+  evidence?: string[];
+  access?: Record<string, unknown>;
+  estimate?: Record<string, number | null>;
+  attributes?: Record<string, unknown>;
+  strategies: Assessment[];
+}
+
+export interface Assessment {
+  strategy_id: string;
+  recommended: boolean;
+  /** The strategies of a candidate are ordered by it, the best first; the first one is recommended (FR-STR-04). */
+  score?: number;
+  /** The criteria the score comes from, each from 0 (worst) to 1 (best) (FR-STR-04). Absent when the strategy gives only a score. */
+  rating?: { completeness: number; speed: number; access: number; reliability: number };
+  applicable?: boolean;
+  pros?: string[];
+  cons?: string[];
+  warnings?: string[];
+  /** What detection can tell without more requests (FR-STR-16); an unknown number is left out. The dry run of a project counts more exactly. */
+  estimate?: Record<string, unknown>;
+  requires?: string[];
+}
+
+export const OPERATIONS = {
+  session: ["POST", "/session"],
+  status: ["GET", "/status"],
+  set_preferences: ["POST", "/preferences"],
+  detect: ["POST", "/detect"],
+  get_detection: ["GET", "/detect/{detection_id}"],
+  cancel_detection: ["DELETE", "/detect/{detection_id}"],
+  strategies: ["GET", "/strategies"],
+  collections: ["GET", "/collections"],
+  projects: ["GET", "/projects"],
+  create_project: ["POST", "/projects"],
+  project: ["GET", "/projects/{project_id}"],
+  run_project: ["POST", "/projects/{project_id}/run"],
+  capture: ["GET", "/captures/{capture_id}"],
+  view: ["POST", "/captures/{capture_id}/view"],
+  jobs: ["GET", "/jobs"],
+  job: ["GET", "/jobs/{job_id}"],
+  pause_job: ["POST", "/jobs/{job_id}/pause"],
+  resume_job: ["POST", "/jobs/{job_id}/resume"],
+  cancel_job: ["POST", "/jobs/{job_id}/cancel"],
+} as const;
+
+export interface Operations {
+  /** Give the token for the code in the address the browser was opened with. A code works once and for a short time. */
+  session: { path: undefined; query: undefined; body: SessionRequest; answer: Session; };
+  /** The state of the server and of the storage. */
+  status: { path: undefined; query: undefined; body: undefined; answer: Status; };
+  /** Keep the language and the theme of the interface (FR-UI-06, FR-UI-07). They are in the settings file: the address of the interface, and with it what a browser stores for it, is another one in every run. */
+  set_preferences: { path: undefined; query: undefined; body: PreferencesRequest; answer: Preferences; };
+  /** Start to recognize a link. The event ``detect.finished`` tells when it is done. */
+  detect: { path: undefined; query: undefined; body: DetectRequest; answer: Detection; };
+  /** A detection: its state and, when it is done, what can be saved and how. */
+  get_detection: { path: { detection_id: string }; query: { language?: "ru" | "en" | null }; body: undefined; answer: Detection; };
+  /** Stop a detection (FR-UI-02). */
+  cancel_detection: { path: { detection_id: string }; query: undefined; body: undefined; answer: Detection; };
+  /** The installed strategies with the JSON Schemas of their options. */
+  strategies: { path: undefined; query: undefined; body: undefined; answer: Strategies; };
+  /** Collections that have projects. */
+  collections: { path: undefined; query: undefined; body: undefined; answer: Collections; };
+  /** Projects, the last captured first. */
+  projects: { path: undefined; query: { q?: string | null; collection?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: Projects; };
+  /** Make a project from a detection and save it. The project file is the one that ``maruvan project new`` would write. */
+  create_project: { path: undefined; query: undefined; body: ProjectRequest; answer: ProjectCreated; };
+  /** A project with its captures, the newest first. */
+  project: { path: { project_id: string }; query: undefined; body: undefined; answer: ProjectDetail; };
+  /** Queue a new capture of a project. */
+  run_project: { path: { project_id: string }; query: undefined; body: RunRequest; answer: Started; };
+  /** Where a capture came from, how complete it is and how to check and cite it. */
+  capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
+  /** Open a capture (FR-VIEW-01): the address of its page, for an iframe or a tab. */
+  view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
+  /** Jobs, the newest first. */
+  jobs: { path: undefined; query: { group?: "all" | "open" | "attention" | "finished"; limit?: number; cursor?: string | null }; body: undefined; answer: Jobs; };
+  /** A job and its journal. */
+  job: { path: { job_id: string }; query: { after?: number | null; limit?: number }; body: undefined; answer: JobDetail; };
+  /** Stop a job and keep what was saved, to go on later (FR-JOB-14). */
+  pause_job: { path: { job_id: string }; query: undefined; body: undefined; answer: Started; };
+  /** Queue a paused job again, or one that stopped at a limit: with ``limit``, the new value is written into the project first (FR-JOB-16). */
+  resume_job: { path: { job_id: string }; query: undefined; body: ResumeRequest; answer: Started; };
+  /** Stop a job for good. */
+  cancel_job: { path: { job_id: string }; query: undefined; body: CancelRequest; answer: Started; };
+}

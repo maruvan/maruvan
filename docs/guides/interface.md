@@ -1,0 +1,88 @@
+# The interface in the browser
+
+[Русская версия](../ru/guides/interface.md)
+
+Save a resource, watch the capture and open it, all in a browser window on your own computer.
+New in 0.3
+
+The interface does the same as the commands and uses the same storage: a project made here is
+a `project.yaml` that `maruvan run` can use, and a capture started in a terminal shows up here.
+
+## Start it
+
+```bash
+maruvan serve
+```
+
+The command opens a page in your browser and works until you press Ctrl+C in the terminal.
+The page needs no network and is only for this computer. The printed address is a key: do not
+give it to others. Options and details: [`maruvan serve`](../reference/cli.md#maruvan-serve).
+
+To see saved websites as they were, install Maruvan with the extra `view`:
+
+```bash
+uv tool install "maruvan[view]"
+```
+
+Without it a saved website opens as plain pages.
+
+## Save a link
+
+1. On **Save**, paste a link to a site, a page, a channel, a folder or a file and press
+   **Recognize**. It takes a few light requests; you can cancel.
+2. Choose **What to save** when the link can mean several things, such as a page or its site,
+   and **How to save it**. One way is marked **Recommended**. Each way tells its strong and weak
+   sides and what it will take. **Details** shows how the link was recognized.
+3. Check the limits, the title and the description. **All settings of the strategy** has the
+   rest; the names there are those of the
+   [strategy reference](../reference/strategies.md).
+4. Press **Save**. The page of the project shows the progress, and the capture opens there when it
+   is ready.
+
+A way that needs a login or a program that is not installed cannot be chosen and says why.
+Set up a login in the terminal, then save this way with the commands: see
+[logins](logins-and-certificates.md).
+
+## Follow the jobs
+
+**Jobs** lists what runs, what waits and what is finished, with the progress, the speed and the
+journal of each job.
+
+- **Pause** stops a capture and keeps what was saved. **Continue** goes on from there.
+- **Cancel** asks what to do with the part that was saved: keep it for the next capture or move it
+  to the trash. [`maruvan trash`](../reference/cli.md#maruvan-trash-restore) gives it back.
+- **Needs your attention** has the jobs that wait for you. A capture that stopped at a limit can
+  go on: enter a higher limit and press **Raise and continue**. The new limit is written into the
+  project.
+
+You can close the browser while something is being saved; the captures go on as long as the
+command runs. After Ctrl+C the unfinished jobs wait in the queue for the next `maruvan serve`.
+
+## Open what was saved
+
+**Library** has all projects, by collection, with a search by title and address. A project has
+three tabs:
+
+- **View** opens a capture without a network: a website as a site, everything else as plain
+  pages. Choose an older capture or the other form above it.
+- **Captures** lists all captures with their dates, contents, sizes and the last check.
+- **Details** tells where a capture comes from, what was skipped, its checksum, a line for
+  citation and the full manifest.
+
+A capture made with a login and an import of a personal archive carry a warning: they may hold
+personal data of other people.
+
+## Language, theme and keyboard
+
+Choose English or Russian and a light or a dark theme at the top of the page. The choice is kept
+in the [settings file](../reference/storage-and-environment.md#the-settings-file). Dates are
+shown in the time zone of your computer.
+
+Everything works from the keyboard, and the pages are checked against WCAG 2.1 AA.
+
+## What still needs the terminal
+
+Several links at once, imports of mail and Google Takeout, logins, exports, deletion, and moving
+the storage: see the [CLI reference](../reference/cli.md). Search in the text of captures comes
+to the interface with 0.4 (**Planned**, see the [roadmap](../roadmap.md));
+[`maruvan search`](../reference/cli.md#maruvan-search) has it now.

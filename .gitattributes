@@ -1,0 +1,4 @@
+# Made by a build or a script: collapsed in a pull request, never edited by hand
+packages/maruvan-cli/src/maruvan_cli/serve/ui/** linguist-generated=true -diff
+ui/src/api/schema.ts linguist-generated=true
+ui/package-lock.json linguist-generated=true

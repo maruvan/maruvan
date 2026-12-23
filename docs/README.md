@@ -14,6 +14,7 @@ The documentation follows release `0.2.0`. Features that are not released yet ar
 |---|---|
 | Install Maruvan and save my first resource | [Installation](getting-started/installation.md), then [Quickstart](getting-started/quickstart.md) |
 | Save a particular kind of resource | [Guides](guides/README.md) |
+| Work in a browser window instead of a terminal | [The interface in the browser](guides/interface.md) |
 | Look up a command, an option or a field | [Reference](reference/README.md) |
 | Understand how Maruvan thinks about resources and archives | [Concepts](#concepts) |
 | Connect Maruvan to Claude, Codex, Kimi, MiniMax, ZCode or another AI agent | [Connect Maruvan to AI agents](guides/ai-agents.md) |
@@ -35,6 +36,8 @@ The documentation follows release `0.2.0`. Features that are not released yet ar
 Task-oriented pages, one per kind of source. Each says which strategy to choose, shows a
 project file, the options that matter and what ends up in the package.
 
+- [The interface in the browser](guides/interface.md) — `maruvan serve`: from a link to a
+  capture you can open, without commands (new in 0.3)
 - [Websites and web pages](guides/websites.md) — `web.site.http`, `web.page.browser`,
   `cms.wordpress.api`
 - [Telegram channels](guides/telegram.md) — `telegram.channel.preview`

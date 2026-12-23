@@ -16,7 +16,7 @@ from maruvan_cli.app import app
 from maruvan_core.catalog import Catalog, get_job, list_jobs, request_cancel, request_resume
 from maruvan_core.errors import UsageError
 from maruvan_core.events import Emitter
-from maruvan_core.limits import apply_limits, skipped_limits
+from maruvan_core.limits import apply_limits, limit_value, raise_limit, skipped_limits
 from maruvan_core.project import parse_project_text, validate_project
 from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import RunRequest, run_project
@@ -80,6 +80,47 @@ def test_fr_job_16_validation_names_limits_a_strategy_cannot_take() -> None:
     [problem] = validate_project(parse_project_text(text), STRATEGIES)
     assert problem.severity == "warning" and problem.path == "limits.max_items"
     assert "does not apply to strategy import.mail" in problem.message
+
+
+def test_fr_job_16_a_limit_is_raised_in_the_text_of_a_project() -> None:
+    model, _ = options_of("web.site.http")
+    text = (
+        'maruvan: "1.0"  # the format\nkind: project\nname: site\ntitle: Site\n'
+        "description: A site.\ntarget:\n  url: https://example.org/\n"
+        "strategy:\n  id: web.site.http\n  options:\n    exclude:\n      - /tag/  # noise\n"
+        "limits:\n  max_items: 100\n  max_bytes: 1GB\n"
+    )
+    raised = raise_limit(text, model, "max_pages", 500)
+    data = parse_project_text(raised).data
+    assert limit_value(model, data, "max_pages") == 500 and data["limits"]["max_items"] == 500
+    assert data["strategy"]["options"] == {
+        "exclude": ["/tag/"],
+        "max_pages": 500,
+        "continue_partial": True,
+    }
+    assert "# the format" in raised and "- /tag/  # noise" in raised
+
+    bigger = parse_project_text(raise_limit(text, model, "max_bytes", "2GB")).data
+    assert limit_value(model, bigger, "max_bytes") == 2_000_000_000
+    assert validate_project(parse_project_text(raise_limit(text, model, "max_bytes", 3 * 10**9)),
+                            STRATEGIES) == []  # fmt: skip
+    longer = parse_project_text(raise_limit(text, model, "max_duration", "2d")).data
+    assert (
+        limit_value(model, longer, "max_duration") == "2d"
+        and "max_duration" not in longer["limits"]
+    )
+    as_json = raise_limit(json.dumps(data), model, "max_pages", 501)
+    assert json.loads(as_json)["strategy"]["options"]["max_pages"] == 501
+
+    for option, value, message in (
+        ("max_pages", 100, "is 100 now: the new limit must be higher"),
+        ("max_pages", "many", "cannot be 'many'"),
+        ("max_duration", "6h", "is 12h now"),
+        ("max_depth", 5, "is not a limit"),
+        ("max_messages", 5, "is not a limit"),
+    ):
+        with pytest.raises(UsageError, match=message):
+            raise_limit(text, model, option, value)
 
 
 def site_project(tmp_path: Path, url: str, limits: str) -> Path:

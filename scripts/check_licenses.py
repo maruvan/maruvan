@@ -5,7 +5,9 @@ The script walks the dependencies of the installed `maruvan` distribution with i
 (License-Expression, then License, then the license classifiers), turns it into an SPDX
 expression and checks it against the allow-list of ADR-0001. Environment markers are
 evaluated for Linux, macOS and Windows and the supported Python versions, so the result
-does not depend on the machine. Run it in the development environment:
+does not depend on the machine. The npm packages inside the built pages of the interface
+(ADR-0040) are read from the `licenses.txt` that the build puts next to them. Run it in the
+development environment:
 
     uv run python scripts/check_licenses.py
 
@@ -32,6 +34,7 @@ from packaging.utils import NormalizedName, canonicalize_name
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "packages" / "maruvan-cli" / "THIRD_PARTY_LICENSES"
+PAGES = ROOT / "packages" / "maruvan-cli" / "src" / "maruvan_cli" / "serve" / "ui"
 ROOT_DISTRIBUTION = "maruvan"
 EXTRAS = ("browser", "telegram", "mcp", "view")
 OWN = frozenset({"maruvan", "maruvan-core", "maruvan-schemas", "maruvan-strategies"})
@@ -140,6 +143,9 @@ texts come with the packages. Maruvan's own code is licensed under MIT OR Apache
 maruvan-replay holds ReplayWeb.page and wabac.js of Webrecorder, unmodified. Maruvan sends
 these files to the browser and does not import them; the package has their license and names
 the source of the exact versions.
+
+The pages of `maruvan serve` contain the npm packages marked "pages"; their license texts are
+in maruvan_cli/serve/ui/licenses.txt.
 
 External programs that Maruvan runs as separate processes (readpst, wparc, ydiskarc) and
 the browsers it drives are not part of the packages: users install them, each under its
@@ -386,6 +392,17 @@ def collect() -> list[Package]:
     return packages
 
 
+def bundled() -> list[Package]:
+    """The npm packages that `npm run build` in ui/ put into the pages of the interface."""
+    text = (PAGES / "licenses.txt").read_text(encoding="utf-8")
+    found = re.findall(r"^(@?[\w./-]+) \d[\w.-]* \((.+)\)$", text, re.MULTILINE)
+    packages = []
+    for name, expression in sorted(found):
+        problem = None if is_allowed(expression) else "not on the allow-list of ADR-0001"
+        packages.append(Package(name, expression, problem, ("pages",)))
+    return packages
+
+
 def render(packages: list[Package]) -> str:
     width = max(len("Package"), *(len(p.name) for p in packages)) + 2
     license_width = max(len("License"), *(len(p.license or "") for p in packages)) + 2
@@ -404,7 +421,7 @@ def main() -> int:
     if importlib.metadata.requires(ROOT_DISTRIBUTION) is None:
         print(f"{ROOT_DISTRIBUTION} is not installed: run `uv sync` first", file=sys.stderr)
         return 1
-    packages = collect()
+    packages = [*collect(), *bundled()]
     failed = False
     for package in packages:
         if package.problem:

@@ -103,6 +103,11 @@ AC-04).
   you learn of belongs into its `WAYS_OUT`.
 - **The server of the interface** is `tests/test_serve.py`: requests go over HTTP to a running
   `Interface`, with real capture processes. A new path needs a test that it wants the token.
+- **The pages of the interface** have two files. `tests/test_ui.py` needs no browser: both
+  languages have every text and every plural form (AC-15), the types of the API and the built
+  pages are up to date. `tests/test_ui_browser.py` goes the way of the user in a browser, from a
+  link to a capture that opens when its source is switched off (AC-23), and runs axe-core on
+  every screen. The checks that need npm packages skip themselves without `ui/node_modules`.
 - **External tools are faked.** Tests never run real `readpst`, `wparc` or `ydiskarc`: they
   use fake tools (`tests/tool_fixture.py`, `tests/mail_fixture.py`,
   `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`).

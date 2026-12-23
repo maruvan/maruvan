@@ -5,7 +5,12 @@ description = "Maruvan command line tool: archive websites, channels, cloud fold
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT OR Apache-2.0"
-license-files = ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_LICENSES"]
+license-files = [
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "THIRD_PARTY_LICENSES",
+    "src/maruvan_cli/serve/ui/licenses.txt",
+]
 authors = [{ name = "Maruvan contributors" }]
 keywords = [
     "web-archiving",

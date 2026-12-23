@@ -23,11 +23,21 @@ with one version.
 - **`maruvan serve`** (FR-UI-05, FR-PRJ-07, ADR-0039): the server of the interface, on this
   computer only. It recognizes links, saves projects, runs the queue as `maruvan worker` does,
   tells live what happens to every job of the storage, and opens captures on an address of
-  their own. Every request needs a token of the run, never a cookie. The pages that use it are
-  still to come in 0.3.
+  their own. Every request needs a token of the run, never a cookie.
+- **The interface in the browser** (FR-UI-02 to FR-UI-10, FR-VIEW-01 to FR-VIEW-04, ADR-0040):
+  the pages that `maruvan serve` opens. Paste a link, choose what to save and how, follow the
+  capture and open it with its source switched off (AC-23). Four screens: Save, Jobs, Library and
+  the project with its captures, checksums and citation. English and Russian, a light and a dark
+  theme, the whole way from the keyboard (WCAG 2.1 AA), no requests to other hosts.
+- A capture that stopped at a limit goes on from the page of the job with a higher limit, which is
+  written into the project (FR-JOB-16).
+- `language` and `theme` in the settings file, written by the interface (FR-UI-06, FR-UI-07).
 
 ### Changed
 
+- The static view that `maruvan view` and the interface show is in the language of the user and
+  tells local time (NFR-I18N-03). An exported view stays in English and in UTC.
+- A drafted title and description name every type of resource in words, never by its identifier.
 - `maruvan jobs pause` and `maruvan jobs cancel` reach a running capture within about 2 seconds
   instead of 10, and the progress of a job in the catalog is at most a second old.
 - A project is in the catalog from the start of its first capture, not from its end.

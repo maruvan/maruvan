@@ -634,9 +634,12 @@ def request_pause(catalog: Catalog, job_id: str) -> dict[str, Any]:
     return job_dict(row)
 
 
-def request_resume(catalog: Catalog, job_id: str, root: Path) -> dict[str, Any]:
+def request_resume(
+    catalog: Catalog, job_id: str, root: Path, *, from_storage: bool = False
+) -> dict[str, Any]:
     """Queue a paused job again (FR-JOB-14). ``maruvan worker`` runs it and a resumable
-    capture continues; a paused direct run or MCP capture runs from the stored project."""
+    capture continues; a paused direct run or MCP capture runs from the stored project, and so
+    does any job with ``from_storage``: its stored project was changed (FR-JOB-16)."""
     now = utc_now()
     with catalog.write() as conn:
         row = conn.execute(select(jobs).where(jobs.c.id == job_id)).first()
@@ -646,7 +649,8 @@ def request_resume(catalog: Catalog, job_id: str, root: Path) -> dict[str, Any]:
             raise ConflictError(
                 f"job {job_id} is {row.state}: only a paused or awaiting_input job is resumed"
             )
-        if row.origin == "queue" and row.options_json:
+        options: dict[str, Any] | None
+        if row.origin == "queue" and row.options_json and not from_storage:
             options = _resumed(row.options_json)
         else:
             stored = (

@@ -23,7 +23,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from typer.testing import CliRunner
 
-from browser_fixture import browser_available
+from browser_fixture import browser_available, open_browser
 from http_server import FILE_BODY, serve
 from maruvan_cli import serve as serve_module
 from maruvan_cli.app import app
@@ -37,6 +37,7 @@ from maruvan_core import viewer as viewer_module
 from maruvan_core.catalog import Catalog, JobRecorder, get_job, list_jobs, request_cancel
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import iter_entities
+from maruvan_core.settings import settings_path
 from test_view import _Site
 
 runner = CliRunner()
@@ -117,10 +118,12 @@ def wait_for[T](look: Callable[[], T | None], what: str, seconds: float = 30) ->
     raise AssertionError(f"timed out: {what}")
 
 
-def detected(interface: Interface, url: str, **options: Any) -> dict[str, Any]:
+def detected(
+    interface: Interface, url: str, language: str = "en", **options: Any
+) -> dict[str, Any]:
     status, started = ask(interface, "POST", "/detect", {"url": url, **options})
     assert status == 202, started
-    path = f"/detect/{started['detection_id']}"
+    path = f"/detect/{started['detection_id']}?language={language}"
 
     def done() -> dict[str, Any] | None:
         document = ask(interface, "GET", path)[1]
@@ -333,7 +336,7 @@ def test_without_built_pages_the_server_says_so(interface: Interface, tmp_path: 
     interface.server.pages = tmp_path / "none"
     response, body = send(interface, "GET", "/")
     assert response.status == 200 and b"The server works" in body
-    interface.server.api.language = "ru"
+    assert ask(interface, "POST", "/preferences", {"language": "ru"})[0] == 200
     assert "Сервер работает" in send(interface, "GET", "/")[1].decode()
 
 
@@ -381,7 +384,14 @@ def test_fr_prj_07_a_link_is_saved_as_the_commands_do(
         (candidate,) = detection["result"]["candidates"]
         assert detection["result"]["language"] == "ru"
         draft = detection["drafts"][candidate["candidate_id"]]
-        assert draft["name"] and "Черновик описания" in draft["description"]
+        assert draft["name"] and draft["description"] == f"Файл по ссылке: {url}."
+        # the user changed the language while looking at the result (FR-UI-06)
+        path = f"/detect/{detection['detection_id']}?language=en"
+        english = ask(interface, "GET", path)[1]
+        (same,) = english["result"]["candidates"]
+        assert same["candidate_id"] == candidate["candidate_id"]
+        assert same["strategies"][0]["pros"] != candidate["strategies"][0]["pros"]
+        assert english["drafts"][same["candidate_id"]]["description"] == f"File by URL: {url}."
         status, created = ask(
             interface, "POST", "/projects",
             order(detection, name="report", title="Отчёт", description="Файл.", collection="docs"),
@@ -408,7 +418,7 @@ def test_fr_prj_07_a_link_is_saved_as_the_commands_do(
     assert capture["manifest"]["strategy"]["id"] == "file.http"
     assert capture["manifest_sha256"] in capture["citation"]["text"]
     assert capture["citation"]["bibtex"].startswith("@misc{cap_")
-    assert capture["integrity"] is None and capture["warnings"] == []
+    assert capture["integrity"] is None and capture["personal_data"] == []
     status, detail = ask(interface, "GET", f"/projects/{project['project_id']}")
     assert detail["description"] == "Файл." and detail["unfinished"] is None
     assert [c["capture_id"] for c in detail["captures"]] == [done["capture_id"]]
@@ -510,7 +520,7 @@ def test_fr_ui_02_a_detection_is_cancelled(
 ) -> None:
     stopped = threading.Event()
 
-    async def slow(url: str, **options: Any) -> dict[str, Any]:
+    async def slow(url: str, languages: Any, **options: Any) -> dict[str, Any]:
         import asyncio
 
         try:
@@ -519,7 +529,7 @@ def test_fr_ui_02_a_detection_is_cancelled(
             stopped.set()
         return {}
 
-    monkeypatch.setattr(detections_module, "detect", slow)
+    monkeypatch.setattr(detections_module, "detect_in", slow)
     with listening(interface) as events:
         ids = []
         for _ in range(detections_module.RUNNING):
@@ -545,10 +555,10 @@ def test_fr_ui_10_a_detection_that_fails_says_why(
     missing = detected(interface, f"{base_url}/missing")
     assert missing["state"] == "done" and missing["result"]["availability"] == "not_found"
 
-    async def broken(url: str, **options: Any) -> dict[str, Any]:
+    async def broken(url: str, languages: Any, **options: Any) -> dict[str, Any]:
         raise RuntimeError("private details")
 
-    monkeypatch.setattr(detections_module, "detect", broken)
+    monkeypatch.setattr(detections_module, "detect_in", broken)
     failed = detected(interface, f"{base_url}/file.bin")
     assert failed["state"] == "failed" and failed["error"]["code"] == "error"
     assert "private" not in failed["error"]["message"]
@@ -593,6 +603,82 @@ def test_fr_job_14_a_job_is_paused_resumed_and_cancelled(
     assert seqs == sorted(seqs)
     status, rest = ask(interface, "GET", f"/jobs/{job_id}?after={seqs[0]}")
     assert [event["seq"] for event in rest["events"]] == seqs[1:]
+
+
+def limited(website: str, **more: Any) -> str:
+    """A project file for the website that stops after its first page."""
+    options = {"max_pages": 1, "use_sitemaps": False, **more}
+    return json.dumps(
+        {
+            "maruvan": "1.0",
+            "kind": "project",
+            "name": "lighthouse",
+            "title": "Lighthouse",
+            "description": "A small site.",
+            "target": {"url": website, "type": "website", "scope": "site"},
+            "strategy": {"id": "web.site.http", "options": options},
+            "network": {"per_host_rps": 100},
+        }
+    )
+
+
+def test_fr_job_16_a_limit_is_raised_from_the_interface(
+    interface: Interface, storage: Path, tmp_path: Path, website: str
+) -> None:
+    path = tmp_path / "site.json"
+    path.write_text(limited(website), encoding="utf-8")
+    queued = runner.invoke(app, ["run", str(path), "--queue", "--storage", str(storage), "--json"])
+    job_id = json.loads(queued.stdout)["job_id"]
+    assert finished(interface, job_id)["state"] == "awaiting_input"
+    detail = ask(interface, "GET", f"/jobs/{job_id}")[1]
+    assert detail["limit"] == {"option": "max_pages", "kind": "count", "value": 1}
+    first = ask(interface, "GET", f"/captures/{detail['job']['capture_id']}")[1]
+    assert first["status"] == "partial" and first["stats"]["entities"]["page"] == 1
+
+    resume = f"/jobs/{job_id}/resume"
+    status, refused = ask(interface, "POST", resume, {"limit": 1})
+    assert status == 400 and "must be higher" in refused["error"]["message"]
+    assert ask(interface, "POST", resume, {"limit": "many"})[0] == 400
+    assert ask(interface, "GET", f"/jobs/{job_id}")[1]["job"]["state"] == "awaiting_input"
+    status, resumed = ask(interface, "POST", resume, {"limit": 50})
+    assert status == 200 and resumed["job"]["state"] == "queued"
+    done = finished(interface, job_id)
+    assert done["state"] == "completed", done
+    # it went on from the first capture, and the user's own file stays as it was
+    second = ask(interface, "GET", f"/captures/{done['capture_id']}")[1]
+    assert second["status"] == "complete" and second["stats"]["entities"]["page"] == 2
+    assert second["coverage"]["continues"]["capture_id"] == first["capture_id"]
+    assert json.loads(path.read_text(encoding="utf-8"))["strategy"]["options"]["max_pages"] == 1
+    options = ask(interface, "GET", f"/projects/{done['project_id']}")[1]["options"]
+    assert options["max_pages"] == 50 and options["continue_partial"] is True
+    status, late = ask(interface, "POST", resume, {"limit": 60})
+    assert status == 409 and "does not wait at a limit" in late["error"]["message"]
+
+
+def test_fr_ui_06_fr_ui_07_the_language_and_the_theme_are_kept(
+    interface: Interface, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the settings file: the next run has another address, where a browser keeps nothing."""
+    monkeypatch.setattr("maruvan_cli.serve.api.locale_language", lambda: "ru")
+    status = ask(interface, "GET", "/status")[1]
+    assert (status["language"], status["theme"]) == ("ru", "system")
+    settings_path().parent.mkdir(parents=True, exist_ok=True)
+    settings_path().write_text("# mine\nstorage: /disk\n", encoding="utf-8")
+    assert ask(interface, "POST", "/preferences", {"theme": "dark"}) == (
+        200,
+        {"language": "ru", "theme": "dark"},
+    )
+    assert ask(interface, "POST", "/preferences", {"language": "en"})[1]["theme"] == "dark"
+    status = ask(interface, "GET", "/status")[1]
+    assert (status["language"], status["theme"]) == ("en", "dark")
+    text = settings_path().read_text(encoding="utf-8")
+    assert text == '# mine\nstorage: /disk\ntheme: "dark"\nlanguage: "en"\n'
+    assert ask(interface, "POST", "/preferences", {"theme": "pink"})[0] == 422
+    # a file broken by hand does not close the interface, but it is not overwritten either
+    settings_path().write_text("theme: [\n", encoding="utf-8")
+    assert ask(interface, "GET", "/status")[1]["theme"] == "system"
+    assert ask(interface, "POST", "/preferences", {"theme": "dark"})[0] == 400
+    assert settings_path().read_text(encoding="utf-8") == "theme: [\n"
 
 
 def test_fr_ui_05_progress_is_live(storage: Path) -> None:
@@ -889,7 +975,7 @@ def test_ac_21_a_page_shows_a_capture_that_cannot_reach_it(
 ) -> None:
     """The policies allow what the interface needs: the code of the address, requests, live
     events and the capture in a frame of a frame. The saved page gets nothing of it."""
-    from playwright.sync_api import Error, expect, sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 
     pages = tmp_path / "pages"
     pages.mkdir()
@@ -898,14 +984,7 @@ def test_ac_21_a_page_shows_a_capture_that_cannot_reach_it(
     with Interface(storage, pages=pages, verify_every=0) as interface:
         save(interface, website, title="The lighthouse")
         with sync_playwright() as playwright:
-            browser = None
-            for channel in (None, "chrome", "msedge"):
-                try:
-                    browser = playwright.chromium.launch(channel=channel)
-                    break
-                except Error:
-                    continue
-            assert browser is not None
+            browser = open_browser(playwright)
             page = browser.new_page()
             page.goto(interface.server.browser_url())
             expect(page.locator("#state")).to_have_text("The lighthouse")

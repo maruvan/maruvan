@@ -86,10 +86,17 @@ _LABELS: dict[str, tuple[str, str]] = {
     "website.xwiki": ("XWiki wiki", "Вики на XWiki"),
     "website.wikijs": ("Wiki.js wiki", "Вики на Wiki.js"),
     "telegram.channel": ("Telegram channel", "Telegram-канал"),
+    "telegram.group": ("Telegram group", "Группа Telegram"),
+    "telegram.chat": ("Telegram chat", "Чат Telegram"),
     "telegram.post": ("Telegram post", "Пост в Telegram"),
     "telegram.account": ("Telegram account", "Аккаунт Telegram"),
     "cloud.yandex_disk": ("Yandex.Disk public resource", "Публичный ресурс Яндекс.Диска"),
     "cloud.gdrive": ("Google Drive resource", "Ресурс Google Drive"),
+    "cloud.nextcloud": ("Nextcloud public share", "Публичная ссылка Nextcloud"),
+    "ftp": ("FTP folder", "Папка на FTP-сервере"),
+    "storage.s3": ("Public S3 bucket", "Публичный бакет S3"),
+    "export.google_takeout": ("Google Takeout export", "Выгрузка Google Takeout"),
+    "export.mail": ("Mail archive", "Архив почты"),
 }
 
 
@@ -218,13 +225,16 @@ def draft_texts(
 ) -> tuple[str, str]:
     """Title and description of a new project, for a person to change."""
     fallback = (candidate["resource_type"], candidate["resource_type"])
-    label_en, label_ru = _LABELS.get(candidate["resource_type"], fallback)
+    label = _LABELS.get(candidate["resource_type"], fallback)[_language(language) == "ru"]
     url = candidate["canonical_url"]
-    if (language or locale_language()) == "ru":
-        label, description = label_ru, f"{label_ru}: {url}. Черновик описания — уточните его."
-    else:
-        label, description = label_en, f"{label_en}: {url}. Draft description, please refine."
-    return title or candidate.get("title") or f"{label}: {urlsplit(url).hostname}", description
+    return (
+        title or candidate.get("title") or f"{label}: {urlsplit(url).hostname}",
+        f"{label}: {url}.",
+    )
+
+
+def _language(language: str | None) -> str:
+    return language or locale_language()
 
 
 def draft_project(
@@ -251,7 +261,10 @@ def draft_project(
     host = urlsplit(candidate["canonical_url"]).hostname
     final_title, draft = draft_texts(candidate, title=title, language=language)
     if description is None:
-        description = draft
+        # nobody saw this text yet: the file says so (the interface shows it in a field)
+        ru = _language(language) == "ru"
+        note = "Черновик описания — уточните его." if ru else "Draft description, please refine."
+        description = f"{draft} {note}"
     doc = CommentedMap()
     doc["maruvan"] = "1.0"
     doc["kind"] = "project"

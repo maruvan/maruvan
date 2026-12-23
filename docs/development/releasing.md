@@ -37,7 +37,9 @@ version too, so run `uv lock` after a bump.
 Each package except `maruvan-replay` ships `LICENSE-MIT` and `LICENSE-APACHE` (copies of the
 files at the root of the repository) as `License-File` entries; `maruvan-strategies` also ships the license of
 the grab-site ignore sets, and `maruvan` ships `THIRD_PARTY_LICENSES`, the list of its
-runtime dependencies and their licenses (NFR-LIC-02). `maruvan-replay` ships the license of
+runtime dependencies and their licenses (NFR-LIC-02). The npm packages inside the pages
+of the interface are in that list too, and `serve/ui/licenses.txt` has the texts of their
+licenses. `maruvan-replay` ships the license of
 ReplayWeb.page and the links to the source of the exact versions. To take a newer
 ReplayWeb.page, a person downloads its npm archive and runs `scripts/vendor_replay.py`, which
 says how; then update the versions in the README of the package and run the tests of

@@ -162,6 +162,7 @@ Read more in [The capture package](../concepts/capture-package.md).
 
 ## Next steps
 
+- Do the same in a browser window: [The interface in the browser](../guides/interface.md).
 - Save other kinds of resources: [Guides](../guides/README.md).
 - Learn how detection, strategies and projects fit together:
   [How Maruvan works](../concepts/how-it-works.md).

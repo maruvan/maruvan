@@ -197,9 +197,8 @@ See [export](../guides/export.md).
 
 ## What is not built yet
 
-The design goes further than the current version. An interface in the browser is
-**Planned (0.3)**, viewers for feeds and files **Planned (0.4)**, scheduled and incremental
-captures and their comparison **Planned (0.5)**; see the [roadmap](../roadmap.md). The
+The design goes further than the current version. Viewers for feeds and files are
+**Planned (0.4)**, scheduled and incremental captures and their comparison **Planned (0.5)**; see the [roadmap](../roadmap.md). The
 top-level `schedule`, `export` and `llm` sections of the project file are accepted by the
 schema but not used yet.
 

@@ -37,7 +37,8 @@ from maruvan_core.detect import PROBE_DEADLINE_S
 from maruvan_core.diskspace import configured_reserve, disk_space
 from maruvan_core.drafts import Choice, default_name, draft_project, locale_language
 from maruvan_core.errors import ConflictError, MaruvanError, UsageError
-from maruvan_core.export import MANIFEST, capture_summary, personal_data_warnings
+from maruvan_core.export import MANIFEST, capture_summary, personal_data_reasons
+from maruvan_core.limits import kind_of, limit_value, raise_limit
 from maruvan_core.location import StorageWatch
 from maruvan_core.package import UNFINISHED
 from maruvan_core.project import ProjectFileError, load_project
@@ -45,6 +46,7 @@ from maruvan_core.registry import discover_strategies
 from maruvan_core.rename import renamed_to
 from maruvan_core.runner import RunRequest as CaptureRequest
 from maruvan_core.runner import run_project
+from maruvan_core.settings import interface_settings, set_interface_settings
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage
 from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
 from maruvan_core.viewer import replay_assets
@@ -62,16 +64,21 @@ from .models import (
     DetectRequest,
     Job,
     JobDetail,
+    JobLimit,
     JobQuery,
     Jobs,
     JobsQuery,
     Language,
+    LanguageQuery,
+    Preferences,
+    PreferencesRequest,
     Problem,
     ProjectCreated,
     ProjectDetail,
     ProjectRequest,
     Projects,
     ProjectsQuery,
+    ResumeRequest,
     RunRequest,
     Session,
     SessionRequest,
@@ -117,7 +124,21 @@ class Api:
         self.workers = workers
         self.worker_running = worker_running
         self.exchange = exchange
-        self.language: Language = "ru" if locale_language() == "ru" else "en"
+
+    @property
+    def language(self) -> Language:
+        """What the user chose, else the language of the computer."""
+        return self.preferences().language
+
+    def preferences(self) -> Preferences:
+        try:
+            chosen = interface_settings()
+        except UsageError:
+            chosen = {}  # a broken settings file: whoever changes a setting is told
+        language = chosen.get("language") or ("ru" if locale_language() == "ru" else "en")
+        return Preferences.model_validate(
+            {"language": language, "theme": chosen.get("theme", "system")}
+        )
 
     def ready(self) -> None:
         """Stop a request that needs the storage while its disk is away (FR-STO-14)."""
@@ -144,9 +165,11 @@ class Api:
         damaged: list[str] = []
         if problem is None:
             damaged = [str(row["capture_id"]) for row in damaged_captures(self.catalog, self.root)]
+        preferences = self.preferences()
         return Status(
             version=__version__,
-            language=self.language,
+            language=preferences.language,
+            theme=preferences.theme,
             storage=StorageStatus(
                 path=str(self.root),
                 available=problem is None,
@@ -162,23 +185,30 @@ class Api:
             damaged=damaged,
         )
 
+    def set_preferences(self, body: PreferencesRequest) -> Preferences:
+        """Keep the language and the theme of the interface (FR-UI-06, FR-UI-07). They are in
+        the settings file: the address of the interface, and with it what a browser stores for
+        it, is another one in every run."""
+        set_interface_settings(body.model_dump(exclude_none=True))
+        return self.preferences()
+
     # --- detection and strategies ------------------------------------------------------
 
     def detect(self, body: DetectRequest) -> Detection:
         """Start to recognize a link. The event ``detect.finished`` tells when it is done."""
         return self.detections.start(
             body.url.strip(),
-            language=body.language or self.language,
+            language=self.language,
             tls_verify=body.tls_verify,
         )
 
-    def get_detection(self, detection_id: str) -> Detection:
+    def get_detection(self, detection_id: str, query: LanguageQuery) -> Detection:
         """A detection: its state and, when it is done, what can be saved and how."""
-        return self.detections.get(detection_id)
+        return self.detections.get(detection_id, query.language or self.language)
 
     def cancel_detection(self, detection_id: str) -> Detection:
         """Stop a detection (FR-UI-02)."""
-        return self.detections.cancel(detection_id)
+        return self.detections.cancel(detection_id, self.language)
 
     def strategies(self) -> Strategies:
         """The installed strategies with the JSON Schemas of their options."""
@@ -231,7 +261,8 @@ class Api:
     def create_project(self, body: ProjectRequest) -> ProjectCreated:
         """Make a project from a detection and save it. The project file is the one that
         ``maruvan project new`` would write."""
-        detection = self.detections.result(body.detection_id)
+        language = body.language or self.language
+        detection = self.detections.result(body.detection_id, language)
         candidate = next(
             (c for c in detection["candidates"] if c["candidate_id"] == body.candidate_id), None
         )
@@ -250,7 +281,7 @@ class Api:
             description=(body.description or "").strip() or None,
             collection=collection,
             options=body.options or None,
-            language=body.language or self.language,
+            language=language,
             made_by="maruvan serve",
         )
         strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
@@ -305,7 +336,7 @@ class Api:
                 "citation": Citation(
                     text=as_text(cited), bibtex=as_bibtex(cited), csl=as_csl(cited)
                 ),
-                "warnings": personal_data_warnings(folder),
+                "personal_data": personal_data_reasons(folder),
             }
         )
 
@@ -334,15 +365,36 @@ class Api:
             events=[
                 event_document({**event, "seq": seq, "job_id": job_id}) for seq, event in events
             ],
+            limit=self._limit(row),
         )
 
     def pause_job(self, job_id: str) -> Started:
         """Stop a job and keep what was saved, to go on later (FR-JOB-14)."""
         return self._change(job_id, lambda: request_pause(self.catalog, job_id))
 
-    def resume_job(self, job_id: str) -> Started:
-        """Queue a paused job again, or one that stopped at a limit."""
-        return self._change(job_id, lambda: request_resume(self.catalog, job_id, self.root))
+    def resume_job(self, job_id: str, body: ResumeRequest) -> Started:
+        """Queue a paused job again, or one that stopped at a limit: with ``limit``, the new
+        value is written into the project first (FR-JOB-16)."""
+        if body.limit is None:
+            return self._change(job_id, lambda: request_resume(self.catalog, job_id, self.root))
+        row, _ = self._events(job_id, None, 1)
+        limit = self._limit(row)
+        if limit is None:
+            raise ConflictError(f"job {job_id} does not wait at a limit")
+        _, folder = self._project(row["project_id"])
+        text = (folder / "project.yaml").read_text(encoding="utf-8")
+        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        strategy = strategies[str(load_project(folder / "project.yaml").data["strategy"]["id"])]
+        store_project(
+            self.storage,
+            raise_limit(text, strategy.Options, limit.option, body.limit),
+            strategies,
+            replace=True,
+        )
+        return self._change(
+            job_id,
+            lambda: request_resume(self.catalog, job_id, self.root, from_storage=True),
+        )
 
     def cancel_job(self, job_id: str, body: CancelRequest) -> Started:
         """Stop a job for good."""
@@ -365,6 +417,24 @@ class Api:
             return events_after(self.catalog, job_id, after, limit=limit)
         except UsageError:
             raise NotFound(f"no job {job_id!r}") from None
+
+    def _limit(self, row: dict[str, Any]) -> JobLimit | None:
+        """The limit a waiting job stopped at, with its value in the project now."""
+        if row["state"] != "awaiting_input" or not row["capture_id"] or not row["project_id"]:
+            return None
+        capture = capture_row_of(self.catalog, row["capture_id"])
+        option = str((capture or {}).get("coverage", {}).get("stopped_by"))
+        kind = kind_of(option)
+        if kind is None:
+            return None
+        try:
+            _, folder = self._project(row["project_id"])
+            data = load_project(folder / "project.yaml").data
+            strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+            value = limit_value(strategies[data["strategy"]["id"]].Options, data, option)
+        except (KeyError, ValueError, MaruvanError, ProjectFileError):
+            return None  # the project was changed by hand and cannot be read, or is gone
+        return JobLimit(option=option, kind=kind, value=value)
 
     def _job(self, job_id: str) -> Job:
         return job_document(self._events(job_id, None, 1)[0])

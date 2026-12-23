@@ -26,7 +26,7 @@ from urllib.parse import quote, urlsplit
 import pytest
 from typer.testing import CliRunner
 
-from browser_fixture import browser_available
+from browser_fixture import browser_available, open_browser
 from mail_fixture import messages, write_mbox
 from maruvan_cli.app import app
 from maruvan_core import viewer as viewer_module
@@ -34,6 +34,7 @@ from maruvan_core import wacz as wacz_module
 from maruvan_core.errors import UsageError
 from maruvan_core.events import Emitter
 from maruvan_core.runner import RunRequest, run_project
+from maruvan_core.view_texts import Language, local_time
 from maruvan_core.viewer import Viewer, replay_assets
 from maruvan_core.wacz import VirtualWacz, main_page, search_pages
 
@@ -431,6 +432,49 @@ def test_fr_view_01_other_captures_open_as_the_static_view(mail: Path) -> None:
                 assert response.headers["Content-Disposition"] == "attachment"
 
 
+@pytest.fixture
+def moscow(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The clock of a computer three hours ahead of UTC."""
+    monkeypatch.setenv("TZ", "Europe/Moscow")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_nfr_i18n_03_the_static_view_speaks_russian_and_tells_local_time(
+    mail: Path, moscow: None
+) -> None:
+    """What the interface shows; an exported copy stays in English and in UTC, because its
+    readers are elsewhere."""
+
+    def pages(language: Language) -> tuple[str, str]:
+        with Viewer(mail, language=language) as viewer:
+            base = viewer.replay.base_url
+            index = get(f"{base}index.html")[1].decode()
+            return index, get(f"{base}messages-1.html")[1].decode()
+
+    index, messages = pages("ru")
+    assert '<html lang="ru">' in index and '<html lang="ru">' in messages
+    assert "Содержание" in index and "Contents" not in index
+    assert "UTC+3" in index and "UTC+3" in messages
+    english, _ = pages("en")
+    assert '<html lang="en">' in english and "Contents" in english and "UTC+3" in english
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("2026-12-23T15:45:27Z", "2026-12-23 18:45:27 UTC+3"),
+        ("2026-12-23T22:00:00+00:00", "2026-12-24 01:00:00 UTC+3"),
+        ("2026-12-23T15:45:27", "2026-12-23 15:45:27"),
+        ("last summer", "last summer"),
+    ],
+)
+def test_nfr_i18n_03_local_time(value: str, shown: str, moscow: None) -> None:
+    assert local_time(value) == shown
+
+
 def test_fr_exp_11_capture_that_goes_away(web: Path, tmp_path: Path) -> None:
     """A disk that is unplugged, or a capture moved to the trash, is an error, not a crash."""
     copy = tmp_path / web.name
@@ -510,17 +554,10 @@ def test_fr_exp_11_command_serves_until_ctrl_c(web: Path) -> None:
 @pytest.fixture(scope="module")
 def chromium(web: Path, mail: Path) -> Iterator[Any]:
     """After the captures: Playwright keeps an event loop running, and a run needs its own."""
-    from playwright.sync_api import Error, sync_playwright
+    from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = None
-        for channel in (None, "chrome", "msedge"):
-            try:
-                browser = playwright.chromium.launch(channel=channel)
-                break
-            except Error:
-                continue
-        assert browser is not None
+        browser = open_browser(playwright)
         yield browser
         browser.close()
 

@@ -125,7 +125,8 @@ def test_nfr_lic_01_license_and_files(name: str) -> None:
 def test_nfr_lic_01_bundled_licenses_are_declared() -> None:
     strategies = pyproject("maruvan-strategies")["license-files"]
     assert "src/maruvan_strategies/ignore_sets/LICENSE-grab-site" in strategies
-    assert "THIRD_PARTY_LICENSES" in pyproject("maruvan")["license-files"]
+    declared = pyproject("maruvan")["license-files"]
+    assert {"THIRD_PARTY_LICENSES", "src/maruvan_cli/serve/ui/licenses.txt"} <= set(declared)
 
 
 def test_nfr_lic_04_replayweb_page_is_a_component_of_its_own() -> None:

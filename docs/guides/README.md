@@ -29,6 +29,8 @@ New to Maruvan? Start with the [quickstart](../getting-started/quickstart.md).
 
 Pages for every kind of source:
 
+- [The interface in the browser](interface.md) — `maruvan serve`: save a link, follow the
+  capture and open it without commands.
 - [Logins and client certificates](logins-and-certificates.md) — browser profiles with a
   login, TLS client certificates, WordPress application passwords, API keys, how secrets stay out
   of archives.

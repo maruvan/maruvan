@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Language = Literal["ru", "en"]
+Theme = Literal["system", "light", "dark"]
 MAX_PAGE = 200
 MAX_EVENTS = 1000
 
@@ -21,7 +22,8 @@ class Body(BaseModel):
 
 
 class Document(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    # an answer always has all its fields, and the description says so
+    model_config = ConfigDict(extra="ignore", json_schema_serialization_defaults_required=True)
 
 
 # --- errors ----------------------------------------------------------------------------
@@ -78,7 +80,10 @@ class StorageStatus(Document):
 
 class Status(Document):
     version: str
-    language: Language = Field(description="The language of the computer, for the first visit.")
+    language: Language = Field(
+        description="What the user chose, else the language of the computer."
+    )
+    theme: Theme
     storage: StorageStatus
     replay: bool = Field(description="ReplayWeb.page is installed: saved sites can be replayed.")
     workers: int = Field(description="Captures that run at the same time.")
@@ -87,15 +92,30 @@ class Status(Document):
     damaged: list[str] = Field(description="Captures whose last integrity check failed.")
 
 
+class PreferencesRequest(Body):
+    language: Language | None = None
+    theme: Theme | None = None
+
+
+class Preferences(Document):
+    language: Language
+    theme: Theme
+
+
 # --- detection and strategies ----------------------------------------------------------
 
 
 class DetectRequest(Body):
     url: str = Field(min_length=1, max_length=8000)
-    language: Language | None = None
     tls_verify: bool = Field(
         default=True,
         description="False: detect again without the check when the certificate fails it.",
+    )
+
+
+class LanguageQuery(Body):
+    language: Language | None = Field(
+        default=None, description="The language of the texts; without it, that of the user."
     )
 
 
@@ -204,9 +224,28 @@ class JobQuery(Body):
     limit: int = Field(default=200, ge=1, le=MAX_EVENTS)
 
 
+class JobLimit(Document):
+    """The limit a job stopped at (FR-JOB-16)."""
+
+    option: str = Field(description="The option of the strategy, such as max_pages.")
+    kind: Literal["count", "bytes", "duration"]
+    value: int | str | None = Field(
+        description="Its value now: a number, bytes, or a duration such as 12h."
+    )
+
+
 class JobDetail(Document):
     job: Job
     events: list[JobEvent]
+    limit: JobLimit | None = Field(
+        default=None, description="Only for a job that waits because it reached a limit."
+    )
+
+
+class ResumeRequest(Body):
+    limit: int | str | None = Field(
+        default=None, description="A higher value of the limit the job stopped at."
+    )
 
 
 class CancelRequest(Body):
@@ -264,7 +303,10 @@ class CaptureDetail(Capture):
     manifest_sha256: str
     manifest: dict[str, Any] = Field(description="maruvan.json without its list of files.")
     citation: Citation
-    warnings: list[str] = Field(description="Why it may hold personal data (FR-EXP-08).")
+    personal_data: list[Literal["credentials", "import"]] = Field(
+        description="Why it may hold personal data of other people (FR-EXP-08): it was made "
+        "with a login, or it is an import of a personal archive."
+    )
 
 
 class ViewRequest(Body):
