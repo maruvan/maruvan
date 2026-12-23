@@ -1,9 +1,13 @@
-"""Start URLs from a file and numeric ranges ``{1..N}`` (FR-CRW-11)."""
+"""Start URLs from a file and numeric ranges ``{1..N}`` (FR-CRW-11).
+
+They come one by one: a list of a million start URLs is read, not kept (NFR-PERF-06).
+"""
 
 from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from maruvan_core.errors import UsageError
@@ -16,31 +20,28 @@ def range_size(url: str) -> int:
     return math.prod(sizes) if sizes else 1
 
 
-def expand(url: str) -> list[str]:
+def expand(url: str) -> Iterator[str]:
     """All URLs of ``url`` with its ranges filled in; ``{001..100}`` keeps the zeros."""
     match = RANGE.search(url)
     if match is None:
-        return [url]
+        yield url
+        return
     first, last = match.group(1), match.group(2)
     width = len(first) if first.startswith("0") and len(first) > 1 else 0
     step = 1 if int(last) >= int(first) else -1
     head, tail = url[: match.start()], url[match.end() :]
-    return [
-        expanded
-        for number in range(int(first), int(last) + step, step)
-        for expanded in expand(f"{head}{str(number).zfill(width)}{tail}")
-    ]
+    for number in range(int(first), int(last) + step, step):
+        yield from expand(f"{head}{str(number).zfill(width)}{tail}")
 
 
-def expand_all(urls: list[str], limit: int) -> list[str]:
-    """Expand ranges of all ``urls``; more than ``limit`` URLs is a usage error."""
+def check_count(urls: Iterable[str], limit: int) -> None:
+    """A usage error when the ranges of ``urls`` expand to more than ``limit`` URLs."""
     total = sum(range_size(url) for url in urls)
     if total > limit:
         raise UsageError(
             f"start URLs expand to {total} addresses, more than max_pages={limit}; "
             "raise max_pages or narrow the ranges"
         )
-    return [expanded for url in urls for expanded in expand(url)]
 
 
 def project_path(project_dir: Path | None, name: str, option: str) -> Path:
@@ -60,12 +61,10 @@ def project_path(project_dir: Path | None, name: str, option: str) -> Path:
     return path
 
 
-def read_file(project_dir: Path | None, name: str) -> list[str]:
+def read_file(project_dir: Path | None, name: str) -> Iterator[str]:
     """URLs of ``seeds_file``: one per line, ``#`` starts a comment."""
     path = project_path(project_dir, name, "seeds_file")
-    urls = []
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            urls.append(line)
-    return urls
+    with path.open(encoding="utf-8-sig") as fh:
+        for line in fh:
+            if url := line.split("#", 1)[0].strip():
+                yield url

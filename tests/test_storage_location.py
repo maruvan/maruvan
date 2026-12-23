@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from typer.testing import CliRunner
 
 import maruvan_cli.app as cli_app
-from http_server import serve
+from http_server import Handler, serve
 from maruvan_cli.mcp.server import ServerConfig, build_server
 from maruvan_cli.worker import Worker
 from maruvan_core import relocate, runner, storage
@@ -432,6 +432,7 @@ def test_fr_sto_14_the_worker_waits_for_the_disk(tmp_path: Path, base_url: str) 
     project = write_project(
         tmp_path, f"{base_url}/crw/retry/slow"
     )  # slow at the first request only
+    Handler.hits.pop("/crw/retry/slow", None)  # another test may have asked for it
     job_id = document("run", str(project), "--queue", "--storage", str(root))["job_id"]
     reports: list[tuple[str, dict[str, Any]]] = []
     worker = Worker(root, workers=1, report=lambda kind, item: reports.append((kind, item)))

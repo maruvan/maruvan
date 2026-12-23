@@ -133,8 +133,18 @@ Sizes accept bytes or strings such as `500MB` and `5 GB`; durations accept `30s`
 stricter one applies. A capture stopped by a limit waits for you as `awaiting_input`: raise
 the limit and run again. See the [project file reference](../reference/project-file.md#limits).
 
-`web.site.http` also pauses while free memory is below `min_free_memory` (default 200 MB;
-`0` turns the check off), and the import strategies check free disk space before they copy.
+The import strategies also check free disk space before they copy.
+
+### Memory of a large crawl
+
+The memory of a `web.site.http` crawl does not grow with the site: it takes about 100 MB for
+a hundred pages and for a million. The queue, the start URLs of `seeds_file`, the index and
+the text of the pages are on the disk, in `.tmp/` of the unfinished capture. They take a few
+kilobytes for each page, beside the saved responses, and are deleted when the capture
+finishes.
+
+When other programs use up the memory of the computer, the crawl pauses while less than
+`min_free_memory` is free (default 200 MB; `0` turns the check off).
 
 ### Continue a crawl that a limit stopped
 
