@@ -417,7 +417,11 @@ def test_question_lists_limits_that_stop_a_capture(tmp_path: Path, base_url: str
     )
     text = server_module._question(crawl, tmp_path, too_big=False)
     assert "Limits: max_pages 50, max_duration 2h." in text
-    assert "even with a higher limit, starts a new capture from the first page" in text
+    assert "even with a higher limit, starts a new capture from the first page, unless" in text
+    assert "continue_partial" in text and "Goes on from" not in text
+    crawl.plan["continues"] = {"capture_id": "cap_1", "pages": 50}
+    text = server_module._question(crawl, tmp_path, too_big=False)
+    assert "Goes on from the capture cap_1" in text  # FR-JOB-08
 
 
 def test_fr_agt_08_unknown_size_is_bounded_by_a_limit_or_needs_the_user(

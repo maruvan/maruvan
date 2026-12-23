@@ -30,9 +30,8 @@ Save it with the tools of the `maruvan` MCP server of this plugin
 (`mcp__plugin_maruvan_maruvan__*`), not with the shell. Answer the user in their language.
 
 If these tools are not available, the server did not start. Tell the user that the plugin
-needs Maruvan 0.2 or newer with its MCP extra on `PATH`: `uv tool install "maruvan[mcp]>=0.2"`
-once 0.2 is released, until then from a checkout of the repository (see the plugin's
-README). `/mcp` reconnects the server after the install. Then stop: never install anything
+needs Maruvan 0.2 or newer with its MCP extra on `PATH`: `uv tool install "maruvan[mcp]>=0.2"`.
+`/mcp` reconnects the server after the install. Then stop: never install anything
 yourself.
 
 ## Steps
@@ -76,7 +75,8 @@ Follow them in order. Do not skip the dry run, even when the user is in a hurry.
    - what was saved: pages, files or messages, and the size;
    - errors and warnings, and whether `verify_capture` found the package valid;
    - for `partial`: what is missing. A capture stopped by a limit is not continued: a new
-     run starts a new capture.
+     run starts a new capture. A crawl of `web.site.http` can go on from it when its project
+     sets `continue_partial: true` and a higher limit.
 
 Export only when the user asks for a file (`export_capture`: `wacz` for web captures,
 `html` for a view that opens in a browser, `bagit` for the whole package). Read its

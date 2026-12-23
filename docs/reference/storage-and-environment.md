@@ -16,7 +16,7 @@ Every registered project and its captures live under one storage root:
 | Windows | `%LOCALAPPDATA%\maruvan\storage` |
 
 To use another folder, for example on an external disk, choose it once with
-[`maruvan storage use DIR`](cli.md#maruvan-storage-use) (development version of 0.2). The
+[`maruvan storage use DIR`](cli.md#maruvan-storage-use) (since 0.2). The
 first capture in a terminal asks for the folder too. A command takes the first of these:
 
 1. `--storage DIR`;
@@ -109,8 +109,8 @@ packages and exports, and `maruvan verify` does not count them.
 The content of a finished capture is described in
 [The capture package](../concepts/capture-package.md).
 
-`search/` holds the index of [`maruvan search`](cli.md#maruvan-search) (development version
-of 0.2): `index.sqlite`, a SQLite database with full-text search. It is made from the
+`search/` holds the index of [`maruvan search`](cli.md#maruvan-search) (since 0.2):
+`index.sqlite`, a SQLite database with full-text search. It is made from the
 captures, so deleting it loses nothing; the next search builds it again. Each search adds
 captures finished since the last one and drops deleted ones. A damaged index is built
 again too, as is one whose full-text table this SQLite cannot open (made by a newer
@@ -132,7 +132,7 @@ captures run at the same time. The file is small and can be deleted while nothin
 machines that capture the same sites. When the file cannot be used, Maruvan warns and
 each process paces its requests by itself.
 
-`maruvan.db` is the catalog of the storage (development version of 0.2,
+`maruvan.db` is the catalog of the storage (since 0.2,
 [ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian): a SQLite database in WAL mode,
 with `maruvan.db-wal` and `maruvan.db-shm` beside it while it is open. It lists the
 projects and captures, made from the folders, and keeps the jobs: every registered
@@ -170,13 +170,13 @@ To go back to a backup yourself, stop every Maruvan process that uses the storag
 `blobs/` for deduplication across captures. See the [roadmap](../roadmap.md).
 
 `normalized/` holds the entities that [`maruvan normalize`](cli.md#maruvan-normalize) built
-again (development version of 0.2, [ADR-0036](../adr/0036-normalizers.md), in Russian), in a
+again (since 0.2, [ADR-0036](../adr/0036-normalizers.md), in Russian), in a
 folder `<capture id>/` with `entities.jsonl.gz` and `maruvan-normalized.json`, which names the
 normalizer and the version of Maruvan. Only captures whose entities differ from those of
 their package have one. Deleting it loses nothing: the entities of the package count again,
 and the command can rebuild the others. `maruvan trash empty` deletes it with its capture.
 
-`trash/` holds deleted captures and projects (development version of 0.2, FR-STO-09):
+`trash/` holds deleted captures and projects (since 0.2, FR-STO-09):
 each in a folder `<deleted>-<id>/` with `maruvan-trash.json` and the moved folder as it was.
 See [`maruvan trash list`](cli.md#maruvan-trash-list). Nothing leaves the trash until
 `maruvan trash empty` after a confirmation.
@@ -217,7 +217,7 @@ credentials/
 An application password, an API key and the passphrase of a certificate key are not in these
 folders: `maruvan auth add` keeps them in the
 [keyring of the system](../guides/logins-and-certificates.md#the-keyring-of-your-system),
-under names such as `maruvan/app_password:blog` (development version of 0.2).
+under names such as `maruvan/app_password:blog` (since 0.2).
 
 Manage them only with `maruvan auth`: see [Logins and client certificates](../guides/logins-and-certificates.md).
 

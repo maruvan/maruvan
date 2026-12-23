@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import re
@@ -10,6 +11,7 @@ import sys
 import tomllib
 from email.message import Message
 from functools import cache
+from importlib.metadata import packages_distributions
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -27,6 +29,12 @@ PACKAGES = {
     "maruvan-core": ROOT / "packages" / "maruvan-core",
     "maruvan-strategies": ROOT / "packages" / "maruvan-strategies",
     "maruvan": ROOT / "packages" / "maruvan-cli",
+}
+MODULES = {
+    "maruvan_schemas": "maruvan-schemas",
+    "maruvan_core": "maruvan-core",
+    "maruvan_strategies": "maruvan-strategies",
+    "maruvan_cli": "maruvan",
 }
 ROOT_LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
 REPOSITORY = "https://github.com/maruvan/maruvan"
@@ -186,3 +194,40 @@ def test_nfr_lic_02_license_from_metadata(metadata: Message, expected: str | Non
             module.license_of("example", metadata)
     else:
         assert module.license_of("example", metadata) == expected
+
+
+def declared(name: str) -> set[str]:
+    """Distributions a package may import: what it declares, and what the Maruvan packages it
+    depends on declare."""
+    found: set[str] = set()
+    for requirement in requirements(name):
+        distribution = canonicalize_name(requirement.name)
+        found.add(distribution)
+        if distribution in PACKAGES and distribution != name:
+            found |= declared(distribution)
+    return found
+
+
+@pytest.mark.parametrize("name", sorted(PACKAGES))
+def test_every_import_is_a_declared_dependency(name: str) -> None:
+    """A module that only comes along with another dependency can go away with its next
+    version: ``click`` did when Typer stopped depending on it."""
+    distributions = {**packages_distributions(), **{m: [d] for m, d in MODULES.items()}}
+    allowed = declared(name) | {canonicalize_name(name)}
+    undeclared: set[str] = set()
+    for path in (PACKAGES[name] / "src").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                modules = [node.module]
+            else:
+                continue
+            for module in modules:
+                top = module.partition(".")[0]
+                if top in sys.stdlib_module_names:
+                    continue
+                owners = {canonicalize_name(d) for d in distributions.get(top, [top])}
+                if not owners & allowed:
+                    undeclared.add(f"{path.relative_to(ROOT)}: {module}")
+    assert not undeclared

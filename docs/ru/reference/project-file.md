@@ -60,7 +60,8 @@ x-campaign: blogs-2026
   `maruvan project validate project.yaml`.
 - **Никаких секретов.** Поля с именами вроде `password`, `secret`, `token` или
   `client_secret` отклоняются, как и URL с паролем внутри. На учётные данные ссылаются по
-  имени в [`credentials`](#credentials).
+  имени в [`credentials`](#credentials); параметр стратегии может повторить указанную там
+  ссылку, например `api_key: api_key:drive`.
 
 ### Переменные окружения
 
@@ -180,7 +181,7 @@ credentials:
 |---|---|---|
 | `browser_profile:NAME` | `maruvan auth login browser --label NAME` | `web.page.browser` (параметр `profile`) |
 | `client_cert:NAME` | `maruvan auth add client_cert --label NAME …` | Запросы HTTP(S) к хостам сертификата; не используются браузерными стратегиями и `storage.ftp` |
-| `cookies:NAME` | `maruvan auth add cookies --label NAME --file cookies.txt --host HOST` | `web.site.http`, `file.http` и стратегии вики, в запросах к сайтам, для которых добавлены cookies (версия 0.2 в разработке) |
+| `cookies:NAME` | `maruvan auth add cookies --label NAME --file cookies.txt --host HOST` | `web.site.http`, `file.http` и стратегии вики, в запросах к сайтам, для которых добавлены cookies (с версии 0.2) |
 | `app_password:NAME` | `maruvan auth add app_password --label NAME --host HOST`; или `LOGIN:PASSWORD` в `MARUVAN_CRED_<NAME>` (или в файле, названном в `MARUVAN_CRED_<NAME>_FILE`) во время запуска | `cms.wordpress.api` (параметр `app_password`), только через HTTPS |
 | `api_key:NAME` | `maruvan auth add api_key --label NAME --host HOST`; или ключ в `MARUVAN_CRED_<NAME>` (или в файле, названном в `MARUVAN_CRED_<NAME>_FILE`) во время запуска | `cloud.gdrive.public` (режим `api_key`) |
 
@@ -191,8 +192,8 @@ credentials:
 
 ## limits
 
-Ограничения объёма для всего проекта, одинаковые для любой стратегии (версия 0.2
-в разработке, FR-JOB-16):
+Ограничения объёма для всего проекта, одинаковые для любой стратегии (с версии 0.2,
+FR-JOB-16):
 
 ```yaml
 limits:

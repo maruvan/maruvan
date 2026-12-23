@@ -62,13 +62,12 @@ uv run python scripts/build_skill_archive.py
   если копия отстала.
 
 Плагину нужен Maruvan 0.2 с дополнением `mcp` на `PATH`; сервер запускается как
-`maruvan mcp --require-elicitation`. На PyPI пока только 0.1, в ней MCP-сервера нет.
-До выпуска 0.2 плагин пробуют из рабочей копии: `uv sync`, затем `. .venv/bin/activate`,
+`maruvan mcp --require-elicitation`. Плагин из рабочей копии пробуют так: `uv sync`, затем `. .venv/bin/activate`,
 чтобы первым на `PATH` был `maruvan` рабочей копии, и в той же оболочке
 `claude --plugin-dir integrations/agent/plugin`.
 
 Каталог плагинов — `.claude-plugin/marketplace.json` в корне репозитория. Установка из
-него — **Planned (0.2)**, после выпуска 0.2 на PyPI:
+него:
 
 ```text
 /plugin marketplace add maruvan/maruvan

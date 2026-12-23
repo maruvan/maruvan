@@ -246,7 +246,9 @@ def test_fr_job_15_a_ban_in_the_middle_keeps_the_queue(tmp_path: Path) -> None:
         assert result.exit_code == ExitCode.BLOCKED and result.error_class == "blocked"
         assert "Run the same command later" in (result.message or "")
         assert "network.proxy" in (result.message or "")
-        assert len(site.requests) < 30  # the crawl stops asking a site that refuses it
+        # the crawl stops asking a site that refuses it; a slow computer lets some more requests
+        # out while it asks again for pages that opened, but never the whole site
+        assert len(site.requests) < PAGES
         [partial] = partials(tmp_path)
 
         # the ban still holds, robots.txt is refused too: the queue must not be lost

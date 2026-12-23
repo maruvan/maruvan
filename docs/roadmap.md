@@ -8,12 +8,12 @@ line and AI agents first, the graphical interface later, one finished subject pe
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-22, release `0.1.2`.
+Last updated: 2026-12-23, release `0.2.0`.
 
 ## Built so far
 
-Release 0.1.2 (2026-12-07, see the [changelog](../CHANGELOG.md)). 0.1.1 was the first one
-published on PyPI; 0.1.0 was prepared but not published:
+Release 0.2.0 (2026-12-23, see the [changelog](../CHANGELOG.md)). What it added is under
+[0.2](#02--agents-and-the-archive); this is what the 0.1 releases brought:
 
 - **CLI**: `version`, `describe`, `detect`, `project new|validate|export|import`, `run`,
   `captures list|show|queue`, `verify`, `export`, `auth login|add|list|logout`,
@@ -77,7 +77,7 @@ limits of the strategy options), and crawls of about a million URLs are not guar
 
 ## 0.2 — agents and the archive
 
-In the development version already:
+Released as 0.2.0 on 2026-12-23. New since 0.1:
 
 - **MCP server** `maruvan mcp` over stdio, or over HTTP on a local address with a token
   of the run ([ADR-0028](adr/0028-mcp-server.md)): describe, detect, projects, dry runs
@@ -187,8 +187,6 @@ In the development version already:
   the same addresses as one that was not, and a capture killed while its package was being
   closed is only closed by the next run. See
   [Stop and resume](guides/large-captures.md#stop-and-resume).
-
-Everything the release needs ([ADR-0037](adr/0037-smaller-releases.md)) is built.
 
 ## 0.3 — an interface to save and view
 

@@ -98,7 +98,7 @@ bagit.py --validate 20261203T073108Z-cap_01M8XD0VM8EYA7FJSX008WZ8Q4
 
 The ZIP is also the way to move a capture. On the other computer, `maruvan import` checks it
 and puts the capture into the project with the same id, or makes that project
-(development version of 0.2):
+(since 0.2):
 
 ```bash
 maruvan import example-news.zip

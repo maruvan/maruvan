@@ -7,6 +7,11 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+Agents and the archive: an MCP server and a Claude Code plugin, a job queue, search, secrets in
+the OS keyring, a trash, checks and moves of the archive.
+
 ### Added
 
 - **Classes of errors** (FR-JOB-15): the result of `maruvan run --json`, the `finished` event and
@@ -209,14 +214,13 @@ All notable changes to Maruvan are recorded here. The format follows
   user's confirmation through the client (elicitation); a client without elicitation
   cannot start a capture above the size threshold. `--read-only` keeps only the tools that
   read. Content from resources is returned under `untrusted`. The question to the user
-  lists the size limits of the strategy and says that a capture stopped by a limit is not
-  continued. See [MCP server](docs/reference/mcp.md).
+  lists the size limits of the strategy. See [MCP server](docs/reference/mcp.md).
 - **Claude Code plugin** `maruvan` ([ADR-0029](docs/adr/0029-claude-code-plugin.md),
   FR-AGT-30): the agent skill, the MCP server and the commands `/maruvan:archive URL` (from
   the link to a verified capture and a summary with its path, the user confirming the
   download in the server's question) and `/maruvan:archive-status`. It needs Maruvan 0.2
-  with the `mcp` extra; until the release, try it from a checkout with
-  `claude --plugin-dir integrations/agent/plugin`. See
+  with the `mcp` extra. Install it in Claude Code with
+  `/plugin marketplace add maruvan/maruvan` and `/plugin install maruvan@maruvan`. See
   [the plugin README](integrations/agent/plugin/README.md).
 - **Skill archive for Claude.ai and the Claude API**
   ([ADR-0031](docs/adr/0031-skill-archive.md), FR-AGT-31):
@@ -233,8 +237,6 @@ All notable changes to Maruvan are recorded here. The format follows
   only the user can read (`--token-file`) and removed on stop; `Host` and `Origin` are
   checked against DNS rebinding and web pages. `--print-headers` prints the header for the
   `headersHelper` of Claude Code. See [MCP over HTTP](docs/reference/mcp.md#over-http).
-- MCP tool `list_jobs`: the captures started by the server, the newest first, in pages
-  that do not shift while jobs start and end.
 - **Catalog** of the storage, `maruvan.db` ([ADR-0032](docs/adr/0032-catalog-and-jobs.md),
   FR-JOB-01, FR-JOB-02, FR-JOB-05, FR-JOB-13, FR-STO-08): SQLite through SQLAlchemy 2 with
   Alembic migrations, holding projects, captures and jobs. Every `maruvan run` that
@@ -288,8 +290,7 @@ All notable changes to Maruvan are recorded here. The format follows
   rebuild leaves the old index, and the next pages of a search made before it are refused.
   It needs free disk space of about the size of the index. Exit code 3 when some
   captures could not be read, 6 when another process holds the index, 1 when the disk is
-  full (the index is left as it was). The catalog of projects and captures it will also rebuild
-  is not built yet.
+  full (the index is left as it was).
 - MCP tools `search` and `get_entity` (FR-AGT-21, FR-AGT-24): the search of
   `maruvan search`, and one entity read from its package, its text, HTML or `extra` in
   pieces of up to 50,000 characters, cut to fit the size limit of a result. Links,
@@ -325,6 +326,12 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Fixed
 
+- `maruvan` starts after an install without extras. Typer no longer brings Click along, which
+  Maruvan imports, so every command ended with `No module named 'click'`. Everything Maruvan
+  imports is now a declared dependency.
+- The option `api_key: api_key:NAME` of `cloud.gdrive.public` works as documented. The project
+  check took the reference for a secret and refused it, so a project with two API keys could not
+  name one. Only a reference listed in `credentials` is accepted.
 - A capture that was killed while it computed the checksums of its package is closed by the next
   run, without a request to the source, whatever the strategy. Before, the run threw the
   finished capture aside as `.abandoned` and downloaded everything again (AC-04).
@@ -343,27 +350,6 @@ All notable changes to Maruvan are recorded here. The format follows
 - Captures on a disk formatted as ExFAT, on macOS: the files `._NAME` that macOS adds beside
   each file no longer get into new packages and exports, `maruvan verify` does not report
   them as damage, and `maruvan trash empty` deletes such folders whole.
-Fixes of the unreleased MCP server, from the review of its first version
-([ADR-0028](docs/adr/0028-mcp-server.md)):
-
-- `cancel_job` no longer hangs when a capture leaves a process behind (a browser driver,
-  an external tool) that keeps its output open. A capture that does not stop in 30 seconds
-  is killed together with the processes it started, and a job ends when `maruvan run`
-  ends, not when its output does (FR-JOB-06).
-- A capture that has already ended is not reported as `cancelled` when a cancel comes
-  late: a completed capture stays `completed`, so the agent does not run it again.
-- A capture whose server is gone (killed, crashed) stops like a cancel and keeps its
-  resumable state, instead of downloading for nobody and holding the project's lock.
-- A client without elicitation can no longer start a capture of unknown size, such as a
-  crawl, on its own approval. Without a byte estimate the size is the `max_bytes` or
-  `max_total_bytes` limit; without either, the user has to confirm (FR-AGT-08, FR-AGT-23).
-- The confirmation question says when `fresh` sets aside an interrupted capture instead
-  of continuing it.
-- Projects with the same name in two collections can run at the same time (FR-PRJ-14).
-- `validate_project` is a reading tool: `--read-only` keeps it (FR-AGT-25).
-- The confirmation question waits 24 hours for the user's answer. In the 2026-07-28
-  protocol the SDK expired it after ten minutes, and a later yes failed with
-  `Invalid or expired requestState` (found by the live AC-20 check of the plugin).
 
 ## [0.1.2] - 2026-12-07
 
@@ -491,7 +477,8 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/maruvan/maruvan/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/maruvan/maruvan/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/maruvan/maruvan/releases/tag/v0.1.1
 [0.1.0]: https://github.com/maruvan/maruvan/commit/0be1b8334cf17c6f8fa9ccebf9d5a7b026ff8f6c

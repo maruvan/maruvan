@@ -60,7 +60,8 @@ x-campaign: blogs-2026
   `maruvan project validate project.yaml`.
 - **No secrets.** Fields named like `password`, `secret`, `token` or `client_secret` are
   rejected, and so is a URL with a password in it. Credentials are referenced by name in
-  [`credentials`](#credentials).
+  [`credentials`](#credentials); a strategy option may repeat a reference listed there, such as
+  `api_key: api_key:drive`.
 
 ### Environment variables
 
@@ -180,7 +181,7 @@ credentials:
 |---|---|---|
 | `browser_profile:NAME` | `maruvan auth login browser --label NAME` | `web.page.browser` (option `profile`) |
 | `client_cert:NAME` | `maruvan auth add client_cert --label NAME …` | HTTP(S) requests to the certificate's hosts; not used by browser strategies and `storage.ftp` |
-| `cookies:NAME` | `maruvan auth add cookies --label NAME --file cookies.txt --host HOST` | `web.site.http`, `file.http` and the wiki strategies, for requests to the sites the cookies were added for (development version of 0.2) |
+| `cookies:NAME` | `maruvan auth add cookies --label NAME --file cookies.txt --host HOST` | `web.site.http`, `file.http` and the wiki strategies, for requests to the sites the cookies were added for (since 0.2) |
 | `app_password:NAME` | `maruvan auth add app_password --label NAME --host HOST`; or `LOGIN:PASSWORD` in `MARUVAN_CRED_<NAME>` (or a file named by `MARUVAN_CRED_<NAME>_FILE`) at run time | `cms.wordpress.api` (option `app_password`), over HTTPS only |
 | `api_key:NAME` | `maruvan auth add api_key --label NAME --host HOST`; or the key in `MARUVAN_CRED_<NAME>` (or a file named by `MARUVAN_CRED_<NAME>_FILE`) at run time | `cloud.gdrive.public` (mode `api_key`) |
 
@@ -190,8 +191,8 @@ and [ADR-0018](../adr/0018-browser-profiles.md), [ADR-0021](../adr/0021-client-c
 
 ## limits
 
-Size limits of the whole project, the same for every strategy (development version of
-0.2, FR-JOB-16):
+Size limits of the whole project, the same for every strategy (since 0.2,
+FR-JOB-16):
 
 ```yaml
 limits:

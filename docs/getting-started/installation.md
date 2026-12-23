@@ -32,8 +32,7 @@ Add the extras for browser recording and Telegram with an account when you need 
 uv tool install "maruvan[browser,telegram]"
 ```
 
-The `mcp` extra adds the [MCP server](../reference/mcp.md) for AI agents (development
-version of 0.2).
+The `mcp` extra adds the [MCP server](../reference/mcp.md) for AI agents (since 0.2).
 
 Check that it works:
 
@@ -191,7 +190,7 @@ Captures go to the storage folder:
 | Linux | `~/.local/share/maruvan/storage` |
 | Windows | `%LOCALAPPDATA%\maruvan\storage` |
 
-Pick another folder with `maruvan storage use DIR` (development version of 0.2), with
+Pick another folder with `maruvan storage use DIR` (since 0.2), with
 `--storage DIR` or with the `MARUVAN_STORAGE` environment variable. `maruvan storage move DIR`
 moves the storage later, also to another disk.
 Details: [Storage and environment](../reference/storage-and-environment.md).

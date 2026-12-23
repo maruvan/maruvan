@@ -151,7 +151,7 @@ maruvan verify --all --storage /srv/maruvan/storage --json
 ## Check captures every month
 
 Disks fail silently, so Maruvan compares each capture with its checksums once a month
-(development version of 0.2). A running [`maruvan worker`](../reference/cli.md#maruvan-worker)
+(since 0.2). A running [`maruvan worker`](../reference/cli.md#maruvan-worker)
 does this by itself. Without a worker, run the check from cron, for example every night: it
 reads only the captures that were not checked for 30 days.
 
@@ -272,14 +272,14 @@ or strategy the CLI does not have. Test requests with the acceptance criteria ar
 [`integrations/agent/README.md`](../../integrations/agent/README.md) (in Russian).
 
 For Claude.ai and the Claude API, build the skill as a ZIP with
-`uv run python scripts/build_skill_archive.py` and upload it (development version of 0.2,
+`uv run python scripts/build_skill_archive.py` and upload it (since 0.2,
 see [AI agents](ai-agents.md#claudeai) and [ADR-0031](../adr/0031-skill-archive.md), in
 Russian).
 
 ### The MCP server
 
 Agents without a command line, and clients that prefer tools to shell commands, use the
-MCP server `maruvan mcp` (development version of 0.2, the `mcp` extra). Add it to Claude
+MCP server `maruvan mcp` (since 0.2, the `mcp` extra). Add it to Claude
 Code for a project:
 
 ```bash
@@ -292,7 +292,8 @@ Its tools follow the flow above: `describe`, `detect`, `create_project`, `run_pr
 dry run of the same, unchanged project, and the server asks the user to confirm it through
 the client (elicitation), so the yes comes from the user and not from the model. The
 question lists the size limits of the plan and says that a capture stopped by a limit is not
-continued: the next run starts a new capture from the first page. A capture
+continued: the next run starts a new capture from the first page, unless the project of a
+crawl sets `continue_partial`. A capture
 runs as a job; `job_status` follows it and `cancel_job` stops it, keeping a resumable
 capture. `list_jobs` lists the jobs of the storage, those started in a terminal too. `search` finds posts, messages,
 pages and files in the captures, and `get_entity` reads one of them in pieces. No tool
@@ -300,13 +301,14 @@ deletes data or touches credentials. Details: [MCP server](../reference/mcp.md).
 
 ### The Claude Code plugin
 
-The `maruvan` plugin for Claude Code (development version of 0.2) bundles the skill, the
+The `maruvan` plugin for Claude Code (since 0.2) bundles the skill, the
 MCP server and three commands. It needs Maruvan 0.2 or newer with the `mcp` extra on `PATH`
-and does not install it. Until 0.2 is on PyPI, try it from a checkout: `uv sync`, then
-`. .venv/bin/activate`, so that the checkout's `maruvan` comes first on `PATH`, then
-`claude --plugin-dir integrations/agent/plugin` from the same shell. Installing it from
-the marketplace (`/plugin marketplace add maruvan/maruvan`, then
-`/plugin install maruvan@maruvan`) is **Planned (0.2)**.
+and does not install it. Install the plugin from the marketplace, in Claude Code:
+
+```text
+/plugin marketplace add maruvan/maruvan
+/plugin install maruvan@maruvan
+```
 
 - `/maruvan:archive URL` goes the whole way through the MCP tools: detect, project, dry
   run, the server's question to you, the capture, `verify_capture`, and a summary with the
@@ -326,7 +328,7 @@ skill. See the [plugin README](../../integrations/agent/plugin/README.md) and
 ### More integrations
 
 See [ADR-0014](../adr/0014-agent-integration.md). Both integrations it planned for 0.2 are
-in the development version: the skill archive for Claude.ai (see
+there: the skill archive for Claude.ai (see
 [AI agents](ai-agents.md#claudeai)) and the MCP server
 [over HTTP](../reference/mcp.md#over-http) on a local address, for clients that share one
 server.

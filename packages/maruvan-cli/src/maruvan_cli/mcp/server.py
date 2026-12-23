@@ -1319,6 +1319,12 @@ def _question(plan: Plan, storage_root: Path, too_big: bool, *, starts_over: boo
     if plan.source:
         lines.append(f"Source: {plan.source}")
     lines.append(f"Estimate: {', '.join(parts) if parts else 'unknown'}.")
+    continues = document.get("continues")
+    if isinstance(continues, dict):
+        lines.append(
+            f"Goes on from the capture {continues.get('capture_id')}: what it saved is copied, "
+            "only the rest is downloaded."
+        )
     limits = document.get("limits")
     if isinstance(limits, dict) and limits:
         lines.append(f"Limits: {', '.join(_limit_text(k, v) for k, v in limits.items())}.")
@@ -1326,7 +1332,12 @@ def _question(plan: Plan, storage_root: Path, too_big: bool, *, starts_over: boo
             start = "the first page" if "max_pages" in limits else "the beginning"
             lines.append(
                 "A capture stopped by a limit ends as partial and is not continued: the next "
-                f"run, even with a higher limit, starts a new capture from {start}."
+                f"run, even with a higher limit, starts a new capture from {start}"
+                + (
+                    ", unless the project sets continue_partial."
+                    if document.get("strategy") == "web.site.http"
+                    else "."
+                )
             )
     if starts_over:
         lines.append(
