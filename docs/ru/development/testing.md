@@ -80,7 +80,9 @@ session = HttpSession(user_agent="test", transport=httpx.MockTransport(handler),
 `typer.testing.CliRunner` и `maruvan_cli.app.app`.
 
 Стратегиям, которые умеют продолжать снимок, нужен тест, который прерывает снимок
-и запускает его снова; см. `tests/test_resume.py`.
+и запускает его снова; см. `tests/test_resume.py`. Для `web.site.http` это делает
+`tests/test_crawl_kill.py`: убивает запуск через `kill -9` и сравнивает снимок с сайтом,
+у которого известен каждый URL (`tests/crawl_site.py`, AC-04).
 
 ## Правила
 

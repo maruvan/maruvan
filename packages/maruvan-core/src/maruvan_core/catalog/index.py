@@ -18,6 +18,7 @@ from ruamel.yaml import YAML
 from sqlalchemy import Connection, Table, delete, insert, select, update
 
 from ..errors import UsageError
+from ..export import capture_dirs
 from ..storage import read_id
 from ..warc import mask_url
 from .db import Catalog, utc_now
@@ -70,7 +71,7 @@ def sync_project(catalog: Catalog, root: Path, project_dir: Path) -> None:
     now = utc_now()
     project = project_row(root, project_dir, now)
     rows = []
-    for capture_dir in _capture_dirs(project_dir):
+    for capture_dir in capture_dirs(project_dir):
         try:
             rows.append(capture_row(root, capture_dir, project["id"]))
         except _Skip:
@@ -159,7 +160,7 @@ def rebuild(catalog: Catalog, root: Path) -> dict[str, Any]:
         if latest is not None:
             project.update(latest)
         found_projects.append(project)
-        for capture_dir in _capture_dirs(project_dir):
+        for capture_dir in capture_dirs(project_dir):
             try:
                 found_captures.append(capture_row(root, capture_dir, project["id"]))
             except _Skip as exc:
@@ -263,7 +264,7 @@ def capture_row(root: Path, capture_dir: Path, project_id: str) -> dict[str, Any
 
 def _latest_capture(project_dir: Path) -> dict[str, Any] | None:
     """What the newest capture tells about the project: URL, type, when."""
-    for capture_dir in reversed(_capture_dirs(project_dir)):
+    for capture_dir in reversed(capture_dirs(project_dir)):
         try:
             manifest = json.loads((capture_dir / MANIFEST).read_bytes())
             project = manifest.get("project") or {}
@@ -280,13 +281,6 @@ def _latest_capture(project_dir: Path) -> dict[str, Any] | None:
 def _project_dirs(root: Path) -> Iterator[Path]:
     for path in sorted((root / "collections").glob(f"*/projects/*/{PROJECT_FILE}")):
         yield path.parent
-
-
-def _capture_dirs(project_dir: Path) -> list[Path]:
-    folder = project_dir / "captures"
-    if not folder.is_dir():
-        return []
-    return sorted(p for p in folder.iterdir() if p.is_dir() and (p / MANIFEST).is_file())
 
 
 def _ensure_collection(conn: Connection, slug: str, now: dt.datetime) -> None:

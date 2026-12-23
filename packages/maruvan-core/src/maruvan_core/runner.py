@@ -17,7 +17,7 @@ import math
 import os
 import platform
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -54,7 +54,7 @@ from .limits import apply_limits
 from .location import StorageWatch, require_storage
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .pacing import HostPacer, pacing_path
-from .package import RESUME_FILE, Artifact, PackageWriter
+from .package import RESUME_FILE, Artifact, PackageWriter, clear_leftovers, read_resume_state
 from .plugin_api import (
     Produces,
     ResourceCandidate,
@@ -614,8 +614,11 @@ async def _run(
             require_storage(storage.root)  # a move may have started before the lock
         masked_options = mask_urls(options.model_dump(mode="json"))
         package, capture_id, started_iso, resume = _open_capture(
-            captures_dir, cls, masked_options, request
+            captures_dir, cls, masked_options, request, project_id
         )
+        if not request.register:
+            # each run makes a new id: the entities saved before the interruption have the first
+            project_id = str(package.read_resume_state().get("project_id") or project_id)
         job_log.open(package.path(JOB_LOG), package.root)
         package.register(JOB_LOG, "log", JOB_LOG_MIME)
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
@@ -718,12 +721,24 @@ async def _run(
             request.events.emit(
                 "log", level="debug", message=f"WARC: cookies are {cookies} (ADR-0016)"
             )
+            ended = _saved_output(package)
             try:
                 await guard.wait(now=True)  # a capture does not start on a full disk
-                output = await _run_with_progress(
-                    request.events,
-                    _while_there(strategy.run(ctx, candidate, options), package, request.events),
-                )
+                if ended is not None:
+                    # AC-04: the run before was killed while it closed the package
+                    output = ended
+                    request.events.emit(
+                        "log",
+                        level="info",
+                        message="everything is saved already, only the package is to be closed",
+                    )
+                else:
+                    output = await _run_with_progress(
+                        request.events,
+                        _while_there(
+                            strategy.run(ctx, candidate, options), package, request.events
+                        ),
+                    )
             except BaseException as exc:
                 if ctx.recorder is not None:
                     try:
@@ -741,8 +756,10 @@ async def _run(
                     exc, Blocked | ConnectionLost | StorageUnavailable
                 )
                 keep = keep and not (isinstance(exc, Blocked) and exc.nothing_saved)
+                # a capture that only is to be closed is continued for every strategy (AC-04)
+                keep = keep and ("resumable" in cls.capabilities or ended is not None)
                 discard = job.recorder is not None and job.recorder.stop_mode == "discard"
-                if "resumable" in cls.capabilities and keep and discard:
+                if keep and discard:
                     # FR-JOB-14: `jobs cancel --discard` sends what was saved to the trash
                     job_log.close()
                     trashed = trash_capture(
@@ -758,7 +775,7 @@ async def _run(
                             f"`maruvan trash restore {trashed.capture_id}` brings it back"
                         ),
                     )
-                elif "resumable" in cls.capabilities and keep:
+                elif keep:
                     later = " later" if isinstance(exc, Blocked) else ""
                     request.events.emit(
                         "log",
@@ -782,10 +799,16 @@ async def _run(
                     package.register(
                         warc_file.relative_to(package.data).as_posix(), "warc", "application/warc"
                     )
-            requests = http.requests
+            # HTTP requests of the session plus requests over other protocols (FTP commands)
+            # that the strategy counts itself
+            if ended is None:
+                counted = int(output.stats.get("requests", 0))
+                output.stats = {**output.stats, "requests": http.requests + counted}
 
         produces = produces_of(cls)
-        _write_entities(package, output, produces)
+        if ended is None:
+            _write_entities(package, output, produces)
+            _save_output(package, output)
         if produces is not None:
             package.set_formats((f.pattern, f.schema) for f in produces.formats)
         manifest_holder: dict[str, Any] = {}
@@ -801,7 +824,6 @@ async def _run(
                 options=options.model_dump(mode="json"),
                 started=started_iso,
                 output=output,
-                requests=requests,
                 network=network,
                 user_agent=user_agent,
                 masked_headers=masked_headers,
@@ -912,17 +934,22 @@ def _open_capture(
     cls: type[Strategy],
     options: dict[str, Any],
     request: RunRequest,
+    project_id: str,
 ) -> tuple[PackageWriter, str, str, bool]:
-    """Resume the latest interrupted capture of this strategy, or start a new one."""
+    """Resume the latest interrupted capture of this strategy, or start a new one.
+
+    A capture that has everything and only was not closed is finished whatever the strategy
+    can do: it does not run again."""
     partials = sorted(captures_dir.glob("*.partial")) if captures_dir.exists() else []
+    clear_leftovers(captures_dir)
     # FR-JOB-17: the options a strategy declares adjustable may differ, the others may not
-    adjustable = adjustable_options_of(cls)
+    continues = "resumable" in cls.capabilities
+    adjustable = adjustable_options_of(cls) if continues else frozenset()
     for partial in reversed(partials):
-        state_path = partial / RESUME_FILE
-        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+        state = read_resume_state(partial)
         stored: dict[str, Any] = state.get("options") or {}
         resumable = (
-            "resumable" in cls.capabilities
+            (continues or OUTPUT in state)
             and state.get("strategy") == cls.id
             and "options" in state
             and _fixed(stored, adjustable) == _fixed(options, adjustable)
@@ -943,6 +970,9 @@ def _open_capture(
                     level="info",
                     message=f"options changed since the capture was interrupted: {shown}",
                 )
+                # what the run before ended with was made under the options before: a crawl
+                # that stopped at its limit goes on under a higher one
+                state.pop(OUTPUT, None)
                 package.write_resume_state({**state, "options": options})
             return package, state["capture_id"], state["started_at"], True
         abandoned = partial.with_name(partial.name.removesuffix(".partial") + ".abandoned")
@@ -955,6 +985,7 @@ def _open_capture(
     package.write_resume_state(
         {
             "capture_id": capture_id,
+            "project_id": project_id,
             "started_at": started_iso,
             "strategy": cls.id,
             "strategy_version": cls.version,
@@ -962,6 +993,27 @@ def _open_capture(
         }
     )
     return package, capture_id, started_iso, False
+
+
+OUTPUT = "output"
+"""In ``maruvan-resume.json``: what the strategy ended with, once everything it saved is in
+the package. From here on only checksums and tag files are left (AC-04)."""
+
+
+def _save_output(package: PackageWriter, output: RunOutput) -> None:
+    """Note that the strategy is done. The checksums of a large capture take minutes: a run
+    that is killed meanwhile must not ask the source again."""
+    ended = {
+        field.name: getattr(output, field.name)
+        for field in fields(output)
+        if field.name != "entities"  # in the package already
+    }
+    package.write_resume_state({**package.read_resume_state(), OUTPUT: mask_urls(ended)})
+
+
+def _saved_output(package: PackageWriter) -> RunOutput | None:
+    ended = package.read_resume_state().get(OUTPUT)
+    return None if ended is None else RunOutput(**ended)
 
 
 def _fixed(options: Mapping[str, Any], adjustable: frozenset[str]) -> dict[str, Any]:
@@ -1003,7 +1055,6 @@ def _manifest(
     options: dict[str, Any],
     started: str,
     output: RunOutput,
-    requests: int,
     network: dict[str, Any],
     user_agent: str,
     masked_headers: frozenset[str],
@@ -1036,9 +1087,7 @@ def _manifest(
         "finished_at": utc_now(),
         "status": output.status,
         "parent_capture_id": output.parent_capture_id,
-        # HTTP requests of the session plus requests over other protocols (FTP commands)
-        # that the strategy counts itself
-        "stats": {**output.stats, "requests": requests + int(output.stats.get("requests", 0))},
+        "stats": output.stats,
         "coverage": output.coverage,
         "environment": {
             "os": platform.platform(),

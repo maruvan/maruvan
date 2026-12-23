@@ -20,7 +20,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from .errors import UsageError
-from .package import is_companion
+from .package import UNFINISHED, is_companion
 from .rebuilt import PACKAGE_ENTITIES, entities_path, rebuilt_info
 from .storage import Storage, read_id
 
@@ -79,7 +79,11 @@ def capture_dirs(project_dir: Path) -> list[Path]:
     captures = project_dir / "captures"
     if not captures.is_dir():
         return []
-    return sorted(p for p in captures.iterdir() if p.is_dir() and (p / MANIFEST).exists())
+    return sorted(
+        p
+        for p in captures.iterdir()
+        if p.is_dir() and not p.name.endswith(UNFINISHED) and (p / MANIFEST).exists()
+    )
 
 
 def capture_summary(path: Path) -> dict[str, Any]:
@@ -90,7 +94,8 @@ def capture_summary(path: Path) -> dict[str, Any]:
     elif path.name.endswith(".abandoned"):
         state = "abandoned"
     manifest_path = path / MANIFEST
-    if not manifest_path.exists():
+    # a run that was killed before the rename leaves the manifest of an unfinished capture
+    if state != "complete" or not manifest_path.exists():
         resume = path / "maruvan-resume.json"
         info = json.loads(resume.read_text(encoding="utf-8")) if resume.exists() else {}
         return {

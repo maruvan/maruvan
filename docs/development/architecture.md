@@ -97,8 +97,10 @@ All in `packages/maruvan-core/src/maruvan_core/`:
    the `.partial` capture for the next run; otherwise the capture is discarded. The CLI
    exits with 130 after Ctrl+C.
 9. **Finalize.** Close the WARC recorder, write `data/normalized/entities.jsonl.gz` from
-   `RunOutput.entities` (a list or a generator), build `maruvan.json`, write the tag files
-   and checksums, rename `.partial` to the final folder.
+   `RunOutput.entities` (a list or a generator) and keep the rest of the `RunOutput` in
+   `maruvan-resume.json`. Then build `maruvan.json`, write the tag files and checksums,
+   rename `.partial` to the final folder and remove the state. A run that finds a `.partial`
+   capture with a saved `RunOutput` does not run the strategy again: it only finalizes.
 10. **Report.** Emit `finished` with the exit code: 0, 3 for a partial capture, or the code
     the strategy set.
 

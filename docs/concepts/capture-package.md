@@ -241,9 +241,15 @@ size and sha256 of the file. A script can use it to copy finished segments elsew
    start time) and a working folder `.tmp/`.
 2. The strategy writes payload into `data/` and keeps its state, such as a crawl queue,
    under `.tmp/`.
-3. At the end the run writes the entities, removes `.tmp/` and `maruvan-resume.json`,
-   computes checksums, writes the tag files and renames the folder from `.partial` to its
-   final name in one atomic step.
+3. At the end the run writes the entities, notes in `maruvan-resume.json` that everything is
+   saved, computes checksums, writes the tag files and renames the folder from `.partial` to
+   its final name in one atomic step.
+4. Then it removes `.tmp/` and `maruvan-resume.json`. If the run is killed right before that,
+   the next run of the project removes them; the package is complete with them too.
+
+The checksums of a large capture take minutes. A run that is killed meanwhile loses nothing:
+the same command computes them again and does not ask the source for anything, also for a
+strategy that cannot resume.
 
 A folder without `.partial` is always a finished package. If a run of a resumable strategy
 is interrupted or blocked by the source (exit code 7), the `.partial` folder stays and the
