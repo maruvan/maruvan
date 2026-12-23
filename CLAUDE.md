@@ -225,7 +225,10 @@ again (a frontier of an earlier version has no mark and goes on with its queue).
 Detection (`detect.py`) runs detectors from the `maruvan.detectors` entry points with a request
 budget, at the per-host rate and through the `network` settings of a capture (`netconfig.py`,
 FR-DET-17), then assesses installed strategies; `drafts.py` chooses a strategy (ambiguity without
-`--policy` is exit code 2) and drafts `project.yaml`.
+`--policy` is exit code 2) and drafts `project.yaml`. The scope `page` is what the address
+itself shows (`_at_address`, FR-AGT-09): a home page or a post without a strategy of its own
+becomes a `web.page`, a channel or folder is refused; `cite --collection` cites the result.
+Tests in `tests/test_save_sources.py`.
 Recommendation (FR-STR-04, FR-STR-15, FR-STR-16): `assess` returns a `Rating` (completeness,
 speed, access, reliability; `RATING_WEIGHTS` make the score), warnings as `{"ru", "en"}` texts
 and `estimate.requests` counted from the numbers of the candidate, never by new requests; the

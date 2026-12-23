@@ -197,6 +197,7 @@ From here on every release has one subject and finishes it. The order after 0.4 
 - A saved site opens as a site, in the bundled ReplayWeb.page; the other captures open in the
   static view of `maruvan export --format html`.
 - `maruvan view` opens one capture from the command line.
+- The agent skill saves the **sources of a text** as one collection, with a citation for each.
 - English and Russian, usable from the keyboard, no requests to other hosts.
 
 ## 0.4 — viewers and search

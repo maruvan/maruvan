@@ -618,6 +618,22 @@ def _combine(main: ResourceCandidate, other: ResourceCandidate) -> ResourceCandi
     )
 
 
+def page_candidate(url: str, title: str | None, language: str) -> dict[str, Any]:
+    """The page at an address as a candidate of its own, with the strategies that apply: for
+    an address where detection found only the site or the post around it."""
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    candidate = make_candidate(
+        "web.page",
+        "page",
+        url,
+        confidence=0.5,
+        title=title,
+        evidence=["the page at this address"],
+        access={"level": "public"},
+    )
+    return _candidate_doc(candidate, strategies, language, per_host_rps({}))
+
+
 def _candidate_doc(
     candidate: ResourceCandidate,
     strategies: Mapping[str, type[Strategy]],

@@ -223,7 +223,9 @@ maruvan cite example-news --format bibtex >> references.bib
 The line names the source address, the capture date, the capture id and the SHA-256 of
 `maruvan.json`. Whoever gets the package later can compare the checksum and run
 `maruvan verify` to check every file. `--format csl-json` gives an array for Zotero or
-Pandoc. See [`maruvan cite`](../reference/cli.md#maruvan-cite).
+Pandoc. `maruvan cite --collection NAME` cites every project of a collection, such as the
+[sources of a text](automation-and-agents.md#save-the-sources-of-a-text). See
+[`maruvan cite`](../reference/cli.md#maruvan-cite).
 
 ## Related
 

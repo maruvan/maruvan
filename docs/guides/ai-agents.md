@@ -497,6 +497,8 @@ Ask in plain words, in any language; the agent answers in yours. For example:
 - "What captures are running?" or `/maruvan:archive-status` in Claude Code.
 - "Find posts about the city budget in my archive."
 - "Export the latest capture of example-org as WACZ."
+- "Save the sources of this report and give me a citation for each." The skill saves only the
+  page or file at each address, all in one collection (since 0.3).
 
 A capture goes the same way in every agent:
 

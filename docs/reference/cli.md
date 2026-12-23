@@ -171,7 +171,7 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `--description TEXT` | Description; by default a draft to refine |
 | `--collection NAME` | Collection of the project |
 | `--strategy ID` | Use this strategy |
-| `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page` |
+| `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page`. `page` is what the address itself shows, a page, a file or a post, never the site or the channel around it: the home page of a site is saved as one page |
 | `--set KEY=VALUE` | A strategy option; repeat for several. Values are parsed as YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
 | `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, asks in a terminal and stops with the list elsewhere; see [Choosing in the terminal](#choosing-in-the-terminal) |
 | `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout. With `--from-file`, the folder for the project files |
@@ -222,7 +222,7 @@ or without a terminal: scripts and agents get exit code 2 and the list, as befor
 
 With `--from-file`, the command detects the links of the list in parallel, as
 `detect --from-file` does, and writes `DIR/<name>.yaml` for every link that has one strategy
-to use. Only `--collection`, `--policy`, `--force` and `--json` go with it.
+to use. `--name`, `--title`, `--description`, `--strategy` and `--set` do not go with it.
 
 - The name comes from the `name` column of a CSV list, or from the title or the link. A
   name used twice gets `-2`, `-3`.
@@ -232,9 +232,12 @@ to use. Only `--collection`, `--policy`, `--force` and `--json` go with it.
   create them with `maruvan project new URL --strategy ID`.
 - A link that cannot be detected, or whose file exists without `--force`, is listed under
   `failed`.
+- With `--scope page`, every link is saved as what is at its address, for example for the
+  [sources of a text](../guides/automation-and-agents.md#save-the-sources-of-a-text). A link
+  to a whole channel or folder is then listed under `failed`.
 
 With `--json`, the result is `exit_code`, `created` (`input`, `line`, `path`, `name`,
-`strategy`, `problems`), `ambiguous` (`input`, `line`, `normalized_url`, `message`,
+`title`, `url`, `scope`, `strategy`, `problems`), `ambiguous` (`input`, `line`, `normalized_url`, `message`,
 `candidates`) and `failed` (`input`, `line`, `error`, `exit_code`). The exit code is 0
 when every link got a valid file. Otherwise it is the code all problems share: 2 for a
 choice or a bad link, 5 for an invalid file, 6 for an existing file, 7 or 8 for a blocked
@@ -1005,14 +1008,15 @@ check that the package they get is the one cited (FR-CLI-10).
 maruvan cite example-org
 maruvan cite cap_01JDX0A1B2C3D4E5F6G7H8J9KM --format bibtex
 maruvan cite example-org example-news --format csl-json > sources.json
+maruvan cite --collection my-article
 ```
 
 | Argument or option | Meaning |
 |---|---|
-| `CAPTURE...` | One or more capture ids, project names (their latest capture) or paths |
+| `CAPTURE...` | Capture ids, project names (their latest capture) or paths. Without them, `--collection` cites the latest capture of every project of the collection |
 | `--format FORMAT` | `text` (one line per capture, the default), `bibtex` (`@misc` entries keyed by the capture id, with `url` and `urldate` for biblatex) or `csl-json` (one array for Zotero, Pandoc and other reference managers) |
 | `--storage DIR`, `--collection NAME` | Where to look |
-| `--json` | `citations`: for each capture `capture_id`, `path`, `title`, `url`, `captured_at`, `status`, `manifest_sha256` and all three formats (`text`, `bibtex`, `csl`) |
+| `--json` | `citations`: for each capture `capture_id`, `project`, `path`, `title`, `url`, `captured_at`, `status`, `manifest_sha256` and all three formats (`text`, `bibtex`, `csl`). `missing`: the projects of the collection without a finished capture (`project`, `url`) |
 
 A text line looks like this:
 
@@ -1024,7 +1028,8 @@ The title is the project title. "Archived by" names the operator of the manifest
 there is one. A capture that is not complete says `(partial capture)` or
 `(failed capture)`. A local import has no address. In CSL-JSON, the capture date is
 `accessed`, the operator is `archive` and the capture id is `archive_location`. Only
-finished captures are cited.
+finished captures are cited. When a project of a cited collection has none yet, the command
+names it on stderr and exits with code 3.
 
 ## maruvan annotations add
 

@@ -17,6 +17,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
+from .detect import page_candidate
 from .errors import UsageError
 from .exitcodes import ExitCode, combine
 from .linklists import Link
@@ -130,15 +131,24 @@ def choose(
     Several strategies and no policy that picks one: ``ask`` lets the user choose in the
     terminal (FR-CLI-12); without it, or when the user chooses none, it is a usage error
     with the list (FR-CLI-02).
+
+    The scope ``page`` is what the address itself shows, never the site around it: see
+    :func:`_at_address`.
     """
     candidates = [
         c
-        for c in detection["candidates"]
-        if (scope is None or c["scope"] == scope)
+        for c in (_at_address(detection) if scope == "page" else detection["candidates"])
+        if (scope is None or scope == "page" or c["scope"] == scope)
         and (resource_type is None or c["resource_type"] == resource_type)
     ]
     if not candidates:
         message = f"nothing matching was detected at {detection['normalized_url']}"
+        if scope == "page" and detection["candidates"]:
+            whole = detection["candidates"][0]
+            message = (
+                f"{detection['normalized_url']} is not one page but a whole "
+                f"{whole['scope']} ({whole['resource_type']}): save it as a project of its own"
+            )
         problem = detection.get("tls_problem")
         if problem and detection.get("tls_verify") is not False:
             message += (
@@ -178,6 +188,29 @@ def choose(
     raise UsageError(
         f"no installed strategy can save {detection['normalized_url']}; detected: {detected}"
     )
+
+
+def _at_address(detection: dict[str, Any]) -> list[dict[str, Any]]:
+    """The page, file or post at the address of the link (FR-AGT-09).
+
+    The home page of a site is found as the site, and a post of a messenger has no strategy
+    of its own: both are saved as a web page. A channel or a folder is not a page, and only
+    the user can say that all of it is wanted.
+    """
+    found: list[dict[str, Any]] = detection["candidates"]
+    own = [c for c in found if c["scope"] in ("page", "file", "post")]
+    if any(c["strategies"] for c in own):
+        return own
+    around = next((c for c in found if c["scope"] in ("post", "site")), None)
+    if around is None:
+        return own
+    address = (
+        around["canonical_url"]
+        if around["scope"] == "post"
+        else detection.get("final_url") or detection["normalized_url"]
+    )
+    language = detection.get("language") or locale_language()
+    return [page_candidate(address, around.get("title"), language)]
 
 
 def _warc_only(detection: dict[str, Any], candidates: list[dict[str, Any]]) -> Choice:
@@ -395,6 +428,7 @@ def draft_projects(
     strategies: Mapping[str, type[Strategy]],
     *,
     policy: Policy = None,
+    scope: str | None = None,
     collection: str | None = None,
     force: bool = False,
     language: str | None = None,
@@ -416,7 +450,7 @@ def draft_projects(
             )
             continue
         try:
-            choice = choose(detection, policy=policy, ask=ask)
+            choice = choose(detection, scope=scope, policy=policy, ask=ask)
         except AmbiguousChoice as exc:
             batch.ambiguous.append(
                 {
@@ -475,6 +509,9 @@ def draft_projects(
                 **where,
                 "path": str(path),
                 "name": name,
+                "title": draft_texts(choice.candidate, title=link.title)[0],
+                "url": choice.candidate["canonical_url"],
+                "scope": choice.candidate["scope"],
                 "strategy": choice.strategy_id,
                 "problems": [p.to_dict() for p in problems],
             }
