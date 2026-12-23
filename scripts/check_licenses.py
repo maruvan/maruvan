@@ -1,7 +1,7 @@
 """Check the licenses of the runtime dependencies against ADR-0001 (NFR-LIC-02, NFR-LIC-03).
 
 The script walks the dependencies of the installed `maruvan` distribution with its extras
-`browser`, `telegram` and `mcp`, reads the license of every package from its metadata
+`browser`, `telegram`, `mcp` and `view`, reads the license of every package from its metadata
 (License-Expression, then License, then the license classifiers), turns it into an SPDX
 expression and checks it against the allow-list of ADR-0001. Environment markers are
 evaluated for Linux, macOS and Windows and the supported Python versions, so the result
@@ -33,7 +33,7 @@ from packaging.utils import NormalizedName, canonicalize_name
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "packages" / "maruvan-cli" / "THIRD_PARTY_LICENSES"
 ROOT_DISTRIBUTION = "maruvan"
-EXTRAS = ("browser", "telegram", "mcp")
+EXTRAS = ("browser", "telegram", "mcp", "view")
 OWN = frozenset({"maruvan", "maruvan-core", "maruvan-schemas", "maruvan-strategies"})
 
 # ADR-0001, decision 3: licenses of dependencies imported or linked by Maruvan code;
@@ -54,6 +54,11 @@ ALLOWED = frozenset(
         "MPL-2.0",
     }
 )
+
+# ADR-0001, decision 5, and ADR-0038: components under the AGPL that Maruvan ships unmodified
+# in a package of their own and does not import. A component is allowed by name, with this
+# license; its license, its source and its checksums are checked by tests/test_packaging.py.
+COMPONENTS: dict[str, str] = {"maruvan-replay": "AGPL-3.0-or-later"}
 
 # Licenses checked by hand, used before the metadata: packages whose metadata is ambiguous
 # ("BSD License") and packages not installed on every platform. The dependencies of a
@@ -128,9 +133,13 @@ Third-party software used by Maruvan
 ====================================
 
 Installing the maruvan package also installs the Python packages listed below; the
-extras `browser`, `telegram` and `mcp` add the packages marked with their name. Each package is
-distributed under its own license, named here as an SPDX expression; the license texts
-come with the packages. Maruvan's own code is licensed under MIT OR Apache-2.0.
+extras `browser`, `telegram`, `mcp` and `view` add the packages marked with their name. Each
+package is distributed under its own license, named here as an SPDX expression; the license
+texts come with the packages. Maruvan's own code is licensed under MIT OR Apache-2.0.
+
+maruvan-replay holds ReplayWeb.page and wabac.js of Webrecorder, unmodified. Maruvan sends
+these files to the browser and does not import them; the package has their license and names
+the source of the exact versions.
 
 External programs that Maruvan runs as separate processes (readpst, wparc, ydiskarc) and
 the browsers it drives are not part of the packages: users install them, each under its
@@ -371,7 +380,8 @@ def collect() -> list[Package]:
         except LicenseError as error:
             packages.append(Package(name, None, str(error), tuple(notes)))
             continue
-        problem = None if is_allowed(expression) else "not on the allow-list of ADR-0001"
+        allowed = is_allowed(expression) or COMPONENTS.get(name) == expression
+        problem = None if allowed else "not on the allow-list of ADR-0001"
         packages.append(Package(name, expression, problem, tuple(notes)))
     return packages
 

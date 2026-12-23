@@ -1,4 +1,4 @@
-# Export
+# View and export
 
 [Русская версия](../ru/guides/export.md)
 
@@ -14,6 +14,35 @@ browser.
 | `jsonl` | `.jsonl` | The normalized entities, one JSON object per line | Analysis, search, import into other tools |
 | `csv` | `.csv` | The normalized entities, one row per entity | Spreadsheets, quick analysis |
 | `html` | a folder, or `.zip` | A static HTML view of the entities with local copies of media and files | Reading the archive in a browser, without Maruvan and without network |
+
+## View a capture
+
+`maruvan view` opens a capture in your browser, without a network and without an export
+(since 0.3):
+
+```bash
+maruvan view example-news
+```
+
+A saved website opens as a site in ReplayWeb.page: links lead to the saved pages, and the
+**Pages** button lists all of them, with a search by address and title. This needs the `view`
+extra, see [installation](../getting-started/installation.md#optional-replaying-saved-websites).
+Channels, mail, wikis and folders open as the [static HTML view](#static-html-view), and need
+nothing. `--static` shows a website that way too, `--replay` the web copy of a channel.
+
+The view works until you press Ctrl+C. It is only for this computer, but anyone on it who has
+the address can see the capture while the command runs. The capture is not changed.
+
+Saved pages can hold scripts of anyone, so they run apart from everything else: on an address
+of their own, in a frame that cannot leave the page, and without requests to other hosts.
+Two things to know:
+
+- A page written to attack this view could still send the contents of the same capture out
+  over WebRTC, which browsers do not let a page policy forbid. It cannot reach your other
+  captures or anything of Maruvan.
+- The browser keeps a cache of what you viewed after the command stops. To leave nothing
+  behind, open the address of `maruvan view --no-open` in a private window (not in Firefox:
+  its private windows cannot replay sites).
 
 ## Choose the capture
 
@@ -57,8 +86,8 @@ only zips it; WARC files and indexes are stored uncompressed inside the ZIP, as 
 requires. For other captures the command stops: they have no web part.
 
 To view it, open the file in [ReplayWeb.page](https://replayweb.page): the site opens as it
-was, offline, in your browser. A local viewer, `maruvan view`, is **Planned (0.3)**; see the
-[roadmap](../roadmap.md).
+was, offline, in your browser. To look at it on this computer no export is needed: see
+[View a capture](#view-a-capture).
 
 To check the file, use py-wacz, the reference validator:
 

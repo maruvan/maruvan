@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib.util
 import json
 import re
@@ -28,8 +29,11 @@ PACKAGES = {
     "maruvan-schemas": ROOT / "schemas",
     "maruvan-core": ROOT / "packages" / "maruvan-core",
     "maruvan-strategies": ROOT / "packages" / "maruvan-strategies",
+    "maruvan-replay": ROOT / "packages" / "maruvan-replay",
     "maruvan": ROOT / "packages" / "maruvan-cli",
 }
+OWN_CODE = [name for name in PACKAGES if name != "maruvan-replay"]
+"""The packages with code of Maruvan. ``maruvan-replay`` has only ReplayWeb.page (ADR-0038)."""
 MODULES = {
     "maruvan_schemas": "maruvan-schemas",
     "maruvan_core": "maruvan-core",
@@ -105,7 +109,7 @@ def test_ac_01_internal_dependencies_are_pinned(name: str) -> None:
 # --- metadata and license files ----------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", PACKAGES)
+@pytest.mark.parametrize("name", OWN_CODE)
 def test_nfr_lic_01_license_and_files(name: str) -> None:
     project = pyproject(name)
     assert project["license"] == "MIT OR Apache-2.0"
@@ -122,6 +126,33 @@ def test_nfr_lic_01_bundled_licenses_are_declared() -> None:
     strategies = pyproject("maruvan-strategies")["license-files"]
     assert "src/maruvan_strategies/ignore_sets/LICENSE-grab-site" in strategies
     assert "THIRD_PARTY_LICENSES" in pyproject("maruvan")["license-files"]
+
+
+def test_nfr_lic_04_replayweb_page_is_a_component_of_its_own() -> None:
+    """ADR-0001, ADR-0038: unmodified, with its license and the source of these versions, in
+    a package that no other one needs or imports."""
+    project = pyproject("maruvan-replay")
+    assert project["license"] == "AGPL-3.0-or-later" and project["dependencies"] == []
+    folder = PACKAGES["maruvan-replay"] / "src" / "maruvan_replay"
+    assert project["license-files"] == ["src/maruvan_replay/LICENSE"]
+    about = json.loads((folder / "replaywebpage.json").read_text(encoding="utf-8"))
+    assert {p.name for p in folder.iterdir()} == {*about["sha256"], "replaywebpage.json"}
+    for name, digest in about["sha256"].items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest, name
+    readme = (PACKAGES["maruvan-replay"] / "README.md").read_text(encoding="utf-8")
+    for part in (about, about["wabac.js"]):
+        assert part["license"] == "AGPL-3.0-or-later" and part["version"] in readme
+        assert re.fullmatch(r"https://github\.com/webrecorder/.+/tree/[0-9a-f]{40}", part["source"])
+        assert part["source"] in readme
+    assert (
+        f"wabac.js {about['wabac.js']['version']}".encode() in (folder / "sw.js").read_bytes()[:300]
+    )
+    for name in OWN_CODE:
+        required = pyproject(name).get("dependencies", [])
+        assert not [line for line in required if line.startswith("maruvan-replay")]
+        for path in (PACKAGES[name] / "src").rglob("*.py"):
+            code = path.read_text(encoding="utf-8")
+            assert not re.search(r"^\s*(import|from) maruvan_replay", code, re.MULTILINE), path
 
 
 @pytest.mark.parametrize("name", PACKAGES)

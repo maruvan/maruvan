@@ -49,7 +49,7 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
 
-- `mypy` runs in strict mode on all four packages (see `[tool.mypy]` in `pyproject.toml`).
+- `mypy` runs in strict mode on the four packages with code (see `[tool.mypy]` in `pyproject.toml`).
 - `ruff` checks the code, the tests and `scripts/`. It is not run on `docs/`.
 - Line length is 100.
 

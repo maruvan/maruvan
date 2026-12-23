@@ -34,7 +34,7 @@
   и то, как секреты не попадают в архивы.
 - [Прерванные и большие снимки](large-captures.md) — продолжение, ограничения, очередь
   обхода, куда попадают большие файлы.
-- [Экспорт](export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, статический просмотр в HTML.
+- [Просмотр и экспорт](export.md) — `maruvan view`, WACZ, BagIt ZIP, JSON Lines, CSV, статический просмотр в HTML.
 - [Автоматизация и ИИ-агенты](automation-and-agents.md) — cron, CI, вывод JSON, коды
   выхода, агенты.
 - [Подключение Maruvan к ИИ-агентам](ai-agents.md) — скилл, MCP-сервер и плагин в Claude

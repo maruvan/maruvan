@@ -99,8 +99,11 @@ session = HttpSession(user_agent="test", transport=httpx.MockTransport(handler),
 - **Держите фикстуры валидными.** Примеры в `tests/fixtures/` проверяются по схемам
   в `tests/test_schemas.py`. Когда меняется схема, обновите примеры.
 - **Тесты браузера сами себя пропускают**, когда Playwright не может запустить
-  установленный Chrome, Edge или Chromium (`pytest.mark.skipif` в
-  `tests/test_web_page_browser.py`). Они не скачивают браузер.
+  установленный Chrome, Edge или Chromium (`browser_available()` из
+  `tests/browser_fixture.py`). Они не скачивают браузер.
+- **Просмотр враждебной страницы** (AC-21) — `tests/test_view.py`: сохранённая страница
+  пробует все дороги к странице Maruvan и к чужому хосту, и тот не должен увидеть ни одного
+  соединения. Если вы узнали о новой дороге наружу, добавьте её в `WAYS_OUT`.
 - **Внешние инструменты подделаны.** Тесты никогда не запускают настоящие `readpst`,
   `wparc` или `ydiskarc`: они используют поддельные инструменты (`tests/tool_fixture.py`,
   `tests/mail_fixture.py`, `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`).

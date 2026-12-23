@@ -138,6 +138,9 @@ windows-1251, фильтры по типу файла, обрыв бесконе
 
 ### Экспорт и просмотр без сети
 
+`maruvan view` открывает снимок в браузере без сети (в `main`, для 0.3): сохранённый сайт — как
+сайт, со списком страниц и поиском по нему, остальное — как статический HTML-просмотр.
+
 `maruvan export` превращает снимок в:
 
 - файл **WACZ** с веб-частью (проходит `wacz validate` и открывается в ReplayWeb.page);
@@ -300,4 +303,6 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy
 Maruvan распространяется под двойной лицензией `MIT OR Apache-2.0`: см.
 [LICENSE-MIT](LICENSE-MIT) и [LICENSE-APACHE](LICENSE-APACHE). Инструменты с копилефтной
 лицензией используются только как отдельные программы
-([ADR-0001](docs/adr/0001-license.md)).
+([ADR-0001](docs/adr/0001-license.md)). Необязательный пакет `maruvan-replay` содержит
+[ReplayWeb.page](https://github.com/webrecorder/replayweb.page) без изменений, под
+AGPL-3.0-or-later ([ADR-0038](docs/adr/0038-local-view.md)).

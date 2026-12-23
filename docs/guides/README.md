@@ -34,7 +34,7 @@ Pages for every kind of source:
   of archives.
 - [Interrupted and large captures](large-captures.md) — resume, limits, the crawl queue,
   where big files go.
-- [Export](export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view.
+- [View and export](export.md) — `maruvan view`, WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view.
 - [Automation and AI agents](automation-and-agents.md) — cron, CI, JSON output, exit codes,
   agents.
 - [Connect Maruvan to AI agents](ai-agents.md) — the skill, the MCP server and the plugin

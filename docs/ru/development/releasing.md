@@ -10,21 +10,22 @@
 
 ## Что выпускается
 
-Четыре пакета выпускаются вместе, с одной версией:
+Пять пакетов выпускаются вместе, с одной версией:
 
 | Пакет | Папка | Содержимое |
 |---|---|---|
 | `maruvan-schemas` | `schemas/` | JSON Schema форматов |
 | `maruvan-core` | `packages/maruvan-core/` | модель данных, формат проекта, API плагинов |
 | `maruvan-strategies` | `packages/maruvan-strategies/` | встроенные стратегии, детекторы, спецификации инструментов |
-| `maruvan` | `packages/maruvan-cli/` | инструмент командной строки; дополнения `browser` и `telegram` |
+| `maruvan-replay` | `packages/maruvan-replay/` | ReplayWeb.page без изменений, под AGPL-3.0-or-later; его ставит дополнение `view` ([ADR-0038](../../adr/0038-local-view.md)) |
+| `maruvan` | `packages/maruvan-cli/` | инструмент командной строки; дополнения `browser`, `telegram`, `mcp` и `view` |
 
 Корневой проект `maruvan-workspace` — рабочее пространство для разработки, он никогда не
 публикуется; `uv build --all-packages` его пропускает.
 
-Версия записана в семи местах, и `tests/test_packaging.py` падает, если они расходятся:
+Версия записана в восьми местах, и `tests/test_packaging.py` падает, если они расходятся:
 
-- `version` в четырёх файлах `pyproject.toml`;
+- `version` в пяти файлах `pyproject.toml`;
 - `__version__` в `packages/maruvan-core/src/maruvan_core/__init__.py`;
 - `metadata.version` скилла агента в `integrations/agent/skill/SKILL.md` (затем скопируйте
   скилл в плагин командой `uv run python scripts/sync_plugin_skill.py`);
@@ -34,10 +35,14 @@
 смешивает пакеты разных релизов. Закрепления меняются вместе с версией; `uv.lock` тоже
 записывает версию, поэтому после повышения версии запустите `uv lock`.
 
-Каждый пакет поставляет `LICENSE-MIT` и `LICENSE-APACHE` (копии файлов из корня
-репозитория) как записи `License-File`; `maruvan-strategies` поставляет ещё и лицензию
+Каждый пакет, кроме `maruvan-replay`, поставляет `LICENSE-MIT` и `LICENSE-APACHE` (копии
+файлов из корня репозитория) как записи `License-File`; `maruvan-strategies` поставляет ещё и лицензию
 наборов игнорирования grab-site, а `maruvan` — `THIRD_PARTY_LICENSES`, список своих
-зависимостей времени выполнения и их лицензий (NFR-LIC-02).
+зависимостей времени выполнения и их лицензий (NFR-LIC-02). `maruvan-replay` поставляет
+лицензию ReplayWeb.page и ссылки на исходный код точных версий. Чтобы взять более новый
+ReplayWeb.page, человек скачивает его архив npm и запускает `scripts/vendor_replay.py`, где
+описано, как это сделать; затем обновите версии в README пакета и запустите тесты
+`tests/test_view.py` с браузером (AC-21).
 
 ## Решения владельца
 
@@ -47,7 +52,9 @@
   закрытым, сначала поменяйте эти URL.
 - **Проекты на PyPI.** Имена `maruvan`, `maruvan-core`, `maruvan-strategies`
   и `maruvan-schemas` зарегистрированы 2026-12-06 загрузкой версии 0.1.1. Загружайте
-  с отдельным токеном на каждый проект, а не с токеном на весь аккаунт. Доверенная
+  с отдельным токеном на каждый проект, а не с токеном на весь аккаунт. Проект
+  `maruvan-replay` появился в 0.3, его регистрирует первая загрузка, и токен другого проекта
+  для неё не подходит. Доверенная
   публикация (trusted publishing) из GitHub Actions невозможна, пока Actions выключены для
   аккаунта.
 
@@ -55,7 +62,7 @@
 
 Выполните эти шаги в одном пул-реквесте от `main`.
 
-1. Задайте новую версию, например `0.1.1`, в семи местах, перечисленных выше, затем
+1. Задайте новую версию, например `0.1.1`, в восьми местах, перечисленных выше, затем
    обновите lock-файл:
 
    ```bash
@@ -134,7 +141,7 @@
    rm -rf dist && uv build --all-packages -o dist
    ```
 
-   В папке восемь файлов: wheel и архив исходного кода каждого пакета. Проверьте, что
+   В папке десять файлов: wheel и архив исходного кода каждого пакета. Проверьте, что
    PyPI примет метаданные и отрисует README:
 
    ```bash
@@ -160,7 +167,7 @@
    дополнения разрешаются, но не устанавливать их:
 
    ```bash
-   uv pip install --dry-run --python /tmp/maruvan-release "maruvan[browser,telegram] @ file://$PWD/dist/maruvan-0.1.1-py3-none-any.whl" dist/maruvan_*.whl
+   uv pip install --dry-run --python /tmp/maruvan-release "maruvan[browser,telegram,mcp,view] @ file://$PWD/dist/maruvan-0.1.1-py3-none-any.whl" dist/maruvan_*.whl
    ```
 
 9. Влейте пул-реквест.
@@ -200,6 +207,10 @@
 
    ```bash
    uv publish dist/maruvan_strategies-*
+   ```
+
+   ```bash
+   uv publish dist/maruvan_replay-*
    ```
 
    ```bash

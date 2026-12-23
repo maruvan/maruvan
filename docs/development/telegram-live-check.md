@@ -33,7 +33,7 @@ tests with the simulated client cover it (step 5).
   uv tool install "maruvan[telegram]"
   ```
 
-  Or from a checkout of `main`. The root project installs the four packages from their
+  Or from a checkout of `main`. The root project installs the five packages from their
   folders; Telethon is added by hand:
 
   ```bash

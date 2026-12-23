@@ -896,6 +896,31 @@ Before exporting a capture made with credentials, or an import of a personal arc
 (`import.mail`, `import.google.takeout`), the command warns that it may contain personal
 data of other people. What each format holds: [Export](../guides/export.md).
 
+## maruvan view
+
+Look at a capture in your browser, without a network. New in 0.3
+
+```bash
+maruvan view example-org
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGET` | Capture id, project name (its latest capture) or a path |
+| `--open` / `--no-open` | Open the address in the default browser (the default), or only print it |
+| `--replay` / `--static` | Show the web copy, or the entities as in `maruvan export --format html`. By default a website is replayed, and everything else is shown as entities |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | One line when the view is ready: `url`, `capture`, `mode` (`replay` or `static`), `opened`, `pid` |
+
+The command serves the capture on `127.0.0.1` until Ctrl+C and only reads it. The address has
+a secret that is new in every run: whoever has the address can see the capture while the
+command runs. Replaying a website needs the `view` extra (see
+[installation](../getting-started/installation.md#optional-replaying-saved-websites)). How it
+works and what it keeps saved pages from: [View a capture](../guides/export.md#view-a-capture).
+
+Exit codes: 0 after Ctrl+C, 2 when the target is not found or has no web copy for `--replay`,
+4 when a website needs the `view` extra, 8 when the storage is away.
+
 ## maruvan import
 
 Bring captures of another computer into the storage. New in 0.2
@@ -1424,5 +1449,5 @@ maruvan auth logout browser_profile:work
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
 describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
 
-- **Planned (0.3):** `serve`, the interface in the browser, and `view`.
+- **Planned (0.3):** `serve`, the interface in the browser.
 - **Planned (0.5):** the scheduler.

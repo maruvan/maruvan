@@ -13,6 +13,8 @@ URLs and ``extra`` pass through the secret masking of the recorder (FR-REC-02).
 
 Entities go through a temporary SQLite file next to the output, so a mailbox with a
 million messages does not have to fit in memory.
+
+:class:`LiveView` makes the same pages one by one, when ``maruvan view`` asks for them.
 """
 
 from __future__ import annotations
@@ -21,9 +23,11 @@ import html
 import json
 import mimetypes
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
+import threading
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -73,6 +77,7 @@ SLUGS = {
     "other": "other",
 }
 MAX_HEADER_CARDS = 20
+EXTERNAL_LINK = re.compile(r'<a (?=[^<>]*href="(?:https?:|mailto:|//))', re.IGNORECASE)
 GENERIC_MIME = ("", "application/octet-stream", "binary/octet-stream")
 COMPRESSED_SUFFIXES = frozenset(
     {
@@ -234,9 +239,51 @@ def export_view(
     return view.result(output)
 
 
+class LiveView:
+    """The view of ``maruvan view`` (FR-EXP-11): a page is made when it is asked for, and
+    files are read from the package, so that nothing is copied and a large capture opens as
+    soon as its entities are read. Links to originals open in a new tab."""
+
+    def __init__(self, capture: Path, workdir: Path) -> None:
+        self._view = _View(capture, workdir, True, PAGE_SIZE, TABLE_PAGE_SIZE, live=True)
+        self._lock = threading.Lock()
+        """Requests come from several threads, and they share one SQLite connection."""
+        try:
+            self._view.load()
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        with self._lock:
+            self._view.__exit__()
+
+    def page(self, name: str) -> str | None:
+        """An HTML page of the view by its file name."""
+        with self._lock:
+            return self._view.page(name)
+
+    def file(self, path: str) -> tuple[Path, str] | None:
+        """The file of the package behind a link of the view (``data/…``) and its type."""
+        if path not in self._view.linked:
+            return None
+        source = self._view.source(path)
+        if source is None:
+            return None
+        with self._lock:
+            return source, self._view.mime(path)
+
+
 class _View:
     def __init__(
-        self, capture: Path, workdir: Path, files: bool, page_size: int, table_page_size: int
+        self,
+        capture: Path,
+        workdir: Path,
+        files: bool,
+        page_size: int,
+        table_page_size: int,
+        *,
+        live: bool = False,
     ) -> None:
         self.capture = capture
         self.root = capture.resolve()
@@ -246,7 +293,8 @@ class _View:
         self.project = stored_project(capture)
         self.warnings = personal_data_warnings(capture)
         self._tmp = tempfile.TemporaryDirectory(prefix=".maruvan-view-", dir=workdir)
-        self.db = sqlite3.connect(Path(self._tmp.name) / "view.sqlite")
+        self.db = sqlite3.connect(Path(self._tmp.name) / "view.sqlite", check_same_thread=not live)
+        self.live = live
         self.sections: dict[str, _Section] = {}
         self.kinds: dict[str, int] = {}
         self.entities = 0
@@ -265,7 +313,7 @@ class _View:
 
     # -- loading -----------------------------------------------------------------------------
 
-    def _load(self) -> None:
+    def load(self) -> None:
         db = self.db
         db.execute(
             "CREATE TABLE entities (seq INTEGER PRIMARY KEY, id TEXT, kind TEXT, section TEXT, "
@@ -302,9 +350,11 @@ class _View:
                 self.sections[key] = _Section(key, count, -(-count // size))
                 self._paginate(key, size)
         db.execute("CREATE INDEX entities_page ON entities (section, page, sort_key, seq)")
+        if self.live:
+            db.execute("CREATE INDEX entities_path ON entities (path) WHERE path IS NOT NULL")
         if self.files:
             for (path,) in db.execute("SELECT DISTINCT path FROM entities WHERE path IS NOT NULL"):
-                if self._source(path) is not None:
+                if self.source(path) is not None:
                     self.linked.add(path)
 
     def _row(self, entity: dict[str, Any]) -> tuple[Any, ...]:
@@ -343,7 +393,7 @@ class _View:
             ((n // size + 1, seq) for n, seq in enumerate(seqs)),
         )
 
-    def _source(self, path: str) -> Path | None:
+    def source(self, path: str) -> Path | None:
         """The file in the package for ``file.path``, or None if it is missing or unsafe."""
         pure = PurePosixPath(path)
         if pure.is_absolute() or "\\" in path or ".." in pure.parts or pure.parts[:1] != ("data",):
@@ -360,7 +410,7 @@ class _View:
     # -- writing -----------------------------------------------------------------------------
 
     def write(self, sink: _Sink) -> None:
-        self._load()
+        self.load()
         sink.write_text("index.html", self._index())
         self.pages = 1
         for section in self.sections.values():
@@ -368,10 +418,28 @@ class _View:
                 sink.write_text(section.page_name(page), self._page(section, page))
                 self.pages += 1
         for path in sorted(self.linked):
-            source = self._source(path)
+            source = self.source(path)
             if source is not None:
                 sink.copy(path, source)
         sink.write_text(VIEW_MARKER, json.dumps(self._marker(), ensure_ascii=False, indent=2))
+
+    def page(self, name: str) -> str | None:
+        """A page by its file name: the first one, or a page of a section."""
+        if name == "index.html":
+            return self._index()
+        slug, _, number = name.removesuffix(".html").rpartition("-")
+        for section in self.sections.values():
+            if SLUGS[section.key] == slug and number.isdecimal():
+                page = int(number)
+                if name == section.page_name(page) and 1 <= page <= section.pages:
+                    return self._page(section, page)
+        return None
+
+    def mime(self, path: str) -> str:
+        """The type of a file, as the entity that has it says."""
+        row = self.db.execute("SELECT data FROM entities WHERE path = ? LIMIT 1", (path,))
+        found = row.fetchone()
+        return _mime(json.loads(found[0])["file"]) if found is not None else ""
 
     def _marker(self) -> dict[str, Any]:
         return {
@@ -392,6 +460,10 @@ class _View:
         return str(project.get("title") or project.get("name") or "Maruvan capture")
 
     def _document(self, title: str, body: str) -> str:
+        if self.live:
+            # the frame may show nothing but this view: every link out of it needs a tab.
+            # content_html comes from our sanitizer, which writes links in this one form
+            body = EXTERNAL_LINK.sub('<a target="_blank" ', body)
         return (
             "<!DOCTYPE html>\n"
             '<html lang="und">\n<head>\n<meta charset="utf-8">\n'

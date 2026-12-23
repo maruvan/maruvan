@@ -17,6 +17,7 @@ flowchart TB
     CLI --> STR["maruvan-strategies<br/>(packages/maruvan-strategies)"]
     STR --> CORE
     CORE --> SCH["maruvan-schemas<br/>(schemas)"]
+    CORE -. файлы для браузера .-> RPL["maruvan-replay<br/>(packages/maruvan-replay)"]
     PLG["third-party plugins"] -. entry points .-> CORE
     STR -. entry points .-> CORE
 ```
@@ -27,9 +28,10 @@ flowchart TB
 | `maruvan-core` | `packages/maruvan-core/` | Модель данных, формат проекта, распознавание, модуль запуска, хранилище, пакет снимка, запись WARC и WACZ, HTTP-слой, учётные данные, события, API плагинов. Без стратегий и без CLI. |
 | `maruvan-strategies` | `packages/maruvan-strategies/` | Встроенные стратегии и детекторы, зарегистрированные через точки входа, как любой плагин. Необязательное дополнение `browser` добавляет Playwright для `web.page.browser`. |
 | `maruvan` | `packages/maruvan-cli/` | Команда `maruvan` (Typer). Тонкий слой над ядром: разбирает аргументы, печатает результаты и события, переводит ошибки в коды выхода. Модуль `mcp` этого пакета — MCP-сервер `maruvan mcp` с необязательным дополнением `mcp` ([ADR-0028](../../adr/0028-mcp-server.md)); он запускает снимки процессами `maruvan run`. |
+| `maruvan-replay` | `packages/maruvan-replay/` | ReplayWeb.page и его сервис-воркер без изменений, под AGPL-3.0-or-later. Кода на Python нет: `maruvan_core.viewer` находит папку и отдаёт файлы браузеру, никто её не импортирует. Пакет ставит дополнение `view` пакета `maruvan` ([ADR-0038](../../adr/0038-local-view.md)). |
 
 Корень рабочего пространства (`pyproject.toml`) не публикуется. `pip install .` из рабочей
-копии ставит все четыре пакета.
+копии ставит все пять пакетов.
 
 Вне пакетов, в `integrations/agent/`, лежат скилл агента (`skill/`: `SKILL.md`, заметки по
 видам ресурсов, примеры) и его тестовые запросы (`evals/evals.yaml`). Скилл управляет CLI

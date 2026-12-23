@@ -44,6 +44,7 @@ dependencies = [
 browser = ["maruvan-strategies[browser]==0.3.0.dev0"]
 telegram = ["maruvan-strategies[telegram]==0.3.0.dev0"]
 mcp = ["mcp>=2.3,<3", "anyio>=4.9", "uvicorn>=0.31.1"]
+view = ["maruvan-replay==0.3.0.dev0"]
 
 [project.scripts]
 maruvan = "maruvan_cli.app:main"

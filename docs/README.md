@@ -48,7 +48,7 @@ project file, the options that matter and what ends up in the package.
   TLS client certificates, WordPress application passwords, API keys
 - [Interrupted and large captures](guides/large-captures.md) — resume, limits, the crawl
   queue, where big files go
-- [Export](guides/export.md) — WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view
+- [View and export](guides/export.md) — `maruvan view`, WACZ, BagIt ZIP, JSON Lines, CSV, a static HTML view
 - [Automation and AI agents](guides/automation-and-agents.md) — cron, CI, JSON output,
   exit codes, the agent skill
 - [Connect Maruvan to AI agents](guides/ai-agents.md) — the skill, the MCP server and the

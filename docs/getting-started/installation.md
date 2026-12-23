@@ -32,7 +32,8 @@ Add the extras for browser recording and Telegram with an account when you need 
 uv tool install "maruvan[browser,telegram]"
 ```
 
-The `mcp` extra adds the [MCP server](../reference/mcp.md) for AI agents (since 0.2).
+The `mcp` extra adds the [MCP server](../reference/mcp.md) for AI agents (since 0.2), the
+`view` extra [replays saved websites](#optional-replaying-saved-websites) (since 0.3).
 
 Check that it works:
 
@@ -114,6 +115,20 @@ python -m playwright install chromium
 ```
 
 In a `uv sync` checkout Playwright is already installed as a development dependency.
+
+## Optional: replaying saved websites
+
+`maruvan view` shows a saved website as a site with
+[ReplayWeb.page](https://replayweb.page) (since 0.3). Install it with the `view` extra:
+
+```bash
+uv tool install "maruvan[view]"
+```
+
+The extra adds the package `maruvan-replay`: ReplayWeb.page as its authors publish it, under
+the AGPL-3.0-or-later. The other packages of Maruvan stay under MIT OR Apache-2.0. Other
+captures open in `maruvan view` without the extra. In a `uv sync` checkout it is already
+installed.
 
 ## Optional: Telegram with an account
 

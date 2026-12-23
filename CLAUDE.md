@@ -15,6 +15,10 @@ not build one of a later release, and do not start GUI work, unless asked.
 
 ## Layout
 
+- `packages/maruvan-replay/` — ReplayWeb.page under AGPL-3.0-or-later (ADR-0038): unmodified
+  files, `replaywebpage.json` with versions, sources and checksums, no Python code. Never edit
+  or import it; `scripts/vendor_replay.py` takes a newer release. The extra `maruvan[view]`
+  installs it.
 - `schemas/` — package `maruvan-schemas`: JSON Schemas (public contracts).
 - `packages/maruvan-core/` — data model, project format, plugin API, describe, `cite.py`
   (citation lines of captures, FR-CLI-10), and `search.py`: the search index (ADR-0030),
@@ -294,6 +298,14 @@ Export (`export.py`): WACZ, BagIt ZIP, entities as JSONL and CSV (`CSV_COLUMNS`)
 static HTML view in `view.py` (FR-EXP-05): pages from the entities through a temporary SQLite
 file, media copied under `data/` with package paths, no scripts and a CSP against requests.
 `personal_data_warnings` (FR-EXP-08) is shown before every export and in the view.
+View (`viewer/`, FR-EXP-11, ADR-0038): `maruvan view` starts two servers of the standard library
+on 127.0.0.1 (`server.py`: `Host`, `Origin`, a secret in the path, ranges, one CSP on every
+answer). `ReplayServer` is the origin of the saved content: `wacz.py` gives `data/web` as a WACZ
+made on the fly (`VirtualWacz`; a large index in blocks and extra pages in a temporary folder),
+and `worker.js` loads the unmodified wabac.js and adds the CSP to what it answers, because saved
+pages share its origin. Other captures go through `LiveView` of `view.py`, page by page.
+`ShellServer` is the page around it (`shell.js`, `shell.css`, `texts.py` in ru and en) and never
+gets saved HTML. `tests/test_view.py` attacks it in a real browser (AC-21).
 Tests use a local HTTP server (`tests/http_server.py`) or `httpx.MockTransport`; never hit real
 sites in tests.
 

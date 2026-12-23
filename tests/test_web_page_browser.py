@@ -6,7 +6,6 @@ without them they are skipped.
 
 from __future__ import annotations
 
-import asyncio
 import gzip
 import io
 import json
@@ -22,13 +21,13 @@ from jsonschema import Draft202012Validator
 from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
+from browser_fixture import browser_available
 from http_server import serve
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.normalize import normalize_capture
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.registry import discover_normalizers
 from maruvan_core.runner import RunRequest, RunResult, run_project
-from maruvan_strategies import browser as browsers
 from maruvan_strategies.web_page_browser import PAGES, WebPageBrowser, WebPageBrowserOptions
 from maruvan_strategies.web_site_http import WebSiteHttp
 
@@ -37,22 +36,7 @@ pytest.importorskip("playwright")
 FAST = "network:\n  per_host_rps: 1000\n"
 
 
-def _browser_available() -> bool:
-    from playwright.async_api import async_playwright
-
-    async def probe() -> bool:
-        async with async_playwright() as playwright:
-            try:
-                browser, _ = await browsers.launch(playwright, "auto", headless=True, proxy=None)
-            except browsers.BrowserMissing:
-                return False
-            await browser.close()
-            return True
-
-    return asyncio.run(probe())
-
-
-pytestmark = pytest.mark.skipif(not _browser_available(), reason="no browser for Playwright")
+pytestmark = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
 
 
 @pytest.fixture(scope="module")

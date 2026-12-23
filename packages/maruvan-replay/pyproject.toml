@@ -1,0 +1,43 @@
+[project]
+name = "maruvan-replay"
+version = "0.3.0.dev0"
+description = "ReplayWeb.page, unmodified, for viewing the web captures of Maruvan without a network"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "AGPL-3.0-or-later"
+license-files = ["src/maruvan_replay/LICENSE"]
+authors = [{ name = "Maruvan contributors" }]
+keywords = [
+    "maruvan",
+    "replayweb.page",
+    "web-archiving",
+    "wacz",
+    "warc",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: System :: Archiving",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/maruvan/maruvan"
+Documentation = "https://github.com/maruvan/maruvan/blob/main/docs/README.md"
+Repository = "https://github.com/maruvan/maruvan"
+Issues = "https://github.com/maruvan/maruvan/issues"
+Changelog = "https://github.com/maruvan/maruvan/blob/main/CHANGELOG.md"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maruvan_replay"]
+
+[tool.hatch.build]
+# an editable install finds no Python module here and would leave the folder out of sys.path
+dev-mode-dirs = ["src"]

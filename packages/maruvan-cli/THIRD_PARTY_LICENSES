@@ -2,9 +2,13 @@ Third-party software used by Maruvan
 ====================================
 
 Installing the maruvan package also installs the Python packages listed below; the
-extras `browser`, `telegram` and `mcp` add the packages marked with their name. Each package is
-distributed under its own license, named here as an SPDX expression; the license texts
-come with the packages. Maruvan's own code is licensed under MIT OR Apache-2.0.
+extras `browser`, `telegram`, `mcp` and `view` add the packages marked with their name. Each
+package is distributed under its own license, named here as an SPDX expression; the license
+texts come with the packages. Maruvan's own code is licensed under MIT OR Apache-2.0.
+
+maruvan-replay holds ReplayWeb.page and wabac.js of Webrecorder, unmodified. Maruvan sends
+these files to the browser and does not import them; the package has their license and names
+the source of the exact versions.
 
 External programs that Maruvan runs as separate processes (readpst, wparc, ydiskarc) and
 the browsers it drives are not part of the packages: users install them, each under its
@@ -40,6 +44,7 @@ keyring                    MIT
 mako                       MIT
 markdown-it-py             MIT
 markupsafe                 BSD-3-Clause
+maruvan-replay             AGPL-3.0-or-later           view
 mcp                        MIT                         mcp
 mcp-types                  MIT                         mcp
 mdurl                      MIT

@@ -2,10 +2,23 @@
 
 All notable changes to Maruvan are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
-[PEP 440](https://peps.python.org/pep-0440/). The four packages `maruvan`, `maruvan-core`,
-`maruvan-strategies` and `maruvan-schemas` are released together with one version.
+[PEP 440](https://peps.python.org/pep-0440/). The packages `maruvan`, `maruvan-core`,
+`maruvan-strategies`, `maruvan-schemas` and, since 0.3, `maruvan-replay` are released together
+with one version.
 
 ## [Unreleased]
+
+### Added
+
+- **`maruvan view`** (FR-EXP-11, ADR-0038): opens a capture in the browser, on this computer,
+  without a network and without an export. A saved website is replayed as a site by
+  ReplayWeb.page, straight from the files of the package, so that a site of 100,000 pages opens
+  at once; a list of its pages has a search by address and title. Any other capture opens as the
+  static HTML view, page by page. Saved pages run on an address of their own, in a frame that
+  cannot leave the page, and cannot ask other hosts (NFR-SEC-02, AC-21).
+- **`maruvan-replay`**, a fifth package, holds ReplayWeb.page 2.5.8 as its authors publish it,
+  under AGPL-3.0-or-later. The extra `maruvan[view]` installs it; the other packages stay under
+  MIT OR Apache-2.0 and do not need it.
 
 ### Changed
 

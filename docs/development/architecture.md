@@ -15,6 +15,7 @@ flowchart TB
     CLI --> STR["maruvan-strategies<br/>(packages/maruvan-strategies)"]
     STR --> CORE
     CORE --> SCH["maruvan-schemas<br/>(schemas)"]
+    CORE -. files for the browser .-> RPL["maruvan-replay<br/>(packages/maruvan-replay)"]
     PLG["third-party plugins"] -. entry points .-> CORE
     STR -. entry points .-> CORE
 ```
@@ -25,9 +26,10 @@ flowchart TB
 | `maruvan-core` | `packages/maruvan-core/` | Data model, project format, detection, the runner, storage, the capture package, WARC and WACZ writing, the HTTP layer, credentials, events, the plugin API. No strategies and no CLI. |
 | `maruvan-strategies` | `packages/maruvan-strategies/` | Built-in strategies and detectors, registered through entry points like any plugin. The optional `browser` extra adds Playwright for `web.page.browser`. |
 | `maruvan` | `packages/maruvan-cli/` | The `maruvan` command (Typer). A thin layer over the core: parses arguments, prints results and events, maps errors to exit codes. Its `mcp` module is the MCP server `maruvan mcp` with the optional `mcp` extra ([ADR-0028](../adr/0028-mcp-server.md)); it runs captures as `maruvan run` processes. |
+| `maruvan-replay` | `packages/maruvan-replay/` | ReplayWeb.page and its service worker, unmodified, under AGPL-3.0-or-later. No Python code: `maruvan_core.viewer` finds the folder and sends the files to the browser, nothing imports it. The `view` extra of `maruvan` installs it ([ADR-0038](../adr/0038-local-view.md)). |
 
 The workspace root (`pyproject.toml`) is not published. `pip install .` from a checkout
-installs all four packages.
+installs all five packages.
 
 Outside the packages, `integrations/agent/` holds the agent skill (`skill/`: `SKILL.md`,
 references per kind of resource, examples) and its test requests (`evals/evals.yaml`). The
