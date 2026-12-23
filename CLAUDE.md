@@ -169,6 +169,13 @@ Web captures go to `data/web/` in WACZ layout (`web.py`: SURT, CDXJ, pages, data
 Resume: a capture starts as `<dir>.partial` with `maruvan-resume.json`; a strategy with the
 `resumable` capability keeps its state under `.tmp/` and continues when `ctx.resume` is true.
 WARC files are never appended to after a restart; `repair_warc` cuts a broken tail.
+A kill may come between any two steps (AC-04): `web.site.http` writes what belongs to one
+response in one transaction (`Frontier.batch`). When the strategy is done and the entities are
+written, the runner keeps its `RunOutput` in `maruvan-resume.json` (`_save_output`), and a run
+that finds it only finalizes, also for a strategy that cannot resume. `finalize` removes the
+state after the rename (`clear_state`, `clear_leftovers`), so a folder is finished by its name
+(`package.UNFINISHED`), not by its manifest. `tests/test_crawl_kill.py` kills real runs and
+compares them with the site of `tests/crawl_site.py`.
 A finished capture is never reopened: `continue_partial` of `web.site.http` (FR-JOB-08) makes
 a new capture that copies the WARC files of the latest `partial` one and reads them back
 through the crawl (`warcread.py`, `Crawl._replay`) instead of downloading, then crawls the rest.

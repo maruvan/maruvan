@@ -19,6 +19,11 @@ from typing import Any
 from . import __version__
 
 RESUME_FILE = "maruvan-resume.json"
+TMP_DIR = ".tmp"
+"""The state of the strategy in an unfinished capture; a finished one does not have it."""
+UNFINISHED = (".partial", ".abandoned")
+"""Suffixes of capture folders that are not finished, even when they hold a manifest: the
+manifest is written before the folder gets its final name."""
 REGISTERED_FILE = "registered.jsonl"
 """In ``.tmp/``: what the strategy said about the files it saved, for a resumed capture."""
 TAG_FILES = (
@@ -29,6 +34,8 @@ TAG_FILES = (
     "project.yaml",
     "README.txt",
 )
+TAG_MANIFEST = "tagmanifest-sha256.txt"
+"""The last file of a package: a folder that has it is complete."""
 
 
 @dataclass(frozen=True)
@@ -81,7 +88,7 @@ class PackageWriter:
         self.root.mkdir(parents=True, exist_ok=True)
         self.data = self.root / "data"
         self.data.mkdir(exist_ok=True)
-        self.tmp = self.root / ".tmp"
+        self.tmp = self.root / TMP_DIR
         self.tmp.mkdir(exist_ok=True)
         self._roles: dict[str, _Registration] = {}
         self._formats: list[tuple[str, str]] = []
@@ -94,7 +101,7 @@ class PackageWriter:
         writer.final_dir = writer.root.with_name(writer.root.name.removesuffix(".partial"))
         writer.data = writer.root / "data"
         writer.data.mkdir(exist_ok=True)
-        writer.tmp = writer.root / ".tmp"
+        writer.tmp = writer.root / TMP_DIR
         writer.tmp.mkdir(exist_ok=True)
         writer._roles = _read_registered(writer.tmp / REGISTERED_FILE)
         writer._formats = []
@@ -108,6 +115,9 @@ class PackageWriter:
         fsync_file(temporary)
         os.replace(temporary, target)
         fsync_dir(self.root)
+
+    def read_resume_state(self) -> dict[str, Any]:
+        return read_resume_state(self.root)
 
     def path(self, relpath: str) -> Path:
         """Absolute path for ``data/<relpath>``; parent directories are created."""
@@ -155,11 +165,9 @@ class PackageWriter:
         readme: str,
         bag_info: dict[str, str],
     ) -> Path:
-        # asked before the file goes: it is ours, and no strategy writes beside it
+        # the state of the strategy stays until the capture has its final name: the checksums
+        # of a large one take minutes, and a run that is killed meanwhile is resumed (AC-04)
         companions = is_companion(self.root / f"._{RESUME_FILE}")
-        with contextlib.suppress(OSError):
-            delete_tree(self.tmp)
-        (self.root / RESUME_FILE).unlink(missing_ok=True)
         artifacts = self._artifacts(skip_companions=companions)
         manifest = build_manifest(artifacts)
         (self.root / "maruvan.json").write_text(
@@ -185,12 +193,12 @@ class PackageWriter:
             encoding="utf-8",
         )
         tag_lines = [f"{sha256_file(self.root / name)}  {name}\n" for name in TAG_FILES]
-        (self.root / "tagmanifest-sha256.txt").write_text("".join(tag_lines), encoding="utf-8")
+        (self.root / TAG_MANIFEST).write_text("".join(tag_lines), encoding="utf-8")
         # NFR-REL-01: every file is on disk before the rename makes the capture final
-        sync_tree(self.root)
+        sync_tree(self.root, leave_out=self.tmp)
         os.replace(self.root, self.final_dir)
         fsync_dir(self.final_dir.parent)
-        make_read_only(self.final_dir)
+        clear_state(self.final_dir)
         return self.final_dir
 
     def discard(self) -> None:
@@ -224,6 +232,15 @@ class PackageWriter:
             if fnmatch.fnmatchcase(relpath, pattern):
                 return schema
         return None
+
+
+def read_resume_state(capture: Path) -> dict[str, Any]:
+    """The checkpoint of an unfinished capture; empty when it has none."""
+    try:
+        state: dict[str, Any] = json.loads((capture / RESUME_FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    return state
 
 
 def _read_registered(path: Path) -> dict[str, _Registration]:
@@ -306,9 +323,31 @@ def fsync_dir(path: Path) -> None:
         os.close(fd)
 
 
-def sync_tree(root: Path) -> None:
-    """Flush every file and folder under ``root`` to the disk."""
-    for folder, _, files in os.walk(root):
+def clear_state(capture: Path) -> None:
+    """Take the state of the strategy out of a capture that has its final name.
+
+    ``maruvan-resume.json`` goes last: :func:`clear_leftovers` finds by it a capture whose run
+    was killed right here, or could not delete the state."""
+    with contextlib.suppress(OSError):  # the capture is finished all the same
+        if (capture / TMP_DIR).exists():
+            delete_tree(capture / TMP_DIR)
+        (capture / RESUME_FILE).unlink(missing_ok=True)
+    make_read_only(capture)
+
+
+def clear_leftovers(captures: Path) -> None:
+    """Finish what a killed run left undone in the finished captures of a project. The caller
+    holds the lock of the project: no run is finishing one of them now."""
+    for resume in sorted(captures.glob(f"*/{RESUME_FILE}")):
+        capture = resume.parent
+        if not capture.name.endswith(UNFINISHED) and (capture / TAG_MANIFEST).is_file():
+            clear_state(capture)
+
+
+def sync_tree(root: Path, *, leave_out: Path | None = None) -> None:
+    """Flush every file and folder under ``root`` to the disk, but not ``leave_out``."""
+    for folder, folders, files in os.walk(root):
+        folders[:] = [name for name in folders if Path(folder) / name != leave_out]
         for name in files:
             fsync_file(Path(folder) / name)
         fsync_dir(Path(folder))

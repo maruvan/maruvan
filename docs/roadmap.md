@@ -183,11 +183,12 @@ In the development version already:
   [Sites that block your network](guides/websites.md#sites-that-block-your-network).
 - **Crawls of a million addresses** in about 100 MB of memory, to the end of the capture.
   See [Large captures](guides/large-captures.md#memory-of-a-large-crawl).
+- **Captures that survive a kill at any moment**: a crawl that was killed and continued saves
+  the same addresses as one that was not, and a capture killed while its package was being
+  closed is only closed by the next run. See
+  [Stop and resume](guides/large-captures.md#stop-and-resume).
 
-Left before the release ([ADR-0037](adr/0037-smaller-releases.md)):
-
-- An automatic check that a crawl killed halfway and continued saves the same addresses as
-  one that was not.
+Everything the release needs ([ADR-0037](adr/0037-smaller-releases.md)) is built.
 
 ## 0.3 — an interface to save and view
 

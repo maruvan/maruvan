@@ -325,6 +325,15 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ### Fixed
 
+- A capture that was killed while it computed the checksums of its package is closed by the next
+  run, without a request to the source, whatever the strategy. Before, the run threw the
+  finished capture aside as `.abandoned` and downloaded everything again (AC-04).
+- A crawl that was killed right after it saved a page lists the page once when it is resumed.
+  Before, the page could be twice in the index, in `pages.jsonl` and among the entities (AC-04).
+- A capture that was killed before its folder got the final name is not taken for a finished
+  one by `export`, `verify`, `captures` and the catalog.
+- A capture made with `--no-register` keeps its project id when it is resumed. The entities saved
+  before the interruption named another project than the manifest.
 - A crawl that was stopped while it queued its start URLs and sitemaps queues the rest of them
   when it is resumed. Before, it left them out without a word (FR-JOB-06).
 - A resumed capture keeps the role and the MIME type of the files saved before it was

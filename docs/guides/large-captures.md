@@ -55,6 +55,11 @@ How it works:
   [strategy reference](../reference/strategies.md) lists the capabilities.
 - WARC files are never appended to after a restart. A resumed capture starts a new WARC
   segment, and a segment with a broken tail is cut back to its last complete record.
+- A crawl killed at any moment, and as often as you like, ends with the same addresses as one
+  that was not. Only the requests on their way at that moment are sent again, up to
+  `concurrency` of them, and `robots.txt`.
+- When everything is saved and the run is killed while it computes the checksums, the same
+  command only closes the package. This works for every strategy, and nothing is downloaded.
 - A capture resumes only with the same strategy and the same options. If you changed the
   options, the interrupted capture is kept as `<capture>.abandoned/` and a new one starts.
 - The exception is the options a strategy declares adjustable: an interrupted capture

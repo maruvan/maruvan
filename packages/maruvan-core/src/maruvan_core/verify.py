@@ -18,13 +18,10 @@ from typing import Any, Literal
 from .errors import UsageError
 from .export import MANIFEST, capture_dirs, find_capture, find_project
 from .ids import CAPTURE_ID
-from .package import is_companion, sha256_file
+from .package import TAG_MANIFEST, UNFINISHED, is_companion, sha256_file
 from .storage import Storage
 
 PAYLOAD_MANIFEST = "manifest-sha256.txt"
-TAG_MANIFEST = "tagmanifest-sha256.txt"
-
-"""The capture id at the end of the name of a capture folder."""
 
 ProblemKind = Literal["format", "missing", "changed", "unreadable", "extra", "oxum", "unsafe_path"]
 
@@ -164,7 +161,9 @@ def all_captures(storage: Storage) -> Iterator[Path]:
             yield from sorted(
                 p
                 for p in folder.iterdir()
-                if p.is_dir() and (CAPTURE_ID.search(p.name) or (p / MANIFEST).is_file())
+                if p.is_dir()
+                and not p.name.endswith(UNFINISHED)
+                and (CAPTURE_ID.search(p.name) or (p / MANIFEST).is_file())
             )
 
 

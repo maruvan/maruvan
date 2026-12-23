@@ -351,12 +351,15 @@ A strategy with the `resumable` capability must continue an interrupted capture:
 
 1. Keep state in `package.tmp`, typically a SQLite file: `web.site.http` uses
    `frontier.sqlite`, `storage.ftp` `ftp.sqlite`, `import.mail` `mail.sqlite`.
-2. When `ctx.resume` is true, load the state and skip what is done.
+2. When `ctx.resume` is true, load the state and skip what is done. The run may have been
+   killed between any two steps, so write what belongs to one item, such as its entity and the
+   mark that it is done, in one transaction: otherwise a resumed capture has the item twice.
 3. Never append to an old WARC file. `ctx.start_warc` repairs the last file and opens a new
    one with the next serial number.
 
 The runner resumes only when the strategy id and the options are the same as in the
-interrupted run.
+interrupted run. Once `run` has returned and the entities are written, the runner does not call
+it again for this capture: a run killed after that point is only finalized.
 
 ## Safety rules
 

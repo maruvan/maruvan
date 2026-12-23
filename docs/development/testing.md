@@ -79,7 +79,9 @@ A strategy test usually:
 `typer.testing.CliRunner` and `maruvan_cli.app.app`.
 
 Resumable strategies need a test that interrupts a capture and runs it again; see
-`tests/test_resume.py`.
+`tests/test_resume.py`. `tests/test_crawl_kill.py` does it for `web.site.http` with `kill -9`
+and compares the capture with a site whose every URL is known (`tests/crawl_site.py`,
+AC-04).
 
 ## Rules
 

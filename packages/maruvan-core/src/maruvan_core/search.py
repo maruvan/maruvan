@@ -76,8 +76,6 @@ SEEN_WORDS = 100_000
 """Words a snippet matcher remembers before it starts again."""
 CLEANED = ("kind", "platform", "created_at")
 """Other fields of a result that come from the entity: cleaned like its title."""
-UNFINISHED = (".partial", ".abandoned")
-"""Suffixes of capture folders that are not finished, even when they hold a manifest."""
 DAMAGED = (EOFError, ValueError, zlib.error, gzip.BadGzipFile)
 """Errors of an entities file that is damaged, not of one that could not be read now."""
 
@@ -520,8 +518,6 @@ class SearchIndex:
         rebuilt = rebuilt_times(self.root)  # entities of `maruvan normalize` (ADR-0036)
         for directory in projects:
             for capture in capture_dirs(directory):
-                if capture.name.endswith(UNFINISHED):
-                    continue  # finalize writes the manifest before the rename
                 try:
                     mtime = (capture / MANIFEST).stat().st_mtime_ns
                 except OSError:

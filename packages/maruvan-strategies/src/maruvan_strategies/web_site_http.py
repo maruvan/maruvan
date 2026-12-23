@@ -17,6 +17,7 @@ import time
 import zlib
 from collections import Counter
 from collections.abc import AsyncIterator, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -702,6 +703,30 @@ class Frontier:
         if self.db.in_transaction:
             self.db.execute("ROLLBACK")
 
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """What belongs to one response reaches the disk together, or not at all (AC-04).
+
+        Without it a kill between two steps would leave a page in the lists of the capture
+        with its URL still to be fetched, and the resumed crawl would list the page twice.
+        An error keeps the steps before it: the response is in the WARC file already. Inside
+        another batch this one is a part of that.
+        """
+        if self.db.in_transaction:
+            yield
+            return
+        self.begin()
+        try:
+            yield
+        except Exception:
+            if self.db.in_transaction:
+                self.commit()
+            raise
+        except BaseException:
+            self.rollback()
+            raise
+        self.commit()
+
     def find(self, url: str) -> tuple[Item, str] | None:
         """A URL the crawl knows, with its state."""
         row = self.db.execute(
@@ -847,7 +872,7 @@ class Frontier:
 
         A queue of an earlier version, or of a run with another ``priority``, continues in
         the new order; URLs queued before classes existed are ``page`` or ``other``. A URL
-        that was skipped before it was queued stays without a class: :meth:`with_query`
+        that was skipped before it was queued stays without a class: :meth:`count_variants`
         tells it by that.
         """
         self.db.execute(
@@ -1599,7 +1624,8 @@ class Crawl:
                 self.ctx.events.warning(f"{mask_url(url)}: {describe_error(exc)}")
                 return None
         self._host_answered(host)
-        return captured, self._record(captured, kind)
+        with self.frontier.batch():
+            return captured, self._record(captured, kind)
 
     def _host_failed(self, host: str, url: str, error: str, exc: BaseException) -> bool:
         """Count a failure; ``True`` when the host is down and its URLs wait (FR-CRW-09).
@@ -2621,23 +2647,24 @@ class Crawl:
             return
         shown = mask_url(url)
         try:
-            ids = self._record(captured, kind)
-            if kind == "page":
-                self.stats.pages += 1
-            else:
-                self.stats.requisites += 1
-            self.ctx.events.emit(
-                "log",
-                level="debug",
-                message=(
-                    f"{captured.status} {kind} {shown} ({captured.size} bytes"
-                    f"{', revisit' if ids['record_type'] == 'revisit' else ''})"
-                ),
-            )
-            self.ctx.events.progress(
-                "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=shown
-            )
-            self._follow(frontier, item, captured, ids)
+            with frontier.batch():
+                ids = self._record(captured, kind)
+                if kind == "page":
+                    self.stats.pages += 1
+                else:
+                    self.stats.requisites += 1
+                self.ctx.events.emit(
+                    "log",
+                    level="debug",
+                    message=(
+                        f"{captured.status} {kind} {shown} ({captured.size} bytes"
+                        f"{', revisit' if ids['record_type'] == 'revisit' else ''})"
+                    ),
+                )
+                self.ctx.events.progress(
+                    "crawl", done=self.stats.pages, bytes_=self.stats.bytes, current=shown
+                )
+                self._follow(frontier, item, captured, ids)
         finally:
             captured.body_path.unlink(missing_ok=True)
         await self._judge(frontier, url, captured.status)

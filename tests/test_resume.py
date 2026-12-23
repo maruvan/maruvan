@@ -17,9 +17,11 @@ from pydantic import BaseModel
 from warcio.archiveiterator import ArchiveIterator
 
 from http_server import serve
+from maruvan_core.diskspace import DiskGuard
 from maruvan_core.errors import Blocked
 from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
+from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.storage import Storage
@@ -261,3 +263,64 @@ def test_fr_job_07_blocked_keeps_state_of_resumable_capture(
     assert (result.capture_dir / "data/files/first.txt").exists() == resumable
     if resumable:
         assert result.capture_dir.name == partials[0].name.removesuffix(".partial")
+
+
+def test_ac_04_a_capture_that_only_was_not_closed_is_closed_by_the_next_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also for a strategy that cannot resume: it does not run again."""
+    runs: list[str] = []
+
+    class Once(BlockedOnceOnly):
+        async def run(self, ctx: Any, candidate: ResourceCandidate, options: Any) -> RunOutput:
+            runs.append(ctx.capture_id)
+            package = ctx.require_package()
+            package.path("files/first.txt").write_text("1", encoding="utf-8")
+            package.register("files/first.txt", "file", "text/plain")
+            return RunOutput(
+                stats={"files": 1, "requests": 3},
+                coverage={"complete": True, "source": "https://example.org/?token=SECRET"},
+                message="done",
+                software=[{"name": "tool", "version": "1.0"}],
+            )
+
+    project = tmp_path / "once.yaml"
+    project.write_text(
+        'maruvan: "1.0"\nkind: project\nname: resumable\ntitle: Once\n'
+        "description: Test.\ntarget:\n  url: https://example.org/\n"
+        f"strategy:\n  id: {Once.id}\n",
+        encoding="utf-8",
+    )
+    storage = tmp_path / "storage"
+    request = RunRequest(path=project, storage_root=storage, strategies={Once.id: Once})
+
+    class Killed(BaseException):
+        pass
+
+    def killed(self: PackageWriter, **kwargs: Any) -> Path:
+        raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PackageWriter, "finalize", killed)
+        with pytest.raises(Killed):
+            run_project(request)
+    [partial] = captures(storage).iterdir()
+    assert "SECRET" not in (partial / "maruvan-resume.json").read_text(encoding="utf-8")
+
+    async def stopped(self: DiskGuard, *, now: bool = False) -> None:
+        raise Killed
+
+    with monkeypatch.context() as patch:  # stopped again, before it closes the package
+        patch.setattr(DiskGuard, "wait", stopped)
+        with pytest.raises(Killed):
+            run_project(request)
+    assert (partial / "data/files/first.txt").is_file()
+    result = run_project(request)
+    assert result.exit_code == 0 and result.message == "done"
+    assert [result.capture_dir] == list(captures(storage).iterdir()) and len(runs) == 1
+    assert result.manifest is not None
+    assert result.manifest["capture_id"] == runs[0]
+    assert result.manifest["stats"] == {"files": 1, "requests": 3}
+    assert {"name": "tool", "version": "1.0"} in result.manifest["software"]
+    [file] = [a for a in result.manifest["artifacts"] if a["path"].startswith("data/files/")]
+    assert (file["role"], file["mime"]) == ("file", "text/plain")

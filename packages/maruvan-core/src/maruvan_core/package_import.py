@@ -37,12 +37,19 @@ from .diskspace import disk_space, gigabytes
 from .errors import ConflictError, MaruvanError, UsageError
 from .exitcodes import ExitCode
 from .export import MANIFEST, find_project_by_id
-from .package import delete_tree, fsync_dir, is_companion, make_read_only, sync_tree
+from .package import (
+    TAG_MANIFEST,
+    delete_tree,
+    fsync_dir,
+    is_companion,
+    make_read_only,
+    sync_tree,
+)
 from .plugin_api import Strategy
 from .project import ProjectFileError, parse_project_text, validate_project
 from .rename import NAME_RE, renamed_to
 from .storage import DEFAULT_COLLECTION, Storage, read_id
-from .verify import TAG_MANIFEST, payload_paths, verify_capture
+from .verify import payload_paths, verify_capture
 from .warc import MASK
 
 BAG = "bagit.txt"
