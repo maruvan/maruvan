@@ -74,10 +74,10 @@ uv run python scripts/build_skill_archive.py
 /plugin install maruvan@maruvan
 ```
 
-Каталог берёт плагин из ветки `main`. Claude Code обновляет плагин, когда меняется его
-`version`, то есть с выпуском. Проверка манифеста: `claude plugin validate
-integrations/agent/plugin`. Проверка AC-20 перед выпуском — живая: `/maruvan:archive` на
-локальной фикстуре из `tests/`, на вопрос сервера отвечает человек.
+Каталог берёт плагин из тега последнего выпуска (`ref` в `marketplace.json`). Claude Code
+обновляет плагин, когда меняется его `version`, то есть с выпуском. Проверка манифеста:
+`claude plugin validate integrations/agent/plugin`. Проверка AC-20 перед выпуском — живая:
+`/maruvan:archive` на локальной фикстуре из `tests/`, на вопрос сервера отвечает человек.
 
 ## Тестовые запросы
 

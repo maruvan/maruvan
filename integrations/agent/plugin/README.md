@@ -63,10 +63,10 @@ In Claude Code:
 /plugin install maruvan@maruvan
 ```
 
-The marketplace takes the plugin from the `main` branch. Claude Code updates an installed
-plugin when its `version` changes, and that version is the version of Maruvan: it changes
-with a release, not with every change on `main`. Between releases, try newer changes from
-a checkout with `--plugin-dir`.
+The marketplace takes the plugin from the tag of the last release, so it fits the Maruvan of
+PyPI. Claude Code updates an installed plugin when its `version` changes, and that version is
+the version of Maruvan: it changes with a release. Between releases, try newer changes from a
+checkout with `--plugin-dir`.
 
 ## Who says yes
 

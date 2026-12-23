@@ -7,6 +7,11 @@ All notable changes to Maruvan are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin marketplace serves the Claude Code plugin from the tag of the last release, not
+  from `main`, so an installed plugin fits the Maruvan of PyPI (ADR-0029).
+
 ## [0.2.0] - 2026-12-23
 
 Agents and the archive: an MCP server and a Claude Code plugin, a job queue, search, secrets in

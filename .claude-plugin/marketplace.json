@@ -8,7 +8,12 @@
   "plugins": [
     {
       "name": "maruvan",
-      "source": "./integrations/agent/plugin",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/maruvan/maruvan.git",
+        "path": "integrations/agent/plugin",
+        "ref": "v0.2.0"
+      },
       "description": "Archive links into open formats with Maruvan: the agent skill, the MCP server and the /maruvan:archive, /maruvan:archive-status and /maruvan:archive-search commands.",
       "category": "productivity",
       "tags": ["archive", "web archiving", "warc", "mcp"]
