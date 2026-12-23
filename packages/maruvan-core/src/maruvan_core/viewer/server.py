@@ -56,12 +56,12 @@ class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
     allow_reuse_address = False
-    """The port is always a new one; on Windows two servers could share a reused one."""
+    """On Windows two servers could share a reused port."""
 
-    def __init__(self) -> None:
+    def __init__(self, port: int = 0, handler: type[LocalHandler] | None = None) -> None:
         self.running = False
         self.secret = secrets.token_urlsafe(SECRET_BYTES)
-        super().__init__((HOST, 0), _Handler)
+        super().__init__((HOST, port), handler or LocalHandler)
 
     def server_bind(self) -> None:
         # HTTPServer asks the DNS for the name of the address here, and nothing needs it
@@ -91,7 +91,7 @@ class LocalServer(ThreadingHTTPServer):
         raise NotImplementedError
 
 
-class _Handler(BaseHTTPRequestHandler):
+class LocalHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = IDLE_TIMEOUT
 
@@ -110,15 +110,23 @@ class _Handler(BaseHTTPRequestHandler):
     _started = False
     """True after the status line: an error can then only end the connection."""
 
-    def _handle(self) -> None:
+    def _is_ours(self) -> bool:
+        """Whether the request names this server and comes from its own pages; refused here
+        when it does not (DNS rebinding, other pages of the browser)."""
         self._started = False  # one handler answers all requests of a connection
         server = cast(LocalServer, self.server)
         if self.headers.get_all("Host") != [server.origin.removeprefix("http://")]:
             self._error(421, "the Host header does not name this server")
-            return
+            return False
         if any(origin != server.origin for origin in self.headers.get_all("Origin") or ()):
             self._error(403, "requests from other pages are not accepted")
+            return False
+        return True
+
+    def _handle(self) -> None:
+        if not self._is_ours():
             return
+        server = cast(LocalServer, self.server)
         path, _, query = self.path.partition("?")
         secret, slash, rest = path.removeprefix("/").partition("/")
         if not slash or not hmac.compare_digest(secret.encode(), server.secret.encode()):
@@ -131,8 +139,12 @@ class _Handler(BaseHTTPRequestHandler):
             has_range="Range" in self.headers,
             service_worker="Service-Worker" in self.headers,
         )
+        self._reply(lambda: server.answer(request))
+
+    def _reply(self, make: Callable[[], Answer | None]) -> None:
+        """Send the answer that ``make`` gives, 404 for None or a file that is gone."""
         try:
-            answer = server.answer(request)
+            answer = make()
             if answer is None:
                 self._error(404, "not found")
             else:

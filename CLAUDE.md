@@ -108,6 +108,15 @@ not build one of a later release, and do not start GUI work, unless asked.
   until the server stops. Tests (`tests/test_mcp_server.py`, `tests/test_mcp_jobs.py`) use
   the SDK client in process, in both protocol eras, real capture processes against
   `tests/http_server.py`, and a real `maruvan mcp --transport http` process on a free port.
+  `serve/` is the server of the interface, `maruvan serve` (ADR-0039), on the standard
+  library server of `maruvan_core.viewer`, without a new dependency: `Interface` in
+  `__init__.py` puts it together and runs the `Worker` of `maruvan worker` in a thread;
+  `server.py` checks `Host`, `Origin` and the token (`Authorization` only, never a cookie; the
+  browser gets a one-time code); `ROUTES` in `routes.py` is the only list of paths, and the
+  OpenAPI document is made from it; `api.py` knows nothing of HTTP and calls the functions of
+  the commands; `events.py` finds changes in the catalog, so captures of other processes are
+  seen too; `views.py` gives every open capture an origin of its own. The pages will be built
+  into `serve/ui/`. Tests in `tests/test_serve.py` talk to it over HTTP.
 - `integrations/agent/` — `skill/` is the `maruvan` agent skill (Agent Skills format, English;
   `SKILL.md`, `references/` per resource class, `examples/`), `evals/evals.yaml` the AC-18 test
   requests (kept outside `skill/`). The skill reads strategies and options from `describe`,
@@ -136,7 +145,7 @@ not build one of a later release, and do not start GUI work, unless asked.
   change a page and its translation together. Design docs in Russian: concept, spec,
   strategy catalog, ADRs, specs of Ruarxive tools, research.
 
-Planned, not created yet: `packages/maruvan-server`, `ui/`, `desktop/`. The MCP server lives in `packages/maruvan-cli/src/maruvan_cli/mcp/`.
+Planned, not created yet: `ui/`, `desktop/`; `packages/maruvan-server` waits for 1.0. The MCP server lives in `packages/maruvan-cli/src/maruvan_cli/mcp/`.
 
 Core flow of `maruvan run` (direct mode): `runner.py` validates the project, registers it in
 `storage.py`, opens a `PackageWriter` (BagIt, `.partial` then atomic rename), gives the strategy

@@ -20,8 +20,17 @@ with one version.
   under AGPL-3.0-or-later. The extra `maruvan[view]` installs it; the other packages stay under
   MIT OR Apache-2.0 and do not need it.
 
+- **`maruvan serve`** (FR-UI-05, FR-PRJ-07, ADR-0039): the server of the interface, on this
+  computer only. It recognizes links, saves projects, runs the queue as `maruvan worker` does,
+  tells live what happens to every job of the storage, and opens captures on an address of
+  their own. Every request needs a token of the run, never a cookie. The pages that use it are
+  still to come in 0.3.
+
 ### Changed
 
+- `maruvan jobs pause` and `maruvan jobs cancel` reach a running capture within about 2 seconds
+  instead of 10, and the progress of a job in the catalog is at most a second old.
+- A project is in the catalog from the start of its first capture, not from its end.
 - The plugin marketplace serves the Claude Code plugin from the tag of the last release, not
   from `main`, so an installed plugin fits the Maruvan of PyPI (ADR-0029).
 

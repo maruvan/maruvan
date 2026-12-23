@@ -443,10 +443,9 @@ maruvan jobs cancel job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB --discard
 | `--storage DIR` | Storage root |
 | `--json` | The job as in `jobs list`, and `trashed`: the items moved to the trash |
 
-A queued or paused job is cancelled at once. A running one sees the request at its next
-heartbeat, within about 10 seconds, and stops as on Ctrl+C: a resumable capture keeps its
-state, and the same `maruvan run` continues it. With `--discard` the partial capture goes to
-the [trash](#maruvan-trash-list) instead, where `maruvan trash restore` can still bring it
+A queued or paused job is cancelled at once. A running one sees the request within about 2
+seconds and stops as on Ctrl+C: a resumable capture keeps its state, and the same
+`maruvan run` continues it. With `--discard` the partial capture goes to the [trash](#maruvan-trash-list) instead, where `maruvan trash restore` can still bring it
 back; for a queued or paused job, the partial capture kept for it goes there at once. The
 job becomes `cancelled`. Exit code 6 when the job has ended.
 
@@ -458,9 +457,8 @@ Pause a job (FR-JOB-14). New in 0.2.
 maruvan jobs pause job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
 ```
 
-A queued job is paused at once, and no worker takes it. A running one sees the request at
-its next heartbeat, within about 10 seconds, and stops as on Ctrl+C: a resumable capture
-keeps its state. The job becomes `paused`. A strategy that cannot resume starts again when
+A queued job is paused at once, and no worker takes it. A running one sees the request
+within about 2 seconds and stops as on Ctrl+C: a resumable capture keeps its state. The job becomes `paused`. A strategy that cannot resume starts again when
 the job is resumed. `--storage DIR` and `--json` (the job) as in `jobs cancel`. Exit code 6
 when the job is not queued or running.
 
@@ -544,6 +542,47 @@ When it starts and once a day after that, the worker also starts
 beside the jobs, which does not take one of the `--workers` places. The worker prints a
 warning for each damaged capture. The first check of a storage reads every capture older
 than 30 days. With `--exit-when-idle` the worker waits for the check to end.
+
+## maruvan serve
+
+The server of the interface, on this computer only. New in 0.3
+
+```bash
+maruvan serve
+maruvan serve --port 8730 --no-open
+```
+
+**Planned (0.3):** the pages of the interface. Until they are there the address shows a short
+note, and the server gives only the API that the pages will use.
+
+| Option | Meaning |
+|---|---|
+| `--port N` | Port on `127.0.0.1`; by default a free one. There is no option for another address |
+| `--workers N` | Captures run at the same time, from 1 to 64 (default 2), over all workers of the storage |
+| `--verify-every DAYS` | As in `maruvan worker`: check captures that were not checked for this many days (default 30); `0` turns the integrity checks off |
+| `--open` / `--no-open` | Open the address in the default browser (the default), or only print it |
+| `--storage DIR` | Storage root. A folder that is missing or empty becomes a storage |
+| `--json` | One line when the server is ready: `url`, `storage`, `opened`, `pid` |
+
+The command runs until Ctrl+C. It also runs the queued jobs, as
+[`maruvan worker`](#maruvan-worker) does, each as a process of its own, so a capture that
+fails does not touch the server. Captures that you start in a terminal show up in the
+interface too.
+
+**The address is a key.** It holds a token that is new in every run, and whoever has the
+address can use the interface while the command runs. The token goes with every request in a
+header, never in a cookie, and the server refuses requests of other websites and other
+computers. The browser that the command opens gets a code that works once, for two minutes,
+because other users of the computer can see how a program was started. A saved page that you
+open from the interface has an address of its own and reaches neither the interface nor other
+captures: see [View a capture](../guides/export.md#view-a-capture).
+
+Ctrl+C, SIGTERM or closing the terminal window stops the captures and puts their jobs back in
+the queue: the next `maruvan serve` or `maruvan worker` goes on with them. A second Ctrl+C
+kills them. When the disk of the storage goes away, the server stays and waits for it.
+
+Exit codes: 0 after Ctrl+C, 6 when the port is taken or the folder has other files and is not
+a storage, 8 when the storage is away.
 
 ## maruvan captures list
 

@@ -7,8 +7,9 @@ another port of 127.0.0.1 that has nothing but this capture:
 - :class:`ReplayServer` gives a web capture as a WACZ made on the fly together with
   ReplayWeb.page (the package ``maruvan-replay``), and any other capture as the static view
   of ``maruvan export --format html``, page by page;
-- :class:`ShellServer` gives the page around it: what the capture is and the list of its
-  pages. It shows the other server in an iframe with ``sandbox`` and never runs what is saved.
+- :class:`ShellServer` gives the page around it (:class:`Shell`): what the capture is and
+  the list of its pages. It shows the other server in an iframe with ``sandbox`` and never
+  runs what is saved. ``maruvan serve`` gives this page from its own server instead.
 
 Both only read. A request must name the server in ``Host`` (DNS rebinding) and carry the
 random first part of the path, new in every run: other pages of the browser, and other users
@@ -175,14 +176,13 @@ class ReplayServer(LocalServer):
         return f"{REPLAY_CSP}; frame-ancestors 'self' {self.shell_origin}"
 
 
-class ShellServer(LocalServer):
+class Shell:
     """The page around the capture. No saved HTML or script is ever part of it."""
 
     def __init__(self, replay: ReplayServer, language: Literal["ru", "en"]) -> None:
         self.replay = replay
         self.language = language
         self.web = replay.capture / "data" / "web"
-        super().__init__()
 
     def answer(self, request: Request) -> Answer | None:
         if request.path == "":
@@ -205,12 +205,12 @@ class ShellServer(LocalServer):
             return Answer(json.dumps(found, ensure_ascii=False), "application/json")
         return None
 
-    @property
-    def policy(self) -> str:
+    def policy(self, ancestors: str = "'none'") -> str:
+        """``ancestors``: the pages that may show this one in a frame."""
         return (
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
             f"frame-src {self.replay.origin}; form-action 'none'; base-uri 'none'; "
-            "frame-ancestors 'none'"
+            f"frame-ancestors {ancestors}"
         )
 
     def _page(self) -> str:
@@ -270,6 +270,21 @@ class ShellServer(LocalServer):
         )
 
 
+class ShellServer(LocalServer):
+    """The origin of the page around the capture, for ``maruvan view``."""
+
+    def __init__(self, shell: Shell) -> None:
+        self.shell = shell
+        super().__init__()
+
+    def answer(self, request: Request) -> Answer | None:
+        return self.shell.answer(request)
+
+    @property
+    def policy(self) -> str:
+        return self.shell.policy()
+
+
 def is_website(capture: Path) -> bool:
     """True for a capture that is best seen as a site. A channel or a blog has a web copy
     too, but its messages and posts read better as the static view."""
@@ -280,10 +295,13 @@ def is_website(capture: Path) -> bool:
 
 
 class Viewer:
-    """Both servers of one capture. Use as a context manager.
+    """A capture in the browser: the server of the saved content and the page around it. Use
+    as a context manager, or call :meth:`start` and :meth:`close`.
 
     ``replay`` asks for the web copy or, when it is False, for the static view; without it
-    the capture decides (:func:`is_website`).
+    the capture decides (:func:`is_website`). The page around the capture has a server of its
+    own (:attr:`url`), unless ``shell_origin`` names the server that shows :attr:`shell`
+    itself, as ``maruvan serve`` does.
     """
 
     def __init__(
@@ -292,6 +310,7 @@ class Viewer:
         *,
         replay: bool | None = None,
         language: Literal["ru", "en"] | None = None,
+        shell_origin: str | None = None,
     ) -> None:
         if replay and not has_web(capture):
             raise UsageError(f"{capture.name} has no web copy to replay: leave out --replay")
@@ -309,23 +328,36 @@ class Viewer:
             self._servers.append(self.replay)
             if language is None:
                 language = "ru" if locale_language() == "ru" else "en"
-            self.shell = ShellServer(self.replay, language)
-            self._servers.append(self.shell)
-            self.replay.shell_origin = self.shell.origin
+            self.shell = Shell(self.replay, language)
+            self._page: ShellServer | None = None
+            if shell_origin is None:
+                self._page = ShellServer(self.shell)
+                self._servers.append(self._page)
+                shell_origin = self._page.origin
+            self.replay.shell_origin = shell_origin
         except BaseException:
             self.close()
             raise
 
     @property
+    def page(self) -> ShellServer:
+        """The server of the page around the capture, when it has one of its own."""
+        assert self._page is not None, "another server shows the page of this capture"
+        return self._page
+
+    @property
     def url(self) -> str:
         """The address to open. It has the secret of this run."""
-        return self.shell.base_url
+        return self.page.base_url
 
     def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def start(self) -> None:
         for server in self._servers:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             server.running = True
-        return self
 
     def __exit__(self, *exc: object) -> None:
         self.close()

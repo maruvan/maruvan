@@ -209,15 +209,17 @@ flowchart TB
 
 ### 4.3. Процессная модель
 
-1. **Процесс сервера** (ASGI, Uvicorn) обслуживает REST API, SSE, WebUI, планировщик
-   и Replay-сервер. Replay-сервер работает на отдельном порту или хосте.
-2. **Процессы воркеров** (`maruvan worker`). Их запускает сервер, по умолчанию 2 на десктопе.
-   Воркер берёт задание из каталога по механизму лизинга с heartbeat и выполняет стратегию.
+1. **Процесс сервера** (`maruvan serve`, [ADR-0039](adr/0039-local-server.md)) обслуживает
+   REST API, SSE, WebUI, планировщик и Replay-серверы. Replay-сервер работает на отдельном
+   порту, свой у каждого открытого снимка.
+2. **Воркер** берёт задания из каталога по механизму лизинга с heartbeat и выполняет каждое
+   отдельным процессом `maruvan run`, по умолчанию до двух одновременно. Он работает внутри
+   сервера или сам по себе (`maruvan worker`).
 3. **Внешние инструменты** запускаются воркером как дочерние процессы без shell,
    с явным списком аргументов.
-4. **Связь воркера с сервером.** События прогресса идут через локальный IPC (Unix socket
-   или named pipe). Сводный прогресс и контрольные точки пишутся в каталог не реже
-   раза в 5 с. После потери IPC сервер восстанавливает состояние из каталога.
+4. **Связь снимка с сервером** идёт через каталог: процесс снимка пишет туда ход работы раз
+   в секунду и журнал, а сервер замечает изменения и рассылает события. Поэтому интерфейс
+   видит и снимки, запущенные из терминала.
 5. **В десктоп-режиме** оболочка запускает сервер как sidecar-процесс, ждёт готовности,
    открывает окно с адресом `http://127.0.0.1:<порт>/` и передаёт одноразовый токен сессии.
    При закрытии окна приложение остаётся в трее, если есть активные задания или расписания.
@@ -239,7 +241,7 @@ flowchart TB
 | Слой | Рекомендация | Альтернатива | Обоснование |
 |---|---|---|---|
 | Язык ядра | Python 3.12+ | — | Экосистема архивации: warcio, wparc, ydiskarc, apibackuper, metawarc, Telethon, yt-dlp, gallery-dl |
-| Веб-фреймворк | FastAPI + Uvicorn | Litestar | Асинхронность, OpenAPI из коробки, Pydantic |
+| Локальный сервер | Стандартная библиотека Python, OpenAPI из моделей Pydantic ([ADR-0039](adr/0039-local-server.md)) | FastAPI + Uvicorn для сервера с несколькими пользователями (1.0) | Без новых зависимостей; тот же сервер, что у `maruvan view` |
 | Схемы | Pydantic v2 | — | JSON Schema параметров стратегий генерирует формы UI |
 | Каталог | SQLite (WAL) + SQLAlchemy 2 + Alembic | PostgreSQL для серверного режима в 1.0 ([ADR-0008](adr/0008-catalog-database.md)) | Один файл, без отдельного сервера |
 | Очередь заданий | Собственная поверх каталога | — | Без Redis и брокеров на десктопе |
@@ -986,28 +988,44 @@ HTML-просмотра. Причины: в сохранённой копии `p
 
 **Аутентификация:**
 
-- десктоп — токен сессии (заголовок `Authorization: Bearer` или cookie для UI)
-  плюс проверка заголовков `Host` и `Origin`;
+- на своём компьютере (`maruvan serve`, десктоп) — токен запуска в заголовке
+  `Authorization: Bearer` плюс проверка заголовков `Host` и `Origin`. Cookie не
+  используются ([ADR-0039](adr/0039-local-server.md));
 - сервер — сессии пользователей и API-токены с ролями.
+
+**Пути релиза 0.3** (точное описание — `/api/v1/openapi.json`):
 
 | Метод и путь | Назначение |
 |---|---|
-| `POST /api/v1/detect` | Запустить распознавание: `{urls: [...]}`. Возвращает id задания или результат, если он готов за 2 с |
-| `GET /api/v1/detect/{id}` | Результат распознавания: кандидаты и оценки стратегий |
-| `GET /api/v1/strategies`, `GET /api/v1/strategies/{id}` | Каталог стратегий, JSON Schema параметров |
-| `POST /api/v1/projects` | Создать проект: документ проекта в JSON (та же схема, что у `project.yaml`) или `{candidate_ref, strategy_id, options, title, description, collection_id}`. С `run=true` сразу ставит задание архивации |
-| `GET /api/v1/projects`, `GET/PATCH/DELETE /api/v1/projects/{id}` | Проекты: список с фильтрами и keyset-пагинацией, карточка, правка, удаление |
+| `POST /api/v1/session` | Обменять одноразовый код из адреса на токен запуска. Единственный путь без токена |
+| `GET /api/v1/status` | Версия, язык, хранилище и место на диске, работа очереди, повреждённые снимки |
+| `POST /api/v1/detect`, `GET/DELETE /api/v1/detect/{id}` | Распознать одну ссылку: запуск, состояние и результат, отмена |
+| `GET /api/v1/strategies` | Каталог стратегий, JSON Schema параметров |
+| `GET /api/v1/collections` | Коллекции и число проектов в них |
+| `GET /api/v1/projects`, `GET /api/v1/projects/{id}` | Проекты: поиск по названию и адресу, фильтр по коллекции, keyset-пагинация; проект и его снимки |
+| `POST /api/v1/projects` | Создать проект из результата распознавания: `{detection_id, candidate_id, strategy_id, options, name, title, description, collection}`. С `run=true` (по умолчанию) сразу ставит задание |
+| `POST /api/v1/projects/{id}/run` | Поставить в очередь новый снимок проекта |
+| `GET /api/v1/captures/{id}` | Снимок: происхождение, манифест без списка файлов, проверка, строка цитирования |
+| `POST /api/v1/captures/{id}/view` | Открыть снимок: адрес страницы для iframe или вкладки |
+| `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/{pause,resume,cancel}` | Задания, журнал задания, управление |
+| `GET /api/v1/events` | Поток событий SSE |
+
+**Пути следующих релизов** появляются вместе со своими функциями:
+
+| Метод и путь | Назначение |
+|---|---|
+| `POST /api/v1/detect` с `{urls: [...]}` | Распознать несколько ссылок (0.6) |
+| `POST /api/v1/projects` с документом проекта | Создать проект из документа в JSON (та же схема, что у `project.yaml`) |
+| `PATCH/DELETE /api/v1/projects/{id}` | Правка и удаление проекта |
 | `GET/PUT /api/v1/projects/{id}/yaml` | Получить или заменить `project.yaml` целиком, с проверкой |
 | `POST /api/v1/projects/validate` | Проверить документ проекта без сохранения |
-| `POST /api/v1/projects/{id}/run` | Запустить проект: полный или инкрементальный снимок |
-| `GET /api/v1/captures/{id}`, `…/files`, `…/manifest` | Снимок, его файлы, манифест |
+| `GET /api/v1/captures/{id}/files` | Файлы снимка |
 | `GET /api/v1/captures/{a}/diff/{b}` | Сравнение снимков (0.5) |
-| `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/{pause,resume,cancel}` | Управление заданиями |
 | `POST /api/v1/jobs/{id}/input` | Передать ввод заданию в `awaiting_input`: код, решение о лимите |
 | `GET /api/v1/entities` | Сущности: `project_id`, `kind`, `q`, `from`, `to`, `parent_id` |
 | `GET /api/v1/entities/{id}`, `…/versions` | Сущность и её версии |
 | `GET /api/v1/search` | Глобальный поиск (0.4) |
-| `GET/POST /api/v1/collections`, `…/{id}` | Коллекции |
+| `POST /api/v1/collections`, `…/{id}` | Создать и изменить коллекцию |
 | `GET/POST/DELETE /api/v1/credentials`, `POST /api/v1/credentials/{id}/login` | Учётные данные (без выдачи секретов) |
 | `GET/PUT /api/v1/rules`, `GET/PUT /api/v1/schedules` | Правила и расписания |
 | `POST /api/v1/exports`, `GET /api/v1/exports/{id}/download` | Экспорт |
@@ -1017,13 +1035,16 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | `POST /api/v1/llm/tasks` | Запустить LLM-задачу (раздел 17). Возвращает id задания |
 | `GET /api/v1/llm/usage` | Журнал обращений и расход по провайдерам |
 | `GET/PUT /api/v1/settings` | Настройки |
-| `GET /api/v1/events` | Поток событий SSE |
 
 ### 15.2. События (SSE)
 
-`detect.progress`, `detect.finished`, `job.state`, `job.progress`, `job.log`,
-`job.awaiting_input`, `capture.finished`, `project.updated`, `changes.detected`,
-`tool.status`, `storage.warning`, `llm.usage`.
+В 0.3: `ready`, `detect.finished`, `job.state`, `job.progress`, `job.log`,
+`job.awaiting_input`, `capture.finished`, `project.updated`, `storage.warning`.
+Позже: `detect.progress`, `changes.detected`, `tool.status`, `llm.usage`.
+
+`job.log` несёт записи журнала задания (FR-JOB-10) с типами событий из схемы `event`, теми же,
+что печатает `maruvan run --progress json`: сообщения, предупреждения, ожидание. Событие сообщает, что изменилось; истории
+поток не хранит. Первым приходит `ready`: страница заново запрашивает состояние.
 
 ### 15.3. CLI
 
@@ -1032,7 +1053,8 @@ HTML-просмотра. Причины: в сохранённой копии `p
 отдельным пакетом и устанавливается отдельно от приложения ([ADR-0010](adr/0010-cli-and-repository.md)):
 
 - `uv tool install maruvan` или `pipx install maruvan` — CLI со встроенными стратегиями;
-- `maruvan[server]` — плюс сервер и веб-интерфейс (`maruvan serve`);
+- сервер и веб-интерфейс (`maruvan serve`) входят в `maruvan`, без отдельного дополнения
+  ([ADR-0039](adr/0039-local-server.md)); `maruvan[view]` добавляет воспроизведение сайтов;
 - Docker-образ `maruvan` с CLI в качестве точки входа (релиз 0.7, NFR-PORT-02).
 
 CLI работает с локальным хранилищем напрямую или с запущенным сервером через `--server URL`.
@@ -1085,7 +1107,7 @@ maruvan tools status|install|update [TOOL]   # 0.1: status (FR-TOOL-02); уст�
 maruvan plugins list|install|remove [NAME]
 
 # Сервер
-maruvan serve [--host 127.0.0.1] [--port 8730] [--workers 2] [--open]
+maruvan serve [--port N] [--workers 2] [--verify-every DAYS] [--no-open]   # 0.3, только 127.0.0.1
 maruvan worker
 maruvan mcp [--transport stdio|http] [--read-only]   # MCP-сервер (раздел 15.4)
 ```
@@ -1110,7 +1132,7 @@ maruvan mcp [--transport stdio|http] [--read-only]   # MCP-сервер (раз�
 
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
-| FR-CLI-01 | Все команды поддерживают `--json`. Результат выводится в JSON, длительные команды пишут поток событий JSON Lines. Типы событий CLI и SSE (раздел 15.2) согласуются в 0.3, вместе с сервером | M | 0.1 |
+| FR-CLI-01 | Все команды поддерживают `--json`. Результат выводится в JSON, длительные команды пишут поток событий JSON Lines. События журнала в SSE (`job.log`, раздел 15.2) — те же, что у CLI | M | 0.1 |
 | FR-CLI-02 | Без TTY команда не задаёт вопросов. При нескольких применимых стратегиях без `--strategy` или `--policy` она завершается с кодом 2 и списком вариантов. В 0.1 так же и с TTY | M | 0.1 |
 | FR-CLI-03 | CLI работает без сервера, интерфейса и Electron на Windows, macOS и Linux. Из CLI доступны все стратегии, экспорт, импорт и проверка | M | 0.1 |
 | FR-CLI-04 | `maruvan run --dry-run` выполняет распознавание и оценку и выводит план: стратегию, оценку объёма и времени, предупреждения. Загрузок нет | M | 0.1 |
@@ -1335,7 +1357,7 @@ Maruvan может использовать большие языковые мо
 
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
-| NFR-MAINT-01 | Монорепозиторий (uv workspace) по [ADR-0010](adr/0010-cli-and-repository.md): `packages/maruvan-core`, `packages/maruvan-strategies`, `packages/maruvan-cli`, `packages/maruvan-server`, `integrations/agent/` (скилл, плагин, тестовые запросы), `ui/`, `desktop/`, `schemas/`, `vendor/`, `docs/` | M | 0.1 |
+| NFR-MAINT-01 | Монорепозиторий (uv workspace) по [ADR-0010](adr/0010-cli-and-repository.md): `packages/maruvan-core`, `packages/maruvan-strategies`, `packages/maruvan-cli` (в нём и сервер интерфейса, [ADR-0039](adr/0039-local-server.md)), `integrations/agent/` (скилл, плагин, тестовые запросы), `ui/`, `desktop/`, `schemas/`, `vendor/`, `docs/` | M | 0.1 |
 | NFR-MAINT-02 | Python: ruff, mypy в строгом режиме для ядра. TypeScript: strict, eslint, prettier | M | 0.1 |
 | NFR-MAINT-03 | Покрытие тестами ядра не ниже 80% строк | S | 0.1 |
 | NFR-MAINT-04 | CI на трёх ОС. Ночные канареечные проверки стратегий на эталонных реальных ресурсах (раздел 19). До этого тесты, ruff и mypy выполняются локально перед каждым выпуском | M | 0.7 |

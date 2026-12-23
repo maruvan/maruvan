@@ -165,7 +165,7 @@ command's `--help`.
 **Runs in progress.** Every registered run is a job of the storage, also one started in
 another terminal or by the MCP server: `maruvan jobs list --state running --json` lists
 them (`job_id`, `project`, `progress`), and `maruvan jobs show JOB_ID --json` gives one
-with its last events. `maruvan jobs cancel JOB_ID` stops a run within about 10 seconds, as
+with its last events. `maruvan jobs cancel JOB_ID` stops a run within about 2 seconds, as
 Ctrl+C would: only when the user asks for it. A job `interrupted` ended without finishing
 (its process died); the same `maruvan run` continues a resumable capture.
 

@@ -244,6 +244,8 @@ class _Job:
         try:
             self.catalog = Catalog.open(root)
             self.storage.problem()  # the catalog may be new
+            # who sees the job finds its project: a first capture may take days
+            record_run(self.catalog, root, project_dir, None, job_id=None)
             self.recorder = JobRecorder.start(
                 self.catalog,
                 project_id=project_id,
@@ -279,10 +281,8 @@ class _Job:
             return
         if self._stop_listening is not None:
             self._stop_listening()
-        self.recorder.finish(
-            state, exit_code=exit_code, message=message, capture_id=capture_id, error=error
-        )
         assert self.root is not None and self.project_dir is not None
+        # first the capture, then the end of the job: who follows the job finds the capture
         try:
             record_run(
                 self.catalog,
@@ -293,6 +293,9 @@ class _Job:
             )
         except Exception as exc:
             self._unavailable(exc)
+        self.recorder.finish(
+            state, exit_code=exit_code, message=message, capture_id=capture_id, error=error
+        )
 
     def finish_result(self, result: RunResult) -> None:
         manifest = result.manifest or {}

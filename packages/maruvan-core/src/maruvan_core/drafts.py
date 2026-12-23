@@ -213,6 +213,20 @@ def default_name(candidate: dict[str, Any], title: str | None) -> str:
     return slugify(" ".join([host, *tail])) or "project"
 
 
+def draft_texts(
+    candidate: dict[str, Any], *, title: str | None = None, language: str | None = None
+) -> tuple[str, str]:
+    """Title and description of a new project, for a person to change."""
+    fallback = (candidate["resource_type"], candidate["resource_type"])
+    label_en, label_ru = _LABELS.get(candidate["resource_type"], fallback)
+    url = candidate["canonical_url"]
+    if (language or locale_language()) == "ru":
+        label, description = label_ru, f"{label_ru}: {url}. Черновик описания — уточните его."
+    else:
+        label, description = label_en, f"{label_en}: {url}. Draft description, please refine."
+    return title or candidate.get("title") or f"{label}: {urlsplit(url).hostname}", description
+
+
 def draft_project(
     detection: dict[str, Any],
     choice: Choice,
@@ -224,29 +238,20 @@ def draft_project(
     options: dict[str, Any] | None = None,
     language: str | None = None,
     proxy: str | None = None,
+    made_by: str = "maruvan project new",
 ) -> str:
-    """YAML text of a new project file with a header comment.
+    """YAML text of a new project file with a header comment that names the command
+    ``made_by``.
 
     ``proxy`` is the proxy detection went through: the capture uses it too, from
     ``network.proxy`` (FR-DET-17). A proxy with a password is written as
     ``${MARUVAN_PROXY}``: a project file never keeps a password.
     """
     candidate = choice.candidate
-    lang = language or locale_language()
-    fallback = (candidate["resource_type"], candidate["resource_type"])
-    label_en, label_ru = _LABELS.get(candidate["resource_type"], fallback)
-    label = label_ru if lang == "ru" else label_en
     host = urlsplit(candidate["canonical_url"]).hostname
-    final_title = title or candidate.get("title") or f"{label}: {host}"
+    final_title, draft = draft_texts(candidate, title=title, language=language)
     if description is None:
-        if lang == "ru":
-            description = (
-                f"{label}: {candidate['canonical_url']}. Черновик описания — уточните его."
-            )
-        else:
-            description = (
-                f"{label}: {candidate['canonical_url']}. Draft description, please refine."
-            )
+        description = draft
     doc = CommentedMap()
     doc["maruvan"] = "1.0"
     doc["kind"] = "project"
@@ -287,7 +292,7 @@ def draft_project(
         if notes:
             doc.yaml_set_comment_before_after_key("network", before="\n".join(notes))
     doc.yaml_set_start_comment(
-        f"Created by `maruvan project new` on {stamp} from {detection['input']}.\n"
+        f"Created by `{made_by}` on {stamp} from {detection['input']}.\n"
         "Check the title and description before the first run."
     )
     yaml = YAML(typ="rt")

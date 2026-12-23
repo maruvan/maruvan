@@ -11,7 +11,7 @@ from .annotations import (
     list_annotations,
 )
 from .checks import damaged_captures, last_checks, record_check
-from .db import CATALOG_FILE, Catalog, CatalogUnavailable
+from .db import CATALOG_FILE, Catalog, CatalogUnavailable, file_state
 from .index import (
     forget_project,
     known_project,
@@ -24,6 +24,7 @@ from .jobs import (
     MAX_ATTEMPTS,
     STATES,
     JobRecorder,
+    changes_since,
     claim,
     enqueue,
     events_after,
@@ -40,6 +41,15 @@ from .jobs import (
     request_resume,
     settle,
 )
+from .library import (
+    add_missing,
+    capture_row_of,
+    find_listed,
+    list_collections,
+    open_job_of,
+    page_projects,
+    project_captures,
+)
 
 __all__ = [
     "CATALOG_FILE",
@@ -50,12 +60,17 @@ __all__ = [
     "CatalogUnavailable",
     "JobRecorder",
     "add_annotation",
+    "add_missing",
+    "capture_row_of",
     "change_annotation",
+    "changes_since",
     "claim",
     "damaged_captures",
     "delete_annotations",
     "enqueue",
     "events_after",
+    "file_state",
+    "find_listed",
     "forget_project",
     "get_annotation",
     "get_job",
@@ -64,11 +79,15 @@ __all__ = [
     "known_project",
     "last_checks",
     "list_annotations",
+    "list_collections",
     "list_jobs",
     "move_targets",
     "note",
+    "open_job_of",
     "owner",
     "page_jobs",
+    "page_projects",
+    "project_captures",
     "rebuild",
     "record_check",
     "record_run",
