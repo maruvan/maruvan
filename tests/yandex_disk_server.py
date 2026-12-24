@@ -2,9 +2,10 @@
 
 The server serves ``/v1/disk/public/resources`` (``public_key``, ``path``, ``limit``,
 ``offset``), ``/v1/disk/public/resources/download`` and the download links it hands out.
-Resources are keyed by their public link (``https://disk.yandex.ru/d/...``): tests never
-reach Yandex. The fake ydiskarc behaves like ydiskarc 1.1 (``sync``, ``full``,
-``version``) and talks to the server named in ``FAKE_YDISKARC_API``.
+Resources are keyed by their public link (``https://disk.yandex.ru/d/...``) and, as in the
+real API, found by the same path on any host of Yandex Disk: tests never reach Yandex. The
+fake ydiskarc behaves like ydiskarc 1.1 (``sync``, ``full``, ``version``, the hosts it
+takes) and talks to the server named in ``FAKE_YDISKARC_API``.
 """
 
 from __future__ import annotations
@@ -46,6 +47,12 @@ class YandexConfig:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
+def _known_link(config: YandexConfig, link: str) -> str:
+    """The configured link with the key of ``link``, whatever the host."""
+    path = urlsplit(link).path
+    return next((known for known in config.resources if urlsplit(known).path == path), link)
+
+
 def _node(resource: PublicResource, path: str) -> Tree | bytes | None:
     node: Tree | bytes = resource.root
     for part in [p for p in path.split("/") if p]:
@@ -83,7 +90,7 @@ class _Handler(BaseHTTPRequestHandler):
         if "Authorization" in self.headers:
             self.json(400, {"error": "UnexpectedAuthorization", "description": "no token"})
             return
-        link = query.get("public_key", "")
+        link = _known_link(self.config, query.get("public_key", ""))
         resource = self.config.resources.get(link)
         path = query.get("path") or "/"
         node = _node(resource, path) if resource is not None else None
@@ -209,7 +216,7 @@ def serve_yandex(config: YandexConfig) -> Iterator[str]:
 
 
 FAKE_YDISKARC = r"""
-import json, os, sys, urllib.error, urllib.parse, urllib.request
+import json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 args = sys.argv[1:]
 if args == ["version"]:
@@ -226,6 +233,9 @@ LIMIT = int(os.environ.get("FAKE_YDISKARC_LIMIT", "1000"))
 STOP_AFTER = int(os.environ.get("FAKE_YDISKARC_STOP_AFTER", "0"))
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 command, url, rest = args[0], args[1], args[2:]
+if not re.match(r"https://disk\.yandex\.(ru|com)/[di]/[A-Za-z0-9_-]+", url):
+    print(f"Invalid Yandex.Disk URL: {url}", file=sys.stderr)
+    sys.exit(1)
 opts = {"update": False, "nofiles": False, "metadata": False, "verbose": False}
 output = filename = None
 i = 0

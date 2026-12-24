@@ -72,7 +72,7 @@ FILE_EXTENSIONS = frozenset(
 )
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 _YANDEX_HOSTS = re.compile(
-    r"^(disk\.yandex\.(ru|com|kz|by|ua|uz|com\.tr|com\.am|com\.ge|az)|yadi\.sk)$"
+    r"^(disk\.(360\.)?yandex\.(ru|com|kz|by|ua|uz|com\.tr|com\.am|com\.ge|az)|yadi\.sk)$"
 )
 _TELEGRAM_HOSTS = frozenset({"t.me", "telegram.me", "www.t.me", "telegram.dog"})
 _TELEGRAM_RESERVED = frozenset(

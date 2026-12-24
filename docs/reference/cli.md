@@ -1346,7 +1346,7 @@ maruvan tools install wparc
 |---|---|
 | `NAME...` | Tools to install, such as `wparc` or `ydiskarc` |
 | `--yes` | Install without asking |
-| `--json` | `installed` (each with `tool`, `distribution`, `version`, `path`, `executable`, `bytes`) and `up_to_date`; without `--yes`, exit code 2 with `message` and `plans` (`version`, `path`, `size`) |
+| `--json` | `installed` (each with `tool`, `distribution`, `version`, `path`, `executable`, `bytes`) and `up_to_date`; without `--yes`, exit code 2 with `message` and `plans` (`version`, `with`, `path`, `size`) |
 
 Each tool gets an environment of its own, `<tools folder>/<tool>/<version>/`, made by
 [uv](https://docs.astral.sh/uv/) from the version Maruvan pins (the `pinned` of
@@ -1354,7 +1354,9 @@ Each tool gets an environment of its own, `<tools folder>/<tool>/<version>/`, ma
 finds it there before `PATH`. Nothing is installed without your yes: in a terminal the command
 names each version, where it goes and about how large it is, and asks. Without a terminal, or
 with `--json`, it installs nothing and exits with code 2 until you run it again with `--yes`.
-A tool that is already installed this way is left as it is.
+A tool that is already installed this way is left as it is. A package that a tool needs but does
+not declare is installed with it and named in `with`, such as `tqdm` for `ydiskarc` 1.1.0; an
+environment without it is made again.
 
 Only Python tools are installed so: `tools status --json` shows `installable`. A tool of the
 operating system, such as `readpst`, is refused with exit code 2 and its install hint. Without

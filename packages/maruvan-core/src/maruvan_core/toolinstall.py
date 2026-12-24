@@ -55,6 +55,7 @@ class InstallPlan:
             "tool": self.spec.name,
             "distribution": self.spec.distribution,
             "version": self.version,
+            "with": list(self.spec.also_install),
             "path": str(self.target),
             "size": self.size,
             "installed": self.installed,
@@ -144,7 +145,8 @@ def install(
             say(f"making the environment {target}")
         _uv(command, ["venv", "--quiet", "--python", sys.executable, str(target)])
         if say is not None:
-            say(f"installing {spec.distribution}=={plan.version} with uv")
+            packages = " and ".join([f"{spec.distribution}=={plan.version}", *spec.also_install])
+            say(f"installing {packages} with uv")
         _uv(
             command,
             [
@@ -154,6 +156,7 @@ def install(
                 "--python",
                 str(target),
                 f"{spec.distribution}=={plan.version}",
+                *spec.also_install,
             ],
         )
         executable = _executable(spec, target)
@@ -193,7 +196,10 @@ def _usable(spec: ToolSpec, target: Path, version: str) -> bool:
         executable = _executable(spec, target)
     except MaruvanError:
         return False
-    return distribution_version(str(executable), spec.distribution) == version
+    if distribution_version(str(executable), spec.distribution) != version:
+        return False
+    # an environment that an earlier Maruvan made without them is made again
+    return all(distribution_version(str(executable), name) for name in spec.also_install)
 
 
 def _executable(spec: ToolSpec, target: Path) -> Path:

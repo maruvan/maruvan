@@ -68,6 +68,14 @@ with one version.
 
 ### Fixed
 
+- `maruvan detect` did not know the links of Yandex 360 (`https://disk.360.yandex.ru/d/…`) and
+  offered to save the web page: they are links of Yandex Disk now, for `cloud.yandex_disk.public`.
+- `cloud.yandex_disk.public` could not download from a link of `yadi.sk` or of a Yandex Disk domain
+  other than `.ru` and `.com`, because ydiskarc refuses them. It gets the same link on
+  `disk.yandex.ru`; the capture keeps the address that you gave.
+- `maruvan tools install ydiskarc` made an environment where ydiskarc 1.1.0 could not download:
+  `No module named 'tqdm'`, a package it needs and does not declare. It is installed with
+  ydiskarc now, and the same command repairs an environment without it.
 - Two processes that opened a new storage at the same moment, such as `maruvan worker` and a command,
   could get `database is locked` at once: one of them then had no search or did not record its
   job.

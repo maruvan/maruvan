@@ -3894,8 +3894,13 @@ def _install_tools(names: list[str] | None, *, yes: bool, update: bool, json_out
 
 def _install_summary(plans: list[InstallPlan]) -> str:
     return ", ".join(
-        f"{p.spec.name} {p.version}" + (f" ({p.size})" if p.size else "") for p in plans
+        f"{p.spec.name} {p.version}{_with(p)}" + (f" ({p.size})" if p.size else "") for p in plans
     )
+
+
+def _with(plan: InstallPlan) -> str:
+    """The packages that are installed beside the tool."""
+    return f" with {', '.join(plan.spec.also_install)}" if plan.spec.also_install else ""
 
 
 def _confirm_install(plans: list[InstallPlan], json_output: bool) -> bool:
@@ -3906,7 +3911,7 @@ def _confirm_install(plans: list[InstallPlan], json_output: bool) -> bool:
         size = f", about {plan.size}" if plan.size else ", size not known in advance"
         typer.echo(
             f"  {plan.spec.name} {plan.version} from PyPI ({plan.spec.distribution}"
-            f"{size}) into {plan.target}",
+            f"{_with(plan)}{size}) into {plan.target}",
             err=True,
         )
     return bool(

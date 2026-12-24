@@ -214,8 +214,8 @@ Options: [reference](../reference/strategies.md#cloudnextcloudpublic).
 
 ## A Yandex Disk file or folder: `cloud.yandex_disk.public`
 
-Saves a public file or folder of Yandex Disk (`https://disk.yandex.ru/d/…`, `yadi.sk/…`)
-without an account, in three steps:
+Saves a public file or folder of Yandex Disk (`https://disk.yandex.ru/d/…`,
+`https://disk.360.yandex.ru/d/…`, `yadi.sk/…`) without an account, in three steps:
 
 1. Maruvan lists the resource over the public Yandex Disk API. The API answers go to WARC
    (`data/api/yadisk-api-*.warc.gz`).
@@ -243,7 +243,9 @@ ydiskarc is a separate program (MIT). Install it and check that Maruvan finds it
 maruvan tools install ydiskarc
 ```
 
-(or `uv tool install ydiskarc==1.1.0` on your own)
+(or `uv tool install ydiskarc==1.1.0 --with tqdm` on your own: ydiskarc 1.1.0 needs `tqdm` and
+does not install it. If a run says `No module named 'tqdm'`, run `maruvan tools install
+ydiskarc` again)
 
 ```bash
 maruvan tools status ydiskarc

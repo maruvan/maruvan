@@ -181,6 +181,9 @@ class ToolSpec:
     """Exit code of the tool to the Maruvan exit code; other non-zero codes are errors."""
     json_progress: bool = False
     """The tool writes Ruarxive JSON Lines events (``--progress json``)."""
+    also_install: tuple[str, ...] = ()
+    """Names of Python distributions that the pinned version imports but does not declare;
+    ``maruvan tools install`` puts them into its environment too."""
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", self.name):

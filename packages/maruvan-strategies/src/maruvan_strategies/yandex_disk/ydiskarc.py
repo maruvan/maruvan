@@ -11,14 +11,17 @@ ydiskarc 1.1 has three commands:
 
 ydiskarc sends no ``Authorization`` header, asks at most 1000 items of a folder, checks no
 checksums, logs errors of single files only with ``-v`` and goes on: Maruvan lists the
-resource itself and checks every file afterwards. All errors exit with code 1. Maruvan never
+resource itself and checks every file afterwards. All errors exit with code 1. It refuses links
+of other hosts than ``disk.yandex.ru`` and ``disk.yandex.com`` (:func:`tool_link`). Maruvan never
 installs the tool (FR-TOOL-03).
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from maruvan_core.context import JobContext
 from maruvan_core.tools import (
@@ -39,6 +42,20 @@ TOOL_LIST_LIMIT = 1000
 """Items of a folder ydiskarc 1.1 asks for, in one request without paging: the rest is lost."""
 PARALLEL_SINCE = (1, 2)
 """``--parallel`` appeared in ydiskarc 1.2."""
+TOOL_HOSTS = frozenset({"disk.yandex.ru", "disk.yandex.com"})
+"""Hosts of the links that ydiskarc 1.1 takes; it exits with code 1 for any other."""
+
+
+def tool_link(link: str) -> str:
+    """The same public resource as a link that ydiskarc takes.
+
+    The key names the resource on every host of Yandex Disk, so a link of ``yadi.sk``,
+    ``disk.360.yandex.ru`` or ``disk.yandex.kz`` is given as one of ``disk.yandex.ru``.
+    """
+    parts = urlsplit(link)
+    if parts.hostname in TOOL_HOSTS or not re.match(r"^/[di]/[^/]+$", parts.path):
+        return link
+    return parts._replace(netloc="disk.yandex.ru").geturl()
 
 
 @dataclass(frozen=True)
@@ -73,7 +90,7 @@ class Ydiskarc:
     def sync_args(
         self, link: str, out: Path, *, update: bool, nofiles: bool, parallel: int | None
     ) -> list[str | Path]:
-        args: list[str | Path] = ["sync", link, "-o", out]
+        args: list[str | Path] = ["sync", tool_link(link), "-o", out]
         if update:
             args.append("--update")
         if nofiles:
@@ -86,7 +103,7 @@ class Ydiskarc:
     @staticmethod
     def full_args(link: str, out: Path, filename: str) -> list[str | Path]:
         # without -f ydiskarc 1.1 names every file dump.zip
-        return ["full", link, "-o", out, "-f", filename, "-m", "--verbose"]
+        return ["full", tool_link(link), "-o", out, "-f", filename, "-m", "--verbose"]
 
     async def run(self, ctx: JobContext, args: list[str | Path], out: Path) -> ToolResult:
         """Run ydiskarc once per capture; the exit code is kept in ``.tmp/``."""
@@ -106,4 +123,4 @@ def finished(ctx: JobContext) -> int | None:
     return int(text) if text.lstrip("-").isdigit() else 0
 
 
-__all__ = ["DONE_MARKER", "METADATA_FILE", "TOOL_LIST_LIMIT", "Ydiskarc", "finished"]
+__all__ = ["DONE_MARKER", "METADATA_FILE", "TOOL_LIST_LIMIT", "Ydiskarc", "finished", "tool_link"]

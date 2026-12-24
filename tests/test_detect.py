@@ -189,17 +189,18 @@ def test_telegram_invite_needs_auth() -> None:
     assert strategy["strategy_id"] == "telegram.channel.mtproto" and strategy["recommended"]
 
 
-def test_yandex_disk_public_folder() -> None:
+@pytest.mark.parametrize("host", ["disk.yandex.ru", "disk.360.yandex.ru", "yadi.sk"])
+def test_yandex_disk_public_folder(host: str) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "cloud-api.yandex.net":
-            assert "public_key=https%3A%2F%2Fdisk.yandex.ru%2Fd%2FAbC" in str(request.url)
+            assert f"public_key=https%3A%2F%2F{host}%2Fd%2FAbC" in str(request.url)
             body = {"type": "dir", "name": "Отчёты", "_embedded": {"total": 42, "items": []}}
             return httpx.Response(200, json=body)
         return html("<html><title>Яндекс Диск</title></html>")
 
-    result = run_detect("https://disk.yandex.ru/d/AbC", handler)
+    result = run_detect(f"https://{host}/d/AbC", handler)
     check_schema(result)
-    first = result["candidates"][0]
+    [first] = result["candidates"]
     assert (first["resource_type"], first["scope"], first["title"]) == (
         "cloud.yandex_disk",
         "folder",

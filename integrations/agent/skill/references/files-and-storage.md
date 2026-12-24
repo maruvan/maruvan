@@ -10,7 +10,7 @@ which are installed in `maruvan describe --json` and read their `options_schema`
 | An anonymous FTP server or folder (`ftp://...`) | `ftp` | `storage.ftp` |
 | A public bucket of S3, MinIO or Yandex Object Storage | `storage.s3` | `storage.s3.public` |
 | A public share of Nextcloud or ownCloud (`/s/TOKEN`) | `cloud.nextcloud` | `cloud.nextcloud.public` |
-| A public file or folder of Yandex.Disk (`disk.yandex.ru/d/KEY`, `yadi.sk/...`) | `cloud.yandex_disk` | `cloud.yandex_disk.public` |
+| A public file or folder of Yandex.Disk (`disk.yandex.ru/d/KEY`, `disk.360.yandex.ru/d/KEY`, `yadi.sk/...`) | `cloud.yandex_disk` | `cloud.yandex_disk.public` |
 | A Google Drive folder, file or Google document shared with anyone who has the link | `cloud.gdrive` | `cloud.gdrive.public` |
 
 Usually exactly one strategy applies. Say which one and go on with the workflow.

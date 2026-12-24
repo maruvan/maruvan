@@ -34,9 +34,10 @@ WARC_PREFIX = "yadisk-api"
 def public_link(url: str) -> str:
     """The public link of a resource, as the API takes it in ``public_key``.
 
-    Accepts ``https://disk.yandex.ru/d/<key>``, ``/i/<key>`` (and other Yandex Disk domains)
-    and short ``https://yadi.sk/...`` links. A link to a folder inside a public folder
-    (``/d/<key>/<path>``) is refused: ydiskarc saves a whole public resource.
+    Accepts ``https://disk.yandex.ru/d/<key>``, ``/i/<key>`` (and other Yandex Disk domains,
+    ``disk.360.yandex.ru`` of Yandex 360 too) and short ``https://yadi.sk/...`` links. A link
+    to a folder inside a public folder (``/d/<key>/<path>``) is refused: ydiskarc saves a whole
+    public resource.
     """
     parts = urlsplit(url.strip())
     host = (parts.hostname or "").lower()

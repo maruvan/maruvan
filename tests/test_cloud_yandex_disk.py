@@ -28,6 +28,7 @@ from maruvan_core.view import export_view
 from maruvan_strategies.yandex_disk import api as yd_api
 from maruvan_strategies.yandex_disk import storage as yd_storage
 from maruvan_strategies.yandex_disk.api import PublicApi, item_url, public_link
+from maruvan_strategies.yandex_disk.ydiskarc import tool_link
 from tool_fixture import path_without
 from yandex_disk_server import PublicResource, YandexConfig, install_ydiskarc, serve_yandex
 
@@ -160,10 +161,13 @@ def test_public_links() -> None:
     assert public_link("https://disk.yandex.ru/d/AbC") == "https://disk.yandex.ru/d/AbC"
     assert public_link("https://disk.yandex.com/i/XyZ/#x") == "https://disk.yandex.com/i/XyZ"
     assert public_link("https://yadi.sk/d/Qw-12") == "https://yadi.sk/d/Qw-12"
+    assert public_link("https://disk.360.yandex.ru/d/AbC") == "https://disk.360.yandex.ru/d/AbC"
     with pytest.raises(UsageError, match="inside a public folder"):
         public_link("https://disk.yandex.ru/d/AbC/Документы")
     for bad in (
         "https://example.org/d/AbC",
+        "https://360.yandex.ru/d/AbC",
+        "https://disk.360.yandex.ru.example.org/d/AbC",
         "https://disk.yandex.ru/client/disk",
         "ftp://yadi.sk/x",
     ):
@@ -173,6 +177,21 @@ def test_public_links() -> None:
     assert item_url(LINK, "/Документы/a b.pdf") == (
         LINK + "/%D0%94%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%8B/a%20b.pdf"
     )
+
+
+@pytest.mark.parametrize(
+    ("link", "given"),
+    [
+        ("https://disk.yandex.ru/d/AbC", "https://disk.yandex.ru/d/AbC"),
+        ("https://disk.yandex.com/i/XyZ", "https://disk.yandex.com/i/XyZ"),
+        ("https://disk.360.yandex.ru/d/AbC", "https://disk.yandex.ru/d/AbC"),
+        ("https://disk.yandex.kz/i/XyZ", "https://disk.yandex.ru/i/XyZ"),
+        ("https://yadi.sk/d/Qw-12", "https://disk.yandex.ru/d/Qw-12"),
+        ("https://yadi.sk/x", "https://yadi.sk/x"),  # no key to carry over
+    ],
+)
+def test_link_for_ydiskarc(link: str, given: str) -> None:
+    assert tool_link(link) == given
 
 
 # --- capture -------------------------------------------------------------------------------
@@ -331,6 +350,27 @@ def test_public_file(tmp_path: Path, server: str, tool_log: Path) -> None:
     [entity] = entities(result.capture_dir)
     assert entity["kind"] == "file" and entity["parent_id"] is None
     assert entity["title"] == "Приказ №1.pdf" and entity["file"]["checksum_match"] is True
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://disk.360.yandex.ru/d/AbCdEf123",
+        "https://yadi.sk/d/AbCdEf123",
+        "https://disk.360.yandex.ru/i/OneFile99",
+    ],
+)
+def test_link_of_another_host(tmp_path: Path, server: str, tool_log: Path, link: str) -> None:
+    # ydiskarc refuses these hosts: it gets the link of disk.yandex.ru, the capture keeps its own
+    result = run(write_project(tmp_path, link), tmp_path / "storage")
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir
+    folder = "/d/" in link
+    assert files_of(result.capture_dir) == (SAVED if folder else {"Приказ №1.pdf": ORDER})
+    [call] = tool_calls(tool_log)
+    assert call[:2] == (["sync", LINK] if folder else ["full", FILE_LINK])
+    root = next(e for e in entities(result.capture_dir) if e["parent_id"] is None)
+    assert root["url"] == link
 
 
 def test_metadata_only(tmp_path: Path, server: str, tool_log: Path) -> None:
