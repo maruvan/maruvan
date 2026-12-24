@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
+from urllib.parse import quote, unquote
 
 from maruvan_core.files import Files, is_files
 from maruvan_core.posts import is_posts
@@ -30,22 +31,27 @@ from .models import (
 from .opened import FilesServer, Opened, add_addresses
 
 
-class Trees(Opened[Files]):
-    def __init__(self, storage: Storage, locate: Callable[[str], Path], files: FilesServer) -> None:
-        super().__init__(
-            storage,
-            locate,
-            files,
-            kind=Files,
-            fits=lambda capture: is_files(capture) or is_posts(capture),
-            what="a folder or a file",
-        )
-        files.contents["saved"] = lambda capture_id, entity_id, _: self.use(
-            capture_id, lambda tree: tree.file(entity_id)
-        )
+class FileTrees[T: Files](Opened[T]):
+    """What the file manager asks for, whatever its files are."""
 
-    def about(self, capture_id: str) -> FilesAbout:
-        return FilesAbout.model_validate(self.use(capture_id, Files.about))
+    PART: ClassVar[str]
+    """The second part of the addresses of the files."""
+
+    def __init__(
+        self,
+        storage: Storage,
+        locate: Callable[[str], Path],
+        files: FilesServer,
+        *,
+        kind: type[T],
+        fits: Callable[[Path], bool],
+        what: str,
+    ) -> None:
+        super().__init__(storage, locate, files, kind=kind, fits=fits, what=what)
+        # an id may be a path, and the parts of an address are divided by slashes
+        files.contents[self.PART] = lambda capture_id, key, _: self.use(
+            capture_id, lambda tree: tree.file(unquote(key))
+        )
 
     def page(self, capture_id: str, query: FileListQuery) -> FileList:
         found = self.use(
@@ -92,11 +98,28 @@ class Trees(Opened[Files]):
         return FileContent.model_validate(found)
 
     def _add_url(self, capture_id: str, entry: dict[str, Any]) -> None:
-        saved = entry["state"] == "saved"
+        saved = entry["state"] in ("saved", "extra")
         entry["file_url"] = self._file(capture_id, entry["id"], entry["name"]) if saved else None
 
     def _file(self, capture_id: str, entity_id: str, name: str) -> str:
-        return self.files.address(capture_id, "saved", entity_id, name)
+        return self.files.address(capture_id, self.PART, quote(entity_id, safe=""), name)
 
 
-__all__ = ["Trees"]
+class Trees(FileTrees[Files]):
+    PART = "saved"
+
+    def __init__(self, storage: Storage, locate: Callable[[str], Path], files: FilesServer) -> None:
+        super().__init__(
+            storage,
+            locate,
+            files,
+            kind=Files,
+            fits=lambda capture: is_files(capture) or is_posts(capture),
+            what="a folder or a file",
+        )
+
+    def about(self, capture_id: str) -> FilesAbout:
+        return FilesAbout.model_validate(self.use(capture_id, Files.about))
+
+
+__all__ = ["FileTrees", "Trees"]

@@ -29,6 +29,7 @@ from .detections import Detections
 from .events import Hub
 from .feeds import Feeds
 from .opened import FilesServer
+from .packages import Packages
 from .server import InterfaceServer
 from .trees import Trees
 from .views import Views
@@ -95,6 +96,7 @@ class Interface:
         self.feeds = Feeds(Storage(root), locate, self.files)
         self.trees = Trees(Storage(root), locate, self.files)
         self.blogs = Blogs(Storage(root), locate, self.files)
+        self.packages = Packages(Storage(root), locate, self.files)
         self.detections = Detections(self.hub.emit)
         self.worker = Worker(root, workers=workers, verify_every=verify_every, report=self._report)
         self._worker_thread = threading.Thread(target=self._work, name="maruvan-worker")
@@ -109,6 +111,7 @@ class Interface:
             self.feeds,
             self.trees,
             self.blogs,
+            self.packages,
             self.detections,
             workers=workers,
             worker_running=self._worker_running,
@@ -150,6 +153,7 @@ class Interface:
         self.feeds.close()
         self.trees.close()
         self.blogs.close()
+        self.packages.close()
         while self._worker_thread.is_alive():
             self._worker_thread.join(timeout=0.5)  # short: a signal is handled in between
         self.catalog.close()

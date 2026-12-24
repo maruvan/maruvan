@@ -113,6 +113,15 @@ def _verify(path: Path, report: VerifyReport) -> None:
             _check_file(path, relpath, expected, report, count=False)
 
 
+def listed_checksums(package: Path) -> dict[str, str]:
+    """The sha256 of every file that the manifests of a bag list, by its path."""
+    report = VerifyReport(package)
+    found: dict[str, str] = {}
+    for name in (PAYLOAD_MANIFEST, TAG_MANIFEST):
+        found.update(_read_manifest(package / name, report))
+    return found
+
+
 def payload_paths(package: Path) -> set[str]:
     """The paths of the payload manifest; empty when it cannot be read."""
     report = VerifyReport(package)

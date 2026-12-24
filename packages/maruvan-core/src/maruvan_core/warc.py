@@ -447,6 +447,16 @@ class WarcRecorder:
             self.on_close(path)
 
 
+def warc_fields(body: bytes) -> list[tuple[str, str]]:
+    """The pairs of ``application/warc-fields`` content; a name may come several times."""
+    pairs = []
+    for line in body.decode("utf-8", errors="replace").split("\r\n"):
+        name, colon, value = line.partition(": ")
+        if colon:
+            pairs.append((name, value))
+    return pairs
+
+
 def repair_warc(path: Path) -> int:
     """Cut an incomplete last record left by a killed process (NFR-REL-03).
 

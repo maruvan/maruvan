@@ -581,9 +581,10 @@ class FileEntry(Document):
     date: str | None = Field(description="The last change, or the only date the source gives.")
     folders: int | None = Field(description="Of a folder: the folders right in it.")
     files: int | None = Field(description="Of a folder: the files in it, at any depth.")
-    state: Literal["saved", "lost", "record", "missing"] | None = Field(
+    state: Literal["saved", "lost", "record", "missing", "extra"] | None = Field(
         description="lost: the file is gone from the capture; record: only its WARC record was "
-        "saved; missing: it was not saved. None for a folder, unless it was not read."
+        "saved; missing: it was not saved; extra: the package has it and its manifest does not. "
+        "None for a folder, unless it was not read."
     )
     reason: str | None
     differs: bool = Field(description="The checksum is not the one that the source gave.")
@@ -591,6 +592,7 @@ class FileEntry(Document):
     program: bool = Field(description="The file runs something when it is opened.")
     picture: bool = Field(description="A browser can draw it.")
     path: list[FilePlace] = Field(description="The folders it is in, for the results of a search.")
+    role: str | None = Field(description="What a file of the package is for, as warc or log.")
     file_url: str | None = Field(
         description="Of the saved file, on an origin of its own; ?download saves it."
     )
@@ -624,6 +626,13 @@ class FileOwner(Document):
     name: str | None
 
 
+class RecordPlace(Document):
+    """A record of a WARC file of the package."""
+
+    file: str
+    record: str
+
+
 class FileDetail(FileEntry):
     url: str | None = Field(description="Of the original.")
     description: str | None
@@ -637,7 +646,11 @@ class FileDetail(FileEntry):
     owner: FileOwner | None = Field(description="The post of a site that the file belongs to.")
     source_checksums: list[FileChecksum]
     match: bool | None = Field(description="None: nothing to compare with.")
-    preview: Literal["image", "video", "audio", "pdf", "markdown", "table", "text", "none"]
+    preview: Literal[
+        "image", "video", "audio", "pdf", "markdown", "table", "text", "records", "log", "none"
+    ] = Field(description="records and log: a WARC file and the job log, in the package only.")
+    record: RecordPlace | None = Field(description="The WARC record that it was made from.")
+    format: str | None = Field(description="Of a file of the package: its schema.")
     others: list[FileEntry] = Field(description="Other forms of the same document.")
     place: int | None = Field(description="In the list of its folder.")
     previous: FilePlace | None
@@ -692,6 +705,113 @@ class FilesAbout(Document):
     bytes: int
     differ: int = Field(description="Files whose checksum is not the one of the source.")
     types: dict[FileType, int] = Field(description="How many files of each type there are.")
+
+
+# --- the package (FR-VIEW-60, FR-VIEW-61) -----------------------------------------------
+
+
+class PackageMain(FilePlace):
+    role: str
+
+
+class PackageAbout(FilesAbout):
+    main: list[PackageMain] = Field(description="The manifest, the project file and the job log.")
+
+
+class PackageLogQuery(Body):
+    part: Literal["all", "messages", "problems"] = Field(
+        default="all", description="messages: without progress; problems: warnings and errors."
+    )
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=100, ge=1, le=200)
+
+
+class LogEvent(Document):
+    seq: int
+    ts: str | None
+    event: str
+    level: str | None
+    message: str | None
+    data: dict[str, Any]
+
+
+class PackageLog(Document):
+    total: int
+    offset: int
+    counts: dict[Literal["all", "messages", "problems"], int]
+    events: list[LogEvent]
+
+
+class RecordFilter(Body):
+    file: str = Field(description="The path of a WARC file in the package.")
+    q: str | None = Field(default=None, max_length=1000, description="Words of an address.")
+    type: str | None = Field(default=None, max_length=40, description="As response or request.")
+
+
+class RecordListQuery(RecordFilter):
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+class RecordQuery(RecordFilter):
+    record: str = Field(description="Its WARC-Record-ID, or offset:N.")
+
+
+class RecordContentQuery(Body):
+    file: str
+    record: str
+
+
+class RecordEntry(Document):
+    record: str
+    offset: int = Field(description="Its place in the file, in bytes.")
+    type: str
+    url: str | None
+    address: str | None = Field(description="The url, if it can be a link.")
+    method: str | None = Field(description="Of a request.")
+    status: int | None = Field(description="Of an HTTP answer.")
+    mime: str | None
+    size: int = Field(description="Of the content, without the headers.")
+    date: str | None
+
+
+class RecordList(Document):
+    total: int
+    offset: int
+    types: dict[str, int] = Field(description="How many records of each type the file has.")
+    damaged: bool = Field(description="The file could not be read to its end.")
+    records: list[RecordEntry]
+
+
+class RecordHeader(Document):
+    name: str
+    value: str
+
+
+class RecordSame(Document):
+    """The record that has the content of a revisit."""
+
+    url: str
+    date: str | None
+    record: RecordEntry | None = Field(description="None: it is not in this file.")
+
+
+class RecordDetail(RecordEntry):
+    headers: list[RecordHeader]
+    http_line: str | None
+    http_headers: list[RecordHeader]
+    name: str = Field(description="For the content as a file.")
+    program: bool = Field(description="The file runs something when it is opened.")
+    preview: Literal[
+        "image", "video", "audio", "pdf", "markdown", "table", "text", "records", "log", "none"
+    ]
+    file_url: str | None = Field(description="Of the content; None when there is none.")
+    stored_at: str | None = Field(description="The file of the package that has the content.")
+    same_as: RecordSame | None
+    related: list[RecordEntry] = Field(description="Those that go with it, as a request.")
+    place: int = Field(description="In the list.")
+    previous: RecordEntry | None
+    next: RecordEntry | None
 
 
 # --- the posts of a site (FR-VIEW-40, FR-VIEW-41, FR-VIEW-43) ---------------------------

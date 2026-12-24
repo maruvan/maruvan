@@ -22,9 +22,10 @@ import { JobActions, JobState, Progress, Waiting } from "../components/jobs.tsx"
 import { CaptureStatus } from "../components/projects.tsx";
 import { secondsBetween } from "../format.ts";
 import { useText } from "../i18n.ts";
-import { Link, navigate, useAddress, withQuery } from "../router.tsx";
+import { Link, navigate, onlyQuery, useAddress, withQuery } from "../router.tsx";
 import { Feed } from "./Feed.tsx";
 import { Files } from "./Files.tsx";
+import { Package } from "./Package.tsx";
 import { Posts } from "./Posts.tsx";
 
 /** One project (FR-VIEW-04): a look at a capture, all its captures, and what is known of one. */
@@ -48,13 +49,21 @@ export function Project({ id }: { id: string }) {
   const empty = (
     <p>{t(project.data.job?.state === "running" ? "project.none_running" : "project.none")}</p>
   );
+  const open = query.get("tab") ?? "view";
+  // the viewers and the files of the package use the same parameters, each for its own things
+  const hrefOf = (id: string) => {
+    const place = { tab: id === "view" ? null : id };
+    return id === "package" || open === "package"
+      ? onlyQuery({ ...place, capture: wanted })
+      : withQuery(place);
+  };
   return (
     <>
       <Head project={project.data} />
       <Tabs
         label={t("project.tabs")}
-        open={query.get("tab") ?? "view"}
-        onOpen={(tab) => navigate(withQuery({ tab: tab === "view" ? null : tab }))}
+        open={open}
+        onOpen={(tab) => tab !== open && navigate(hrefOf(tab))}
         tabs={[
           {
             id: "view",
@@ -69,6 +78,18 @@ export function Project({ id }: { id: string }) {
             id: "captures",
             label: t("project.tab_captures"),
             content: captures.length > 0 ? <Captures captures={captures} /> : empty,
+          },
+          {
+            id: "package",
+            label: t("project.tab_package"),
+            content: capture ? (
+              <>
+                <ChooseCapture captures={captures} capture={capture} />
+                <Package key={capture.capture_id} capture={capture.capture_id} />
+              </>
+            ) : (
+              empty
+            ),
           },
           {
             id: "details",
@@ -158,7 +179,9 @@ function ChooseCapture({ captures, capture }: { captures: Capture[]; capture: Ca
       <select
         id={id}
         value={capture.capture_id}
-        onChange={(event) => navigate(withQuery({ capture: event.target.value }))}
+        onChange={(event) =>
+          navigate(withQuery({ capture: event.target.value, record: null, at: null }))
+        }
       >
         {captures.map((one) => (
           <option key={one.capture_id} value={one.capture_id}>

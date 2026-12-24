@@ -61,13 +61,42 @@ class DummyStrategy:
         return RunOutput()
 
 
-@pytest.fixture(autouse=True)
-def _capture_contract() -> Iterator[None]:
-    """Every capture a test finalizes is checked against what its strategy declares:
-    entity kinds, platform, the schema of ``extra``, raw formats (FR-ENT-08, FR-ENT-09).
+def _keep_away(patch: pytest.MonkeyPatch, folder: Path) -> None:
+    """Sets what keeps Maruvan, and the processes that a test starts, away from the user."""
+    # the turns of hosts that processes share, never in the user's cache (FR-NET-15)
+    patch.setenv(PACING_ENV, str(folder / "pacing.sqlite"))
+    # not there at first, never the one of the user (FR-STO-14)
+    patch.setenv(SETTINGS_ENV, str(folder / "maruvan" / "config.yaml"))
+    # the log of ``maruvan serve`` (NFR-MAINT-07)
+    patch.setenv(LOG_ENV, str(folder / "log"))
+    # never the keyring of the user (FR-AUTH-02)
+    patch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
+    # captures do not pause on a nearly full disk of the machine; the tests of FR-JOB-09
+    # remove this and give a disk of their own
+    patch.setenv(RESERVE_ENV, "0")
 
-    The patch is not one of the fixture ``monkeypatch``: tests of interrupted captures undo
-    those before they resume."""
+
+@pytest.fixture(scope="session", autouse=True)
+def _session_guards(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """For the fixtures of modules, which run before those of a test."""
+    with pytest.MonkeyPatch.context() as patch:
+        _keep_away(patch, tmp_path_factory.mktemp("session"))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _guards(tmp_path_factory: pytest.TempPathFactory) -> Iterator[pytest.MonkeyPatch]:
+    """The same for each test, with files of its own. This is not done with the fixture
+    ``monkeypatch``: tests of interrupted captures undo that one before they resume."""
+    with pytest.MonkeyPatch.context() as patch:
+        _keep_away(patch, tmp_path_factory.mktemp("user"))
+        yield patch
+
+
+@pytest.fixture(autouse=True)
+def _capture_contract(_guards: pytest.MonkeyPatch) -> None:
+    """Every capture a test finalizes is checked against what its strategy declares:
+    entity kinds, platform, the schema of ``extra``, raw formats (FR-ENT-08, FR-ENT-09)."""
     original = PackageWriter.finalize
 
     def finalize(self: PackageWriter, **kwargs: Any) -> Path:
@@ -75,55 +104,24 @@ def _capture_contract() -> Iterator[None]:
         check_capture(final)
         return final
 
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(PackageWriter, "finalize", finalize)
-        yield
+    _guards.setattr(PackageWriter, "finalize", finalize)
 
 
 @pytest.fixture(autouse=True)
-def _user_cache(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+def _user_cache(tmp_path_factory: pytest.TempPathFactory, _guards: pytest.MonkeyPatch) -> Path:
     """Search indexes and catalogs of storages that cannot be written go to a temporary
     folder, never to the user's cache (ADR-0030, ADR-0032)."""
     folder = tmp_path_factory.mktemp("user-cache")
-    monkeypatch.setattr(search_module, "user_cache_root", lambda: folder)
-    monkeypatch.setattr(catalog_db, "user_cache_root", lambda: folder)
+    _guards.setattr(search_module, "user_cache_root", lambda: folder)
+    _guards.setattr(catalog_db, "user_cache_root", lambda: folder)
     return folder
 
 
 @pytest.fixture(autouse=True)
-def _pacing_file(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The turns of hosts shared by Maruvan processes go to a file of the test, never to the
-    user's cache (FR-NET-15); processes a test starts inherit it."""
-    path = tmp_path_factory.mktemp("pacing") / "pacing.sqlite"
-    monkeypatch.setenv(PACING_ENV, str(path))
-    return path
-
-
-@pytest.fixture(autouse=True)
-def _settings_file(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
-) -> Path:
-    """The settings file of a test, not there at first, never the one of the user
-    (FR-STO-14); processes a test starts inherit it."""
-    path = tmp_path_factory.mktemp("config") / "maruvan" / "config.yaml"
-    monkeypatch.setenv(SETTINGS_ENV, str(path))
-    return path
-
-
-@pytest.fixture(autouse=True)
-def _log_folder(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The log of ``maruvan serve`` goes to a folder of the test (NFR-MAINT-07)."""
-    folder = tmp_path_factory.mktemp("log")
-    monkeypatch.setenv(LOG_ENV, str(folder))
-    return folder
-
-
-@pytest.fixture(autouse=True)
-def _no_keyring(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def _no_keyring() -> Iterator[None]:
     """Tests never see the keyring of the user (FR-AUTH-02): there is none, for the processes
     a test starts too. The fixture ``os_keyring`` gives one made of a file."""
     before = keyring.core._keyring_backend
-    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
     keyring.set_keyring(NullKeyring())
     yield
     keyring.core._keyring_backend = before
@@ -141,13 +139,6 @@ def os_keyring(_no_keyring: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     fake = FileKeyring()
     keyring.set_keyring(fake)
     return fake
-
-
-@pytest.fixture(autouse=True)
-def _disk_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Captures in tests do not pause on a nearly full disk of the machine; the tests of
-    FR-JOB-09 remove this and give a disk of their own."""
-    monkeypatch.setenv(RESERVE_ENV, "0")
 
 
 @pytest.fixture

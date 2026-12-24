@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from maruvan_core import drafts, errors, feed
+from maruvan_core import drafts, errors, feed, package_files
 from maruvan_core.limits import LIMIT_OPTIONS
 from maruvan_core.registry import discover_strategies
 from maruvan_core.view_texts import RU
@@ -30,7 +30,7 @@ FORMS = {"en": {"one", "other"}, "ru": {"one", "few", "many", "other"}}
 PLURAL = re.compile(r"_(one|few|many|other)$")
 BY_NAME = ("type", "scope", "entities", "state", "capture_status", "phase", "limit", "option",
            "skipped", "error", "feed_kind", "feed_media", "file_type", "medium",
-           "service")  # fmt: skip
+           "service", "role", "record_type", "level")  # fmt: skip
 """Groups looked up by a name that the server sends."""
 CHOSEN = {f"choice.{name}" for name in ("completeness", "speed", "access", "reliability")}
 
@@ -112,6 +112,9 @@ def test_nfr_i18n_01_names_from_the_server_have_a_text() -> None:
     entity = load("entity")["properties"]["kind"]["enum"]
     project = load("project")
     scopes = project["$defs"]["target"]["properties"]["scope"]["enum"]
+    roles = load("manifest")["properties"]["artifacts"]["items"]["properties"]["role"]["enum"]
+    records = ["warcinfo", "response", "resource", "request", "metadata", "revisit",
+               "conversion", "continuation"]  # fmt: skip
     states = ["queued", "running", "completed", "partial", "failed", "cancelled", "paused",
               "awaiting_input", "interrupted"]  # fmt: skip
     classes = {
@@ -128,6 +131,9 @@ def test_nfr_i18n_01_names_from_the_server_have_a_text() -> None:
         *(f"capture_status.{name}" for name in ("complete", "partial", "failed")),
         *(f"error.{name}.{part}" for name in classes for part in ("title", "action")),
         *(f"{group}.{name}" for group in ("limit", "option") for name in limits),
+        *(f"role.{name}" for name in {*roles, *package_files.ROLES.values()}),
+        *(f"record_type.{name}" for name in records),
+        *(f"level.{name}" for name in ("warning", "error")),
         *(f"feed_kind.{name}" for name in feed.FILTERS),
         *(f"feed_media.{name}" for name in {*feed.KINDS.values()}),
         *(f"medium.{name}" for name in {*feed.KINDS, *feed.KINDS.values(), "other"}),

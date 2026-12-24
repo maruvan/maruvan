@@ -1,29 +1,30 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
+  type ComponentType,
   createContext,
-  type MouseEvent,
   type ReactNode,
   useCallback,
   useContext,
+  useMemo,
   useState,
 } from "react";
 import { call, failureOf } from "../api/client.ts";
 import type {
-  FileContent,
   FileDetail,
   FileEntry,
   FileFolder,
   FileOwner,
   FilePlace,
   FilesAbout,
+  Operations,
 } from "../api/schema.ts";
 import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic.tsx";
-import { SavedDocument } from "../components/document.tsx";
 import { Field, WordsField } from "../components/filter.tsx";
+import { Content, Preview } from "../components/preview.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
 import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
-import { Link, navigate, remember, useAddress, withQuery } from "../router.tsx";
+import { Link, navigate, onlyQuery, openRow, useAddress, withQuery } from "../router.tsx";
 
 const PAGE = 60;
 /** A bigger picture is drawn only when its file is open. */
@@ -44,26 +45,82 @@ interface Look {
   type: Type | null;
 }
 
-const Capture = createContext("");
+type In = { capture_id: string };
+
+/** What the server says of the files that the source had, and of those of the package. */
+const SAVED = {
+  about: (path: In): Promise<FilesAbout> => call("files", { path }),
+  list: (path: In, query: Operations["file_list"]["query"]) => call("file_list", { path, query }),
+  folders: (path: In, query: Operations["file_folders"]["query"]) =>
+    call("file_folders", { path, query }),
+  item: (path: In, query: Operations["file_item"]["query"]) => call("file_item", { path, query }),
+  content: (path: In, query: Operations["file_content"]["query"]) =>
+    call("file_content", { path, query }),
+};
+const PACKAGED: typeof SAVED = {
+  about: (path) => call("package", { path }),
+  list: (path, query) => call("package_list", { path, query }),
+  folders: (path, query) => call("package_folders", { path, query }),
+  item: (path, query) => call("package_item", { path, query }),
+  content: (path, query) => call("package_content", { path, query }),
+};
+
+type Part = ComponentType<{ capture: string; file: FileDetail }>;
+interface Shelf {
+  capture: string;
+  /** The files of the package, which have a tab of their own (FR-VIEW-60). */
+  packaged: boolean;
+  ask: typeof SAVED;
+  /** What opens a WARC file and the job log. */
+  Inside?: Part;
+  /** One record of a WARC file, which the address names; it stands in the place of the file. */
+  Record?: Part;
+}
+
+const Shelf = createContext<Shelf>({ capture: "", packaged: false, ask: SAVED });
 /** The address of a post that a file belongs to. Only the media library of a site has it. */
 const PostAddress = createContext<((post: FileOwner) => string) | null>(null);
 
 /** The files of a capture as a file manager (FR-VIEW-30 to FR-VIEW-33, ADR-0042). What is open
  * is in the address: every file has one that stays (FR-VIEW-05). */
 export function Files({ capture }: { capture: string }) {
+  const shelf = useMemo(() => ({ capture, packaged: false, ask: SAVED }), [capture]);
+  return <Opened shelf={shelf} />;
+}
+
+/** The files of the package itself, with what shows those that this page does not know. */
+export function PackageFiles({
+  capture,
+  Inside,
+  Record,
+}: { capture: string } & Required<Pick<Shelf, "Inside" | "Record">>) {
+  const shelf = useMemo(
+    () => ({ capture, packaged: true, ask: PACKAGED, Inside, Record }),
+    [capture, Inside, Record],
+  );
+  return <Opened shelf={shelf} />;
+}
+
+function Opened({ shelf }: { shelf: Shelf }) {
   const { t } = useText();
   const about = useQuery({
-    queryKey: ["files", capture, "about"],
-    queryFn: () => call("files", { path: { capture_id: capture } }),
+    queryKey: keyIn(shelf, "about"),
+    queryFn: () => shelf.ask.about({ capture_id: shelf.capture }),
   });
   if (about.isPending) return <p role="status">{t("project.opening")}</p>;
   if (about.isError) return <Problem error={about.error} />;
   return (
-    <Capture value={capture}>
-      <Manager key={capture} about={about.data} />
-    </Capture>
+    <Shelf value={shelf}>
+      <Manager key={shelf.capture} about={about.data} />
+    </Shelf>
   );
 }
+
+const keyIn = ({ packaged, capture }: Shelf, ...what: unknown[]) => [
+  packaged ? "package" : "files",
+  capture,
+  ...what,
+];
 
 /** The media library of a site from its CMS (FR-VIEW-43, ADR-0043): files without folders,
  * the newest first, as pictures. */
@@ -105,33 +162,35 @@ function lookOf(query: URLSearchParams, usual: Look, about: FilesAbout): Look {
 const typesOf = (about: FilesAbout) => Object.keys(about.types) as Type[];
 
 /** The address of a file or a folder. */
-function hrefOf(capture: string, item: string | null, at: number | null = null): string {
-  return withQuery({
-    tab: null,
-    q: null,
-    capture,
-    item,
-    at: at === null ? null : String(at),
-  });
+function hrefOf(shelf: Shelf, item: string | null, at: number | null = null): string {
+  const place = { capture: shelf.capture, item, at: at === null ? null : String(at) };
+  if (shelf.packaged) {
+    // what a WARC file and the log keep there is not for another file
+    const inside = { record: null, url: null, kind: null, part: null };
+    return withQuery({ ...inside, tab: "package", q: null, ...place });
+  }
+  return withQuery({ tab: null, q: null, ...place });
 }
+
+/** The address of a file of the package, or of a record in it. */
+export const inPackage = (capture: string, item: string | null, record: string | null = null) =>
+  onlyQuery({ tab: "package", capture, item, record });
 
 /** What the address opens: a folder, a file, or what a search found. */
 function Manager({ about }: { about: FilesAbout }) {
   const { t } = useText();
-  const capture = useContext(Capture);
+  const shelf = useContext(Shelf);
   const { query } = useAddress();
   const usual = useUsual();
   const look = lookOf(query, usual, about);
   const { order, type } = look;
   const item = query.get("item") ?? about.start;
   const words = query.get("q");
+  const record = query.get("record");
   const open = useQuery({
-    queryKey: ["files", capture, "item", item, order, type],
+    queryKey: keyIn(shelf, "item", item, order, type),
     queryFn: () =>
-      call("file_item", {
-        path: { capture_id: capture },
-        query: { item: item ?? "", ...order, type },
-      }),
+      shelf.ask.item({ capture_id: shelf.capture }, { item: item ?? "", ...order, type }),
     enabled: item !== null,
     retry: false,
     placeholderData: keepPreviousData,
@@ -158,15 +217,27 @@ function Manager({ about }: { about: FilesAbout }) {
         {open.isError &&
           (missing ? (
             <p className="note">
-              {t("files.not_here")} <Link href={hrefOf(capture, null)}>{t("files.all")}</Link>
+              {t("files.not_here")} <Link href={hrefOf(shelf, null)}>{t("files.all")}</Link>
             </p>
           ) : (
             <Problem error={open.error} />
           ))}
         {open.isLoading && <Loading />}
-        {file && detail?.id === item && <OneFile key={file.id} file={file} />}
+        {file &&
+          detail?.id === item &&
+          (record && shelf.Record && file.preview === "records" ? (
+            <shelf.Record capture={shelf.capture} file={file} />
+          ) : (
+            <OneFile key={file.id} file={file} />
+          ))}
         {!file && (words || item === null || folder) && (
-          <List folder={folder} words={words} look={look} at={Number(query.get("at") ?? 0) || 0} />
+          <List
+            about={about}
+            folder={folder}
+            words={words}
+            look={look}
+            at={Number(query.get("at") ?? 0) || 0}
+          />
         )}
       </div>
     </div>
@@ -202,10 +273,10 @@ interface Branch {
 }
 
 function useFolders(parent: string, enabled: boolean) {
-  const capture = useContext(Capture);
+  const shelf = useContext(Shelf);
   return useQuery({
-    queryKey: ["files", capture, "folders", parent],
-    queryFn: () => call("file_folders", { path: { capture_id: capture }, query: { parent } }),
+    queryKey: keyIn(shelf, "folders", parent),
+    queryFn: () => shelf.ask.folders({ capture_id: shelf.capture }, { parent }),
     enabled,
   });
 }
@@ -230,7 +301,7 @@ function Branches({
 
 function OneBranch({ folder, ...branch }: { folder: FileFolder } & Branch) {
   const { t } = useText();
-  const capture = useContext(Capture);
+  const shelf = useContext(Shelf);
   const open = folder.folders > 0 && branch.isOpen(folder.id);
   const inside = useFolders(folder.id, open);
   return (
@@ -249,7 +320,7 @@ function OneBranch({ folder, ...branch }: { folder: FileFolder } & Branch) {
           <span />
         )}
         <Link
-          href={hrefOf(capture, folder.id)}
+          href={hrefOf(shelf, folder.id)}
           aria-current={branch.here.at(-1) === folder.id ? "true" : undefined}
         >
           {folder.name}
@@ -276,7 +347,7 @@ function Path({
   top: boolean;
 }) {
   const { t } = useText();
-  const capture = useContext(Capture);
+  const shelf = useContext(Shelf);
   const last = place.at(-1);
   return (
     <nav aria-label={t("files.path")}>
@@ -284,7 +355,7 @@ function Path({
         {top && (
           <li>
             {last ? (
-              <Link href={hrefOf(capture, null, place.length === 1 ? at : null)}>
+              <Link href={hrefOf(shelf, null, place.length === 1 ? at : null)}>
                 {t("files.all")}
               </Link>
             ) : (
@@ -297,7 +368,7 @@ function Path({
             {one === last ? (
               <span aria-current="page">{one.name}</span>
             ) : (
-              <Link href={hrefOf(capture, one.id, index === place.length - 2 ? at : null)}>
+              <Link href={hrefOf(shelf, one.id, index === place.length - 2 ? at : null)}>
                 {one.name}
               </Link>
             )}
@@ -327,6 +398,7 @@ function Bar({
 }) {
   const { t, named, number } = useText();
   const usual = useUsual();
+  const shelf = useContext(Shelf);
   const library = usual === LIBRARY;
   const change = (changes: Record<string, string | null>) =>
     navigate(withQuery({ at: null, ...changes }));
@@ -364,7 +436,7 @@ function Bar({
               change({ sort: event.target.value === usual.order.sort ? null : event.target.value })
             }
           >
-            {SORTS.map((one) => (
+            {SORTS.filter((one) => one !== "date" || !shelf.packaged).map((one) => (
               <option key={one} value={one}>
                 {t(`files.sort_${one}`)}
               </option>
@@ -397,6 +469,7 @@ const lines = (rows: ReactNode[]) => <ul className="lines">{rows}</ul>;
 const squares = (rows: ReactNode[]) => <ul className="tiles">{rows}</ul>;
 
 function List({
+  about,
   folder,
   words,
   look: {
@@ -406,6 +479,7 @@ function List({
   },
   at,
 }: {
+  about: FilesAbout;
   /** None: the top, or the results of a search. */
   folder: FileDetail | null;
   words: string | null;
@@ -413,17 +487,17 @@ function List({
   at: number;
 }) {
   const { t, number, bytes, counted } = useText();
-  const capture = useContext(Capture);
+  const shelf = useContext(Shelf);
   const id = folder?.id ?? "";
   const load = useCallback(
     async (offset: number, limit: number): Promise<Rows<FileEntry>> => {
-      const page = await call("file_list", {
-        path: { capture_id: capture },
-        query: { ...(words ? { q: words } : { folder: id }), type, sort, reverse, offset, limit },
-      });
+      const page = await shelf.ask.list(
+        { capture_id: shelf.capture },
+        { ...(words ? { q: words } : { folder: id }), type, sort, reverse, offset, limit },
+      );
       return { total: page.total, offset: page.offset, rows: page.entries };
     },
-    [capture, id, words, type, sort, reverse],
+    [shelf, id, words, type, sort, reverse],
   );
   const row = useCallback(
     (one: FileEntry, props: RowProps, index: number) => (
@@ -435,7 +509,7 @@ function List({
   return (
     <Stream<FileEntry>
       key={JSON.stringify([id, words, type, sort, reverse, tiles, at])}
-      id={["files", capture, "list", id, words, type, sort, reverse]}
+      id={keyIn(shelf, "list", id, words, type, sort, reverse)}
       load={load}
       size={PAGE}
       start={at}
@@ -459,7 +533,9 @@ function List({
                 ]
                   .filter(Boolean)
                   .join(", ")
-              : counted("file", total)}
+              : [counted("file", about.files), about.bytes ? bytes(about.bytes) : null]
+                  .filter(Boolean)
+                  .join(", ")}
         </p>
       )}
     />
@@ -480,21 +556,13 @@ function Entry({
   tiles: boolean;
 }) {
   const { t, day, bytes, named, counted } = useText();
-  const capture = useContext(Capture);
-  const href = hrefOf(capture, entry.id);
-  const follow = (event: MouseEvent) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return;
-    }
-    event.preventDefault();
-    remember(withQuery({ at: String(index) })); // "back" returns to this place of the list
-    navigate(href);
-  };
+  const shelf = useContext(Shelf);
+  const href = hrefOf(shelf, entry.id);
   const size = entry.size === null ? null : bytes(entry.size);
   const folder = entry.type === "folder";
   return (
     <li {...props} tabIndex={-1}>
-      <a href={href} onClick={follow}>
+      <a href={href} onClick={(event) => openRow(event, index, href)}>
         <Sign entry={entry} large={tiles} />
         <span className="name">
           {entry.name}
@@ -503,7 +571,11 @@ function Entry({
           )}
         </span>
         <span className="muted">
-          {folder ? counted("file", entry.files ?? 0) : named("file_type", entry.type)}
+          {folder
+            ? counted("file", entry.files ?? 0)
+            : entry.role
+              ? named("role", entry.role)
+              : named("file_type", entry.type)}
         </span>
         <span className="muted number">{size}</span>
         {!tiles && <span className="muted">{entry.date && day(localDay(entry.date))}</span>}
@@ -519,6 +591,7 @@ function Marks({ entry, label }: { entry: FileEntry; label: string }) {
   if (entry.state === "missing") marks.push(["warn", t("files.missing")]);
   if (entry.state === "record") marks.push(["active", t("files.record")]);
   if (entry.state === "lost") marks.push(["bad", t("files.lost")]);
+  if (entry.state === "extra") marks.push(["warn", t("package.extra")]);
   if (entry.differs) marks.push(["bad", t("files.differs")]);
   if (entry.program) marks.push(["warn", t("files.program")]);
   if (marks.length === 0) return null;
@@ -560,10 +633,10 @@ function Sign({ entry, large }: { entry: FileEntry; large: boolean }) {
 
 function OneFile({ file }: { file: FileDetail }) {
   const { t, named } = useText();
-  const capture = useContext(Capture);
+  const shelf = useContext(Shelf);
   const step = (one: FilePlace | null, words: string) =>
     one ? (
-      <Link href={hrefOf(capture, one.id)} title={one.name}>
+      <Link href={hrefOf(shelf, one.id)} title={one.name}>
         {words}
       </Link>
     ) : null;
@@ -586,19 +659,43 @@ function OneFile({ file }: { file: FileDetail }) {
             {t("feed.original")}
           </a>
         )}
-        <CopyButton text={location.origin + hrefOf(capture, file.id)} label={t("feed.copy_link")} />
+        <CopyButton text={location.origin + hrefOf(shelf, file.id)} label={t("feed.copy_link")} />
       </div>
       {file.program && <p className="note">{t("feed.program")}</p>}
-      {file.match === false && <p className="note bad">{t("files.differs_text")}</p>}
+      {file.match === false && (
+        <p className="note bad">{t(shelf.packaged ? "package.differs" : "files.differs_text")}</p>
+      )}
       {file.state === "missing" && (
         <p className="note">
           {t("files.missing_text")}
           {file.reason && ` (${named("skipped", file.reason)})`}
         </p>
       )}
-      {file.state === "record" && <p className="note">{t("files.record_text")}</p>}
+      {file.state === "record" && (
+        <p className="note">
+          {t("files.record_text")}{" "}
+          {file.record && (
+            <Link href={inPackage(shelf.capture, file.record.file, file.record.record)}>
+              {t("files.to_record")}
+            </Link>
+          )}
+        </p>
+      )}
+      {file.state === "extra" && <p className="note">{t("package.extra_text")}</p>}
       {file.state === "lost" && <p className="note bad">{t("files.lost_text")}</p>}
-      <Preview file={file} />
+      {file.file_url &&
+        (shelf.Inside && (file.preview === "records" || file.preview === "log") ? (
+          <shelf.Inside capture={shelf.capture} file={file} />
+        ) : (
+          <Preview url={file.file_url} name={file.name} kind={file.preview}>
+            <Content
+              id={keyIn(shelf, "content", file.id)}
+              load={() => shelf.ask.content({ capture_id: shelf.capture }, { item: file.id })}
+              name={file.name}
+              link={(item, children) => <Link href={hrefOf(shelf, item)}>{children}</Link>}
+            />
+          </Preview>
+        ))}
       {file.description && <p className="plain-text">{file.description}</p>}
       {file.others.length > 0 && <Others others={file.others} />}
       <Known file={file} />
@@ -606,122 +703,17 @@ function OneFile({ file }: { file: FileDetail }) {
   );
 }
 
-/** The file itself, where a browser or this page can show it (FR-VIEW-31). */
-function Preview({ file }: { file: FileDetail }) {
-  const { t } = useText();
-  const [broken, setBroken] = useState(false);
-  const url = file.file_url;
-  if (url === null) return null;
-  const nothing = <p className="muted">{t("files.no_preview")}</p>;
-  if (broken) return nothing;
-  const fail = () => setBroken(true);
-  switch (file.preview) {
-    case "image":
-      return (
-        <a className="shown" href={url} target="_blank" rel="noopener">
-          <img src={url} alt={file.name} onError={fail} />
-        </a>
-      );
-    case "video":
-      // biome-ignore lint/a11y/useMediaCaption: the source gives no captions
-      return <video className="shown" src={url} controls aria-label={file.name} onError={fail} />;
-    case "audio":
-      // biome-ignore lint/a11y/useMediaCaption: the source gives no captions
-      return <audio src={url} controls aria-label={file.name} onError={fail} />;
-    case "pdf":
-      // the viewer of the browser; it runs apart from this page
-      if (!navigator.pdfViewerEnabled) return nothing;
-      return <iframe src={`${url}#navpanes=0`} title={file.name} />;
-    case "none":
-      return nothing;
-    default:
-      return <Content item={file.id} name={file.name} />;
-  }
-}
-
-function Content({ item, name }: { item: string; name: string }) {
-  const { t, bytes } = useText();
-  const capture = useContext(Capture);
-  const content = useQuery({
-    queryKey: ["files", capture, "content", item],
-    queryFn: () => call("file_content", { path: { capture_id: capture }, query: { item } }),
-    gcTime: 60_000,
-  });
-  if (content.isPending) return <Loading />;
-  if (content.isError) return <Problem error={content.error} />;
-  const { cut, size, kind } = content.data;
-  return (
-    <>
-      {cut && (
-        <p className="note">
-          {kind === "table"
-            ? t("files.cut_table", { count: content.data.rows.length })
-            : t("files.cut", { size: bytes(size) })}
-        </p>
-      )}
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls needs the keyboard */}
-      <section className="content" aria-label={t("files.content", { name })} tabIndex={0}>
-        <Shown content={content.data} />
-      </section>
-    </>
-  );
-}
-
-function Shown({ content }: { content: FileContent }) {
-  const { t } = useText();
-  const capture = useContext(Capture);
-  if (content.kind === "markdown") {
-    return (
-      <SavedDocument
-        nodes={content.nodes}
-        link={(item, children) => <Link href={hrefOf(capture, item)}>{children}</Link>}
-      />
-    );
-  }
-  if (content.kind === "table") {
-    const [head, ...rows] = content.rows;
-    if (!head) return <p className="muted">{t("files.empty")}</p>;
-    return (
-      <table className="cells">
-        <thead>
-          <tr>
-            {head.map((cell, place) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the cells of a saved table stay
-              <th key={place} scope="col">
-                {cell}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, line) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the rows of a saved table stay
-            <tr key={line}>
-              {row.map((cell, place) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: as above
-                <td key={place}>{cell}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    );
-  }
-  if (!content.text) return <p className="muted">{t("files.empty")}</p>;
-  return <pre>{content.text}</pre>;
-}
-
 /** The same document in other formats, such as those that Google Drive gives. */
 function Others({ others }: { others: FileEntry[] }) {
   const { t, bytes } = useText();
-  const capture = useContext(Capture);
+  const shelf = useContext(Shelf);
   return (
     <section>
       <h3>{t("files.others")}</h3>
       <ul>
         {others.map((one) => (
           <li key={one.id}>
-            <Link href={hrefOf(capture, one.id)}>{one.name}</Link>{" "}
+            <Link href={hrefOf(shelf, one.id)}>{one.name}</Link>{" "}
             {one.size !== null && <span className="muted">{bytes(one.size)}</span>}
           </li>
         ))}
@@ -734,14 +726,21 @@ function Others({ others }: { others: FileEntry[] }) {
 function Known({ file }: { file: FileDetail }) {
   const { t, date, bytes, number, named } = useText();
   const postAddress = useContext(PostAddress);
+  const { capture, packaged } = useContext(Shelf);
   const exact = (size: number) =>
     `${bytes(size)} (${t("files.bytes", { count: size, shown: number(size) })})`;
   const type = named("file_type", file.type);
+  const notCompared = !packaged
+    ? "files.not_compared"
+    : file.sha256
+      ? "package.not_compared"
+      : "package.no_checksum";
   const rows: [string, ReactNode][] = [
+    [t("package.role"), file.role && named("role", file.role)],
     [t("files.type"), file.mime ? `${type}, ${file.mime}` : type],
     [t("files.size"), file.size !== null && exact(file.size)],
     [
-      t("files.listed_size"),
+      t(packaged ? "package.listed_size" : "files.listed_size"),
       file.listed_size !== null && file.listed_size !== file.size && exact(file.listed_size),
     ],
     // storages give one date, which most of them take from the last change
@@ -758,7 +757,11 @@ function Known({ file }: { file: FileDetail }) {
       ),
     ],
     [t("files.address"), file.address],
-    [t("files.sha256"), file.sha256 && <code className="wrap">{file.sha256}</code>],
+    [t("package.schema"), file.format],
+    [
+      t(packaged ? "package.sha256" : "files.sha256"),
+      file.sha256 && <code className="wrap">{file.sha256}</code>,
+    ],
     ...file.source_checksums.map(({ name, value }): [string, ReactNode] => [
       t("files.source_checksum", { name }),
       <code key={name} className="wrap">
@@ -767,16 +770,32 @@ function Known({ file }: { file: FileDetail }) {
     ]),
     [
       t("files.compared"),
-      file.state === "saved" &&
+      (file.state === "saved" || file.state === "extra") &&
         (file.match === true ? (
-          <Badge kind="good">{t("files.same")}</Badge>
+          <Badge kind="good">{t(packaged ? "package.same" : "files.same")}</Badge>
         ) : file.match === false ? (
           <Badge kind="bad">{t("files.differs")}</Badge>
         ) : (
-          t("files.not_compared")
+          t(notCompared)
         )),
     ],
-    [t("files.saved_as"), file.saved_as],
+    [
+      t("files.saved_as"),
+      file.saved_as &&
+        (packaged || file.state !== "saved" ? (
+          file.saved_as
+        ) : (
+          <Link href={inPackage(capture, file.saved_as)}>{file.saved_as}</Link>
+        )),
+    ],
+    [
+      t("files.record_of"),
+      file.record && file.state !== "record" && (
+        <Link href={inPackage(capture, file.record.file, file.record.record)}>
+          {t("files.to_record")}
+        </Link>
+      ),
+    ],
   ];
   return (
     <section>
@@ -792,12 +811,14 @@ function Known({ file }: { file: FileDetail }) {
             ),
         )}
       </dl>
-      <details>
-        <summary>{t("files.fields")}</summary>
-        <div className="code">
-          <pre>{JSON.stringify(file.entity, null, 2)}</pre>
-        </div>
-      </details>
+      {Object.keys(file.entity).length > 0 && (
+        <details>
+          <summary>{t("files.fields")}</summary>
+          <div className="code">
+            <pre>{JSON.stringify(file.entity, null, 2)}</pre>
+          </div>
+        </details>
+      )}
     </section>
   );
 }

@@ -1162,7 +1162,8 @@ def test_nfr_perf_01_actions_are_answered_fast(
     fill(storage, 2000)
     ids = {"project_id": job["project_id"], "capture_id": job["capture_id"]}
     # a detection waits for the resource, not for the server; what a site does not have is in
-    # test_serve_feed.py and test_serve_files.py
+    # test_serve_feed.py, test_serve_files.py and the others, and a package in
+    # test_serve_package.py
     paths = [
         route.path.format(**ids, job_id="job_site-00000-0")
         for route in ROUTES
@@ -1171,6 +1172,7 @@ def test_nfr_perf_01_actions_are_answered_fast(
         and "/feed" not in route.path
         and "/files" not in route.path
         and "/posts" not in route.path
+        and "/package" not in route.path
     ]
     cursor = ask(interface, "GET", "/projects")[1]["next_cursor"]
     actions: list[tuple[str, str, Any]] = [

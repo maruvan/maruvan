@@ -130,6 +130,7 @@ flowchart TB
 | `feeds.py` | Каналы, открытые лентой. Сама лента — в `maruvan_core/feed.py` |
 | `trees.py` | Папки и файлы в файловом менеджере ([ADR-0042](../../adr/0042-file-viewer.md)). Само дерево — в `maruvan_core/files.py`, документ Markdown данными — в `maruvan_core/document.py` |
 | `blogs.py` | Записи и страницы сайта из CMS ([ADR-0043](../../adr/0043-post-viewer.md)). Сами записи — в `maruvan_core/posts.py`, медиатека — в `trees.py` |
+| `packages.py` | Файлы пакета, журнал задания и записи файлов WARC ([ADR-0044](../../adr/0044-package-inspector.md)). Файлы — в `maruvan_core/package_files.py`, записи — в `maruvan_core/records.py` |
 
 Чтобы добавить путь, добавьте его модели, метод `Api` и строку в `ROUTES`. Описание и его
 тесты подхватят его сами. Затем запустите `scripts/gen_api_types.py`: он записывает типы для
@@ -143,8 +144,8 @@ flowchart TB
 
 | Путь в `ui/src/` | Что там |
 |---|---|
-| `screens/` | Четыре экрана: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Project.tsx`; и два просмотрщика: `Feed.tsx` для канала и `Files.tsx` для папок и файлов |
-| `components/` | Общее для экранов: вкладки, диалоги, сообщения, форма параметров, задание; для просмотрщиков — длинный список (`stream.tsx`), календарь и медиа |
+| `screens/` | Четыре экрана: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Project.tsx`; и просмотрщики: `Feed.tsx` для канала, `Files.tsx` для папок и файлов, `Posts.tsx` для сайта из CMS, `Package.tsx` для журнала задания и записей WARC |
+| `components/` | Общее для экранов: вкладки, диалоги, сообщения, форма параметров, задание; для просмотрщиков — длинный список (`stream.tsx`), поля фильтра, предпросмотр файла, календарь и медиа |
 | `api/` | `schema.ts` (генерируется), запросы, поток событий и то, что устаревает после события |
 | `locales/` | Все тексты, в `en.json` и `ru.json` |
 | `session.ts`, `router.tsx`, `i18n.ts`, `format.ts` | Токен, адреса, язык, числа и даты |

@@ -27,7 +27,7 @@ from warcio.exceptions import ArchiveLoadFailed
 from .errors import MaruvanError
 from .http import CHUNK, REDIRECT_STATUSES
 from .normalize import CaptureReader
-from .warc import mask_url
+from .warc import mask_url, warc_fields
 
 ANSWERS = ("response", "metadata")
 """Records of an HTTP answer: with its body, or with the path of the body."""
@@ -214,7 +214,7 @@ class WarcIndex:
             "truncated": int(bool(headers.get_header("WARC-Truncated"))),
         }
         if record.rec_type == "metadata":
-            fields = _fields(record.raw_stream.read())
+            fields = warc_fields(record.raw_stream.read())
             if about and self._describe(str(about), fields):
                 return
             row |= _answer_of(fields)
@@ -266,16 +266,6 @@ def _record(row: tuple[Any, ...]) -> WarcRecord:
         sha256=sha256 or "",
         stored_at=stored_at,
     )
-
-
-def _fields(body: bytes) -> list[tuple[str, str]]:
-    """The pairs of ``application/warc-fields`` content; a name may come several times."""
-    pairs = []
-    for line in body.decode("utf-8", errors="replace").split("\r\n"):
-        name, colon, value = line.partition(": ")
-        if colon:
-            pairs.append((name, value))
-    return pairs
 
 
 def _answer_of(fields: list[tuple[str, str]]) -> dict[str, Any]:

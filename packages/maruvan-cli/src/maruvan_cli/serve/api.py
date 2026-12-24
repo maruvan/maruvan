@@ -90,6 +90,9 @@ from .models import (
     JobsQuery,
     Language,
     LanguageQuery,
+    PackageAbout,
+    PackageLog,
+    PackageLogQuery,
     PostComments,
     PostCommentsQuery,
     PostDetail,
@@ -109,6 +112,11 @@ from .models import (
     ProjectRequest,
     Projects,
     ProjectsQuery,
+    RecordContentQuery,
+    RecordDetail,
+    RecordList,
+    RecordListQuery,
+    RecordQuery,
     ResumeRequest,
     RunRequest,
     Session,
@@ -121,6 +129,7 @@ from .models import (
     View,
     ViewRequest,
 )
+from .packages import Packages
 from .trees import Trees
 from .views import Views
 
@@ -157,6 +166,7 @@ class Api:
         feeds: Feeds,
         trees: Trees,
         blogs: Blogs,
+        packages: Packages,
         detections: Detections,
         *,
         workers: int,
@@ -172,6 +182,7 @@ class Api:
         self.feeds = feeds
         self.trees = trees
         self.blogs = blogs
+        self.packages = packages
         self.detections = detections
         self.workers = workers
         self.worker_running = worker_running
@@ -437,6 +448,44 @@ class Api:
     def file_content(self, capture_id: str, query: FileContentQuery) -> FileContent:
         """The beginning of a text, a Markdown document or a table (FR-VIEW-31)."""
         return self.trees.content(capture_id, query)
+
+    def package(self, capture_id: str) -> PackageAbout:
+        """The files of a package (FR-VIEW-60): how many there are, and those to begin with."""
+        return self.packages.about(capture_id)
+
+    def package_list(self, capture_id: str, query: FileListQuery) -> FileList:
+        """A part of a folder of the package at any place, or the files whose name has the
+        words."""
+        return self.packages.page(capture_id, query)
+
+    def package_folders(self, capture_id: str, query: FileFoldersQuery) -> FileFolders:
+        """The folders of the package inside one, for the tree."""
+        return self.packages.folders(capture_id, query)
+
+    def package_item(self, capture_id: str, query: FileItemQuery) -> FileDetail:
+        """A file of the package: its purpose, its checksum in the manifest, and whether the
+        file still has it."""
+        return self.packages.item(capture_id, query)
+
+    def package_content(self, capture_id: str, query: FileContentQuery) -> FileContent:
+        """The beginning of a text of the package, also of a compressed one, as data."""
+        return self.packages.content(capture_id, query)
+
+    def package_log(self, capture_id: str, query: PackageLogQuery) -> PackageLog:
+        """The events of the job log from any place on."""
+        return self.packages.log(capture_id, query)
+
+    def record_list(self, capture_id: str, query: RecordListQuery) -> RecordList:
+        """The records of a WARC file from any place on (FR-VIEW-61)."""
+        return self.packages.records(capture_id, query)
+
+    def record(self, capture_id: str, query: RecordQuery) -> RecordDetail:
+        """A record of a WARC file: its headers, those of HTTP, and what goes with it."""
+        return self.packages.record(capture_id, query)
+
+    def record_content(self, capture_id: str, query: RecordContentQuery) -> FileContent:
+        """The beginning of the content of a record, as data."""
+        return self.packages.record_content(capture_id, query)
 
     def posts(self, capture_id: str) -> PostsAbout:
         """How much a capture of a site through its CMS has, and what its posts can be filtered

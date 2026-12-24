@@ -626,6 +626,7 @@ form.link label {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.25rem;
   border-bottom: 1px solid var(--line);
 }
@@ -1125,6 +1126,21 @@ mark {
   background: var(--warn-bg);
   color: var(--warn);
 }
+.records > li > a {
+  grid-template-columns: 3.25rem minmax(0, 1fr) 9rem 5rem 9.5rem;
+}
+.events > li {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.35rem 1rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.events time {
+  color: var(--muted);
+}
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
@@ -1402,6 +1418,13 @@ mark {
   }
   .lines > li > a {
     grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  }
+  .tabs button {
+    padding-inline: 0.6rem;
+  }
+  .events > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
   }
   .lines > li > a > :nth-child(n + 5),
   .lines > li > a > :nth-child(3) {

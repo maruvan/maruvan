@@ -1,4 +1,4 @@
-"""A capture that a viewer of the interface has open (ADR-0041, ADR-0042, ADR-0043).
+"""A capture that a viewer of the interface has open (ADR-0041 to ADR-0044).
 
 The entities of a capture are one compressed file, which cannot be opened in the middle. A
 viewer reads it once into a temporary SQLite file and answers from there, so nothing of it is
@@ -36,24 +36,16 @@ class CaptureClosed(Exception):
     """The capture was closed while a request was on its way to it."""
 
 
-class OpenedCapture:
-    """The temporary file of a viewer. Safe to use from several threads: whatever asks the
-    file does it inside :meth:`_reading`."""
+class Tables:
+    """A temporary SQLite file that a viewer answers from. Requests come from several threads
+    and share one connection: whatever asks the file does it inside :meth:`_reading`."""
 
-    def __init__(self, capture: Path, storage: Storage) -> None:
-        self.capture = capture
-        self.storage = storage
-        self.root = capture.resolve()
-        self.manifest: Document = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
-        self.stamp = entities_stamp(capture)
-        """Of the entities it was made from: ``maruvan normalize`` may replace them."""
+    db: sqlite3.Connection
+
+    def __init__(self, path: Path) -> None:
         self._lock = threading.Lock()
         self._closed = False
-        self._tmp = tempfile.TemporaryDirectory(prefix="maruvan-view-")
-        self.workdir = Path(self._tmp.name)
-        self.db = sqlite3.connect(
-            self.workdir / "entities.sqlite", check_same_thread=False, isolation_level=None
-        )
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         try:
             for pragma in ("journal_mode = OFF", "synchronous = OFF"):
                 self.db.execute(f"PRAGMA {pragma}")
@@ -73,15 +65,38 @@ class OpenedCapture:
         with self._lock:
             self._closed = True
             self.db.close()
-            self._tmp.cleanup()
 
     @contextmanager
     def _reading(self) -> Iterator[None]:
-        """Requests come from several threads and share one connection."""
         with self._lock:
             if self._closed:
                 raise CaptureClosed
             yield
+
+
+class OpenedCapture(Tables):
+    """The temporary file of a viewer, made of the entities of a capture."""
+
+    def __init__(self, capture: Path, storage: Storage) -> None:
+        self.capture = capture
+        self.storage = storage
+        self.root = capture.resolve()
+        self.manifest: Document = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
+        self.stamp = self.stamp_of(capture)
+        """Of what it was made from."""
+        self._tmp = tempfile.TemporaryDirectory(prefix="maruvan-view-")
+        self.workdir = Path(self._tmp.name)
+        super().__init__(self.workdir / "entities.sqlite")
+
+    @staticmethod
+    def stamp_of(capture: Path) -> tuple[str, int]:
+        """Tells one version of what the viewer shows from another: ``maruvan normalize`` may
+        replace the entities."""
+        return entities_stamp(capture)
+
+    def close(self) -> None:
+        super().close()
+        self._tmp.cleanup()
 
 
 class SearchedCapture(OpenedCapture):
@@ -175,6 +190,7 @@ __all__ = [
     "CaptureClosed",
     "OpenedCapture",
     "SearchedCapture",
+    "Tables",
     "check_day",
     "date_text",
     "entities_stamp",

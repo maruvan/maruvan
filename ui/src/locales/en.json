@@ -411,7 +411,8 @@
     "check_ok": "in order, {{date}}",
     "check_bad": "damaged, {{date}}",
     "view": "View",
-    "details": "Details"
+    "details": "Details",
+    "tab_package": "Capture files"
   },
   "feed": {
     "about": "About the channel",
@@ -549,7 +550,9 @@
     "same": "same as at the source",
     "not_compared": "the source gave no checksum",
     "saved_as": "File in the package",
-    "fields": "All fields"
+    "fields": "All fields",
+    "to_record": "Open the WARC record",
+    "record_of": "Taken from"
   },
   "file_type": {
     "folder": "Folder",
@@ -696,5 +699,73 @@
     "no_export_formats": "no format for the export is set",
     "not_exportable_form": "the source does not give the content of forms",
     "shortcut": "a link to a file elsewhere"
+  },
+  "role": {
+    "manifest": "About the capture",
+    "project": "Project file",
+    "readme": "Read me",
+    "bag": "BagIt file",
+    "job_log": "Job log",
+    "warc": "WARC records",
+    "cdxj": "WARC index",
+    "pages": "List of pages",
+    "raw": "Raw data",
+    "file": "Saved file",
+    "normalized": "Entities",
+    "screenshot": "Screenshot",
+    "pdf": "PDF of a page",
+    "log": "Log",
+    "view": "View"
+  },
+  "record_type": {
+    "response": "Response",
+    "request": "Request",
+    "metadata": "Metadata",
+    "revisit": "Revisit",
+    "warcinfo": "About the WARC file",
+    "resource": "Resource",
+    "conversion": "Conversion",
+    "continuation": "Continuation"
+  },
+  "level": {
+    "warning": "warning",
+    "error": "error"
+  },
+  "package": {
+    "main": "Begin with:",
+    "role": "Purpose",
+    "schema": "Schema",
+    "sha256": "SHA-256 in the manifest",
+    "listed_size": "Size in the manifest",
+    "same": "the same as in the manifest",
+    "no_checksum": "the manifest has none",
+    "not_compared": "the file is larger than 100 MB; maruvan verify checks it",
+    "differs": "This is not the file that was saved: it was changed or damaged. Check the capture with maruvan verify.",
+    "extra": "not in the manifest",
+    "extra_text": "The manifest of the package does not have this file: it came after the capture was saved.",
+    "show": "Show",
+    "log_messages": "Messages",
+    "log_problems": "Warnings and errors",
+    "log_all": "Everything, with progress",
+    "no_problems": "No warnings and no errors.",
+    "records": "WARC records",
+    "reading": "Reading the WARC file…",
+    "damaged": "The WARC file is damaged or ends too early. This is what could be read.",
+    "search": "Search by address",
+    "record_type": "Record type",
+    "any_type": "All types",
+    "count_one": "{{shown}} record",
+    "count_other": "{{shown}} records",
+    "none_found": "No such records.",
+    "no_records": "The file has no records.",
+    "all_records": "All records",
+    "no_record": "The file does not have this record.",
+    "download": "Download the content",
+    "offset": "at byte {{place}} of the file",
+    "related": "Related records:",
+    "stored_at": "The content of this response is a file of its own:",
+    "same_as": "The content is the same as in a response that was recorded before:",
+    "http": "HTTP",
+    "warc": "WARC headers"
   }
 }
