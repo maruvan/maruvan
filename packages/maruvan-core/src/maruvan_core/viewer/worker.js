@@ -1,5 +1,6 @@
 // The service worker of the replay origin. It runs wabac.js as it is, looks for what wabac.js
-// does not find under the other scheme, and adds the policy of Maruvan to every answer.
+// does not find under the other scheme, shows no page in place of another one, and adds the
+// policy of Maruvan to every answer.
 // wabac.js has a policy of its own, but it leaves WebSockets to any host open, does not cover
 // the page of the player, and a saved page can ask for another one: it shares the origin, so
 // it can send messages to the worker. POLICY comes from the server.
@@ -18,22 +19,55 @@ function harden(answer) {
 }
 
 // a saved address in the path of the replay: /w/<archive>/:<hash>/<time>mp_/<address>
-const SAVED = /\/w\/[^/]+\/(?::[^/]+\/)?\d*[a-z]+_\/(https?:\/\/.*)$/;
+const SAVED = /\/w\/[^/]+\/(?::[^/]+\/)?(\d*)[a-z]+_\/(https?:\/\/.*)$/;
 
 // wabac.js finds a page saved under https when a link says http, but not the other way round.
-// The server looks in the index, and the browser goes to the address that is saved.
+// And for a query that is not saved it takes the page with the query most alike: good for a
+// script with a number against caches, but a reader gets another page and is not told. The
+// server looks in the index, and the browser goes to the address that is saved.
 async function findSaved(request, answer) {
-  if (answer.status !== 404 || request.method !== "GET") return answer;
+  if (request.method !== "GET") return answer;
   const [address] = request.url.split("#"); // the browser keeps the fragment in a redirect
-  const url = SAVED.exec(address)?.[1];
+  const [, time, url] = SAVED.exec(address) ?? [];
   if (!url) return answer;
+  const given = SAVED.exec(answer.headers.get("Content-Location") ?? "")?.[2];
+  const near = request.mode === "navigate" && given && given !== url ? given : "";
+  if (answer.status !== 404 && !near) return answer;
   try {
-    const found = await (await fetch(`saved?${new URLSearchParams({ url })}`)).json();
-    return found.url ? Response.redirect(address.slice(0, -url.length) + found.url) : answer;
+    const found = await (await fetch(`saved?${new URLSearchParams({ url, near })}`)).json();
+    if (found.url === url) return answer;
+    if (found.url) return Response.redirect(address.slice(0, -url.length) + found.url);
+    return near ? notSaved(url, time) : answer;
   } catch {
     return answer;
   }
 }
+
+// what wabac.js says about a page that it does not find
+function notSaved(url, time) {
+  const message = { wb_type: "archive-not-found", reason: "notFound", url, ts: time };
+  const page = `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Archived Page Not Found</title></head>
+<body style="font-family: sans-serif">
+<h2>Archived Page Not Found</h2>
+<p>Sorry, this page was not found in this archive:</p>
+<p><code id="url" style="word-break: break-all; font-size: larger"></code></p>
+<script>
+const message = ${JSON.stringify(message).replaceAll("<", "\\u003c")};
+document.querySelector("#url").textContent = message.url;
+if (!window.parent._WB_wombat_location) window.parent.postMessage(message, "*");
+</script>
+</body>
+</html>
+`;
+  const headers = { "Content-Type": "text/html; charset=utf-8" };
+  return new Response(page, { status: 404, statusText: "Not Found", headers });
+}
+
+// wabac.js puts this address into every saved page (`injectScripts` of the player), but does
+// not know the file
+const FRAMES = new URL("static/proxy/frames.js", self.location.href).href;
 
 const listen = self.addEventListener.bind(self);
 self.addEventListener = (type, listener, options) => {
@@ -41,6 +75,10 @@ self.addEventListener = (type, listener, options) => {
   return listen(
     type,
     (event) => {
+      if (event.request.url === FRAMES) {
+        event.respondWith(fetch("frames.js").then(harden));
+        return;
+      }
       const respond = event.respondWith.bind(event);
       event.respondWith = (answer) =>
         respond(

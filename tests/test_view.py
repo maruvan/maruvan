@@ -3,6 +3,7 @@ two local servers, and in a real browser what a hostile saved page can reach (AC
 
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
 import http.client
@@ -38,7 +39,7 @@ from maruvan_core.events import Emitter
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.view_texts import Language, local_time
 from maruvan_core.viewer import Viewer, replay_assets
-from maruvan_core.wacz import VirtualWacz, main_page, other_scheme, search_pages
+from maruvan_core.wacz import VirtualWacz, main_page, saved_address, search_pages
 from maruvan_core.web import WebIndex
 
 runner = CliRunner()
@@ -147,40 +148,107 @@ def web(tmp_path_factory: pytest.TempPathFactory, canary: Canary) -> Iterator[Pa
     yield result.capture_dir
 
 
+def saved_site(capture: Path, manifest: Path, pages: dict[str, str | tuple[int, str]]) -> Path:
+    """A capture with these answers: the text of a page, or its status and text. A text that
+    comes twice is a ``revisit`` record the second time, as in a capture. The first page is
+    the main one."""
+    folder = capture / "data" / "web"
+    (folder / "archive").mkdir(parents=True)
+    shutil.copy(manifest, capture)
+    index = WebIndex(folder)
+    date = "2026-12-20T12:43:40Z"
+    archive = folder / "archive" / "site.warc.gz"
+    first: dict[str, str] = {}
+    with archive.open("wb") as out:
+        writer = WARCWriter(out, gzip=True, warc_version="WARC/1.1")
+        for url, page in pages.items():
+            status, text = page if isinstance(page, tuple) else (200, page)
+            offset = out.tell()
+            mime = "text/javascript" if ".js" in url else "text/html"
+            answer = StatusAndHeaders(f"{status} -", [("Content-Type", mime)], "HTTP/1.1")
+            digest = "sha1:" + base64.b32encode(hashlib.sha1(text.encode()).digest()).decode()
+            original = first.setdefault(text, url)
+            if original != url:
+                record = writer.create_revisit_record(
+                    url, digest=digest, refers_to_uri=original, refers_to_date=date,
+                    http_headers=answer, warc_headers_dict={"WARC-Date": date},
+                )  # fmt: skip
+            else:
+                record = writer.create_warc_record(
+                    url, "response", io.BytesIO(text.encode()), http_headers=answer,
+                    warc_headers_dict={"WARC-Date": date},
+                )  # fmt: skip
+            writer.write_record(record)
+            index.add_record(
+                url=url, warc_date=date, status=status, filename=archive.name, digest=digest,
+                mime=mime if original == url else "warc/revisit",
+                offset=str(offset), length=str(out.tell() - offset),
+            )  # fmt: skip
+            index.add_page(url=url, warc_date=date, title=None, status=status)
+    index.write(title="Site", main_page=next(iter(pages)))
+    return capture
+
+
 @pytest.fixture(scope="module")
 def two_schemes(web: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A capture whose main page is saved under https and the page it links to under http, as
     when the sitemap has http addresses and the crawl did not get to the others."""
-    capture = tmp_path_factory.mktemp("view-schemes") / web.name
-    folder = capture / "data" / "web"
-    (folder / "archive").mkdir(parents=True)
-    shutil.copy(web / "maruvan.json", capture)
-    index = WebIndex(folder)
-    pages = {
-        "https://harbour.example/": '<title>Harbour</title><a href="/ships.html#oak">ships</a>'
-        ' <a href="/lost.html">lost</a>',
-        "http://harbour.example/ships.html": '<title>Ships</title><h1 id="oak">Oak</h1>',
-    }
-    date = "2026-12-20T12:43:40Z"
-    archive = folder / "archive" / "harbour.warc.gz"
-    with archive.open("wb") as out:
-        writer = WARCWriter(out, gzip=True, warc_version="WARC/1.1")
-        for url, text in pages.items():
-            offset = out.tell()
-            answer = StatusAndHeaders("200 OK", [("Content-Type", "text/html")], "HTTP/1.1")
-            record = writer.create_warc_record(
-                url, "response", io.BytesIO(text.encode()), http_headers=answer,
-                warc_headers_dict={"WARC-Date": date},
-            )  # fmt: skip
-            writer.write_record(record)
-            index.add_record(
-                url=url, warc_date=date, mime="text/html", status=200, filename=archive.name,
-                digest=record.rec_headers.get_header("WARC-Payload-Digest"),
-                offset=str(offset), length=str(out.tell() - offset),
-            )  # fmt: skip
-            index.add_page(url=url, warc_date=date, title=None, status=200)
-    index.write(title="Harbour", main_page="https://harbour.example/")
-    return capture
+    return saved_site(
+        tmp_path_factory.mktemp("view-schemes") / web.name,
+        web / "maruvan.json",
+        {
+            "https://harbour.example/": '<title>Harbour</title><a href="/ships.html#oak">ships</a>'
+            ' <a href="/lost.html">lost</a>',
+            "http://harbour.example/ships.html": '<title>Ships</title><h1 id="oak">Oak</h1>',
+        },
+    )
+
+
+NEAR = """<title>Contents</title>
+<a href="/menu.asp?/pushkin/letters">not saved</a>
+<a href="/menu.asp?/pushkin&utm_source=mail">with a label</a>
+<a href="/menu.asp?/copy">copy</a>
+<a href="https://old.example/menu.asp?/gogol">other scheme</a>
+<script src="/count.js?_=2"></script>"""
+FRAMES = """<title>Library</title><frameset cols="30%,*">
+<frame src="/lists/menu.asp?/pushkin" name="menu">
+<frame src="/texts/intro.html" name="text"></frameset>"""
+MENU = """<title>Menu of Pushkin</title>
+<a href="../texts/poems.html" target="text">poems</a>
+<a href="letters.html" target="text">letters</a>
+<a href="/lost.html" target="text">lost</a>
+<a href="/prose.html" target="text" onclick="return false">refused by the page</a>
+<a href="#" onclick="parent.text.location = '/prose.html'; return false">script</a>
+<a href="/prose.html" target="_top">whole</a>
+<a href="/prose.html" target="_parent">parent</a>
+<a href="/prose.html" target="_blank">window</a>
+<a href="/prose.html" target="nobody">unknown</a>
+<img usemap="#map" width="40" height="40"
+src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+<map name="map">
+<area href="../texts/poems.html" target="text" shape="rect" coords="0,0,40,40"></map>"""
+
+
+@pytest.fixture(scope="module")
+def frames(web: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Viewer]:
+    """A site of frames: links of its menu open in the frame beside it."""
+    site = "http://old.example"
+    capture = saved_site(
+        tmp_path_factory.mktemp("view-frames") / web.name,
+        web / "maruvan.json",
+        {
+            f"{site}/": FRAMES,
+            f"{site}/lists/menu.asp?/pushkin": (300, MENU),
+            f"{site}/texts/intro.html": "<title>Intro</title><h1>Intro</h1>",
+            f"{site}/texts/poems.html": '<title>Poems</title><base href="/lists/" target="menu">'
+            '<h1>Poems</h1><a href="index.html">index</a>',
+            f"{site}/prose.html": "<title>Prose</title><h1>Prose</h1>",
+            f"{site}/lists/index.html": "<title>Index</title><h1>Index</h1>",
+            f"{site}/lists/letters.html": "<title>Letters</title><h1>Letters</h1>",
+        },
+    )
+    with Viewer(capture) as viewer:
+        yield viewer
 
 
 @pytest.fixture(scope="module")
@@ -355,15 +423,86 @@ def test_fr_view_10_other_scheme_of_a_saved_page(tmp_path: Path) -> None:
     save("http://a.example/Case", "http://www.a.example/www", "http://a.example/q?b=2&a=1")
     index.write(title="A", main_page=None)
     for path in (*paths, "/q?b=2&a=1"):
-        assert other_scheme(tmp_path, f"https://a.example{path}") == f"http://a.example{path}"
-        assert other_scheme(tmp_path, f"http://a.example{path}") is None
-    assert other_scheme(tmp_path, "http://a.example/") == "https://a.example/"
+        assert saved_address(tmp_path, f"https://a.example{path}") == f"http://a.example{path}"
+        assert saved_address(tmp_path, f"http://a.example{path}") == f"http://a.example{path}"
+    assert saved_address(tmp_path, "http://a.example/") == "https://a.example/"
+    assert saved_address(tmp_path, "https://a.example/both") == "https://a.example/both"
+    # a link with what a crawl drops
+    for link in ("1.html?utm_source=x", "q?b=2&utm_source=x&a=1&PHPSESSID=0123456789abcdef01234"):
+        path = "long/1.html" if link.startswith("1") else "q?b=2&a=1"
+        address = link.replace("1.html", "long/1.html")
+        assert saved_address(tmp_path, f"https://a.example/{address}") == f"http://a.example/{path}"
     # the same key in the index is not the same address
-    for path in ("/both", "/case", "/www", "/q?a=1&b=2", "/none", "/zzz"):
-        assert other_scheme(tmp_path, f"https://a.example{path}") is None
+    for path in ("/case", "/www", "/q?a=1&b=2", "/none", "/zzz"):
+        assert saved_address(tmp_path, f"https://a.example{path}") is None
     for url in ("", "a.example/", "ftp://a.example/", "https://[", "https://a.example:x/"):
-        assert other_scheme(tmp_path, url) is None
-    assert other_scheme(tmp_path / "nothing", "https://a.example/1.html") is None
+        assert saved_address(tmp_path, url) is None
+    assert saved_address(tmp_path / "nothing", "https://a.example/1.html") is None
+
+
+def test_fr_view_10_letters_lost_by_the_player(tmp_path: Path) -> None:
+    """wabac.js reads the links of a page in windows-1251 as UTF-8."""
+    index = WebIndex(tmp_path)
+
+    def address(word: str, scheme: str = "http") -> str:
+        return f"{scheme}://a.example/search?q={quote(word, encoding='cp1251')}&page=1"
+
+    def lost(word: str) -> str:
+        return address("").replace("q=", f"q={quote(chr(0xFFFD) * len(word))}")
+
+    for url in (
+        address("маяк"),
+        address("маяк", "https"),
+        address("смотритель", "https"),
+        address("туман"),
+        address("лодка"),
+        address("берег").replace("page=1", "page=2"),
+        address("причал").replace("/search", "/find"),
+    ):
+        index.add_record(
+            url=url, warc_date="2026-12-20T12:43:40Z", mime="text/html", status=200,
+            digest="sha1:A", length="1", offset="0", filename="a.warc.gz",
+        )  # fmt: skip
+    index.write(title="A", main_page=None)
+    assert saved_address(tmp_path, lost("маяк")) == address("маяк")
+    assert saved_address(tmp_path, lost("смотритель")) == address("смотритель", "https")
+    assert saved_address(tmp_path, lost("маяк") + "&utm_source=x") == address("маяк")
+    # two words fit, and the one wabac.js took may be the wrong one
+    assert saved_address(tmp_path, lost("туман"), address("туман")) is None
+    assert saved_address(tmp_path, lost("причал"), address("маяк")) is None
+
+
+@pytest.mark.parametrize(
+    ("url", "near", "same"),
+    [
+        # the case of feb-web.ru: the query is the page
+        ("/menu.asp?/pushkin/letters", "/menu.asp?/avvakum", False),
+        ("/list?id=5", "/list?id=4", False),
+        ("/list?id=5&page=2", "/list?id=5", False),
+        ("/list?id=5", "/list?id=5&page=2", False),
+        ("/list?q=Ab", "/list?q=aB", False),
+        ("/view?file=a.pdf", "/view?file=b.pdf", False),
+        ("/list?b=2&a=1", "/list?a=1&b=2", True),
+        ("/list?q=%d1%8f", "/list?q=%D1%8F", True),
+        # what a crawl drops from the links it follows
+        ("/list?id=5&utm_source=x&fbclid=1", "/list?id=5", True),
+        ("/list?id=5&PHPSESSID=0123456789abcdef0123456789", "/list?id=5", True),
+        ("/list?id=5&ref=menu", "/list?id=5", True),
+        ("/list?id=5&_=1700000000", "/list?id=5&_=1600000000", True),
+        ("/list?id=5&_=letters", "/list?id=5&_=poems", False),
+        # the path says it all
+        ("/photo.jpg?v=2", "/photo.jpg?v=1", True),
+        ("https://www.youtube.com/embed/x?autoplay=1", "https://www.youtube.com/embed/x?a", True),
+        ("https://www.youtube.com/watch?v=x", "https://www.youtube.com/watch?v=y", False),
+    ],
+)
+def test_fr_view_10_near_match_is_the_same_page(
+    tmp_path: Path, url: str, near: str, same: bool
+) -> None:
+    index = WebIndex(tmp_path)
+    index.write(title="A", main_page=None)
+    url, near = (u if "://" in u else f"http://a.example{u}" for u in (url, near))
+    assert saved_address(tmp_path, url, near, dropped=["ref"]) == (url if same else None)
 
 
 # --- the servers (NFR-SEC-01, NFR-SEC-02) -------------------------------------------------
@@ -457,6 +596,7 @@ def test_nfr_sec_02_every_answer_has_the_policy(web_viewer: Viewer) -> None:
         (f"{base}ui.js", {}, 200),
         (f"{base}sw.js?serveIndex=1", worker, 200),
         (f"{base}wabac.js", {}, 200),
+        (f"{base}frames.js", {}, 200),
         (f"{base}saved?url=https://a.example/", {}, 200),
         (f"{replay.base_url}{replay.wacz_name}", {"Range": "bytes=0-9"}, 206),
         (f"{base}w/api/index", {}, 404),
@@ -703,6 +843,101 @@ def test_fr_view_10_link_to_the_other_scheme_opens_the_saved_page(
         page.close()
 
 
+def frame_named(page: Any, name: str, title: str) -> Any:
+    """The frame of this name of the saved site, when it shows the page with this title."""
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        for frame in page.frames:
+            if "/replay/w/" in frame.url and frame.name == name and frame.title() == title:
+                return frame
+        page.wait_for_timeout(50)
+    raise AssertionError(f"no {title!r} in {[(f.name, f.url) for f in page.frames]}")
+
+
+@needs_browser
+def test_fr_view_10_link_opens_in_the_frame_it_names(chromium: Any, frames: Viewer) -> None:
+    page = chromium.new_page()
+    page.goto(frames.url)
+    menu = frame_named(page, "menu", "Menu of Pushkin")
+    frame_named(page, "text", "Intro")
+    menu.click("text=letters")  # its address begins at the menu, not at the text
+    frame_named(page, "text", "Letters")
+    menu.click("text=poems")
+    frame_named(page, "text", "Poems").click("text=index")  # <base target> names the menu
+    frame_named(page, "menu", "Index").evaluate("history.back()")
+    menu = frame_named(page, "menu", "Menu of Pushkin")
+    menu.click("text=lost")
+    lost = frame_named(page, "text", "Archived Page Not Found")
+    assert "http://old.example/lost.html" in lost.inner_text("body")
+    # a frame that shows no saved page can be used again
+    menu.click("img")
+    frame_named(page, "text", "Poems")
+    menu.click("text=refused by the page")
+    page.wait_for_timeout(300)
+    frame_named(page, "text", "Poems")
+    menu.click("text=script")
+    frame_named(page, "text", "Prose")
+    frame_named(page, "menu", "Menu of Pushkin")
+    page.close()
+
+
+@needs_browser
+@pytest.mark.parametrize("link", ["whole", "parent", "window", "unknown"])
+def test_fr_view_10_link_out_of_the_frames_opens_in_place(
+    chromium: Any, frames: Viewer, link: str
+) -> None:
+    context = chromium.new_context()
+    page = context.new_page()
+    page.goto(frames.url)
+    frame_named(page, "menu", "Menu of Pushkin").click(f"text={link}")
+    saved_page(page, "Prose")
+    assert not any(frame.name in ("menu", "text") for frame in page.frames)
+    assert page.url == frames.url and len(context.pages) == 1
+    context.close()
+
+
+@needs_browser
+def test_fr_view_10_no_page_is_shown_for_another_one(
+    chromium: Any, web: Path, tmp_path: Path
+) -> None:
+    """wabac.js takes the page with the query most alike when the one of a link is not saved."""
+    from playwright.sync_api import expect
+
+    site = "http://old.example"
+    avvakum = "<title>Avvakum</title><h1>Avvakum</h1>"
+    capture = saved_site(
+        tmp_path / web.name,
+        web / "maruvan.json",
+        {
+            f"{site}/": NEAR,
+            f"{site}/menu.asp?/avvakum": avvakum,
+            f"{site}/menu.asp?/pushkin": (300, "<title>Pushkin</title>"),
+            f"{site}/menu.asp?/copy": avvakum,  # a revisit record
+            f"{site}/menu.asp?/gogol": (300, "<title>Gogol</title>"),
+            "https://old.example/menu.asp?/avvakum": (300, "<title>Avvakum again</title>"),
+            f"{site}/count.js?_=1": "document.title += ' counted';",
+        },
+    )
+    with Viewer(capture) as viewer:
+        page = chromium.new_page()
+        for link, title in (
+            ("with a label", "Pushkin"),
+            ("copy", "Avvakum"),
+            ("other scheme", "Gogol"),
+            ("not saved", "Archived Page Not Found"),
+        ):
+            page.goto("about:blank")
+            page.goto(viewer.url)
+            # a script with another number against caches is still found
+            saved_page(page, "Contents counted").click(f"text={link}")
+            shown = saved_page(page, title)
+        address = f"{site}/menu.asp?/pushkin/letters"
+        assert shown.inner_text("#url") == address
+        # the player shows the address that is not saved
+        expect(page.frame_locator("#content").locator("#url")).to_have_value(address)
+        page.close()
+
+
 ATTACK = """async (shell) => {
   // with an address no saved page can know
   const result = {};
@@ -795,7 +1030,17 @@ WAYS_OUT = """async (canary) => {
   }
   return registered;
 }"""
-NAVIGATE = """([shell, way]) => setTimeout(() => {
+NAVIGATE = """([shell, way, canary]) => setTimeout(() => {
+  if (way === "link out") {
+    // an address that wabac.js has not rewritten
+    const link = document.createElement("a");
+    const address = document.createAttribute("href");
+    address.value = canary + "/link";
+    link.attributes.setNamedItem(address);
+    link.target = "_blank";
+    document.body.append(link);
+    link.click();
+  }
   if (way === "top") window.top.location.href = shell + "?hostile";
   if (way === "parent") window.parent.location.href = shell + "?hostile";
   if (way === "popup") window.open(shell);
@@ -847,13 +1092,13 @@ def test_ac_21_hostile_page_reaches_nothing(
         page.wait_for_timeout(500)
         assert canary.seen == [], page.frames[number].url
     # and it stays where it is, whatever way the saved page tries to replace it
-    for way in ("top", "parent", "popup", "_top", "_parent", "_blank", "leaving"):
+    for way in ("top", "parent", "popup", "_top", "_parent", "_blank", "link out", "leaving"):
         page.goto(web_viewer.url)
         frame = saved_page(page, "Harbour museum")
         if way == "leaving":
             frame.click("text=leaving")
         else:
-            frame.evaluate(NAVIGATE, [web_viewer.url, way])
+            frame.evaluate(NAVIGATE, [web_viewer.url, way, canary.url])
         page.wait_for_timeout(500)
         assert page.url == web_viewer.url and len(context.pages) == 1, way
         assert not any("Maruvan" in f.title() for f in page.frames[1:]), way

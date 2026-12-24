@@ -34,7 +34,7 @@ from ..errors import AccessDenied, UsageError
 from ..export import MANIFEST, has_web, write_wacz
 from ..view import LiveView
 from ..view_texts import Language, local_time
-from ..wacz import VirtualWacz, main_page, other_scheme, search_pages
+from ..wacz import VirtualWacz, main_page, saved_address, search_pages
 from ..warc import mask_url
 from .server import Answer, LocalServer, Request
 from .texts import TEXTS
@@ -97,6 +97,8 @@ class ReplayServer(LocalServer):
         self.view: LiveView | None = None
         self.wacz: VirtualWacz | None = None
         manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
+        options = manifest.get("strategy", {}).get("options") or {}
+        self.dropped_params: list[str] = [str(p) for p in options.get("strip_params") or ()]
         self.wacz_name = f"{manifest['project']['name']}-{capture.name.split('-', 1)[0]}.wacz"
         if assets is not None:
             self.wacz = VirtualWacz(capture / "data" / "web", workdir)
@@ -118,6 +120,7 @@ class ReplayServer(LocalServer):
             "source": f"{self.base_url}{quote(self.wacz_name)}",
             "embed": "default",
             "basePageUrl": f"{self.base_url}replay/",
+            "config": json.dumps({"injectScripts": ["frames.js"]}),
         }
         return f"{self.base_url}replay/?{urlencode(query)}"
 
@@ -135,6 +138,9 @@ class ReplayServer(LocalServer):
             return Answer(PLAYER)
         if request.path == "replay/ui.js":
             return Answer(self.assets / "ui.js", script)
+        if request.path == "replay/frames.js":
+            # a part of every saved page: links from one frame of a site to another
+            return Answer(files(__package__).joinpath("frames.js").read_text("utf-8"), script)
         if request.path == "replay/sw.js" and request.query in ("", "serveIndex=1"):
             text = files(__package__).joinpath("worker.js").read_text(encoding="utf-8")
             return Answer(f"const POLICY = {json.dumps(self.policy)};\n{text}", script)
@@ -142,9 +148,12 @@ class ReplayServer(LocalServer):
             # only a part of our worker: a saved page must not start it without the policy
             return Answer(self.assets / "sw.js", script)
         if request.path == "replay/saved":
-            # worker.js asks about an address that wabac.js did not find
-            url = parse_qs(request.query).get("url", [""])[0]
-            saved = other_scheme(self.capture / "data" / "web", url)
+            # worker.js asks about an address that wabac.js did not find, or for which it
+            # took the page of another one
+            query = parse_qs(request.query)
+            url, near = (query.get(name, [""])[0] for name in ("url", "near"))
+            web = self.capture / "data" / "web"
+            saved = saved_address(web, url, near, dropped=self.dropped_params)
             return Answer(json.dumps({"url": saved}), "application/json")
         if request.path == self.wacz_name:
             return self._wacz(request, self.wacz)
