@@ -436,6 +436,25 @@ def test_fr_ui_06_fr_ui_07_language_and_theme_change_at_once(
     assert (status["language"], status["theme"]) == ("ru", "dark")
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_main_button_is_read_under_the_pointer(
+    chromium: Any, interface: Interface, scheme: str
+) -> None:
+    context = chromium.new_context(locale="en-GB", color_scheme=scheme)
+    try:
+        page = context.new_page()
+        page.goto(interface.server.browser_url())
+        button = page.locator(".button.main").first
+        button.wait_for()
+        colours = "(one) => [getComputedStyle(one).backgroundColor, getComputedStyle(one).color]"
+        before = button.evaluate(colours)
+        button.hover()
+        assert button.evaluate("(one) => one.matches(':hover:enabled')")
+        assert button.evaluate(colours) == before
+    finally:
+        context.close()
+
+
 def test_nfr_a11y_01_the_keyboard_is_enough(page: Any, interface: Interface, site: Any) -> None:
     from playwright.sync_api import expect
 

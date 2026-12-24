@@ -7,10 +7,12 @@ FR-JOB-01 (jobs in the catalog), FR-JOB-02 (job events), FR-JOB-05 (cancel), FR-
 from __future__ import annotations
 
 import _thread
+import datetime as dt
 import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -188,7 +190,33 @@ def test_the_mcp_server_gives_its_job_id_to_the_run(tmp_path: Path, base_url: st
 # --- lease, heartbeat and cancel ----------------------------------------------------------
 
 
-def test_fr_job_13_an_expired_lease_is_an_interrupted_job(tmp_path: Path) -> None:
+def expire(catalog: Catalog, job_id: str) -> None:
+    """The lease of a job ran out a while ago."""
+    before = catalog_db.utc_now() - dt.timedelta(hours=1)
+    with catalog.write() as conn:
+        conn.execute(update(jobs).where(jobs.c.id == job_id).values(lease_expires_at=before))
+
+
+def wake_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The computer slept: the clock of the day went on, and the monotonic one did not."""
+    clock = time.time
+    monkeypatch.setattr(time, "time", lambda: clock() + 7200)
+
+
+def wait_for_job(catalog: Catalog, **wanted: Any) -> dict[str, Any]:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        (job,) = list_jobs(catalog)
+        if all(job[key] == value for key, value in wanted.items()):
+            return job
+        time.sleep(0.05)
+    raise AssertionError(f"the job never became {wanted}: {job}")
+
+
+def test_fr_job_13_an_expired_lease_is_an_interrupted_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs_module, "owner", lambda: "host:1")  # another computer
     with Catalog.open(tmp_path) as catalog:
         recorder = JobRecorder.start(
             catalog, project_id="prj_x", project_name="p", collection="default", lease=0.5
@@ -199,6 +227,74 @@ def test_fr_job_13_an_expired_lease_is_an_interrupted_job(tmp_path: Path) -> Non
         (job,) = list_jobs(catalog)
     assert job["state"] == "interrupted"
     assert job["lease_owner"] is None and "lease expired" in job["message"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not say who is gone")
+def test_fr_job_13_a_killed_process_loses_its_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    host = jobs_module.owner().partition(":")[0]
+    monkeypatch.setattr(jobs_module, "owner", lambda: f"{host}:{gone.pid}")
+    with Catalog.open(tmp_path) as catalog:
+        recorder = JobRecorder.start(
+            catalog, project_id="prj_x", project_name="p", collection="default"
+        )
+        recorder.close()
+        expire(catalog, recorder.job_id)
+        assert list_jobs(catalog)[0]["state"] == "interrupted"
+
+
+def test_fr_job_13_a_job_outlives_the_sleep_of_the_computer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Catalog.open(tmp_path) as catalog:
+        recorder = JobRecorder.start(
+            catalog, project_id="prj_x", project_name="p", collection="default", heartbeat=3600
+        )
+        expire(catalog, recorder.job_id)
+        (job,) = list_jobs(catalog)  # asked before the process had its first heartbeat
+        assert job["state"] == "running" and "its process is still there" in job["message"]
+        wake_up(monkeypatch)
+        wait_for_job(catalog, state="running", message=None)
+        recorder.finish("completed", exit_code=0)
+        (job,) = list_jobs(catalog)
+    assert job["state"] == "completed" and job["message"] is None
+
+
+def test_fr_job_13_a_process_number_in_use_again_does_not_keep_a_job(tmp_path: Path) -> None:
+    """The computer was restarted: another process has the number, and nobody sends heartbeats."""
+    with Catalog.open(tmp_path) as catalog:
+        recorder = JobRecorder.start(
+            catalog, project_id="prj_x", project_name="p", collection="default"
+        )
+        recorder.close()
+        expire(catalog, recorder.job_id)
+        assert list_jobs(catalog)[0]["state"] == "running"
+        expire(catalog, recorder.job_id)
+        (job,) = list_jobs(catalog)
+    assert job["state"] == "interrupted" and "lease expired" in job["message"]
+
+
+def test_fr_job_13_a_run_takes_back_the_job_it_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs_module, "owner", lambda: "host:1")  # nobody sees its process
+    with Catalog.open(tmp_path) as catalog:
+        recorder = JobRecorder.start(
+            catalog, project_id="prj_x", project_name="p", collection="default", heartbeat=3600
+        )
+        expire(catalog, recorder.job_id)
+        assert list_jobs(catalog)[0]["state"] == "interrupted"
+        wake_up(monkeypatch)
+        job = wait_for_job(catalog, state="running")
+        assert job["lease_owner"] == "host:1" and job["finished_at"] is job["message"] is None
+        recorder.finish("completed", exit_code=0)
+        job = get_job(catalog, recorder.job_id)
+    assert job["state"] == "completed" and job["finished_at"]
+    states = [one["state"] for one in job["events"] if one["event"] == "state"]
+    assert states == ["running", "interrupted", "running", "completed"]
 
 
 def test_fr_job_13_heartbeats_keep_the_lease(tmp_path: Path) -> None:

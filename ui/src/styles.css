@@ -204,7 +204,9 @@ a.button:hover {
   color: var(--on-accent);
   font-weight: 600;
 }
-.button.main:hover:enabled {
+.button.main:hover:enabled,
+a.button.main:hover {
+  background: var(--accent);
   filter: brightness(0.92);
 }
 .button.quiet {

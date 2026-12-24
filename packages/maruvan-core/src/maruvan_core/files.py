@@ -1,5 +1,6 @@
 """The folders and files of a capture as a file manager shows them (FR-VIEW-30..33, ADR-0042).
-The media library of a site is the same without folders (FR-VIEW-43, ADR-0043).
+The media library of a site is the same without folders (FR-VIEW-43, ADR-0043). The documents
+of a crawled site are in the folders that their addresses name (ADR-0047).
 
 :class:`Files` reads the entities of a capture once into a temporary SQLite file
 (:mod:`.opened`) and answers from it: a part of a folder at any place, the folders inside one,
@@ -24,7 +25,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any, Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, unquote_to_bytes, urlsplit
 
 from .document import MediumKind, Node, from_markdown
 from .encoding import decode, text_encoding
@@ -115,6 +116,7 @@ class Files(OpenedCapture):
 
     def __init__(self, capture: Path, storage: Storage) -> None:
         self._contents = Contents(keep=KEPT_COPIES, stop=lambda: self._closed)
+        self._by_address = self._has_addresses(capture)
         super().__init__(capture, storage)
 
     def close(self) -> None:
@@ -141,6 +143,11 @@ class Files(OpenedCapture):
         self._put_in_place()
         db.execute("CREATE INDEX entries_name ON entries (parent, rank, s_name, seq)")
         self._count()
+
+    @staticmethod
+    def _has_addresses(capture: Path) -> bool:
+        """Whether the address of a file says which folder it is in."""
+        return has_documents(capture)
 
     def _entities(self) -> Iterator[Document]:
         """What the tree is made of."""
@@ -180,6 +187,7 @@ class Files(OpenedCapture):
         return None if broken and not data else data
 
     def _rows(self) -> Iterator[tuple[Any, ...]]:
+        folders: set[str] = set()
         for entity in self._entities():
             kind = str(entity.get("kind"))
             if kind in OWNERS:
@@ -189,27 +197,37 @@ class Files(OpenedCapture):
                 )
             if kind not in KINDS:
                 continue
-            folder = kind == "folder"
-            name, full = name_of(entity), file_name(entity)
-            type_ = type_of(entity)
-            file = entity.get("file") or {}
-            size = _size(entity)
-            moment = moment_of(entity.get("edited_at")) or moment_of(entity.get("created_at"))
-            yield (
-                str(entity.get("id")),
-                0 if folder else 1,
-                str(entity.get("parent_id") or TOP),
-                name,
-                folded(name if full == name else f"{name} {full}"),
-                natural(name),
-                -1 if size is None else size,
-                -1.0 if moment is None else moment.timestamp(),
-                "" if folder else f"{type_} {extension_of(full)}",
-                type_,
-                int(place_of(entity) is not None),
-                int(file.get("checksum_match") is False),
-                json.dumps(entity, ensure_ascii=False, separators=(",", ":")),
-            )
+            parent = str(entity.get("parent_id") or TOP)
+            if self._by_address and parent == TOP and kind == "file":
+                for above in folders_of(entity.get("url")):
+                    parent = str(above["id"])
+                    if parent not in folders:
+                        folders.add(parent)
+                        yield self._row(above, str(above["parent_id"] or TOP))
+            yield self._row(entity, parent)
+
+    def _row(self, entity: Document, parent: str) -> tuple[Any, ...]:
+        folder = entity.get("kind") == "folder"
+        name, full = name_of(entity), file_name(entity)
+        type_ = type_of(entity)
+        file = entity.get("file") or {}
+        size = _size(entity)
+        moment = moment_of(entity.get("edited_at")) or moment_of(entity.get("created_at"))
+        return (
+            str(entity.get("id")),
+            0 if folder else 1,
+            parent,
+            name,
+            folded(name if full == name else f"{name} {full}"),
+            natural(name),
+            -1 if size is None else size,
+            -1.0 if moment is None else moment.timestamp(),
+            "" if folder else f"{type_} {extension_of(full)}",
+            type_,
+            int(place_of(entity) is not None),
+            int(file.get("checksum_match") is False),
+            json.dumps(entity, ensure_ascii=False, separators=(",", ":")),
+        )
 
     def _put_in_place(self) -> None:
         """Every entity gets a parent that shows it."""
@@ -326,7 +344,7 @@ class Files(OpenedCapture):
                 start = max(0, offset - before)
                 if start < counts.get(rank, 0) and len(rows) < limit:
                     rows += self.db.execute(
-                        f"SELECT data, folders, files, bytes FROM entries "
+                        f"SELECT data, parent, folders, files, bytes FROM entries "
                         f"WHERE {where} AND rank = {rank} ORDER BY {order} LIMIT ? OFFSET ?",
                         (*values, limit - len(rows), start),
                     )
@@ -366,15 +384,15 @@ class Files(OpenedCapture):
         does not have it."""
         with self._reading():
             row = self.db.execute(
-                "SELECT data, folders, files, bytes, parent, inner, rank, seq FROM entries "
+                "SELECT data, parent, folders, files, bytes, inner, rank, seq FROM entries "
                 "WHERE id = ?",
                 (entity_id,),
             ).fetchone()
             if row is None:
                 return None
-            data, folders, files, size, parent, inner, rank, seq = row
+            data, parent, folders, files, size, inner, rank, seq = row
             entity = json.loads(data)
-            entry = self._entry(data, folders, files, size)
+            entry = self._entry(data, parent, folders, files, size)
             about = {
                 **entry,
                 **self._details(entity, entry),
@@ -389,7 +407,7 @@ class Files(OpenedCapture):
                 about["others"] = [
                     self._entry(*one)
                     for one in self.db.execute(
-                        "SELECT data, folders, files, bytes FROM entries WHERE parent = ? "
+                        "SELECT data, parent, folders, files, bytes FROM entries WHERE parent = ? "
                         "ORDER BY s_name, seq",
                         (entity_id,),
                     )
@@ -514,7 +532,7 @@ class Files(OpenedCapture):
             found[name] = {"id": row[0], "name": row[1]} if row and rank == 1 else None
         return found
 
-    def _entry(self, data: str, folders: int, files: int, size: int) -> Document:
+    def _entry(self, data: str, parent: str, folders: int, files: int, size: int) -> Document:
         """A line of the list."""
         entity = json.loads(data)
         folder = entity.get("kind") == "folder"
@@ -526,7 +544,7 @@ class Files(OpenedCapture):
         mime = mime_of(entity)
         return {
             "id": str(entity.get("id")),
-            "parent": str(entity.get("parent_id") or TOP),
+            "parent": parent,
             "name": name_of(entity),
             "type": kind,
             "mime": mime,
@@ -649,6 +667,32 @@ class Files(OpenedCapture):
 
 
 # --- what the fields of an entity say -------------------------------------------------------
+
+
+def folders_of(url: Any) -> list[Document]:
+    """The folders that the address of a document names, from the site on, in the form of
+    entities. The same place over HTTP and HTTPS is one folder."""
+    address = web_address(url)
+    try:
+        parts = urlsplit(address or "")
+    except ValueError:
+        return []
+    if not parts.netloc:
+        return []
+    host = parts.netloc.rpartition("@")[2].lower()
+    found = [{"id": f"//{host}/", "kind": "folder", "title": host, "parent_id": None}]
+    for part in [one for one in parts.path.split("/")[:-1] if one][: MAX_PATH - 1]:
+        parent = found[-1]["id"]
+        name = unquote_to_bytes(part)
+        found.append(
+            {
+                "id": f"{parent}{part}/",
+                "kind": "folder",
+                "title": decode(name, text_encoding(name)),
+                "parent_id": parent,
+            }
+        )
+    return found
 
 
 def natural(name: str) -> str:

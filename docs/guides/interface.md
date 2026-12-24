@@ -107,8 +107,8 @@ each run. For a link that others can open, take **Original**.
 
 A capture of a file, a cloud folder, an FTP server, an S3 bucket or Google Takeout opens as a file
 manager: the folders on the left, the way to the open folder above its list. A folder with 100,000
-files opens in a few seconds. A website opens as a site; its PDF, office and text files are in a list of
-their own: choose **Files** in **Show as** above the capture.
+files opens in a few seconds. A website opens as a site; to see only its PDF, office and text files,
+choose **Files** in **Show as** above the capture. They are in the folders that their addresses name.
 
 - **Sort by** name, size, date or type, and turn the order round with **Reverse order**. **Tiles**
   shows the pictures themselves. The size of a folder is that of all saved files in it.

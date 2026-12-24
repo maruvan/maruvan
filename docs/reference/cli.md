@@ -407,7 +407,8 @@ A running job holds a lease that its process renews every 10 seconds. When the p
 ends without finishing the job (it was killed, the computer was turned off), the lease
 runs out 60 seconds after the last heartbeat. A direct run then becomes `interrupted`: run
 the same command again to resume the capture. A queued job goes back to the queue, and
-fails after three starts in all.
+fails after three starts in all. A job whose process only slept with the computer goes on: it
+stays `running`, and its `message` says so until the next heartbeat.
 
 ## maruvan jobs show
 

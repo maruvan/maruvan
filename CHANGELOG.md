@@ -47,8 +47,8 @@ with one version.
   `get_entity` reads one with `part: document`. Scans have no text. New dependency: `pypdf`.
 - **Documents of websites** (FR-SRCH-02, FR-SRCH-05, ADR-0047): the PDF, office, book and text files that
   `web.site.http` saved are entities of the kind `file` now. The search finds them by name, and PDF, DOCX,
-  ODT, TXT and Markdown by their text; in the interface a site has a list of them, and a found PDF opens at
-  its page. The content stays in the WARC files only. Websites saved by an earlier version get their
+  ODT, TXT and Markdown by their text; in the interface a site has them in the folders that their
+  addresses name, and a found PDF opens at its page. The content stays in the WARC files only. Websites saved by an earlier version get their
   documents with `maruvan normalize --all`, without a request to the sites.
 - Files of the other strategies that are only in WARC (`payload_policy: warc-only`) are found by their
   text, shown and downloaded as all others.
@@ -68,6 +68,12 @@ with one version.
 
 ### Fixed
 
+- After a sleep of the computer, a job whose process went on was `interrupted` for good, although its
+  capture was finished, and a job of the queue could be started a second time. The job stays with its
+  process now (FR-JOB-13).
+- The main buttons of the interface, such as **Recognize**, lost their colour under the pointer: white
+  words on almost white, or dark on dark.
+- The Russian interface ended the text about a limit of time with two full stops.
 - `maruvan detect` did not know the links of Yandex 360 (`https://disk.360.yandex.ru/d/…`) and
   offered to save the web page: they are links of Yandex Disk now, for `cloud.yandex_disk.public`.
 - `cloud.yandex_disk.public` could not download from a link of `yadi.sk` or of a Yandex Disk domain
