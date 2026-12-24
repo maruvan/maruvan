@@ -98,7 +98,7 @@ export function Problem({
   );
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label }: { text: string; label?: string }) {
   const { t } = useText();
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -108,7 +108,7 @@ export function CopyButton({ text }: { text: string }) {
   };
   return (
     <Button kind="quiet" onClick={copy}>
-      <span aria-live="polite">{t(copied ? "action.copied" : "action.copy")}</span>
+      <span aria-live="polite">{copied ? t("action.copied") : (label ?? t("action.copy"))}</span>
     </Button>
   );
 }

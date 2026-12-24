@@ -313,6 +313,14 @@ def snippet(text: str | None, query: Query, limit: int = SNIPPET_CHARS) -> str:
     return ("…" if start else "") + "".join(parts) + ("…" if end < len(text) else "")
 
 
+def places(text: str, query: Query) -> Iterator[tuple[int, int]]:
+    """Where the words of a query are in a text, for a viewer that marks them."""
+    candidates, matches = _matcher(query)
+    for found in candidates.finditer(text):
+        if matches(found.group()):
+            yield found.span()
+
+
 @lru_cache(maxsize=8)
 def _matcher(query: Query) -> tuple[re.Pattern[str], Callable[[str], bool]]:
     """The words of a text that may match, and whether one does, remembered for the words
@@ -815,6 +823,26 @@ class SearchIndex:
         )
         return total, [dict(zip(names, row, strict=True)) for row in rows], state
 
+    def entities_of(self, rel: str, query: Query) -> list[str]:
+        """Ids of the entities of one capture that match, in no order. ``rel`` is the folder
+        of the capture in the storage."""
+        self._needs_fts()
+        try:
+            rows = self.db.execute(
+                """
+                WITH hits AS (
+                    SELECT rowid AS doc FROM fts WHERE fts MATCH ? LIMIT -1 OFFSET 0
+                )
+                SELECT o.entity_id FROM hits h JOIN occurrences o ON o.doc = h.doc
+                WHERE o.capture = ?""",
+                (query.match, rel),
+            ).fetchall()
+        except sqlite3.OperationalError as exc:
+            if "fts5" in str(exc):
+                raise UsageError(f"cannot search for {query.text!r}: {exc}") from None
+            raise
+        return [str(entity_id) for (entity_id,) in rows]
+
     def state(self, scope: str = "collections/") -> str:
         """A short token that changes whenever a capture of ``scope`` (see :meth:`scope`) is
         added to the index or dropped, and when the index is rebuilt: the tables made again
@@ -1183,6 +1211,17 @@ def search(
     }
 
 
+def matching_entities(storage: Storage, capture: Path, query: Query) -> list[str]:
+    """Ids of the entities of one capture of the storage that match, all of them and in no
+    order: the filter of a viewer (FR-VIEW-25). The words match as in :func:`search`."""
+
+    def work(index: SearchIndex) -> list[str]:
+        index.sync(project_dir=capture.parents[1])
+        return index.entities_of(capture.relative_to(storage.root).as_posix(), query)
+
+    return _using_index(storage, work)
+
+
 def reindex(storage: Storage, *, progress: Progress | None = None) -> dict[str, Any]:
     """Build the search index again from every finished capture of the storage: the
     document of ``maruvan reindex --json`` (FR-SRCH-06, FR-STO-08).
@@ -1230,13 +1269,14 @@ def find_entity(
             )
         path = located
     if has_entities(path):
-        for entity in _entities(path):
+        for entity in readable_entities(path):
             if entity.get("id") == entity_id:
                 return path, entity
     raise UsageError(f"entity {entity_id} not found in capture {path.name}")
 
 
-def _entities(path: Path) -> Iterator[dict[str, Any]]:
+def readable_entities(path: Path) -> Iterator[dict[str, Any]]:
+    """The entities of a capture; a damaged file is an error that says so."""
     try:
         yield from iter_entities(path)
     except (OSError, *DAMAGED) as exc:

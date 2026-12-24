@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from maruvan_core import drafts, errors
+from maruvan_core import drafts, errors, feed
 from maruvan_core.limits import LIMIT_OPTIONS
 from maruvan_core.registry import discover_strategies
 from maruvan_core.view_texts import RU
@@ -29,7 +29,7 @@ FORMS = {"en": {"one", "other"}, "ru": {"one", "few", "many", "other"}}
 """The plural forms of a language (CLDR)."""
 PLURAL = re.compile(r"_(one|few|many|other)$")
 BY_NAME = ("type", "scope", "entities", "state", "capture_status", "phase", "limit", "option",
-           "skipped", "error")  # fmt: skip
+           "skipped", "error", "feed_kind", "feed_media", "medium", "service")  # fmt: skip
 """Groups looked up by a name that the server sends."""
 CHOSEN = {f"choice.{name}" for name in ("completeness", "speed", "access", "reliability")}
 
@@ -127,6 +127,9 @@ def test_nfr_i18n_01_names_from_the_server_have_a_text() -> None:
         *(f"capture_status.{name}" for name in ("complete", "partial", "failed")),
         *(f"error.{name}.{part}" for name in classes for part in ("title", "action")),
         *(f"{group}.{name}" for group in ("limit", "option") for name in limits),
+        *(f"feed_kind.{name}" for name in feed.FILTERS),
+        *(f"feed_media.{name}" for name in {*feed.KINDS.values()}),
+        *(f"medium.{name}" for name in {*feed.KINDS, *feed.KINDS.values(), "other"}),
     ]
     assert [name for name in wanted if name not in named] == []
 

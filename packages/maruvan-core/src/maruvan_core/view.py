@@ -408,18 +408,7 @@ class _View:
         )
 
     def source(self, path: str) -> Path | None:
-        """The file in the package for ``file.path``, or None if it is missing or unsafe."""
-        pure = PurePosixPath(path)
-        if pure.is_absolute() or "\\" in path or ".." in pure.parts or pure.parts[:1] != ("data",):
-            return None
-        source = self.capture / pure
-        try:
-            if source.is_symlink() or not source.is_file():
-                return None
-            source.resolve().relative_to(self.root)
-        except (OSError, ValueError):
-            return None
-        return source
+        return packaged_file(self.root, path)
 
     # -- writing -----------------------------------------------------------------------------
 
@@ -453,7 +442,7 @@ class _View:
         """The type of a file, as the entity that has it says."""
         row = self.db.execute("SELECT data FROM entities WHERE path = ? LIMIT 1", (path,))
         found = row.fetchone()
-        return _mime(json.loads(found[0])["file"]) if found is not None else ""
+        return file_mime(json.loads(found[0])["file"]) if found is not None else ""
 
     def _marker(self) -> dict[str, Any]:
         return {
@@ -726,7 +715,7 @@ class _View:
             return f'<span class="muted">{role}:</span> {link}'
         url = _e(quote(path))
         alt = _e(entity.get("title") or PurePosixPath(path).name)
-        mime = _mime(file)
+        mime = file_mime(file)
         if mime.startswith("image/"):
             return f'<a href="{url}"><img src="{url}" alt="{alt}" loading="lazy"></a>'
         if mime.startswith("video/"):
@@ -743,7 +732,7 @@ class _View:
         size = file.get("size")
         info = ", ".join(
             part
-            for part in (self._size(size) if isinstance(size, int) else "", _mime(file))
+            for part in (self._size(size) if isinstance(size, int) else "", file_mime(file))
             if part
         )
         note_html = f' <span class="muted">({_e(info)})</span>' if info and note else ""
@@ -764,7 +753,7 @@ class _View:
                     file.get("checksum_match"), ""
                 )
                 digest = f'<code title="{_e(sha)}">{_e(sha[:12])}</code>{check}' if sha else ""
-                mime = _mime(file)
+                mime = file_mime(file)
             else:
                 name = _e(entity.get("title") or entity.get("native_id"))
                 path = f'<br><span class="muted">{self.t("not downloaded")}</span>'
@@ -837,6 +826,22 @@ class _View:
         return f"<details><summary>{self.t('Details')}</summary><pre>{_e(text)}</pre></details>"
 
 
+def packaged_file(root: Path, path: str) -> Path | None:
+    """The file in the package for ``file.path``, or None if it is missing or unsafe: the
+    entities may come from somebody else. ``root`` is the resolved folder of the capture."""
+    pure = PurePosixPath(path)
+    if pure.is_absolute() or "\\" in path or ".." in pure.parts or pure.parts[:1] != ("data",):
+        return None
+    source = root / pure
+    try:
+        if source.is_symlink() or not source.is_file():
+            return None
+        source.resolve().relative_to(root)
+    except (OSError, ValueError):
+        return None
+    return source
+
+
 def _e(value: Any) -> str:
     return html.escape("" if value is None else str(value))
 
@@ -875,12 +880,30 @@ def _short(text: str, limit: int = 80) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _mime(file: dict[str, Any]) -> str:
+def file_mime(file: dict[str, Any]) -> str:
+    """The type of a saved file: from its name when the server gave a type that says nothing."""
     mime = str(file.get("mime") or "")
     if mime.lower() in GENERIC_MIME:
         guessed, _ = mimetypes.guess_type(str(file.get("path") or ""), strict=False)
         return guessed or mime
     return mime
+
+
+PROGRAMS = frozenset({
+    "apk", "app", "appimage", "appx", "bat", "bin", "chm", "cmd", "com", "command", "cpl",
+    "deb", "dll", "dmg", "docm", "exe", "gadget", "hta", "inf", "ipa", "iso", "jar", "js",
+    "jse", "lnk", "msc", "msi", "msix", "msp", "pif", "pkg", "pl", "ps1", "pptm", "psm1", "py",
+    "reg", "rpm", "run", "scf", "scr", "sh", "url", "vb", "vbe", "vbs", "workflow", "ws", "wsf",
+    "wsh", "xlsm", "xpi",
+})  # fmt: skip
+"""Extensions of files that run something when they are opened, macros included."""
+
+
+def is_program(name: str) -> bool:
+    """Whether a page warns before the download of a file (FR-VIEW-33). The name decides, as it
+    does for the system that opens the file, not the type that the source gave."""
+    stem, _, extension = name.rstrip(" .").rpartition(".")
+    return bool(stem) and extension.lower() in PROGRAMS
 
 
 def _size(size: int) -> str:
