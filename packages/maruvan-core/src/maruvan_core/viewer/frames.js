@@ -2,7 +2,8 @@
 // as the contents of a library beside its text. The iframe with the capture has `sandbox`,
 // and a browser lets no page in there change a frame beside or above its own, nor open a
 // window: the click does nothing. A frame may always change itself, so the link is followed
-// from inside the frame it names. A link to a new window opens in place of the whole page.
+// from inside the frame it names. A link to a new window opens in place of the whole page,
+// and so does a window that a script opens when the reader clicks.
 "use strict";
 
 (() => {
@@ -61,4 +62,17 @@
     event.preventDefault();
     follow(link, frame);
   });
+
+  // the one of wabac.js: it names the outermost frame, which only that frame itself can change
+  const open = window.open;
+  window.open = function (url, name, ...rest) {
+    const link = document.createElement("a");
+    link.href = String(url ?? "");
+    // a browser opens no window that nobody asked for, such as an advertisement
+    const asked = url && /^https?:/.test(link.href) && navigator.userActivation?.isActive;
+    const frame = asked && outermost() !== window && beyond(String(name || "_blank"));
+    if (!frame) return open.call(this, url, name, ...rest);
+    follow(link, frame);
+    return frame._WB_wombat_obj_proxy ?? frame; // what wabac.js gives to scripts for a window
+  };
 })();

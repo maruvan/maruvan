@@ -223,6 +223,8 @@ MENU = """<title>Menu of Pushkin</title>
 <a href="/prose.html" target="_parent">parent</a>
 <a href="/prose.html" target="_blank">window</a>
 <a href="/prose.html" target="nobody">unknown</a>
+<a href="../prose.html" onclick="window.open(this.href, '_blank').focus(); return false">popup</a>
+<a href="#" onclick="window.open('../texts/poems.html', 'text').focus(); return false">beside</a>
 <img usemap="#map" width="40" height="40"
 src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
 <map name="map">
@@ -239,7 +241,9 @@ def frames(web: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[View
         {
             f"{site}/": FRAMES,
             f"{site}/lists/menu.asp?/pushkin": (300, MENU),
-            f"{site}/texts/intro.html": "<title>Intro</title><h1>Intro</h1>",
+            # nobody clicked: this window stays closed, as in a browser
+            f"{site}/texts/intro.html": "<title>Intro</title><h1>Intro</h1>"
+            "<script>window.open('/prose.html')</script>",
             f"{site}/texts/poems.html": '<title>Poems</title><base href="/lists/" target="menu">'
             '<h1>Poems</h1><a href="index.html">index</a>',
             f"{site}/prose.html": "<title>Prose</title><h1>Prose</h1>",
@@ -877,12 +881,14 @@ def test_fr_view_10_link_opens_in_the_frame_it_names(chromium: Any, frames: View
     frame_named(page, "text", "Poems")
     menu.click("text=script")
     frame_named(page, "text", "Prose")
+    menu.click("text=beside")
+    frame_named(page, "text", "Poems")
     frame_named(page, "menu", "Menu of Pushkin")
     page.close()
 
 
 @needs_browser
-@pytest.mark.parametrize("link", ["whole", "parent", "window", "unknown"])
+@pytest.mark.parametrize("link", ["whole", "parent", "window", "unknown", "popup"])
 def test_fr_view_10_link_out_of_the_frames_opens_in_place(
     chromium: Any, frames: Viewer, link: str
 ) -> None:
@@ -935,6 +941,42 @@ def test_fr_view_10_no_page_is_shown_for_another_one(
         assert shown.inner_text("#url") == address
         # the player shows the address that is not saved
         expect(page.frame_locator("#content").locator("#url")).to_have_value(address)
+        page.close()
+
+
+@needs_browser
+def test_fr_view_10_a_saved_query_is_found_in_a_large_index(
+    chromium: Any, web: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """For all but a page, and a <frame> is none to it, wabac.js reads the index of a path seven
+    blocks at a time, and takes the query most alike when the right one is not among them."""
+    monkeypatch.setattr(wacz_module, "PLAIN_INDEX", 1)
+    monkeypatch.setattr(wacz_module, "INDEX_BLOCK", 1)
+    site = "http://old.example"
+    numbers = range(100, 200)
+    capture = saved_site(
+        tmp_path / web.name,
+        web / "maruvan.json",
+        {
+            f"{site}/": '<title>Library</title><frameset cols="30%,*">'
+            '<frame src="/start.html" name="menu"><frame src="/text.html" name="text"></frameset>',
+            f"{site}/start.html": "<title>Start</title>",
+            f"{site}/text.html": "<title>Text</title>"
+            '<a href="/menu.asp?/160" target="menu">menu</a>',
+            **{f"{site}/menu.asp?/{n}": f"<title>Menu {n}</title>" for n in numbers},
+            **{f"{site}/part.asp?/{n}": f"part {n}" for n in numbers},
+        },
+    )
+    with Viewer(capture) as viewer:
+        page = chromium.new_page()
+        page.goto(viewer.url)
+        frame_named(page, "menu", "Start")
+        text = frame_named(page, "text", "Text")
+        part = "async (address) => (await fetch(address)).text()"  # as a script of the page
+        assert text.evaluate(part, "/part.asp?/160") == "part 160"
+        assert text.evaluate(part, "/part.asp?/99").startswith("part ")  # the most alike
+        text.click("text=menu")
+        frame_named(page, "menu", "Menu 160")
         page.close()
 
 

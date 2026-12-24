@@ -1,6 +1,6 @@
 // The service worker of the replay origin. It runs wabac.js as it is, looks for what wabac.js
-// does not find under the other scheme, shows no page in place of another one, and adds the
-// policy of Maruvan to every answer.
+// does not find under the other scheme, lets nothing stand for another page that is saved or
+// for one that is not, and adds the policy of Maruvan to every answer.
 // wabac.js has a policy of its own, but it leaves WebSockets to any host open, does not cover
 // the page of the player, and a saved page can ask for another one: it shares the origin, so
 // it can send messages to the worker. POLICY comes from the server.
@@ -25,22 +25,41 @@ const SAVED = /\/w\/[^/]+\/(?::[^/]+\/)?(\d*)[a-z]+_\/(https?:\/\/.*)$/;
 // And for a query that is not saved it takes the page with the query most alike: good for a
 // script with a number against caches, but a reader gets another page and is not told. The
 // server looks in the index, and the browser goes to the address that is saved.
-async function findSaved(request, answer) {
+async function findSaved(request, ask) {
+  const answer = await ask();
   if (request.method !== "GET") return answer;
   const [address] = request.url.split("#"); // the browser keeps the fragment in a redirect
   const [, time, url] = SAVED.exec(address) ?? [];
   if (!url) return answer;
   const given = SAVED.exec(answer.headers.get("Content-Location") ?? "")?.[2];
-  const near = request.mode === "navigate" && given && given !== url ? given : "";
-  if (answer.status !== 404 && !near) return answer;
+  const other = given && given !== url ? given : "";
+  const near = request.mode === "navigate" ? other : "";
+  // without a query, the other address is that of the same content, which is saved once
+  if (answer.status !== 404 && !near && !(other && url.includes("?"))) return answer;
   try {
     const found = await (await fetch(`saved?${new URLSearchParams({ url, near })}`)).json();
-    if (found.url === url) return answer;
+    if (found.url === url) return near ? answer : await askAsPage(request, ask);
+    if (other && !near) return answer;
     if (found.url) return Response.redirect(address.slice(0, -url.length) + found.url);
     return near ? notSaved(url, time) : answer;
   } catch {
     return answer;
   }
+}
+
+// Of an index in blocks, wabac.js reads the one with the address only for a page. For anything
+// else it reads the blocks of the whole path, seven at a time from the first one, and answers
+// with the query most alike in what it has read, although the right one is saved.
+async function askAsPage(request, ask) {
+  const { destination } = request;
+  showDestination(request, "iframe");
+  await ask(); // now it has read the block
+  showDestination(request, destination);
+  return ask();
+}
+
+function showDestination(request, value) {
+  Object.defineProperty(request, "destination", { value, configurable: true });
 }
 
 // what wabac.js says about a page that it does not find
@@ -79,14 +98,15 @@ self.addEventListener = (type, listener, options) => {
         event.respondWith(fetch("frames.js").then(harden));
         return;
       }
+      // the frame of a <frameset> is a page as well, but wabac.js knows only <iframe>
+      if (event.request.destination === "frame") showDestination(event.request, "iframe");
       const respond = event.respondWith.bind(event);
-      event.respondWith = (answer) =>
-        respond(
-          Promise.resolve(answer)
-            .then((found) => findSaved(event.request, found))
-            .then(harden),
-        );
-      listener(event);
+      const ask = () =>
+        new Promise((resolve) => {
+          event.respondWith = resolve;
+          listener(event);
+        });
+      respond(findSaved(event.request, ask).then(harden));
     },
     options,
   );

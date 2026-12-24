@@ -28,8 +28,8 @@ A saved website opens as a site in ReplayWeb.page: links lead to the saved pages
 **Pages** button lists all of them, with a search by address and title. A link to `https` opens
 the page saved under `http` when only that one is in the capture, and the other way round; "Page
 Not Found" means that the capture has neither. A link to a frame of the site, such as from a
-table of contents to the text beside it, opens in that frame; a link to a new window opens in
-place of the page. This needs the `view` extra, see
+table of contents to the text beside it, opens in that frame; a link to a new window, also one
+that a script opens when you click, opens in place of the page. This needs the `view` extra, see
 [installation](../getting-started/installation.md#optional-replaying-saved-websites).
 Channels, mail, wikis and folders open as the [static HTML view](#static-html-view), and need
 nothing. `--static` shows a website that way too, `--replay` the web copy of a channel.
