@@ -17,6 +17,7 @@ import type {
   JobDetail,
   JobEvent,
   JobProgress,
+  Operations,
   ProjectRequest,
   View,
 } from "./schema.ts";
@@ -24,6 +25,7 @@ import type { ServerEvent } from "./sse.ts";
 
 export type Group = "open" | "attention" | "finished";
 const JOURNAL = 500;
+const PENDING = ["search_pending"];
 
 /** The server says what changed, so nothing gets old by itself and nothing is asked twice. */
 export function newClient(): QueryClient {
@@ -86,6 +88,10 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
     case "detect.finished":
       again("detection", String(data.detection_id));
       break;
+    case "search.updated":
+      client.setQueryData(PENDING, Number(data.pending) || null);
+      if (!data.pending) again("search");
+      break;
     case "storage.warning":
       again("status");
       if (data.kind === "damaged") again("project");
@@ -133,12 +139,35 @@ export const useCapture = (id: string) =>
     queryFn: () => call("capture", { path: { capture_id: id } }),
   });
 
+export type SearchWords = Omit<Operations["search"]["query"], "cursor" | "limit">;
+
+/** The search in all captures. Its first page has the facets. */
+export const useSearch = (words: SearchWords) =>
+  useInfiniteQuery({
+    queryKey: ["search", words],
+    queryFn: ({ pageParam }) => call("search", { query: { ...words, cursor: pageParam } }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    placeholderData: keepPreviousData,
+    retry: false, // a search that takes long would only take longer
+  });
+
+/** Captures that the search still waits for, while Maruvan takes them in; null when it does
+ * not. */
+export const usePending = () =>
+  useQuery<number | null>({
+    queryKey: PENDING,
+    queryFn: () => null, // only events say it
+    initialData: null,
+    enabled: false,
+  }).data;
+
 export type Mode = "auto" | View["mode"];
-export const useView = (capture: Capture, mode: Mode, language: Language) =>
+export const useView = (capture: Capture, mode: Mode, language: Language, item: string | null) =>
   useQuery<View>({
-    queryKey: ["view", capture.capture_id, mode, language],
+    queryKey: ["view", capture.capture_id, mode, language, item],
     queryFn: () =>
-      call("view", { path: { capture_id: capture.capture_id }, body: { mode, language } }),
+      call("view", { path: { capture_id: capture.capture_id }, body: { mode, language, item } }),
     gcTime: 0, // the server closes captures that were not looked at for long
   });
 

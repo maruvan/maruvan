@@ -177,6 +177,33 @@ capture: every file in it, whatever kind of capture it is. It works as
 
 A WARC file of 200 MB opens in about two seconds. The search goes through one file at a time.
 
+## Search in everything
+
+**Planned (0.4):** in the development version. In 0.3 only the command `maruvan search` does it.
+
+**Search** looks in posts, messages, pages, comments and the names of files of all captures. Type
+the words and press Enter.
+
+- All the words must be there, in any of their forms: `lighthouses` finds `lighthouse`.
+  `"A phrase"` finds the words as they are written, `-word` leaves out, `one OR another` finds
+  either, `begin*` finds by the beginning.
+- `author:Smith`, `site:example.org` and `type:pdf` look at the author, the site and the kind of
+  thing. [All the fields](../reference/cli.md#fields-of-a-query).
+- **Narrow the search** shows how many results there are of each kind, type of file, collection,
+  project, platform, author and year. A click keeps only them, a second click takes the filter
+  out. **Period** takes any two days.
+- A result opens where it belongs: a message in the feed, a post in the blog, a file in its folder, a
+  page in the copy of the site. **Back** returns to the results.
+- The address of the page has the words and the filters, so a search can be bookmarked while
+  `maruvan serve` runs.
+
+A new capture gets into the search by itself, a large one a little later. Until then the page
+says how many captures are missing. The text of PDF and office documents is not searched yet: such a
+file is found by its name and type.
+
+**Ctrl+K** (**⌘K** on a Mac) on any screen opens **Add or find**: paste a link to save it, type words to
+find them, or begin the title of a project to open it.
+
 ## Language, theme and keyboard
 
 Choose English or Russian and a light or a dark theme at the top of the page. The choice is kept
@@ -195,6 +222,4 @@ passwords or tokens, but they name your projects.
 ## What still needs the terminal
 
 Several links at once, imports of mail and Google Takeout, logins, exports, deletion, and moving
-the storage: see the [CLI reference](../reference/cli.md). Search in all
-projects at once comes to the interface with 0.4 (**Planned**, see the [roadmap](../roadmap.md));
-[`maruvan search`](../reference/cli.md#maruvan-search) has it now.
+the storage: see the [CLI reference](../reference/cli.md).

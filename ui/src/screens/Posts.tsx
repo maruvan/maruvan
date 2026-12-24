@@ -21,7 +21,7 @@ import type {
   PostTitle,
 } from "../api/schema.ts";
 import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic.tsx";
-import { marked, SavedDocument } from "../components/document.tsx";
+import { Runs, SavedDocument } from "../components/document.tsx";
 import { DayField, Field, PickField, WordsField } from "../components/filter.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
 import { useText } from "../i18n.ts";
@@ -376,13 +376,6 @@ function Entry({ post, props, index }: { post: PostEntry; props: RowProps; index
       {post.picture && <img src={post.picture.url} alt="" loading="lazy" decoding="async" />}
     </article>
   );
-}
-
-function Runs({ runs }: { runs: PostEntry["summary"] }) {
-  return runs.map((run, place) => (
-    // biome-ignore lint/suspicious/noArrayIndexKey: a text does not change
-    <span key={place}>{marked(run)}</span>
-  ));
 }
 
 /** When a post was written, who wrote it and what it is filed under. */

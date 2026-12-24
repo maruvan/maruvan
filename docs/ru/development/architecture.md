@@ -67,6 +67,7 @@ flowchart TB
 | `export.py` | Поиск снимков и их экспорт в WACZ, BagIt ZIP, JSON Lines или CSV; предупреждения о персональных данных |
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: нормализатор строит сущности заново из исходного слоя (`CaptureReader`), они лежат рядом с пакетом с прежними идентификаторами; все читают их через `rebuilt.entities_path` ([ADR-0036](../../adr/0036-normalizers.md)) |
 | `warcindex.py` | `WarcIndex`: записи WARC законченного снимка по адресу, для нормализаторов |
+| `search.py`, `query.py` | Поисковый индекс `<хранилище>/search/index.sqlite` (SQLite FTS5): смысл запроса, фильтры, фасеты, результаты ([ADR-0030](../../adr/0030-search-index-fts5.md), [ADR-0045](../../adr/0045-search-everywhere.md)). `file_types.py` говорит, что такое файл для человека |
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |
 | `crawlstate.py` | Чтение очереди обхода идущего или прерванного снимка (`maruvan captures queue`) |
@@ -131,6 +132,7 @@ flowchart TB
 | `trees.py` | Папки и файлы в файловом менеджере ([ADR-0042](../../adr/0042-file-viewer.md)). Само дерево — в `maruvan_core/files.py`, документ Markdown данными — в `maruvan_core/document.py` |
 | `blogs.py` | Записи и страницы сайта из CMS ([ADR-0043](../../adr/0043-post-viewer.md)). Сами записи — в `maruvan_core/posts.py`, медиатека — в `trees.py` |
 | `packages.py` | Файлы пакета, журнал задания и записи файлов WARC ([ADR-0044](../../adr/0044-package-inspector.md)). Файлы — в `maruvan_core/package_files.py`, записи — в `maruvan_core/records.py` |
+| `searches.py` | Поиск по всему хранилищу и поток, который обновляет его индекс ([ADR-0045](../../adr/0045-search-everywhere.md)) |
 
 Чтобы добавить путь, добавьте его модели, метод `Api` и строку в `ROUTES`. Описание и его
 тесты подхватят его сами. Затем запустите `scripts/gen_api_types.py`: он записывает типы для
@@ -144,8 +146,8 @@ flowchart TB
 
 | Путь в `ui/src/` | Что там |
 |---|---|
-| `screens/` | Четыре экрана: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Project.tsx`; и просмотрщики: `Feed.tsx` для канала, `Files.tsx` для папок и файлов, `Posts.tsx` для сайта из CMS, `Package.tsx` для журнала задания и записей WARC |
-| `components/` | Общее для экранов: вкладки, диалоги, сообщения, форма параметров, задание; для просмотрщиков — длинный список (`stream.tsx`), поля фильтра, предпросмотр файла, календарь и медиа |
+| `screens/` | Пять экранов: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; и просмотрщики: `Feed.tsx` для канала, `Files.tsx` для папок и файлов, `Posts.tsx` для сайта из CMS, `Package.tsx` для журнала задания и записей WARC |
+| `components/` | Общее для экранов: вкладки, диалоги, сообщения, форма параметров, задание; для просмотрщиков — длинный список (`stream.tsx`), поля фильтра, предпросмотр файла, календарь и медиа; быстрая команда (`quick.tsx`) |
 | `api/` | `schema.ts` (генерируется), запросы, поток событий и то, что устаревает после события |
 | `locales/` | Все тексты, в `en.json` и `ru.json` |
 | `session.ts`, `router.tsx`, `i18n.ts`, `format.ts` | Токен, адреса, язык, числа и даты |

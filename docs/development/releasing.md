@@ -105,6 +105,14 @@ Do these steps in one pull request from `main`.
    uv run python scripts/measure_crawl_memory.py
    ```
 
+   Measure the search in five million documents (NFR-PERF-08). It takes about five minutes and 5 GB
+   of temporary space, and fails when 5% of the searches take longer than a second. Let nothing
+   else run meanwhile:
+
+   ```bash
+   uv run python scripts/measure_search.py --documents 5000000
+   ```
+
 5. Check the runtime dependencies for known vulnerabilities (NFR-SEC-04). Export them with
    their hashes from the lock file, extras included, and audit the list:
 

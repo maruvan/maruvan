@@ -320,6 +320,9 @@ class ViewRequest(Body):
         "plain pages. auto takes the first of them that suits the capture.",
     )
     language: Language | None = None
+    item: str | None = Field(
+        default=None, description="An entity to open the capture at, such as a found page."
+    )
 
 
 class View(Document):
@@ -329,6 +332,7 @@ class View(Document):
         "files and for posts, which the interface shows itself."
     )
     mode: ViewMode
+    missing: bool = Field(description="The capture does not have the item.")
     can_feed: bool = Field(description="The capture is of a channel or a chat.")
     can_files: bool = Field(description="The capture is of a folder, a storage or a file.")
     can_posts: bool = Field(description="The capture is of a site through its CMS.")
@@ -985,6 +989,76 @@ class ProjectItem(Project):
     bytes: int = Field(description="The size of all its captures.")
     latest: LatestCapture | None
     job: OpenJob | None = Field(description="Its job that waits, runs or needs the user.")
+
+
+# --- the search in all captures (FR-SRCH-02) -------------------------------------------
+
+
+class SearchQuery(Body):
+    q: str = Field(
+        max_length=1000,
+        description="As maruvan search has it: words, phrases, -without, OR, author:, site:, "
+        "type:.",
+    )
+    collection: str | None = None
+    project: str | None = Field(default=None, description="The id of a project.")
+    kind: str | None = None
+    platform: str | None = None
+    type: str | None = Field(default=None, description="A type of files, such as pdf.")
+    author: str | None = Field(default=None, description="The whole name.")
+    since: str | None = Field(default=None, pattern=DAY)
+    until: str | None = Field(default=None, pattern=DAY)
+    sort: Literal["relevance", "newest", "oldest"] = "relevance"
+    limit: int = Field(default=20, ge=1, le=100)
+    cursor: str | None = None
+
+
+class SearchResult(Document):
+    entity_id: str
+    capture_id: str = Field(description="The latest capture that has what was found.")
+    captures: int = Field(description="In how many captures it was found.")
+    collection: str
+    project_id: str | None
+    project_title: str
+    kind: str
+    type: str | None = Field(description="What a file is: image, pdf, table and so on.")
+    platform: str | None
+    title_runs: list[FeedRun]
+    runs: list[FeedRun] = Field(description="The text around the words that were found.")
+    author: str | None
+    created_at: str | None
+    url: str | None
+
+
+class FacetValue(Document):
+    value: str = Field(description="What the parameter of the same name takes.")
+    title: str | None = Field(default=None, description="The title of a project.")
+    count: int
+
+
+class Facet(Document):
+    total: int = Field(description="How many values there are; the list has the first of them.")
+    values: list[FacetValue]
+
+
+class SearchFacets(Document):
+    """How many results each value has, with all filters but the one of the facet."""
+
+    collection: Facet
+    project: Facet
+    kind: Facet
+    platform: Facet
+    type: Facet
+    author: Facet
+    year: Facet
+
+
+class SearchPage(Document):
+    total: int
+    results: list[SearchResult]
+    facets: SearchFacets | None = Field(description="Only with the first page.")
+    next_cursor: str | None
+    pending: int = Field(description="Captures that the search does not know yet.")
 
 
 class ProjectsQuery(Body):

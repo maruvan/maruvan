@@ -200,7 +200,9 @@ function ChooseCapture({ captures, capture }: { captures: Capture[]; capture: Ca
 function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail }) {
   const { t, language } = useText();
   const [mode, setMode] = useState<Mode>("auto");
-  const view = useView(capture, mode, language);
+  // where to open it (FR-SRCH-05); a viewer of the interface goes on from there by itself
+  const [item] = useState(() => new URLSearchParams(location.search).get("item"));
+  const view = useView(capture, mode, language, item);
   const id = useId();
   const shown = view.data?.mode;
   const modes = (
@@ -240,6 +242,7 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
           <Command>{"pip install 'maruvan[view]'"}</Command>
         </div>
       )}
+      {view.data?.url && view.data.missing && <p className="note">{t("project.not_here")}</p>}
       {view.isPending && <p role="status">{t("project.opening")}</p>}
       {view.isError && <Problem error={view.error} />}
       {shown === "feed" && <Feed capture={capture.capture_id} />}

@@ -8,7 +8,8 @@
   "nav": {
     "save": "Save",
     "jobs": "Jobs",
-    "library": "Library"
+    "library": "Library",
+    "search": "Search"
   },
   "theme": {
     "system": "As in the system",
@@ -412,7 +413,8 @@
     "check_bad": "damaged, {{date}}",
     "view": "View",
     "details": "Details",
-    "tab_package": "Capture files"
+    "tab_package": "Capture files",
+    "not_here": "This capture does not have what the link names, so it opens from the start."
   },
   "feed": {
     "about": "About the channel",
@@ -767,5 +769,82 @@
     "same_as": "The content is the same as in a response that was recorded before:",
     "http": "HTTP",
     "warc": "WARC headers"
+  },
+  "search": {
+    "title": "Search",
+    "words": "Words to find in everything that is saved",
+    "submit": "Find",
+    "syntax": "All the words must be there. \"A phrase\", -without, one OR another, begin*, author:Name, site:example.org, type:pdf.",
+    "empty": "The search looks in posts, messages, pages, comments and the names of files of all captures.",
+    "invalid": "Maruvan does not understand these words",
+    "invalid_action": "Change them as the rules under the field say, and search again.",
+    "found_one": "{{count, number}} result",
+    "found_other": "{{count, number}} results",
+    "none": "Nothing was found.",
+    "none_narrowed": "Nothing was found with these filters.",
+    "pending_one": "{{count, number}} capture is not in the search yet. The list grows by itself when it is.",
+    "pending_other": "{{count, number}} captures are not in the search yet. The list grows by itself when they are.",
+    "shown": "{{shown}} of {{total}}",
+    "order": "Order",
+    "order_relevance": "Best match first",
+    "order_newest": "Newest first",
+    "order_oldest": "Oldest first",
+    "captures_one": "in {{count, number}} capture",
+    "captures_other": "in {{count, number}} captures",
+    "narrow": "Narrow the search",
+    "all": "Remove all filters",
+    "facet_kind": "Kind",
+    "facet_type": "Type of file",
+    "facet_collection": "Collection",
+    "facet_project": "Project",
+    "facet_platform": "Platform",
+    "facet_author": "Author",
+    "facet_year": "Year",
+    "facet_all_one": "Show {{count, number}}",
+    "facet_all_other": "Show all {{count, number}}",
+    "facet_rest_one": "{{count, number}} more is not listed",
+    "facet_rest_other": "{{count, number}} more are not listed",
+    "period": "Period",
+    "since": "From",
+    "until": "To"
+  },
+  "quick": {
+    "title": "Add or find",
+    "placeholder": "A link or words",
+    "actions": "What to do",
+    "add": "Add {{link}}",
+    "find": "Find “{{words}}”",
+    "project": "Project"
+  },
+  "kind": {
+    "page": "Page",
+    "post": "Post",
+    "message": "Message",
+    "comment": "Comment",
+    "media": "Media file",
+    "file": "File",
+    "folder": "Folder",
+    "account": "Account",
+    "channel": "Channel",
+    "video": "Video",
+    "playlist": "Playlist",
+    "taxonomy": "Heading"
+  },
+  "platform": {
+    "confluence": "Confluence",
+    "dokuwiki": "DokuWiki",
+    "ftp": "FTP",
+    "google_drive": "Google Drive",
+    "google_takeout": "Google Takeout",
+    "mediawiki": "MediaWiki",
+    "nextcloud": "Nextcloud",
+    "owncloud": "ownCloud",
+    "s3": "S3",
+    "telegram": "Telegram",
+    "wikijs": "Wiki.js",
+    "wordpress": "WordPress",
+    "xwiki": "XWiki",
+    "mail": "Mail",
+    "yandex_disk": "Yandex Disk"
   }
 }

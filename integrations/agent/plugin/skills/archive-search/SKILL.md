@@ -34,6 +34,9 @@ stop.
    - If the user asks only for one kind of thing, pass `kind`: `post`, `message` (letters
      and chat messages), `page`, `file`, `comment`, `media`, `video` and the other entity
      kinds.
+   - `author:NAME`, `site:example.org` and `type:pdf` in the query look at the author, the site
+     and the type of a file. For a period, pass `since` and `until` as days (`2026-03-01`), and
+     `sort` `newest` or `oldest` when the user asks for the latest or the first.
    - If there is nothing to search for (`$ARGUMENTS` is empty), ask the user what to look
      for and stop.
 2. **Search.** Call `search` with the `query` and `limit` 10.
@@ -45,7 +48,8 @@ stop.
    - The first search after a large capture takes longer: the server indexes it first.
 3. **Show the results**, the best first: the title, the project, the date (`created_at`),
    the `url` of the original, and the snippet with its `**` marks, one result per item.
-   Give the `total`. If `next_cursor` is set, offer the next page; when the user wants it,
+   Give the `total`. When there are many, call `search` with `facets` true and say how they
+   divide by project, kind or year, so that the user can narrow the search. If `next_cursor` is set, offer the next page; when the user wants it,
    call `search` again with the same arguments and `cursor` set to `next_cursor`. If that
    call fails because the index changed (a capture was added or removed), search again
    without `cursor` and say that the results were updated.

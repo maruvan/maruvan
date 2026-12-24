@@ -252,12 +252,13 @@ one ends as `interrupted` within a minute, when the lease of the server runs out
 ## Searching the archive
 
 `search` takes the arguments of [`maruvan search`](cli.md#maruvan-search) (`query`,
-`project`, `collection`, `kind`, `capture`, `limit` up to 100, `cursor`) and returns its
-document: `total`, one result per entity with its `entity_id`, `capture_id`, `kind`, `url`,
+`project`, `collection`, `kind`, `capture`, `limit` up to 100, `cursor`; planned for 0.4:
+`platform`, `since`, `until`, `sort`, `facets`) and returns its document: `total`, one result per entity with its `entity_id`, `capture_id`, `kind`, `url`,
 `created_at`, project and the number of `captures` that hold it, and `index`, what bringing
 the search index up to date did. The title, author, link and snippet of each result are
 under `untrusted` (`results[0].snippet`, `results[0].url`), with matches marked `**`; so
-is a `created_at` that is not a date. The next pages (`cursor`) read the index of the
+is a `created_at` that is not a date. With `facets`, the counts by author and platform are there
+too (`facets.author`, `facets.platform`), because the source chose these names. The next pages (`cursor`) read the index of the
 first page: when a capture of the searched project, collection or storage was added or
 removed meanwhile, or the index was rebuilt (`maruvan reindex`), the call fails with exit
 code 2, and the search starts again without `cursor`.

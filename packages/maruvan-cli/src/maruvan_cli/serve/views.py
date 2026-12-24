@@ -13,7 +13,8 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+from urllib.parse import urlencode
 
 from maruvan_core.errors import UsageError
 from maruvan_core.export import has_web
@@ -22,6 +23,7 @@ from maruvan_core.files import is_files
 from maruvan_core.posts import is_posts
 from maruvan_core.viewer import Viewer, is_website, replay_assets
 from maruvan_core.viewer.server import SECRET_BYTES, Answer, Request
+from maruvan_core.wacz import saved_address
 
 from .models import Language, View, ViewMode
 
@@ -30,6 +32,12 @@ KEPT = 8
 PREFIX = "/view/"
 
 Key = tuple[str, bool, Language]
+SHOWN: dict[ViewMode, tuple[str, ...]] = {
+    "feed": ("message", "comment", "media"),
+    "files": ("file", "folder", "media"),
+    "posts": ("post", "page", "comment", "media"),
+}
+"""The kinds of entities that a viewer of the interface opens at."""
 
 
 @dataclass
@@ -37,6 +45,12 @@ class _Open:
     secret: str
     viewer: Viewer
     view: View
+
+
+def _at(view: View, place: str, missing: bool, not_installed: bool) -> View:
+    """An open capture at the place that was asked for."""
+    changes = {"url": f"{view.url}{place}", "missing": missing, "replay_missing": not_installed}
+    return view.model_copy(update=changes)
 
 
 class Views:
@@ -52,9 +66,17 @@ class Views:
         capture: Path,
         mode: ViewMode | Literal["auto"],
         language: Language,
+        item: str | None = None,
+        entity: dict[str, Any] | None = None,
     ) -> View:
         """What shows a capture (FR-VIEW-06): the interface itself for a channel, for files and
-        for the posts of a site, a page of its own for everything else."""
+        for the posts of a site, a page of its own for everything else.
+
+        ``item`` is an entity to open it at (FR-SRCH-05) and ``entity`` what is known of it:
+        nothing when the capture does not have it. A viewer that would not show it gives way to
+        the plain pages, which have every entity."""
+        missing = entity == {}
+        kind = entity["kind"] if entity else None
         web = has_web(capture)
         feed, files, posts = is_feed(capture), is_files(capture), is_posts(capture)
         own: tuple[tuple[ViewMode, bool, str], ...] = (
@@ -65,11 +87,12 @@ class Views:
         for name, fits, what in own:
             if mode == name and not fits:
                 raise UsageError(f"{capture.name} is not a capture of {what}")
-            if fits and mode in (name, "auto"):
+            if fits and (mode == name or (mode == "auto" and kind in (None, *SHOWN[name]))):
                 return View(
                     capture_id=capture_id,
                     url=None,
                     mode=name,
+                    missing=missing,
                     can_feed=feed,
                     can_files=files,
                     can_posts=posts,
@@ -77,15 +100,25 @@ class Views:
                     replay_missing=False,
                 )
         replay = mode == "replay" or (mode == "auto" and is_website(capture))
-        missing = replay and mode == "auto" and replay_assets() is None
-        if missing:
+        not_installed = replay and mode == "auto" and replay_assets() is None
+        if not_installed:
             replay = False  # the text of its pages is better than nothing
+        place = ""
+        if entity and item is not None:
+            address = str(entity["url"] or "")
+            page = saved_address(capture / "data" / "web", address) if replay else None
+            if page is not None:
+                place = f"?{urlencode({'page': page})}"
+            elif mode != "replay":
+                replay, place = False, f"?{urlencode({'item': item})}"
+            else:
+                missing = True
         key = (capture_id, replay, language)
         with self._lock:
             found = self._open.get(key)
             if found is not None:
                 self._open.move_to_end(key)
-                return found.view.model_copy(update={"replay_missing": missing})
+                return _at(found.view, place, missing, not_installed)
         # reads all entities of a capture without a web copy: other requests do not wait for it
         viewer = Viewer(capture, replay=replay, language=language, shell_origin=self.origin)
         viewer.start()
@@ -94,11 +127,12 @@ class Views:
             capture_id=capture_id,
             url=f"{PREFIX}{secret}/",
             mode="replay" if replay else "static",
+            missing=False,
             can_feed=feed,
             can_files=files,
             can_posts=posts,
             can_replay=web,
-            replay_missing=missing,
+            replay_missing=False,
         )
         extra = []
         with self._lock:
@@ -111,7 +145,7 @@ class Views:
                     extra.append(self._open.popitem(last=False)[1].viewer)
         for old in extra:
             old.close()
-        return view
+        return _at(view, place, missing, not_installed)
 
     def answer(self, path: str, request: Request) -> tuple[Answer | None, str] | None:
         """The answer of the page of a capture and its policy; None for a wrong secret."""

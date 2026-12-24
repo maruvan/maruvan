@@ -65,6 +65,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `export.py` | Finding captures and exporting them as WACZ, BagIt ZIP, JSON Lines or CSV; personal data warnings |
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: entities built again from the raw layer by a normalizer (`CaptureReader`), kept beside the package with their ids; every reader finds them through `rebuilt.entities_path` ([ADR-0036](../adr/0036-normalizers.md), in Russian) |
 | `warcindex.py` | `WarcIndex`: the WARC records of a finished capture by URL, for normalizers |
+| `search.py`, `query.py` | The search index `<storage>/search/index.sqlite` (SQLite FTS5): what a query means, the filters, the facets, the results ([ADR-0030](../adr/0030-search-index-fts5.md), [ADR-0045](../adr/0045-search-everywhere.md), in Russian). `file_types.py` says what a file is for people |
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
 | `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
 | `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |
@@ -127,6 +128,7 @@ What ends up in the package: [the capture package](../concepts/capture-package.m
 | `trees.py` | Folders and files as a file manager ([ADR-0042](../adr/0042-file-viewer.md)). The tree itself is `maruvan_core/files.py`, a Markdown document as data `maruvan_core/document.py` |
 | `blogs.py` | The posts and pages of a site from its CMS ([ADR-0043](../adr/0043-post-viewer.md)). The posts themselves are `maruvan_core/posts.py`; the media library is `trees.py` |
 | `packages.py` | The files of a package, its job log and the records of its WARC files ([ADR-0044](../adr/0044-package-inspector.md)). The files are `maruvan_core/package_files.py`, the records `maruvan_core/records.py` |
+| `searches.py` | The search over the whole storage, and the thread that keeps its index up to date ([ADR-0045](../adr/0045-search-everywhere.md)) |
 
 To add a path, add its models, a method of `Api` and a line of `ROUTES`. The description and
 the tests of it follow. Then run `scripts/gen_api_types.py`, which writes the types of the pages.
@@ -139,8 +141,8 @@ repository, in `serve/ui/`, so that nobody needs Node.js to install Maruvan.
 
 | Path in `ui/src/` | What it holds |
 |---|---|
-| `screens/` | The four screens: `Save.tsx` and `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Project.tsx`; and the viewers: `Feed.tsx` of a channel, `Files.tsx` of folders and files, `Posts.tsx` of a site from its CMS, `Package.tsx` of the job log and the WARC records of a package |
-| `components/` | What several screens use: tabs, dialogs, messages, the form of options, a job; for viewers a long list (`stream.tsx`), the fields of a filter, the preview of a file, a calendar and media |
+| `screens/` | The five screens: `Save.tsx` and `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; and the viewers: `Feed.tsx` of a channel, `Files.tsx` of folders and files, `Posts.tsx` of a site from its CMS, `Package.tsx` of the job log and the WARC records of a package |
+| `components/` | What several screens use: tabs, dialogs, messages, the form of options, a job; for viewers a long list (`stream.tsx`), the fields of a filter, the preview of a file, a calendar and media; the quick command (`quick.tsx`) |
 | `api/` | `schema.ts` (generated), requests, the event stream and what an event makes stale |
 | `locales/` | All texts, in `en.json` and `ru.json` |
 | `session.ts`, `router.tsx`, `i18n.ts`, `format.ts` | The token, the addresses, the language, numbers and dates |

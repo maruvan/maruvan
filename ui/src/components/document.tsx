@@ -16,6 +16,14 @@ export function marked(run: FeedRun): ReactNode {
   return shown;
 }
 
+/** A line of words with their marks. */
+export function Runs({ runs }: { runs: FeedRun[] }) {
+  return runs.map((run, place) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a text does not change
+    <span key={place}>{marked(run)}</span>
+  ));
+}
+
 /** A link into the capture, made by the screen that shows the document. */
 export type ItemLink = (item: string, children: ReactNode) => ReactNode;
 

@@ -4,6 +4,7 @@ import { call } from "./api/client.ts";
 import { useEvents, useJobs, useStatus } from "./api/queries.ts";
 import type { Status } from "./api/schema.ts";
 import { Command, Title } from "./components/basic.tsx";
+import { Quick } from "./components/quick.tsx";
 import type { Language } from "./format.ts";
 import { LANGUAGES, setLanguage, showTheme, type Theme, useText } from "./i18n.ts";
 import { Link, useAddress } from "./router.tsx";
@@ -11,6 +12,7 @@ import { Jobs } from "./screens/Jobs.tsx";
 import { Library } from "./screens/Library.tsx";
 import { Project } from "./screens/Project.tsx";
 import { Save } from "./screens/Save.tsx";
+import { Search } from "./screens/Search.tsx";
 import { useSignedIn } from "./session.ts";
 
 const NAME = "Maruvan";
@@ -22,6 +24,7 @@ export function App() {
 function screenOf(path: string): ReactNode {
   if (path === "/jobs") return <Jobs key="jobs" />;
   if (path === "/library") return <Library key="library" />;
+  if (path === "/search") return <Search key="search" />;
   const project = /^\/projects\/([^/]+)$/.exec(path)?.[1];
   if (project) return <Project key={project} id={decodeURIComponent(project)} />;
   return <Save key="save" />;
@@ -75,8 +78,10 @@ function Top({ path }: { path: string }) {
         {link("/", t("nav.save"))}
         {link("/jobs", t("nav.jobs"), jobs > 0 && <span className="counter">{number(jobs)}</span>)}
         {link("/library", t("nav.library"))}
+        {link("/search", t("nav.search"))}
       </nav>
       <div className="settings">
+        <Quick />
         <select
           aria-label={t("app.language")}
           value={language}

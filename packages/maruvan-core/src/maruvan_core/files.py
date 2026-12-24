@@ -17,7 +17,6 @@ import csv
 import gzip
 import io
 import json
-import posixpath
 import re
 import unicodedata
 import zlib
@@ -29,6 +28,15 @@ from urllib.parse import unquote, urlsplit
 from .document import MediumKind, Node, from_markdown
 from .encoding import decode, text_encoding
 from .errors import UsageError
+from .file_types import (
+    TYPES,
+    FileType,
+    extension_of,
+    file_name,
+    mime_of,
+    name_of,
+    type_of,
+)
 from .opened import Document, OpenedCapture, date_text, kinds_of, moment_of, web_address
 from .search import readable_entities
 from .view import file_mime, is_program, packaged_file
@@ -41,57 +49,6 @@ OWNERS = frozenset({"post", "page"})
 TOP = ""
 """The parent of what is in no folder."""
 
-FileType = Literal[
-    "folder",
-    "image",
-    "video",
-    "audio",
-    "pdf",
-    "document",
-    "table",
-    "slides",
-    "text",
-    "archive",
-    "program",
-    "other",
-]
-TYPES: tuple[FileType, ...] = (
-    "folder", "image", "video", "audio", "pdf", "document", "table", "slides", "text", "archive",
-    "program", "other",
-)  # fmt: skip
-_EXTENSIONS: dict[FileType, str] = {
-    "image": "jpg jpeg png gif webp avif bmp svg ico tif tiff heic heif psd djvu",
-    "video": "mp4 m4v mov webm mkv avi wmv flv mpg mpeg 3gp ogv",
-    "audio": "mp3 m4a aac ogg oga opus wav flac wma aiff mid midi",
-    "pdf": "pdf",
-    "document": "doc docx odt rtf epub fb2 pages gdoc",
-    "table": "csv tsv tab xls xlsx ods numbers parquet gsheet",
-    "slides": "ppt pptx pps ppsx odp key gslides",
-    "text": "txt text md markdown mdown log json jsonl ndjson geojson xml yaml yml toml ini cfg "
-    "conf html htm css tex bib srt vtt nfo diz sql c h cpp hpp java go rs rb php ts tsx jsx "
-    "svelte vue lua r ipynb kml gpx",
-    "archive": "zip 7z rar tar gz tgz bz2 tbz xz txz zst lz lzh arj cab wacz warc",
-}
-BY_EXTENSION = {name: kind for kind, names in _EXTENSIONS.items() for name in names.split()}
-_BY_MIME: dict[str, FileType] = {
-    "application/pdf": "pdf",
-    "msword": "document",
-    "wordprocessing": "document",
-    "opendocument.text": "document",
-    "google-apps.document": "document",
-    "application/rtf": "document",
-    "ms-excel": "table",
-    "spreadsheet": "table",
-    "powerpoint": "slides",
-    "presentation": "slides",
-    "zip": "archive",
-    "x-tar": "archive",
-    "x-7z": "archive",
-    "x-rar": "archive",
-    "json": "text",
-    "xml": "text",
-}
-"""Parts of the types of files whose name says nothing."""
 SHOWN_IMAGES = frozenset(
     {
         "image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp",
@@ -190,7 +147,7 @@ class Files(OpenedCapture):
             if kind not in KINDS:
                 continue
             folder = kind == "folder"
-            name, full = _name(entity), file_name(entity)
+            name, full = name_of(entity), file_name(entity)
             type_ = type_of(entity)
             file = entity.get("file") or {}
             size = _size(entity)
@@ -204,7 +161,7 @@ class Files(OpenedCapture):
                 natural(name),
                 -1 if size is None else size,
                 -1.0 if moment is None else moment.timestamp(),
-                "" if folder else f"{type_} {_extension(full)}",
+                "" if folder else f"{type_} {extension_of(full)}",
                 type_,
                 int(bool(file)),
                 int(file.get("checksum_match") is False),
@@ -516,11 +473,11 @@ class Files(OpenedCapture):
         if state == "saved" and self._source(entity) is None:
             state = "lost"
         kind = type_of(entity)
-        mime = _mime(entity)
+        mime = mime_of(entity)
         return {
             "id": str(entity.get("id")),
             "parent": str(entity.get("parent_id") or TOP),
-            "name": _name(entity),
+            "name": name_of(entity),
             "type": kind,
             "mime": mime,
             "size": size if folder else _size(entity),
@@ -530,7 +487,7 @@ class Files(OpenedCapture):
             "state": None if folder and not reason else state,
             "reason": reason,
             "differs": file.get("checksum_match") is False,
-            "ending": "" if folder else _extension(file_name(entity)),
+            "ending": "" if folder else extension_of(file_name(entity)),
             "program": not folder and is_program(file_name(entity)),
             "picture": state == "saved" and mime in SHOWN_IMAGES,
             "path": [],
@@ -656,62 +613,10 @@ def folded(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold().replace("ё", "е")
 
 
-def _name(entity: Document) -> str:
-    file = entity.get("file") or {}
-    return str(
-        entity.get("title")
-        or posixpath.basename(str(file.get("path") or ""))
-        or entity.get("native_id")
-        or entity.get("id")
-    )
-
-
-def file_name(entity: Document) -> str:
-    """The name with the ending of the saved file: the title of a picture on a site, or of a
-    document that was saved in another format, does not have it."""
-    name = _name(entity)
-    ending = _extension(posixpath.basename(str((entity.get("file") or {}).get("path") or "")))
-    own = _extension(name)
-    return name if not ending or own == ending or own in BY_EXTENSION else f"{name}.{ending}"
-
-
-def _extension(name: str) -> str:
-    stem, _, extension = name.rstrip(" .").rpartition(".")
-    return extension.lower() if stem and len(extension) <= 10 else ""
-
-
-def _mime(entity: Document) -> str | None:
-    file = entity.get("file") or {}
-    if not file:
-        file = {"path": _name(entity), "mime": (entity.get("extra") or {}).get("mime_type")}
-    return file_mime(file) or None
-
-
-def type_of(entity: Document) -> FileType:
-    """What a file is for people, by its name first: servers are often wrong."""
-    if entity.get("kind") == "folder":
-        return "folder"
-    name = file_name(entity)
-    if is_program(name):
-        return "program"
-    found = BY_EXTENSION.get(_extension(name))
-    if found is not None:
-        return found
-    mime = (_mime(entity) or "").partition(";")[0].strip().lower()
-    top = mime.partition("/")[0]
-    seen: dict[str, FileType] = {"image": "image", "video": "video", "audio": "audio"}
-    if top in seen:
-        return seen[top]
-    for part, kind in _BY_MIME.items():
-        if part in mime:
-            return kind
-    return "text" if top == "text" else "other"
-
-
 def is_shown(entity: Document, kind: MediumKind) -> bool:
     """Whether a browser can show the saved file of an entity as a picture, a film or a
     sound."""
-    mime = _mime(entity) or ""
+    mime = mime_of(entity) or ""
     if not entity.get("file"):
         return False
     return mime in SHOWN_IMAGES if kind == "image" else mime.startswith(f"{kind}/")
@@ -721,8 +626,8 @@ def preview_of(entity: Document, head: Callable[[], bytes | None]) -> Preview:
     """How the interface shows a saved file, which begins with ``head``. A file of a type that
     nobody knows is a text when it looks like one."""
     kind = type_of(entity)
-    mime = _mime(entity) or ""
-    extension = _extension(file_name(entity))
+    mime = mime_of(entity) or ""
+    extension = extension_of(file_name(entity))
     if kind == "image":
         return "image" if mime in SHOWN_IMAGES else "none"
     if kind in ("video", "audio"):
@@ -845,7 +750,7 @@ def node_data(node: Node) -> Document:
 
 def _table(text: str, name: str) -> tuple[list[list[str]], bool] | None:
     """The first rows of a table and whether there is more; ``None`` when it is not one."""
-    signs = "\t" if _extension(name) in ("tsv", "tab") else ",;\t|"
+    signs = "\t" if extension_of(name) in ("tsv", "tab") else ",;\t|"
     best: tuple[int, str] | None = None
     sample = text[:20000].splitlines()[:20]
     for sign in signs:

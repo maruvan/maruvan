@@ -93,6 +93,20 @@ export interface ErrorDocument {
   error: Failure;
 }
 
+export interface Facet {
+  /** How many values there are; the list has the first of them. */
+  total: number;
+  values: FacetValue[];
+}
+
+export interface FacetValue {
+  /** What the parameter of the same name takes. */
+  value: string;
+  /** The title of a project. */
+  title: string | null;
+  count: number;
+}
+
 export interface Failure {
   /** What went wrong, for the pages to say in the language of the user: the error class of a job, or not_found, invalid_request, unauthorized, project_exists, job_open, busy. */
   code: string;
@@ -865,6 +879,47 @@ export interface RunRequest {
   fresh?: boolean;
 }
 
+export interface SearchFacets {
+  collection: Facet;
+  project: Facet;
+  kind: Facet;
+  platform: Facet;
+  type: Facet;
+  author: Facet;
+  year: Facet;
+}
+
+export interface SearchPage {
+  total: number;
+  results: SearchResult[];
+  /** Only with the first page. */
+  facets: SearchFacets | null;
+  next_cursor: string | null;
+  /** Captures that the search does not know yet. */
+  pending: number;
+}
+
+export interface SearchResult {
+  entity_id: string;
+  /** The latest capture that has what was found. */
+  capture_id: string;
+  /** In how many captures it was found. */
+  captures: number;
+  collection: string;
+  project_id: string | null;
+  project_title: string;
+  kind: string;
+  /** What a file is: image, pdf, table and so on. */
+  type: string | null;
+  platform: string | null;
+  title_runs: FeedRun[];
+  /** The text around the words that were found. */
+  runs: FeedRun[];
+  author: string | null;
+  created_at: string | null;
+  url: string | null;
+}
+
 export interface Session {
   /** For the header Authorization: Bearer of every other request. */
   token: string;
@@ -939,6 +994,8 @@ export interface View {
   /** The path of the page for an iframe or a new tab. None for a feed, for files and for posts, which the interface shows itself. */
   url: string | null;
   mode: "feed" | "files" | "posts" | "replay" | "static";
+  /** The capture does not have the item. */
+  missing: boolean;
   /** The capture is of a channel or a chat. */
   can_feed: boolean;
   /** The capture is of a folder, a storage or a file. */
@@ -955,6 +1012,8 @@ export interface ViewRequest {
   /** feed: the messages of a channel; files: folders and files; posts: the posts and pages of a site from its CMS; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
   mode?: "feed" | "files" | "posts" | "replay" | "static" | "auto";
   language?: "ru" | "en" | null;
+  /** An entity to open the capture at, such as a found page. */
+  item?: string | null;
 }
 
 export interface DetectionResult {
@@ -1015,6 +1074,7 @@ export const OPERATIONS = {
   cancel_detection: ["DELETE", "/detect/{detection_id}"],
   strategies: ["GET", "/strategies"],
   collections: ["GET", "/collections"],
+  search: ["GET", "/search"],
   projects: ["GET", "/projects"],
   create_project: ["POST", "/projects"],
   project: ["GET", "/projects/{project_id}"],
@@ -1070,6 +1130,8 @@ export interface Operations {
   strategies: { path: undefined; query: undefined; body: undefined; answer: Strategies; };
   /** Collections that have projects. */
   collections: { path: undefined; query: undefined; body: undefined; answer: Collections; };
+  /** Search in all captures of the storage (FR-SRCH-02). The first page has the facets. */
+  search: { path: undefined; query: { q?: string; collection?: string | null; project?: string | null; kind?: string | null; platform?: string | null; type?: string | null; author?: string | null; since?: string | null; until?: string | null; sort?: "relevance" | "newest" | "oldest"; limit?: number; cursor?: string | null }; body: undefined; answer: SearchPage; };
   /** Projects, the last captured first. */
   projects: { path: undefined; query: { q?: string | null; collection?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: Projects; };
   /** Make a project from a detection and save it. The project file is the one that ``maruvan project new`` would write. */
@@ -1080,7 +1142,7 @@ export interface Operations {
   run_project: { path: { project_id: string }; query: undefined; body: RunRequest; answer: Started; };
   /** Where a capture came from, how complete it is and how to check and cite it. */
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
-  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. */
+  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). */
   view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
   /** The channel of a capture (FR-VIEW-20) and what its feed can be filtered by. */
   feed: { path: { capture_id: string }; query: undefined; body: undefined; answer: FeedAbout; };

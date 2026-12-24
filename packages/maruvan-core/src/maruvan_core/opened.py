@@ -20,8 +20,9 @@ from typing import Any, ClassVar
 
 from .errors import UsageError
 from .export import MANIFEST
+from .query import Query, parse_query
 from .rebuilt import entities_path
-from .search import Query, matching_entities, parse_query
+from .search import matching_entities
 from .storage import Storage
 
 Document = dict[str, Any]

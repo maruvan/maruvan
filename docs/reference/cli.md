@@ -1150,25 +1150,57 @@ ones, so the first search after a large capture takes longer.
 ```bash
 maruvan search "архив сайтов"
 maruvan search 'маяк -остров' --project lighthouse-channel --json
+maruvan search 'storm author:Keeper -type:comment' --since 2025-01-01 --facets
 ```
 
 | Argument or option | Meaning |
 |---|---|
-| `QUERY` | Words to find, all of them; `"an exact phrase"`; `-word` to exclude; `a OR b`; `word*` for a prefix. Put `--` before a query that starts with `-` |
+| `QUERY` | Words to find, all of them; `"an exact phrase"`; `-word` to exclude; `a OR b`; `word*` for a prefix; the [fields](#fields-of-a-query) `author:`, `site:` and `type:`. Put `--` before a query that starts with `-` |
 | `--project NAME` | Only this project |
 | `--collection NAME` | Only this collection |
 | `--kind KIND` | Only this entity kind: `post`, `message`, `page`, `file` and the other kinds of the [entity schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json) |
+| `--platform NAME` | Only from this platform, such as `telegram` or `wordpress`. **Planned (0.4)** |
+| `--since DAY`, `--until DAY` | Only from this day on, or up to it, such as `2026-03-01`, by the clock of this computer. What has no date is left out. **Planned (0.4)** |
 | `--capture CAPTURE` | Only this capture: id, path or project name (its latest capture) |
+| `--sort ORDER` | `relevance` (default), `newest` or `oldest`. **Planned (0.4)** |
+| `--facets` | Also count the results by collection, project, kind, platform, type of file, author and year. **Planned (0.4)** |
 | `--limit N` | Results per page, 20 by default, at most 100 |
 | `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture of the searched project, collection or storage was added or removed meanwhile, or the index was rebuilt with `maruvan reindex`, the command exits with code 2: search again without `--cursor` |
 | `--storage DIR` | Where to look |
-| `--json` | `query`, `total`, `results`, `next_cursor` and `index` |
+| `--json` | `query`, `total`, `results`, `next_cursor`, `index`, and `facets` with `--facets` |
 
 Words match in their other forms: Russian and English words are reduced to their stems
 (Snowball), so `архивы` finds `архив`, and `crawlers` finds `crawler`. Letter case and
 `ё`/`е` do not matter. A phrase in quotes matches the words as written, in that order,
 within the title, the text or the author's name.
 The title weighs more than the text; the author's name is searched too.
+
+### Fields of a query
+
+**Planned (0.4):** in the development version.
+
+| Field | Finds |
+|---|---|
+| `author:Smith`, `author:"Ann Smith"`, `author:Smi*` | What an author with this name wrote |
+| `site:example.org` | Everything with an address on this site and its subdomains. The address of a page is an error |
+| `type:message` | A kind of entity, as `--kind` |
+| `type:pdf` | A type of file: `folder`, `image`, `video`, `audio`, `pdf`, `document`, `table`, `slides`, `text`, `archive`, `program`, `other` |
+| `type:application/pdf`, `type:image/*` | A MIME type |
+
+A field goes with words or alone, can be excluded and can stand next to `OR`:
+`storm -type:comment`, `type:pdf OR type:document`. Results of fields alone have no best match, so
+the newest come first.
+
+### Facets
+
+**Planned (0.4):** in the development version.
+
+`--facets` says how many results there are of each value: `total` is the number of values and
+`values` has up to 50 of them with their `count`, the largest first (years: the newest first). A facet
+leaves out its own filter: with `--kind message` the facet `kind` still says how many files there
+are.
+
+### Results
 
 Each result is one entity of a project, from the latest capture whose version of it
 matches: `entity_id`, `capture_id`, `kind`, `platform`, `url`, `created_at`, `collection`,

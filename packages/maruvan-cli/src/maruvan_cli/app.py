@@ -150,13 +150,16 @@ from maruvan_core.project import (
     parse_project_text,
     validate_project,
 )
+from maruvan_core.query import entity_kinds
 from maruvan_core.registry import discover_normalizers, discover_strategies, plugin_report
 from maruvan_core.relocate import move_storage, plan_move
 from maruvan_core.rename import rename_project
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import MAX_LIMIT as SEARCH_MAX_LIMIT
-from maruvan_core.search import cursor_offset, entity_kinds
+from maruvan_core.search import SORTS as SEARCH_SORTS
+from maruvan_core.search import Sort as SearchSort
+from maruvan_core.search import cursor_offset
 from maruvan_core.search import reindex as reindex_storage
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import Storage, builtin_storage_root, default_storage_root
@@ -2084,17 +2087,35 @@ def search_command(
     query: Annotated[
         str,
         typer.Argument(
-            help='Words to find (all of them), "an exact phrase", -excluded, a OR b, prefix*.'
+            help='Words to find (all of them), "an exact phrase", -excluded, a OR b, prefix*, '
+            "author:NAME, site:example.org, type:pdf."
         ),
     ],
     project: Annotated[str | None, typer.Option(help="Only this project.")] = None,
     kind: Annotated[
         str | None, typer.Option(help=f"Only this entity kind: {', '.join(entity_kinds())}.")
     ] = None,
+    platform: Annotated[
+        str | None, typer.Option(help="Only from this platform, such as telegram or wordpress.")
+    ] = None,
+    since: Annotated[
+        str | None, typer.Option(metavar="DAY", help="Only from this day on, such as 2026-03-01.")
+    ] = None,
+    until: Annotated[str | None, typer.Option(metavar="DAY", help="Only up to this day.")] = None,
     capture: Annotated[
         str | None,
         typer.Option(help="Only this capture: id, path or project name (its latest capture)."),
     ] = None,
+    sort: Annotated[
+        str, typer.Option(help=f"Order of the results: {', '.join(SEARCH_SORTS)}.")
+    ] = "relevance",
+    facets: Annotated[
+        bool,
+        typer.Option(
+            "--facets",
+            help="Also count the results by project, kind, type, author, year and so on.",
+        ),
+    ] = False,
     limit: Annotated[
         int, typer.Option(min=1, max=SEARCH_MAX_LIMIT, help="Results per page.")
     ] = SEARCH_LIMIT,
@@ -2117,9 +2138,14 @@ def search_command(
             project=project,
             collection=collection,
             kind=kind,
+            platform=platform,
+            since=since,
+            until=until,
             capture=capture,
+            sort=cast(SearchSort, sort),  # the search refuses any other
             limit=limit,
             cursor=cursor,
+            facets=facets,
         )
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
@@ -2159,6 +2185,11 @@ def search_command(
             typer.echo(f"   {item['snippet']}")
     if document["next_cursor"]:
         typer.echo(f"more: add --cursor {document['next_cursor']}")
+    for name, facet in document.get("facets", {}).items():
+        values = [f"{one['value']} ({one['count']})" for one in facet["values"]]
+        rest = facet["total"] - len(values)
+        if values:
+            typer.echo(f"{name}: {', '.join(values)}{f' and {rest} more' if rest > 0 else ''}")
 
 
 @app.command("reindex")

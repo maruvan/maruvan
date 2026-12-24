@@ -46,6 +46,7 @@ from maruvan_core.registry import discover_strategies
 from maruvan_core.rename import renamed_to
 from maruvan_core.runner import RunRequest as CaptureRequest
 from maruvan_core.runner import run_project
+from maruvan_core.search import entity_summary
 from maruvan_core.settings import interface_settings, set_interface_settings
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage
 from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
@@ -119,6 +120,8 @@ from .models import (
     RecordQuery,
     ResumeRequest,
     RunRequest,
+    SearchPage,
+    SearchQuery,
     Session,
     SessionRequest,
     Started,
@@ -130,6 +133,7 @@ from .models import (
     ViewRequest,
 )
 from .packages import Packages
+from .searches import Searches
 from .trees import Trees
 from .views import Views
 
@@ -167,6 +171,7 @@ class Api:
         trees: Trees,
         blogs: Blogs,
         packages: Packages,
+        searches: Searches,
         detections: Detections,
         *,
         workers: int,
@@ -183,6 +188,7 @@ class Api:
         self.trees = trees
         self.blogs = blogs
         self.packages = packages
+        self.searches = searches
         self.detections = detections
         self.workers = workers
         self.worker_running = worker_running
@@ -405,9 +411,19 @@ class Api:
 
     def view(self, capture_id: str, body: ViewRequest) -> View:
         """Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or
-        a tab, or the word that the interface shows it itself, as a feed, files or posts."""
+        a tab, or the word that the interface shows it itself, as a feed, files or posts. With
+        ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05)."""
         _, folder = self._capture(capture_id)
-        return self.views.open(capture_id, folder, body.mode, body.language or self.language)
+        entity = None
+        if body.item is not None:
+            entity = entity_summary(self.storage, folder, body.item) or {}
+        return self.views.open(
+            capture_id, folder, body.mode, body.language or self.language, body.item, entity
+        )
+
+    def search(self, query: SearchQuery) -> SearchPage:
+        """Search in all captures of the storage (FR-SRCH-02). The first page has the facets."""
+        return self.searches.page(query)
 
     def feed(self, capture_id: str) -> FeedAbout:
         """The channel of a capture (FR-VIEW-20) and what its feed can be filtered by."""
