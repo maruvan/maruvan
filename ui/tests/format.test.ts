@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EventParser } from "../src/api/sse.ts";
 import { formatBytes, formatDate, formatDuration, formatNumber, localeOf } from "../src/format.ts";
@@ -20,6 +21,15 @@ test("FR-UI-15: times have at most two units", () => {
   assert.equal(plain(formatDuration(0.2, "en")), "0 sec");
   assert.equal(plain(formatDuration(3600, "en")), "1 hr");
   assert.equal(plain(formatDuration(90_061, "en")), "1 day 1 hr");
+});
+
+test("a shortened unit does not end a sentence with two full stops", () => {
+  const texts = JSON.parse(
+    readFileSync(new URL("../src/locales/ru.json", import.meta.url), "utf8"),
+  );
+  const month = formatDuration(30 * 86_400, "ru");
+  assert.match(month, /\.$/);
+  assert.doesNotMatch(texts.jobs.limit_text.replace("{{value}}", month), /\.\./);
 });
 
 test("NFR-I18N-03: a date is shown on the clock of the user", () => {

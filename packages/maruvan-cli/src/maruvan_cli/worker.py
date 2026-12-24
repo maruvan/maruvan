@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from maruvan_core.catalog import Catalog, claim, file_state, hold, settle
-from maruvan_core.catalog.jobs import HEARTBEAT, owner
+from maruvan_core.catalog.jobs import HEARTBEAT, Beats, owner
 from maruvan_core.errors import MaruvanError
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.location import StorageWatch
@@ -138,7 +138,8 @@ class Worker:
             run.killed = True
 
     def run(self, catalog: Catalog) -> None:
-        next_beat = 0.0
+        beats = Beats(HEARTBEAT)
+        beats.hurry()
         while True:
             if self._storage_away(catalog):
                 if not any(run.process.poll() is None for run in self._processes()):
@@ -147,17 +148,17 @@ class Worker:
                     if self.exit_when_idle and self.away is not None:
                         raise self.away
                 time.sleep(POLL)
-                next_beat = 0.0  # its leases first, once the storage is back
+                beats.hurry()  # its leases first, once the storage is back
                 continue
             idle = False
+            if self.runs and beats.due():  # before it takes a job: this may be after a sleep
+                self._quietly(lambda: hold(catalog, self.holder))
+                beats.done()
             if self.stopping:
                 self._stop_runs()
             else:
                 idle = self._take(catalog)
                 self._start_check()
-            if self.runs and time.monotonic() >= next_beat:
-                self._quietly(lambda: hold(catalog, self.holder))
-                next_beat = time.monotonic() + HEARTBEAT
             self._collect(catalog)
             self._collect_check()
             busy = self.runs or self.check is not None

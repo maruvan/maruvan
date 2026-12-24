@@ -143,10 +143,14 @@ def test_fr_srch_05_a_pdf_of_a_website_opens_at_the_page(
         frame = page.locator(".one-file iframe")
         assert "#page=3&" in str(frame.get_attribute("src"))
     expect(page.get_by_role("link", name="Download")).to_be_visible()
-    # the site has a list of its documents, and still opens as a site
+    # the site has its documents in folders, and still opens as a site
     mode = page.get_by_label("Show as")
     expect(mode).to_have_value("files")
-    page.get_by_role("link", name="All files").first.click()
+    expect(page.locator(".path li")).to_have_text(
+        [re.compile(r"127\.0\.0\.1"), "old", "charter-2.pdf"]
+    )
+    expect(page.locator(".tree").get_by_role("link", name="old")).to_be_visible()
+    page.locator(".path a").first.click()
     expect(page.get_by_role("link", name="README")).to_be_visible()
     page.get_by_role("link", name="README").click()
     expect(page.locator(".one-file")).to_contain_text("Where the foghorn is kept")

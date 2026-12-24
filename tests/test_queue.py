@@ -191,6 +191,34 @@ def test_fr_job_13_an_expired_lease_puts_the_job_back(tmp_path: Path) -> None:
         assert get_job(catalog, job["job_id"])["lease_owner"] is None
 
 
+@pytest.mark.parametrize("taken", [False, True])
+def test_fr_job_13_a_run_and_its_job_back_in_the_queue(tmp_path: Path, taken: bool) -> None:
+    """The run takes the job back, unless another worker has it already."""
+    with Catalog.open(tmp_path) as catalog:
+        job_id = queue(catalog, "slow")["job_id"]
+        assert claim(catalog, WORKER, limit=2, lease=0.2) is not None
+        recorder = JobRecorder.start(
+            catalog,
+            project_id="prj_slow",
+            project_name="slow",
+            collection="default",
+            job_id=job_id,
+            claimed_by=WORKER,
+            lease=0.2,
+            heartbeat=3.0,
+        )
+        time.sleep(1.2)
+        assert get_job(catalog, job_id)["state"] == "queued"
+        if taken:
+            assert claim(catalog, "host:2", limit=2) is not None
+        time.sleep(3.0)
+        with catalog.read() as conn:
+            row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
+        assert (row.state, row.lease_owner) == ("running", "host:2" if taken else WORKER)
+        recorder.finish("completed", exit_code=0)
+        assert get_job(catalog, job_id)["state"] == ("running" if taken else "completed")
+
+
 def test_settle_covers_runs_that_did_not_record_their_end(tmp_path: Path) -> None:
     with Catalog.open(tmp_path) as catalog:
         for name in ("invalid", "stopped", "killed"):

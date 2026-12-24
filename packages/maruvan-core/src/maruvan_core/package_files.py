@@ -71,6 +71,10 @@ class PackageFiles(Files):
         super().__init__(capture, storage)
 
     @staticmethod
+    def _has_addresses(capture: Path) -> bool:
+        return False
+
+    @staticmethod
     def stamp_of(capture: Path) -> tuple[str, int]:
         source = capture / MANIFEST
         return str(source), source.stat().st_mtime_ns
@@ -159,8 +163,8 @@ class PackageFiles(Files):
             return super()._preview(inner, source)
         return super()._preview(entity, source)
 
-    def _entry(self, data: str, folders: int, files: int, size: int) -> Document:
-        entry = super()._entry(data, folders, files, size)
+    def _entry(self, data: str, parent: str, folders: int, files: int, size: int) -> Document:
+        entry = super()._entry(data, parent, folders, files, size)
         extra = json.loads(data).get("extra") or {}
         if entry["type"] != "folder":
             entry["role"] = extra.get("role")

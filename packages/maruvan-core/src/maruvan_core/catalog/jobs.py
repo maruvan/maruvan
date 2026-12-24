@@ -6,6 +6,11 @@ seconds. A job whose lease ran out (the process was killed) becomes ``interrupte
 the catalog is next asked. ``maruvan jobs cancel`` marks a job; the thread of its owner
 sees the mark and stops the run as Ctrl+C would.
 
+A lease also runs out while the computer sleeps, and the process goes on after that. So a
+job whose process is still there gets one more lease (:func:`reap`), the heartbeat is due as
+soon as the computer wakes (:class:`Beats`), and a process whose job was given up all the
+same takes it back, unless somebody else has it.
+
 ``maruvan run --queue`` adds a ``queued`` job of origin ``queue`` (:func:`enqueue`).
 ``maruvan worker`` takes it (:func:`claim`): the job becomes ``running`` under the lease
 of the worker, and the ``maruvan run`` process the worker starts records it under the
@@ -37,6 +42,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from ..errors import ConflictError, MaruvanError, UsageError
 from ..ids import new_id
+from ..storage import pid_alive
 from ..warc import mask_urls
 from .db import Catalog, utc_now
 from .schema import captures, job_events, jobs, projects
@@ -85,6 +91,8 @@ JOB_ID = re.compile(r"^job_[0-9A-HJKMNP-TV-Z]{26}$")
 RECORDED = frozenset({"state", "warning", "error", "wait", "finished"})
 """Event types kept in ``job_events``; ``log`` only from ``info`` up, ``progress`` sampled."""
 CANCELLED_EXIT = 130
+SILENT = "no heartbeat for a while, as after a sleep of the computer; its process is still there"
+"""The message of a running job that got one more lease. The next heartbeat takes it away."""
 
 
 def owner() -> str:
@@ -92,19 +100,67 @@ def owner() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
 
 
+def _is_there(holder: str | None) -> bool:
+    """Whether the process that holds a lease runs on this computer. Another process may have
+    got its number since."""
+    host, _, rest = (holder or "").partition(":")
+    pid = rest.partition(":")[0]
+    return host == socket.gethostname() and pid.isdigit() and pid_alive(int(pid))
+
+
+class Beats:
+    """When the next heartbeat is due. The monotonic clock may stand still while a computer
+    sleeps, but a lease runs out by the clock of the day: after a sleep it is due at once."""
+
+    def __init__(self, every: float) -> None:
+        self.every = every
+        self.done()
+
+    def done(self) -> None:
+        self._next, self._time = time.monotonic() + self.every, time.time() + self.every
+
+    def hurry(self) -> None:
+        """The next one is due now."""
+        self._next = 0.0
+
+    def due(self) -> bool:
+        return self.left() <= 0 or time.time() >= self._time
+
+    def left(self) -> float:
+        return self._next - time.monotonic()
+
+
 def reap(conn: Connection, now: dt.datetime | None = None) -> int:
     """Jobs whose lease ran out: a direct run or a capture of an MCP server becomes
     ``interrupted``, a job of the queue goes back to the queue, or fails after
-    :data:`MAX_ATTEMPTS` starts; returns how many."""
+    :data:`MAX_ATTEMPTS` starts; returns how many. One whose process is still there keeps its
+    state for one lease more: the computer slept."""
     now = now or utc_now()
     expired = conn.execute(
-        select(jobs.c.id, jobs.c.state, jobs.c.origin, jobs.c.attempts, jobs.c.options_json).where(
+        select(
+            jobs.c.id,
+            jobs.c.state,
+            jobs.c.origin,
+            jobs.c.attempts,
+            jobs.c.options_json,
+            jobs.c.lease_owner,
+            jobs.c.message,
+        ).where(
             or_(jobs.c.state == "running", and_(jobs.c.state == "queued", jobs.c.origin == "mcp")),
             jobs.c.lease_expires_at < now,
         )
     ).all()
     gone = "the process of the job ended without finishing it (lease expired)"
+    count = 0
     for row in expired:
+        if row.message != SILENT and _is_there(row.lease_owner):
+            conn.execute(
+                update(jobs)
+                .where(jobs.c.id == row.id)
+                .values(lease_expires_at=now + dt.timedelta(seconds=LEASE), message=SILENT)
+            )
+            continue
+        count += 1
         values: dict[str, Any]
         if row.state == "queued":
             values = {
@@ -133,7 +189,15 @@ def reap(conn: Connection, now: dt.datetime | None = None) -> int:
             .values(lease_owner=None, lease_expires_at=None, **values)
         )
         _event(conn, row.id, "state", None, {"state": values["state"]}, now)
-    return len(expired)
+    return count
+
+
+def _renewed(now: dt.datetime, lease: float | None) -> dict[str, Any]:
+    """What a heartbeat writes into a job."""
+    return {
+        "lease_expires_at": now + dt.timedelta(seconds=LEASE if lease is None else lease),
+        "message": func.nullif(jobs.c.message, SILENT),
+    }
 
 
 def enqueue(
@@ -266,7 +330,7 @@ def hold(catalog: Catalog, holder: str, *, lease: float | None = None) -> int:
         renewed = conn.execute(
             update(jobs)
             .where(jobs.c.state.in_(ACTIVE), jobs.c.lease_owner == holder)
-            .values(lease_expires_at=now + dt.timedelta(seconds=LEASE if lease is None else lease))
+            .values(**_renewed(now, lease))
         )
     return int(renewed.rowcount or 0)
 
@@ -903,20 +967,20 @@ class JobRecorder:
             self._thread.join()
 
     def _work(self) -> None:
-        next_beat = time.monotonic() + self._heartbeat
+        beats = Beats(self._heartbeat)
         next_look = time.monotonic() + STOP_CHECK
         done = False
         while not done:
             items: list[dict[str, Any] | None] = []
-            wake = min(next_beat, next_look)
+            wait = min(beats.left(), next_look - time.monotonic())
             try:
-                items.append(self._queue.get(timeout=max(0.0, wake - time.monotonic())))
+                items.append(self._queue.get(timeout=max(0.0, wait)))
                 while True:
                     items.append(self._queue.get_nowait())
             except queue.Empty:
                 pass
             done = None in items
-            beat = time.monotonic() >= next_beat
+            beat = beats.due()
             look = not beat and time.monotonic() >= next_look
             try:
                 self._write([item for item in items if item], beat=beat)
@@ -926,7 +990,7 @@ class JobRecorder:
                 self._break(exc)
                 return
             if beat:
-                next_beat = time.monotonic() + self._heartbeat
+                beats.done()
             if beat or look:
                 next_look = time.monotonic() + STOP_CHECK
 
@@ -987,15 +1051,38 @@ class JobRecorder:
                 row = conn.execute(
                     update(jobs)
                     .where(jobs.c.id == self.job_id, jobs.c.lease_owner == self.owner)
-                    .values(lease_expires_at=now + dt.timedelta(seconds=self._lease))
+                    .values(**_renewed(now, self._lease))
                     .returning(jobs.c.cancel_requested_at, jobs.c.stop_mode)
-                ).first()
+                ).first() or self._take_back(conn, now)
                 if row is None:
                     raise _LeaseLost(f"job {self.job_id} is no longer held by this process")
                 cancel = row.cancel_requested_at is not None
                 stop_mode = row.stop_mode
         if cancel:
             self._cancel(stop_mode)
+
+    def _take_back(self, conn: Connection, now: dt.datetime) -> Row[Any] | None:
+        """The job was given up while this process still runs it. It is its job again, unless
+        somebody took it or ended it since."""
+        row = conn.execute(
+            update(jobs)
+            .where(
+                jobs.c.id == self.job_id,
+                jobs.c.lease_owner.is_(None),
+                jobs.c.state.in_(("interrupted", "queued")),
+            )
+            .values(
+                state="running",
+                lease_owner=self.owner,
+                lease_expires_at=now + dt.timedelta(seconds=self._lease),
+                finished_at=None,
+                message=None,
+            )
+            .returning(jobs.c.cancel_requested_at, jobs.c.stop_mode)
+        ).first()
+        if row is not None:
+            _event(conn, self.job_id, "state", None, {"state": "running"}, now)
+        return row
 
     def _show_progress(self, conn: Connection, record: dict[str, Any]) -> dict[str, Any]:
         """Update what the job shows; only :meth:`_write_progress` keeps it as an event."""

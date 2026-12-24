@@ -49,7 +49,9 @@ not build one of a later release, and do not start GUI work, unless asked.
   `<storage>/backups/` and restores a damaged one. A catalog error never stops a capture. `maruvan run --queue` queues a
   checked project; `maruvan worker` (`maruvan_cli/worker.py`) runs each queued job as a
   `maruvan run` process with `MARUVAN_JOB_ID` and `MARUVAN_JOB_OWNER`, which records the job
-  under the worker's lease (`claimed_by`); tests in `tests/test_queue.py`.
+  under the worker's lease (`claimed_by`); tests in `tests/test_queue.py`. A lease also runs out while
+  the computer sleeps: `reap` gives a job whose process is still there one lease more, `Beats` says
+  when a heartbeat is due by both clocks, and `_take_back` returns a lost job to its run.
   `integrity.py` (FR-STO-16): `check_due` checks captures not checked for 30 days as a job of
   kind `verify` (no project, one at a time); `catalog/checks.py` keeps the last check of a
   capture in `integrity_checks`, which `reindex` leaves alone; `damage_note` is the warning of
@@ -142,7 +144,8 @@ not build one of a later release, and do not start GUI work, unless asked.
   `tests/test_serve_feed.py` use `tests/channel_fixture.py`. `trees.py` (ADR-0042) does the same
   for captures of only files and folders: `maruvan_core/files.py` is the tree, `document.py` makes
   nodes of Markdown and HTML, and both viewers share `maruvan_core/opened.py` (the temporary
-  SQLite file; the dates and addresses that a page may get). The viewer of the browser shows a
+  SQLite file; the dates and addresses that a page may get). The documents of a site are in folders
+  that `folders_of` makes of their addresses; no entity knows them. The viewer of the browser shows a
   PDF. Tests in `tests/test_files.py` and `tests/test_serve_files.py` use
   `tests/folder_fixture.py`. `blogs.py` (ADR-0043) opens a site from its CMS: `maruvan_core/posts.py`
   has the posts, and the pages, the terms and the comments as trees that `_walk` puts in order;

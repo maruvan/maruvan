@@ -8,6 +8,7 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from typer.testing import CliRunner
@@ -15,7 +16,7 @@ from typer.testing import CliRunner
 from capture_contract import ENTITIES
 from maruvan_cli.app import app
 from maruvan_core.export import iter_entities
-from maruvan_core.files import Files, has_documents, is_files
+from maruvan_core.files import Files, folders_of, has_documents, is_files
 from maruvan_core.opened import kinds_of
 from maruvan_core.recorded import Contents, place_of
 from maruvan_core.search import (
@@ -255,7 +256,7 @@ def item(files: Files, title: str) -> dict[str, Any]:
 def test_fr_view_31_a_document_of_a_site_is_shown(files: Files, capture: Path) -> None:
     assert has_documents(capture) and not is_files(capture)
     about = files.about()
-    assert about["files"] == about["saved"] == len(DOCUMENTS) + 2 and about["folders"] == 0
+    assert about["files"] == about["saved"] == len(DOCUMENTS) + 2
 
     charter = item(files, "charter-2.pdf")
     assert (charter["state"], charter["preview"], charter["type"]) == ("record", "pdf", "pdf")
@@ -273,6 +274,56 @@ def test_fr_view_31_a_document_of_a_site_is_shown(files: Files, capture: Path) -
     assert content is not None and content["text"] == "Where the foghorn is kept\n"
     table = files.content(item(files, "table.csv")["id"])
     assert table is not None and table["rows"] == [["part", "year"], ["lamp", "1901"]]
+
+
+def test_fr_view_30_the_documents_of_a_site_are_in_the_folders_of_their_addresses(
+    files: Files, capture: Path
+) -> None:
+    charter, copy = item(files, "charter.pdf"), item(files, "charter-2.pdf")
+    site, folder = copy["path"]
+    host = urlsplit(charter["url"]).netloc
+    assert (site["name"], folder["name"]) == (host, "old") and charter["path"] == [site]
+    assert files.about()["start"] == site["id"] and files.about()["folders"] == 2
+    page = files.page(folder=site["id"])
+    assert page is not None and page["total"] == len(DOCUMENTS) + 2
+    assert (page["entries"][0]["name"], page["entries"][0]["files"]) == ("old", 1)
+    # the next file is one of the same folder
+    assert copy["previous"] is copy["next"] is None and charter["next"] is not None
+
+    found = files.page(query="charter")
+    assert found is not None
+    assert {one["name"]: [step["name"] for step in one["path"]] for one in found["entries"]} == {
+        "charter.pdf": [host],
+        "charter-2.pdf": [host, "old"],
+    }
+    # the folders are only of the viewer: the entities say what the capture knows
+    assert "parent_id" not in copy["entity"] and not list(
+        one for one in iter_entities(capture) if one["kind"] == "folder"
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "names"),
+    [
+        ("https://a.example/", ["a.example"]),
+        ("https://A.example:8443/x//y/z.pdf?p=/q/r", ["a.example:8443", "x", "y"]),
+        ("http://a.example/%D0%9E%D1%82%D1%87%D1%91%D1%82%D1%8B/1.pdf", ["a.example", "Отчёты"]),
+        ("http://a.example/%CE%F2%F7%E5%F2%FB/1.pdf", ["a.example", "Отчеты"]),
+        ("http://a.example" + "/x" * 500 + "/1.pdf", ["a.example"] + ["x"] * 63),
+        ("ftp://a.example/x/1.pdf", []),
+        ("http://[broken/x/1.pdf", []),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_the_folders_of_an_address(url: str | None, names: list[str]) -> None:
+    found = folders_of(url)
+    assert [one["title"] for one in found] == names
+    assert [one["parent_id"] for one in found] == [None, *(one["id"] for one in found)][
+        : len(found)
+    ]
+    if url and names:
+        assert folders_of(url.replace("https:", "http:")) == found
 
 
 def test_a_document_whose_warc_file_is_gone(tmp_path: Path) -> None:

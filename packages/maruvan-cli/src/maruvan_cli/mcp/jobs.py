@@ -48,7 +48,7 @@ from maruvan_core.catalog import (
     request_cancel,
     settle,
 )
-from maruvan_core.catalog.jobs import ACTIVE, HEARTBEAT
+from maruvan_core.catalog.jobs import ACTIVE, HEARTBEAT, Beats
 from maruvan_core.errors import ConflictError, MaruvanError
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.location import StorageWatch
@@ -221,12 +221,11 @@ class JobManager:
 
     async def _supervise(self) -> None:
         """Keep the leases of this server's jobs and start waiting captures."""
-        loop = asyncio.get_running_loop()
-        next_beat = loop.time() + self.heartbeat
+        beats = Beats(self.heartbeat)
         while True:
             await asyncio.sleep(self.poll)
-            if loop.time() >= next_beat:
-                next_beat = loop.time() + self.heartbeat
+            if beats.due():
+                beats.done()
                 if self.active():
                     await self._quietly(hold, self.holder)
             for job in [job for job in self.jobs.values() if job.state == "queued"]:
