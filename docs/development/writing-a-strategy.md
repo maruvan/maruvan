@@ -426,7 +426,9 @@ way ([ADR-0001](../adr/0001-license.md)). The adapter is `maruvan_core.tools`:
 1. Describe the tool with a `ToolSpec`: name, supported versions (`">=1.0.8,<2"`), how to
    read its version, license, homepage, an install hint and a map of its exit codes.
    Register it in the `maruvan.tools` entry point group; the built-in specs are in
-   `maruvan_strategies/external_tools.py`.
+   `maruvan_strategies/external_tools.py`. A Python tool that imports a package without
+   declaring it gets the name of the package in `also_install`: `maruvan tools install` puts
+   it into the environment of the tool.
 2. Name it in the strategy: `requires = ("tool:wparc",)` for a tool the strategy cannot
    work without, or `optional_requires = ("tool:readpst",)` for one it uses when present.
 3. At run time, `find_tool(spec)` looks in the managed tools folder, then on `PATH`, and

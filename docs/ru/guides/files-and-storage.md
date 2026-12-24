@@ -223,7 +223,7 @@ strategy:
 ## Файл или папка Яндекс Диска: `cloud.yandex_disk.public`
 
 Сохраняет публичный файл или папку Яндекс Диска (`https://disk.yandex.ru/d/…`,
-`yadi.sk/…`) без учётной записи, в три шага:
+`https://disk.360.yandex.ru/d/…`, `yadi.sk/…`) без учётной записи, в три шага:
 
 1. Maruvan получает список ресурса через публичный API Яндекс Диска. Ответы API идут
    в WARC (`data/api/yadisk-api-*.warc.gz`).
@@ -252,7 +252,9 @@ ydiskarc — отдельная программа (лицензия MIT). Ус�
 maruvan tools install ydiskarc
 ```
 
-(или сами: `uv tool install ydiskarc==1.1.0`)
+(или сами: `uv tool install ydiskarc==1.1.0 --with tqdm`: ydiskarc 1.1.0 нужен `tqdm`, но сам
+он его не ставит. Если запуск сообщает `No module named 'tqdm'`, выполните `maruvan tools
+install ydiskarc` ещё раз)
 
 ```bash
 maruvan tools status ydiskarc

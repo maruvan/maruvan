@@ -710,7 +710,8 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 
 **Применимость.** `cloud.yandex_disk` с доступом `public`: ссылки
 `https://disk.yandex.ru/d/<ключ>` и `/i/<ключ>` (а также домены `disk.yandex.com`, `.kz`,
-`.by` и другие) и короткие `https://yadi.sk/...`. Детектор `yandex_disk` спрашивает
+`.by` и другие, те же домены Яндекс 360 — `disk.360.yandex.ru`) и короткие
+`https://yadi.sk/...`. Детектор `yandex_disk` спрашивает
 `public/resources` и даёт `scope` (`folder` или `file`), имя, число элементов верхнего
 уровня или размер файла. Если API не описывает ссылку, кандидат получает
 `access.level: unavailable`, а оценка стратегии — предупреждение. Ссылка на папку внутри
@@ -732,7 +733,9 @@ WARC не создаётся: MTProto не является HTTP. Происхо
 через адаптер внешних инструментов (FR-STR-11, [ADR-0009](adr/0009-external-tools.md)),
 `maruvan_strategies.yandex_disk`. Стратегия объявляет `requires: tool:ydiskarc`. Без
 инструмента (`ydiskarc >=1.1,<2`) запуск завершается с кодом 4 и подсказкой установки
-и `maruvan tools status`. Maruvan сам ничего не ставит (FR-TOOL-03).
+и `maruvan tools status`. Maruvan сам ничего не ставит (FR-TOOL-03). ydiskarc 1.1.0
+импортирует `tqdm`, но не объявляет его в зависимостях, поэтому `maruvan tools install`
+ставит `tqdm` вместе с ним (`also_install` в `ToolSpec`).
 
 1. **Опись** — встроенный модуль через публичный API
    `https://cloud-api.yandex.net/v1/disk/public/`:
@@ -747,7 +750,10 @@ WARC не создаётся: MTProto не является HTTP. Происхо
    код 7.
 2. **Загрузка папки:** `ydiskarc sync <ссылка> -o data/raw/ydiskarc --verbose`.
    `--update` — при продолжении прерванного снимка, `--nofiles` — в режиме
-   `metadata_only`, `--parallel <N>` — только для ydiskarc 1.2 и новее.
+   `metadata_only`, `--parallel <N>` — только для ydiskarc 1.2 и новее. ydiskarc 1.1
+   принимает только ссылки `disk.yandex.ru` и `disk.yandex.com`, поэтому ссылку другого
+   домена Maruvan передаёт ему как `https://disk.yandex.ru/d/<ключ>`: ключ на всех доменах
+   один и тот же. В снимке остаётся исходная ссылка.
 3. **Загрузка одного файла:** `ydiskarc full <ссылка> -o data/raw/ydiskarc -f <имя> -m`.
    Без `-f` ydiskarc 1.1 называет любой файл `dump.zip`. В режиме `metadata_only` один
    файл не загружается: его метаданные уже в WARC.

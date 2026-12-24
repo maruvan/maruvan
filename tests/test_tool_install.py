@@ -7,6 +7,7 @@ environment and the ``dist-info`` of the requested version, and logs its argumen
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,12 @@ if args[0] == "venv":
     sys.exit(0)
 if args[:2] == ["pip", "install"]:
     env = Path(args[args.index("--python") + 1])
-    name, _, version = args[-1].partition("==")
+    packages = args[args.index("--python") + 2 :]
+    for extra in packages[1:]:
+        info = env / "lib" / python / "site-packages" / f"{extra}-4.0.dist-info"
+        info.mkdir(parents=True)
+        (info / "METADATA").write_text(f"Name: {extra}\nVersion: 4.0\n")
+    name, _, version = packages[0].partition("==")
     if os.environ.get("FAKE_UV_VERSION"):
         version = os.environ["FAKE_UV_VERSION"]
     info = env / "lib" / python / "site-packages" / f"{name}-{version}.dist-info"
@@ -116,6 +122,31 @@ def test_fr_tool_09_a_python_tool_gets_its_own_uv_environment(
     assert again.exit_code == 0
     assert json.loads(again.stdout)["up_to_date"][0]["installed"] is True
     assert len(calls(fake_uv)) == 2  # uv was not run again
+
+
+def test_fr_tool_03_a_dependency_that_the_tool_does_not_declare(
+    tmp_path: Path, fake_uv: Path
+) -> None:
+    # ydiskarc 1.1.0 imports tqdm without declaring it: alone, it cannot download anything
+    refused = cli("tools", "install", "ydiskarc", "--json")
+    assert refused.exit_code == 2
+    document = json.loads(refused.stdout)
+    assert "ydiskarc 1.1.0 with tqdm" in document["message"]
+    assert document["plans"][0]["with"] == ["tqdm"]
+
+    assert cli("tools", "install", "ydiskarc", "--yes").exit_code == 0
+    assert calls(fake_uv)[-1][-2:] == ["ydiskarc==1.1.0", "tqdm"]
+    again = cli("tools", "install", "ydiskarc", "--json")
+    assert again.exit_code == 0 and json.loads(again.stdout)["up_to_date"]
+
+    # an environment of an earlier Maruvan has the right version but no tqdm: made again
+    env = tmp_path / "tools" / "ydiskarc" / "1.1.0"
+    [tqdm] = env.glob("lib/python*/site-packages/tqdm-*.dist-info")
+    shutil.rmtree(tqdm)
+    repaired = cli("tools", "install", "ydiskarc", "--yes", "--json")
+    assert repaired.exit_code == 0, repaired.output
+    assert [t["tool"] for t in json.loads(repaired.stdout)["installed"]] == ["ydiskarc"]
+    assert tqdm.is_dir()
 
 
 def test_fr_tool_03_what_install_refuses(tmp_path: Path, fake_uv: Path, monkeypatch: Any) -> None:

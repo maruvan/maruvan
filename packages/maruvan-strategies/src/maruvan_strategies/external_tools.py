@@ -50,10 +50,12 @@ YDISKARC = ToolSpec(
     license="MIT",
     homepage="https://github.com/ruarxive/ydiskarc",
     install_hint=(
-        "maruvan tools install ydiskarc, or uv tool install ydiskarc==1.1.0 "
-        "(or pipx install ydiskarc==1.1.0)"
+        "maruvan tools install ydiskarc, or uv tool install ydiskarc==1.1.0 --with tqdm "
+        "(or pipx install ydiskarc==1.1.0 and pipx inject ydiskarc tqdm)"
     ),
     install_size="~5 MB",
+    # ydiskarc 1.1.0 imports tqdm in every command that downloads and does not declare it
+    also_install=("tqdm",),
 )
 
 __all__ = ["READPST", "WPARC", "YDISKARC"]
