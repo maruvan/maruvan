@@ -43,6 +43,8 @@ class CrawlSite:
         """The paths of a complete capture with their statuses."""
         self.pages: set[str] = set()
         """Those of them that are pages of the capture: HTML that opened."""
+        self.documents: set[str] = set()
+        """Those that are documents."""
         self.skipped: dict[str, str] = {}
         """The paths a crawl finds and leaves out, with the reasons."""
         self.requests: Counter[str] = Counter()
@@ -60,6 +62,10 @@ class CrawlSite:
         self._add("/img/shared.png", "image/png", "shared")
         links = [f"/section/{n}/" for n in range(sections)]
         links += ["/copy/1", "/copy/2", "/list", quote("/статья")]
+        for n in range(4):  # two documents, each at two addresses
+            self._add(f"/files/rules-{n}.txt", "text/plain", f"Rules of the harbour, {n % 2}")
+            self.documents.add(f"/files/rules-{n}.txt")
+        links += sorted(self.documents)
         self._page("/", links)
         for n in range(sections):
             names = [f"{n}-{number}" for number in range(articles)]

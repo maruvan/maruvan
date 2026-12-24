@@ -195,7 +195,7 @@ def test_fr_ent_07_rebuilding_leaves_the_package_as_it_is(old: Path, storage: Pa
     assert rebuilt["First note"]["native_id"] == rebuilt["Second note"]["native_id"]
 
     record = json.loads((folder_of(old) / RECORD).read_text(encoding="utf-8"))
-    assert record["normalizer"] == {"id": "web.site", "version": "1.0"}
+    assert record["normalizer"] == {"id": "web.site", "version": "1.1"}
     assert (record["strategy"], record["entities"]) == ("web.site.http", 5)
     # FR-ENT-03: the same result again
     written = files(folder_of(old))

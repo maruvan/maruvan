@@ -475,7 +475,7 @@ Cons:
 - Capabilities: `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Options an interrupted capture can be resumed with a new value of: `concurrency`, `max_bytes`, `max_duration`, `max_query_variants`
-- Entities: `page`; platform none (open web)
+- Entities: `file`, `page`; platform none (open web)
 - Schema of `extra`: `urn:maruvan:schema:extra:web.site.http:1.0`
 
 | Option | Type | Default | Description |

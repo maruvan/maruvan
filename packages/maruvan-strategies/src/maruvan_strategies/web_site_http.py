@@ -72,6 +72,7 @@ from .filetypes import URL_CLASSES, TypeFilter, check_rule, url_class
 from .formats import extra_schema
 from .htmlparse import ParsedPage, js_urls, parse_css, parse_html, parse_sitemap, robots_sitemaps
 from .ignoresets import DEFAULT_SETS, IgnoreRules, IgnoreSet, available, is_file, load_file
+from .site_documents import document_entity, saved_document
 
 log = logging.getLogger(__name__)
 
@@ -377,7 +378,7 @@ class WebSiteHttp:
         {"concurrency", "max_bytes", "max_duration", "max_query_variants"}
     )
     produces: ClassVar[Produces] = Produces(
-        kinds=frozenset({"page"}),
+        kinds=frozenset({"page", "file"}),
         platform=None,
         extra_schema=extra_schema("web.site.http"),
     )
@@ -562,6 +563,9 @@ class Frontier:
         "CREATE TABLE IF NOT EXISTS cdx (id INTEGER PRIMARY KEY, surt TEXT, ts TEXT, data TEXT)",
         "CREATE TABLE IF NOT EXISTS pages (id INTEGER PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, data TEXT)",
+        # the saved documents that have an entity: one for each content of an address
+        "CREATE TABLE IF NOT EXISTS documents (url TEXT, digest TEXT,"
+        " PRIMARY KEY (url, digest)) WITHOUT ROWID",
         "CREATE TABLE IF NOT EXISTS digests (digest TEXT PRIMARY KEY, url TEXT, date TEXT)",
         "CREATE TABLE IF NOT EXISTS fingerprints (digest TEXT PRIMARY KEY, url TEXT)",
         "CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY, url TEXT, kind TEXT,"
@@ -776,6 +780,13 @@ class Frontier:
             "INSERT INTO entities (data) VALUES (?)", (json.dumps(entity, ensure_ascii=False),)
         )
 
+    def add_document(self, url: str, digest: str) -> bool:
+        """Whether this content of the address is new, so it gets an entity."""
+        cursor = self.db.execute(
+            "INSERT OR IGNORE INTO documents (url, digest) VALUES (?, ?)", (url, digest)
+        )
+        return cursor.rowcount > 0
+
     def digest(self, digest: str) -> tuple[str, str] | None:
         row = self.db.execute(
             "SELECT url, date FROM digests WHERE digest = ?", (digest,)
@@ -822,8 +833,12 @@ class Frontier:
         rows = self.db.execute("SELECT data FROM pages ORDER BY id")
         return (json.loads(row[0]) for row in rows)
 
-    def entity_count(self) -> int:
-        return int(self.db.execute("SELECT COUNT(*) FROM entities").fetchone()[0])
+    def entity_counts(self) -> dict[str, int]:
+        """How many entities of each kind there are."""
+        (entities,) = self.db.execute("SELECT COUNT(*) FROM entities").fetchone()
+        (documents,) = self.db.execute("SELECT COUNT(*) FROM documents").fetchone()
+        counts = {"page": int(entities) - int(documents)}
+        return {**counts, "file": int(documents)} if documents else counts
 
     def totals(self) -> Stats:
         stats = Stats()
@@ -1979,6 +1994,32 @@ class Crawl:
             captured.truncated,
         )
         ids["record_type"] = record_type
+        self._document(captured, ids, digest)
+
+    def _document(self, captured: Captured, ids: dict[str, str], digest: str) -> None:
+        """A saved document becomes an entity, so the search finds it (FR-SRCH-02)."""
+        name = saved_document(captured)
+        if name is None or not captured.size:
+            return
+        if self.frontier.add_document(mask_url(captured.url), digest):
+            self.frontier.add_entity(
+                document_entity(captured, name, **self._origin(new_id("ent"), ids))
+            )
+
+    def _origin(self, entity_id: str, ids: dict[str, str]) -> dict[str, Any]:
+        """What the entity of a saved response says of the capture and of its record."""
+        return {
+            "entity_id": entity_id,
+            "project_id": self.ctx.project_id,
+            "capture_id": self.ctx.capture_id,
+            # a response read back from an earlier capture was first seen there (FR-JOB-08)
+            "first_seen": ids.get("capture_id"),
+            "raw_ref": {
+                "capture_id": self.ctx.capture_id,
+                "artifact": f"data/web/archive/{ids['file']}",
+                "locator": f"offset:{ids['offset']}",
+            },
+        }
 
     # --- main loop ------------------------------------------------------------------------
 
@@ -2139,7 +2180,7 @@ class Crawl:
                     "left; run the same command later, when it answers again, to continue: "
                     + self._failures(lost)
                 )
-            entities = frontier.entity_count()
+            entities = frontier.entity_counts()
             # logs are written first: the datapackage of the WACZ lists them (FR-CRW-10),
             # with the closed WARC files
             logs = write_logs(frontier, package.data / "web" / "logs")
@@ -2188,7 +2229,7 @@ class Crawl:
         output = RunOutput(
             entities=saved_entities(package.tmp / "frontier.sqlite"),
             stats={
-                "entities": {"page": entities},
+                "entities": entities,
                 "pages": totals.pages,
                 "requisites": totals.requisites,
                 "revisits": totals.revisits,
@@ -2763,23 +2804,7 @@ class Crawl:
             if not follow and note is None:
                 page["external"] = True
             frontier.add_page(page)
-            frontier.add_entity(
-                page_entity(
-                    captured,
-                    parsed,
-                    entity_id=new_id("ent"),
-                    project_id=self.ctx.project_id,
-                    capture_id=self.ctx.capture_id,
-                    # a response read back from an earlier capture was first seen there
-                    # (FR-JOB-08)
-                    first_seen=ids.get("capture_id"),
-                    raw_ref={
-                        "capture_id": self.ctx.capture_id,
-                        "artifact": f"data/web/archive/{ids['file']}",
-                        "locator": f"offset:{ids['offset']}",
-                    },
-                )
-            )
+            frontier.add_entity(page_entity(captured, parsed, **self._origin(new_id("ent"), ids)))
         for link, link_kind in parsed.links:
             hint = parsed.hints.get(link)
             if link_kind == "page":

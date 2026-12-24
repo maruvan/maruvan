@@ -8,6 +8,8 @@ from typing import Any
 import bagit
 from warcio.archiveiterator import ArchiveIterator
 
+from maruvan_core.export import iter_entities
+from maruvan_core.recorded import Contents, place_of
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_strategies.wiki.dokuwiki import (
     IndexParser,
@@ -79,6 +81,21 @@ def test_pages_revisions_and_media(tmp_path: Path) -> None:
                     assert record.http_headers.protocol == "POST"
                     bodies.append(record.content_stream().read())
     assert b"call=medialist&ns=wiki" in bodies
+
+
+def test_media_that_only_the_warc_files_have(tmp_path: Path) -> None:
+    """Their entities come from the list of files, which knows no record (ADR-0047)."""
+    with serve_app(FakeDokuWiki()) as (url, _log):
+        options = "    payload_policy: warc-only\n"
+        project = write_project(tmp_path, f"{url}/dokuwiki/doku.php?id=start", options)
+        result = run_project(RunRequest(path=project, storage_root=tmp_path / "s", http_backoff=0))
+    assert result.exit_code == 0 and result.capture_dir, result.message
+    root = result.capture_dir.resolve()
+    files = [e for e in iter_entities(root) if e["kind"] == "file"]
+    assert files and all(e["file"] is None for e in files)
+    with Contents() as contents:
+        read = [contents.file(root, place).read_bytes() for e in files if (place := place_of(e))]
+    assert len(read) == len(files) and DW_LOGO in read
 
 
 def test_one_namespace_current_only(tmp_path: Path) -> None:

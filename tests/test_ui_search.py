@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import sys
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -20,6 +21,7 @@ from documents_fixture import document, pdf
 from library_fixture import CHANNEL, write_library
 from maruvan_cli.serve import Interface
 from maruvan_core.viewer import replay_assets
+from papers_site import save_papers
 from search_fixture import capture, entity
 from test_serve import save, website  # noqa: F401
 from test_ui_browser import AXE, axe, chromium, frame_with, page  # noqa: F401
@@ -121,6 +123,35 @@ def test_fr_srch_05_a_pdf_opens_at_the_page(page: Any, interface: Interface, fin
     page.get_by_role("link", name="Next").click()
     expect(page.get_by_role("heading", name="rules.txt")).to_be_visible()
     assert "page=" not in page.url
+
+
+def test_fr_srch_05_a_pdf_of_a_website_opens_at_the_page(
+    page: Any, interface: Interface, find: Any, tmp_path: Path
+) -> None:
+    """Its content is only in a WARC record (ADR-0047)."""
+    from playwright.sync_api import expect
+
+    with ThreadPoolExecutor(1) as pool:  # Playwright has the event loop of this thread
+        pool.submit(save_papers, tmp_path).result()
+    interface.searches.look()
+    row = find("dues").locator(".results > li")
+    expect(row).to_have_count(2)
+    expect(row.first).to_contain_text("page 3")
+    page.get_by_role("link", name="charter-2.pdf").click()
+    expect(page.get_by_role("heading", name="charter-2.pdf")).to_be_visible()
+    if page.evaluate("navigator.pdfViewerEnabled"):
+        frame = page.locator(".one-file iframe")
+        assert "#page=3&" in str(frame.get_attribute("src"))
+    expect(page.get_by_role("link", name="Download")).to_be_visible()
+    # the site has a list of its documents, and still opens as a site
+    mode = page.get_by_label("Show as")
+    expect(mode).to_have_value("files")
+    page.get_by_role("link", name="All files").first.click()
+    expect(page.get_by_role("link", name="README")).to_be_visible()
+    page.get_by_role("link", name="README").click()
+    expect(page.locator(".one-file")).to_contain_text("Where the foghorn is kept")
+    page.get_by_role("link", name="Open the WARC record").click()
+    expect(page.get_by_text("Where the foghorn is kept")).to_be_visible()
 
 
 def test_the_search_says_that_documents_are_not_read_yet(

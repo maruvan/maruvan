@@ -590,7 +590,6 @@ function Marks({ entry, label }: { entry: FileEntry; label: string }) {
   const { t } = useText();
   const marks: [string, string][] = [];
   if (entry.state === "missing") marks.push(["warn", t("files.missing")]);
-  if (entry.state === "record") marks.push(["active", t("files.record")]);
   if (entry.state === "lost") marks.push(["bad", t("files.lost")]);
   if (entry.state === "extra") marks.push(["warn", t("package.extra")]);
   if (entry.differs) marks.push(["bad", t("files.differs")]);
@@ -671,16 +670,6 @@ function OneFile({ file }: { file: FileDetail }) {
         <p className="note">
           {t("files.missing_text")}
           {file.reason && ` (${named("skipped", file.reason)})`}
-        </p>
-      )}
-      {file.state === "record" && (
-        <p className="note">
-          {t("files.record_text")}{" "}
-          {file.record && (
-            <Link href={inPackage(shelf.capture, file.record.file, file.record.record)}>
-              {t("files.to_record")}
-            </Link>
-          )}
         </p>
       )}
       {file.state === "extra" && <p className="note">{t("package.extra_text")}</p>}
@@ -792,7 +781,7 @@ function Known({ file }: { file: FileDetail }) {
     ],
     [
       t("files.record_of"),
-      file.record && file.state !== "record" && (
+      file.record && (
         <Link href={inPackage(capture, file.record.file, file.record.record)}>
           {t("files.to_record")}
         </Link>

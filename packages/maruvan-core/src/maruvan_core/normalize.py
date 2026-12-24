@@ -22,6 +22,7 @@ import shutil
 import sqlite3
 import tempfile
 import zlib
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -297,6 +298,7 @@ def _rebuild(
             saved.load(iter_entities(result.capture, original=True))
         reader = CaptureReader.open(result.capture, folder, saved)
         digest = hashlib.sha256()
+        kinds: Counter[str] = Counter()
         written = folder / "new"
         written.mkdir()
         with gzip.open(written / ENTITIES_FILE, "wt", encoding="utf-8") as fh:
@@ -305,6 +307,7 @@ def _rebuild(
                 line = json.dumps(entity, ensure_ascii=False)
                 known = saved.compare(entity)
                 result.entities += 1
+                kinds[entity["kind"]] += 1
                 result.added += known is None
                 result.changed += known is False
                 digest.update(line.encode() + b"\n")
@@ -333,6 +336,7 @@ def _rebuild(
         "maruvan_version": __version__,
         "created_at": utc_now(),
         "entities": result.entities,
+        "kinds": dict(sorted(kinds.items())),
         "added": result.added,
         "removed": result.removed,
         "changed": result.changed,

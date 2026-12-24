@@ -909,6 +909,15 @@ second run gives the same result.
 Every built-in strategy has a normalizer; for the strategy of a plugin it comes with the
 plugin. `maruvan plugins list` shows the normalizers that are installed.
 
+**Planned (0.4):** a website that `web.site.http` saved gets entities of its documents, such as PDF and
+office files, which [the search](#text-of-documents) finds. A capture made by an earlier version has
+none until `maruvan normalize`, and neither has one that an earlier version began and this one
+finished:
+
+```bash
+maruvan normalize --all
+```
+
 A few things only the moment of capture knew: the text on the screen of a browser, the place
 of a message in a mailbox, the path of a file in a Google Takeout archive. Captures of 0.2 and
 later keep them under `data/raw/`. For a capture of Maruvan 0.1 they come from the entities
@@ -1192,9 +1201,11 @@ terminal.
   processor time: a very long one is searched up to the page that was reached.
 - A scan has no text, because nothing is recognized in pictures. A document with a password is not
   read either. Both are found by name.
-- Not read: tables, slides, logs and programs, files that a capture keeps only in WARC
-  (`payload_policy: warc-only`), and the PDF and office files of a crawled website, which are
-  not in the search at all.
+- The documents of a website that `web.site.http` saved are found too, and so are files that a
+  capture keeps only in WARC (`payload_policy: warc-only`): the text comes from the WARC record. Websites
+  that an earlier version saved get their documents with
+  [`maruvan normalize`](#maruvan-normalize), without a request to the site.
+- Not read: tables, slides, books, old Word files (`.doc`), logs and programs. They are found by name.
 
 Documents come from other people, so they are read in a process of their own with limits of time and
 memory, and without the passwords of the environment.

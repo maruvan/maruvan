@@ -33,8 +33,7 @@ with one version.
   file up to 100 MB is compared with the manifest when it is opened; lost, changed and added
   files have a mark. The job log is shown as events, with a filter for warnings and errors. A WARC
   file opens as its records, with a search by address and a filter by type; a record has its HTTP
-  and WARC headers, its content and links to the records that belong to it. A file that was saved
-  only in WARC opens from there.
+  and WARC headers, its content and links to the records that belong to it.
 - **Search in everything** in the interface (FR-SRCH-02, FR-SRCH-04, FR-SRCH-05, ADR-0045): posts,
   messages, pages, comments and names of files of all captures, with the number of results of each
   kind, type of file, collection, project, platform, author and year, a period and three orders. A
@@ -45,8 +44,14 @@ with one version.
   names the page, and the interface opens it there. A new file is found by its name at once and by
   its text when it is read: during a search, by `maruvan reindex`, or while `maruvan serve` runs.
   Documents are read in a process of their own with limits of time and memory. The MCP tool
-  `get_entity` reads one with `part: document`. Scans have no text, and the PDF files of
-  websites are not searched yet. New dependency: `pypdf`.
+  `get_entity` reads one with `part: document`. Scans have no text. New dependency: `pypdf`.
+- **Documents of websites** (FR-SRCH-02, FR-SRCH-05, ADR-0047): the PDF, office, book and text files that
+  `web.site.http` saved are entities of the kind `file` now. The search finds them by name, and PDF, DOCX,
+  ODT, TXT and Markdown by their text; in the interface a site has a list of them, and a found PDF opens at
+  its page. The content stays in the WARC files only. Websites saved by an earlier version get their
+  documents with `maruvan normalize --all`, without a request to the sites.
+- Files of the other strategies that are only in WARC (`payload_policy: warc-only`) are found by their
+  text, shown and downloaded as all others.
 - **`Ctrl/Cmd+K`** on any screen: paste a link to save it, type words to find them, or open a project
   by its title (FR-UI-12).
 - `maruvan search` and the MCP tool `search`: the fields `author:`, `site:` and `type:` in a query

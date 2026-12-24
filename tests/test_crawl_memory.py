@@ -64,7 +64,8 @@ def peak_of(action: Callable[[], Any]) -> int:
 
 
 def fill(path: Path, pages: int) -> None:
-    """A crawl that has saved ``pages`` pages and left as many links to other sites."""
+    """A crawl that has saved ``pages`` pages, a document for each and left as many links to
+    other sites."""
     frontier = Frontier(path)
     frontier.begin()
     for n in range(pages, 0, -1):  # the index is sorted, and not by the order of the crawl
@@ -89,6 +90,8 @@ def fill(path: Path, pages: int) -> None:
         )
         frontier.add_page({"id": str(n), "url": url, "ts": "2026-01-01T00:00:00Z"})
         frontier.add_entity({"id": f"ent_{n}", "url": url, "text": TEXT})
+        assert frontier.add_document(f"{SITE}/{n}.pdf", f"sha1:{n}")
+        frontier.add_entity({"id": f"ent_d{n}", "url": f"{SITE}/{n}.pdf", "text": None})
     frontier.commit()
     frontier.close()
 
@@ -102,7 +105,7 @@ def test_nfr_perf_06_the_end_of_a_capture_does_not_hold_the_site(tmp_path: Path)
     def finish() -> None:
         nonlocal entities
         output = asyncio.run(crawl.run())
-        assert output.stats["entities"] == {"page": pages}
+        assert output.stats["entities"] == {"page": pages, "file": pages}
         entities = sum(1 for entity in output.entities if entity["text"] == TEXT)
 
     assert peak_of(finish) < 5 * MB

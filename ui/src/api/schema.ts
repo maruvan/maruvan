@@ -309,7 +309,7 @@ export interface FileDetail {
   folders: number | null;
   /** Of a folder: the files in it, at any depth. */
   files: number | null;
-  /** lost: the file is gone from the capture; record: only its WARC record was saved; missing: it was not saved; extra: the package has it and its manifest does not. None for a folder, unless it was not read. */
+  /** lost: the file is gone from the capture; record: its content is in a WARC file and is taken from there; missing: it was not saved; extra: the package has it and its manifest does not. None for a folder, unless it was not read. */
   state: "saved" | "lost" | "record" | "missing" | "extra" | null;
   reason: string | null;
   /** The checksum is not the one that the source gave. */
@@ -373,7 +373,7 @@ export interface FileEntry {
   folders: number | null;
   /** Of a folder: the files in it, at any depth. */
   files: number | null;
-  /** lost: the file is gone from the capture; record: only its WARC record was saved; missing: it was not saved; extra: the package has it and its manifest does not. None for a folder, unless it was not read. */
+  /** lost: the file is gone from the capture; record: its content is in a WARC file and is taken from there; missing: it was not saved; extra: the package has it and its manifest does not. None for a folder, unless it was not read. */
   state: "saved" | "lost" | "record" | "missing" | "extra" | null;
   reason: string | null;
   /** The checksum is not the one that the source gave. */
@@ -1002,7 +1002,7 @@ export interface View {
   missing: boolean;
   /** The capture is of a channel or a chat. */
   can_feed: boolean;
-  /** The capture is of a folder, a storage or a file. */
+  /** The capture is of a folder, a storage or a file, or of a site with saved documents. */
   can_files: boolean;
   /** The capture is of a site through its CMS. */
   can_posts: boolean;

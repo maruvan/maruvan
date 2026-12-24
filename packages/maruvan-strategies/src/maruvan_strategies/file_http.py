@@ -330,7 +330,7 @@ def file_entity(
         warc_file=body.warc_file,
         record_id=body.record_id,
         url=url,
-        created_at=_last_modified(last_modified),
+        created_at=modified_at(last_modified),
         title=title,
         file=body.file_info(None, checksum_match),
         extra={"http_status": status, "redirects": list(map(mask_url, redirects))},
@@ -340,14 +340,19 @@ def file_entity(
 
 def filename_from(url: str, content_disposition: str | None) -> str:
     """File name from Content-Disposition (RFC 6266, including filename*) or from the URL."""
-    name = None
-    if content_disposition:
-        message = email.message.Message()
-        message["content-disposition"] = content_disposition
-        name = message.get_filename()
+    name = given_name(content_disposition)
     if not name:
         name = unquote(PurePosixPath(urlsplit(url).path).name)
     return safe_filename(name or "download")
+
+
+def given_name(content_disposition: str | None) -> str | None:
+    """The file name that a Content-Disposition header gives, as it is there."""
+    if not content_disposition:
+        return None
+    message = email.message.Message()
+    message["content-disposition"] = content_disposition
+    return message.get_filename()
 
 
 def safe_filename(name: str) -> str:
@@ -374,7 +379,8 @@ def mime_of(value: str | None) -> str | None:
     return value.split(";", 1)[0].strip() if value else None
 
 
-def _last_modified(value: str | None) -> str | None:
+def modified_at(value: str | None) -> str | None:
+    """The time of a ``Last-Modified`` header as entities have it."""
     if not value:
         return None
     try:
@@ -386,4 +392,12 @@ def _last_modified(value: str | None) -> str | None:
     return parsed.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-__all__ = ["FileHttp", "FileHttpOptions", "filename_from", "safe_filename", "store_body"]
+__all__ = [
+    "FileHttp",
+    "FileHttpOptions",
+    "filename_from",
+    "given_name",
+    "modified_at",
+    "safe_filename",
+    "store_body",
+]

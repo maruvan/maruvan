@@ -21,13 +21,15 @@ import re
 import unicodedata
 import zlib
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any, Literal
 from urllib.parse import unquote, urlsplit
 
 from .document import MediumKind, Node, from_markdown
 from .encoding import decode, text_encoding
-from .errors import UsageError
+from .errors import MaruvanError, UsageError
+from .export import has_web
 from .file_types import (
     TYPES,
     FileType,
@@ -37,9 +39,19 @@ from .file_types import (
     name_of,
     type_of,
 )
-from .opened import Document, OpenedCapture, date_text, kinds_of, moment_of, web_address
+from .opened import (
+    CaptureClosed,
+    Document,
+    OpenedCapture,
+    date_text,
+    kinds_of,
+    moment_of,
+    web_address,
+)
+from .recorded import WARC_NAMES, Contents, Place, ReadingStopped, is_there, place_of
 from .search import readable_entities
-from .view import file_mime, is_program, packaged_file
+from .storage import Storage
+from .view import file_mime, is_program
 
 KINDS = frozenset({"file", "folder", "media"})
 """What a capture of files consists of. With anything else in it, such as the pages of a wiki
@@ -61,9 +73,14 @@ Preview = Literal[
     "image", "video", "audio", "pdf", "markdown", "table", "text", "records", "log", "none"
 ]
 """``records`` and ``log``: only of the files of a package (:mod:`.package_files`)."""
+Source = Path | Place
+"""A file of the package, or the place of a content in one of its WARC files."""
 Sort = Literal["name", "size", "date", "type"]
 SORTS: tuple[Sort, ...] = ("name", "size", "date", "type")
 
+KEPT_COPIES = 16
+"""Contents of WARC records that a viewer has as files at the same time: more than a browser
+asks for at once."""
 MAX_PAGE = 100
 MAX_FOLDERS = 500
 """Folders inside one that the tree shows; the list of the folder has them all."""
@@ -87,8 +104,22 @@ def is_files(capture: Path) -> bool:
     return bool(kinds & {"file", "folder"}) and kinds <= KINDS
 
 
+def has_documents(capture: Path) -> bool:
+    """True for a site whose saved documents are entities beside its pages (ADR-0047). It is
+    best seen as a site, and the file manager can list and show the documents."""
+    return has_web(capture) and {"file", "page"} <= kinds_of(capture).keys()
+
+
 class Files(OpenedCapture):
     """The files of one capture. Safe to use from several threads."""
+
+    def __init__(self, capture: Path, storage: Storage) -> None:
+        self._contents = Contents(keep=KEPT_COPIES, stop=lambda: self._closed)
+        super().__init__(capture, storage)
+
+    def close(self) -> None:
+        super().close()  # stops what the next line waits for
+        self._contents.close()
 
     def _load(self) -> None:
         db = self.db
@@ -115,24 +146,36 @@ class Files(OpenedCapture):
         """What the tree is made of."""
         return readable_entities(self.capture)
 
-    def _source(self, entity: Document) -> Path | None:
-        """The saved file of an entity."""
-        return packaged_file(self.root, str((entity.get("file") or {}).get("path") or ""))
+    def _source(self, entity: Document) -> Source | None:
+        """The saved file of an entity, or the place of its content in a WARC file."""
+        place = place_of(entity)
+        if place is None or not is_there(self.root, place):
+            return None
+        return self.root / place.path if place.record is None else place
 
-    def _open(self, source: Path) -> IO[bytes]:
+    @contextmanager
+    def _open(self, source: Source) -> Iterator[IO[bytes]]:
         """What a preview reads."""
-        return source.open("rb")
+        if isinstance(source, Path):
+            with source.open("rb") as stream:
+                yield stream
+            return
+        try:
+            with self._contents.open(self.root, source) as stream:
+                yield stream
+        except ReadingStopped:
+            raise CaptureClosed from None
 
-    def _preview(self, entity: Document, source: Path) -> Preview:
+    def _preview(self, entity: Document, source: Source) -> Preview:
         return preview_of(entity, lambda: self._head(source))
 
-    def _head(self, source: Path) -> bytes | None:
+    def _head(self, source: Source) -> bytes | None:
         """Enough of a file to tell a text from anything else; ``None`` when it cannot be
         read."""
         try:
             with self._open(source) as stream:
                 data, broken = read_some(stream, HEAD_BYTES)
-        except OSError:
+        except (OSError, MaruvanError):
             return None
         return None if broken and not data else data
 
@@ -163,7 +206,7 @@ class Files(OpenedCapture):
                 -1.0 if moment is None else moment.timestamp(),
                 "" if folder else f"{type_} {extension_of(full)}",
                 type_,
-                int(bool(file)),
+                int(place_of(entity) is not None),
                 int(file.get("checksum_match") is False),
                 json.dumps(entity, ensure_ascii=False, separators=(",", ":")),
             )
@@ -353,30 +396,37 @@ class Files(OpenedCapture):
                 ]
             if not inner:
                 about.update(self._neighbors(parent, rank, seq, sort, reverse, kind))
-            return about
+        # nobody waits for the lock while a WARC file is searched for the record
+        source = self._source(entity)
+        about["preview"] = "none" if source is None else self._preview(entity, source)
+        return about
 
     def file(self, entity_id: str) -> tuple[Path, str, str] | None:
-        """A saved file: its path, its type and its name."""
+        """A saved file: its path, its type and its name. The content of a WARC record comes
+        as a temporary file."""
         with self._reading():
             entity = self._entity(entity_id)
-        if entity is None:
+        source = self._source(entity) if entity is not None else None
+        if entity is None or source is None:
             return None
-        source = self._source(entity)
-        if source is None:
-            return None
-        return source, file_mime(entity.get("file") or {}), file_name(entity)
+        if isinstance(source, Path):
+            return source, file_mime(entity.get("file") or {}), file_name(entity)
+        try:
+            copy = self._contents.file(self.root, source)
+        except ReadingStopped:
+            raise CaptureClosed from None
+        return copy, mime_of(entity) or "", file_name(entity)
 
     def content(self, entity_id: str) -> Document | None:
         """The beginning of a text, a Markdown document or a table, as data (FR-VIEW-31).
         ``None``: the capture has no such file, or not what is in it."""
-        found = self.file(entity_id)
-        if found is None:
-            return None
-        source, _, name = found
         with self._reading():
-            entity = self._entity(entity_id) or {}
+            entity = self._entity(entity_id)
             parent = str(self._parent(entity_id) or TOP)
-        kind = self._preview(entity, source)
+        source = self._source(entity) if entity is not None else None
+        if entity is None or source is None:
+            return None
+        name, kind = file_name(entity), self._preview(entity, source)
         if kind not in ("text", "markdown", "table"):
             raise UsageError(f"{name} is not a text")
         limit = MARKDOWN_BYTES if kind == "markdown" else TEXT_BYTES
@@ -470,7 +520,7 @@ class Files(OpenedCapture):
         folder = entity.get("kind") == "folder"
         file = entity.get("file") or {}
         state, reason = _state(entity)
-        if state == "saved" and self._source(entity) is None:
+        if state in ("saved", "record") and self._source(entity) is None:
             state = "lost"
         kind = type_of(entity)
         mime = mime_of(entity)
@@ -489,7 +539,7 @@ class Files(OpenedCapture):
             "differs": file.get("checksum_match") is False,
             "ending": "" if folder else extension_of(file_name(entity)),
             "program": not folder and is_program(file_name(entity)),
-            "picture": state == "saved" and mime in SHOWN_IMAGES,
+            "picture": state in ("saved", "record") and mime in SHOWN_IMAGES,
             "path": [],
             "role": None,
         }
@@ -497,7 +547,6 @@ class Files(OpenedCapture):
     def _details(self, entity: Document, entry: Document) -> Document:
         file = entity.get("file") or {}
         extra = entity.get("extra") or {}
-        source = self._source(entity)
         listed = _whole(extra.get("listed_size", extra.get("api_size")))
         given = file.get("source_checksums") or {}
         if not isinstance(given, dict):
@@ -520,7 +569,6 @@ class Files(OpenedCapture):
                 {"name": str(name).upper(), "value": str(value)} for name, value in given.items()
             ],
             "match": file.get("checksum_match"),
-            "preview": "none" if source is None else self._preview(entity, source),
             "record": record_of(entity),
             "format": None,
         }
@@ -617,7 +665,7 @@ def is_shown(entity: Document, kind: MediumKind) -> bool:
     """Whether a browser can show the saved file of an entity as a picture, a film or a
     sound."""
     mime = mime_of(entity) or ""
-    if not entity.get("file"):
+    if place_of(entity) is None:
         return False
     return mime in SHOWN_IMAGES if kind == "image" else mime.startswith(f"{kind}/")
 
@@ -665,15 +713,14 @@ def _state(entity: Document) -> tuple[str, str | None]:
         return "missing", reason if reason and reason != "None" else state
     if extra.get("state") not in (None, "saved"):
         return "missing", str(extra["state"])
-    artifact = str((entity.get("raw_ref") or {}).get("artifact") or "")
-    return ("record", None) if ".warc" in artifact else ("missing", None)
+    return ("record" if place_of(entity) else "missing"), None
 
 
 def _size(entity: Document) -> int | None:
-    """Of the saved file, else what the source said."""
+    """Of the saved file, else of the response that has it, else what the source said."""
     file = entity.get("file") or {}
     extra = entity.get("extra") or {}
-    found = (file.get("size"), extra.get("listed_size"), extra.get("api_size"))
+    found = (file.get("size"), *(extra.get(key) for key in ("size", "listed_size", "api_size")))
     return next((size for size in map(_whole, found) if size is not None), None)
 
 
@@ -685,7 +732,7 @@ def record_of(entity: Document) -> Document | None:
     """The WARC record that an entity was made from, as the viewer of a package finds it."""
     origin = entity.get("raw_ref") or {}
     path, record = str(origin.get("artifact") or ""), str(origin.get("locator") or "").strip("<>")
-    if not path.endswith((".warc", ".warc.gz")) or not record:
+    if not path.endswith(WARC_NAMES) or not record:
         return None
     return {"file": path, "record": record}
 

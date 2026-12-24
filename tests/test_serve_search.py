@@ -25,8 +25,10 @@ from maruvan_core.package import delete_tree
 from maruvan_core.search import SearchIndex, update
 from maruvan_core.storage import Storage
 from maruvan_core.viewer import replay_assets
+from papers_site import CHARTER, save_papers
 from search_fixture import capture, entity
 from test_serve import Events, ask, save, send, wait_for, website  # noqa: F401
+from test_serve_feed import get
 
 
 @pytest.fixture
@@ -284,6 +286,41 @@ def test_fr_srch_05_a_web_copy_opens_at_the_page(interface: Interface, website: 
     lost = open_at(interface, job["capture_id"], result["entity_id"])
     assert (lost["mode"], lost["missing"]) == ("static", False)
     assert open_at(interface, job["capture_id"], result["entity_id"], mode="replay")["missing"]
+
+
+def test_fr_srch_05_a_document_of_a_site_opens_as_a_file(tmp_path: Path) -> None:
+    """The site itself opens as a site, and the documents are files of it (ADR-0047)."""
+    capture_id = "cap_" + save_papers(tmp_path).name.partition("cap_")[2]
+    with Interface(tmp_path / "storage", verify_every=0) as interface:
+
+        def found() -> list[dict[str, Any]]:
+            document = find(interface, "dues")
+            return [] if document["unread_documents"] else document["results"]
+
+        results = wait_for(found, "the documents")
+        assert {(one["title_runs"][0]["text"], one["page"]) for one in results} == {
+            ("charter.pdf", 3),
+            ("charter-2.pdf", 3),
+        }
+        for one in results:
+            view = open_at(interface, capture_id, one["entity_id"])
+            assert (view["mode"], view["missing"], view["url"]) == ("files", False, None)
+            path = f"/captures/{capture_id}/files/item?item={one['entity_id']}"
+            status, item = ask(interface, "GET", path)
+            assert (status, item["state"], item["preview"]) == (200, "record", "pdf")
+            response, body = get(item["file_url"])
+            assert (response.status, body) == (200, CHARTER)
+            assert response.headers["Content-Type"] == "application/pdf"
+            response, body = get(item["file_url"], Range="bytes=0-7")
+            assert (response.status, body) == (206, CHARTER[:8])
+        # without a place it is the site, or its plain pages without the player
+        status, site = ask(interface, "POST", f"/captures/{capture_id}/view", {"language": "en"})
+        assert status == 200 and site["mode"] in ("replay", "static")
+        assert site["can_files"] and site["can_replay"]
+        status, files = ask(interface, "POST", f"/captures/{capture_id}/view", {"mode": "files"})
+        assert (status, files["mode"]) == (200, "files")
+        status, listed = ask(interface, "GET", f"/captures/{capture_id}/files/list?q=charter")
+        assert [one["name"] for one in listed["entries"]] == ["charter-2.pdf", "charter.pdf"]
 
 
 def test_a_capture_that_is_gone_leaves_the_search(interface: Interface) -> None:

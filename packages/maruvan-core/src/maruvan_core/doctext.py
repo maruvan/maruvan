@@ -32,6 +32,7 @@ from xml.etree.ElementTree import XMLParser
 
 from .encoding import decode, text_encoding
 from .file_types import BY_EXTENSION, extension_of, file_name, mime_of, type_of
+from .recorded import ReadingStopped, place_of
 from .system import peak_memory
 from .tools import tool_environment
 
@@ -88,10 +89,6 @@ _BROKEN_WORD = re.compile(r"(?<=[^\W\d_])[-\u00ad\u2010] ?\n ?(?=[a-zа-яё])")
 _SURROGATE = re.compile("[\ud800-\udfff]")
 
 
-class ReadingStopped(Exception):
-    """:meth:`TextReader.stop` came while a document was read."""
-
-
 @dataclass(frozen=True)
 class DocumentText:
     state: State
@@ -100,11 +97,11 @@ class DocumentText:
 
 
 def format_of(entity: dict[str, Any]) -> Format | None:
-    """How the saved file of an entity is read; ``None`` when its text is not searched: a
-    program, a table and a log are texts as well, but not to be read. The name says more than
-    the type that a server gave."""
-    file = entity.get("file") or {}
-    if not file.get("path") or not file.get("sha256"):
+    """How the saved file of an entity is read, also one that only a WARC record has; ``None``
+    when its text is not searched: a program, a table and a log are texts as well, but not to
+    be read. The name says more than the type that a server gave."""
+    place = place_of(entity)
+    if place is None or not place.sha256:
         return None
     extension = extension_of(file_name(entity))
     if extension in BY_EXTENSION or extension in _BY_EXTENSION or type_of(entity) == "program":
@@ -148,7 +145,8 @@ class TextReader:
         self.close()
 
     def read(self, path: Path, how: Format) -> DocumentText:
-        """The text of a file. A document that cannot be read is not an error here."""
+        """The text of a file. A document that cannot be read is not an error here, but
+        :meth:`stop` is: :class:`ReadingStopped`."""
         if self._stopped:
             raise ReadingStopped
         request = json.dumps({"path": str(path), "format": how}).encode() + b"\n"

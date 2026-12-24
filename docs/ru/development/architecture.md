@@ -69,6 +69,7 @@ flowchart TB
 | `warcindex.py` | `WarcIndex`: записи WARC законченного снимка по адресу, для нормализаторов |
 | `search.py`, `query.py` | Поисковый индекс `<хранилище>/search/index.sqlite` (SQLite FTS5): смысл запроса, фильтры, фасеты, результаты ([ADR-0030](../../adr/0030-search-index-fts5.md), [ADR-0045](../../adr/0045-search-everywhere.md)). `file_types.py` говорит, что такое файл для человека |
 | `doctext.py` | Текст сохранённых документов для поиска: PDF через `pypdf`, DOCX, ODT и простой текст, в отдельном процессе с пределами времени и памяти ([ADR-0046](../../adr/0046-text-of-documents.md)) |
+| `recorded.py` | Содержимое сохранённого файла, где бы оно ни лежало в пакете: файлом или только записью WARC (`place_of`, `Contents`), для поиска и просмотрщика файлов ([ADR-0047](../../adr/0047-documents-of-websites.md)) |
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |
 | `crawlstate.py` | Чтение очереди обхода идущего или прерванного снимка (`maruvan captures queue`) |

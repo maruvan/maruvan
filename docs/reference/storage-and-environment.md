@@ -183,7 +183,7 @@ To go back to a backup yourself, stop every Maruvan process that uses the storag
 `normalized/` holds the entities that [`maruvan normalize`](cli.md#maruvan-normalize) built
 again (since 0.2, [ADR-0036](../adr/0036-normalizers.md), in Russian), in a
 folder `<capture id>/` with `entities.jsonl.gz` and `maruvan-normalized.json`, which names the
-normalizer and the version of Maruvan. Only captures whose entities differ from those of
+normalizer, the version of Maruvan and how many entities of each kind there are. Only captures whose entities differ from those of
 their package have one. Deleting it loses nothing: the entities of the package count again,
 and the command can rebuild the others. `maruvan trash empty` deletes it with its capture.
 

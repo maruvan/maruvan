@@ -254,6 +254,31 @@ def saved_image(
     return None
 
 
+def original_of(web: Path, url: str, digest: str) -> tuple[Path, int] | None:
+    """The WARC file and the place in it of the answer that ``url`` gave with this payload: a
+    revisit record names it and has no content of its own."""
+    index = web / INDEX
+    if not index.is_file():
+        return None
+    try:
+        key = surt(url)
+    except ValueError:  # not an address
+        return None
+    for entry in _index_entries(index, key):
+        name, offset = str(entry.get("filename")), str(entry.get("offset"))
+        records = web / "archive" / name
+        if (
+            entry.get("digest") == digest
+            and entry.get("mime") != REVISIT
+            and PurePosixPath(name).name == name
+            and offset.isdecimal()
+            and records.is_file()
+            and not records.is_symlink()
+        ):
+            return records, int(offset)
+    return None
+
+
 def _with_letters(index: Path, page: str, query: str) -> str | None:
     """The saved address whose query wabac.js has turned into this one: it reads the links of a
     page as UTF-8, and in a page of another encoding every other letter becomes ``U+FFFD``.

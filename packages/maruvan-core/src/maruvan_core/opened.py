@@ -21,7 +21,7 @@ from typing import Any, ClassVar
 from .errors import UsageError
 from .export import MANIFEST
 from .query import Query, parse_query
-from .rebuilt import entities_path
+from .rebuilt import entities_path, rebuilt_info
 from .search import matching_entities
 from .storage import Storage
 
@@ -142,9 +142,11 @@ class SearchedCapture(OpenedCapture):
 
 def kinds_of(capture: Path) -> dict[str, int]:
     """How many entities of each kind a finished capture has: what a viewer is chosen by
-    (FR-VIEW-06)."""
-    manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
-    counts = manifest.get("stats", {}).get("entities", {})
+    (FR-VIEW-06). ``maruvan normalize`` may add a kind that its manifest does not know."""
+    counts = (rebuilt_info(capture) or {}).get("kinds")
+    if counts is None:
+        manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
+        counts = manifest.get("stats", {}).get("entities", {})
     return {str(kind): count for kind, count in counts.items() if count}
 
 
