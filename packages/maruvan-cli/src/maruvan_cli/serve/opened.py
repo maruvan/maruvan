@@ -1,5 +1,5 @@
 """The captures that the viewers of the interface have open, and the server of their files
-(ADR-0041, ADR-0042)."""
+(ADR-0041, ADR-0042, ADR-0043)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, quote
 
 from maruvan_core.errors import MaruvanError, UsageError
@@ -169,4 +170,12 @@ def _answer(source: Path, mime: str, name: str, *, download: bool) -> Answer:
     )
 
 
-__all__ = ["KEPT", "FilesServer", "Opened"]
+def add_addresses(nodes: list[dict[str, Any]], address: Callable[[str], str]) -> None:
+    """Give the pictures, films and sounds of a document the addresses of their files."""
+    for node in nodes:
+        if node["item"]:
+            node["file_url"] = address(node["item"])
+        add_addresses(node["children"], address)
+
+
+__all__ = ["KEPT", "FilesServer", "Opened", "add_addresses"]

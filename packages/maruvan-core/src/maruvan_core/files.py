@@ -1,4 +1,5 @@
 """The folders and files of a capture as a file manager shows them (FR-VIEW-30..33, ADR-0042).
+The media library of a site is the same without folders (FR-VIEW-43, ADR-0043).
 
 :class:`Files` reads the entities of a capture once into a temporary SQLite file
 (:mod:`.opened`) and answers from it: a part of a folder at any place, the folders inside one,
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
-from .document import Node, from_markdown
+from .document import MediumKind, Node, from_markdown
 from .encoding import decode, text_encoding
 from .errors import UsageError
 from .opened import Document, OpenedCapture, date_text, kinds_of, moment_of, web_address
@@ -33,6 +34,8 @@ from .view import file_mime, is_program, packaged_file
 KINDS = frozenset({"file", "folder", "media"})
 """What a capture of files consists of. With anything else in it, such as the pages of a wiki
 or the messages of a mail box, it is a capture of something else."""
+OWNERS = frozenset({"post", "page"})
+"""What the media of a site belong to."""
 TOP = ""
 """The parent of what is in no folder."""
 
@@ -132,11 +135,14 @@ class Files(OpenedCapture):
             "parent TEXT, name TEXT, fold TEXT, s_name TEXT, s_size INTEGER, s_date REAL, "
             "s_type TEXT, saved INTEGER, differs INTEGER, inner INTEGER DEFAULT 0, data TEXT, "
             "depth INTEGER, folders INTEGER DEFAULT 0, files INTEGER DEFAULT 0, "
-            "bytes INTEGER DEFAULT 0)"
+            "bytes INTEGER DEFAULT 0, type TEXT)"
         )
+        # the posts and pages of a site, which its media belong to
+        db.execute("CREATE TABLE owners (id TEXT PRIMARY KEY, kind TEXT, name TEXT) WITHOUT ROWID")
         db.executemany(
             "INSERT OR IGNORE INTO entries (id, rank, parent, name, fold, s_name, s_size, "
-            "s_date, s_type, saved, differs, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "s_date, s_type, type, saved, differs, data) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             self._rows(),
         )
         self._put_in_place()
@@ -146,10 +152,16 @@ class Files(OpenedCapture):
     def _rows(self) -> Iterator[tuple[Any, ...]]:
         for entity in readable_entities(self.capture):
             kind = str(entity.get("kind"))
+            if kind in OWNERS:
+                self.db.execute(
+                    "INSERT OR IGNORE INTO owners VALUES (?, ?, ?)",
+                    (str(entity.get("id")), kind, entity.get("title")),
+                )
             if kind not in KINDS:
                 continue
             folder = kind == "folder"
-            name = _name(entity)
+            name, full = _name(entity), file_name(entity)
+            type_ = type_of(entity)
             file = entity.get("file") or {}
             size = _size(entity)
             moment = moment_of(entity.get("edited_at")) or moment_of(entity.get("created_at"))
@@ -158,11 +170,12 @@ class Files(OpenedCapture):
                 0 if folder else 1,
                 str(entity.get("parent_id") or TOP),
                 name,
-                _folded(name),
+                folded(name if full == name else f"{name} {full}"),
                 natural(name),
                 -1 if size is None else size,
                 -1.0 if moment is None else moment.timestamp(),
-                "" if folder else f"{type_of(entity)} {_extension(name)}",
+                "" if folder else f"{type_} {_extension(full)}",
+                type_,
                 int(bool(file)),
                 int(file.get("checksum_match") is False),
                 json.dumps(entity, ensure_ascii=False, separators=(",", ":")),
@@ -238,6 +251,9 @@ class Files(OpenedCapture):
                 "sum(CASE WHEN saved AND NOT inner THEN max(s_size, 0) END), sum(differs) "
                 "FROM entries"
             ).fetchone()
+            types = self.db.execute(
+                "SELECT type, count(*) FROM entries WHERE rank = 1 AND NOT inner GROUP BY type"
+            ).fetchall()
             return {
                 "start": top[0][0] if len(top) == 1 else None,
                 "folders": folders or 0,
@@ -245,6 +261,7 @@ class Files(OpenedCapture):
                 "saved": saved or 0,
                 "bytes": size or 0,
                 "differ": differs or 0,
+                "types": {kind: count for kind, count in types},
             }
 
     def page(
@@ -252,20 +269,21 @@ class Files(OpenedCapture):
         *,
         folder: str = TOP,
         query: str | None = None,
+        kind: FileType | None = None,
         sort: Sort = "name",
         reverse: bool = False,
         offset: int = 0,
         limit: int = 50,
     ) -> Document | None:
         """``limit`` entries of a folder from the place ``offset`` on, the folders first. With
-        ``query``, what has all its words in the name, in any folder. ``None``: the capture has
-        no such folder."""
-        words = _folded(query or "").split()
+        ``query``, what has all its words in the name, in any folder; with ``kind``, only files
+        of that type. ``None``: the capture has no such folder."""
+        words = folded(query or "").split()
         offset, limit = max(0, offset), max(1, min(limit, MAX_PAGE))
         with self._reading():
             if not words and folder != TOP and not self._is_folder(folder):
                 return None
-            where, values = self._where(folder, words)
+            where, values = self._where(folder, words, kind)
             counts = dict(
                 self.db.execute(
                     f"SELECT rank, count(*) FROM entries WHERE {where} GROUP BY rank", values
@@ -306,10 +324,16 @@ class Files(OpenedCapture):
             }
 
     def item(
-        self, entity_id: str, *, sort: Sort = "name", reverse: bool = False
+        self,
+        entity_id: str,
+        *,
+        kind: FileType | None = None,
+        sort: Sort = "name",
+        reverse: bool = False,
     ) -> Document | None:
         """Everything that is known of a file or a folder (FR-VIEW-32), and its place in the
-        folder. ``None``: the capture does not have it."""
+        folder, among the files of the type ``kind`` if that is given. ``None``: the capture
+        does not have it."""
         with self._reading():
             row = self.db.execute(
                 "SELECT data, folders, files, bytes, parent, inner, rank, seq FROM entries "
@@ -341,7 +365,7 @@ class Files(OpenedCapture):
                     )
                 ]
             if not inner:
-                about.update(self._neighbors(parent, rank, seq, sort, reverse))
+                about.update(self._neighbors(parent, rank, seq, sort, reverse, kind))
             return about
 
     def file(self, entity_id: str) -> tuple[Path, str, str] | None:
@@ -352,7 +376,7 @@ class Files(OpenedCapture):
             return None
         file = entity.get("file") or {}
         source = packaged_file(self.root, str(file.get("path") or ""))
-        return None if source is None else (source, file_mime(file), _name(entity))
+        return None if source is None else (source, file_mime(file), file_name(entity))
 
     def content(self, entity_id: str) -> Document | None:
         """The beginning of a text, a Markdown document or a table, as data (FR-VIEW-31).
@@ -380,8 +404,12 @@ class Files(OpenedCapture):
         about: Document = {"kind": "text", "encoding": encoding, "cut": cut, "size": len(data)}
         about |= {"text": None, "nodes": [], "rows": []}
         if kind == "markdown":
-            nodes = from_markdown(text, lambda address: self._linked(parent, address))
-            return {**about, "kind": "markdown", "nodes": [_node(one) for one in nodes]}
+            nodes = from_markdown(
+                text,
+                lambda address: self._linked(parent, address),
+                lambda address, medium: self._medium(parent, address, medium),
+            )
+            return {**about, "kind": "markdown", "nodes": [node_data(one) for one in nodes]}
         table = _table(text, name) if kind == "table" else None
         if table is not None:
             rows, more = table
@@ -390,10 +418,14 @@ class Files(OpenedCapture):
 
     # --- parts of the answers -------------------------------------------------------------
 
-    def _where(self, folder: str, words: list[str]) -> tuple[str, list[Any]]:
-        if not words:
-            return "parent = ?", [folder]
-        return " AND ".join(["NOT inner", *["instr(fold, ?)"] * len(words)]), list(words)
+    def _where(self, folder: str, words: list[str], kind: FileType | None) -> tuple[str, list[Any]]:
+        parts, values = ["parent = ?"], [folder]
+        if words:
+            parts, values = ["NOT inner", *["instr(fold, ?)"] * len(words)], list(words)
+        if kind is not None:
+            parts.append("type = ?")
+            values.append(kind)
+        return " AND ".join(parts), values
 
     def _order(self, sort: Sort, reverse: bool) -> str:
         if sort not in SORTS:
@@ -406,8 +438,17 @@ class Files(OpenedCapture):
             )
         return ", ".join(f"{column} DESC" if reverse else column for column in columns)
 
-    def _neighbors(self, parent: str, rank: int, seq: int, sort: Sort, reverse: bool) -> Document:
+    def _neighbors(
+        self,
+        parent: str,
+        rank: int,
+        seq: int,
+        sort: Sort,
+        reverse: bool,
+        kind: FileType | None,
+    ) -> Document:
         """The place of an entry in the list of its folder, and the files next to it."""
+        where, values = self._where(parent, [], kind)
         columns = "s_name, seq" if sort == "name" else f"s_{sort}, s_name, seq"
         self._order(sort, reverse)
         mine = f"(SELECT {columns} FROM entries WHERE seq = ?)"
@@ -418,22 +459,22 @@ class Files(OpenedCapture):
 
         sign, _ = beside(True)
         place = self.db.execute(
-            f"SELECT count(*) FROM entries WHERE parent = ? AND rank = ? AND ({columns}) {sign} "
+            f"SELECT count(*) FROM entries WHERE {where} AND rank = ? AND ({columns}) {sign} "
             f"{mine}",
-            (parent, rank, seq),
+            (*values, rank, seq),
         ).fetchone()[0]
         if rank == 1:
             place += self.db.execute(
-                "SELECT count(*) FROM entries WHERE parent = ? AND rank = 0", (parent,)
+                f"SELECT count(*) FROM entries WHERE {where} AND rank = 0", values
             ).fetchone()[0]
         found: Document = {"place": place}
         for name, before in (("previous", True), ("next", False)):
             sign, way = beside(before)
             order = ", ".join(f"{column} {way}" for column in columns.split(", "))
             row = self.db.execute(
-                f"SELECT id, name FROM entries WHERE parent = ? AND rank = ? "
+                f"SELECT id, name FROM entries WHERE {where} AND rank = ? "
                 f"AND ({columns}) {sign} {mine} ORDER BY {order} LIMIT 1",
-                (parent, rank, seq),
+                (*values, rank, seq),
             ).fetchone()
             found[name] = {"id": row[0], "name": row[1]} if row and rank == 1 else None
         return found
@@ -461,7 +502,8 @@ class Files(OpenedCapture):
             "state": None if folder and not reason else state,
             "reason": reason,
             "differs": file.get("checksum_match") is False,
-            "program": not folder and is_program(_name(entity)),
+            "ending": "" if folder else _extension(file_name(entity)),
+            "program": not folder and is_program(file_name(entity)),
             "picture": state == "saved" and mime in SHOWN_IMAGES,
             "path": [],
         }
@@ -487,6 +529,7 @@ class Files(OpenedCapture):
             "listed_size": listed,
             "saved_as": file.get("path"),
             "sha256": file.get("sha256"),
+            "owner": self._owner(entity.get("parent_id")),
             "source_checksums": [
                 {"name": str(name).upper(), "value": str(value)} for name, value in given.items()
             ],
@@ -515,12 +558,27 @@ class Files(OpenedCapture):
         row = self.db.execute("SELECT parent FROM entries WHERE id = ?", (entity_id,)).fetchone()
         return str(row[0]) if row else None
 
+    def _owner(self, entity_id: Any) -> Document | None:
+        row = self.db.execute(
+            "SELECT id, kind, name FROM owners WHERE id = ?", (entity_id,)
+        ).fetchone()
+        return {"id": row[0], "kind": row[1], "name": row[2]} if row else None
+
     def _is_folder(self, entity_id: str) -> bool:
         return bool(
             self.db.execute(
                 "SELECT 1 FROM entries WHERE id = ? AND rank = 0", (entity_id,)
             ).fetchone()
         )
+
+    def _medium(self, folder: str, address: str, kind: MediumKind) -> str | None:
+        """The picture, the film or the sound that an address names."""
+        found = self._linked(folder, address)
+        if found is None:
+            return None
+        with self._reading():
+            entity = self._entity(found) or {}
+        return found if is_shown(entity, kind) else None
 
     def _linked(self, folder: str, address: str) -> str | None:
         """The file or the folder that a relative address in a document names."""
@@ -559,10 +617,11 @@ class Files(OpenedCapture):
 
 def natural(name: str) -> str:
     """A key that puts names in the order people expect: ``2.txt`` before ``10.txt``."""
-    return _DIGITS.sub(lambda found: found.group().zfill(20), _folded(name))
+    return _DIGITS.sub(lambda found: found.group().zfill(20), folded(name))
 
 
-def _folded(text: str) -> str:
+def folded(text: str) -> str:
+    """A text as a search by name compares it."""
     return unicodedata.normalize("NFKC", text).casefold().replace("ё", "е")
 
 
@@ -574,6 +633,15 @@ def _name(entity: Document) -> str:
         or entity.get("native_id")
         or entity.get("id")
     )
+
+
+def file_name(entity: Document) -> str:
+    """The name with the ending of the saved file: the title of a picture on a site, or of a
+    document that was saved in another format, does not have it."""
+    name = _name(entity)
+    ending = _extension(posixpath.basename(str((entity.get("file") or {}).get("path") or "")))
+    own = _extension(name)
+    return name if not ending or own == ending or own in BY_EXTENSION else f"{name}.{ending}"
 
 
 def _extension(name: str) -> str:
@@ -592,7 +660,7 @@ def type_of(entity: Document) -> FileType:
     """What a file is for people, by its name first: servers are often wrong."""
     if entity.get("kind") == "folder":
         return "folder"
-    name = _name(entity)
+    name = file_name(entity)
     if is_program(name):
         return "program"
     found = BY_EXTENSION.get(_extension(name))
@@ -609,12 +677,21 @@ def type_of(entity: Document) -> FileType:
     return "text" if top == "text" else "other"
 
 
+def is_shown(entity: Document, kind: MediumKind) -> bool:
+    """Whether a browser can show the saved file of an entity as a picture, a film or a
+    sound."""
+    mime = _mime(entity) or ""
+    if not entity.get("file"):
+        return False
+    return mime in SHOWN_IMAGES if kind == "image" else mime.startswith(f"{kind}/")
+
+
 def _preview(entity: Document, source: Path) -> Preview:
     """How the interface shows a saved file. A file of a type that nobody knows is a text when
     it looks like one."""
     kind = type_of(entity)
     mime = _mime(entity) or ""
-    extension = _extension(_name(entity))
+    extension = _extension(file_name(entity))
     if kind == "image":
         return "image" if mime in SHOWN_IMAGES else "none"
     if kind in ("video", "audio"):
@@ -674,18 +751,21 @@ def _whole(value: Any) -> int | None:
 # --- content --------------------------------------------------------------------------------
 
 
-def _node(node: Node) -> Document:
+def node_data(node: Node) -> Document:
+    """A node of a document as the API gives it."""
     return {
         "kind": node.kind,
         "runs": [
             {"text": run.text, "marks": list(run.marks), "href": run.href, "item": run.item}
             for run in node.runs
         ],
-        "children": [_node(one) for one in node.children],
+        "children": [node_data(one) for one in node.children],
         "level": node.level,
         "ordered": node.ordered,
         "start": node.start,
         "header": node.header,
+        "columns": node.columns,
+        "rows": node.rows,
         "item": node.item,
     }
 
@@ -731,7 +811,11 @@ __all__ = [
     "Files",
     "Preview",
     "Sort",
+    "file_name",
+    "folded",
     "is_files",
+    "is_shown",
     "natural",
+    "node_data",
     "type_of",
 ]

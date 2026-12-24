@@ -51,6 +51,17 @@ from .models import (
     Jobs,
     JobsQuery,
     LanguageQuery,
+    PostComments,
+    PostCommentsQuery,
+    PostDetail,
+    PostItemQuery,
+    PostList,
+    PostListQuery,
+    PostPlace,
+    PostPlaceQuery,
+    PostsAbout,
+    PostTerms,
+    PostTermsQuery,
     Preferences,
     PreferencesRequest,
     ProjectCreated,
@@ -150,6 +161,24 @@ ROUTES = (
         Api.file_content,
         FileContent,
         query=FileContentQuery,
+    ),
+    Route("GET", "/captures/{capture_id}/posts", Api.posts, PostsAbout),
+    Route("GET", "/captures/{capture_id}/posts/list", Api.post_list, PostList, query=PostListQuery),
+    Route(
+        "GET", "/captures/{capture_id}/posts/terms", Api.post_terms, PostTerms, query=PostTermsQuery
+    ),
+    Route(
+        "GET", "/captures/{capture_id}/posts/place", Api.post_place, PostPlace, query=PostPlaceQuery
+    ),
+    Route(
+        "GET", "/captures/{capture_id}/posts/item", Api.post_item, PostDetail, query=PostItemQuery
+    ),
+    Route(
+        "GET",
+        "/captures/{capture_id}/posts/comments",
+        Api.post_comments,
+        PostComments,
+        query=PostCommentsQuery,
     ),
     Route("GET", "/jobs", Api.jobs, Jobs, query=JobsQuery),
     Route("GET", "/jobs/{job_id}", Api.job, JobDetail, query=JobQuery),

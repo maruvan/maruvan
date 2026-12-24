@@ -1170,6 +1170,7 @@ def test_nfr_perf_01_actions_are_answered_fast(
         and not route.path.startswith(("/detect", "/events"))
         and "/feed" not in route.path
         and "/files" not in route.path
+        and "/posts" not in route.path
     ]
     cursor = ask(interface, "GET", "/projects")[1]["next_cursor"]
     actions: list[tuple[str, str, Any]] = [

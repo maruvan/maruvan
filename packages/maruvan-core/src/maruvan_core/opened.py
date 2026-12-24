@@ -1,4 +1,4 @@
-"""A capture that a viewer of the interface has open (ADR-0041, ADR-0042).
+"""A capture that a viewer of the interface has open (ADR-0041, ADR-0042, ADR-0043).
 
 The entities of a capture are one compressed file, which cannot be opened in the middle. A
 viewer reads it once into a temporary SQLite file and answers from there, so nothing of it is
@@ -8,6 +8,7 @@ held in memory, and nothing is written into the storage or the package.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import tempfile
 import threading
@@ -15,13 +16,20 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
+from .errors import UsageError
 from .export import MANIFEST
 from .rebuilt import entities_path
+from .search import Query, matching_entities, parse_query
 from .storage import Storage
 
 Document = dict[str, Any]
+KEPT_QUERIES = 20
+"""Searches whose results a viewer keeps."""
+SHORT = 200
+"""Characters of a quote."""
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 class CaptureClosed(Exception):
@@ -76,6 +84,46 @@ class OpenedCapture:
             yield
 
 
+class SearchedCapture(OpenedCapture):
+    """A viewer with a search by words. What the index of the storage finds in the capture is
+    kept in the table ``found``."""
+
+    FOUND: ClassVar[str] = "INSERT OR IGNORE INTO found VALUES (?1, ?2)"
+    """Keeps the entity ``?2`` for the search ``?1``."""
+
+    def __init__(self, capture: Path, storage: Storage) -> None:
+        self._queries: dict[str, int] = {}
+        super().__init__(capture, storage)
+
+    def _load(self) -> None:
+        self.db.execute(
+            "CREATE TABLE found (query INTEGER, item TEXT, PRIMARY KEY (query, item)) WITHOUT ROWID"
+        )
+
+    def _find(self, text: str | None) -> Query | None:
+        """Keep what the search index finds in this capture. The index is brought up to date
+        first, so the first search in a capture may take a while: nobody waits for the lock."""
+        if text is None:
+            return None
+        query = parse_query(text)
+        with self._reading():
+            if text in self._queries:
+                return query
+        found = matching_entities(self.storage, self.capture, query)
+        with self._reading():
+            if text in self._queries:
+                return query
+            if len(self._queries) >= KEPT_QUERIES:
+                oldest = next(iter(self._queries))
+                self.db.execute("DELETE FROM found WHERE query = ?", (self._queries.pop(oldest),))
+            number = max(self._queries.values(), default=0) + 1
+            self.db.execute("BEGIN")
+            self.db.executemany(self.FOUND, ((number, entity_id) for entity_id in found))
+            self.db.execute("COMMIT")
+            self._queries[text] = number
+        return query
+
+
 def kinds_of(capture: Path) -> dict[str, int]:
     """How many entities of each kind a finished capture has: what a viewer is chosen by
     (FR-VIEW-06)."""
@@ -104,6 +152,18 @@ def date_text(value: Any) -> str | None:
     return datetime.fromisoformat(str(value)).isoformat() if moment_of(value) else None
 
 
+def short_text(text: Any, limit: int = SHORT) -> str | None:
+    """The beginning of a text, in one line."""
+    shown = " ".join(str(text or "").split())
+    return (shown if len(shown) <= limit else shown[:limit].rstrip() + "…") or None
+
+
+def check_day(day: str | None) -> None:
+    """A day that a filter names."""
+    if day is not None and not _DAY.fullmatch(day):
+        raise UsageError(f"{day!r} is not a day such as 2026-03-01")
+
+
 def web_address(url: Any) -> str | None:
     """An address that may become a link: a capture can be made by somebody else."""
     if isinstance(url, str) and url.lower().startswith(("http://", "https://")):
@@ -114,9 +174,12 @@ def web_address(url: Any) -> str | None:
 __all__ = [
     "CaptureClosed",
     "OpenedCapture",
+    "SearchedCapture",
+    "check_day",
     "date_text",
     "entities_stamp",
     "kinds_of",
     "moment_of",
+    "short_text",
     "web_address",
 ]

@@ -12,6 +12,15 @@ function watch(tell: () => void): () => void {
   };
 }
 
+/** How the page came to its address: a link, or "back" and the like, where the browser finds
+ * the place on the page itself. */
+let arrival: "start" | "link" | "history" = "start";
+addEventListener("popstate", () => {
+  arrival = "history";
+});
+
+export const cameBy = () => arrival;
+
 export function useAddress(): { path: string; query: URLSearchParams } {
   const address = useSyncExternalStore(watch, () => location.pathname + location.search);
   const [path = "/", query] = address.split("?");
@@ -22,6 +31,7 @@ export function navigate(to: string, { replace = false } = {}): void {
   if (to === location.pathname + location.search) return;
   if (replace) history.replaceState(null, "", to);
   else history.pushState(null, "", to);
+  arrival = "link";
   dispatchEvent(new Event(CHANGED));
 }
 

@@ -493,6 +493,8 @@ data/
                                  the HTML of posts is sanitized for the HTML view
 ```
 
+`maruvan serve` opens such a capture as [posts and pages](interface.md#read-a-blog).
+
 Limits:
 
 - WordPress must live at the root of the site on the default port. A blog in a subfolder

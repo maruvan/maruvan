@@ -1256,8 +1256,125 @@ mark {
   border-radius: 0.4rem;
   background: var(--panel);
 }
+.document video {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+}
+.document .caption {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
 .wide-table {
   overflow-x: auto;
+}
+
+/* The posts of a site */
+.site > * + *,
+.one-post > * + *,
+.comments > * + *,
+.comment > * + * {
+  margin-top: 0.75rem;
+}
+.site > .entries,
+.one-post {
+  max-width: 52rem;
+}
+.one-post > h2 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+.one-post .document [data-level="1"] {
+  font-size: 1.35rem;
+}
+.across {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.across a {
+  gap: 0.5rem;
+}
+.entry {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.entry > div {
+  min-width: 0;
+}
+.entry > div > * + * {
+  margin-top: 0.35rem;
+}
+.entry h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+/* a picture has its height before it is loaded, so that the list does not move */
+.entry > img {
+  flex: none;
+  width: 8rem;
+  height: 6rem;
+  border-radius: 0.4rem;
+  background: var(--panel);
+  object-fit: cover;
+}
+.entry:focus-visible {
+  outline-offset: -3px;
+}
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1rem;
+  font-size: 0.9rem;
+}
+.terms > * + *::before {
+  content: ", ";
+}
+.featured {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  border-radius: 0.4rem;
+}
+.one-post section > ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.comment {
+  padding: 0.5rem 0 0.5rem 0.75rem;
+  border-left: 3px solid var(--line);
+}
+.comment.target {
+  border-left-color: var(--accent);
+}
+.entry[data-depth="1"],
+.comment[data-depth="1"] {
+  margin-left: 1.5rem;
+}
+.entry[data-depth="2"],
+.comment[data-depth="2"] {
+  margin-left: 3rem;
+}
+.entry[data-depth="3"],
+.comment[data-depth="3"] {
+  margin-left: 4.5rem;
+}
+.entry[data-depth="4"],
+.comment[data-depth="4"] {
+  margin-left: 6rem;
+}
+.entry[data-depth="5"],
+.comment[data-depth="5"] {
+  margin-left: 7.5rem;
+}
+.entry[data-depth="6"],
+.comment[data-depth="6"] {
+  margin-left: 9rem;
 }
 
 @media (max-width: 46rem) {
@@ -1273,6 +1390,15 @@ mark {
   }
   .tree {
     max-height: 12rem;
+  }
+  .entry > img {
+    width: 5rem;
+    height: 5rem;
+  }
+  /* there is no room for more than a hint of the depth */
+  .entry[data-depth]:not([data-depth="0"]),
+  .comment[data-depth]:not([data-depth="0"]) {
+    margin-left: 1rem;
   }
   .lines > li > a {
     grid-template-columns: 2.75rem minmax(0, 1fr) auto;
@@ -1317,7 +1443,8 @@ mark {
     text-align: left;
   }
   /* but not a table that was saved */
-  .content table {
+  .content table,
+  .document table {
     display: table;
   }
   .content thead {
@@ -1325,14 +1452,18 @@ mark {
     position: static;
     clip-path: none;
   }
-  .content tbody {
+  .content tbody,
+  .document tbody {
     display: table-row-group;
   }
-  .content tr {
+  .content tr,
+  .document tr {
     display: table-row;
   }
   .content th,
-  .content td {
+  .content td,
+  .document th,
+  .document td {
     display: table-cell;
     padding: 0.3rem 0.75rem;
     border: 1px solid var(--line);

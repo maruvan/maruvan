@@ -65,7 +65,8 @@ three tabs:
 
 - **View** opens a capture without a network: a website as a site, a channel as a
   [feed of messages](#read-a-channel), a shared folder or a storage as
-  [folders and files](#look-through-files), everything else as plain pages. Choose an older capture or
+  [folders and files](#look-through-files), the data of a WordPress site as
+  [posts and pages](#read-a-blog), everything else as plain pages. Choose an older capture or
   another form above it.
 - **Captures** lists all captures with their dates, contents, sizes and the last check.
 - **Details** tells where a capture comes from, what was skipped, its checksum, a line for
@@ -124,6 +125,32 @@ Saved files are never opened by themselves. A page or a program is only download
 can run on your computer carries a warning. A PDF is shown by the viewer of your browser: it
 loads nothing from the network, but a link in it that you click opens in place of the interface; the
 **Back** button returns.
+
+## Read a blog
+
+**Planned (0.4):** in the development version. In 0.3 a blog opens as plain pages.
+
+A capture made with [`cms.wordpress.api`](websites.md#a-wordpress-site-as-data-cmswordpressapi)
+opens as the site itself: **Posts**, **Pages** and **Media**. A site of 50,000 posts opens in a few
+seconds.
+
+- **Posts** have filters by category, tag, author and date. A category has the posts of the
+  categories inside it too. When there are more than 200 tags, type the first letters of one. The
+  names in the list are links to the same filters.
+- **Search in the posts** takes the same queries as
+  [`maruvan search`](../reference/cli.md#maruvan-search) and marks the words that it found. The first
+  search after a new capture takes longer.
+- **Pages** stand in the order of the site, each under the page that it belongs to.
+- A post has its pictures, video, audio, tables and comments. A link to another post, page or file
+  of the site opens it inside the capture; the **Back** button of the browser returns. A
+  picture or a video that is not in the capture, and everything from other sites, is a link.
+- **Previous** and **Next** go through the posts that the filter left.
+- **Media** has all files of the site, the newest first, with a filter by type and a search by
+  name. It works as [the file manager](#look-through-files), and says which post a file belongs to.
+
+This is the text of the site and not its look. To keep the look too, save the site with
+`web.site.http`: see [websites](websites.md). A post behind a password is in the list, but the site
+does not give its text.
 
 ## Language, theme and keyboard
 

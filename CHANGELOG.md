@@ -22,6 +22,12 @@ with one version.
   audio, PDF, text in any encoding, Markdown and CSV are shown in the page. Every file has
   its dates, sizes and checksums, a mark when a checksum is not that of the source, and the reason
   when it was not saved.
+- **A WordPress site as posts and pages** (FR-VIEW-40, FR-VIEW-41, FR-VIEW-43, ADR-0043): a capture of
+  `cms.wordpress.api` opens with its posts, filtered by category, tag, author, date and words, and
+  its pages in the order of the site, also with 50,000 posts. A post has its saved pictures, video
+  and audio, tables and the comments as a discussion. Links to the same site, whatever their
+  scheme or marks, open the post, the page, the comment or the file inside the capture. The media
+  library shows the files as tiles, by type, and names the post of each.
 - Saved text and files stay away from the interface (NFR-SEC-02): the text comes as data and never
   as HTML, and media come from an address of their own, on which nothing runs. A file that
   can run on the computer carries a warning (FR-VIEW-33).

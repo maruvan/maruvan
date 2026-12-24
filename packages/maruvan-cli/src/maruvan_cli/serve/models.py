@@ -309,15 +309,15 @@ class CaptureDetail(Capture):
     )
 
 
-ViewMode = Literal["feed", "files", "replay", "static"]
+ViewMode = Literal["feed", "files", "posts", "replay", "static"]
 
 
 class ViewRequest(Body):
     mode: ViewMode | Literal["auto"] = Field(
         default="auto",
-        description="feed: the messages of a channel; files: folders and files; replay: the "
-        "saved site; static: its content as plain pages. auto takes the first of them that "
-        "suits the capture.",
+        description="feed: the messages of a channel; files: folders and files; posts: the "
+        "posts and pages of a site from its CMS; replay: the saved site; static: its content as "
+        "plain pages. auto takes the first of them that suits the capture.",
     )
     language: Language | None = None
 
@@ -325,12 +325,13 @@ class ViewRequest(Body):
 class View(Document):
     capture_id: str
     url: str | None = Field(
-        description="The path of the page for an iframe or a new tab. None for a feed and for "
-        "files, which the interface shows itself."
+        description="The path of the page for an iframe or a new tab. None for a feed, for "
+        "files and for posts, which the interface shows itself."
     )
     mode: ViewMode
     can_feed: bool = Field(description="The capture is of a channel or a chat.")
     can_files: bool = Field(description="The capture is of a folder, a storage or a file.")
+    can_posts: bool = Field(description="The capture is of a site through its CMS.")
     can_replay: bool = Field(description="The capture has a web copy.")
     replay_missing: bool = Field(
         description="A web copy is shown as plain pages: ReplayWeb.page is not installed."
@@ -546,6 +547,7 @@ class FileListQuery(FileOrder):
     q: str | None = Field(
         default=None, max_length=1000, description="Words of a name, looked for in all folders."
     )
+    type: FileType | None = Field(default=None, description="Only files of this type.")
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=50, ge=1, le=100)
 
@@ -556,6 +558,9 @@ class FileFoldersQuery(Body):
 
 class FileItemQuery(FileOrder):
     item: str = Field(description="A file or a folder.")
+    type: FileType | None = Field(
+        default=None, description="Its place and the next ones are among files of this type."
+    )
 
 
 class FileContentQuery(Body):
@@ -582,6 +587,7 @@ class FileEntry(Document):
     )
     reason: str | None
     differs: bool = Field(description="The checksum is not the one that the source gave.")
+    ending: str = Field(description="Of the name of the file, as pdf; a title may not have it.")
     program: bool = Field(description="The file runs something when it is opened.")
     picture: bool = Field(description="A browser can draw it.")
     path: list[FilePlace] = Field(description="The folders it is in, for the results of a search.")
@@ -612,6 +618,12 @@ class FileChecksum(Document):
     value: str
 
 
+class FileOwner(Document):
+    id: str
+    kind: Literal["post", "page"]
+    name: str | None
+
+
 class FileDetail(FileEntry):
     url: str | None = Field(description="Of the original.")
     description: str | None
@@ -622,6 +634,7 @@ class FileDetail(FileEntry):
     listed_size: int | None = Field(description="What the source said.")
     saved_as: str | None = Field(description="The path in the package.")
     sha256: str | None
+    owner: FileOwner | None = Field(description="The post of a site that the file belongs to.")
     source_checksums: list[FileChecksum]
     match: bool | None = Field(description="None: nothing to compare with.")
     preview: Literal["image", "video", "audio", "pdf", "markdown", "table", "text", "none"]
@@ -643,7 +656,10 @@ class FileNode(Document):
         "table",
         "row",
         "cell",
+        "caption",
         "image",
+        "video",
+        "audio",
         "rule",
     ]
     runs: list[FeedRun]
@@ -652,7 +668,9 @@ class FileNode(Document):
     ordered: bool
     start: int
     header: bool
-    item: str | None
+    columns: int = Field(description="How many of them a cell takes.")
+    rows: int
+    item: str | None = Field(description="Of a picture, a film or a sound.")
     file_url: str | None = None
 
 
@@ -673,6 +691,148 @@ class FilesAbout(Document):
     saved: int
     bytes: int
     differ: int = Field(description="Files whose checksum is not the one of the source.")
+    types: dict[FileType, int] = Field(description="How many files of each type there are.")
+
+
+# --- the posts of a site (FR-VIEW-40, FR-VIEW-41, FR-VIEW-43) ---------------------------
+
+PostKind = Literal["post", "page"]
+TermKind = Literal["category", "tag", "author"]
+
+
+class PostFilter(Body):
+    q: str | None = Field(default=None, max_length=1000, description="As maruvan search has it.")
+    category: str | None = Field(
+        default=None, description="Its id; the categories inside it count too."
+    )
+    tag: str | None = None
+    author: str | None = None
+    since: str | None = Field(default=None, pattern=DAY)
+    until: str | None = Field(default=None, pattern=DAY)
+    oldest: bool = Field(default=False, description="The oldest posts first.")
+
+
+class PostListQuery(PostFilter):
+    kind: PostKind = "post"
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=30, ge=1, le=100)
+
+
+class PostTermsQuery(Body):
+    kind: TermKind
+    q: str | None = Field(default=None, max_length=200, description="Words of the name.")
+    chosen: str | None = Field(default=None, description="One that is wanted in any case.")
+    limit: int = Field(default=200, ge=1, le=500)
+
+
+class PostPlaceQuery(Body):
+    item: str = Field(description="A post, a page, a comment or a medium.")
+
+
+class PostItemQuery(PostFilter):
+    item: str
+
+
+class PostCommentsQuery(Body):
+    item: str
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+class PostsAbout(Document):
+    posts: int
+    pages: int
+    media: int
+    comments: int
+    first_day: str | None
+    last_day: str | None
+    terms: dict[TermKind, int] = Field(description="How many of them have posts.")
+
+
+class PostTerm(Document):
+    id: str
+    name: str
+
+
+class PostTermCount(PostTerm):
+    depth: int = Field(description="How many categories it is in.")
+    posts: int
+
+
+class PostTerms(Document):
+    total: int
+    terms: list[PostTermCount] = Field(
+        description="All of them in their order, or, when there are more than asked for or words "
+        "are given, those with most posts."
+    )
+    chosen: PostTermCount | None
+
+
+class PostTitle(Document):
+    id: str
+    title: str | None
+
+
+class PostPicture(Document):
+    id: str
+    url: str = Field(description="Of the saved file, on an origin of its own.")
+
+
+class PostEntry(Document):
+    id: str
+    kind: PostKind
+    title: str | None
+    title_runs: list[FeedRun] = Field(description="The title with the words that were found.")
+    url: str | None
+    created_at: str | None
+    author: PostTerm | None
+    categories: list[PostTerm]
+    tags: list[PostTerm]
+    summary: list[FeedRun]
+    picture: PostPicture | None
+    comments: int
+    protected: bool = Field(description="Behind a password: its text was not given.")
+    depth: int = Field(description="Of a page: how many pages it is in.")
+    path: list[PostTitle] = Field(description="The pages it is in; in a list, for a search.")
+
+
+class PostList(Document):
+    total: int
+    offset: int
+    posts: list[PostEntry]
+
+
+class PostPlace(Document):
+    kind: Literal["post", "page", "media"]
+    item: str
+    comment: int | None = Field(description="The place of a comment among those of the post.")
+
+
+class PostDetail(PostEntry):
+    edited_at: str | None
+    nodes: list[FileNode]
+    cut: bool = Field(description="Only the beginning of the text is here.")
+    inside: list[PostTitle] = Field(description="The pages right inside this one.")
+    place: int = Field(description="In the list that the filter leaves.")
+    previous: PostTitle | None
+    next: PostTitle | None
+    entity: dict[str, Any] = Field(description="What else the capture knows of it.")
+
+
+class PostComment(Document):
+    id: str
+    author: str | None
+    url: str | None
+    created_at: str | None
+    depth: int
+    answers: str | None = Field(description="Who wrote the comment that it answers.")
+    nodes: list[FileNode]
+
+
+class PostComments(Document):
+    total: int
+    offset: int
+    comments: list[PostComment]
 
 
 # --- projects --------------------------------------------------------------------------

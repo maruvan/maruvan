@@ -52,6 +52,7 @@ from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
 from maruvan_core.viewer import replay_assets
 
 from ..worker import queue_options
+from .blogs import Blogs
 from .detections import Detections
 from .events import Hub, event_document, job_document
 from .failures import ApiError, NotFound, failure_of
@@ -89,6 +90,17 @@ from .models import (
     JobsQuery,
     Language,
     LanguageQuery,
+    PostComments,
+    PostCommentsQuery,
+    PostDetail,
+    PostItemQuery,
+    PostList,
+    PostListQuery,
+    PostPlace,
+    PostPlaceQuery,
+    PostsAbout,
+    PostTerms,
+    PostTermsQuery,
     Preferences,
     PreferencesRequest,
     Problem,
@@ -144,6 +156,7 @@ class Api:
         views: Views,
         feeds: Feeds,
         trees: Trees,
+        blogs: Blogs,
         detections: Detections,
         *,
         workers: int,
@@ -158,6 +171,7 @@ class Api:
         self.views = views
         self.feeds = feeds
         self.trees = trees
+        self.blogs = blogs
         self.detections = detections
         self.workers = workers
         self.worker_running = worker_running
@@ -380,7 +394,7 @@ class Api:
 
     def view(self, capture_id: str, body: ViewRequest) -> View:
         """Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or
-        a tab, or the word that the interface shows it itself, as a feed or as files."""
+        a tab, or the word that the interface shows it itself, as a feed, files or posts."""
         _, folder = self._capture(capture_id)
         return self.views.open(capture_id, folder, body.mode, body.language or self.language)
 
@@ -423,6 +437,31 @@ class Api:
     def file_content(self, capture_id: str, query: FileContentQuery) -> FileContent:
         """The beginning of a text, a Markdown document or a table (FR-VIEW-31)."""
         return self.trees.content(capture_id, query)
+
+    def posts(self, capture_id: str) -> PostsAbout:
+        """How much a capture of a site through its CMS has, and what its posts can be filtered
+        by. Its media are files: /captures/{capture_id}/files."""
+        return self.blogs.about(capture_id)
+
+    def post_terms(self, capture_id: str, query: PostTermsQuery) -> PostTerms:
+        """The categories, the tags or the authors that posts can be filtered by."""
+        return self.blogs.terms(capture_id, query)
+
+    def post_list(self, capture_id: str, query: PostListQuery) -> PostList:
+        """Posts from any place on, or the pages of the site in their order (FR-VIEW-40)."""
+        return self.blogs.page(capture_id, query)
+
+    def post_place(self, capture_id: str, query: PostPlaceQuery) -> PostPlace:
+        """What shows a post, a comment or a medium."""
+        return self.blogs.place(capture_id, query)
+
+    def post_item(self, capture_id: str, query: PostItemQuery) -> PostDetail:
+        """A post or a page with its text (FR-VIEW-41)."""
+        return self.blogs.item(capture_id, query)
+
+    def post_comments(self, capture_id: str, query: PostCommentsQuery) -> PostComments:
+        """The comments of a post, each after the one that it answers."""
+        return self.blogs.comments(capture_id, query)
 
     # --- jobs --------------------------------------------------------------------------
 

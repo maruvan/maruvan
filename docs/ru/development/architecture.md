@@ -129,6 +129,7 @@ flowchart TB
 | `opened.py` | Снимки, открытые в просмотрщике, и сервер их файлов со своим origin ([ADR-0041](../../adr/0041-feed-viewer.md)) |
 | `feeds.py` | Каналы, открытые лентой. Сама лента — в `maruvan_core/feed.py` |
 | `trees.py` | Папки и файлы в файловом менеджере ([ADR-0042](../../adr/0042-file-viewer.md)). Само дерево — в `maruvan_core/files.py`, документ Markdown данными — в `maruvan_core/document.py` |
+| `blogs.py` | Записи и страницы сайта из CMS ([ADR-0043](../../adr/0043-post-viewer.md)). Сами записи — в `maruvan_core/posts.py`, медиатека — в `trees.py` |
 
 Чтобы добавить путь, добавьте его модели, метод `Api` и строку в `ROUTES`. Описание и его
 тесты подхватят его сами. Затем запустите `scripts/gen_api_types.py`: он записывает типы для
