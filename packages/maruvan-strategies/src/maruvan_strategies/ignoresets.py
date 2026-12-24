@@ -121,27 +121,63 @@ class IgnoreRules:
 
     def __init__(self, sets: Iterable[IgnoreSet | str]) -> None:
         self.sets = [load(item) if isinstance(item, str) else item for item in sets]
-        self._compiled: list[tuple[str, re.Pattern[str]]] = []
+        self._compiled: list[tuple[str, re.Pattern[str] | None, re.Pattern[str] | None]] = []
 
     def compile(self, seed_netlocs: Iterable[str]) -> None:
-        """(Re)build the patterns for the given start hosts, e.g. after a seed redirect."""
+        """(Re)build the patterns for the given start hosts, e.g. after a seed redirect.
+
+        Most patterns can match only at the start of a URL. They are kept apart from the
+        rest: a search would try all of them again at every character of every link.
+        """
         hosts = "(?:" + "|".join(re.escape(n) for n in sorted(set(seed_netlocs))) + ")"
-        self._compiled = [
-            (
-                item.id,
-                re.compile("|".join(f"(?:{p.replace(SEED_HOST, hosts)})" for p in item.patterns)),
-            )
-            for item in self.sets
-            if item.patterns
-        ]
+        self._compiled = []
+        for item in self.sets:
+            at_start: list[str] = []
+            anywhere: list[str] = []
+            for pattern in item.patterns:
+                (at_start if _at_start(pattern) else anywhere).append(
+                    f"(?:{pattern.replace(SEED_HOST, hosts)})"
+                )
+            if item.patterns:
+                self._compiled.append((item.id, _any_of(at_start), _any_of(anywhere)))
 
     def match(self, url: str) -> str | None:
         # patterns written for raw URLs (%25252525) and for readable ones (Служебная:)
         decoded = unquote(url) if "%" in url else url
-        for name, pattern in self._compiled:
-            if pattern.search(url) or (decoded is not url and pattern.search(decoded)):
-                return name
+        for name, at_start, anywhere in self._compiled:
+            for text in (url,) if decoded == url else (url, decoded):
+                if (at_start and at_start.match(text)) or (anywhere and anywhere.search(text)):
+                    return name
         return None
+
+
+def _any_of(patterns: list[str]) -> re.Pattern[str] | None:
+    return re.compile("|".join(patterns)) if patterns else None
+
+
+def _at_start(pattern: str) -> bool:
+    """The pattern matches only at the start: it begins with ``^`` and has no ``|`` outside
+    of its groups, because ``^a|b`` finds ``b`` anywhere."""
+    if not pattern.startswith("^"):
+        return False
+    depth, i = 0, 1
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "\\":
+            i += 1
+        elif char == "[":
+            i += 2 if pattern.startswith("^", i + 1) else 1
+            i += pattern.startswith("]", i)  # a "]" that comes first belongs to the set
+            while i < len(pattern) and pattern[i] != "]":
+                i += 2 if pattern[i] == "\\" else 1
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "|" and depth == 0:
+            return False
+        i += 1
+    return True
 
 
 __all__ = [

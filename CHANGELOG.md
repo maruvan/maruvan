@@ -41,6 +41,9 @@ with one version.
 
 ### Fixed
 
+- `web.site.http` kept a processor core busy with links it knew: every link of every page, menus
+  included, went through all ignore patterns again. A link that the crawl knows is not checked again,
+  and a new one takes a fifth of the time. What is saved and what is skipped stays the same.
 - `maruvan view`: a link that opens in another frame of a saved site, such as from a table of
   contents to the text beside it, did nothing. It opens in that frame now, and a link to a new
   window opens in place of the page (FR-VIEW-10).

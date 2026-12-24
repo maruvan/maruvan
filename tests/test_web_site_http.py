@@ -7,6 +7,7 @@ import re
 import socket
 import ssl
 import threading
+from collections import Counter
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +21,7 @@ from jsonschema import Draft202012Validator
 from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
+from crawl_site import CrawlSite
 from http_server import Handler, serve
 from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
@@ -308,6 +310,27 @@ def test_fr_crw_04_ignore_sets(rules_capture: Path, base_url: str) -> None:
     assert not [url for url in seen if "?C=" in url]
     assert not [url for url in seen if "wp-login" in url]
     assert {"ignore:nosortedindex", "ignore:global"} <= skipped_reasons(rules_capture)
+
+
+def test_fr_crw_04_a_known_link_is_not_checked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every page repeats the menu of its site: its links cost the checks once."""
+    from maruvan_strategies.ignoresets import IgnoreRules
+
+    asked: list[str] = []
+    match = IgnoreRules.match
+
+    def counted(self: IgnoreRules, url: str) -> str | None:
+        asked.append(url)
+        return match(self, url)
+
+    monkeypatch.setattr(IgnoreRules, "match", counted)
+    with CrawlSite(2, 4, 4) as site:
+        result = run(project(tmp_path, f"{site.url}/", RULES), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir
+    assert len(asked) > 20
+    assert [url for url, times in Counter(asked).items() if times > 1] == []
 
 
 def test_fr_crw_04_ignore_sets_can_be_turned_off(tmp_path: Path, base_url: str) -> None:
