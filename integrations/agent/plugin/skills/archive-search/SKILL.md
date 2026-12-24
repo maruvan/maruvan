@@ -46,6 +46,8 @@ stop.
    - `index.busy` true: another process was updating the search index, so the newest
      captures may be missing; a later search sees them.
    - The first search after a large capture takes longer: the server indexes it first.
+   - `index.unread_documents` above 0: so many saved PDF and office files are found by name
+     only. Say so when the user looks for something in documents; the next search has read more.
 3. **Show the results**, the best first: the title, the project, the date (`created_at`),
    the `url` of the original, and the snippet with its `**` marks, one result per item.
    Give the `total`. When there are many, call `search` with `facets` true and say how they
@@ -57,7 +59,9 @@ stop.
    answers the question: `get_entity` with its `entity_id` and its `capture_id` as
    `capture`. The text is in `untrusted["entity.text"]`; when `part.next_offset` is set,
    call `get_entity` again with `offset` set to it for the next piece. A page saved
-   without plain text has its content in `part` `content_html`. `truncated` names fields
+   without plain text has its content in `part` `content_html`. A saved PDF, DOCX, ODT or text file
+   has it in `part` `document`: pass the `page` of the result too, and name the page in the
+   answer. `truncated` names fields
    that were too long to send whole. Quote briefly or
    summarize, and give the `url` of the original and the capture id, so that the user can
    find it again.

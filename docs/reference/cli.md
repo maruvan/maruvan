@@ -1175,6 +1175,30 @@ Words match in their other forms: Russian and English words are reduced to their
 within the title, the text or the author's name.
 The title weighs more than the text; the author's name is searched too.
 
+### Text of documents
+
+**Planned (0.4):** in the development version.
+
+Saved PDF, DOCX, ODT, text and Markdown files are found by what is in them, not only by their names.
+A result in a PDF has the page with the most of the words: `page` in `--json`, `page 12` in the
+terminal.
+
+- A new capture is found at once by the names of its files. Their text comes after that: every search
+  reads new documents for up to 10 seconds and says how many are left (`index.unread_documents`).
+  [`maruvan reindex`](#maruvan-reindex) reads all of them, and so does `maruvan serve` while it runs.
+  A PDF takes about a second for 90 pages.
+- A file that is in many captures is read once.
+- Up to 5 million characters of a document are searched, about 2,000 pages. A PDF gets a minute of
+  processor time: a very long one is searched up to the page that was reached.
+- A scan has no text, because nothing is recognized in pictures. A document with a password is not
+  read either. Both are found by name.
+- Not read: tables, slides, logs and programs, files that a capture keeps only in WARC
+  (`payload_policy: warc-only`), and the PDF and office files of a crawled website, which are
+  not in the search at all.
+
+Documents come from other people, so they are read in a process of their own with limits of time and
+memory, and without the passwords of the environment.
+
 ### Fields of a query
 
 **Planned (0.4):** in the development version.
@@ -1204,13 +1228,14 @@ are.
 
 Each result is one entity of a project, from the latest capture whose version of it
 matches: `entity_id`, `capture_id`, `kind`, `platform`, `url`, `created_at`, `collection`,
-`project`, `captures` (how many captures hold a matching version), `title`, `author` and a
-`snippet` with the matches marked `**`. `index` tells what the update of the index did:
+`project`, `captures` (how many captures hold a matching version), `title`, `author`, a
+`snippet` with the matches marked `**`, and `page` (planned, 0.4), the page of a PDF or
+`null`. `index` tells what the update of the index did:
 `captures` indexed in all, `added`, `removed`, `entities` added, `busy` (another process
 was updating the index, so this search used it as it was) and `errors` (captures whose
 entities file could not be read: a damaged file is reported once, a capture that could not
 be read for another reason, such as a network drive or a lock, is tried again by the next
-search). Exit code 2 for an empty query, a query of excluded
+search) and `unread_documents` (planned, 0.4). Exit code 2 for an empty query, a query of excluded
 words only, an unknown kind, a project or capture that is not found, or a storage folder
 that does not exist (the command never creates one).
 
@@ -1232,6 +1257,10 @@ needed: use it when the catalog or the results seem wrong, after a capture was c
 hand (its `maruvan.json` kept its time) or to read again captures whose damaged entities
 file was fixed. The captures are not changed.
 
+It also reads all [documents](#text-of-documents) that no search has read yet, and tries those again that
+could not be read (planned, 0.4). In a storage with many books this takes long. Ctrl+C is safe: what
+was read stays.
+
 ```bash
 maruvan reindex
 maruvan reindex --search-only --json
@@ -1241,7 +1270,7 @@ maruvan reindex --search-only --json
 |---|---|
 | `--search-only` | Only the search index, not the catalog |
 | `--storage DIR` | The storage |
-| `--json` | `exit_code`; `catalog`: its `path`, `projects`, `captures` and `errors` (folders it could not read, each with `path` and `error`); `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search) |
+| `--json` | `exit_code`; `catalog`: its `path`, `projects`, `captures` and `errors` (folders it could not read, each with `path` and `error`); `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search), and `documents` (planned, 0.4): how many are `read`, `empty` (no text, such as a scan), `failed` and `unread` |
 
 The index in use is rebuilt in place: the one in the `search/` folder of the storage, or
 its copy in the user cache for a storage that cannot be written. The rebuild is one

@@ -10,12 +10,15 @@ export function Preview({
   url,
   name,
   kind,
+  page = null,
   children,
 }: {
   /** Of the server that has only files. */
   url: string;
   name: string;
   kind: string;
+  /** Where to open a PDF. */
+  page?: string | null;
   /** What shows a text, a document or a table, which come as data. */
   children: ReactNode;
 }) {
@@ -24,6 +27,7 @@ export function Preview({
   const nothing = <p className="muted">{t("files.no_preview")}</p>;
   if (broken) return nothing;
   const fail = () => setBroken(true);
+  const at = page && /^\d+$/.test(page) ? `page=${page}&` : "";
   switch (kind) {
     case "image":
       return (
@@ -40,7 +44,7 @@ export function Preview({
     case "pdf":
       // the viewer of the browser; it runs apart from this page
       if (!navigator.pdfViewerEnabled) return nothing;
-      return <iframe src={`${url}#navpanes=0`} title={name} />;
+      return <iframe src={`${url}#${at}navpanes=0`} title={name} />;
     case "none":
       return nothing;
     default:

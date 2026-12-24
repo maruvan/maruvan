@@ -10,11 +10,13 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 
 from browser_fixture import browser_available
+from channel_fixture import write_capture
+from documents_fixture import document, pdf
 from library_fixture import CHANNEL, write_library
 from maruvan_cli.serve import Interface
 from maruvan_core.viewer import replay_assets
@@ -44,6 +46,7 @@ def find(page: Any, interface: Interface) -> Callable[..., Any]:
         page.goto(f"{interface.server.origin}/search?{urlencode({'q': q, **more})}")
         expect(page.get_by_text(re.compile("results?$|Nothing was found"))).to_be_visible()
         expect(page.get_by_text(re.compile("not in the search yet"))).to_have_count(0)
+        expect(page.get_by_text(re.compile("is still reading"))).to_have_count(0)
         return page
 
     return search
@@ -82,6 +85,56 @@ def test_fr_srch_05_a_message_and_a_file(find: Any) -> None:
     name = page.locator(".results > li h2 a").first.inner_text()
     page.locator(".results > li h2 a").first.click()
     expect(page.get_by_role("heading", name=name)).to_be_visible()
+
+
+def test_fr_srch_05_a_pdf_opens_at_the_page(page: Any, interface: Interface, find: Any) -> None:
+    from playwright.sync_api import expect
+
+    documents = {
+        "charter.pdf": pdf("The charter", "Of the keepers", "The dues of a keeper"),
+        "rules.txt": b"Rules of the harbour",
+    }
+    write_capture(
+        interface.root,
+        {f"data/files/{name}": data for name, data in documents.items()},
+        [document(name, data, id=f"ent_{name[:5]}") for name, data in documents.items()],
+        url="https://cloud.example.org/s/papers",
+        resource_type="cloud.nextcloud",
+        strategy="cloud.nextcloud.public",
+        name="papers",
+        number=15,
+    )
+    interface.searches.look()
+    find("charter")
+    row = page.locator(".results > li")
+    expect(row).to_have_count(1)
+    find("dues")
+    expect(row).to_contain_text("page 3")
+    expect(row.locator("mark")).to_have_text("dues")
+    row.get_by_role("link", name="charter.pdf").click()
+    expect(page.get_by_role("heading", name="charter.pdf")).to_be_visible()
+    assert parse_qs(urlsplit(page.url).query)["page"] == ["3"]
+    frame = page.locator(".one-file iframe")
+    if page.evaluate("navigator.pdfViewerEnabled"):
+        assert "#page=3&" in str(frame.get_attribute("src"))
+    # the next file of the folder has no such page
+    page.get_by_role("link", name="Next").click()
+    expect(page.get_by_role("heading", name="rules.txt")).to_be_visible()
+    assert "page=" not in page.url
+
+
+def test_the_search_says_that_documents_are_not_read_yet(
+    page: Any, interface: Interface, find: Any
+) -> None:
+    from playwright.sync_api import expect
+
+    find("storm")
+    note = page.get_by_text("Maruvan is still reading 2 documents")
+    expect(note).to_have_count(0)
+    interface.hub.emit("search.updated", {"pending": 0, "unread_documents": 2, "ready": False})
+    expect(note).to_be_visible()
+    interface.hub.emit("search.updated", {"pending": 0, "unread_documents": 0, "ready": True})
+    expect(note).to_have_count(0)
 
 
 def test_fr_srch_05_an_entity_of_the_plain_pages(find: Any) -> None:

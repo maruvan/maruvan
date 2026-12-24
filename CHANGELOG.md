@@ -40,6 +40,13 @@ with one version.
   kind, type of file, collection, project, platform, author and year, a period and three orders. A
   result opens where it belongs: a message in the feed, a post in the blog, a file in its folder, a
   page in the copy of the site. The index follows the captures while the interface is open.
+- **Search in the text of documents** (FR-SRCH-02, ADR-0046): saved PDF, DOCX, ODT, TXT and Markdown files
+  are found by what is in them, in the interface, in `maruvan search` and by agents. A result in a PDF
+  names the page, and the interface opens it there. A new file is found by its name at once and by
+  its text when it is read: during a search, by `maruvan reindex`, or while `maruvan serve` runs.
+  Documents are read in a process of their own with limits of time and memory. The MCP tool
+  `get_entity` reads one with `part: document`. Scans have no text, and the PDF files of
+  websites are not searched yet. New dependency: `pypdf`.
 - **`Ctrl/Cmd+K`** on any screen: paste a link to save it, type words to find them, or open a project
   by its title (FR-UI-12).
 - `maruvan search` and the MCP tool `search`: the fields `author:`, `site:` and `type:` in a query
@@ -56,6 +63,9 @@ with one version.
 
 ### Fixed
 
+- Two processes that opened a new storage at the same moment, such as `maruvan worker` and a command,
+  could get `database is locked` at once: one of them then had no search or did not record its
+  job.
 - `web.site.http` kept a processor core busy with links it knew: every link of every page, menus
   included, went through all ignore patterns again. A link that the crawl knows is not checked again,
   and a new one takes a fifth of the time. What is saved and what is skipped stays the same.

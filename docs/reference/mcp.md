@@ -263,19 +263,26 @@ first page: when a capture of the searched project, collection or storage was ad
 removed meanwhile, or the index was rebuilt (`maruvan reindex`), the call fails with exit
 code 2, and the search starts again without `cursor`.
 
+**Planned (0.4):** a saved PDF, DOCX, ODT, text or Markdown file is found by
+[what is in it](cli.md#text-of-documents) too. The result of a PDF has its `page`, and
+`index.unread_documents` counts the files that the search knew by name only.
+
 `get_entity` reads one entity from its package, not from the index:
 
 | Argument | Meaning |
 |---|---|
 | `entity_id` | The `entity_id` of a search result |
 | `capture` | Its `capture_id` (or a capture path). Without it, the search index finds the latest capture that holds the entity |
-| `part` | `text` (default), `content_html` or `extra` as JSON |
+| `part` | `text` (default), `content_html`, `extra` as JSON, or `document` (planned, 0.4): the text of the saved file, with a form feed between the pages of a PDF |
+| `page` | With `part: document`, the page of a PDF to begin at, in place of `offset` (planned, 0.4) |
 | `offset`, `max_chars` | The piece of the part: from `offset`, up to `max_chars` characters (20,000 by default, at most 50,000) |
 
 The result has `capture` (id, project, path), `entity` with the fields that Maruvan sets
 (`id`, `kind`, `platform`, `content_hash`, the size and SHA-256 of `file`, the
 `capture_id` of `raw_ref` and a locator of the form `line:N`, `offset:N` or a WARC record
-id, the `entity_id` of the `author` and the like), `sizes` of the three parts, and `part`
+id, the `entity_id` of the `author` and the like), `document` for a file whose text is searched
+(planned, 0.4), with its `state`: `read`, `empty` (no text, such as a scan), `failed` or `unread`
+until `part: document` asks for it, `sizes` of the parts, and `part`
 with `offset`, `length`, `total` and `next_offset`, where the next piece starts (null at
 the end). `created_at`, `edited_at` and `lang` are in `entity` when they have the form of
 a date and of a language tag (`ru`, `en-US`, `zh-Hant-TW`), and under `untrusted`
@@ -283,7 +290,8 @@ otherwise. The piece, the link, the `native_id` (for a web page, its address), t
 the author's name and `native_id`, the path and MIME type of the file, the artifact and
 other locators of `raw_ref` (a path in an export, a key of a mailbox), the attachments,
 the metrics and an `extra` of up to 4,000 characters are under `untrusted`
-(`entity.text`, `entity.url`, `entity.native_id`, `entity.file`, `entity.raw_ref`).
+(`entity.text`, `entity.document`, `entity.url`, `entity.native_id`, `entity.file`,
+`entity.raw_ref`).
 
 The result stays under the size limit of the server (100,000 characters of JSON). A title,
 link or author field longer than 2,000 characters is cut; attachments come while they fit

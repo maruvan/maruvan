@@ -62,6 +62,7 @@ pydantic                   MIT
 pydantic-core              MIT
 pygments                   BSD-2-Clause
 pyjwt                      MIT                         mcp
+pypdf                      BSD-3-Clause
 python-multipart           Apache-2.0                  mcp
 pywin32                    PSF-2.0                     mcp, Windows
 pywin32-ctypes             BSD-3-Clause                Windows

@@ -42,9 +42,9 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (предупреждения о персональных данных) |
 | `maruvan view TARGET --json` | Одна строка, когда просмотр готов: `url`, `capture`, `mode` (`replay` или `static`), `opened`, `pid`. Дальше команда работает до SIGINT или SIGTERM |
 | `maruvan serve --json` | Одна строка, когда сервер готов: `url`, `storage`, `opened`, `pid`. Дальше команда работает до SIGINT или SIGTERM. Её API внутренний до версии 1.0 и может измениться в любой версии |
-| `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet` и другие), `next_cursor`, `index`; с `--facets` (запланировано, 0.4) — `facets`: у каждого имени `total` и `values` (`value`, `count`) |
+| `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet`, `page` и другие), `next_cursor`, `index`; с `--facets` (запланировано, 0.4) — `facets`: у каждого имени `total` и `values` (`value`, `count`) |
 | `maruvan annotations list --json` | `annotations`: `id`, `target`, `text`, `tags`, `author`, `created_at`, `updated_at`, `in_storage`. Файл `annotations export` следует схеме `annotations` |
-| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors` |
+| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors`, `documents` (запланировано, 0.4) |
 | `maruvan tools status --json` | Внешние инструменты с их статусом, версией и стратегиями, которые их используют |
 
 С `--json` команда `maruvan run` ничего не пишет в stderr, если не задан `--progress` или

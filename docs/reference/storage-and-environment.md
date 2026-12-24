@@ -121,7 +121,9 @@ The content of a finished capture is described in
 `index.sqlite`, a SQLite database with full-text search. It is made from the
 captures, so deleting it loses nothing; the next search builds it again. Each search adds
 captures finished since the last one and drops deleted ones; while `maruvan serve` runs, it does
-this after every capture (planned, 0.4). A new release may change the format of the index: the first
+this after every capture (planned, 0.4). The index also has the text of saved
+[documents](cli.md#text-of-documents) (planned, 0.4), so it grows with them: 60 books of 600 pages take
+about 150 MB. A new release may change the format of the index: the first
 search after the update then builds it once more. A damaged index is built again too, as is one whose full-text table this SQLite cannot open (made by a newer
 SQLite), and [`maruvan reindex`](cli.md#maruvan-reindex) builds it again on request. When the storage cannot be written (an archive on a read-only disk or share),
 an index already in it still serves searches as it is; once it would have to change, or

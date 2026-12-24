@@ -36,6 +36,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult
 from typer.testing import CliRunner
 
+from documents_fixture import pdf, with_documents
 from http_server import FILE_BODY, Handler, RangeRule, serve
 from maruvan_cli.app import app
 from maruvan_cli.console import human_bytes
@@ -699,6 +700,52 @@ def test_search_and_get_entity(tmp_path: Path, mode: str) -> None:
         assert html["untrusted"]["entity.content_html"].startswith("<p>Маяк")
         assert json.loads(extra["untrusted"]["entity.extra"]) == {"views": 5}
         assert missing["exit_code"] == past["exit_code"] == bad["exit_code"] == ExitCode.USAGE
+
+    anyio.run(scenario)
+
+
+def test_fr_srch_02_an_agent_reads_a_saved_document(tmp_path: Path) -> None:
+    """What is in a PDF is found, and read from the page of the result (FR-AGT-24: it is the
+    word of the source, so it comes under `untrusted`)."""
+    path = with_documents(
+        tmp_path / "storage",
+        "papers",
+        {
+            "charter.pdf": pdf("The charter", "Of the keepers", "The dues of a keeper"),
+            "scan.pdf": pdf(""),
+        },
+    )
+    ids = entity_ids(path)
+
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path, read_only=True))) as c:
+            before = await call(c, "get_entity", entity_id=ids["charter.pdf"])
+            found = await call(c, "search", query="dues")
+            (hit,) = found["results"]
+            piece = await call(
+                c,
+                "get_entity",
+                entity_id=hit["entity_id"],
+                capture=hit["capture_id"],
+                part="document",
+                page=hit["page"],
+            )
+            whole = await call(c, "get_entity", entity_id=ids["charter.pdf"], part="document")
+            scan = await call(c, "get_entity", entity_id=ids["scan.pdf"], part="document")
+            far = await failing(
+                c, "get_entity", entity_id=ids["charter.pdf"], part="document", page=4
+            )
+            wrong = await failing(c, "get_entity", entity_id=ids["charter.pdf"], page=2)
+
+        assert before["document"] == {"state": "unread"} and before["sizes"]["document"] == 0
+        assert hit["page"] == 3 and found["index"]["unread_documents"] == 0
+        assert found["untrusted"]["results[0].snippet"] == "The **dues** of a keeper"
+        assert piece["untrusted"]["entity.document"] == "The dues of a keeper"
+        text = "The charter\fOf the keepers\fThe dues of a keeper"
+        assert whole["untrusted"]["entity.document"] == text
+        assert whole["document"] == {"state": "read"} and whole["sizes"]["document"] == len(text)
+        assert scan["document"] == {"state": "empty"} and scan["part"]["total"] == 0
+        assert far["exit_code"] == wrong["exit_code"] == ExitCode.USAGE
 
     anyio.run(scenario)
 

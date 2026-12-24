@@ -117,7 +117,7 @@ function Found({ words }: { words: SearchWords }) {
       </div>
     );
   }
-  const pending = coming ?? first.pending;
+  const pending = coming ?? { captures: first.pending, documents: first.unread_documents };
   const results = list.data?.pages.flatMap((page) => page.results) ?? [];
   const narrowed = FILTERS.some((name) => words[name]);
   return (
@@ -132,9 +132,14 @@ function Found({ words }: { words: SearchWords }) {
           </p>
           {first.total > 1 && <Order words={words} />}
         </div>
-        {pending > 0 && (
+        {pending.captures > 0 && (
           <p className="note" role="status">
-            {t("search.pending", { count: pending })}
+            {t("search.pending", { count: pending.captures })}
+          </p>
+        )}
+        {pending.documents > 0 && (
+          <p className="note" role="status">
+            {t("search.unread", { count: pending.documents })}
           </p>
         )}
         <ol className="results">
@@ -183,7 +188,7 @@ function Order({ words }: { words: SearchWords }) {
 // --- one result ---------------------------------------------------------------------------
 
 function Result({ result }: { result: SearchResult }) {
-  const { t, named, date } = useText();
+  const { t, named, date, number } = useText();
   const kind = result.type ? named("file_type", result.type) : named("kind", result.kind);
   const about: ReactNode[] = [
     result.title_runs.length > 0 && kind,
@@ -193,10 +198,12 @@ function Result({ result }: { result: SearchResult }) {
         {date(result.created_at)}
       </time>
     ),
+    result.page && t("search.page", { page: number(result.page) }),
     result.captures > 1 && t("search.captures", { count: result.captures }),
   ].filter(Boolean);
   const title = result.title_runs.length > 0 ? <Runs runs={result.title_runs} /> : kind;
   const place = new URLSearchParams({ capture: result.capture_id, item: result.entity_id });
+  if (result.page) place.set("page", String(result.page));
   return (
     <li>
       <h2>

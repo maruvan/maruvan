@@ -181,8 +181,8 @@ A WARC file of 200 MB opens in about two seconds. The search goes through one fi
 
 **Planned (0.4):** in the development version. In 0.3 only the command `maruvan search` does it.
 
-**Search** looks in posts, messages, pages, comments and the names of files of all captures. Type
-the words and press Enter.
+**Search** looks in posts, messages, pages, comments and files of all captures: the names of all files,
+and the text of PDF, DOCX, ODT, TXT and Markdown. Type the words and press Enter.
 
 - All the words must be there, in any of their forms: `lighthouses` finds `lighthouse`.
   `"A phrase"` finds the words as they are written, `-word` leaves out, `one OR another` finds
@@ -193,13 +193,16 @@ the words and press Enter.
   project, platform, author and year. A click keeps only them, a second click takes the filter
   out. **Period** takes any two days.
 - A result opens where it belongs: a message in the feed, a post in the blog, a file in its folder, a
-  page in the copy of the site. **Back** returns to the results.
+  page in the copy of the site. A PDF opens at the page that was found. **Back** returns to the
+  results.
 - The address of the page has the words and the filters, so a search can be bookmarked while
   `maruvan serve` runs.
 
 A new capture gets into the search by itself, a large one a little later. Until then the page
-says how many captures are missing. The text of PDF and office documents is not searched yet: such a
-file is found by its name and type.
+says how many captures are missing. Documents take longer, about a second for 90 pages: a file is found
+by its name at once and by its text when Maruvan has read it. The page says how many are left.
+Scans have no text and stay found by name. The PDF files of a website are not in the search yet;
+[what else is not read](../reference/cli.md#text-of-documents).
 
 **Ctrl+K** (**⌘K** on a Mac) on any screen opens **Add or find**: paste a link to save it, type words to
 find them, or begin the title of a project to open it.

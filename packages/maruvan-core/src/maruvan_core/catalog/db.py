@@ -27,6 +27,7 @@ from sqlalchemy.exc import DatabaseError, DBAPIError, IntegrityError
 from sqlalchemy.pool import NullPool
 
 from ..errors import Unavailable, UsageError
+from ..wal import use_wal
 from .backup import backup_if_due, restore_latest
 
 CATALOG_FILE = "maruvan.db"
@@ -234,9 +235,9 @@ def _engine(path: Path) -> Engine:
     def _connect(dbapi_connection: Any, record: Any) -> None:
         # SQLAlchemy, not the driver, starts transactions (and DDL runs inside them)
         dbapi_connection.isolation_level = None
+        use_wal(dbapi_connection, BUSY_TIMEOUT)
         cursor = dbapi_connection.cursor()
         try:
-            cursor.execute("PRAGMA journal_mode = WAL")
             cursor.execute("PRAGMA synchronous = NORMAL")
             cursor.execute("PRAGMA foreign_keys = ON")
         finally:

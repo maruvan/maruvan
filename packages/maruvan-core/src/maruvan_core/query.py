@@ -192,6 +192,15 @@ def _field(name: str, value: str, quoted: bool) -> str:
 
 
 @dataclass(frozen=True)
+class Wanted:
+    """One word of a query with its stem, or one phrase as :func:`tokens` gives its words."""
+
+    forms: tuple[str, ...]
+    prefix: bool = False
+    phrase: bool = False
+
+
+@dataclass(frozen=True)
 class Query:
     """A parsed query: the FTS5 expression and the words to highlight in snippets."""
 
@@ -199,6 +208,8 @@ class Query:
     match: str
     words: frozenset[str] = frozenset()
     prefixes: tuple[str, ...] = ()
+    wanted: tuple[Wanted, ...] = ()
+    """The same words and phrases one by one, for :func:`best_part`."""
 
     @property
     def ranked(self) -> bool:
@@ -215,6 +226,7 @@ def parse_query(text: str) -> Query:
     negative: list[str] = []
     words: set[str] = set()
     prefixes: list[str] = []
+    wanted: list[Wanted] = []
     join = False
     count = 0
     for found in _QUERY.finditer(text):
@@ -236,17 +248,20 @@ def parse_query(text: str) -> Query:
             if not parts:
                 continue
             prefix = phrase is None and word.endswith("*")
-            if phrase is not None or len(parts) > 1:
+            exact = phrase is not None or len(parts) > 1
+            forms = [" ".join(parts)] if exact else sorted({parts[0], stem(parts[0])})
+            if exact:
                 # a phrase, or a word with punctuation inside ("e-mail"): the exact words in order
-                clause = f'exact : "{" ".join(parts)}"' + (" *" if prefix else "")
+                clause = f'exact : "{forms[0]}"' + (" *" if prefix else "")
                 highlight = set(parts)
                 starts = [parts[-1]] if prefix else []
             else:
-                forms = sorted({parts[0], stem(parts[0])})
                 star = " *" if prefix else ""
                 clause = "{title body} : (" + " OR ".join(f'"{f}"{star}' for f in forms) + ")"
                 highlight = set() if prefix else set(forms)
                 starts = forms if prefix else []
+            if not sign:
+                wanted.append(Wanted(tuple(forms), prefix, exact))
         count += 1
         if count > MAX_TERMS:
             raise UsageError(f"the query has more than {MAX_TERMS} words and phrases")
@@ -269,7 +284,7 @@ def parse_query(text: str) -> Query:
     match = " AND ".join(g[0] if len(g) == 1 else "(" + " OR ".join(g) + ")" for g in groups)
     for clause in negative:
         match = f"({match}) NOT {clause}"
-    return Query(text, match, frozenset(words), tuple(prefixes))
+    return Query(text, match, frozenset(words), tuple(prefixes), tuple(wanted))
 
 
 # --- the words of a query in a text -------------------------------------------------------
@@ -321,6 +336,34 @@ def places(text: str, query: Query) -> Iterator[tuple[int, int]]:
             yield found.span()
 
 
+def best_part(parts: list[str], query: Query) -> int | None:
+    """Which part of a long text has the most of what a query looks for, the first of equals.
+    ``None``: no part has any of it."""
+    candidates, matches = _matcher(query)
+    phrases = any(one.phrase for one in query.wanted)
+    best, most = None, -1
+    for number, part in enumerate(parts):
+        words = {normalize(m.group()) for m in candidates.finditer(part) if matches(m.group())}
+        if not words:
+            continue
+        words |= {stem(word) for word in words}
+        text = f" {' '.join(tokens(part))} " if phrases else ""
+        score = sum(_is_there(one, words, text) for one in query.wanted)
+        if score > most:
+            best, most = number, score
+        if score == len(query.wanted):
+            break
+    return best
+
+
+def _is_there(one: Wanted, words: set[str], text: str) -> bool:
+    if one.phrase:
+        return f" {one.forms[0]}{'' if one.prefix else ' '}" in text
+    if one.prefix:
+        return any(word.startswith(one.forms) for word in words)
+    return not words.isdisjoint(one.forms)
+
+
 @lru_cache(maxsize=8)
 def _matcher(query: Query) -> tuple[re.Pattern[str], Callable[[str], bool]]:
     """The words of a text that may match, and whether one does, remembered for the words
@@ -359,6 +402,7 @@ def _matcher(query: Query) -> tuple[re.Pattern[str], Callable[[str], bool]]:
 
 __all__ = [
     "Query",
+    "best_part",
     "clean",
     "entity_kinds",
     "excerpt",

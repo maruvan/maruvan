@@ -23,6 +23,47 @@ def available_memory() -> int | None:
     return None
 
 
+def peak_memory() -> int:
+    """The most memory that this process had at once, in bytes; 0 where it is unknown."""
+    if sys.platform == "win32":
+        return _windows_peak()
+    status = Path("/proc/self/status")
+    if status.exists():
+        # not ru_maxrss: in Linux it begins with the memory of the process that started this one
+        for line in status.read_text(encoding="ascii", errors="replace").splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1]) * 1024
+    import resource
+
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak if sys.platform == "darwin" else peak * 1024
+
+
+def _windows_peak() -> int:
+    class Counters(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_ulong),
+            ("PageFaultCount", ctypes.c_ulong),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    counters = Counters()
+    counters.cb = ctypes.sizeof(Counters)
+    kernel = getattr(ctypes, "windll").kernel32  # noqa: B009 (mypy knows it only on Windows)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    this = ctypes.c_void_p(kernel.GetCurrentProcess())
+    if not kernel.K32GetProcessMemoryInfo(this, ctypes.byref(counters), counters.cb):
+        return 0
+    return int(counters.PeakPagefileUsage)
+
+
 def _windows_available() -> int | None:
     class MemoryStatus(ctypes.Structure):
         _fields_ = [

@@ -68,11 +68,12 @@ flowchart TB
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: нормализатор строит сущности заново из исходного слоя (`CaptureReader`), они лежат рядом с пакетом с прежними идентификаторами; все читают их через `rebuilt.entities_path` ([ADR-0036](../../adr/0036-normalizers.md)) |
 | `warcindex.py` | `WarcIndex`: записи WARC законченного снимка по адресу, для нормализаторов |
 | `search.py`, `query.py` | Поисковый индекс `<хранилище>/search/index.sqlite` (SQLite FTS5): смысл запроса, фильтры, фасеты, результаты ([ADR-0030](../../adr/0030-search-index-fts5.md), [ADR-0045](../../adr/0045-search-everywhere.md)). `file_types.py` говорит, что такое файл для человека |
+| `doctext.py` | Текст сохранённых документов для поиска: PDF через `pypdf`, DOCX, ODT и простой текст, в отдельном процессе с пределами времени и памяти ([ADR-0046](../../adr/0046-text-of-documents.md)) |
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |
 | `crawlstate.py` | Чтение очереди обхода идущего или прерванного снимка (`maruvan captures queue`) |
 | `exitcodes.py`, `errors.py` | `ExitCode` и исключения, которые в него переводятся (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`) |
-| `ids.py`, `units.py`, `system.py` | ULID с префиксами, размеры и длительности, свободная память машины |
+| `ids.py`, `units.py`, `system.py`, `wal.py` | ULID с префиксами, размеры и длительности, память машины и процесса, журнал упреждающей записи общих файлов SQLite |
 
 ## Ход запуска
 
@@ -132,7 +133,7 @@ flowchart TB
 | `trees.py` | Папки и файлы в файловом менеджере ([ADR-0042](../../adr/0042-file-viewer.md)). Само дерево — в `maruvan_core/files.py`, документ Markdown данными — в `maruvan_core/document.py` |
 | `blogs.py` | Записи и страницы сайта из CMS ([ADR-0043](../../adr/0043-post-viewer.md)). Сами записи — в `maruvan_core/posts.py`, медиатека — в `trees.py` |
 | `packages.py` | Файлы пакета, журнал задания и записи файлов WARC ([ADR-0044](../../adr/0044-package-inspector.md)). Файлы — в `maruvan_core/package_files.py`, записи — в `maruvan_core/records.py` |
-| `searches.py` | Поиск по всему хранилищу и поток, который обновляет его индекс ([ADR-0045](../../adr/0045-search-everywhere.md)) |
+| `searches.py` | Поиск по всему хранилищу и поток, который обновляет его индекс и читает документы ([ADR-0045](../../adr/0045-search-everywhere.md), [ADR-0046](../../adr/0046-text-of-documents.md)) |
 
 Чтобы добавить путь, добавьте его модели, метод `Api` и строку в `ROUTES`. Описание и его
 тесты подхватят его сами. Затем запустите `scripts/gen_api_types.py`: он записывает типы для

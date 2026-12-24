@@ -6,6 +6,10 @@ result (FR-SRCH-02, FR-SRCH-04, FR-SRCH-05, FR-SRCH-06, ADR-0045)."""
 from __future__ import annotations
 
 import http.client
+import subprocess
+import sys
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -13,8 +17,10 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import pytest
 
+from documents_fixture import pdf, with_documents
 from library_fixture import BLOG, CHANNEL, FOLDER, PAGE, PAGES, write_library
 from maruvan_cli.serve import Interface
+from maruvan_core import doctext
 from maruvan_core.package import delete_tree
 from maruvan_core.search import SearchIndex, update
 from maruvan_core.storage import Storage
@@ -37,7 +43,11 @@ def find(interface: Interface, q: str, **more: Any) -> dict[str, Any]:
 
 
 def ready(interface: Interface) -> None:
-    wait_for(lambda: find(interface, "lighthouse")["pending"] == 0, "the index")
+    def done() -> bool:
+        document = find(interface, "lighthouse")
+        return not document["pending"] and not document["unread_documents"]
+
+    wait_for(done, "the index")
 
 
 def open_at(interface: Interface, capture_id: str, item: str, **more: Any) -> dict[str, Any]:
@@ -132,10 +142,50 @@ def test_fr_srch_06_the_index_follows_the_captures(interface: Interface, website
     assert find(interface, "keeper site:127.0.0.1")["total"] == 0
     events = Events(interface)
     job = save(interface, website)
-    assert events.wait("search.updated", pending=0)
+    assert events.wait("search.updated", pending=1)
+    wait_for(lambda: find(interface, "keeper site:127.0.0.1")["total"], "the new capture")
     found = find(interface, "keeper site:127.0.0.1")
     assert found["pending"] == 0
     assert {one["capture_id"] for one in found["results"]} == {job["capture_id"]}
+
+
+def test_fr_srch_02_documents_are_read_in_the_background(interface: Interface) -> None:
+    ready(interface)
+    events = Events(interface)
+    documents = {"charter.pdf": pdf("The charter", "The dues of a keeper"), "scan.pdf": pdf("")}
+    with_documents(interface.root, "papers", documents)
+    interface.searches.look()
+
+    assert events.wait("search.updated", pending=0, unread_documents=2, ready=True)
+    assert events.wait("search.updated", pending=0, unread_documents=0, ready=True)
+    document = find(interface, "dues")
+    (found,) = document["results"]
+    assert (found["page"], document["unread_documents"]) == (2, 0)
+    assert [run["text"] for run in found["runs"]] == ["The ", "dues", " of a keeper"]
+
+
+def test_a_document_that_takes_long_does_not_hold_the_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The search answers meanwhile, and the interface closes at once."""
+    asked = threading.Event()
+    original = subprocess.Popen
+
+    def popen(args: list[str], **kwargs: Any) -> Any:
+        asked.set()
+        return original([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+
+    root = tmp_path / "storage"
+    with_documents(root, "papers", {"charter.pdf": pdf("The dues of a keeper")})
+    monkeypatch.setattr(doctext.subprocess, "Popen", popen)
+    with Interface(root, verify_every=0) as running:
+        assert asked.wait(20)
+        document = find(running, "charter")
+        assert (document["total"], document["unread_documents"]) == (1, 1)
+        started = time.monotonic()
+    assert time.monotonic() - started < 8
+    with SearchIndex(Storage(root)) as index:
+        assert index.unread() == 1  # it is read when the interface is opened again
 
 
 def test_a_search_does_not_wait_for_the_index(interface: Interface) -> None:

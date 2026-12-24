@@ -89,8 +89,11 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       again("detection", String(data.detection_id));
       break;
     case "search.updated":
-      client.setQueryData(PENDING, Number(data.pending) || null);
-      if (!data.pending) again("search");
+      client.setQueryData<Pending>(PENDING, {
+        captures: Number(data.pending),
+        documents: Number(data.unread_documents),
+      });
+      if (data.ready) again("search");
       break;
     case "storage.warning":
       again("status");
@@ -152,10 +155,15 @@ export const useSearch = (words: SearchWords) =>
     retry: false, // a search that takes long would only take longer
   });
 
-/** Captures that the search still waits for, while Maruvan takes them in; null when it does
- * not. */
+/** What the search does not know yet: captures, and documents that it finds by name only. */
+interface Pending {
+  captures: number;
+  documents: number;
+}
+
+/** The same as the last event says it; null before the first one. */
 export const usePending = () =>
-  useQuery<number | null>({
+  useQuery<Pending | null>({
     queryKey: PENDING,
     queryFn: () => null, // only events say it
     initialData: null,
