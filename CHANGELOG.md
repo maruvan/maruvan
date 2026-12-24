@@ -86,6 +86,12 @@ with one version.
   the contents of another dictionary, although the right one is in the capture (FR-VIEW-10).
 - `maruvan view`: a link in a frame that a script of the site opens in a new window did nothing. It
   opens in place of the page now, or in the frame that the script names (FR-VIEW-10).
+- `maruvan view`: a link to a place in another text, such as `book.html#verse-33`, opens at that
+  place also when the page consists of frames, and when a script of the site turns the place into
+  a query that is not in the capture (FR-VIEW-10).
+- `maruvan view`: in pages of an encoding other than UTF-8, such as windows-1251, links lost their
+  letters: a link to a place with a Russian name, a footnote included, did not find it, and a
+  query with a word that is not in the capture could open the page of another word (FR-VIEW-10).
 
 ## [0.3.0] - 2026-12-24
 

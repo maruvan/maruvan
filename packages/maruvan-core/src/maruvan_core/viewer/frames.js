@@ -3,7 +3,8 @@
 // and a browser lets no page in there change a frame beside or above its own, nor open a
 // window: the click does nothing. A frame may always change itself, so the link is followed
 // from inside the frame it names. A link to a new window opens in place of the whole page,
-// and so does a window that a script opens when the reader clicks.
+// and so does a window that a script opens when the reader clicks. A place that the address of a
+// page of frames names (`#place`) is looked for in its frames, where the text is.
 "use strict";
 
 (() => {
@@ -51,6 +52,29 @@
     inside.click();
   }
 
+  // wabac.js makes some addresses full ones and takes each byte of a letter for a letter of its
+  // own there: in a page of another encoding the place gets a wrong name
+  function mendPlace(link) {
+    try {
+      const place = decodeURIComponent(link.hash.slice(1));
+      if (document.characterSet === "UTF-8" || !/^[\0-\xff]*[\x80-\xff][\0-\xff]*$/.test(place)) return;
+      const bytes = Uint8Array.from(place, (letter) => letter.charCodeAt(0));
+      link.hash = new TextDecoder(document.characterSet).decode(bytes);
+    } catch {
+      // not a place in letters
+    }
+  }
+
+  // the first to hear of a click, before a script of the page reads the address
+  window.addEventListener(
+    "click",
+    (event) => {
+      const link = event.target.closest?.("a[href], area[href]");
+      if (link) mendPlace(link);
+    },
+    true,
+  );
+
   // the last to hear of a click: the page may have refused it
   window.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -63,6 +87,15 @@
     follow(link, frame);
   });
 
+  // A script may ask the site for the place that a link names, page.html?hash=place in place of
+  // page.html#place. No crawl has seen that address, but the link itself says the same.
+  function sameWithPlace(link, address) {
+    const [page, place] = link.split("#");
+    const [path, query = ""] = address.split("?");
+    const moved = query.split("&").some((argument) => argument.endsWith(`=${place}`));
+    return Boolean(place) && path === page.split("?")[0] && moved;
+  }
+
   // the one of wabac.js: it names the outermost frame, which only that frame itself can change
   const open = window.open;
   window.open = function (url, name, ...rest) {
@@ -70,9 +103,34 @@
     link.href = String(url ?? "");
     // a browser opens no window that nobody asked for, such as an advertisement
     const asked = url && /^https?:/.test(link.href) && navigator.userActivation?.isActive;
-    const frame = asked && outermost() !== window && beyond(String(name || "_blank"));
+    const frame = asked && beyond(String(name || "_blank"));
     if (!frame) return open.call(this, url, name, ...rest);
-    follow(link, frame);
+    const clicked = window.event?.target?.closest?.("a[href], area[href]");
+    follow(clicked && sameWithPlace(clicked.href, link.href) ? clicked : link, frame);
     return frame._WB_wombat_obj_proxy ?? frame; // what wabac.js gives to scripts for a window
   };
+
+  function showPlace(frame, place) {
+    try {
+      const { document } = frame;
+      const found = document.getElementById(place) ?? document.getElementsByName(place)[0];
+      found?.scrollIntoView();
+    } catch {
+      return; // a frame of another origin
+    }
+    for (let i = 0; i < frame.length; i++) showPlace(frame[i], place);
+  }
+
+  // a <frameset> has no text of its own, so the browser finds no place in it; the page has
+  // loaded when all its frames have
+  window.addEventListener("load", () => {
+    if (!document.querySelector("frameset")) return;
+    let place = window.location.hash.slice(1);
+    try {
+      place = decodeURIComponent(place);
+    } catch {
+      // letters of another encoding: as they are
+    }
+    if (place) showPlace(window, place);
+  });
 })();
