@@ -897,6 +897,11 @@ class Frontier:
         cursor = self.db.execute("INSERT OR IGNORE INTO seeds (url) VALUES (?)", (url,))
         return cursor.rowcount > 0
 
+    def knows(self, url: str) -> bool:
+        """The URL was queued or skipped before, whatever became of it."""
+        row = self.db.execute("SELECT 1 FROM urls WHERE url = ?", (url,)).fetchone()
+        return row is not None
+
     def is_seed(self, url: str) -> bool:
         row = self.db.execute("SELECT 1 FROM seeds WHERE url = ?", (url,)).fetchone()
         return row is not None
@@ -2871,6 +2876,10 @@ class Crawl:
             if hops > self.opts.requisites_depth:
                 frontier.skip(url, kind, depth, via, "requisites_depth")
                 return
+        if not self.hooks and frontier.knows(url):
+            # most links of a page are in its menu and known since the first page: nothing
+            # below changes a URL the crawl knows. Hooks are asked about every link.
+            return
         by_type = self.types.by_url(url, cls)
         if by_type:
             frontier.skip(url, kind, depth, via, by_type)

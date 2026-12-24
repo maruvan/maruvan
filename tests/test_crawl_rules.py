@@ -7,6 +7,7 @@ import codecs
 import re
 import sqlite3
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -111,6 +112,66 @@ def test_fr_crw_04_rules_match() -> None:
     assert rules.match("http://example.org/css/css/css/a.css") == "global"
     assert rules.match("https://www.facebook.com/sharer.php?u=x") == "global"
     assert rules.match("http://example.org/news/2024/") is None
+
+
+@pytest.mark.parametrize(
+    ("pattern", "expected"),
+    [
+        (r"^https?://a\.org/(x|y)$", True),
+        (r"^https?://a\.org/[|(]+x", True),
+        (r"^https?://a\.org/[]|]x", True),
+        (r"^https?://a\.org/[^]|]x", True),
+        (r"^https?://a\.org/[\]|]x", True),
+        (r"^https?://a\.org/\(\|x", True),
+        (r"^https?://a\.org/|/login$", False),
+        (r"^https?://a\.org/[(]|/login$", False),
+        (r"^(https?://a\.org/)|/login$", False),
+        (r"/login$", False),
+        (r"\^x", False),
+    ],
+)
+def test_fr_crw_04_patterns_for_the_start_of_a_url(pattern: str, expected: bool) -> None:
+    re.compile(pattern)
+    assert ignoresets._at_start(pattern) is expected
+
+
+def test_fr_crw_04_patterns_kept_apart_say_the_same() -> None:
+    """Patterns for the start are not searched for: every URL gets the answer of one search."""
+    mine = ignoresets.IgnoreSet("mine", "", "", (r"^http://a\.org/|/login$", r"^http://b\.org/x"))
+    sets = [*(ignoresets.load(name) for name in ignoresets.available()), mine]
+    urls = [
+        "http://a.org/x",
+        "http://c.org/login",
+        "http://c.org/?to=http://b.org/x",
+        "http://b.org/x",
+        "http://example.org/wp-login.php?redirect_to=x",
+        "http://example.org/a?u=https://www.facebook.com/sharer.php?u=x",
+        "https://www.facebook.com/sharer.php?u=x",
+        "http://example.org/css/css/css/a.css",
+        "http://example.org/%25252525",
+        "http://example.org/%2577p-login.php?redirect_to=x",
+        "http://example.org/files/?C=N;O=D",
+        "http://example.org/login.php?do=x",
+        "https://www.reddit.com/login?dest=x",
+        "https://twitter.com/share?url=http://example.org/",
+        "http://example.org/index.php?title=%D0%A1%D0%BB%D1%83%D0%B6%D0%B5%D0%B1%D0%BD%D0%B0%D1%8F:X",
+        "http://example.org/news/2024/",
+    ]
+    found = set()
+    for item in sets:
+        rules = ignoresets.IgnoreRules([item])
+        rules.compile(["example.org"])
+        whole = re.compile(
+            "|".join(
+                f"(?:{p.replace(ignoresets.SEED_HOST, 'example[.]org')})" for p in item.patterns
+            )
+        )
+        for url in urls:
+            expected = any(whole.search(text) for text in (url, unquote(url)))
+            assert (rules.match(url) == item.id) is expected, (item.id, url)
+            if expected:
+                found.add(item.id)
+    assert {"mine", "global", "nosortedindex", "forums"} <= found
 
 
 # --- FR-CRW-07, FR-CRW-08, FR-CRW-11 -----------------------------------------------------

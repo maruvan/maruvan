@@ -242,6 +242,9 @@ writes the new values into `maruvan-resume.json`. `web.site.http` declares `conc
 of a path that have a query (table `variants` of the frontier, counted again on resume,
 `Frontier.count_variants`), and `Crawl._retake` queues the URLs skipped as `trap:query_variants` that the limit has room
 for. A URL skipped before it was queued keeps `cls` NULL in the frontier.
+`Crawl._enqueue` leaves a URL that the frontier knows alone (`Frontier.knows`) before the costly
+checks, unless the project has hooks; `IgnoreRules` tries the patterns that begin with `^` only at the
+start of a URL.
 Memory of a crawl (NFR-PERF-06): what grows with the site is in the frontier and is read row by
 row, never collected in a list: `cdx_rows` and `page_rows` go into `WebIndex.write(entries=,
 pages=)`, `saved_entities` is the generator of `RunOutput.entities`, start URLs are read again
