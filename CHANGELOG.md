@@ -32,6 +32,16 @@ with one version.
   as HTML, and media come from an address of their own, on which nothing runs. A file that
   can run on the computer carries a warning (FR-VIEW-33).
 
+### Fixed
+
+- `maruvan view`: a link that opens in another frame of a saved site, such as from a table of
+  contents to the text beside it, did nothing. It opens in that frame now, and a link to a new
+  window opens in place of the page (FR-VIEW-10).
+- `maruvan view`: for a page with a query that is not in the capture, another page of the same
+  script was shown without a word. "Archived Page Not Found" is shown now with the address of the
+  link; a query that differs only in tracking or session parameters still opens the saved page
+  (FR-VIEW-10).
+
 ## [0.3.0] - 2026-12-24
 
 An interface in the browser of your own computer: from a link to a capture that you can open,

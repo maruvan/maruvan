@@ -346,10 +346,16 @@ on 127.0.0.1 (`server.py`: `Host`, `Origin`, a secret in the path, ranges, one C
 answer). `ReplayServer` is the origin of the saved content: `wacz.py` gives `data/web` as a WACZ
 made on the fly (`VirtualWacz`; a large index in blocks and extra pages in a temporary folder),
 and `worker.js` loads the unmodified wabac.js and adds the CSP to what it answers, because saved
-pages share its origin. What wabac.js does not find it asks for at `replay/saved`:
-`other_scheme` of `wacz.py` looks in the index for the same URL under `http` or `https`. Other
-captures go through `LiveView` of `view.py`, page by page, in the language of the user
-(`view_texts.py`) and in local time; an exported view is English and UTC.
+pages share its origin. What wabac.js does not find, and a page it takes for a query that is not
+saved (it takes the query most alike), it asks for at `replay/saved`: `saved_address` of
+`wacz.py` looks in the index for the URL, also under the other scheme and without tracking and
+session parameters (`sessionids.py`) and with the letters that wabac.js loses in the links of a
+page in windows-1251 (`_with_letters`), and says whether the other page is the same one; if not,
+the reader gets "Archived Page Not Found". `frames.js` is a part of every saved page
+(`injectScripts` of the player): it follows a link that names another frame from inside that
+frame, because `sandbox` lets a page change only itself. Other captures go through `LiveView` of
+`view.py`, page by page, in the language of the user (`view_texts.py`) and in local time; an
+exported view is English and UTC.
 `ShellServer` is the page around it (`shell.js`, `shell.css`, `texts.py` in ru and en) and never
 gets saved HTML. `tests/test_view.py` attacks it in a real browser (AC-21), `tests/test_replay.py`
 replays a saved site of 500 pages with the site switched off (AC-03).
