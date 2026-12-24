@@ -26,6 +26,7 @@ import type {
 import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic.tsx";
 import { Calendar, type FeedFilter } from "../components/calendar.tsx";
 import { marked } from "../components/document.tsx";
+import { DayField, Field, WordsField } from "../components/filter.tsx";
 import {
   Enlarge,
   isSeen,
@@ -35,7 +36,6 @@ import {
   useMediaName,
 } from "../components/media.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
-import { TYPING, useDraft } from "../draft.ts";
 import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, remember, useAddress, withQuery } from "../router.tsx";
@@ -408,6 +408,10 @@ function Bar({
   );
 }
 
+/** A search is not a step of its own in the history for every word. */
+const searchFor = (words: string | null) =>
+  navigate(withQuery({ ...PLACE, q: words }), { replace: true });
+
 function Filter({
   about,
   filter,
@@ -418,79 +422,52 @@ function Filter({
   newest: boolean;
 }) {
   const { t, named, number } = useText();
-  const id = useId();
-  const [words, setWords] = useDraft(filter.q);
-  const [since, setSince] = useDraft(filter.since);
-  const [until, setUntil] = useDraft(filter.until);
   const change = (changes: Record<string, string | null>) =>
     navigate(withQuery({ ...PLACE, ...changes }));
-  useEffect(() => {
-    if (words.trim() === (filter.q ?? "")) return;
-    const timer = setTimeout(
-      // not a step of its own in the history for every word
-      () => navigate(withQuery({ ...PLACE, q: words.trim() || null }), { replace: true }),
-      TYPING,
-    );
-    return () => clearTimeout(timer);
-  }, [words, filter.q]);
-  const day = (name: "since" | "until", value: string, set: (value: string) => void) => (
-    <div className="field">
-      <label htmlFor={`${id}-${name}`}>{t(`feed.${name}`)}</label>
-      <input
-        id={`${id}-${name}`}
-        type="date"
-        value={value}
-        min={about.first_day ?? undefined}
-        max={about.last_day ?? undefined}
-        onChange={(event) => {
-          const typed = event.target.value;
-          set(typed);
-          // a year is typed digit by digit: 0002 is on the way to 2026
-          if (!typed || typed >= "1970") change({ [name]: typed || null });
-        }}
-      />
-    </div>
-  );
   return (
     <search className="filter">
-      <div className="field words">
-        <label htmlFor={`${id}-q`}>{t("feed.search")}</label>
-        <input
-          id={`${id}-q`}
-          type="search"
-          value={words}
-          onChange={(event) => setWords(event.target.value)}
+      <WordsField label={t("feed.search")} value={filter.q} apply={searchFor} />
+      <Field label={t("feed.kind")}>
+        {(id) => (
+          <select
+            id={id}
+            value={filter.kind ?? ""}
+            onChange={(event) => change({ kind: event.target.value || null })}
+          >
+            <option value="">{t("feed.kind_any")}</option>
+            {Object.entries(about.counts).map(([kind, count]) => (
+              <option
+                key={kind}
+                value={kind}
+              >{`${named("feed_kind", kind)} (${number(count)})`}</option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {(["since", "until"] as const).map((name) => (
+        <DayField
+          key={name}
+          label={t(`feed.${name}`)}
+          value={filter[name]}
+          from={about.first_day}
+          to={about.last_day}
+          onChange={(day) => change({ [name]: day })}
         />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-kind`}>{t("feed.kind")}</label>
-        <select
-          id={`${id}-kind`}
-          value={filter.kind ?? ""}
-          onChange={(event) => change({ kind: event.target.value || null })}
-        >
-          <option value="">{t("feed.kind_any")}</option>
-          {Object.entries(about.counts).map(([kind, count]) => (
-            <option
-              key={kind}
-              value={kind}
-            >{`${named("feed_kind", kind)} (${number(count)})`}</option>
-          ))}
-        </select>
-      </div>
-      {day("since", since, setSince)}
-      {day("until", until, setUntil)}
-      <div className="field">
-        <label htmlFor={`${id}-order`}>{t("feed.order")}</label>
-        <select
-          id={`${id}-order`}
-          value={newest ? "newest" : "oldest"}
-          onChange={(event) => change({ order: event.target.value === "oldest" ? "oldest" : null })}
-        >
-          <option value="newest">{t("feed.newest")}</option>
-          <option value="oldest">{t("feed.oldest")}</option>
-        </select>
-      </div>
+      ))}
+      <Field label={t("feed.order")}>
+        {(id) => (
+          <select
+            id={id}
+            value={newest ? "newest" : "oldest"}
+            onChange={(event) =>
+              change({ order: event.target.value === "oldest" ? "oldest" : null })
+            }
+          >
+            <option value="newest">{t("feed.newest")}</option>
+            <option value="oldest">{t("feed.oldest")}</option>
+          </select>
+        )}
+      </Field>
       {Object.keys(filter).length > 0 && (
         <Button kind="quiet" onClick={() => change(FILTER)}>
           {t("feed.clear")}

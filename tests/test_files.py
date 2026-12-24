@@ -385,6 +385,40 @@ def test_documents_of_hostile_html() -> None:
     assert from_markdown("") == []
 
 
+def test_fr_view_41_documents_with_media_and_captions() -> None:
+    known = {"a.png": "ent_a", "b.mp4": "ent_b", "c.mp3": "ent_c", "/page": "ent_page"}
+
+    def medium(address: str, kind: str) -> str | None:
+        return known.get(address) if address != "/page" else None
+
+    nodes = from_html(
+        "<figure><img src=a.png alt=A><figcaption>One <b>two</b></figcaption></figure>"
+        "<p>before <a href=/page><img src=a.png></a> after</p>"
+        "<a href=https://example.com/x><img src=a.png alt=out></a>"
+        "<video src=b.mp4></video><audio controls src=c.mp3></audio>"
+        "<video src=gone.mp4></video><img src=gone.png alt=gone>",
+        known.get,
+        medium,
+    )
+    assert [(node.kind, node.item) for node in nodes[:2]] == [("image", "ent_a"), ("caption", None)]
+    assert nodes[1].text == "One two"
+    pictures = [node for node in nodes if node.kind == "image"]
+    assert [node.item for node in pictures] == ["ent_a"] * 3
+    assert pictures[1].runs[0].item == "ent_page"
+    assert pictures[2].runs[0].href == "https://example.com/x"
+    assert [node.item for node in nodes if node.kind in ("video", "audio")] == ["ent_b", "ent_c"]
+    assert "gone" in text_of(nodes)  # what is not in the capture is said
+
+
+def test_cells_that_take_more_than_one_place() -> None:
+    (table,) = from_html(
+        "<table><tr><td colspan=2 rowspan=3>a<td colspan=0>b<td colspan=99999>c<td colspan=x>d"
+        "</table>"
+    )
+    cells = table.children[0].children
+    assert [(cell.columns, cell.rows) for cell in cells] == [(2, 3), (1, 1), (100, 1), (1, 1)]
+
+
 def test_links_of_a_document_stay_in_the_capture(opened: Callable[[Folder], Files]) -> None:
     made = Folder()
     made.file(

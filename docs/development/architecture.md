@@ -125,6 +125,7 @@ What ends up in the package: [the capture package](../concepts/capture-package.m
 | `opened.py` | The captures that a viewer has open, and the server of their files, on an origin of its own ([ADR-0041](../adr/0041-feed-viewer.md)) |
 | `feeds.py` | Channels open as feeds. The feed itself is `maruvan_core/feed.py` |
 | `trees.py` | Folders and files as a file manager ([ADR-0042](../adr/0042-file-viewer.md)). The tree itself is `maruvan_core/files.py`, a Markdown document as data `maruvan_core/document.py` |
+| `blogs.py` | The posts and pages of a site from its CMS ([ADR-0043](../adr/0043-post-viewer.md)). The posts themselves are `maruvan_core/posts.py`; the media library is `trees.py` |
 
 To add a path, add its models, a method of `Api` and a line of `ROUTES`. The description and
 the tests of it follow. Then run `scripts/gen_api_types.py`, which writes the types of the pages.

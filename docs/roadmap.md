@@ -213,7 +213,10 @@ order after 0.4 may change.
 - **A folder as a file manager**: a tree, a list and tiles, previews of pictures, PDF, text,
   Markdown and tables, checksums. Done, not released yet; see
   [Look through files](guides/interface.md#look-through-files).
-- The posts of a CMS, the files of a package.
+- **A WordPress site as posts and pages**: filters by category, tag, author and date, search, comments,
+  links that stay inside the capture, a media library. Done, not released yet; see
+  [Read a blog](guides/interface.md#read-a-blog).
+- The files of a package.
 - Full-text search of web pages and PDF documents, facets and search fields (`author:`,
   `site:`), and search in the interface.
 

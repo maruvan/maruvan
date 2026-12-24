@@ -20,22 +20,36 @@ export function marked(run: FeedRun): ReactNode {
 export type ItemLink = (item: string, children: ReactNode) => ReactNode;
 
 /** A saved document. It comes as data and never as HTML (NFR-SEC-02, ADR-0042). */
-export function SavedDocument({ nodes, link }: { nodes: FileNode[]; link: ItemLink }) {
+export function SavedDocument({
+  nodes,
+  link,
+  under = 3,
+}: {
+  nodes: FileNode[];
+  link: ItemLink;
+  /** The rank of the heading that the document stands under. */
+  under?: 1 | 3;
+}) {
   return (
     <div className="document">
-      <Nodes nodes={nodes} link={link} />
+      <Nodes nodes={nodes} link={link} under={under} />
     </div>
   );
 }
 
-function Nodes({ nodes, link }: { nodes: FileNode[]; link: ItemLink }) {
+interface Around {
+  link: ItemLink;
+  under: number;
+}
+
+function Nodes({ nodes, ...around }: { nodes: FileNode[] } & Around) {
   return nodes.map((node, place) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: a document does not change
-    <Node key={place} node={node} link={link} />
+    <Node key={place} node={node} {...around} />
   ));
 }
 
-function Node({ node, link }: { node: FileNode; link: ItemLink }) {
+function Node({ node, link, under }: { node: FileNode } & Around) {
   const { t } = useText();
   const words = node.runs.map((run, place) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: a document does not change
@@ -43,11 +57,12 @@ function Node({ node, link }: { node: FileNode; link: ItemLink }) {
       <Words run={run} link={link} />
     </Fragment>
   ));
-  const inside = <Nodes nodes={node.children} link={link} />;
+  const inside = <Nodes nodes={node.children} link={link} under={under} />;
   switch (node.kind) {
     case "heading": {
       // the page has headings of its own above it
-      const Heading = `h${Math.min(6, node.level + 3)}` as "h4" | "h5" | "h6";
+      const rank = Math.min(6, Math.max(3, node.level + under));
+      const Heading = `h${rank}` as "h3" | "h4" | "h5" | "h6";
       return <Heading data-level={node.level}>{words}</Heading>;
     }
     case "code":
@@ -58,24 +73,60 @@ function Node({ node, link }: { node: FileNode; link: ItemLink }) {
       return node.ordered ? <ol start={node.start}>{inside}</ol> : <ul>{inside}</ul>;
     case "item":
       return <li>{inside}</li>;
-    case "table":
+    case "table": {
+      const rows = node.children.filter((one) => one.kind === "row");
+      const others = node.children.filter((one) => one.kind !== "row");
       return (
         <div className="wide-table">
+          <Nodes nodes={others} link={link} under={under} />
           <table>
-            <tbody>{inside}</tbody>
+            <tbody>
+              <Nodes nodes={rows} link={link} under={under} />
+            </tbody>
           </table>
         </div>
       );
+    }
     case "row":
       return <tr>{inside}</tr>;
-    case "cell":
-      return node.header ? <th>{inside}</th> : <td>{inside}</td>;
-    case "image": {
-      const picture = (
-        <img src={node.file_url ?? ""} alt={node.runs[0]?.text ?? t("files.picture")} />
+    case "cell": {
+      const Cell = node.header ? "th" : "td";
+      return (
+        <Cell colSpan={node.columns} rowSpan={node.rows}>
+          {inside}
+        </Cell>
       );
-      return <p>{node.item ? link(node.item, picture) : picture}</p>;
     }
+    case "caption":
+      return <p className="caption">{words}</p>;
+    case "image": {
+      const [about] = node.runs;
+      const picture = <img src={node.file_url ?? ""} alt={about?.text || t("files.picture")} />;
+      // a picture can be a link to something else than itself
+      const target = about?.item ?? (about?.href ? null : node.item);
+      if (target) return <p>{link(target, picture)}</p>;
+      return <p>{about?.href ? <Outside href={about.href}>{picture}</Outside> : picture}</p>;
+    }
+    case "video":
+      return (
+        // biome-ignore lint/a11y/useMediaCaption: the source gives no captions
+        <video
+          src={node.file_url ?? ""}
+          controls
+          preload="metadata"
+          aria-label={node.runs[0]?.text || t("file_type.video")}
+        />
+      );
+    case "audio":
+      return (
+        // biome-ignore lint/a11y/useMediaCaption: the source gives no captions
+        <audio
+          src={node.file_url ?? ""}
+          controls
+          preload="metadata"
+          aria-label={node.runs[0]?.text || t("file_type.audio")}
+        />
+      );
     case "rule":
       return <hr />;
     default:
@@ -86,10 +137,14 @@ function Node({ node, link }: { node: FileNode; link: ItemLink }) {
 function Words({ run, link }: { run: FeedRun; link: ItemLink }) {
   const shown = marked(run);
   if (run.item) return link(run.item, shown);
-  if (!run.href) return shown;
+  return run.href ? <Outside href={run.href}>{shown}</Outside> : shown;
+}
+
+/** A link out of the capture. */
+function Outside({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <a href={run.href} target="_blank" rel="noreferrer noopener">
-      {shown}
+    <a href={href} target="_blank" rel="noreferrer noopener">
+      {children}
     </a>
   );
 }

@@ -22,9 +22,18 @@ from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from .errors import UsageError
-from .opened import Document, OpenedCapture, date_text, kinds_of, moment_of, web_address
+from .opened import (
+    Document,
+    SearchedCapture,
+    check_day,
+    date_text,
+    kinds_of,
+    moment_of,
+    short_text,
+    web_address,
+)
 from .richtext import Block, from_html, from_text, with_found
-from .search import Query, matching_entities, parse_query, places, readable_entities
+from .search import Query, places, readable_entities
 from .storage import Storage
 from .view import file_mime, is_program, packaged_file
 from .wacz import saved_image
@@ -47,13 +56,10 @@ BITS = {name: 1 << n for n, name in enumerate(FILTERS)}
 MAIN = ""
 """The thread of the feed itself; a thread of comments has the id of its message."""
 MAX_PAGE = 100
-QUOTE_CHARS = 200
-KEPT_QUERIES = 20
 """Searches whose results stay in the temporary file."""
 TELEGRAM = frozenset({"t.me", "telegram.me", "telegram.dog"})
 _LINK = re.compile(r"href=[\"']?https?://", re.IGNORECASE)
 _CLOCK = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})")
-_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 @dataclass(frozen=True)
@@ -72,8 +78,7 @@ class Filters:
         if self.kind is not None and self.kind not in BITS:
             raise UsageError(f"unknown kind {self.kind!r}: use {', '.join(FILTERS)}")
         for day in (self.since, self.until):
-            if day is not None and not _DAY.fullmatch(day):
-                raise UsageError(f"{day!r} is not a day such as 2026-03-01")
+            check_day(day)
 
 
 def is_feed(capture: Path) -> bool:
@@ -82,18 +87,23 @@ def is_feed(capture: Path) -> bool:
     return bool(kinds.get("channel") and kinds.get("message"))
 
 
-class Feed(OpenedCapture):
+class Feed(SearchedCapture):
     """The messages of one capture. Safe to use from several threads."""
+
+    FOUND = (  # an album is one item
+        "INSERT OR IGNORE INTO found "
+        "SELECT ?1, coalesce((SELECT item FROM parts WHERE message = ?2), ?2)"
+    )
 
     def __init__(self, capture: Path, storage: Storage) -> None:
         self._about: Document | None = None
-        self._queries: dict[str, int] = {}
         self._images: dict[str, tuple[Path, str] | None] = {}
         super().__init__(capture, storage)
 
     # --- reading the capture --------------------------------------------------------------
 
     def _load(self) -> None:
+        super()._load()
         db = self.db
         db.execute(
             "CREATE TABLE entities (seq INTEGER PRIMARY KEY, id TEXT, kind TEXT, data TEXT, "
@@ -141,9 +151,6 @@ class Feed(OpenedCapture):
         )
         db.execute("CREATE INDEX gallery_kind ON gallery (kind, pos)")
         db.execute("DROP TABLE attached")
-        db.execute(
-            "CREATE TABLE found (query INTEGER, item TEXT, PRIMARY KEY (query, item)) WITHOUT ROWID"
-        )
 
     def _rows(self) -> Iterator[tuple[Any, ...]]:
         for entity in readable_entities(self.capture):
@@ -271,8 +278,9 @@ class Feed(OpenedCapture):
                 if listed is None:
                     return {"item": item, "thread": thread or None, "offset": None}
             else:
-                if day is None or not _DAY.fullmatch(day):
+                if day is None:
                     raise UsageError("name an item or a day such as 2026-03-01")
+                check_day(day)
                 where, values = self._where(filters, thread)
                 row = (
                     self.db.execute(
@@ -402,33 +410,6 @@ class Feed(OpenedCapture):
             parts.append(condition)
             values.append(value)
         return " AND ".join(parts), values
-
-    def _find(self, text: str | None) -> Query | None:
-        """Keep what the search index finds in this capture. The index is brought up to date
-        first, so the first search in a capture may take a while: nobody waits for the lock."""
-        if text is None:
-            return None
-        query = parse_query(text)
-        with self._reading():
-            if text in self._queries:
-                return query
-        found = matching_entities(self.storage, self.capture, query)
-        with self._reading():
-            if text in self._queries:
-                return query
-            if len(self._queries) >= KEPT_QUERIES:
-                oldest = next(iter(self._queries))
-                self.db.execute("DELETE FROM found WHERE query = ?", (self._queries.pop(oldest),))
-            number = max(self._queries.values(), default=0) + 1
-            self.db.execute("BEGIN")
-            self.db.executemany(
-                "INSERT OR IGNORE INTO found "
-                "SELECT ?1, coalesce((SELECT item FROM parts WHERE message = ?2), ?2)",
-                ((number, entity_id) for entity_id in found),
-            )
-            self.db.execute("COMMIT")
-            self._queries[text] = number
-        return query
 
     def _entity(self, entity_id: Any) -> Document | None:
         row = self.db.execute("SELECT data FROM entities WHERE id = ?", (entity_id,)).fetchone()
@@ -565,7 +546,7 @@ class Feed(OpenedCapture):
                 "item": None,
                 "url": web_address(about.get("url")),
                 "author": author,
-                "text": _short(text),
+                "text": short_text(text),
                 "kind": None,
             }
         roles = [str(one.get("role")) for one in entity.get("attachments") or []]
@@ -573,7 +554,7 @@ class Feed(OpenedCapture):
             "item": entity["id"],
             "url": web_address(entity.get("url")),
             "author": (entity.get("author") or {}).get("name"),
-            "text": _short(entity.get("text")),
+            "text": short_text(entity.get("text")),
             "kind": KINDS.get(roles[0], "document") if roles else None,
         }
 
@@ -592,7 +573,7 @@ class Feed(OpenedCapture):
             "url": web_address(link.get("url")),
             "site": link.get("site_name"),
             "title": link.get("title"),
-            "description": _short(link.get("description"), 400),
+            "description": short_text(link.get("description"), 400),
             "image": image if image and self._image(str(image)) else None,
             "item": self._target(link.get("url")),
         }
@@ -746,11 +727,6 @@ def _count(value: Any) -> int | None:
 
 def _joined(*parts: Any) -> str | None:
     return ", ".join(str(part) for part in parts if part) or None
-
-
-def _short(text: Any, limit: int = QUOTE_CHARS) -> str | None:
-    shown = " ".join(str(text or "").split())
-    return shown if len(shown) <= limit else shown[:limit].rstrip() + "…"
 
 
 __all__ = [

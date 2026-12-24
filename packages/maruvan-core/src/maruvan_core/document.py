@@ -1,4 +1,4 @@
-"""A document with headings, lists, tables and pictures as data (ADR-0042).
+"""A document with headings, lists, tables, pictures and films as data (ADR-0042, ADR-0043).
 
 :mod:`.richtext` has the short texts of messages; this is the same idea for a whole page: the
 interface gets a tree of nodes, never HTML, and makes its own elements from it (NFR-SEC-02). A
@@ -7,18 +7,34 @@ script, a style or an event handler cannot be said in it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from typing import Literal
+from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
 
-from .richtext import _SPACE, DROPPED, MARKS, SCHEMES, Mark, Run, from_text
+from .richtext import _SPACE, DROPPED, MARKS, SCHEMES, Block, Mark, Run, from_text
+from .richtext import with_found as with_found_in_blocks
 
 NodeKind = Literal[
-    "text", "heading", "code", "quote", "list", "item", "table", "row", "cell", "image", "rule"
+    "text",
+    "heading",
+    "code",
+    "quote",
+    "list",
+    "item",
+    "table",
+    "row",
+    "cell",
+    "caption",
+    "image",
+    "video",
+    "audio",
+    "rule",
 ]
+MediumKind = Literal["image", "video", "audio"]
 
 BOXES: dict[str, NodeKind] = {
     "blockquote": "quote",
@@ -37,23 +53,31 @@ HEADINGS = {f"h{level}": level for level in range(1, 7)}
 BREAKS = frozenset(
     {
         "p", "div", "section", "article", "aside", "header", "footer", "main", "nav", "figure",
-        "figcaption", "address", "details", "summary", "dl", "dt", "dd", "center", "form",
-        "fieldset", "caption", "thead", "tbody", "tfoot",
+        "address", "details", "summary", "dl", "dt", "dd", "center", "form",
+        "fieldset", "thead", "tbody", "tfoot",
     }
 )  # fmt: skip
 """Elements that begin and end a paragraph."""
+CAPTIONS = frozenset({"figcaption", "caption"})
+PLAYERS: dict[str, MediumKind] = {"video": "video", "audio": "audio"}
+LINES = frozenset({"text", "heading", "caption"})
+"""Nodes whose words are a sentence."""
+MAX_SPAN = 100
 MAX_DEPTH = 24
 """Boxes inside each other; what is deeper goes on in the last one."""
 
 Resolve = Callable[[str], str | None]
-"""The entity that an address inside the capture names."""
+"""The entity that an address names, one inside the capture or one on the web."""
+FindMedium = Callable[[str, MediumKind], str | None]
+"""The entity of a picture, a film or a sound that a browser can show, by its address."""
 
 
 @dataclass
 class Node:
     kind: NodeKind
     runs: list[Run] = field(default_factory=list)
-    """The words of a text, a heading or a code block."""
+    """The words of a text, a heading, a caption or a code block. Of a picture: one run with
+    what it shows, and with a link when the picture is one."""
     children: list[Node] = field(default_factory=list)
     level: int = 0
     """Of a heading, 1 to 6."""
@@ -61,33 +85,61 @@ class Node:
     start: int = 1
     header: bool = False
     """A cell that names its column or row."""
+    columns: int = 1
+    rows: int = 1
+    """How many of them a cell takes."""
     item: str | None = None
-    """The entity of a picture."""
+    """The entity of a picture, a film or a sound."""
 
     @property
     def text(self) -> str:
         return "".join(run.text for run in self.runs)
 
 
-def from_markdown(text: str, resolve: Resolve = lambda _: None) -> list[Node]:
+def from_markdown(
+    text: str, resolve: Resolve = lambda _: None, medium: FindMedium | None = None
+) -> list[Node]:
     """The nodes of a Markdown text (CommonMark with tables), HTML in it included."""
     markdown = MarkdownIt("commonmark").enable(["table", "strikethrough"])
-    return from_html(markdown.render(text), resolve)
+    return from_html(markdown.render(text), resolve, medium)
 
 
-def from_html(html: str, resolve: Resolve = lambda _: None) -> list[Node]:
-    """The nodes of an HTML fragment. ``resolve`` finds what a relative address names. A
-    picture from elsewhere is a link to it: the interface asks no other host."""
-    reader = _Reader(resolve)
+def from_html(
+    html: str, resolve: Resolve = lambda _: None, medium: FindMedium | None = None
+) -> list[Node]:
+    """The nodes of an HTML fragment. ``resolve`` finds what a link opens, ``medium`` what a
+    picture shows. A picture from elsewhere is a link to it: the interface asks no other
+    host."""
+    reader = _Reader(resolve, medium or (lambda address, _: resolve(address)))
     reader.feed(html)
     reader.close()
     return _tidy(reader.root.children)
 
 
+def with_found(nodes: list[Node], places: Callable[[str], Iterator[tuple[int, int]]]) -> list[Node]:
+    """The same nodes with the mark ``found`` on the places of each text that ``places``
+    names."""
+    return [
+        replace(
+            node,
+            runs=[
+                run
+                for block in with_found_in_blocks([Block("text", node.runs)], places)
+                for run in block.runs
+            ]
+            if node.kind in LINES
+            else node.runs,
+            children=with_found(node.children, places),
+        )
+        for node in nodes
+    ]
+
+
 class _Reader(HTMLParser):
-    def __init__(self, resolve: Resolve) -> None:
+    def __init__(self, resolve: Resolve, medium: FindMedium) -> None:
         super().__init__(convert_charrefs=True)
         self.resolve = resolve
+        self.medium = medium
         self.root = Node("text")
         self.boxes: list[tuple[str, Node]] = [("", self.root)]
         self.ignored: dict[str, int] = {}
@@ -114,8 +166,11 @@ class _Reader(HTMLParser):
             self._begin(Node("heading", level=HEADINGS[tag]))
         elif tag == "pre":
             self._begin(Node("code"))
+        elif tag in CAPTIONS:
+            self._begin(Node("caption"))
         elif tag in BREAKS:
-            self.leaf = None
+            if self.leaf is None or self.leaf.kind != "caption" or self.leaf.runs:
+                self.leaf = None  # a paragraph that a caption begins with is the caption
         elif tag == "hr":
             self._begin(Node("rule"))
             self.leaf = None
@@ -124,7 +179,9 @@ class _Reader(HTMLParser):
         elif tag == "a":
             self.links.append(self._target(values.get("href", "")))
         elif tag == "img":
-            self._image(values)
+            self._medium("image", values)
+        elif tag in PLAYERS:
+            self._medium(PLAYERS[tag], values)
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
@@ -145,7 +202,7 @@ class _Reader(HTMLParser):
             elif any(name == tag for name, _ in self.boxes):
                 while self.boxes.pop()[0] != tag:
                     pass
-        elif tag in HEADINGS or tag == "pre" or tag in BREAKS:
+        elif tag in HEADINGS or tag == "pre" or tag in BREAKS or tag in CAPTIONS:
             self.leaf = None
         elif tag == "a" and self.links:
             self.links.pop()
@@ -183,6 +240,8 @@ class _Reader(HTMLParser):
             ordered=tag == "ol",
             start=int(start) if start.isdecimal() and len(start) < 10 else 1,
             header=tag == "th",
+            columns=_span(values.get("colspan", "")),
+            rows=_span(values.get("rowspan", "")),
         )
         self.boxes[-1][1].children.append(node)
         self.boxes.append((tag, node))
@@ -191,22 +250,30 @@ class _Reader(HTMLParser):
         self.boxes[-1][1].children.append(node)
         self.leaf = node
 
-    def _image(self, values: dict[str, str]) -> None:
-        href, item = self._target(values.get("src", ""))
-        words = values.get("alt", "").strip()
-        if item is not None:
-            leaf, self.leaf = self.leaf, None
-            self._begin(Node("image", [Run(words)] if words else [], item=item))
-            # the words after it go on in a paragraph of their own
-            self.leaf = leaf if leaf is not None and leaf.kind in ("heading", "code") else None
-        elif words or href:
-            self._add(words or str(href), (href, None))
+    def _medium(self, kind: MediumKind, values: dict[str, str]) -> None:
+        address = values.get("src", "").strip()
+        words = " ".join(values.get("alt", "").split())
+        item = self.medium(address, kind) if address else None
+        if item is None:
+            href, item = self._target(address)
+            name = href or (item and unquote(address).rpartition("/")[2])
+            if words or name:
+                self._add(words or str(name), (href, item))
+            return
+        href, target = self.links[-1] if self.links else (None, None)
+        if target == item:
+            href = target = None  # a picture that opens itself is no link
+        leaf, self.leaf = self.leaf, None
+        about = Run(words, href=href, item=target)
+        self._begin(Node(kind, [about] if words or href or target else [], item=item))
+        # the words after it go on in a paragraph of their own
+        self.leaf = leaf if leaf is not None and leaf.kind in ("heading", "code") else None
 
     def _target(self, address: str) -> tuple[str | None, str | None]:
         """What a link opens: an address on the web, or an entity of the capture."""
         address = address.strip()
         if address.lower().startswith(SCHEMES):
-            return address, None
+            return address, self.resolve(address)
         if not address or address.startswith("#"):
             return None, None
         return None, self.resolve(address)
@@ -244,9 +311,9 @@ def _tidy(nodes: list[Node]) -> list[Node]:
                 node.runs = [Run(node.text.strip("\n"))]
                 kept.append(node)
             continue
-        if node.kind in ("text", "heading"):
+        if node.kind in LINES:
             node.runs = _trimmed(node.runs)
-        if node.runs or node.children or node.kind in ("image", "rule", "cell"):
+        if node.runs or node.children or node.item or node.kind in ("rule", "cell"):
             kept.append(node)
     return kept
 
@@ -275,4 +342,8 @@ def _linked(run: Run) -> list[Run]:
     return [replace(run, text=part.text, href=part.href) for part in parts if part.text]
 
 
-__all__ = ["Node", "from_html", "from_markdown"]
+def _span(value: str) -> int:
+    return max(1, min(int(value), MAX_SPAN)) if value.isdecimal() and 0 < len(value) < 6 else 1
+
+
+__all__ = ["Node", "from_html", "from_markdown", "with_found"]

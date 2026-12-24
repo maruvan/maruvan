@@ -19,6 +19,7 @@ from maruvan_core.errors import UsageError
 from maruvan_core.export import has_web
 from maruvan_core.feed import is_feed
 from maruvan_core.files import is_files
+from maruvan_core.posts import is_posts
 from maruvan_core.viewer import Viewer, is_website, replay_assets
 from maruvan_core.viewer.server import SECRET_BYTES, Answer, Request
 
@@ -52,24 +53,29 @@ class Views:
         mode: ViewMode | Literal["auto"],
         language: Language,
     ) -> View:
-        """What shows a capture (FR-VIEW-06): the interface itself for a channel and for files,
-        a page of its own for everything else."""
+        """What shows a capture (FR-VIEW-06): the interface itself for a channel, for files and
+        for the posts of a site, a page of its own for everything else."""
         web = has_web(capture)
-        feed, files = is_feed(capture), is_files(capture)
-        if mode == "feed" and not feed:
-            raise UsageError(f"{capture.name} is not a capture of a channel or a chat")
-        if mode == "files" and not files:
-            raise UsageError(f"{capture.name} is not a capture of a folder or a file")
-        if mode in ("feed", "files") or (mode == "auto" and (feed or files)):
-            return View(
-                capture_id=capture_id,
-                url=None,
-                mode="feed" if feed else "files",
-                can_feed=feed,
-                can_files=files,
-                can_replay=web,
-                replay_missing=False,
-            )
+        feed, files, posts = is_feed(capture), is_files(capture), is_posts(capture)
+        own: tuple[tuple[ViewMode, bool, str], ...] = (
+            ("feed", feed, "a channel or a chat"),
+            ("files", files, "a folder or a file"),
+            ("posts", posts, "a site through its CMS"),
+        )
+        for name, fits, what in own:
+            if mode == name and not fits:
+                raise UsageError(f"{capture.name} is not a capture of {what}")
+            if fits and mode in (name, "auto"):
+                return View(
+                    capture_id=capture_id,
+                    url=None,
+                    mode=name,
+                    can_feed=feed,
+                    can_files=files,
+                    can_posts=posts,
+                    can_replay=web,
+                    replay_missing=False,
+                )
         replay = mode == "replay" or (mode == "auto" and is_website(capture))
         missing = replay and mode == "auto" and replay_assets() is None
         if missing:
@@ -90,6 +96,7 @@ class Views:
             mode="replay" if replay else "static",
             can_feed=feed,
             can_files=files,
+            can_posts=posts,
             can_replay=web,
             replay_missing=missing,
         )

@@ -5,8 +5,6 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
-  useId,
   useState,
 } from "react";
 import { call, failureOf } from "../api/client.ts";
@@ -15,13 +13,14 @@ import type {
   FileDetail,
   FileEntry,
   FileFolder,
+  FileOwner,
   FilePlace,
   FilesAbout,
 } from "../api/schema.ts";
 import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic.tsx";
 import { SavedDocument } from "../components/document.tsx";
+import { Field, WordsField } from "../components/filter.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
-import { TYPING, useDraft } from "../draft.ts";
 import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, remember, useAddress, withQuery } from "../router.tsx";
@@ -37,13 +36,17 @@ interface Order {
   sort: Sort;
   reverse: boolean;
 }
-/** An entry of a list and its place there, which "back" returns to. */
-interface Row {
-  entry: FileEntry;
-  index: number;
+type Type = FileEntry["type"];
+/** What the address says of a list, or what it need not say. */
+interface Look {
+  order: Order;
+  tiles: boolean;
+  type: Type | null;
 }
 
 const Capture = createContext("");
+/** The address of a post that a file belongs to. Only the media library of a site has it. */
+const PostAddress = createContext<((post: FileOwner) => string) | null>(null);
 
 /** The files of a capture as a file manager (FR-VIEW-30 to FR-VIEW-33, ADR-0042). What is open
  * is in the address: every file has one that stays (FR-VIEW-05). */
@@ -62,13 +65,44 @@ export function Files({ capture }: { capture: string }) {
   );
 }
 
-function orderOf(query: URLSearchParams): Order {
-  const asked = query.get("sort");
+/** The media library of a site from its CMS (FR-VIEW-43, ADR-0043): files without folders,
+ * the newest first, as pictures. */
+export function Library({
+  capture,
+  postAddress,
+}: {
+  capture: string;
+  postAddress: (post: FileOwner) => string;
+}) {
+  return (
+    <PostAddress value={postAddress}>
+      <Files capture={capture} />
+    </PostAddress>
+  );
+}
+
+const FOLDERS: Look = { order: { sort: "name", reverse: false }, tiles: false, type: null };
+const LIBRARY: Look = { order: { sort: "date", reverse: true }, tiles: true, type: null };
+
+function useUsual(): Look {
+  return useContext(PostAddress) ? LIBRARY : FOLDERS;
+}
+
+function lookOf(query: URLSearchParams, usual: Look, about: FilesAbout): Look {
+  const [sort, reverse, show, type] = ["sort", "reverse", "show", "type"].map((name) =>
+    query.get(name),
+  );
   return {
-    sort: SORTS.find((one) => one === asked) ?? "name",
-    reverse: query.get("reverse") !== null,
+    order: {
+      sort: SORTS.find((one) => one === sort) ?? usual.order.sort,
+      reverse: reverse ? reverse !== "0" : usual.order.reverse,
+    },
+    tiles: show ? show === "tiles" : usual.tiles,
+    type: usual === LIBRARY ? (typesOf(about).find((one) => one === type) ?? null) : null,
   };
 }
+
+const typesOf = (about: FilesAbout) => Object.keys(about.types) as Type[];
 
 /** The address of a file or a folder. */
 function hrefOf(capture: string, item: string | null, at: number | null = null): string {
@@ -86,13 +120,18 @@ function Manager({ about }: { about: FilesAbout }) {
   const { t } = useText();
   const capture = useContext(Capture);
   const { query } = useAddress();
-  const order = orderOf(query);
+  const usual = useUsual();
+  const look = lookOf(query, usual, about);
+  const { order, type } = look;
   const item = query.get("item") ?? about.start;
   const words = query.get("q");
   const open = useQuery({
-    queryKey: ["files", capture, "item", item, order],
+    queryKey: ["files", capture, "item", item, order, type],
     queryFn: () =>
-      call("file_item", { path: { capture_id: capture }, query: { item: item ?? "", ...order } }),
+      call("file_item", {
+        path: { capture_id: capture },
+        query: { item: item ?? "", ...order, type },
+      }),
     enabled: item !== null,
     retry: false,
     placeholderData: keepPreviousData,
@@ -100,6 +139,7 @@ function Manager({ about }: { about: FilesAbout }) {
   const detail = item === null ? undefined : open.data;
   const file = !words && detail && detail.type !== "folder" ? detail : null;
   const folder = words ? null : detail?.type === "folder" ? detail : null;
+  const listed = !file && usual === LIBRARY; // it has one list and nothing above it
   const missing = failureOf(open.error).code === "not_found";
   const place = detail ? [...detail.path, detail] : [];
   const folders = (file ? file.path : place).map((one) => one.id);
@@ -109,8 +149,10 @@ function Manager({ about }: { about: FilesAbout }) {
       <div className="opened">
         {about.folders + about.files > 1 && (
           <>
-            {!words && <Path place={place} at={detail?.place ?? null} top={about.start === null} />}
-            {!file && <Bar words={words} order={order} tiles={query.get("show") === "tiles"} />}
+            {!words && !listed && (
+              <Path place={place} at={detail?.place ?? null} top={about.start === null} />
+            )}
+            {!file && <Bar about={about} words={words} look={look} />}
           </>
         )}
         {open.isError &&
@@ -124,13 +166,7 @@ function Manager({ about }: { about: FilesAbout }) {
         {open.isLoading && <Loading />}
         {file && detail?.id === item && <OneFile key={file.id} file={file} />}
         {!file && (words || item === null || folder) && (
-          <List
-            folder={folder}
-            words={words}
-            order={order}
-            tiles={query.get("show") === "tiles"}
-            at={Number(query.get("at") ?? 0) || 0}
-          />
+          <List folder={folder} words={words} look={look} at={Number(query.get("at") ?? 0) || 0} />
         )}
       </div>
     </div>
@@ -274,118 +310,146 @@ function Path({
 
 // --- the list -----------------------------------------------------------------------------
 
-function Bar({ words, order, tiles }: { words: string | null; order: Order; tiles: boolean }) {
-  const { t } = useText();
-  const id = useId();
-  const [draft, setDraft] = useDraft(words);
+/** A search is one step of the history, not one for every word. */
+const searchFor = (words: string | null) =>
+  navigate(withQuery({ at: null, q: words }), {
+    replace: new URLSearchParams(location.search).has("q"),
+  });
+
+function Bar({
+  about,
+  words,
+  look: { order, tiles, type },
+}: {
+  about: FilesAbout;
+  words: string | null;
+  look: Look;
+}) {
+  const { t, named, number } = useText();
+  const usual = useUsual();
+  const library = usual === LIBRARY;
   const change = (changes: Record<string, string | null>) =>
     navigate(withQuery({ at: null, ...changes }));
-  useEffect(() => {
-    if (draft.trim() === (words ?? "")) return;
-    const timer = setTimeout(
-      () =>
-        // the search is one step of the history, not one for every word
-        navigate(withQuery({ at: null, q: draft.trim() || null }), { replace: words !== null }),
-      TYPING,
-    );
-    return () => clearTimeout(timer);
-  }, [draft, words]);
   return (
     <search className="filter">
-      <div className="field words">
-        <label htmlFor={`${id}-q`}>{t("files.search")}</label>
-        <input
-          id={`${id}-q`}
-          type="search"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-sort`}>{t("files.sort")}</label>
-        <select
-          id={`${id}-sort`}
-          value={order.sort}
-          onChange={(event) =>
-            change({ sort: event.target.value === "name" ? null : event.target.value })
-          }
-        >
-          {SORTS.map((one) => (
-            <option key={one} value={one}>
-              {t(`files.sort_${one}`)}
-            </option>
-          ))}
-        </select>
-      </div>
+      <WordsField
+        label={t(library ? "files.search_name" : "files.search")}
+        value={words}
+        apply={searchFor}
+      />
+      {library && (
+        <Field label={t("files.type")}>
+          {(id) => (
+            <select
+              id={id}
+              value={type ?? ""}
+              onChange={(event) => change({ type: event.target.value || null })}
+            >
+              <option value="">{t("files.type_any")}</option>
+              {typesOf(about).map((one) => (
+                <option key={one} value={one}>
+                  {`${named("file_type", one)} (${number(about.types[one] ?? 0)})`}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
+      <Field label={t("files.sort")}>
+        {(id) => (
+          <select
+            id={id}
+            value={order.sort}
+            onChange={(event) =>
+              change({ sort: event.target.value === usual.order.sort ? null : event.target.value })
+            }
+          >
+            {SORTS.map((one) => (
+              <option key={one} value={one}>
+                {t(`files.sort_${one}`)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
       <Button
         aria-pressed={order.reverse}
-        onClick={() => change({ reverse: order.reverse ? null : "1" })}
+        onClick={() =>
+          change({
+            reverse: !order.reverse === usual.order.reverse ? null : order.reverse ? "0" : "1",
+          })
+        }
       >
         {t("files.reverse")}
       </Button>
-      <Button aria-pressed={tiles} onClick={() => change({ show: tiles ? null : "tiles" })}>
+      <Button
+        aria-pressed={tiles}
+        onClick={() => change({ show: !tiles === usual.tiles ? null : tiles ? "list" : "tiles" })}
+      >
         {t("files.tiles")}
       </Button>
     </search>
   );
 }
 
-const keyOf = (row: Row) => String(row.index);
+const keyOf = (one: FileEntry) => one.id;
 const lines = (rows: ReactNode[]) => <ul className="lines">{rows}</ul>;
 const squares = (rows: ReactNode[]) => <ul className="tiles">{rows}</ul>;
 
 function List({
   folder,
   words,
-  order: { sort, reverse },
-  tiles,
+  look: {
+    order: { sort, reverse },
+    tiles,
+    type,
+  },
   at,
 }: {
   /** None: the top, or the results of a search. */
   folder: FileDetail | null;
   words: string | null;
-  order: Order;
-  tiles: boolean;
+  look: Look;
   at: number;
 }) {
   const { t, number, bytes, counted } = useText();
   const capture = useContext(Capture);
   const id = folder?.id ?? "";
   const load = useCallback(
-    async (offset: number, limit: number): Promise<Rows<Row>> => {
+    async (offset: number, limit: number): Promise<Rows<FileEntry>> => {
       const page = await call("file_list", {
         path: { capture_id: capture },
-        query: { ...(words ? { q: words } : { folder: id }), sort, reverse, offset, limit },
+        query: { ...(words ? { q: words } : { folder: id }), type, sort, reverse, offset, limit },
       });
-      const rows = page.entries.map((entry, place) => ({ entry, index: page.offset + place }));
-      return { total: page.total, offset: page.offset, rows };
+      return { total: page.total, offset: page.offset, rows: page.entries };
     },
-    [capture, id, words, sort, reverse],
+    [capture, id, words, type, sort, reverse],
   );
   const row = useCallback(
-    (one: Row, props: RowProps) => (
-      <Entry key={one.entry.id} row={one} props={props} tiles={tiles} />
+    (one: FileEntry, props: RowProps, index: number) => (
+      <Entry key={one.id} entry={one} index={index} props={props} tiles={tiles} />
     ),
     [tiles],
   );
+  const filtered = Boolean(words || type);
   return (
-    <Stream<Row>
-      key={JSON.stringify([id, words, sort, reverse, tiles, at])}
-      id={["files", capture, "list", id, words, sort, reverse]}
+    <Stream<FileEntry>
+      key={JSON.stringify([id, words, type, sort, reverse, tiles, at])}
+      id={["files", capture, "list", id, words, type, sort, reverse]}
       load={load}
       size={PAGE}
       start={at}
-      target={at > 0 ? String(at) : null}
+      target={at > 0 ? at : null}
       row={row}
       rowKey={keyOf}
       page={tiles ? squares : lines}
       className="stream"
       role="group"
       aria-label={words ? t("files.found") : (folder?.name ?? t("files.all"))}
-      empty={<p>{t(words ? "files.none_found" : "files.none")}</p>}
+      empty={<p>{t(filtered ? "files.none_found" : "files.none")}</p>}
       bar={(_, __, total) => (
         <p className="muted" role="status">
-          {words
+          {filtered
             ? t("files.found_count", { count: total, shown: number(total) })
             : folder
               ? [
@@ -395,7 +459,7 @@ function List({
                 ]
                   .filter(Boolean)
                   .join(", ")
-              : null}
+              : counted("file", total)}
         </p>
       )}
     />
@@ -403,9 +467,19 @@ function List({
 }
 
 /** A file or a folder of the list. The whole of it is one link. */
-function Entry({ row, props, tiles }: { row: Row; props: RowProps; tiles: boolean }) {
+function Entry({
+  entry,
+  index,
+  props,
+  tiles,
+}: {
+  entry: FileEntry;
+  /** Its place in the list, which "back" returns to. */
+  index: number;
+  props: RowProps;
+  tiles: boolean;
+}) {
   const { t, day, bytes, named, counted } = useText();
-  const { entry, index } = row;
   const capture = useContext(Capture);
   const href = hrefOf(capture, entry.id);
   const follow = (event: MouseEvent) => {
@@ -475,10 +549,9 @@ function Sign({ entry, large }: { entry: FileEntry; large: boolean }) {
       </span>
     );
   }
-  const end = /\.([^.]{1,5})$/.exec(entry.name)?.[1] ?? "";
   return (
     <span className="sign" data-type={entry.type} aria-hidden="true">
-      {entry.type === "folder" ? "" : end.toUpperCase()}
+      {entry.ending.length <= 5 && entry.ending.toUpperCase()}
     </span>
   );
 }
@@ -660,6 +733,7 @@ function Others({ others }: { others: FileEntry[] }) {
 /** Everything that is known of the file (FR-VIEW-32). */
 function Known({ file }: { file: FileDetail }) {
   const { t, date, bytes, number, named } = useText();
+  const postAddress = useContext(PostAddress);
   const exact = (size: number) =>
     `${bytes(size)} (${t("files.bytes", { count: size, shown: number(size) })})`;
   const type = named("file_type", file.type);
@@ -677,6 +751,12 @@ function Known({ file }: { file: FileDetail }) {
     ],
     [t("files.edited"), file.edited_at && date(file.edited_at)],
     [t("files.author"), file.author],
+    [
+      t("files.owner"),
+      file.owner && postAddress && (
+        <Link href={postAddress(file.owner)}>{file.owner.name ?? t("posts.untitled")}</Link>
+      ),
+    ],
     [t("files.address"), file.address],
     [t("files.sha256"), file.sha256 && <code className="wrap">{file.sha256}</code>],
     ...file.source_checksums.map(({ name, value }): [string, ReactNode] => [

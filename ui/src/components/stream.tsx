@@ -62,8 +62,8 @@ export function Stream<T>({
   load: (offset: number, limit: number) => Promise<Rows<T>>;
   size: number;
   start: number;
-  /** The row to open at; without it, the list opens at its beginning. */
-  target: string | null;
+  /** The row to open at, by its key or its place; without it, the list opens at its beginning. */
+  target: string | number | null;
   row: (one: T, props: RowProps, index: number) => ReactNode;
   rowKey: (one: T) => string;
   page?: (rows: ReactNode[]) => ReactNode;
@@ -127,7 +127,10 @@ export function Stream<T>({
       view.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
     if (!opened.current) {
       opened.current = true;
-      const wanted = target === null ? null : find(target);
+      const wanted =
+        typeof target === "number"
+          ? view.querySelector<HTMLElement>(`[data-index="${target}"]`)
+          : target && find(target);
       if (wanted) {
         view.scrollTop += wanted.getBoundingClientRect().top - view.getBoundingClientRect().top;
         wanted.focus({ preventScroll: true });

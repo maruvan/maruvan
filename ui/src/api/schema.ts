@@ -300,6 +300,8 @@ export interface FileDetail {
   reason: string | null;
   /** The checksum is not the one that the source gave. */
   differs: boolean;
+  /** Of the name of the file, as pdf; a title may not have it. */
+  ending: string;
   /** The file runs something when it is opened. */
   program: boolean;
   /** A browser can draw it. */
@@ -321,6 +323,8 @@ export interface FileDetail {
   /** The path in the package. */
   saved_as: string | null;
   sha256: string | null;
+  /** The post of a site that the file belongs to. */
+  owner: FileOwner | null;
   source_checksums: FileChecksum[];
   /** None: nothing to compare with. */
   match: boolean | null;
@@ -353,6 +357,8 @@ export interface FileEntry {
   reason: string | null;
   /** The checksum is not the one that the source gave. */
   differs: boolean;
+  /** Of the name of the file, as pdf; a title may not have it. */
+  ending: string;
   /** The file runs something when it is opened. */
   program: boolean;
   /** A browser can draw it. */
@@ -382,15 +388,25 @@ export interface FileList {
 }
 
 export interface FileNode {
-  kind: "text" | "heading" | "code" | "quote" | "list" | "item" | "table" | "row" | "cell" | "image" | "rule";
+  kind: "text" | "heading" | "code" | "quote" | "list" | "item" | "table" | "row" | "cell" | "caption" | "image" | "video" | "audio" | "rule";
   runs: FeedRun[];
   children: FileNode[];
   level: number;
   ordered: boolean;
   start: number;
   header: boolean;
+  /** How many of them a cell takes. */
+  columns: number;
+  rows: number;
+  /** Of a picture, a film or a sound. */
   item: string | null;
   file_url: string | null;
+}
+
+export interface FileOwner {
+  id: string;
+  kind: "post" | "page";
+  name: string | null;
 }
 
 export interface FilePlace {
@@ -407,6 +423,8 @@ export interface FilesAbout {
   bytes: number;
   /** Files whose checksum is not the one of the source. */
   differ: number;
+  /** How many files of each type there are. */
+  types: Record<string, number>;
 }
 
 export interface Integrity {
@@ -487,6 +505,134 @@ export interface LatestCapture {
 export interface OpenJob {
   job_id: string;
   state: string;
+}
+
+export interface PostComment {
+  id: string;
+  author: string | null;
+  url: string | null;
+  created_at: string | null;
+  depth: number;
+  /** Who wrote the comment that it answers. */
+  answers: string | null;
+  nodes: FileNode[];
+}
+
+export interface PostComments {
+  total: number;
+  offset: number;
+  comments: PostComment[];
+}
+
+export interface PostDetail {
+  id: string;
+  kind: "post" | "page";
+  title: string | null;
+  /** The title with the words that were found. */
+  title_runs: FeedRun[];
+  url: string | null;
+  created_at: string | null;
+  author: PostTerm | null;
+  categories: PostTerm[];
+  tags: PostTerm[];
+  summary: FeedRun[];
+  picture: PostPicture | null;
+  comments: number;
+  /** Behind a password: its text was not given. */
+  protected: boolean;
+  /** Of a page: how many pages it is in. */
+  depth: number;
+  /** The pages it is in; in a list, for a search. */
+  path: PostTitle[];
+  edited_at: string | null;
+  nodes: FileNode[];
+  /** Only the beginning of the text is here. */
+  cut: boolean;
+  /** The pages right inside this one. */
+  inside: PostTitle[];
+  /** In the list that the filter leaves. */
+  place: number;
+  previous: PostTitle | null;
+  next: PostTitle | null;
+  /** What else the capture knows of it. */
+  entity: Record<string, unknown>;
+}
+
+export interface PostEntry {
+  id: string;
+  kind: "post" | "page";
+  title: string | null;
+  /** The title with the words that were found. */
+  title_runs: FeedRun[];
+  url: string | null;
+  created_at: string | null;
+  author: PostTerm | null;
+  categories: PostTerm[];
+  tags: PostTerm[];
+  summary: FeedRun[];
+  picture: PostPicture | null;
+  comments: number;
+  /** Behind a password: its text was not given. */
+  protected: boolean;
+  /** Of a page: how many pages it is in. */
+  depth: number;
+  /** The pages it is in; in a list, for a search. */
+  path: PostTitle[];
+}
+
+export interface PostList {
+  total: number;
+  offset: number;
+  posts: PostEntry[];
+}
+
+export interface PostPicture {
+  id: string;
+  /** Of the saved file, on an origin of its own. */
+  url: string;
+}
+
+export interface PostPlace {
+  kind: "post" | "page" | "media";
+  item: string;
+  /** The place of a comment among those of the post. */
+  comment: number | null;
+}
+
+export interface PostTerm {
+  id: string;
+  name: string;
+}
+
+export interface PostTermCount {
+  id: string;
+  name: string;
+  /** How many categories it is in. */
+  depth: number;
+  posts: number;
+}
+
+export interface PostTerms {
+  total: number;
+  /** All of them in their order, or, when there are more than asked for or words are given, those with most posts. */
+  terms: PostTermCount[];
+  chosen: PostTermCount | null;
+}
+
+export interface PostTitle {
+  id: string;
+  title: string | null;
+}
+
+export interface PostsAbout {
+  posts: number;
+  pages: number;
+  media: number;
+  comments: number;
+  first_day: string | null;
+  last_day: string | null;
+  /** How many of them have posts. */
+  terms: Record<string, number>;
 }
 
 export interface Preferences {
@@ -662,13 +808,15 @@ export interface UnfinishedCapture {
 
 export interface View {
   capture_id: string;
-  /** The path of the page for an iframe or a new tab. None for a feed and for files, which the interface shows itself. */
+  /** The path of the page for an iframe or a new tab. None for a feed, for files and for posts, which the interface shows itself. */
   url: string | null;
-  mode: "feed" | "files" | "replay" | "static";
+  mode: "feed" | "files" | "posts" | "replay" | "static";
   /** The capture is of a channel or a chat. */
   can_feed: boolean;
   /** The capture is of a folder, a storage or a file. */
   can_files: boolean;
+  /** The capture is of a site through its CMS. */
+  can_posts: boolean;
   /** The capture has a web copy. */
   can_replay: boolean;
   /** A web copy is shown as plain pages: ReplayWeb.page is not installed. */
@@ -676,8 +824,8 @@ export interface View {
 }
 
 export interface ViewRequest {
-  /** feed: the messages of a channel; files: folders and files; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
-  mode?: "feed" | "files" | "replay" | "static" | "auto";
+  /** feed: the messages of a channel; files: folders and files; posts: the posts and pages of a site from its CMS; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
+  mode?: "feed" | "files" | "posts" | "replay" | "static" | "auto";
   language?: "ru" | "en" | null;
 }
 
@@ -755,6 +903,12 @@ export const OPERATIONS = {
   file_folders: ["GET", "/captures/{capture_id}/files/folders"],
   file_item: ["GET", "/captures/{capture_id}/files/item"],
   file_content: ["GET", "/captures/{capture_id}/files/content"],
+  posts: ["GET", "/captures/{capture_id}/posts"],
+  post_list: ["GET", "/captures/{capture_id}/posts/list"],
+  post_terms: ["GET", "/captures/{capture_id}/posts/terms"],
+  post_place: ["GET", "/captures/{capture_id}/posts/place"],
+  post_item: ["GET", "/captures/{capture_id}/posts/item"],
+  post_comments: ["GET", "/captures/{capture_id}/posts/comments"],
   jobs: ["GET", "/jobs"],
   job: ["GET", "/jobs/{job_id}"],
   pause_job: ["POST", "/jobs/{job_id}/pause"],
@@ -789,7 +943,7 @@ export interface Operations {
   run_project: { path: { project_id: string }; query: undefined; body: RunRequest; answer: Started; };
   /** Where a capture came from, how complete it is and how to check and cite it. */
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
-  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed or as files. */
+  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. */
   view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
   /** The channel of a capture (FR-VIEW-20) and what its feed can be filtered by. */
   feed: { path: { capture_id: string }; query: undefined; body: undefined; answer: FeedAbout; };
@@ -804,13 +958,25 @@ export interface Operations {
   /** How much a capture of a folder, a storage or a file has. */
   files: { path: { capture_id: string }; query: undefined; body: undefined; answer: FilesAbout; };
   /** A part of a folder, or of what a search by name finds (FR-VIEW-30). */
-  file_list: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; folder?: string; q?: string | null; offset?: number; limit?: number }; body: undefined; answer: FileList; };
+  file_list: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; folder?: string; q?: string | null; type?: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other" | null; offset?: number; limit?: number }; body: undefined; answer: FileList; };
   /** The folders inside one, for the tree (FR-VIEW-30). */
   file_folders: { path: { capture_id: string }; query: { parent?: string }; body: undefined; answer: FileFolders; };
   /** Everything that is known of a file or a folder (FR-VIEW-32). */
-  file_item: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; item?: string }; body: undefined; answer: FileDetail; };
+  file_item: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; item?: string; type?: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other" | null }; body: undefined; answer: FileDetail; };
   /** The beginning of a text, a Markdown document or a table (FR-VIEW-31). */
   file_content: { path: { capture_id: string }; query: { item?: string }; body: undefined; answer: FileContent; };
+  /** How much a capture of a site through its CMS has, and what its posts can be filtered by. Its media are files: /captures/{capture_id}/files. */
+  posts: { path: { capture_id: string }; query: undefined; body: undefined; answer: PostsAbout; };
+  /** Posts from any place on, or the pages of the site in their order (FR-VIEW-40). */
+  post_list: { path: { capture_id: string }; query: { q?: string | null; category?: string | null; tag?: string | null; author?: string | null; since?: string | null; until?: string | null; oldest?: boolean; kind?: "post" | "page"; offset?: number; limit?: number }; body: undefined; answer: PostList; };
+  /** The categories, the tags or the authors that posts can be filtered by. */
+  post_terms: { path: { capture_id: string }; query: { kind?: "category" | "tag" | "author"; q?: string | null; chosen?: string | null; limit?: number }; body: undefined; answer: PostTerms; };
+  /** What shows a post, a comment or a medium. */
+  post_place: { path: { capture_id: string }; query: { item?: string }; body: undefined; answer: PostPlace; };
+  /** A post or a page with its text (FR-VIEW-41). */
+  post_item: { path: { capture_id: string }; query: { q?: string | null; category?: string | null; tag?: string | null; author?: string | null; since?: string | null; until?: string | null; oldest?: boolean; item?: string }; body: undefined; answer: PostDetail; };
+  /** The comments of a post, each after the one that it answers. */
+  post_comments: { path: { capture_id: string }; query: { item?: string; offset?: number; limit?: number }; body: undefined; answer: PostComments; };
   /** Jobs, the newest first. */
   jobs: { path: undefined; query: { group?: "all" | "open" | "attention" | "finished"; limit?: number; cursor?: string | null }; body: undefined; answer: Jobs; };
   /** A job and its journal. */

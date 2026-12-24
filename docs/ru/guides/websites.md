@@ -517,6 +517,8 @@ data/
                                  the HTML of posts is sanitized for the HTML view
 ```
 
+`maruvan serve` открывает такой снимок [записями и страницами](interface.md#читать-блог).
+
 Ограничения:
 
 - WordPress должен стоять в корне сайта на стандартном порту. Блог в подпапке не подходит;
