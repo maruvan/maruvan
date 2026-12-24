@@ -478,7 +478,7 @@
 - Возможности: `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Параметры, которые можно изменить у прерванного снимка: `concurrency`, `max_bytes`, `max_duration`, `max_query_variants`
-- Сущности: `page`; платформа нет (открытый веб)
+- Сущности: `file`, `page`; платформа нет (открытый веб)
 - Схема `extra`: `urn:maruvan:schema:extra:web.site.http:1.0`
 
 | Параметр | Тип | По умолчанию | Описание |

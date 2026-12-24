@@ -15,12 +15,13 @@ import os
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import IO, Literal, cast
 
 from .errors import UsageError
 from .export import MANIFEST
-from .files import Files, FileType, Preview, Sort
+from .files import Files, FileType, Preview, Sort, Source
 from .joblog import JOB_LOG
 from .opened import CaptureClosed, Document, Tables, date_text
 from .package import TAG_MANIFEST, is_companion, sha256_file
@@ -136,13 +137,17 @@ class PackageFiles(Files):
         # a name without a folder, which was found on the disk or is in a manifest
         return source if "/" not in path and source.is_file() and not source.is_symlink() else None
 
-    def _open(self, source: Path) -> IO[bytes]:
+    @contextmanager
+    def _open(self, source: Source) -> Iterator[IO[bytes]]:
         """A compressed text is read as the text."""
-        if source.name.endswith(".gz"):
-            return cast(IO[bytes], gzip.open(source, "rb"))
-        return super()._open(source)
+        if isinstance(source, Path) and source.name.endswith(".gz"):
+            with gzip.open(source, "rb") as stream:
+                yield cast(IO[bytes], stream)
+            return
+        with super()._open(source) as plain:
+            yield plain
 
-    def _preview(self, entity: Document, source: Path) -> Preview:
+    def _preview(self, entity: Document, source: Source) -> Preview:
         path = str(entity["id"])
         if path == LOG:
             return "log"

@@ -747,6 +747,8 @@ class _View:
         return f"{name}{note_html}"
 
     def _files_table(self, entities: list[dict[str, Any]]) -> str:
+        from .recorded import place_of  # which needs this module
+
         rows = []
         for entity in entities:
             file = entity.get("file") if isinstance(entity.get("file"), dict) else None
@@ -762,7 +764,8 @@ class _View:
                 mime = file_mime(file)
             else:
                 name = _e(entity.get("title") or entity.get("native_id"))
-                path = f'<br><span class="muted">{self.t("not downloaded")}</span>'
+                note = "in the WARC files" if place_of(entity) else "not downloaded"
+                path = f'<br><span class="muted">{self.t(note)}</span>'
                 size = digest = mime = ""
             original = (
                 _link(mask_url(str(entity["url"])), self.t("original")) if entity.get("url") else ""

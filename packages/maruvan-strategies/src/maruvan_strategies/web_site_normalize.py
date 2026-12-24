@@ -1,4 +1,4 @@
-"""The normalizer of ``web.site.http``: page entities from the WARC files (FR-ENT-07).
+"""The normalizer of ``web.site.http``: pages and documents from the WARC files (FR-ENT-07).
 
 ``pages.jsonl`` lists the pages in the order the crawl took them, the CDXJ index says where
 their records are. Each page is read from its record and parsed as during the crawl. A
@@ -6,6 +6,9 @@ revisit record has no body: it comes from the response record with the same dige
 
 A crawl stopped right after it wrote a page writes it again when it goes on, so the index
 may have more records of a page than the list has lines: the last ones belong to the list.
+
+No list has the documents (ADR-0047). The index names every saved response, and
+:mod:`.site_documents` says which of them are documents, in the crawl and here.
 """
 
 from __future__ import annotations
@@ -20,17 +23,19 @@ from typing import Any, ClassVar
 from maruvan_core.errors import MaruvanError
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
-from maruvan_core.warcread import Saved, saved_at, warc_capture_id
+from maruvan_core.warcread import Saved, head_at, saved_at, warc_capture_id
 
+from .site_documents import document_entity, may_be_document, saved_document
 from .web_site_http import HTML_TYPES, page_entity, parse_page
 
 PAGES = "web/pages/pages.jsonl"
 INDEX = "web/indexes/index.cdxj"
+REVISIT = "warc/revisit"
 
 
 class WebSiteNormalizer:
     id: ClassVar[str] = "web.site"
-    version: ClassVar[str] = "1.0"
+    version: ClassVar[str] = "1.1"
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
     handles: ClassVar[frozenset[str]] = frozenset({"web.site.http"})
 
@@ -49,22 +54,32 @@ class WebSiteNormalizer:
                     raise MaruvanError(f"data/{PAGES}, line {line}: no saved record of {url}")
                 try:
                     _, parsed = parse_page(saved.captured, None if encoding == "auto" else encoding)
-                    yield page_entity(
-                        saved.captured,
-                        parsed,
-                        entity_id=capture.ids.of("page", url, seen[url]),
-                        project_id=capture.project_id,
-                        capture_id=capture.capture_id,
-                        first_seen=saved.capture_id,
-                        raw_ref=capture.raw_ref(
-                            f"web/archive/{saved.file}", f"offset:{saved.offset}"
-                        ),
-                    )
+                    origin = _origin(capture, saved, capture.ids.of("page", url, seen[url]))
+                    yield page_entity(saved.captured, parsed, **origin)
                 finally:
                     saved.captured.body_path.unlink(missing_ok=True)
                 seen[url] += 1
+            for url, nth, name, saved in records.documents():
+                try:
+                    entity_id = capture.ids.of("file", url, nth)
+                    yield document_entity(
+                        saved.captured, name, **_origin(capture, saved, entity_id)
+                    )
+                finally:
+                    saved.captured.body_path.unlink(missing_ok=True)
         finally:
             records.close()
+
+
+def _origin(capture: CaptureReader, saved: Saved, entity_id: str) -> dict[str, Any]:
+    """What the entity of a saved response says of the capture and of its record."""
+    return {
+        "entity_id": entity_id,
+        "project_id": capture.project_id,
+        "capture_id": capture.capture_id,
+        "first_seen": saved.capture_id,
+        "raw_ref": capture.raw_ref(f"web/archive/{saved.file}", f"offset:{saved.offset}"),
+    }
 
 
 class _Records:
@@ -124,7 +139,7 @@ class _Records:
         records = self.db.execute(
             "SELECT n, mime, digest, file, offset, taken FROM cdx WHERE url = ? AND ts = ? "
             f"AND mime IN ({kinds}) ORDER BY n",
-            (*place, "warc/revisit", *HTML_TYPES),
+            (*place, REVISIT, *HTML_TYPES),
         ).fetchall()
         (listed,) = self.db.execute(
             "SELECT count(*) FROM pages WHERE url = ? AND ts = ?", place
@@ -134,13 +149,45 @@ class _Records:
             return None
         n, mime, digest, file, offset, _ = row
         self.db.execute("UPDATE cdx SET taken = 1 WHERE n = ?", (n,))
+        return self._whole(file, offset, digest if mime == REVISIT else None)
+
+    def documents(self) -> Iterator[tuple[str, int, str, Saved]]:
+        """The saved documents by address, each content of an address once: the address, how
+        many contents of it came before, the name, and the record with its body."""
+        address, contents = "", set[str]()
+        for url, mime, digest, file, offset in self.db.execute(
+            "SELECT url, mime, digest, file, offset FROM cdx ORDER BY url, ts, n"
+        ):
+            if url != address:
+                address, contents = url, set()
+            if digest in contents or not (mime == REVISIT or may_be_document(mime)):
+                continue
+            path = self._warc(file)
+            head = head_at(path, offset) if path is not None else None
+            if head is None:
+                raise MaruvanError(f"data/{INDEX}: no saved record of {url}")
+            name = saved_document(head)
+            if name is None:
+                continue
+            saved = self._whole(file, offset, digest if mime == REVISIT else None)
+            if saved is None:
+                raise MaruvanError(f"data/{INDEX}: no saved record of {url}")
+            if not saved.captured.size:
+                saved.captured.body_path.unlink(missing_ok=True)
+                continue
+            yield url, len(contents), name, saved
+            contents.add(digest)
+
+    def _whole(self, file: str, offset: int, repeats: str | None) -> Saved | None:
+        """A record with its body; ``repeats`` is the digest of a revisit record, which has
+        none of its own."""
         saved = self._read(file, offset)
-        if saved is None or mime != "warc/revisit":
+        if saved is None or repeats is None:
             return saved
         body = self.db.execute(
-            "SELECT file, offset FROM cdx WHERE digest = ? AND mime != 'warc/revisit' "
+            f"SELECT file, offset FROM cdx WHERE digest = ? AND mime != '{REVISIT}' "
             "ORDER BY n LIMIT 1",
-            (digest,),
+            (repeats,),
         ).fetchone()
         original = self._read(*body) if body is not None else None
         if original is None:
@@ -152,8 +199,8 @@ class _Records:
         return saved
 
     def _read(self, file: str, offset: int) -> Saved | None:
-        path = self.capture.path(f"web/archive/{file}")
-        if not path.is_file():
+        path = self._warc(file)
+        if path is None:
             return None
         saved = saved_at(path, offset, self.capture.tmp)
         if saved is not None:
@@ -161,6 +208,10 @@ class _Records:
                 self.writers[file] = warc_capture_id(Path(path))
             saved.capture_id = self.writers[file]
         return saved
+
+    def _warc(self, file: str) -> Path | None:
+        path = self.capture.path(f"web/archive/{file}")
+        return path if path.is_file() else None
 
     def close(self) -> None:
         self.db.close()

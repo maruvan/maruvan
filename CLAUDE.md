@@ -33,7 +33,12 @@ not build one of a later release, and do not start GUI work, unless asked.
   `files` has the documents of the index, `texts` what was read, by SHA-256. `read_documents` adds
   them after the captures, one short transaction for each, with the index closed while it reads. A
   change of what a reader gives raises `READER`. Tests in `tests/test_doctext.py` and
-  `tests/test_search_documents.py` use `tests/documents_fixture.py`. `catalog/`: the
+  `tests/test_search_documents.py` use `tests/documents_fixture.py`. `recorded.py` (ADR-0047) is the
+  only reader of a content that may be only in a WARC record: an entity `file` with `file: null`, a
+  `raw_ref` to the record and the SHA-256 of its body in `content_hash`. `place_of` says where it is,
+  `Contents` gives a temporary copy and checks it; `places` of the index has the place in every
+  capture. `tests/capture_contract.py` reads every such file of the tests. Tests in
+  `tests/test_recorded.py`. `catalog/`: the
   catalog `<storage>/maruvan.db` (ADR-0032), SQLite through SQLAlchemy 2 Core (no ORM,
   portable SQL, ADR-0008), Alembic migrations in `catalog/migrations/versions/` applied on
   open (a new revision also goes into `REVISIONS` of `db.py`; `tests/test_catalog.py`
@@ -342,7 +347,10 @@ Normalizers (`normalize.py`, `rebuilt.py`, FR-ENT-03, FR-ENT-07, ADR-0036): entr
 `export.iter_entities`, which finds them. Ids come from `capture.ids.of(kind, native_id)`.
 `wiki.*` (`wiki/entities.py`), `telegram.*` (`telegram/normalize.py`) and `cms.wordpress.api`
 (`wordpress/entities.py`) build the entities of a run with their normalizer too, `web.site.http`
-shares `parse_page` and `page_entity` with `web_site_normalize.py`. The file strategies
+shares `parse_page` and `page_entity` with `web_site_normalize.py`, and the documents of a site
+with `site_documents.py` (ADR-0047), which decides only by what the WARC record has: a change there
+raises the version of the normalizer. Tests in `tests/test_site_documents.py` use
+`tests/papers_site.py`. The file strategies
 (`file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public`) share the functions of their `entities.py` with their
 `normalize.py`, which reads the WARC records through `WarcIndex` (`warcindex.py`: the last

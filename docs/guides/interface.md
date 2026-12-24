@@ -107,7 +107,8 @@ each run. For a link that others can open, take **Original**.
 
 A capture of a file, a cloud folder, an FTP server, an S3 bucket or Google Takeout opens as a file
 manager: the folders on the left, the way to the open folder above its list. A folder with 100,000
-files opens in a few seconds.
+files opens in a few seconds. A website opens as a site; its PDF, office and text files are in a list of
+their own: choose **Files** in **Show as** above the capture.
 
 - **Sort by** name, size, date or type, and turn the order round with **Reverse order**. **Tiles**
   shows the pictures themselves. The size of a folder is that of all saved files in it.
@@ -172,8 +173,8 @@ capture: every file in it, whatever kind of capture it is. It works as
   a filter by type. A record has its HTTP and WARC headers, the beginning of its content, and links to
   the records that belong to it, such as the request of a response. A saved page is shown as its
   source: to see it as a page, use **View**.
-- **File in the package**, under a file in **View**, leads here. A file that was saved only in
-  WARC leads to its record.
+- **File in the package**, under a file in **View**, leads here. A file that is only in a WARC
+  file, such as a document of a website, leads to its record.
 
 A WARC file of 200 MB opens in about two seconds. The search goes through one file at a time.
 
@@ -201,8 +202,9 @@ and the text of PDF, DOCX, ODT, TXT and Markdown. Type the words and press Enter
 A new capture gets into the search by itself, a large one a little later. Until then the page
 says how many captures are missing. Documents take longer, about a second for 90 pages: a file is found
 by its name at once and by its text when Maruvan has read it. The page says how many are left.
-Scans have no text and stay found by name. The PDF files of a website are not in the search yet;
-[what else is not read](../reference/cli.md#text-of-documents).
+Scans have no text and stay found by name; [what else is not read](../reference/cli.md#text-of-documents).
+The documents of a website are found too. For a website that an earlier version saved, run
+[`maruvan normalize`](../reference/cli.md#maruvan-normalize) once.
 
 **Ctrl+K** (**⌘K** on a Mac) on any screen opens **Add or find**: paste a link to save it, type words to
 find them, or begin the title of a project to open it.

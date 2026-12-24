@@ -55,7 +55,6 @@ from .doctext import (
     READER,
     DocumentText,
     Format,
-    ReadingStopped,
     TextReader,
     format_of,
     parts_of,
@@ -80,13 +79,13 @@ from .query import (
     tokens,
 )
 from .rebuilt import rebuilt_times
+from .recorded import Contents, NotKept, Place, ReadingStopped, is_there, place_of
 from .storage import Storage
-from .view import packaged_file
 from .wal import use_wal
 
 INDEX_DIR = "search"
 INDEX_FILE = "index.sqlite"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 """Format of the index: an older index is built again, a newer one is refused (another
 Maruvan may still use it)."""
 DEFAULT_LIMIT = 20
@@ -106,6 +105,8 @@ STOP_EVERY = 500
 READ_SECONDS = 10.0
 """How long a search reads documents before it answers without the texts of the others."""
 NO_FILE = "the package does not have the file"
+MAX_DOCUMENT = 1 << 30
+"""Bytes of a document that is copied out of a WARC record to be read."""
 WINDOW = 3
 """Lines of a page that a snippet looks at together."""
 SEPARATOR = "\ue000"
@@ -123,6 +124,8 @@ DAMAGED = (EOFError, ValueError, zlib.error, gzip.BadGzipFile)
 
 REFUSED = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
 """Errors of a folder or file that cannot be written; the index then goes to the cache."""
+FULL = frozenset({errno.ENOSPC, errno.EDQUOT})
+"""Errors of a disk that has no room."""
 REFUSED_BY_SQLITE = (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM)
 """SQLite's codes for the same: a read-only file, folder or disk."""
 _SURROGATE = re.compile("[\ud800-\udfff]")
@@ -206,13 +209,22 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS files (
         doc INTEGER PRIMARY KEY,
         sha256 TEXT NOT NULL,
-        path TEXT NOT NULL,
         format TEXT NOT NULL,
         tags TEXT NOT NULL,
         waiting INTEGER NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS files_waiting ON files (doc) WHERE waiting",
     "CREATE INDEX IF NOT EXISTS files_content ON files (sha256)",
+    # where each capture has them: record is the place in a WARC file, which every capture
+    # writes anew
+    """CREATE TABLE IF NOT EXISTS places (
+        doc INTEGER NOT NULL,
+        capture TEXT NOT NULL,
+        path TEXT NOT NULL,
+        record TEXT,
+        PRIMARY KEY (doc, capture)
+    ) WITHOUT ROWID""",
+    "CREATE INDEX IF NOT EXISTS places_capture ON places (capture)",
     """CREATE TABLE IF NOT EXISTS texts (
         sha256 TEXT PRIMARY KEY,
         reader INTEGER NOT NULL,
@@ -343,11 +355,14 @@ class Unread(NamedTuple):
 
     doc: int
     sha256: str
-    path: str
     how: Format
-    source: Path | None
+    path: str
+    """For who watches the work."""
+    root: Path | None
+    """The folder of a capture that has it, and where it is there."""
+    place: Place | None
     there: bool
-    """Whether a capture that has it is there: without ``source`` its package is damaged."""
+    """Whether a capture that has it is there: without ``place`` its package is damaged."""
 
 
 class SearchIndex:
@@ -608,27 +623,27 @@ class SearchIndex:
     def next_document(
         self, after: int, project_dir: Path | None = None, collection: str | None = None
     ) -> Unread | None:
-        """The next document of the scope that waits for its text, with the file of a capture
+        """The next document of the scope that waits for its text, with its place in a capture
         that has it."""
         where, values = _of_documents(project_dir, collection)
         row = self.db.execute(
-            f"SELECT f.doc, f.sha256, f.path, f.format FROM files f JOIN docs d ON d.id = f.doc "
+            f"SELECT f.doc, f.sha256, f.format FROM files f JOIN docs d ON d.id = f.doc "
             f"WHERE {where} AND f.doc > ? ORDER BY f.doc LIMIT 1",
             (*values, after),
         ).fetchone()
         if row is None:
             return None
-        captures = [
-            self.root / str(rel)
-            for (rel,) in self.db.execute(
-                "SELECT capture FROM occurrences WHERE doc = ?", (row[0],)
+        doc, sha256, how = row
+        places = [
+            ((self.root / str(rel)).resolve(), Place(str(path), record, sha256))
+            for rel, path, record in self.db.execute(
+                "SELECT capture, path, record FROM places WHERE doc = ?", (doc,)
             )
         ]
-        files = (packaged_file(capture.resolve(), str(row[2])) for capture in captures)
-        source = next((file for file in files if file is not None), None)
-        there = any((capture / MANIFEST).exists() for capture in captures)
-        doc, sha256, path, how = row
-        return Unread(doc, sha256, path, how, source, there)
+        root, place = next((one for one in places if is_there(*one)), (None, None))
+        there = any((folder / MANIFEST).exists() for folder, _ in places)
+        path = places[0][1].path if places else ""
+        return Unread(doc, sha256, how, path, root, place, there)
 
     def keep_text(self, sha256: str, found: DocumentText) -> bool:
         """Put a text into the index, for every document that is this file. ``False``: the index
@@ -760,7 +775,8 @@ class SearchIndex:
         content_hash = _optional(entity.get("content_hash")) or ""
         # an attachment says nothing of its content: another file is another version
         how = format_of(entity)
-        file = _storable(str(entity["file"].get("sha256"))) if how else ""
+        place = place_of(entity) if how else None
+        file = _storable(place.sha256) if place else ""
         version = hashlib.sha256(
             f"{content_hash}\0{title}\0{text}\0{author_name}\0{file}".encode()
         ).hexdigest()
@@ -808,14 +824,17 @@ class SearchIndex:
             tags = " ".join(tags_of(entity))
             known = self.text_of(file) if how else None
             if how:
-                path = _storable(str(entity["file"].get("path")))
                 self.db.execute(
-                    "INSERT INTO files (doc, sha256, path, format, tags, waiting) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (doc, file, path, how, tags, known is None),
+                    "INSERT INTO files (doc, sha256, format, tags, waiting) VALUES (?, ?, ?, ?, ?)",
+                    (doc, file, how, tags, known is None),
                 )
             inside = known.text if known else ""
             self.db.execute(ADD_WORDS, (doc, *_words(title, text, author_name, tags, inside)))
+        if place is not None:
+            self.db.execute(
+                "INSERT OR REPLACE INTO places (doc, capture, path, record) VALUES (?, ?, ?, ?)",
+                (doc, rel, _storable(place.path), _optional(place.record)),
+            )
         self.db.execute(
             "INSERT OR REPLACE INTO occurrences (capture, entity_id, doc) VALUES (?, ?, ?)",
             (rel, entity_id, doc),
@@ -851,6 +870,7 @@ class SearchIndex:
             )
         ]
         self.db.execute("DELETE FROM occurrences WHERE capture = ?", (rel,))
+        self.db.execute("DELETE FROM places WHERE capture = ?", (rel,))
         self.db.execute("DELETE FROM captures WHERE rel = ?", (rel,))
         for start in range(0, len(docs), 500):
             chunk = docs[start : start + 500]
@@ -1717,8 +1737,9 @@ def read_documents(
     unread = total = _using_index(storage, waiting)
     until = None if seconds is None else time.monotonic() + seconds
     after = 0
-    with TextReader() as own:
-        while unread and not (stop is not None and stop()):
+    stopped = stop or (lambda: False)
+    with TextReader() as own, Contents(stop=stopped) as contents:
+        while unread and not stopped():
             if until is not None and time.monotonic() >= until:
                 break
             found = _using_index(storage, _next_after(after, project_dir, collection))
@@ -1735,11 +1756,13 @@ def read_documents(
                         "current": found.path,
                     }
                 )
-            if found.source is not None:
+            if found.root is not None and found.place is not None:
                 try:
-                    text = (reader or own).read(found.source, found.how)
+                    text = _text_at(contents, reader or own, found.root, found.place, found.how)
                 except ReadingStopped:
                     break
+                if text is None:
+                    continue
             elif found.there:
                 text = DocumentText("failed", error=NO_FILE)
             else:
@@ -1760,25 +1783,38 @@ def _keeping(sha256: str, text: DocumentText) -> Callable[[SearchIndex], bool]:
     return lambda index: index.keep_text(sha256, text)
 
 
+def _text_at(
+    contents: Contents, reader: TextReader, root: Path, place: Place, how: Format
+) -> DocumentText | None:
+    """The text of a document at its place; ``None`` when it cannot be read now."""
+    try:
+        source = contents.file(root, place, MAX_DOCUMENT)
+    except NotKept:
+        return DocumentText("failed", error=NO_FILE)
+    except MaruvanError as exc:
+        return DocumentText("failed", error=str(exc))
+    except OSError as exc:
+        if exc.errno in FULL or not (root / MANIFEST).exists():
+            return None  # no room for the copy, or the disk of the storage is gone
+        return DocumentText("failed", error=_describe(exc))
+    return reader.read(source, how)
+
+
 def document_text(
     storage: Storage, capture: Path, entity: dict[str, Any], *, read: bool = True
 ) -> DocumentText | None:
     """The text of the saved file of an entity, as the search has it; if it has not, it is read
     now, or ``unread``. ``None``: the entity has no file whose text is searched."""
-    how = format_of(entity)
-    if how is None:
+    how, place = format_of(entity), place_of(entity)
+    if how is None or place is None:
         return None
-    sha256 = str(entity["file"].get("sha256"))
-    found = _using_index(storage, lambda index: index.text_of(sha256))
+    found = _using_index(storage, lambda index: index.text_of(place.sha256))
     if found is None and not read:
         return DocumentText("unread")
     if found is None:
-        source = packaged_file(capture.resolve(), str(entity["file"].get("path")))
-        if source is None:
-            return DocumentText("failed", error=NO_FILE)
-        with TextReader() as reader:
-            found = reader.read(source, how)
-    return found
+        with TextReader() as reader, Contents() as contents:
+            found = _text_at(contents, reader, capture.resolve(), place, how)
+    return found or DocumentText("unread")
 
 
 def matching_entities(storage: Storage, capture: Path, query: Query) -> list[str]:

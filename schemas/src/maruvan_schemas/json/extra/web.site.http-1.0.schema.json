@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:maruvan:schema:extra:web.site.http:1.0",
   "title": "extra of the entities of web.site.http",
-  "description": "Pages of a site crawled over HTTP. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "description": "Pages and documents of a site crawled over HTTP. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
   "$defs": {
     "page": {
       "type": "object",
@@ -21,6 +21,35 @@
             "null"
           ],
           "description": "MIME type of the response."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A saved document, such as a PDF, a letter or a table. Its content is in the WARC record of raw_ref.",
+      "properties": {
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "HTTP status of the response."
+        },
+        "mime_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type of the response."
+        },
+        "size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Bytes of the response as the server sent them, compressed or not."
         }
       },
       "additionalProperties": false

@@ -103,6 +103,20 @@ def saved_at(path: Path, offset: int, tmp: Path) -> Saved | None:
     return saved
 
 
+def head_at(path: Path, offset: int) -> Captured | None:
+    """The response or revisit record that starts at ``offset``, without its body: only the
+    beginning of the record is read, so the size and the digests are not set."""
+    with path.open("rb") as fh:
+        fh.seek(offset)
+        try:
+            record = next(iter(ArchiveIterator(fh)), None)
+        except ArchiveLoadFailed:
+            return None
+        if record is None or record.rec_type not in HTTP_RECORDS or record.http_headers is None:
+            return None
+        return _captured(record, path.parent, lambda *_: False)
+
+
 def warc_capture_id(path: Path) -> str | None:
     """``isPartOf`` of the warcinfo record a WARC file starts with."""
     with path.open("rb") as fh:
@@ -186,4 +200,4 @@ def _is_part_of(fields: bytes) -> str | None:
     return None
 
 
-__all__ = ["BodyFilter", "Saved", "saved_at", "saved_responses", "warc_capture_id"]
+__all__ = ["BodyFilter", "Saved", "head_at", "saved_at", "saved_responses", "warc_capture_id"]

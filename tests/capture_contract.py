@@ -23,6 +23,7 @@ import maruvan_schemas
 from maruvan_core.ids import new_id
 from maruvan_core.normalize import normalize_capture
 from maruvan_core.plugin_api import Normalizer, Produces, produces_of
+from maruvan_core.recorded import Contents, is_there, place_of
 from maruvan_core.registry import discover_normalizers, discover_strategies
 
 ENTITIES = "data/normalized/entities.jsonl.gz"
@@ -101,6 +102,19 @@ def check_capture(capture: Path) -> None:
             )
             if produces.extra_schema is not None and entity.get("extra") is not None:
                 _extra_validator(produces.extra_schema, kind).validate(entity["extra"])
+    check_contents(capture, normalized["path"])
+
+
+def check_contents(capture: Path, entities: str) -> None:
+    """What an entity says of its content is true, also when only a WARC record has it: the
+    reader compares it with the SHA-256 (ADR-0047)."""
+    root = capture.resolve()
+    with gzip.open(capture / entities, "rt", encoding="utf-8") as fh, Contents() as contents:
+        for line in fh:
+            place = place_of(json.loads(line))
+            if place is not None and place.record is not None:
+                assert is_there(root, place), place
+                contents.file(root, place)
 
 
 def check_normalizer(capture: Path, strategy_id: str) -> None:

@@ -4,11 +4,15 @@ folders in folders, files that were not saved and as many plain files as a test 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import io
+import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from channel_fixture import png, tone, write_capture
+from maruvan_core.warc import WarcRecorder
 
 HOME = "https://cloud.example.org/s/lighthouse"
 START = dt.datetime(2024, 5, 1, 9, tzinfo=dt.UTC)
@@ -32,6 +36,9 @@ echo "light"
 
 <script>alert(1)</script><img src="https://evil.example/track.png" alt="tracker">
 """
+RECORDS = "data/api/listed-00000.warc.gz"
+LISTED = b"PK\x05\x06" + b"\0" * 18
+"""A file that only a WARC record has."""
 LOG = "Журнал смотрителя маяка\nНочь прошла спокойно, огонь горел до утра.\n" * 4
 
 
@@ -55,6 +62,25 @@ def pdf(text: str, target: str = "https://example.org/") -> bytes:
     table = "".join(f"{place:010d} 00000 n \n" for place in places)
     end = f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF"
     return out + f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{table}{end}".encode()
+
+
+def warc(url: str, body: bytes) -> tuple[bytes, str]:
+    """A WARC file with one answer, and the id of its record."""
+    with tempfile.TemporaryDirectory() as folder:
+        recorder = WarcRecorder(Path(folder), "t", {})
+        ids = recorder.write_exchange(
+            method="GET",
+            url=url,
+            request_headers=[],
+            status=200,
+            reason="OK",
+            http_version="HTTP/1.1",
+            response_headers=[("Content-Type", "application/zip")],
+            payload=io.BytesIO(body),
+            payload_length=len(body),
+        )
+        recorder.close()
+        return recorder.files[0].read_bytes(), ids["response"]
 
 
 class Folder:
@@ -164,11 +190,14 @@ class Folder:
             None,
             extra={"listed_size": 5_000_000_000, "not_saved": "skipped:max_file_size"},
         )
+        self.files[RECORDS], record = warc(f"{HOME}/docs/listed.zip", LISTED)
         self.file(
             "docs",
             "listed.zip",
             None,
-            raw_ref={"artifact": "data/web/archive/data.warc.gz", "offset": 0, "length": 9},
+            raw_ref={"artifact": RECORDS, "locator": record},
+            content_hash=f"sha256:{hashlib.sha256(LISTED).hexdigest()}",
+            extra={"payload_policy": "warc-only", "size": len(LISTED)},
         )
         plan = self.file("docs", "Plan", b"PK\x03\x04", "application/msword", day=7)
         for name, data in (("Plan.pdf", pdf("Plan")), ("Plan.txt", b"The plan\n")):

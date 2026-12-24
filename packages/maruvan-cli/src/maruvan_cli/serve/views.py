@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 from maruvan_core.errors import UsageError
 from maruvan_core.export import has_web
 from maruvan_core.feed import is_feed
-from maruvan_core.files import is_files
+from maruvan_core.files import has_documents, is_files
 from maruvan_core.posts import is_posts
 from maruvan_core.viewer import Viewer, is_website, replay_assets
 from maruvan_core.viewer.server import SECRET_BYTES, Answer, Request
@@ -70,7 +70,8 @@ class Views:
         entity: dict[str, Any] | None = None,
     ) -> View:
         """What shows a capture (FR-VIEW-06): the interface itself for a channel, for files and
-        for the posts of a site, a page of its own for everything else.
+        for the posts of a site, a page of its own for everything else. A site with saved
+        documents opens as the site, and a document of it as a file.
 
         ``item`` is an entity to open it at (FR-SRCH-05) and ``entity`` what is known of it:
         nothing when the capture does not have it. A viewer that would not show it gives way to
@@ -79,22 +80,24 @@ class Views:
         kind = entity["kind"] if entity else None
         web = has_web(capture)
         feed, files, posts = is_feed(capture), is_files(capture), is_posts(capture)
+        documents = has_documents(capture)
         own: tuple[tuple[ViewMode, bool, str], ...] = (
             ("feed", feed, "a channel or a chat"),
-            ("files", files, "a folder or a file"),
+            ("files", files or documents, "a folder or a file"),
             ("posts", posts, "a site through its CMS"),
         )
         for name, fits, what in own:
             if mode == name and not fits:
                 raise UsageError(f"{capture.name} is not a capture of {what}")
-            if fits and (mode == name or (mode == "auto" and kind in (None, *SHOWN[name]))):
+            shown = kind in SHOWN[name] or (kind is None and not (name == "files" and documents))
+            if fits and (mode == name or (mode == "auto" and shown)):
                 return View(
                     capture_id=capture_id,
                     url=None,
                     mode=name,
                     missing=missing,
                     can_feed=feed,
-                    can_files=files,
+                    can_files=files or documents,
                     can_posts=posts,
                     can_replay=web,
                     replay_missing=False,
@@ -129,7 +132,7 @@ class Views:
             mode="replay" if replay else "static",
             missing=False,
             can_feed=feed,
-            can_files=files,
+            can_files=files or documents,
             can_posts=posts,
             can_replay=web,
             replay_missing=False,

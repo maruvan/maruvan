@@ -67,6 +67,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `warcindex.py` | `WarcIndex`: the WARC records of a finished capture by URL, for normalizers |
 | `search.py`, `query.py` | The search index `<storage>/search/index.sqlite` (SQLite FTS5): what a query means, the filters, the facets, the results ([ADR-0030](../adr/0030-search-index-fts5.md), [ADR-0045](../adr/0045-search-everywhere.md), in Russian). `file_types.py` says what a file is for people |
 | `doctext.py` | The text of saved documents for the search: PDF with `pypdf`, DOCX, ODT and plain text, in a process of its own with limits of time and memory ([ADR-0046](../adr/0046-text-of-documents.md), in Russian) |
+| `recorded.py` | The content of a saved file, wherever the package has it: a file, or only a WARC record (`place_of`, `Contents`), for the search and the file viewer ([ADR-0047](../adr/0047-documents-of-websites.md), in Russian) |
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
 | `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
 | `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |

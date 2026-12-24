@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from channel_fixture import Channel
-from folder_fixture import LOG, Folder
+from folder_fixture import LISTED, LOG, Folder
 from maruvan_core.document import Node, from_html, from_markdown
 from maruvan_core.errors import UsageError
 from maruvan_core.files import MAX_PAGE, TEXT_BYTES, Files, is_files, natural, type_of
@@ -83,7 +83,7 @@ def test_fr_view_30_the_folders_and_what_is_in_them(files: Files) -> None:
     about = files.about()
     assert about["start"] == "ent_root"
     assert (about["folders"], about["differ"]) == (7, 1)
-    assert about["files"] - about["saved"] == 2  # huge.zip and listed.zip
+    assert about["files"] - about["saved"] == 1  # huge.zip
     assert names(files.page(folder="ent_root")) == ["deep", "docs", "Many", "photos", "README.md"]
     tree = files.folders("ent_root")
     assert [(one["name"], one["folders"]) for one in tree["folders"]] == [
@@ -226,7 +226,11 @@ def test_fr_view_32_a_file_that_was_not_saved_says_why(files: Files) -> None:
         5_000_000_000,
     )
     assert huge["preview"] == "none" and files.content("ent_docs_huge.zip") is None
-    assert details(files, "ent_docs_listed.zip")["state"] == "record"
+    # not a file of its own, but the WARC file has it
+    listed = details(files, "ent_docs_listed.zip")
+    assert (listed["state"], listed["size"]) == ("record", len(LISTED))
+    copy = files.file("ent_docs_listed.zip")
+    assert copy is not None and copy[0].read_bytes() == LISTED
 
 
 def test_other_forms_belong_to_their_document(files: Files) -> None:

@@ -146,10 +146,13 @@ def check_saved(capture: Path, site: CrawlSite) -> None:
     pages = [row["url"].removeprefix(origin) for row in rows(web / "pages/pages.jsonl")[1:]]
     assert sorted(pages) == sorted(site.pages)
     entities = rows(capture / "data/normalized/entities.jsonl.gz")
-    assert sorted(e["url"].removeprefix(origin) for e in entities) == sorted(site.pages)
+    for kind, expected in (("page", site.pages), ("file", site.documents)):
+        saved = [e["url"].removeprefix(origin) for e in entities if e["kind"] == kind]
+        assert sorted(saved) == sorted(expected)
     manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
     assert manifest["status"] == "complete"
-    assert manifest["stats"]["entities"] == {"page": len(site.pages)}
+    counts = {"page": len(site.pages), "file": len(site.documents)}
+    assert manifest["stats"]["entities"] == counts
 
     log = (web / "logs/skipped.tsv").read_text(encoding="utf-8").splitlines()
     skipped = [line.split("\t") for line in log]
@@ -191,6 +194,7 @@ CRAWL, CORE = "maruvan_strategies.web_site_http", "maruvan_core"
         (f"{CRAWL}:Frontier.add_result", 12),
         (f"{CRAWL}:Frontier.add_page", 5),
         (f"{CRAWL}:Frontier.add_entity", 5),
+        (f"{CRAWL}:Frontier.add_document", 2),
         (f"{CRAWL}:Frontier.add", 30),  # among the links of a page
         (f"{CRAWL}:Frontier.done", 12),
         (f"{CRAWL}:write_logs", 1),

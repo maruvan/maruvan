@@ -57,6 +57,7 @@ RU = {
     "attachment": "вложение",
     "not in this capture": "нет в этом снимке",
     "not downloaded": "не загружен",
+    "in the WARC files": "в файлах WARC",
     "mismatch": "не совпадает",
     "Name": "Имя",
     "Size": "Размер",

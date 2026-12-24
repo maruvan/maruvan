@@ -334,7 +334,10 @@ class View(Document):
     mode: ViewMode
     missing: bool = Field(description="The capture does not have the item.")
     can_feed: bool = Field(description="The capture is of a channel or a chat.")
-    can_files: bool = Field(description="The capture is of a folder, a storage or a file.")
+    can_files: bool = Field(
+        description="The capture is of a folder, a storage or a file, or of a site with saved "
+        "documents."
+    )
     can_posts: bool = Field(description="The capture is of a site through its CMS.")
     can_replay: bool = Field(description="The capture has a web copy.")
     replay_missing: bool = Field(
@@ -586,9 +589,9 @@ class FileEntry(Document):
     folders: int | None = Field(description="Of a folder: the folders right in it.")
     files: int | None = Field(description="Of a folder: the files in it, at any depth.")
     state: Literal["saved", "lost", "record", "missing", "extra"] | None = Field(
-        description="lost: the file is gone from the capture; record: only its WARC record was "
-        "saved; missing: it was not saved; extra: the package has it and its manifest does not. "
-        "None for a folder, unless it was not read."
+        description="lost: the file is gone from the capture; record: its content is in a WARC "
+        "file and is taken from there; missing: it was not saved; extra: the package has it and "
+        "its manifest does not. None for a folder, unless it was not read."
     )
     reason: str | None
     differs: bool = Field(description="The checksum is not the one that the source gave.")

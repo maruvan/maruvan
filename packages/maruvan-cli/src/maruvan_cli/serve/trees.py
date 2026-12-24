@@ -1,5 +1,6 @@
 """Folders and files as a file manager, which the pages show themselves (FR-VIEW-30..33,
-ADR-0042), and the media library of a site, which has no folders (FR-VIEW-43, ADR-0043).
+ADR-0042), the media library of a site, which has no folders (FR-VIEW-43, ADR-0043), and the
+documents of a crawled site (ADR-0047).
 
 Texts, Markdown documents and tables go to the pages as data. Pictures, films, sounds and
 everything that is downloaded come from the server that has only files (:mod:`.opened`).
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import quote, unquote
 
-from maruvan_core.files import Files, is_files
+from maruvan_core.files import Files, has_documents, is_files
 from maruvan_core.posts import is_posts
 from maruvan_core.storage import Storage
 
@@ -98,7 +99,7 @@ class FileTrees[T: Files](Opened[T]):
         return FileContent.model_validate(found)
 
     def _add_url(self, capture_id: str, entry: dict[str, Any]) -> None:
-        saved = entry["state"] in ("saved", "extra")
+        saved = entry["state"] in ("saved", "record", "extra")
         entry["file_url"] = self._file(capture_id, entry["id"], entry["name"]) if saved else None
 
     def _file(self, capture_id: str, entity_id: str, name: str) -> str:
@@ -114,7 +115,7 @@ class Trees(FileTrees[Files]):
             locate,
             files,
             kind=Files,
-            fits=lambda capture: is_files(capture) or is_posts(capture),
+            fits=lambda capture: any(fits(capture) for fits in (is_files, is_posts, has_documents)),
             what="a folder or a file",
         )
 
