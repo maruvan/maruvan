@@ -151,7 +151,7 @@ def web(tmp_path_factory: pytest.TempPathFactory, canary: Canary) -> Iterator[Pa
 def saved_site(capture: Path, manifest: Path, pages: dict[str, str | tuple[int, str]]) -> Path:
     """A capture with these answers: the text of a page, or its status and text. A text that
     comes twice is a ``revisit`` record the second time, as in a capture. The first page is
-    the main one."""
+    the main one. A page that names windows-1251 is saved in it."""
     folder = capture / "data" / "web"
     (folder / "archive").mkdir(parents=True)
     shutil.copy(manifest, capture)
@@ -166,7 +166,8 @@ def saved_site(capture: Path, manifest: Path, pages: dict[str, str | tuple[int, 
             offset = out.tell()
             mime = "text/javascript" if ".js" in url else "text/html"
             answer = StatusAndHeaders(f"{status} -", [("Content-Type", mime)], "HTTP/1.1")
-            digest = "sha1:" + base64.b32encode(hashlib.sha1(text.encode()).digest()).decode()
+            body = text.encode("cp1251" if "charset=windows-1251" in text else "utf-8")
+            digest = "sha1:" + base64.b32encode(hashlib.sha1(body).digest()).decode()
             original = first.setdefault(text, url)
             if original != url:
                 record = writer.create_revisit_record(
@@ -175,7 +176,7 @@ def saved_site(capture: Path, manifest: Path, pages: dict[str, str | tuple[int, 
                 )  # fmt: skip
             else:
                 record = writer.create_warc_record(
-                    url, "response", io.BytesIO(text.encode()), http_headers=answer,
+                    url, "response", io.BytesIO(body), http_headers=answer,
                     warc_headers_dict={"WARC-Date": date},
                 )  # fmt: skip
             writer.write_record(record)
@@ -210,6 +211,9 @@ NEAR = """<title>Contents</title>
 <a href="/menu.asp?/copy">copy</a>
 <a href="https://old.example/menu.asp?/gogol">other scheme</a>
 <script src="/count.js?_=2"></script>"""
+PLACE = """<a href="/book.html#@33" onclick="window.open(
+this.href.replace('#', '?cmd=0&hash='), '_blank').focus(); return false">place</a>"""
+"""The script asks the site for the place that the link names: that address is never saved."""
 FRAMES = """<title>Library</title><frameset cols="30%,*">
 <frame src="/lists/menu.asp?/pushkin" name="menu">
 <frame src="/texts/intro.html" name="text"></frameset>"""
@@ -225,6 +229,7 @@ MENU = """<title>Menu of Pushkin</title>
 <a href="/prose.html" target="nobody">unknown</a>
 <a href="../prose.html" onclick="window.open(this.href, '_blank').focus(); return false">popup</a>
 <a href="#" onclick="window.open('../texts/poems.html', 'text').focus(); return false">beside</a>
+PLACE
 <img usemap="#map" width="40" height="40"
 src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
 <map name="map">
@@ -240,13 +245,20 @@ def frames(web: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[View
         web / "maruvan.json",
         {
             f"{site}/": FRAMES,
-            f"{site}/lists/menu.asp?/pushkin": (300, MENU),
+            f"{site}/lists/menu.asp?/pushkin": (300, MENU.replace("PLACE", PLACE)),
             # nobody clicked: this window stays closed, as in a browser
             f"{site}/texts/intro.html": "<title>Intro</title><h1>Intro</h1>"
             "<script>window.open('/prose.html')</script>",
             f"{site}/texts/poems.html": '<title>Poems</title><base href="/lists/" target="menu">'
             '<h1>Poems</h1><a href="index.html">index</a>',
-            f"{site}/prose.html": "<title>Prose</title><h1>Prose</h1>",
+            f"{site}/prose.html": f"<title>Prose</title><h1>Prose</h1>{PLACE}",
+            f"{site}/book.html": '<title>Book</title><frameset cols="30%,*">'
+            '<frame src="/lists/index.html" name="menu"><frame src="/book.html?cmd=2" name="text">'
+            "</frameset>",
+            f"{site}/book.html?cmd=2": '<title>Text of the book</title><p id="start">Start</p>'
+            '<div style="height: 5000px"></div><a name="@33">Verse 33</a> '
+            '<a href="/book.html#start" target="_top">to the start</a>'
+            '<div style="height: 5000px"></div>',
             f"{site}/lists/index.html": "<title>Index</title><h1>Index</h1>",
             f"{site}/lists/letters.html": "<title>Letters</title><h1>Letters</h1>",
         },
@@ -442,38 +454,6 @@ def test_fr_view_10_other_scheme_of_a_saved_page(tmp_path: Path) -> None:
     for url in ("", "a.example/", "ftp://a.example/", "https://[", "https://a.example:x/"):
         assert saved_address(tmp_path, url) is None
     assert saved_address(tmp_path / "nothing", "https://a.example/1.html") is None
-
-
-def test_fr_view_10_letters_lost_by_the_player(tmp_path: Path) -> None:
-    """wabac.js reads the links of a page in windows-1251 as UTF-8."""
-    index = WebIndex(tmp_path)
-
-    def address(word: str, scheme: str = "http") -> str:
-        return f"{scheme}://a.example/search?q={quote(word, encoding='cp1251')}&page=1"
-
-    def lost(word: str) -> str:
-        return address("").replace("q=", f"q={quote(chr(0xFFFD) * len(word))}")
-
-    for url in (
-        address("маяк"),
-        address("маяк", "https"),
-        address("смотритель", "https"),
-        address("туман"),
-        address("лодка"),
-        address("берег").replace("page=1", "page=2"),
-        address("причал").replace("/search", "/find"),
-    ):
-        index.add_record(
-            url=url, warc_date="2026-12-20T12:43:40Z", mime="text/html", status=200,
-            digest="sha1:A", length="1", offset="0", filename="a.warc.gz",
-        )  # fmt: skip
-    index.write(title="A", main_page=None)
-    assert saved_address(tmp_path, lost("маяк")) == address("маяк")
-    assert saved_address(tmp_path, lost("смотритель")) == address("смотритель", "https")
-    assert saved_address(tmp_path, lost("маяк") + "&utm_source=x") == address("маяк")
-    # two words fit, and the one wabac.js took may be the wrong one
-    assert saved_address(tmp_path, lost("туман"), address("туман")) is None
-    assert saved_address(tmp_path, lost("причал"), address("маяк")) is None
 
 
 @pytest.mark.parametrize(
@@ -900,6 +880,73 @@ def test_fr_view_10_link_out_of_the_frames_opens_in_place(
     assert not any(frame.name in ("menu", "text") for frame in page.frames)
     assert page.url == frames.url and len(context.pages) == 1
     context.close()
+
+
+@needs_browser
+@pytest.mark.parametrize("framed", [True, False])
+def test_fr_view_10_link_to_a_place_in_a_page_of_frames(
+    chromium: Any, frames: Viewer, framed: bool
+) -> None:
+    page = chromium.new_page()
+    page.goto(frames.url)
+    start = frame_named(page, "menu", "Menu of Pushkin")
+    if not framed:
+        start.click("text=whole")
+        start = saved_page(page, "Prose")
+    start.click("text=place")
+    assert saved_page(page, "Book").url.endswith("/http://old.example/book.html#@33")
+    text = frame_named(page, "text", "Text of the book")
+    text.wait_for_function("Math.abs(document.anchors[0].getBoundingClientRect().top) < 5")
+    text.click("text=to the start")  # another place in the same page
+    page.wait_for_timeout(300)
+    assert saved_page(page, "Book").url.endswith("/http://old.example/book.html#start")
+    text = frame_named(page, "text", "Text of the book")
+    text.wait_for_function("document.scrollingElement.scrollTop < 50")
+    page.close()
+
+
+@needs_browser
+def test_fr_view_10_russian_letters_in_links_of_a_page_in_windows_1251(
+    chromium: Any, web: Path, tmp_path: Path
+) -> None:
+    site, head = "http://old.example", "<meta charset=windows-1251>"
+    names = ["Пушкин", "Гоголь", "Крылов"]  # as long as each other: the letters decide
+    links = {
+        "near": "names.html#Гоголь",
+        "above": "../texts/names.html#Гоголь",
+        "root": "/texts/names.html#Гоголь",
+        "own": "#Гоголь",
+        "query": "find.asp?Гоголь",
+        "query above": "../texts/find.asp?Гоголь",
+        "query root": "/texts/find.asp?Гоголь",
+        "lost": "find.asp?Даль",
+    }
+    places = "".join(f'<p style="height: 3000px"><a name="{name}">{name}</a>' for name in names)
+    menu = "".join(f'<a href="{to}">[{link}]</a> ' for link, to in links.items())
+    menu += """<a href="names.html#Гоголь" onclick="location = this.href; return false">[js]</a>"""
+    pages = {f"{site}/texts/menu.html": f"{head}<title>Menu</title>{menu}{places}"}
+    pages[f"{site}/texts/names.html"] = f"{head}<title>Names</title>{places}"
+    for name in (*names, "Блок"):
+        address = f"{site}/texts/find.asp?{quote(name.encode('cp1251'))}"
+        pages[address] = f"{head}<title>{name}</title>{name}"
+    capture = saved_site(tmp_path / web.name, web / "maruvan.json", pages)  # type: ignore[arg-type]
+    page = chromium.new_page()
+    with Viewer(capture) as viewer:
+        for link in (*links, "js"):
+            page.goto(viewer.url)
+            saved_page(page, "Menu").click(f"text=[{link}]")
+            if link == "lost":  # a word as long as one that is saved
+                saved_page(page, "Archived Page Not Found")
+                continue
+            if link.startswith("query"):
+                saved_page(page, "Гоголь")
+                continue
+            shown = saved_page(page, "Menu" if link == "own" else "Names")
+            shown.wait_for_function(
+                "Math.abs(document.getElementsByName('Гоголь')[0].getBoundingClientRect().top) < 5",
+                timeout=5000,
+            )
+    page.close()
 
 
 @needs_browser

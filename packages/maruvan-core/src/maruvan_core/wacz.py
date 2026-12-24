@@ -70,8 +70,6 @@ _KNOWN_BY_PATH = re.compile(
 )
 """Addresses whose query does not choose the page: embedded players, posts and plain files.
 wabac.js has rules for most of them."""
-_LOST = "\ufffd"
-"""What a letter becomes that is read in the wrong encoding."""
 
 
 @dataclass(frozen=True)
@@ -205,8 +203,6 @@ def saved_address(
             for candidate in (address, f"{other}{separator}{rest}"):
                 if candidate in found:
                     return candidate
-        if _LOST in unquote(query):
-            return _with_letters(index, page, unquote(short.partition("?")[2]))
     except ValueError:  # not an address
         return None
     if near and (_KNOWN_BY_PATH.search(page) or _same_page(url, near, dropped)):
@@ -279,23 +275,6 @@ def original_of(web: Path, url: str, digest: str) -> tuple[Path, int] | None:
     return None
 
 
-def _with_letters(index: Path, page: str, query: str) -> str | None:
-    """The saved address whose query wabac.js has turned into this one: it reads the links of a
-    page as UTF-8, and in a page of another encoding every other letter becomes ``U+FFFD``.
-    None when several fit, such as words of the same length: it cannot be said which it was."""
-    fitting: dict[str, str] = {}
-    for entry in _index_entries(index, f"{surt(page)}?", start=True):
-        address = str(entry.get("url"))
-        saved, _, letters = address.partition("?")
-        rest = saved.partition("://")[2]
-        if rest == page.partition("://")[2] and unquote(letters) == query:
-            if saved == page or letters not in fitting:
-                fitting[letters] = address
-            if len(fitting) > 1:
-                return None
-    return next(iter(fitting.values()), None)
-
-
 def _same_page(url: str, near: str, dropped: Sequence[str]) -> bool:
     """The queries have the same arguments, but for a number against caches."""
 
@@ -323,10 +302,9 @@ def _arguments(query: str, dropped: Sequence[str]) -> list[str]:
     return kept
 
 
-def _index_entries(index: Path, key: str, *, start: bool = False) -> Iterator[dict[str, Any]]:
-    """The records of a key, or with ``start`` of every key that starts so, found by halving
-    the file: its lines are in order."""
-    wanted = (key if start else f"{key} ").encode()
+def _index_entries(index: Path, key: str) -> Iterator[dict[str, Any]]:
+    """The records of a key, found by halving the file: its lines are in order."""
+    wanted = f"{key} ".encode()
     with index.open("rb") as file:
 
         def line_after(position: int) -> bytes:

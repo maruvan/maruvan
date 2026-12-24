@@ -381,15 +381,17 @@ and `worker.js` loads the unmodified wabac.js and adds the CSP to what it answer
 pages share its origin. What wabac.js does not find, and a page it takes for a query that is not
 saved (it takes the query most alike), it asks for at `replay/saved`: `saved_address` of
 `wacz.py` looks in the index for the URL, also under the other scheme and without tracking and
-session parameters (`sessionids.py`) and with the letters that wabac.js loses in the links of a
-page in windows-1251 (`_with_letters`), and says whether the other page is the same one; if not,
-the reader gets "Archived Page Not Found". Of an index in blocks wabac.js reads the right one at
+session parameters (`sessionids.py`), and says whether the other page is the same one; if not, the
+reader gets "Archived Page Not Found". wabac.js reads the addresses of links as UTF-8: the
+`TextDecoder` that `worker.js` gives it while it loads keeps the bytes of those in another encoding,
+such as windows-1251. Of an index in blocks wabac.js reads the right one at
 once only for a page or an `<iframe>`, else seven at a time from the first of the path, so it takes
 another query although the right one is saved: `worker.js` gives a `<frame>` out for an `<iframe>`
 and asks again for the rest (`askAsPage`). `frames.js` is a part of every saved page
 (`injectScripts` of the player): it follows a link that names another frame from inside that
 frame, because `sandbox` lets a page change only itself, and so it does with `window.open` of a
-script in a frame after a click. Other captures go through `LiveView` of
+script after a click; it shows the place that the address of a page of frames names (`#place`), and
+follows the link itself when a script asks the site for that place with a query. Other captures go through `LiveView` of
 `view.py`, page by page, in the language of the user (`view_texts.py`) and in local time; an
 exported view is English and UTC.
 `ShellServer` is the page around it (`shell.js`, `shell.css`, `texts.py` in ru and en) and never

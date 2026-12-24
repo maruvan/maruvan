@@ -112,4 +112,36 @@ self.addEventListener = (type, listener, options) => {
   );
 };
 
+// wabac.js reads the address of a link as UTF-8. In a page of another encoding every other letter
+// became U+FFFD, and the link lost the place or the query that it names. The bytes of such an
+// address stay as they are: wabac.js writes them into the page, and the browser reads them in the
+// encoding of the page.
+const Decoder = self.TextDecoder;
+self.TextDecoder = class extends Decoder {
+  decode(bytes, options) {
+    const text = super.decode(bytes, options);
+    // the same decoder reads whole files too, and an address has no tags and lines
+    if (this.encoding !== "utf-8" || !text.includes("\uFFFD") || /[<\n]/.test(text)) return text;
+    try {
+      new Decoder("utf-8", { fatal: true }).decode(bytes);
+      return text; // the character itself
+    } catch {
+      return asBytes(bytes);
+    }
+  }
+};
+
+function asBytes(bytes) {
+  let part = "";
+  let text = "";
+  for (const byte of bytes) {
+    const char = String.fromCharCode(byte);
+    if (char === "#" || (char === "?" && !part)) part = char;
+    // what a browser makes of a letter in the query of a link; it would be lost in a full address
+    text += part === "?" && byte > 127 ? `%${byte.toString(16).toUpperCase()}` : char;
+  }
+  return text;
+}
+
 importScripts("wabac.js");
+self.TextDecoder = Decoder; // wabac.js has made the decoder of the addresses
