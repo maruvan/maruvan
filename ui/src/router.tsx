@@ -51,6 +51,23 @@ export function withQuery(changes: Record<string, string | null>): string {
   return location.pathname + (query.size ? `?${query}` : "");
 }
 
+/** The address of this page with these parameters and no others. */
+export function onlyQuery(query: Record<string, string | null>): string {
+  const given = Object.entries(query).flatMap(([key, value]) => (value ? [[key, value]] : []));
+  return `${location.pathname}?${new URLSearchParams(given)}`;
+}
+
+/** Open a row of a long list, so that "back" returns to its place in the list. A click for a new
+ * tab is left to the browser. */
+export function openRow(event: MouseEvent, index: number, href: string): void {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  event.preventDefault();
+  remember(withQuery({ at: String(index) }));
+  navigate(href);
+}
+
 export function Link({
   href,
   ...more

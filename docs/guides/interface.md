@@ -61,7 +61,7 @@ command runs. After Ctrl+C the unfinished jobs wait in the queue for the next `m
 ## Open what was saved
 
 **Library** has all projects, by collection, with a search by title and address. A project has
-three tabs:
+these tabs:
 
 - **View** opens a capture without a network: a website as a site, a channel as a
   [feed of messages](#read-a-channel), a shared folder or a storage as
@@ -69,6 +69,7 @@ three tabs:
   [posts and pages](#read-a-blog), everything else as plain pages. Choose an older capture or
   another form above it.
 - **Captures** lists all captures with their dates, contents, sizes and the last check.
+- **Capture files** has everything that is [on the disk](#see-what-is-on-the-disk).
 - **Details** tells where a capture comes from, what was skipped, its checksum, a line for
   citation and the full manifest.
 
@@ -151,6 +152,30 @@ seconds.
 This is the text of the site and not its look. To keep the look too, save the site with
 `web.site.http`: see [websites](websites.md). A post behind a password is in the list, but the site
 does not give its text.
+
+## See what is on the disk
+
+**Planned (0.4):** in the development version. In 0.3 the files of a capture are in its folder only.
+
+The tab **Capture files** of a project shows the [package](../concepts/capture-package.md) of a
+capture: every file in it, whatever kind of capture it is. It works as
+[the file manager](#look-through-files), and says what each file is for.
+
+- **Begin with** has links to `maruvan.json`, which describes the capture, to `project.yaml` and to
+  the job log.
+- A file up to 100 MB is compared with its checksum when you open it. A mark says when a file was
+  changed, is not on the disk, or came after the capture was saved. To check a whole
+  capture, run [`maruvan verify`](../reference/cli.md#maruvan-verify).
+- **The job log** lists what happened during the capture. **Show** leaves only warnings and errors, or
+  adds the progress.
+- **A WARC file** opens as its records: requests, responses and others, with a search by address and
+  a filter by type. A record has its HTTP and WARC headers, the beginning of its content, and links to
+  the records that belong to it, such as the request of a response. A saved page is shown as its
+  source: to see it as a page, use **View**.
+- **File in the package**, under a file in **View**, leads here. A file that was saved only in
+  WARC leads to its record.
+
+A WARC file of 200 MB opens in about two seconds. The search goes through one file at a time.
 
 ## Language, theme and keyboard
 

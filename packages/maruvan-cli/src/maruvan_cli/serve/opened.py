@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote
 
 from maruvan_core.errors import MaruvanError, UsageError
-from maruvan_core.opened import CaptureClosed, OpenedCapture, entities_stamp
+from maruvan_core.opened import CaptureClosed, OpenedCapture
 from maruvan_core.storage import Storage
 from maruvan_core.viewer import FILE_CSP
 from maruvan_core.viewer.server import Answer, LocalServer, Request
@@ -83,7 +83,7 @@ class Opened[T: OpenedCapture]:
         with opening:  # a page asks for several things at once, and one of them opens it
             with self._lock:
                 known = self._open.get(capture_id)
-                if known and known.capture == folder and known.stamp == entities_stamp(folder):
+                if known and known.capture == folder and known.stamp == self.kind.stamp_of(folder):
                     self._open.move_to_end(capture_id)
                     return known
             if not self.fits(folder):

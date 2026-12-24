@@ -295,8 +295,8 @@ export interface FileDetail {
   folders: number | null;
   /** Of a folder: the files in it, at any depth. */
   files: number | null;
-  /** lost: the file is gone from the capture; record: only its WARC record was saved; missing: it was not saved. None for a folder, unless it was not read. */
-  state: "saved" | "lost" | "record" | "missing" | null;
+  /** lost: the file is gone from the capture; record: only its WARC record was saved; missing: it was not saved; extra: the package has it and its manifest does not. None for a folder, unless it was not read. */
+  state: "saved" | "lost" | "record" | "missing" | "extra" | null;
   reason: string | null;
   /** The checksum is not the one that the source gave. */
   differs: boolean;
@@ -308,6 +308,8 @@ export interface FileDetail {
   picture: boolean;
   /** The folders it is in, for the results of a search. */
   path: FilePlace[];
+  /** What a file of the package is for, as warc or log. */
+  role: string | null;
   /** Of the saved file, on an origin of its own; ?download saves it. */
   file_url: string | null;
   /** Of the original. */
@@ -328,7 +330,12 @@ export interface FileDetail {
   source_checksums: FileChecksum[];
   /** None: nothing to compare with. */
   match: boolean | null;
-  preview: "image" | "video" | "audio" | "pdf" | "markdown" | "table" | "text" | "none";
+  /** records and log: a WARC file and the job log, in the package only. */
+  preview: "image" | "video" | "audio" | "pdf" | "markdown" | "table" | "text" | "records" | "log" | "none";
+  /** The WARC record that it was made from. */
+  record: RecordPlace | null;
+  /** Of a file of the package: its schema. */
+  format: string | null;
   /** Other forms of the same document. */
   others: FileEntry[];
   /** In the list of its folder. */
@@ -352,8 +359,8 @@ export interface FileEntry {
   folders: number | null;
   /** Of a folder: the files in it, at any depth. */
   files: number | null;
-  /** lost: the file is gone from the capture; record: only its WARC record was saved; missing: it was not saved. None for a folder, unless it was not read. */
-  state: "saved" | "lost" | "record" | "missing" | null;
+  /** lost: the file is gone from the capture; record: only its WARC record was saved; missing: it was not saved; extra: the package has it and its manifest does not. None for a folder, unless it was not read. */
+  state: "saved" | "lost" | "record" | "missing" | "extra" | null;
   reason: string | null;
   /** The checksum is not the one that the source gave. */
   differs: boolean;
@@ -365,6 +372,8 @@ export interface FileEntry {
   picture: boolean;
   /** The folders it is in, for the results of a search. */
   path: FilePlace[];
+  /** What a file of the package is for, as warc or log. */
+  role: string | null;
   /** Of the saved file, on an origin of its own; ?download saves it. */
   file_url: string | null;
 }
@@ -502,9 +511,46 @@ export interface LatestCapture {
   finished_at: string | null;
 }
 
+export interface LogEvent {
+  seq: number;
+  ts: string | null;
+  event: string;
+  level: string | null;
+  message: string | null;
+  data: Record<string, unknown>;
+}
+
 export interface OpenJob {
   job_id: string;
   state: string;
+}
+
+export interface PackageAbout {
+  /** The only folder or file at the top, if there is one. */
+  start: string | null;
+  folders: number;
+  files: number;
+  saved: number;
+  bytes: number;
+  /** Files whose checksum is not the one of the source. */
+  differ: number;
+  /** How many files of each type there are. */
+  types: Record<string, number>;
+  /** The manifest, the project file and the job log. */
+  main: PackageMain[];
+}
+
+export interface PackageLog {
+  total: number;
+  offset: number;
+  counts: Record<string, number>;
+  events: LogEvent[];
+}
+
+export interface PackageMain {
+  id: string;
+  name: string;
+  role: string;
 }
 
 export interface PostComment {
@@ -727,6 +773,88 @@ export interface Projects {
   next_cursor: string | null;
 }
 
+export interface RecordDetail {
+  record: string;
+  /** Its place in the file, in bytes. */
+  offset: number;
+  type: string;
+  url: string | null;
+  /** The url, if it can be a link. */
+  address: string | null;
+  /** Of a request. */
+  method: string | null;
+  /** Of an HTTP answer. */
+  status: number | null;
+  mime: string | null;
+  /** Of the content, without the headers. */
+  size: number;
+  date: string | null;
+  headers: RecordHeader[];
+  http_line: string | null;
+  http_headers: RecordHeader[];
+  /** For the content as a file. */
+  name: string;
+  /** The file runs something when it is opened. */
+  program: boolean;
+  preview: "image" | "video" | "audio" | "pdf" | "markdown" | "table" | "text" | "records" | "log" | "none";
+  /** Of the content; None when there is none. */
+  file_url: string | null;
+  /** The file of the package that has the content. */
+  stored_at: string | null;
+  same_as: RecordSame | null;
+  /** Those that go with it, as a request. */
+  related: RecordEntry[];
+  /** In the list. */
+  place: number;
+  previous: RecordEntry | null;
+  next: RecordEntry | null;
+}
+
+export interface RecordEntry {
+  record: string;
+  /** Its place in the file, in bytes. */
+  offset: number;
+  type: string;
+  url: string | null;
+  /** The url, if it can be a link. */
+  address: string | null;
+  /** Of a request. */
+  method: string | null;
+  /** Of an HTTP answer. */
+  status: number | null;
+  mime: string | null;
+  /** Of the content, without the headers. */
+  size: number;
+  date: string | null;
+}
+
+export interface RecordHeader {
+  name: string;
+  value: string;
+}
+
+export interface RecordList {
+  total: number;
+  offset: number;
+  /** How many records of each type the file has. */
+  types: Record<string, number>;
+  /** The file could not be read to its end. */
+  damaged: boolean;
+  records: RecordEntry[];
+}
+
+export interface RecordPlace {
+  file: string;
+  record: string;
+}
+
+export interface RecordSame {
+  url: string;
+  date: string | null;
+  /** None: it is not in this file. */
+  record: RecordEntry | null;
+}
+
 export interface ResumeRequest {
   /** A higher value of the limit the job stopped at. */
   limit?: number | string | null;
@@ -903,6 +1031,15 @@ export const OPERATIONS = {
   file_folders: ["GET", "/captures/{capture_id}/files/folders"],
   file_item: ["GET", "/captures/{capture_id}/files/item"],
   file_content: ["GET", "/captures/{capture_id}/files/content"],
+  package: ["GET", "/captures/{capture_id}/package"],
+  package_list: ["GET", "/captures/{capture_id}/package/list"],
+  package_folders: ["GET", "/captures/{capture_id}/package/folders"],
+  package_item: ["GET", "/captures/{capture_id}/package/item"],
+  package_content: ["GET", "/captures/{capture_id}/package/content"],
+  package_log: ["GET", "/captures/{capture_id}/package/log"],
+  record_list: ["GET", "/captures/{capture_id}/package/records"],
+  record: ["GET", "/captures/{capture_id}/package/record"],
+  record_content: ["GET", "/captures/{capture_id}/package/record/content"],
   posts: ["GET", "/captures/{capture_id}/posts"],
   post_list: ["GET", "/captures/{capture_id}/posts/list"],
   post_terms: ["GET", "/captures/{capture_id}/posts/terms"],
@@ -965,6 +1102,24 @@ export interface Operations {
   file_item: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; item?: string; type?: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other" | null }; body: undefined; answer: FileDetail; };
   /** The beginning of a text, a Markdown document or a table (FR-VIEW-31). */
   file_content: { path: { capture_id: string }; query: { item?: string }; body: undefined; answer: FileContent; };
+  /** The files of a package (FR-VIEW-60): how many there are, and those to begin with. */
+  package: { path: { capture_id: string }; query: undefined; body: undefined; answer: PackageAbout; };
+  /** A part of a folder of the package at any place, or the files whose name has the words. */
+  package_list: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; folder?: string; q?: string | null; type?: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other" | null; offset?: number; limit?: number }; body: undefined; answer: FileList; };
+  /** The folders of the package inside one, for the tree. */
+  package_folders: { path: { capture_id: string }; query: { parent?: string }; body: undefined; answer: FileFolders; };
+  /** A file of the package: its purpose, its checksum in the manifest, and whether the file still has it. */
+  package_item: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; item?: string; type?: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other" | null }; body: undefined; answer: FileDetail; };
+  /** The beginning of a text of the package, also of a compressed one, as data. */
+  package_content: { path: { capture_id: string }; query: { item?: string }; body: undefined; answer: FileContent; };
+  /** The events of the job log from any place on. */
+  package_log: { path: { capture_id: string }; query: { part?: "all" | "messages" | "problems"; offset?: number; limit?: number }; body: undefined; answer: PackageLog; };
+  /** The records of a WARC file from any place on (FR-VIEW-61). */
+  record_list: { path: { capture_id: string }; query: { file?: string; q?: string | null; type?: string | null; offset?: number; limit?: number }; body: undefined; answer: RecordList; };
+  /** A record of a WARC file: its headers, those of HTTP, and what goes with it. */
+  record: { path: { capture_id: string }; query: { file?: string; q?: string | null; type?: string | null; record?: string }; body: undefined; answer: RecordDetail; };
+  /** The beginning of the content of a record, as data. */
+  record_content: { path: { capture_id: string }; query: { file?: string; record?: string }; body: undefined; answer: FileContent; };
   /** How much a capture of a site through its CMS has, and what its posts can be filtered by. Its media are files: /captures/{capture_id}/files. */
   posts: { path: { capture_id: string }; query: undefined; body: undefined; answer: PostsAbout; };
   /** Posts from any place on, or the pages of the site in their order (FR-VIEW-40). */

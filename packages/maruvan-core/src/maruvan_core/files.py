@@ -14,14 +14,16 @@ each other.
 from __future__ import annotations
 
 import csv
+import gzip
 import io
 import json
 import posixpath
 import re
 import unicodedata
-from collections.abc import Iterator
+import zlib
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, Literal
+from typing import IO, Any, Literal
 from urllib.parse import unquote, urlsplit
 
 from .document import MediumKind, Node, from_markdown
@@ -98,7 +100,10 @@ SHOWN_IMAGES = frozenset(
 )  # fmt: skip
 """What every browser draws."""
 
-Preview = Literal["image", "video", "audio", "pdf", "markdown", "table", "text", "none"]
+Preview = Literal[
+    "image", "video", "audio", "pdf", "markdown", "table", "text", "records", "log", "none"
+]
+"""``records`` and ``log``: only of the files of a package (:mod:`.package_files`)."""
 Sort = Literal["name", "size", "date", "type"]
 SORTS: tuple[Sort, ...] = ("name", "size", "date", "type")
 
@@ -149,8 +154,33 @@ class Files(OpenedCapture):
         db.execute("CREATE INDEX entries_name ON entries (parent, rank, s_name, seq)")
         self._count()
 
+    def _entities(self) -> Iterator[Document]:
+        """What the tree is made of."""
+        return readable_entities(self.capture)
+
+    def _source(self, entity: Document) -> Path | None:
+        """The saved file of an entity."""
+        return packaged_file(self.root, str((entity.get("file") or {}).get("path") or ""))
+
+    def _open(self, source: Path) -> IO[bytes]:
+        """What a preview reads."""
+        return source.open("rb")
+
+    def _preview(self, entity: Document, source: Path) -> Preview:
+        return preview_of(entity, lambda: self._head(source))
+
+    def _head(self, source: Path) -> bytes | None:
+        """Enough of a file to tell a text from anything else; ``None`` when it cannot be
+        read."""
+        try:
+            with self._open(source) as stream:
+                data, broken = read_some(stream, HEAD_BYTES)
+        except OSError:
+            return None
+        return None if broken and not data else data
+
     def _rows(self) -> Iterator[tuple[Any, ...]]:
-        for entity in readable_entities(self.capture):
+        for entity in self._entities():
             kind = str(entity.get("kind"))
             if kind in OWNERS:
                 self.db.execute(
@@ -374,9 +404,10 @@ class Files(OpenedCapture):
             entity = self._entity(entity_id)
         if entity is None:
             return None
-        file = entity.get("file") or {}
-        source = packaged_file(self.root, str(file.get("path") or ""))
-        return None if source is None else (source, file_mime(file), file_name(entity))
+        source = self._source(entity)
+        if source is None:
+            return None
+        return source, file_mime(entity.get("file") or {}), file_name(entity)
 
     def content(self, entity_id: str) -> Document | None:
         """The beginning of a text, a Markdown document or a table, as data (FR-VIEW-31).
@@ -388,33 +419,30 @@ class Files(OpenedCapture):
         with self._reading():
             entity = self._entity(entity_id) or {}
             parent = str(self._parent(entity_id) or TOP)
-        kind = _preview(entity, source)
+        kind = self._preview(entity, source)
         if kind not in ("text", "markdown", "table"):
             raise UsageError(f"{name} is not a text")
         limit = MARKDOWN_BYTES if kind == "markdown" else TEXT_BYTES
-        with source.open("rb") as stream:
-            data = stream.read(limit + 1)
-        cut = len(data) > limit
-        encoding = text_encoding(data)
-        if cut:
-            data = data[:limit]
-            if not encoding.startswith("utf-16"):  # to the end of a line, if there is one
-                data = data[: data.rfind(b"\n") + 1 or limit]
-        text = decode(data, encoding).replace("\r\n", "\n").replace("\r", "\n")
-        about: Document = {"kind": "text", "encoding": encoding, "cut": cut, "size": len(data)}
-        about |= {"text": None, "nodes": [], "rows": []}
+        with self._open(source) as stream:
+            about = beginning(stream, limit)
+        text, cut = about["text"], about["cut"]
         if kind == "markdown":
             nodes = from_markdown(
                 text,
                 lambda address: self._linked(parent, address),
                 lambda address, medium: self._medium(parent, address, medium),
             )
-            return {**about, "kind": "markdown", "nodes": [node_data(one) for one in nodes]}
+            return {
+                **about,
+                "kind": "markdown",
+                "text": None,
+                "nodes": [node_data(one) for one in nodes],
+            }
         table = _table(text, name) if kind == "table" else None
         if table is not None:
             rows, more = table
-            return {**about, "kind": "table", "rows": rows, "cut": cut or more}
-        return {**about, "text": text}
+            return {**about, "kind": "table", "text": None, "rows": rows, "cut": cut or more}
+        return about
 
     # --- parts of the answers -------------------------------------------------------------
 
@@ -485,7 +513,7 @@ class Files(OpenedCapture):
         folder = entity.get("kind") == "folder"
         file = entity.get("file") or {}
         state, reason = _state(entity)
-        if state == "saved" and packaged_file(self.root, str(file.get("path") or "")) is None:
+        if state == "saved" and self._source(entity) is None:
             state = "lost"
         kind = type_of(entity)
         mime = _mime(entity)
@@ -506,12 +534,13 @@ class Files(OpenedCapture):
             "program": not folder and is_program(file_name(entity)),
             "picture": state == "saved" and mime in SHOWN_IMAGES,
             "path": [],
+            "role": None,
         }
 
     def _details(self, entity: Document, entry: Document) -> Document:
         file = entity.get("file") or {}
         extra = entity.get("extra") or {}
-        source = packaged_file(self.root, str(file.get("path") or ""))
+        source = self._source(entity)
         listed = _whole(extra.get("listed_size", extra.get("api_size")))
         given = file.get("source_checksums") or {}
         if not isinstance(given, dict):
@@ -534,7 +563,9 @@ class Files(OpenedCapture):
                 {"name": str(name).upper(), "value": str(value)} for name, value in given.items()
             ],
             "match": file.get("checksum_match"),
-            "preview": "none" if source is None else _preview(entity, source),
+            "preview": "none" if source is None else self._preview(entity, source),
+            "record": record_of(entity),
+            "format": None,
         }
 
     def _path(self, parent: str) -> list[Document]:
@@ -686,9 +717,9 @@ def is_shown(entity: Document, kind: MediumKind) -> bool:
     return mime in SHOWN_IMAGES if kind == "image" else mime.startswith(f"{kind}/")
 
 
-def _preview(entity: Document, source: Path) -> Preview:
-    """How the interface shows a saved file. A file of a type that nobody knows is a text when
-    it looks like one."""
+def preview_of(entity: Document, head: Callable[[], bytes | None]) -> Preview:
+    """How the interface shows a saved file, which begins with ``head``. A file of a type that
+    nobody knows is a text when it looks like one."""
     kind = type_of(entity)
     mime = _mime(entity) or ""
     extension = _extension(file_name(entity))
@@ -700,7 +731,7 @@ def _preview(entity: Document, source: Path) -> Preview:
         return "pdf"
     if kind in ("document", "slides", "archive"):
         return "none"
-    if not _looks_like_text(source):
+    if not looks_like_text(head()):
         return "none"
     if extension in ("md", "markdown", "mdown") or mime == "text/markdown":
         return "markdown"
@@ -709,11 +740,8 @@ def _preview(entity: Document, source: Path) -> Preview:
     return "text"
 
 
-def _looks_like_text(source: Path) -> bool:
-    try:
-        with source.open("rb") as stream:
-            head = stream.read(HEAD_BYTES)
-    except OSError:
+def looks_like_text(head: bytes | None) -> bool:
+    if head is None:
         return False
     if head.startswith(_BOM_16):
         return True
@@ -748,7 +776,52 @@ def _whole(value: Any) -> int | None:
     return value if type(value) is int and 0 <= value < 2**63 else None
 
 
+def record_of(entity: Document) -> Document | None:
+    """The WARC record that an entity was made from, as the viewer of a package finds it."""
+    origin = entity.get("raw_ref") or {}
+    path, record = str(origin.get("artifact") or ""), str(origin.get("locator") or "").strip("<>")
+    if not path.endswith((".warc", ".warc.gz")) or not record:
+        return None
+    return {"file": path, "record": record}
+
+
 # --- content --------------------------------------------------------------------------------
+
+
+def read_some(stream: IO[bytes], limit: int) -> tuple[bytes, bool]:
+    """Up to ``limit`` bytes, and whether the rest cannot be read: of a compressed file that is
+    damaged this is all that comes before the damage."""
+    read = getattr(stream, "read1", stream.read)  # ``read`` loses what it has at an error
+    data = b""
+    try:
+        while len(data) < limit and (chunk := read(limit - len(data))):
+            data += chunk
+    except (EOFError, gzip.BadGzipFile, zlib.error):
+        return data, True
+    return data, False
+
+
+def beginning(
+    stream: IO[bytes], limit: int, encoding_of: Callable[[bytes], str] = text_encoding
+) -> Document:
+    """The first ``limit`` bytes of a text as :meth:`Files.content` gives them."""
+    data, broken = read_some(stream, limit + 1)
+    cut = len(data) > limit
+    encoding = encoding_of(data)
+    if cut:
+        data = data[:limit]
+        if not encoding.startswith("utf-16"):  # to the end of a line, if there is one
+            data = data[: data.rfind(b"\n") + 1 or limit]
+    text = decode(data, encoding).replace("\r\n", "\n").replace("\r", "\n")
+    return {
+        "kind": "text",
+        "encoding": encoding,
+        "cut": cut or broken,
+        "size": len(data),
+        "text": text,
+        "nodes": [],
+        "rows": [],
+    }
 
 
 def node_data(node: Node) -> Document:
@@ -804,18 +877,26 @@ def _table(text: str, name: str) -> tuple[list[list[str]], bool] | None:
 
 
 __all__ = [
+    "HEAD_BYTES",
+    "SHOWN_IMAGES",
     "SORTS",
+    "TEXT_BYTES",
     "TOP",
     "TYPES",
     "FileType",
     "Files",
     "Preview",
     "Sort",
+    "beginning",
     "file_name",
     "folded",
     "is_files",
     "is_shown",
+    "looks_like_text",
     "natural",
     "node_data",
+    "preview_of",
+    "read_some",
+    "record_of",
     "type_of",
 ]

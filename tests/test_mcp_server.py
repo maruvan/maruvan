@@ -11,6 +11,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import os
 import signal
 import socket
 import stat
@@ -845,14 +846,17 @@ def test_unknown_job_and_paging(tmp_path: Path, base_url: str) -> None:
 def test_stdio_command(tmp_path: Path, base_url: str, mode: str) -> None:
     """``maruvan mcp`` over stdio, as Claude Code starts it: the whole flow (FR-AGT-20)."""
     command = [sys.executable, "-m", "maruvan_cli", "mcp", "--storage", str(tmp_path / "storage")]
+    environment = dict(os.environ)  # the SDK gives only a few variables by itself
     asked: list[str] = []
 
     async def scenario() -> None:
-        params = StdioServerParameters(command=command[0], args=[*command[1:], "--read-only"])
+        params = StdioServerParameters(
+            command=command[0], args=[*command[1:], "--read-only"], env=environment
+        )
         async with Client(params, mode=mode) as c:
             assert {tool.name for tool in (await c.list_tools()).tools} == READ_TOOLS
         params = StdioServerParameters(
-            command=command[0], args=[*command[1:], "--require-elicitation"]
+            command=command[0], args=[*command[1:], "--require-elicitation"], env=environment
         )
         reply = answer("accept", asked=asked)
         async with Client(params, mode=mode, elicitation_callback=reply) as c:

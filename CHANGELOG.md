@@ -28,6 +28,13 @@ with one version.
   and audio, tables and the comments as a discussion. Links to the same site, whatever their
   scheme or marks, open the post, the page, the comment or the file inside the capture. The media
   library shows the files as tiles, by type, and names the post of each.
+- **The files of a capture** (FR-VIEW-04, FR-VIEW-60, FR-VIEW-61, ADR-0044): every project has the tab
+  **Capture files** with everything in the package, what each file is for, and its checksum. A
+  file up to 100 MB is compared with the manifest when it is opened; lost, changed and added
+  files have a mark. The job log is shown as events, with a filter for warnings and errors. A WARC
+  file opens as its records, with a search by address and a filter by type; a record has its HTTP
+  and WARC headers, its content and links to the records that belong to it. A file that was saved
+  only in WARC opens from there.
 - Saved text and files stay away from the interface (NFR-SEC-02): the text comes as data and never
   as HTML, and media come from an address of their own, on which nothing runs. A file that
   can run on the computer carries a warning (FR-VIEW-33).
