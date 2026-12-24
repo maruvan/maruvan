@@ -105,6 +105,166 @@ export interface Failure {
   details: Record<string, unknown>;
 }
 
+export interface FeedAbout {
+  id: string | null;
+  title: string | null;
+  username: string | null;
+  url: string | null;
+  verified: boolean;
+  description: FeedBlock[];
+  subscribers: number | null;
+  /** When the subscribers were counted. */
+  captured_at: string | null;
+  avatar: string | null;
+  messages: number;
+  comments: number;
+  first_day: string | null;
+  last_day: string | null;
+  /** Messages by what can be filtered for. */
+  counts: Record<string, number>;
+  /** Saved media by kind. */
+  media: Record<string, number>;
+}
+
+export interface FeedBlock {
+  kind: "text" | "quote" | "code";
+  runs: FeedRun[];
+}
+
+export interface FeedDay {
+  day: string;
+  items: number;
+}
+
+export interface FeedDays {
+  days: FeedDay[];
+}
+
+export interface FeedForward {
+  name: string | null;
+  url: string | null;
+  item: string | null;
+}
+
+export interface FeedGallery {
+  total: number;
+  offset: number;
+  media: FeedPicture[];
+}
+
+export interface FeedItem {
+  id: string;
+  kind: "message" | "comment";
+  /** More than one for an album. */
+  messages: string[];
+  url: string | null;
+  created_at: string | null;
+  edited: boolean;
+  edited_at: string | null;
+  author: string | null;
+  text: FeedBlock[];
+  media: FeedMedia[];
+  reply: FeedReply | null;
+  forwarded: FeedForward | null;
+  link: FeedLink | null;
+  poll: FeedPoll | null;
+  /** What happened, for a message that the source made itself; empty when the text says it. */
+  service: string | null;
+  pinned: boolean;
+  views: number | null;
+  forwards: number | null;
+  reactions: FeedReaction[];
+  /** How many of them were saved. */
+  comments: number;
+}
+
+export interface FeedLink {
+  url: string | null;
+  site: string | null;
+  title: string | null;
+  description: string | null;
+  image: string | null;
+  item: string | null;
+}
+
+export interface FeedMedia {
+  id: string | null;
+  /** Of the saved file, on an origin of its own. */
+  url: string | null;
+  kind: "photo" | "video" | "audio" | "document" | "sticker" | "other";
+  /** As the source names it, such as voice. */
+  type: string;
+  /** cut: only the beginning was saved; lost: the file is gone from the capture; missing: it was not saved. */
+  state: "saved" | "cut" | "lost" | "missing";
+  reason: string | null;
+  name: string | null;
+  /** The file runs something when it is opened. */
+  program: boolean;
+  /** Latitude and longitude. */
+  place: number[] | null;
+  mime: string | null;
+  size: number | null;
+  duration: number | null;
+}
+
+export interface FeedPage {
+  /** Of the messages that the filter leaves. */
+  total: number;
+  offset: number;
+  items: FeedItem[];
+}
+
+export interface FeedPicture {
+  item: string;
+  created_at: string | null;
+  media: FeedMedia;
+}
+
+export interface FeedPlace {
+  item: string;
+  /** The message it is a comment to. */
+  thread: string | null;
+  /** None: the filter leaves it out. */
+  offset: number | null;
+}
+
+export interface FeedPoll {
+  question: string;
+  options: FeedPollOption[];
+  votes: number | null;
+}
+
+export interface FeedPollOption {
+  text: string;
+  votes: number | null;
+  /** Per cent. */
+  share: number | null;
+}
+
+export interface FeedReaction {
+  /** Empty for the emoji that a channel made itself. */
+  name: string;
+  count: number;
+}
+
+export interface FeedReply {
+  /** None: the capture does not have the message. */
+  item: string | null;
+  url: string | null;
+  author: string | null;
+  text: string | null;
+  /** What was in it besides text. */
+  kind: "photo" | "video" | "audio" | "document" | "sticker" | "other" | null;
+}
+
+export interface FeedRun {
+  text: string;
+  marks: ("bold" | "italic" | "underline" | "strike" | "code" | "found")[];
+  href: string | null;
+  /** The message of this capture that the link opens. */
+  item: string | null;
+}
+
 export interface Integrity {
   checked_at: string;
   valid: boolean;
@@ -358,9 +518,11 @@ export interface UnfinishedCapture {
 
 export interface View {
   capture_id: string;
-  /** The path of the page for an iframe or a new tab. */
-  url: string;
-  mode: "replay" | "static";
+  /** The path of the page for an iframe or a new tab. None for a feed, which the interface shows itself. */
+  url: string | null;
+  mode: "feed" | "replay" | "static";
+  /** The capture is of a channel or a chat. */
+  can_feed: boolean;
   /** The capture has a web copy. */
   can_replay: boolean;
   /** A web copy is shown as plain pages: ReplayWeb.page is not installed. */
@@ -368,8 +530,8 @@ export interface View {
 }
 
 export interface ViewRequest {
-  /** replay: the saved site; static: its content as plain pages. */
-  mode?: "auto" | "replay" | "static";
+  /** feed: the messages of a channel; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
+  mode?: "auto" | "feed" | "replay" | "static";
   language?: "ru" | "en" | null;
 }
 
@@ -437,6 +599,11 @@ export const OPERATIONS = {
   run_project: ["POST", "/projects/{project_id}/run"],
   capture: ["GET", "/captures/{capture_id}"],
   view: ["POST", "/captures/{capture_id}/view"],
+  feed: ["GET", "/captures/{capture_id}/feed"],
+  feed_items: ["GET", "/captures/{capture_id}/feed/items"],
+  feed_place: ["GET", "/captures/{capture_id}/feed/place"],
+  feed_days: ["GET", "/captures/{capture_id}/feed/days"],
+  feed_media: ["GET", "/captures/{capture_id}/feed/media"],
   jobs: ["GET", "/jobs"],
   job: ["GET", "/jobs/{job_id}"],
   pause_job: ["POST", "/jobs/{job_id}/pause"],
@@ -471,8 +638,18 @@ export interface Operations {
   run_project: { path: { project_id: string }; query: undefined; body: RunRequest; answer: Started; };
   /** Where a capture came from, how complete it is and how to check and cite it. */
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
-  /** Open a capture (FR-VIEW-01): the address of its page, for an iframe or a tab. */
+  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed. */
   view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
+  /** The channel of a capture (FR-VIEW-20) and what its feed can be filtered by. */
+  feed: { path: { capture_id: string }; query: undefined; body: undefined; answer: FeedAbout; };
+  /** Messages of a channel from any place on (FR-VIEW-21), or comments to one. */
+  feed_items: { path: { capture_id: string }; query: { q?: string | null; kind?: "photo" | "video" | "audio" | "document" | "sticker" | "link" | "poll" | null; since?: string | null; until?: string | null; thread?: string; offset?: number; limit?: number; newest?: boolean }; body: undefined; answer: FeedPage; };
+  /** The place of a message, or of the first one of a day. */
+  feed_place: { path: { capture_id: string }; query: { q?: string | null; kind?: "photo" | "video" | "audio" | "document" | "sticker" | "link" | "poll" | null; since?: string | null; until?: string | null; thread?: string; item?: string | null; day?: string | null; newest?: boolean }; body: undefined; answer: FeedPlace; };
+  /** The days with messages and how many each has. */
+  feed_days: { path: { capture_id: string }; query: { q?: string | null; kind?: "photo" | "video" | "audio" | "document" | "sticker" | "link" | "poll" | null; since?: string | null; until?: string | null; thread?: string }; body: undefined; answer: FeedDays; };
+  /** Saved media of a channel, the newest first (FR-VIEW-26). */
+  feed_media: { path: { capture_id: string }; query: { kind?: "photo" | "video" | "audio" | "document" | "sticker" | "other"; offset?: number; limit?: number }; body: undefined; answer: FeedGallery; };
   /** Jobs, the newest first. */
   jobs: { path: undefined; query: { group?: "all" | "open" | "attention" | "finished"; limit?: number; cursor?: string | null }; body: undefined; answer: Jobs; };
   /** A job and its journal. */

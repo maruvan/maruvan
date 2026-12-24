@@ -25,6 +25,12 @@ export function navigate(to: string, { replace = false } = {}): void {
   dispatchEvent(new Event(CHANGED));
 }
 
+/** Change the address of the page the user is about to leave, so that "back" returns to the
+ * place where they were. The page itself does not hear of it. */
+export function remember(here: string): void {
+  history.replaceState(null, "", here);
+}
+
 /** The address with some parameters changed; null takes one out. */
 export function withQuery(changes: Record<string, string | null>): string {
   const query = new URLSearchParams(location.search);

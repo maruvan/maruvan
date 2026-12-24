@@ -114,6 +114,18 @@ def page(chromium: Any, interface: Interface) -> Iterator[Any]:
     assert elsewhere == []
 
 
+def axe(target: Any) -> Any:
+    """What axe-core has to say about a page or a frame."""
+    target.evaluate(f"{AXE.read_text(encoding='utf-8')}; 0")
+    return target.evaluate(
+        "(tags) => Promise.race(["
+        "axe.run(document, {iframes: false, runOnly: tags}).then((r) => r.violations"
+        ".map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 200)).join(' | ')}`)),"
+        "new Promise((done) => setTimeout(() => done('no answer from axe'), 15000))])",
+        RULES,
+    )
+
+
 def choose(page: Any, link: str) -> Any:
     """Paste a link and wait for the ways to save it."""
     page.get_by_label("Link").fill(link)
@@ -265,9 +277,11 @@ def test_ac_23_a_feed_of_messages(page: Any, monkeypatch: pytest.MonkeyPatch) ->
         page.get_by_role("button", name="Save", exact=True).click()
         expect(page.get_by_text("Saving stopped at a limit")).to_be_visible(timeout=60_000)
     page.reload()
-    view = frame_with(page, "Contents")
-    view.get_by_role("link", name="Messages").first.click()
-    assert "message" in frame_with(page, "2026-03-0").locator("article").first.inner_text()
+    feed = page.get_by_role("feed", name="Messages")
+    expect(feed.get_by_role("article")).to_have_count(5)
+    expect(feed.get_by_role("article").first).to_contain_text("Пост 45")
+    page.get_by_label("Show as").select_option("static")
+    frame_with(page, "Contents")
 
 
 # --- jobs ---------------------------------------------------------------------------------
@@ -454,19 +468,9 @@ def test_nfr_a11y_01_axe_finds_nothing(
     page.set_viewport_size({"width": 1024, "height": 768})
     status, _ = ask(interface, "POST", "/preferences", {"language": language, "theme": theme})
     assert status == 200
-    source = AXE.read_text(encoding="utf-8")
 
     def check(where: str, frame: Any = None) -> None:
-        target = frame or page
-        target.evaluate(f"{source}; 0")
-        found = target.evaluate(
-            "(tags) => Promise.race(["
-            "axe.run(document, {iframes: false, runOnly: tags}).then((r) => r.violations"
-            ".map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 200)).join(' | ')}`)),"
-            "new Promise((done) => setTimeout(() => done('no answer from axe'), 15000))])",
-            RULES,
-        )
-        assert found == [], where
+        assert axe(frame or page) == [], where
         if frame is None:
             assert page.evaluate("document.documentElement.scrollWidth") <= 1024, where
 

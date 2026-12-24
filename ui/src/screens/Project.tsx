@@ -23,6 +23,7 @@ import { CaptureStatus } from "../components/projects.tsx";
 import { secondsBetween } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, useAddress, withQuery } from "../router.tsx";
+import { Feed } from "./Feed.tsx";
 
 /** One project (FR-VIEW-04): a look at a capture, all its captures, and what is known of one. */
 export function Project({ id }: { id: string }) {
@@ -177,20 +178,30 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
   const view = useView(capture, mode, language);
   const id = useId();
   const shown = view.data?.mode;
+  const modes = (
+    [
+      ["feed", view.data?.can_feed],
+      ["replay", view.data?.can_replay && !view.data.replay_missing],
+      ["static", true],
+    ] as const
+  ).flatMap(([one, can]) => (can ? [one] : []));
   return (
     <div className="viewer">
       <div className="row">
         <ChooseCapture captures={project.captures} capture={capture} />
-        {view.data?.can_replay && !view.data.replay_missing && (
+        {view.data && modes.length > 1 && (
           <div className="row">
             <label htmlFor={id}>{t("project.mode")}</label>
             <select id={id} value={shown} onChange={(event) => setMode(event.target.value as Mode)}>
-              <option value="replay">{t("project.mode_replay")}</option>
-              <option value="static">{t("project.mode_static")}</option>
+              {modes.map((one) => (
+                <option key={one} value={one}>
+                  {t(`project.mode_${one}`)}
+                </option>
+              ))}
             </select>
           </div>
         )}
-        {view.data && (
+        {view.data?.url && (
           <a href={view.data.url} target="_blank" rel="noopener">
             {t("action.new_tab")}
           </a>
@@ -204,7 +215,8 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
       )}
       {view.isPending && <p role="status">{t("project.opening")}</p>}
       {view.isError && <Problem error={view.error} />}
-      {view.data && (
+      {shown === "feed" && <Feed capture={capture.capture_id} />}
+      {view.data?.url && (
         <iframe src={view.data.url} title={t("project.frame", { title: project.title })} />
       )}
     </div>

@@ -12,6 +12,7 @@ import errno
 import logging
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any, Self
 
@@ -19,11 +20,13 @@ from maruvan_core.catalog import Catalog, add_missing
 from maruvan_core.errors import ConflictError
 from maruvan_core.integrity import MAX_AGE_DAYS
 from maruvan_core.location import StorageWatch, is_empty, is_storage, mark_storage
+from maruvan_core.storage import Storage
 
 from ..worker import Worker
-from .api import Api
+from .api import Api, capture_folder
 from .detections import Detections
 from .events import Hub
+from .feeds import Feeds
 from .server import InterfaceServer
 from .views import Views
 
@@ -83,6 +86,7 @@ class Interface:
         watch = StorageWatch(root)
         self.hub = Hub(self.catalog, watch)
         self.views = Views(self.server.origin)
+        self.feeds = Feeds(Storage(root), partial(capture_folder, self.catalog, root))
         self.detections = Detections(self.hub.emit)
         self.worker = Worker(root, workers=workers, verify_every=verify_every, report=self._report)
         self._worker_thread = threading.Thread(target=self._work, name="maruvan-worker")
@@ -93,6 +97,7 @@ class Interface:
             watch,
             self.hub,
             self.views,
+            self.feeds,
             self.detections,
             workers=workers,
             worker_running=self._worker_running,
@@ -130,6 +135,7 @@ class Interface:
             self.server.shutdown()
         self.server.server_close()
         self.views.close()
+        self.feeds.close()
         while self._worker_thread.is_alive():
             self._worker_thread.join(timeout=0.5)  # short: a signal is handled in between
         self.catalog.close()

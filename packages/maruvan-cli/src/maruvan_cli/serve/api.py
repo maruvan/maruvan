@@ -55,6 +55,7 @@ from ..worker import queue_options
 from .detections import Detections
 from .events import Hub, event_document, job_document
 from .failures import ApiError, NotFound, failure_of
+from .feeds import Feeds
 from .models import (
     CancelRequest,
     CaptureDetail,
@@ -62,6 +63,15 @@ from .models import (
     Collections,
     Detection,
     DetectRequest,
+    FeedAbout,
+    FeedDays,
+    FeedFilter,
+    FeedGallery,
+    FeedMediaQuery,
+    FeedPage,
+    FeedPlace,
+    FeedPlaceQuery,
+    FeedQuery,
     Job,
     JobDetail,
     JobLimit,
@@ -101,6 +111,20 @@ GROUPS: dict[str, tuple[str, ...]] = {
 MAX_NAME = 60
 
 
+def capture_folder(catalog: Catalog, root: Path, capture_id: str) -> Path:
+    return _find_capture(catalog, root, capture_id)[1]
+
+
+def _find_capture(catalog: Catalog, root: Path, capture_id: str) -> tuple[dict[str, Any], Path]:
+    row = capture_row_of(catalog, capture_id)
+    if row is None:
+        raise NotFound(f"no capture {capture_id!r}")
+    folder = root / row["path"]
+    if not (folder / MANIFEST).is_file():
+        raise NotFound(f"the folder of capture {capture_id} is gone: {folder}")
+    return row, folder
+
+
 class Api:
     def __init__(
         self,
@@ -108,6 +132,7 @@ class Api:
         watch: StorageWatch,
         hub: Hub,
         views: Views,
+        feeds: Feeds,
         detections: Detections,
         *,
         workers: int,
@@ -120,6 +145,7 @@ class Api:
         self.storage = Storage(watch.root)
         self.hub = hub
         self.views = views
+        self.feeds = feeds
         self.detections = detections
         self.workers = workers
         self.worker_running = worker_running
@@ -341,9 +367,30 @@ class Api:
         )
 
     def view(self, capture_id: str, body: ViewRequest) -> View:
-        """Open a capture (FR-VIEW-01): the address of its page, for an iframe or a tab."""
+        """Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or
+        a tab, or the word that the interface shows it itself, as a feed."""
         _, folder = self._capture(capture_id)
         return self.views.open(capture_id, folder, body.mode, body.language or self.language)
+
+    def feed(self, capture_id: str) -> FeedAbout:
+        """The channel of a capture (FR-VIEW-20) and what its feed can be filtered by."""
+        return self.feeds.about(capture_id)
+
+    def feed_items(self, capture_id: str, query: FeedQuery) -> FeedPage:
+        """Messages of a channel from any place on (FR-VIEW-21), or comments to one."""
+        return self.feeds.page(capture_id, query)
+
+    def feed_place(self, capture_id: str, query: FeedPlaceQuery) -> FeedPlace:
+        """The place of a message, or of the first one of a day."""
+        return self.feeds.place(capture_id, query)
+
+    def feed_days(self, capture_id: str, query: FeedFilter) -> FeedDays:
+        """The days with messages and how many each has."""
+        return self.feeds.days(capture_id, query)
+
+    def feed_media(self, capture_id: str, query: FeedMediaQuery) -> FeedGallery:
+        """Saved media of a channel, the newest first (FR-VIEW-26)."""
+        return self.feeds.media(capture_id, query)
 
     # --- jobs --------------------------------------------------------------------------
 
@@ -449,13 +496,7 @@ class Api:
         return row, folder
 
     def _capture(self, capture_id: str) -> tuple[dict[str, Any], Path]:
-        row = capture_row_of(self.catalog, capture_id)
-        if row is None:
-            raise NotFound(f"no capture {capture_id!r}")
-        folder = self.root / row["path"]
-        if not (folder / MANIFEST).is_file():
-            raise NotFound(f"the folder of capture {capture_id} is gone: {folder}")
-        return row, folder
+        return _find_capture(self.catalog, self.root, capture_id)
 
     def _queue(self, project_id: str, folder: Path, *, fresh: bool) -> Job:
         """Queue a capture as ``maruvan run NAME --queue`` does."""

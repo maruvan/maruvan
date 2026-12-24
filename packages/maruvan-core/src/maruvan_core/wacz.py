@@ -27,13 +27,14 @@ import struct
 from bisect import bisect_right
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import unquote
 
 from .detect import TRACKING_PARAMS
 from .package import is_companion
 from .sessionids import is_session_param
+from .warcread import saved_at
 from .web import surt
 
 INDEX = "indexes/index.cdxj"
@@ -41,6 +42,8 @@ PAGES = "pages/pages.jsonl"
 EXTRA_PAGES = "pages/extraPages.jsonl"
 DATAPACKAGE = "datapackage.json"
 DIGEST = "datapackage-digest.json"
+REVISIT = "warc/revisit"
+"""The type in the index of a response that was saved before under another address."""
 
 PLAIN_INDEX = 2 * 1024 * 1024
 """A larger index is compressed in blocks for the viewer: about 7,000 records."""
@@ -208,6 +211,46 @@ def saved_address(
         return None
     if near and (_KNOWN_BY_PATH.search(page) or _same_page(url, near, dropped)):
         return url
+    return None
+
+
+def saved_image(
+    web: Path, url: str, tmp: Path, *, repeated: bool = True
+) -> tuple[Path, str] | None:
+    """A picture of the web copy by its address: a file made under ``tmp`` and its type. An
+    entity may name a picture that the capture has only among the records of its pages.
+    ``repeated``: a record may say that another address gave the same picture."""
+    index = web / INDEX
+    if not index.is_file():
+        return None
+    try:
+        key = surt(url)
+    except ValueError:  # not an address
+        return None
+    for entry in _index_entries(index, key):
+        name, offset = str(entry.get("filename")), str(entry.get("offset"))
+        mime = str(entry.get("mime")).lower()
+        if (
+            entry.get("url") != url
+            or entry.get("status") != "200"
+            or not (mime.startswith("image/") or (mime == REVISIT and repeated))
+            or PurePosixPath(name).name != name
+            or not offset.isdecimal()
+        ):
+            continue
+        records = web / "archive" / name
+        saved = None if records.is_symlink() else saved_at(records, int(offset), tmp)
+        if saved is None:
+            continue
+        if mime == REVISIT:
+            saved.captured.body_path.unlink(missing_ok=True)
+            found = saved_image(web, saved.refers_to, tmp, repeated=False)
+            if found is not None:
+                return found
+            continue
+        if saved.captured.size and not saved.captured.header("content-encoding"):
+            return saved.captured.body_path, mime
+        saved.captured.body_path.unlink(missing_ok=True)
     return None
 
 

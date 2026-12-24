@@ -8,6 +8,18 @@ with one version.
 
 ## [Unreleased]
 
+### Added
+
+- **A channel as a feed** in the interface (FR-VIEW-06, FR-VIEW-20 to FR-VIEW-23, FR-VIEW-25,
+  FR-VIEW-26, ADR-0041): a capture of a Telegram channel, group or chat opens as its messages, from
+  any place and any date, also with 100,000 of them. Albums, players for video and voice, polls,
+  reactions, link previews, comments as a discussion, replies and links that lead to the message
+  inside the capture. Search as in `maruvan search`, filters by kind of media and period, a
+  gallery of all media. Every message has a link of its own (FR-VIEW-05).
+- Saved text and files stay away from the interface (NFR-SEC-02): the text comes as data and never
+  as HTML, and media come from an address of their own, on which nothing runs. A file that
+  can run on the computer carries a warning (FR-VIEW-33).
+
 ### Fixed
 
 - `maruvan view`: a link that opens in another frame of a saved site, such as from a table of

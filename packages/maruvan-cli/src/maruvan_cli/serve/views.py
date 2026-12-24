@@ -15,7 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from maruvan_core.errors import UsageError
 from maruvan_core.export import has_web
+from maruvan_core.feed import is_feed
 from maruvan_core.viewer import Viewer, is_website, replay_assets
 from maruvan_core.viewer.server import SECRET_BYTES, Answer, Request
 
@@ -46,10 +48,24 @@ class Views:
         self,
         capture_id: str,
         capture: Path,
-        mode: Literal["auto", "replay", "static"],
+        mode: Literal["auto", "feed", "replay", "static"],
         language: Language,
     ) -> View:
+        """What shows a capture (FR-VIEW-06): the interface itself for a channel, a page of
+        its own for everything else."""
         web = has_web(capture)
+        feed = is_feed(capture)
+        if mode == "feed" and not feed:
+            raise UsageError(f"{capture.name} is not a capture of a channel or a chat")
+        if mode == "feed" or (mode == "auto" and feed):
+            return View(
+                capture_id=capture_id,
+                url=None,
+                mode="feed",
+                can_feed=True,
+                can_replay=web,
+                replay_missing=False,
+            )
         replay = mode == "replay" or (mode == "auto" and is_website(capture))
         missing = replay and mode == "auto" and replay_assets() is None
         if missing:
@@ -68,6 +84,7 @@ class Views:
             capture_id=capture_id,
             url=f"{PREFIX}{secret}/",
             mode="replay" if replay else "static",
+            can_feed=feed,
             can_replay=web,
             replay_missing=missing,
         )

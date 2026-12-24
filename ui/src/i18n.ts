@@ -4,7 +4,9 @@ import { initReactI18next, useTranslation } from "react-i18next";
 import { call } from "./api/client.ts";
 import {
   formatBytes,
+  formatCompact,
   formatDate,
+  formatDay,
   formatDuration,
   formatMoment,
   formatNumber,
@@ -61,6 +63,9 @@ export function useText() {
     return {
       t,
       language,
+      locale,
+      compact: (value: number) => formatCompact(value, locale),
+      day: (value: string) => formatDay(value, locale),
       number: (value: number, digits?: number) => formatNumber(value, locale, digits),
       bytes: (value: number) => formatBytes(value, locale),
       duration: (seconds: number) => formatDuration(seconds, locale),
