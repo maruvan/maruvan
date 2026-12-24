@@ -72,6 +72,15 @@ from .models import (
     FeedPlace,
     FeedPlaceQuery,
     FeedQuery,
+    FileContent,
+    FileContentQuery,
+    FileDetail,
+    FileFolders,
+    FileFoldersQuery,
+    FileItemQuery,
+    FileList,
+    FileListQuery,
+    FilesAbout,
     Job,
     JobDetail,
     JobLimit,
@@ -100,6 +109,7 @@ from .models import (
     View,
     ViewRequest,
 )
+from .trees import Trees
 from .views import Views
 
 GROUPS: dict[str, tuple[str, ...]] = {
@@ -133,6 +143,7 @@ class Api:
         hub: Hub,
         views: Views,
         feeds: Feeds,
+        trees: Trees,
         detections: Detections,
         *,
         workers: int,
@@ -146,6 +157,7 @@ class Api:
         self.hub = hub
         self.views = views
         self.feeds = feeds
+        self.trees = trees
         self.detections = detections
         self.workers = workers
         self.worker_running = worker_running
@@ -368,7 +380,7 @@ class Api:
 
     def view(self, capture_id: str, body: ViewRequest) -> View:
         """Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or
-        a tab, or the word that the interface shows it itself, as a feed."""
+        a tab, or the word that the interface shows it itself, as a feed or as files."""
         _, folder = self._capture(capture_id)
         return self.views.open(capture_id, folder, body.mode, body.language or self.language)
 
@@ -391,6 +403,26 @@ class Api:
     def feed_media(self, capture_id: str, query: FeedMediaQuery) -> FeedGallery:
         """Saved media of a channel, the newest first (FR-VIEW-26)."""
         return self.feeds.media(capture_id, query)
+
+    def files(self, capture_id: str) -> FilesAbout:
+        """How much a capture of a folder, a storage or a file has."""
+        return self.trees.about(capture_id)
+
+    def file_list(self, capture_id: str, query: FileListQuery) -> FileList:
+        """A part of a folder, or of what a search by name finds (FR-VIEW-30)."""
+        return self.trees.page(capture_id, query)
+
+    def file_folders(self, capture_id: str, query: FileFoldersQuery) -> FileFolders:
+        """The folders inside one, for the tree (FR-VIEW-30)."""
+        return self.trees.folders(capture_id, query)
+
+    def file_item(self, capture_id: str, query: FileItemQuery) -> FileDetail:
+        """Everything that is known of a file or a folder (FR-VIEW-32)."""
+        return self.trees.item(capture_id, query)
+
+    def file_content(self, capture_id: str, query: FileContentQuery) -> FileContent:
+        """The beginning of a text, a Markdown document or a table (FR-VIEW-31)."""
+        return self.trees.content(capture_id, query)
 
     # --- jobs --------------------------------------------------------------------------
 

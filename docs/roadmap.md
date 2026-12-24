@@ -210,7 +210,10 @@ order after 0.4 may change.
 - **A channel as a feed**, in the interface: messages from any date, albums, comments, search
   and filters, a gallery. Done, not released yet; see
   [Read a channel](guides/interface.md#read-a-channel).
-- A folder as a file manager, the posts of a CMS, the files of a package.
+- **A folder as a file manager**: a tree, a list and tiles, previews of pictures, PDF, text,
+  Markdown and tables, checksums. Done, not released yet; see
+  [Look through files](guides/interface.md#look-through-files).
+- The posts of a CMS, the files of a package.
 - Full-text search of web pages and PDF documents, facets and search fields (`author:`,
   `site:`), and search in the interface.
 

@@ -16,6 +16,12 @@ with one version.
   reactions, link previews, comments as a discussion, replies and links that lead to the message
   inside the capture. Search as in `maruvan search`, filters by kind of media and period, a
   gallery of all media. Every message has a link of its own (FR-VIEW-05).
+- **Folders and files as a file manager** (FR-VIEW-30 to FR-VIEW-33, ADR-0042): a capture of a
+  cloud folder, an FTP server, an S3 bucket, Google Takeout or one file opens with a tree of folders,
+  a list or tiles, four orders and a search by name, also with 100,000 files. Pictures, video,
+  audio, PDF, text in any encoding, Markdown and CSV are shown in the page. Every file has
+  its dates, sizes and checksums, a mark when a checksum is not that of the source, and the reason
+  when it was not saved.
 - Saved text and files stay away from the interface (NFR-SEC-02): the text comes as data and never
   as HTML, and media come from an address of their own, on which nothing runs. A file that
   can run on the computer carries a warning (FR-VIEW-33).

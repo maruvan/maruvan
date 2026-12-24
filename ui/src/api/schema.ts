@@ -265,6 +265,150 @@ export interface FeedRun {
   item: string | null;
 }
 
+export interface FileChecksum {
+  name: string;
+  value: string;
+}
+
+export interface FileContent {
+  kind: "text" | "markdown" | "table";
+  encoding: string;
+  /** Only the beginning is here. */
+  cut: boolean;
+  /** Bytes of the file that were read. */
+  size: number;
+  text: string | null;
+  nodes: FileNode[];
+  rows: string[][];
+}
+
+export interface FileDetail {
+  id: string;
+  name: string;
+  type: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other";
+  mime: string | null;
+  /** Of a folder: of all saved files in it. */
+  size: number | null;
+  /** The last change, or the only date the source gives. */
+  date: string | null;
+  /** Of a folder: the folders right in it. */
+  folders: number | null;
+  /** Of a folder: the files in it, at any depth. */
+  files: number | null;
+  /** lost: the file is gone from the capture; record: only its WARC record was saved; missing: it was not saved. None for a folder, unless it was not read. */
+  state: "saved" | "lost" | "record" | "missing" | null;
+  reason: string | null;
+  /** The checksum is not the one that the source gave. */
+  differs: boolean;
+  /** The file runs something when it is opened. */
+  program: boolean;
+  /** A browser can draw it. */
+  picture: boolean;
+  /** The folders it is in, for the results of a search. */
+  path: FilePlace[];
+  /** Of the saved file, on an origin of its own; ?download saves it. */
+  file_url: string | null;
+  /** Of the original. */
+  url: string | null;
+  description: string | null;
+  author: string | null;
+  created_at: string | null;
+  edited_at: string | null;
+  /** The path at the source. */
+  address: string | null;
+  /** What the source said. */
+  listed_size: number | null;
+  /** The path in the package. */
+  saved_as: string | null;
+  sha256: string | null;
+  source_checksums: FileChecksum[];
+  /** None: nothing to compare with. */
+  match: boolean | null;
+  preview: "image" | "video" | "audio" | "pdf" | "markdown" | "table" | "text" | "none";
+  /** Other forms of the same document. */
+  others: FileEntry[];
+  /** In the list of its folder. */
+  place: number | null;
+  previous: FilePlace | null;
+  next: FilePlace | null;
+  /** Everything the capture knows of it. */
+  entity: Record<string, unknown>;
+}
+
+export interface FileEntry {
+  id: string;
+  name: string;
+  type: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other";
+  mime: string | null;
+  /** Of a folder: of all saved files in it. */
+  size: number | null;
+  /** The last change, or the only date the source gives. */
+  date: string | null;
+  /** Of a folder: the folders right in it. */
+  folders: number | null;
+  /** Of a folder: the files in it, at any depth. */
+  files: number | null;
+  /** lost: the file is gone from the capture; record: only its WARC record was saved; missing: it was not saved. None for a folder, unless it was not read. */
+  state: "saved" | "lost" | "record" | "missing" | null;
+  reason: string | null;
+  /** The checksum is not the one that the source gave. */
+  differs: boolean;
+  /** The file runs something when it is opened. */
+  program: boolean;
+  /** A browser can draw it. */
+  picture: boolean;
+  /** The folders it is in, for the results of a search. */
+  path: FilePlace[];
+  /** Of the saved file, on an origin of its own; ?download saves it. */
+  file_url: string | null;
+}
+
+export interface FileFolder {
+  id: string;
+  name: string;
+  folders: number;
+}
+
+export interface FileFolders {
+  /** More than are listed, for a very wide folder. */
+  total: number;
+  folders: FileFolder[];
+}
+
+export interface FileList {
+  total: number;
+  offset: number;
+  entries: FileEntry[];
+}
+
+export interface FileNode {
+  kind: "text" | "heading" | "code" | "quote" | "list" | "item" | "table" | "row" | "cell" | "image" | "rule";
+  runs: FeedRun[];
+  children: FileNode[];
+  level: number;
+  ordered: boolean;
+  start: number;
+  header: boolean;
+  item: string | null;
+  file_url: string | null;
+}
+
+export interface FilePlace {
+  id: string;
+  name: string;
+}
+
+export interface FilesAbout {
+  /** The only folder or file at the top, if there is one. */
+  start: string | null;
+  folders: number;
+  files: number;
+  saved: number;
+  bytes: number;
+  /** Files whose checksum is not the one of the source. */
+  differ: number;
+}
+
 export interface Integrity {
   checked_at: string;
   valid: boolean;
@@ -518,11 +662,13 @@ export interface UnfinishedCapture {
 
 export interface View {
   capture_id: string;
-  /** The path of the page for an iframe or a new tab. None for a feed, which the interface shows itself. */
+  /** The path of the page for an iframe or a new tab. None for a feed and for files, which the interface shows itself. */
   url: string | null;
-  mode: "feed" | "replay" | "static";
+  mode: "feed" | "files" | "replay" | "static";
   /** The capture is of a channel or a chat. */
   can_feed: boolean;
+  /** The capture is of a folder, a storage or a file. */
+  can_files: boolean;
   /** The capture has a web copy. */
   can_replay: boolean;
   /** A web copy is shown as plain pages: ReplayWeb.page is not installed. */
@@ -530,8 +676,8 @@ export interface View {
 }
 
 export interface ViewRequest {
-  /** feed: the messages of a channel; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
-  mode?: "auto" | "feed" | "replay" | "static";
+  /** feed: the messages of a channel; files: folders and files; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
+  mode?: "feed" | "files" | "replay" | "static" | "auto";
   language?: "ru" | "en" | null;
 }
 
@@ -604,6 +750,11 @@ export const OPERATIONS = {
   feed_place: ["GET", "/captures/{capture_id}/feed/place"],
   feed_days: ["GET", "/captures/{capture_id}/feed/days"],
   feed_media: ["GET", "/captures/{capture_id}/feed/media"],
+  files: ["GET", "/captures/{capture_id}/files"],
+  file_list: ["GET", "/captures/{capture_id}/files/list"],
+  file_folders: ["GET", "/captures/{capture_id}/files/folders"],
+  file_item: ["GET", "/captures/{capture_id}/files/item"],
+  file_content: ["GET", "/captures/{capture_id}/files/content"],
   jobs: ["GET", "/jobs"],
   job: ["GET", "/jobs/{job_id}"],
   pause_job: ["POST", "/jobs/{job_id}/pause"],
@@ -638,7 +789,7 @@ export interface Operations {
   run_project: { path: { project_id: string }; query: undefined; body: RunRequest; answer: Started; };
   /** Where a capture came from, how complete it is and how to check and cite it. */
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
-  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed. */
+  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed or as files. */
   view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
   /** The channel of a capture (FR-VIEW-20) and what its feed can be filtered by. */
   feed: { path: { capture_id: string }; query: undefined; body: undefined; answer: FeedAbout; };
@@ -650,6 +801,16 @@ export interface Operations {
   feed_days: { path: { capture_id: string }; query: { q?: string | null; kind?: "photo" | "video" | "audio" | "document" | "sticker" | "link" | "poll" | null; since?: string | null; until?: string | null; thread?: string }; body: undefined; answer: FeedDays; };
   /** Saved media of a channel, the newest first (FR-VIEW-26). */
   feed_media: { path: { capture_id: string }; query: { kind?: "photo" | "video" | "audio" | "document" | "sticker" | "other"; offset?: number; limit?: number }; body: undefined; answer: FeedGallery; };
+  /** How much a capture of a folder, a storage or a file has. */
+  files: { path: { capture_id: string }; query: undefined; body: undefined; answer: FilesAbout; };
+  /** A part of a folder, or of what a search by name finds (FR-VIEW-30). */
+  file_list: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; folder?: string; q?: string | null; offset?: number; limit?: number }; body: undefined; answer: FileList; };
+  /** The folders inside one, for the tree (FR-VIEW-30). */
+  file_folders: { path: { capture_id: string }; query: { parent?: string }; body: undefined; answer: FileFolders; };
+  /** Everything that is known of a file or a folder (FR-VIEW-32). */
+  file_item: { path: { capture_id: string }; query: { sort?: "name" | "size" | "date" | "type"; reverse?: boolean; item?: string }; body: undefined; answer: FileDetail; };
+  /** The beginning of a text, a Markdown document or a table (FR-VIEW-31). */
+  file_content: { path: { capture_id: string }; query: { item?: string }; body: undefined; answer: FileContent; };
   /** Jobs, the newest first. */
   jobs: { path: undefined; query: { group?: "all" | "open" | "attention" | "finished"; limit?: number; cursor?: string | null }; body: undefined; answer: Jobs; };
   /** A job and its journal. */

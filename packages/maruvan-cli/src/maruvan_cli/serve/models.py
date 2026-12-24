@@ -309,11 +309,15 @@ class CaptureDetail(Capture):
     )
 
 
+ViewMode = Literal["feed", "files", "replay", "static"]
+
+
 class ViewRequest(Body):
-    mode: Literal["auto", "feed", "replay", "static"] = Field(
+    mode: ViewMode | Literal["auto"] = Field(
         default="auto",
-        description="feed: the messages of a channel; replay: the saved site; static: its "
-        "content as plain pages. auto takes the first of them that suits the capture.",
+        description="feed: the messages of a channel; files: folders and files; replay: the "
+        "saved site; static: its content as plain pages. auto takes the first of them that "
+        "suits the capture.",
     )
     language: Language | None = None
 
@@ -321,11 +325,12 @@ class ViewRequest(Body):
 class View(Document):
     capture_id: str
     url: str | None = Field(
-        description="The path of the page for an iframe or a new tab. None for a feed, which "
-        "the interface shows itself."
+        description="The path of the page for an iframe or a new tab. None for a feed and for "
+        "files, which the interface shows itself."
     )
-    mode: Literal["feed", "replay", "static"]
+    mode: ViewMode
     can_feed: bool = Field(description="The capture is of a channel or a chat.")
+    can_files: bool = Field(description="The capture is of a folder, a storage or a file.")
     can_replay: bool = Field(description="The capture has a web copy.")
     replay_missing: bool = Field(
         description="A web copy is shown as plain pages: ReplayWeb.page is not installed."
@@ -510,6 +515,164 @@ class FeedAbout(Document):
     last_day: str | None
     counts: dict[str, int] = Field(description="Messages by what can be filtered for.")
     media: dict[str, int] = Field(description="Saved media by kind.")
+
+
+# --- folders and files (FR-VIEW-30..33) -------------------------------------------------
+
+FileSort = Literal["name", "size", "date", "type"]
+FileType = Literal[
+    "folder",
+    "image",
+    "video",
+    "audio",
+    "pdf",
+    "document",
+    "table",
+    "slides",
+    "text",
+    "archive",
+    "program",
+    "other",
+]
+
+
+class FileOrder(Body):
+    sort: FileSort = "name"
+    reverse: bool = False
+
+
+class FileListQuery(FileOrder):
+    folder: str = Field(default="", description="Empty: what is in no folder.")
+    q: str | None = Field(
+        default=None, max_length=1000, description="Words of a name, looked for in all folders."
+    )
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+class FileFoldersQuery(Body):
+    parent: str = ""
+
+
+class FileItemQuery(FileOrder):
+    item: str = Field(description="A file or a folder.")
+
+
+class FileContentQuery(Body):
+    item: str
+
+
+class FilePlace(Document):
+    id: str
+    name: str
+
+
+class FileEntry(Document):
+    id: str
+    name: str
+    type: FileType
+    mime: str | None
+    size: int | None = Field(description="Of a folder: of all saved files in it.")
+    date: str | None = Field(description="The last change, or the only date the source gives.")
+    folders: int | None = Field(description="Of a folder: the folders right in it.")
+    files: int | None = Field(description="Of a folder: the files in it, at any depth.")
+    state: Literal["saved", "lost", "record", "missing"] | None = Field(
+        description="lost: the file is gone from the capture; record: only its WARC record was "
+        "saved; missing: it was not saved. None for a folder, unless it was not read."
+    )
+    reason: str | None
+    differs: bool = Field(description="The checksum is not the one that the source gave.")
+    program: bool = Field(description="The file runs something when it is opened.")
+    picture: bool = Field(description="A browser can draw it.")
+    path: list[FilePlace] = Field(description="The folders it is in, for the results of a search.")
+    file_url: str | None = Field(
+        description="Of the saved file, on an origin of its own; ?download saves it."
+    )
+
+
+class FileList(Document):
+    total: int
+    offset: int
+    entries: list[FileEntry]
+
+
+class FileFolder(Document):
+    id: str
+    name: str
+    folders: int
+
+
+class FileFolders(Document):
+    total: int = Field(description="More than are listed, for a very wide folder.")
+    folders: list[FileFolder]
+
+
+class FileChecksum(Document):
+    name: str
+    value: str
+
+
+class FileDetail(FileEntry):
+    url: str | None = Field(description="Of the original.")
+    description: str | None
+    author: str | None
+    created_at: str | None
+    edited_at: str | None
+    address: str | None = Field(description="The path at the source.")
+    listed_size: int | None = Field(description="What the source said.")
+    saved_as: str | None = Field(description="The path in the package.")
+    sha256: str | None
+    source_checksums: list[FileChecksum]
+    match: bool | None = Field(description="None: nothing to compare with.")
+    preview: Literal["image", "video", "audio", "pdf", "markdown", "table", "text", "none"]
+    others: list[FileEntry] = Field(description="Other forms of the same document.")
+    place: int | None = Field(description="In the list of its folder.")
+    previous: FilePlace | None
+    next: FilePlace | None
+    entity: dict[str, Any] = Field(description="Everything the capture knows of it.")
+
+
+class FileNode(Document):
+    kind: Literal[
+        "text",
+        "heading",
+        "code",
+        "quote",
+        "list",
+        "item",
+        "table",
+        "row",
+        "cell",
+        "image",
+        "rule",
+    ]
+    runs: list[FeedRun]
+    children: list[FileNode]
+    level: int
+    ordered: bool
+    start: int
+    header: bool
+    item: str | None
+    file_url: str | None = None
+
+
+class FileContent(Document):
+    kind: Literal["text", "markdown", "table"]
+    encoding: str
+    cut: bool = Field(description="Only the beginning is here.")
+    size: int = Field(description="Bytes of the file that were read.")
+    text: str | None
+    nodes: list[FileNode]
+    rows: list[list[str]]
+
+
+class FilesAbout(Document):
+    start: str | None = Field(description="The only folder or file at the top, if there is one.")
+    folders: int
+    files: int
+    saved: int
+    bytes: int
+    differ: int = Field(description="Files whose checksum is not the one of the source.")
 
 
 # --- projects --------------------------------------------------------------------------

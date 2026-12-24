@@ -17,7 +17,7 @@ import pytest
 from channel_fixture import CAPTURE, Channel
 from http_server import serve
 from maruvan_cli.serve import Interface
-from maruvan_cli.serve import feeds as feeds_module
+from maruvan_cli.serve import opened as opened_module
 from maruvan_cli.serve.routes import ROUTES
 from maruvan_core.feed import Feed
 from maruvan_core.storage import Storage
@@ -69,7 +69,7 @@ def test_fr_view_06_a_channel_opens_as_a_feed(interface: Interface) -> None:
 def test_fr_view_20_to_26_what_the_api_gives(interface: Interface) -> None:
     _, about = ask(interface, "GET", FEED)
     assert (about["title"], about["messages"], about["comments"]) == ("Lighthouse", 118, 3)
-    assert about["avatar"].startswith(interface.feeds.files.base_url)
+    assert about["avatar"].startswith(interface.files.base_url)
     _, page = ask(interface, "GET", f"{FEED}/items?newest=true&limit=5&offset=2")
     assert (page["total"], page["offset"]) == (118, 2)
     assert [item["id"] for item in page["items"]] == [f"ent_{n}" for n in range(118, 113, -1)]
@@ -100,7 +100,7 @@ def media(interface: Interface) -> dict[str, dict[str, Any]]:
 
 def test_nfr_sec_02_media_have_an_origin_of_their_own(interface: Interface) -> None:
     found = media(interface)
-    files = interface.feeds.files
+    files = interface.files
     assert files.origin != interface.server.origin
     response, body = get(found["photo.png"]["url"])
     assert (response.status, response.headers["Content-Type"]) == (200, "image/png")
@@ -159,7 +159,7 @@ def test_feeds_are_opened_once_and_the_oldest_is_closed(
     channel.write(interface.root)
     assert ask(interface, "GET", FEED)[1]["messages"] == about["messages"] + 10
     assert len(opened) == 2
-    monkeypatch.setattr(feeds_module, "KEPT", 0)
+    monkeypatch.setattr(opened_module, "KEPT", 0)
     folder = interface.feeds._open[CAPTURE].workdir
     channel.write(interface.root)
     status, answer = ask(interface, "GET", FEED)  # nothing may stay open: no endless attempts

@@ -25,6 +25,7 @@ import type {
 } from "../api/schema.ts";
 import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic.tsx";
 import { Calendar, type FeedFilter } from "../components/calendar.tsx";
+import { marked } from "../components/document.tsx";
 import {
   Enlarge,
   isSeen,
@@ -34,13 +35,14 @@ import {
   useMediaName,
 } from "../components/media.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
+import { TYPING, useDraft } from "../draft.ts";
+import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, remember, useAddress, withQuery } from "../router.tsx";
 
 const PAGE = 40;
 /** Fills whole rows of two to six columns. */
 const GALLERY_PAGE = 60;
-const TYPING = 400;
 const FILTER = { q: null, kind: null, since: null, until: null };
 /** What an address says about the place in a feed; without it the feed opens at its start. */
 const PLACE = { item: null, day: null, thread: null, show: null };
@@ -371,13 +373,6 @@ function List({
   );
 }
 
-/** The day of a time on the clock of the user, as the server names days. */
-function localDay(value: string): string {
-  const time = new Date(value);
-  const two = (part: number) => String(part).padStart(2, "0");
-  return `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())}`;
-}
-
 function Bar({
   first,
   index,
@@ -411,18 +406,6 @@ function Bar({
       )}
     </div>
   );
-}
-
-/** What is typed into a field before it counts. It follows the address when that changes in
- * another way, such as "back". */
-function useDraft(applied: string | null | undefined): [string, (value: string) => void] {
-  const [draft, setDraft] = useState(applied ?? "");
-  const [known, setKnown] = useState(applied);
-  if (known !== applied) {
-    setKnown(applied);
-    if (draft.trim() !== (applied ?? "")) setDraft(applied ?? "");
-  }
-  return [draft, setDraft];
 }
 
 function Filter({
@@ -754,15 +737,7 @@ function Text({ blocks }: { blocks: FeedBlock[] }) {
 }
 
 function Run({ run }: { run: FeedRun }) {
-  let shown: ReactNode = run.text;
-  for (const mark of run.marks) {
-    if (mark === "bold") shown = <strong>{shown}</strong>;
-    else if (mark === "italic") shown = <em>{shown}</em>;
-    else if (mark === "underline") shown = <u>{shown}</u>;
-    else if (mark === "strike") shown = <s>{shown}</s>;
-    else if (mark === "code") shown = <code>{shown}</code>;
-    else shown = <mark>{shown}</mark>;
-  }
+  const shown = marked(run);
   if (run.href === null) return shown;
   return (
     <Target url={run.href} item={run.item}>
@@ -775,7 +750,7 @@ function Run({ run }: { run: FeedRun }) {
 
 const pictureKey = (one: FeedPicture) => `${one.item} ${one.media.id ?? one.media.name}`;
 const pictures = (rows: ReactNode[]) => <ul className="gallery">{rows}</ul>;
-const files = (rows: ReactNode[]) => <ul className="files">{rows}</ul>;
+const files = (rows: ReactNode[]) => <ul className="media-files">{rows}</ul>;
 
 /** All saved media of a kind, the newest first (FR-VIEW-26). */
 function Gallery({ capture, kind }: { capture: string; kind: Kind }) {

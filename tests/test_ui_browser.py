@@ -213,10 +213,16 @@ def test_ac_23_a_folder_with_files(page: Any) -> None:
         page.get_by_role("button", name="Save", exact=True).click()
         expect(page.get_by_role("button", name="Save again")).to_be_visible(timeout=30_000)
     page.reload()
+    files = page.locator(".stream")
+    expect(files.get_by_role("link", name="read me.txt")).to_be_visible()
+    files.get_by_role("link", name="reports").click()
+    files.get_by_role("link", name="2026.txt").click()
+    expect(page.get_by_role("region", name="The content of 2026.txt")).to_have_text("twelve")
+    # the plain pages are still there
+    page.get_by_label("Show as").select_option("static")
     view = frame_with(page, "Contents")
     view.get_by_role("link", name="Files").first.click()
-    files = frame_with(page, "2026.txt")
-    expect(files.get_by_text("read me.txt").first).to_be_visible()
+    expect(frame_with(page, "2026.txt").get_by_text("read me.txt").first).to_be_visible()
 
 
 def test_fr_ui_03_a_way_that_needs_a_login_says_so(

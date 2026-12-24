@@ -922,7 +922,7 @@ mark {
   width: 100%;
   height: 7rem;
 }
-.files > li {
+.media-files > li {
   padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--line);
 }
@@ -982,15 +982,304 @@ mark {
   border-color: var(--accent);
 }
 
+/* Folders and files */
+.files {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: 1.5rem 2rem;
+  align-items: start;
+}
+.opened > * + *,
+.one-file > * + *,
+.document > * + *,
+.document blockquote > * + *,
+.document li > * + * {
+  margin-top: 0.75rem;
+}
+.tree {
+  max-height: max(26rem, calc(100vh - 12rem));
+  overflow: auto;
+}
+.tree ul ul {
+  padding-left: 1rem;
+}
+.branch {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  align-items: start;
+}
+.branch button {
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.branch button > span {
+  display: inline-block;
+  border: 0.3rem solid transparent;
+  border-left: 0.4rem solid var(--muted);
+  transform-origin: 25% 50%;
+}
+.branch button[aria-expanded="true"] > span {
+  transform: rotate(90deg);
+}
+.branch a {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.4rem;
+  color: var(--fg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.branch a:hover {
+  background: var(--panel);
+}
+.branch a[aria-current] {
+  background: var(--active-bg);
+  font-weight: 600;
+}
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.path li {
+  overflow-wrap: anywhere;
+}
+.path li + li::before {
+  content: "/";
+  margin-right: 0.25rem;
+  color: var(--muted);
+}
+.path [aria-current] {
+  font-weight: 600;
+}
+.files .filter .words {
+  flex: 1 1 16rem;
+}
+.filter .button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--active-bg);
+}
+.lines > li {
+  border-bottom: 1px solid var(--line);
+}
+.lines > li > a {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) 8rem 6rem 8rem;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+.lines > li > a:hover,
+.tiles > li > a:hover {
+  background: var(--panel);
+}
+.lines > li > a:focus-visible,
+.tiles > li > a:focus-visible {
+  outline-offset: -3px;
+}
+.lines .name,
+.tiles .name {
+  overflow-wrap: anywhere;
+}
+.lines > li > a > .muted,
+.name > .muted {
+  font-size: 0.85rem;
+}
+.lines .marks {
+  padding: 0 1rem 0.5rem 4.5rem;
+}
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.sign {
+  display: grid;
+  place-items: center;
+  height: 2rem;
+  overflow: hidden;
+  border-radius: 0.3rem;
+  background: var(--active-bg);
+  color: var(--accent);
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+.sign[data-type="folder"] {
+  position: relative;
+  height: 1.75rem;
+  background: var(--accent);
+}
+.sign[data-type="folder"]::before {
+  content: "";
+  position: absolute;
+  top: 0.35rem;
+  width: 100%;
+  height: 2px;
+  background: var(--bg);
+}
+.sign[data-type="program"] {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  grid-auto-rows: 13rem;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+}
+.tiles > li {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.tiles > li > a {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 0.15rem;
+  padding: 0.5rem;
+  border-radius: 0.4rem;
+  color: var(--fg);
+  font-size: 0.9rem;
+  text-align: center;
+  text-decoration: none;
+}
+.tiles .sign {
+  flex: none;
+  height: 6rem;
+  font-size: 1.1rem;
+}
+.tiles .sign[data-type="folder"] {
+  width: 6rem;
+  height: 4.5rem;
+  margin: 0.75rem auto;
+}
+.tiles .sign[data-type="folder"]::before {
+  top: 0.9rem;
+}
+.tiles .sign img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.tiles .name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.tiles .number {
+  text-align: center;
+}
+.one-file h3 {
+  margin-bottom: 0.25rem;
+}
+.one-file section > ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.shown {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+}
+.shown img {
+  max-width: 100%;
+  max-height: 75vh;
+}
+.plain-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.content {
+  max-height: 75vh;
+  padding: 0.75rem 1rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+.content > pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cells {
+  width: auto;
+}
+.cells th,
+.cells td {
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--line);
+}
+.cells thead th {
+  position: sticky;
+  top: -0.75rem;
+  background: var(--panel);
+  color: var(--fg);
+}
+.document {
+  max-width: 48rem;
+  overflow-wrap: anywhere;
+}
+.document [data-level="1"] {
+  font-size: 1.6rem;
+}
+.document [data-level="2"] {
+  font-size: 1.35rem;
+}
+.document [data-level="3"] {
+  font-size: 1.15rem;
+}
+.document ul {
+  list-style: disc;
+}
+.document ol {
+  list-style: decimal;
+}
+.document ul,
+.document ol {
+  padding-left: 1.5rem;
+}
+.document img {
+  max-width: 100%;
+}
+.document pre {
+  padding: 0.75rem;
+  overflow-x: auto;
+  border-radius: 0.4rem;
+  background: var(--panel);
+}
+.wide-table {
+  overflow-x: auto;
+}
+
 @media (max-width: 46rem) {
   main,
   .top {
     padding-inline: 1rem;
   }
   .library,
-  .feed {
+  .feed,
+  .files {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.25rem;
+  }
+  .tree {
+    max-height: 12rem;
+  }
+  .lines > li > a {
+    grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  }
+  .lines > li > a > :nth-child(n + 5),
+  .lines > li > a > :nth-child(3) {
+    display: none;
   }
   .library nav ul {
     display: flex;
@@ -1026,6 +1315,27 @@ mark {
     padding: 0.1rem 0;
     border: 0;
     text-align: left;
+  }
+  /* but not a table that was saved */
+  .content table {
+    display: table;
+  }
+  .content thead {
+    display: table-header-group;
+    position: static;
+    clip-path: none;
+  }
+  .content tbody {
+    display: table-row-group;
+  }
+  .content tr {
+    display: table-row;
+  }
+  .content th,
+  .content td {
+    display: table-cell;
+    padding: 0.3rem 0.75rem;
+    border: 1px solid var(--line);
   }
   td[data-label]::before {
     content: attr(data-label) ": ";
