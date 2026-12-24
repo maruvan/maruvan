@@ -25,6 +25,8 @@ from urllib.parse import urlsplit
 
 import platformdirs
 
+from .wal import use_wal
+
 PACING_ENV = "MARUVAN_PACING_FILE"
 PACING_FILE = "pacing.sqlite"
 MAX_AHEAD = 3600.0
@@ -114,17 +116,8 @@ class HostPacer:
         path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(path, timeout=10.0, isolation_level=None, check_same_thread=False)
         try:
-            # processes that open a new file at once: the change of the journal can be
-            # refused without waiting, so it is tried again; the schema is written in a
-            # transaction that waits for the others
-            for attempt in range(100):
-                try:
-                    db.execute("PRAGMA journal_mode=WAL")
-                    break
-                except sqlite3.OperationalError:
-                    if attempt == 99:
-                        raise
-                    time.sleep(0.05)
+            # the schema is written in a transaction that waits for the others
+            use_wal(db, 5.0)
             db.execute("PRAGMA synchronous=NORMAL")
             db.execute("BEGIN IMMEDIATE")
             try:

@@ -35,6 +35,7 @@ from maruvan_core.batch import PROJECT_SUFFIXES, thresholds
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.detect import detect, detect_many
+from maruvan_core.doctext import PAGE, DocumentText
 from maruvan_core.drafts import AmbiguousChoice, choose, draft_project, locale_language
 from maruvan_core.errors import ConflictError, MaruvanError, UsageError
 from maruvan_core.events import Emitter, utc_now
@@ -62,7 +63,7 @@ from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import STOP_LIMITS, RunRequest, run_project
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import Sort as SearchSort
-from maruvan_core.search import find_entity
+from maruvan_core.search import document_text, find_entity
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage, read_id
 from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
@@ -85,7 +86,7 @@ protocol a round keeps its state in a sealed `requestState` that expires; the SD
 ten minutes rejects the answer of a person who stepped away ("Invalid or expired
 requestState"). The key lives only in this process, so the state dies with the server."""
 MAX_DETECT = 20
-ENTITY_PARTS = ("text", "content_html", "extra")
+ENTITY_PARTS = ("text", "content_html", "extra", "document")
 """Parts of an entity that get_entity returns piece by piece."""
 DEFAULT_PART_CHARS = 20_000
 MAX_PART_CHARS = 50_000
@@ -546,7 +547,10 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         capture) narrow it; `limit` is at most 100. `facets` also counts all the results by
         project, kind, type, author, year and so on. One result per entity, from its latest
         capture whose version matches: pass its `entity_id` and `capture_id` to get_entity for
-        the whole content. Titles, authors, snippets (matches marked **) and links of the
+        the whole content. A saved PDF, DOCX, ODT, text or Markdown file is found by what is in
+        it too, `page` is the page of a PDF: read it with `part` document of get_entity.
+        `index.unread_documents` counts the files that this search knew by name only; the next
+        one has read more of them. Titles, authors, snippets (matches marked **) and links of the
         results are under `untrusted`, and so are the values of the facets author and platform. The
         next pages read the index of the first one: when a capture was added or removed
         meanwhile, or the index was rebuilt, the call fails and the search starts again
@@ -589,9 +593,10 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         entity_id: str,
         capture: str | None = None,
         collection: str | None = None,
-        part: Literal["text", "content_html", "extra"] = "text",
+        part: Literal["text", "content_html", "extra", "document"] = "text",
         offset: int = 0,
         max_chars: int = DEFAULT_PART_CHARS,
+        page: int | None = None,
     ) -> CallToolResult:
         """One entity of a capture (a post, message, page or file), read from the package.
 
@@ -599,14 +604,20 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         search index finds the latest capture that holds the entity. Service fields come
         under `entity`; link, title, author, attachments, metrics, `extra` and the content
         come under `untrusted`. Long content comes in pieces: `part` is text (default),
-        content_html or extra (as JSON), `offset` and `max_chars` (up to 50000) choose the
-        piece, `part.next_offset` is where the next one starts and `sizes` gives the length
-        of each part. A piece is made shorter when the result would be too large; long
+        content_html, extra (as JSON) or document (what is in a saved PDF, DOCX, ODT, text or
+        Markdown file; a form feed divides the pages of a PDF), `offset` and `max_chars` (up to
+        50000) choose the piece, `part.next_offset` is where the next one starts and `sizes`
+        gives the length of each part. `page` instead of `offset` starts a PDF at the page that
+        a search result names; `document.state` says why a document has no text: empty (a
+        scan), failed, or unread before `part` document asked for it. A piece is made shorter
+        when the result would be too large; long
         titles and lists are cut, and `truncated` names what was cut."""
 
         def body() -> dict[str, Any]:
             path, entity = find_entity(storage, entity_id, capture=capture, collection=collection)
-            return _entity_document(path, entity, part, offset, max_chars)
+            document = document_text(storage, path, entity, read=part == "document")
+            start = offset if page is None else _page_offset(document, part, page)
+            return _entity_document(path, entity, part, start, max_chars, document)
 
         return await stored(body, thread=True)
 
@@ -1052,13 +1063,19 @@ def _untrusted_section(untrusted: dict[str, Any]) -> dict[str, Any]:
 
 
 def _entity_document(
-    path: Path, entity: dict[str, Any], part: str, offset: int, max_chars: int
+    path: Path,
+    entity: dict[str, Any],
+    part: str,
+    offset: int,
+    max_chars: int,
+    document: DocumentText | None = None,
 ) -> dict[str, Any]:
     """An entity for get_entity: what the source said apart (FR-AGT-24), one piece of a
     long part, made shorter when the whole result would not fit in MAX_RESULT_CHARS."""
     if part not in ENTITY_PARTS:
         raise UsageError(f"unknown part {part!r}: use {', '.join(ENTITY_PARTS)}")
     contents = {name: _entity_part(entity, name) for name in ENTITY_PARTS}
+    contents["document"] = document.text if document else ""
     text = contents[part]
     if offset < 0 or offset > len(text):
         raise UsageError(f"offset {offset} is outside {part}, which has {len(text)} characters")
@@ -1134,13 +1151,14 @@ def _entity_document(
         pieces = dict(untrusted)
         if chunk:
             pieces[f"entity.{part}"] = chunk
-        document = {
+        result = {
             "capture": {
                 "capture_id": manifest.get("capture_id"),
                 "project": (manifest.get("project") or {}).get("name"),
                 "path": str(path),
             },
             "entity": service,
+            **({"document": {"state": document.state}} if document else {}),
             "attachments_total": len(attachments),
             "attachments_shown": len(shown),
             "truncated": truncated,
@@ -1155,10 +1173,20 @@ def _entity_document(
             **_untrusted_section(pieces),
         }
         # JSON escapes quotes and line breaks: measure the result as _result does
-        excess = len(json.dumps(document, ensure_ascii=False)) - MAX_RESULT_CHARS + 1_000
+        excess = len(json.dumps(result, ensure_ascii=False)) - MAX_RESULT_CHARS + 1_000
         if excess <= 0 or limit == 1:
-            return document
+            return result
         limit = max(1, limit - excess)
+
+
+def _page_offset(document: DocumentText | None, part: str, page: int) -> int:
+    """Where a page of a PDF begins in its text."""
+    if part != "document":
+        raise UsageError("page goes with part=document")
+    pages = document.text.split(PAGE) if document else [""]
+    if not 1 <= page <= len(pages):
+        raise UsageError(f"the document has {len(pages)} pages with text, not {page}")
+    return sum(len(one) + 1 for one in pages[: page - 1])
 
 
 def _entity_part(entity: dict[str, Any], name: str) -> str:

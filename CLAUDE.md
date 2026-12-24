@@ -28,7 +28,12 @@ not build one of a later release, and do not start GUI work, unless asked.
   a query (ADR-0045): `author:`, `site:` and `type:` are words of the column `tags`; `file_types.py`
   says what a file is. Filters and facets read only the numbers of `facts`; the facets are counted by
   `groups`. A change of the tables raises `SCHEMA_VERSION` and goes into
-  `scripts/measure_search.py` too. Tests in `tests/test_search_facets.py`. `catalog/`: the
+  `scripts/measure_search.py` too. Tests in `tests/test_search_facets.py`. `doctext.py` (ADR-0046)
+  reads the text of PDF, DOCX, ODT and text files in a child process with limits (`TextReader`);
+  `files` has the documents of the index, `texts` what was read, by SHA-256. `read_documents` adds
+  them after the captures, one short transaction for each, with the index closed while it reads. A
+  change of what a reader gives raises `READER`. Tests in `tests/test_doctext.py` and
+  `tests/test_search_documents.py` use `tests/documents_fixture.py`. `catalog/`: the
   catalog `<storage>/maruvan.db` (ADR-0032), SQLite through SQLAlchemy 2 Core (no ORM,
   portable SQL, ADR-0008), Alembic migrations in `catalog/migrations/versions/` applied on
   open (a new revision also goes into `REVISIONS` of `db.py`; `tests/test_catalog.py`

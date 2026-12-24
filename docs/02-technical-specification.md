@@ -248,7 +248,7 @@ flowchart TB
 | HTTP | httpx | aiohttp | Асинхронность, HTTP/2, прокси |
 | WARC, WACZ, BagIt | warcio, py-wacz, bagit-python | — | Стандартные библиотеки сообщества |
 | Браузер | Playwright (Chromium) | CDP напрямую | Профили, перехват сети, кроссплатформенность |
-| Поиск | SQLite FTS5, стемминг Snowball ([ADR-0030](adr/0030-search-index-fts5.md), [ADR-0045](adr/0045-search-everywhere.md)) | Tantivy (tantivy-py, [ADR-0007](adr/0007-search-engine.md)) | BM25, фасеты, сниппеты на миллионах документов без отдельного сервера и нативной зависимости |
+| Поиск | SQLite FTS5, стемминг Snowball ([ADR-0030](adr/0030-search-index-fts5.md), [ADR-0045](adr/0045-search-everywhere.md)); текст PDF — pypdf ([ADR-0046](adr/0046-text-of-documents.md)) | Tantivy (tantivy-py, [ADR-0007](adr/0007-search-engine.md)) | BM25, фасеты, сниппеты на миллионах документов без отдельного сервера и нативной зависимости |
 | Извлечение текста | trafilatura, pypdf | readability | Основной текст страниц и PDF |
 | Санитизация HTML | nh3 | bleach | Безопасный показ HTML из API |
 | Replay | ReplayWeb.page, отдельный немодифицированный компонент в пакете `maruvan-replay` ([ADR-0001](adr/0001-license.md), [ADR-0038](adr/0038-local-view.md)) | pywb (отдельный процесс, приоритет C) | Воспроизведение WACZ на клиенте, работает офлайн |
@@ -822,7 +822,7 @@ stateDiagram-v2
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
 | FR-SRCH-01 | Поиск и фильтрация внутри проекта по тексту сущностей | M | 0.2 |
-| FR-SRCH-02 | Глобальный полнотекстовый поиск по всем коллекциям, в команде и в интерфейсе ([ADR-0045](adr/0045-search-everywhere.md)). Индексируются сущности, основной текст веб-страниц из WARC, текст PDF. DOCX и ODT — приоритет S | S | 0.4 |
+| FR-SRCH-02 | Глобальный полнотекстовый поиск по всем коллекциям, в команде и в интерфейсе ([ADR-0045](adr/0045-search-everywhere.md)). Индексируются сущности, основной текст веб-страниц из WARC, текст PDF, DOCX, ODT, TXT и Markdown, которые сохранены файлами ([ADR-0046](adr/0046-text-of-documents.md)). Документ читается один раз, в отдельном процессе с пределами времени и памяти; до этого он находится по имени. Результат в PDF называет страницу. Сканы не распознаются. PDF и документы веб-сайтов, сохранённые только в WARC, — позже | S | 0.4 |
 | FR-SRCH-03 | Морфология русского и английского языков (Snowball), нормализация ё/е, без учёта регистра | S | 0.2 |
 | FR-SRCH-04 | Фасеты: коллекция, проект, вид сущности, платформа, год, автор, тип файла. Фасет не учитывает собственный фильтр. Период — днями по часам компьютера. Точный MIME-тип — полем `type:` в запросе | S | 0.4 |
 | FR-SRCH-05 | Сниппеты с подсветкой. Результат открывается в нужном просмотрщике в нужном месте; чего просмотрщик не показывает — в простом просмотре | S | 0.4 |
@@ -1026,7 +1026,7 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | `GET /api/v1/captures/{id}/package/log` | Журнал задания с места `offset`; `part`: `all`, `messages`, `problems` |
 | `GET /api/v1/captures/{id}/package/records` | Записи файла WARC (`file`) с места `offset`: `q` — по адресу, `type` |
 | `GET /api/v1/captures/{id}/package/record`, `…/record/content` | Одна запись: заголовки, связанные записи, соседи; начало её содержимого |
-| `GET /api/v1/search` | Поиск по всему хранилищу: `q`, фильтры `collection`, `project`, `kind`, `platform`, `type`, `author`, `since`, `until`, порядок `sort`, `cursor`. На первой странице — фасеты; `pending` — сколько снимков ещё не в индексе (0.4, [ADR-0045](adr/0045-search-everywhere.md)) |
+| `GET /api/v1/search` | Поиск по всему хранилищу: `q`, фильтры `collection`, `project`, `kind`, `platform`, `type`, `author`, `since`, `until`, порядок `sort`, `cursor`. На первой странице — фасеты; `pending` — сколько снимков ещё не в индексе, `unread_documents` — сколько документов находится пока только по имени (0.4, [ADR-0045](adr/0045-search-everywhere.md), [ADR-0046](adr/0046-text-of-documents.md)) |
 | `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/{pause,resume,cancel}` | Задания, журнал задания, управление. `resume` с `{limit}` поднимает предел, на котором задание остановилось (FR-JOB-16) |
 | `GET /api/v1/events` | Поток событий SSE |
 
@@ -1419,6 +1419,7 @@ Maruvan может использовать большие языковые мо
 | warcio | Apache-2.0 | Библиотека |
 | Playwright | Apache-2.0 | Библиотека |
 | Tantivy, tantivy-py | MIT | Библиотека поиска (ADR-0007), не используется: хватает SQLite FTS5 (ADR-0045) |
+| pypdf | BSD-3-Clause | Библиотека, текст PDF для поиска (ADR-0046) |
 | React | MIT | Фронтенд (ADR-0004) |
 | ruamel.yaml | MIT | Формат проекта (ADR-0011) |
 | anthropic, openai, google-genai | MIT или Apache-2.0, сверить для каждого SDK | Адаптеры LLM (ADR-0012) |

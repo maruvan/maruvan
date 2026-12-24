@@ -163,7 +163,8 @@ const typesOf = (about: FilesAbout) => Object.keys(about.types) as Type[];
 
 /** The address of a file or a folder. */
 function hrefOf(shelf: Shelf, item: string | null, at: number | null = null): string {
-  const place = { capture: shelf.capture, item, at: at === null ? null : String(at) };
+  // a page that a search found is of the file that is open
+  const place = { capture: shelf.capture, item, page: null, at: at === null ? null : String(at) };
   if (shelf.packaged) {
     // what a WARC file and the log keep there is not for another file
     const inside = { record: null, url: null, kind: null, part: null };
@@ -634,6 +635,7 @@ function Sign({ entry, large }: { entry: FileEntry; large: boolean }) {
 function OneFile({ file }: { file: FileDetail }) {
   const { t, named } = useText();
   const shelf = useContext(Shelf);
+  const page = useAddress().query.get("page");
   const step = (one: FilePlace | null, words: string) =>
     one ? (
       <Link href={hrefOf(shelf, one.id)} title={one.name}>
@@ -687,7 +689,7 @@ function OneFile({ file }: { file: FileDetail }) {
         (shelf.Inside && (file.preview === "records" || file.preview === "log") ? (
           <shelf.Inside capture={shelf.capture} file={file} />
         ) : (
-          <Preview url={file.file_url} name={file.name} kind={file.preview}>
+          <Preview url={file.file_url} name={file.name} kind={file.preview} page={page}>
             <Content
               id={keyIn(shelf, "content", file.id)}
               load={() => shelf.ask.content({ capture_id: shelf.capture }, { item: file.id })}

@@ -2130,6 +2130,8 @@ def search_command(
 
     The search index in the storage is brought up to date with the finished captures
     first. Russian and English word forms match each other ("архивы" finds "архив").
+    PDF, DOCX, ODT, text and Markdown files are found by what is in them too: a search
+    reads new ones for up to about ten seconds and says how many are left (FR-SRCH-02).
     """
     try:
         document = search_entities(
@@ -2163,6 +2165,13 @@ def search_command(
                 "the newest captures",
                 err=True,
             )
+        unread = index["unread_documents"]
+        if unread:
+            typer.echo(
+                f"{unread} document{' is' if unread == 1 else 's are'} not read yet: found by "
+                "name only. Every search reads more of them, `maruvan reindex` all",
+                err=True,
+            )
     for error in index["errors"]:
         if not json_output:
             typer.echo(f"warning: not indexed: {error['capture']}: {error['error']}", err=True)
@@ -2175,8 +2184,9 @@ def search_command(
     for number, item in enumerate(document["results"], start + 1):
         typer.echo(f"{number}. [{item['kind']}] {item['title'] or '(no title)'}")
         when = f" · {item['created_at']}" if item["created_at"] else ""
+        page = f" · page {item['page']}" if item["page"] else ""
         typer.echo(
-            f"   {item['collection']}/{item['project']}{when} · {item['entity_id']} · "
+            f"   {item['collection']}/{item['project']}{when}{page} · {item['entity_id']} · "
             f"{item['capture_id']}"
         )
         if item["url"]:
@@ -2206,7 +2216,8 @@ def reindex_command(
 
     The catalog lists projects and captures again from the project files and packages; its
     history of jobs and the annotations stay. Every search brings the index up to date by
-    itself; rebuild both when they seem wrong or after captures were changed by hand. The
+    itself; rebuild both when they seem wrong or after captures were changed by hand. All
+    documents that no search has read yet are read, which may take long. The
     captures are not changed. Exit code 3 when some projects or captures could not be read,
     6 when another process is updating the index.
     """
@@ -2249,6 +2260,11 @@ def reindex_command(
             f"search index: {index['captures']} captures, {index['entities']} entities, "
             f"{human_duration(console.elapsed())} ({index['path']})"
         )
+        read = index["documents"]
+        if any(read.values()):
+            names = {"empty": "without text", "failed": "not readable", "unread": "not read yet"}
+            others = [f"{read[one]} {name}" for one, name in names.items() if read[one]]
+            typer.echo(f"documents: {', '.join([f'{read["read"]} read', *others])}")
     if code != ExitCode.OK:
         raise typer.Exit(int(code))
 

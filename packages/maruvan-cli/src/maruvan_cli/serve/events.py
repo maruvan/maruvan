@@ -49,8 +49,8 @@ EVENTS = {
     "capture.finished": "job_id, project_id and capture_id of a new finished capture.",
     "project.updated": "project_id of a project that was added or has a new capture.",
     "detect.finished": "detection_id and state.",
-    "search.updated": "pending: the captures that the search does not know yet. 0: it knows more "
-    "of them than before, so ask again.",
+    "search.updated": "pending: the captures that the search does not know yet; unread_documents: "
+    "the files that it knows by name only. ready: it knows more than before, so ask again.",
     "storage.warning": "kind (away, back, low_space, damaged, worker) and message.",
 }
 

@@ -1025,6 +1025,7 @@ class SearchResult(Document):
     platform: str | None
     title_runs: list[FeedRun]
     runs: list[FeedRun] = Field(description="The text around the words that were found.")
+    page: int | None = Field(description="The page of a PDF that this text is on.")
     author: str | None
     created_at: str | None
     url: str | None
@@ -1059,6 +1060,9 @@ class SearchPage(Document):
     facets: SearchFacets | None = Field(description="Only with the first page.")
     next_cursor: str | None
     pending: int = Field(description="Captures that the search does not know yet.")
+    unread_documents: int = Field(
+        description="Saved documents that it knows by name only: their text is not read yet."
+    )
 
 
 class ProjectsQuery(Body):

@@ -2,22 +2,33 @@
 
 A thread keeps the index up to date while the interface is open (FR-SRCH-06), so a search never
 waits for a capture to be read: it answers from the index as it is and says how many captures
-are still missing. The event ``search.updated`` tells when they are in.
+are still missing. The event ``search.updated`` tells when they are in. Then the thread reads the
+saved documents, whose text takes much longer (ADR-0046); a new capture comes before the rest of
+them.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import replace
 from typing import Any
 
 from maruvan_core.catalog import Catalog, find_listed, sync_project
+from maruvan_core.doctext import TextReader
 from maruvan_core.errors import MaruvanError
 from maruvan_core.location import StorageWatch
 from maruvan_core.opened import date_text, web_address
 from maruvan_core.query import Query, excerpt
-from maruvan_core.search import TITLE_CHARS, Filters, SearchIndexChanged, find, update
+from maruvan_core.search import (
+    TITLE_CHARS,
+    Filters,
+    SearchIndexChanged,
+    find,
+    read_documents,
+    update,
+)
 from maruvan_core.storage import Storage
 
 from .events import Hub
@@ -28,6 +39,10 @@ log = logging.getLogger(__name__)
 
 AGAIN = 5.0
 """Seconds before the next try when another process was writing the index."""
+LATER = 60.0
+"""Seconds before the next try to read documents that could not be read now."""
+TELL_EVERY = 1.0
+"""Seconds between two events about documents: a small one is read in a moment."""
 
 
 class Searches:
@@ -38,6 +53,9 @@ class Searches:
         self.hub = hub
         self._wake = threading.Event()
         self._stopped = threading.Event()
+        self._reader: TextReader | None = None
+        self._told = 0.0
+        self._unread = 0
         self._thread = threading.Thread(target=self._work, name="maruvan-search", daemon=True)
 
     # --- the index ------------------------------------------------------------------------
@@ -54,19 +72,27 @@ class Searches:
     def close(self) -> None:
         self._stopped.set()
         self._wake.set()
+        reader = self._reader
+        if reader is not None:
+            reader.stop()
         if self._thread.is_alive():
             self._thread.join(timeout=10)
 
     def _work(self) -> None:
+        pause: float | None = None
         while True:
-            self._wake.wait()
+            self._wake.wait(pause)
             self._wake.clear()
             if self._stopped.is_set():
                 return
+            pause = None
             try:
-                if self.watch.problem() is None and self._update():
-                    self._stopped.wait(AGAIN)
-                    self._wake.set()
+                if self.watch.problem() is not None:
+                    continue
+                if self._update():
+                    pause = AGAIN
+                elif self._read():
+                    pause = LATER
             except Exception as exc:  # a search says what is wrong with the index
                 known = isinstance(exc, MaruvanError | OSError)
                 log.log(logging.WARNING if known else logging.ERROR, "the search index: %s", exc)
@@ -76,12 +102,41 @@ class Searches:
         stats = update(self.storage, progress=self._progress, stop=self._stopped.is_set)
         for error in stats.errors:
             log.warning("not indexed: %s: %s", error["capture"], error["error"])
+        self._unread = stats.unread
         if stats.added or stats.removed:
-            self.hub.emit("search.updated", {"pending": 0})
+            self._tell(ready=True)
         return stats.busy
 
+    def _read(self) -> bool:
+        """Read the documents that the index knows by name only. Whether some are left."""
+        if not self._unread:
+            return False
+        with TextReader() as self._reader:
+            if self._stopped.is_set():  # close() came before there was a reader to stop
+                return False
+            self._unread = read_documents(
+                self.storage,
+                progress=self._reading,
+                stop=lambda: self._wake.is_set() or self.watch.problem() is not None,
+                reader=self._reader,
+            )
+        self._tell(ready=True)
+        return self._unread > 0
+
     def _progress(self, event: dict[str, Any]) -> None:
-        self.hub.emit("search.updated", {"pending": event["total"] - event["done"]})
+        self._tell(pending=event["total"] - event["done"])
+
+    def _reading(self, event: dict[str, Any]) -> None:
+        self._unread = event["total"] - event["done"]
+        if time.monotonic() - self._told > TELL_EVERY:
+            self._told = time.monotonic()
+            self._tell()
+
+    def _tell(self, *, pending: int = 0, ready: bool = False) -> None:
+        self.hub.emit(
+            "search.updated",
+            {"pending": pending, "unread_documents": self._unread, "ready": ready},
+        )
 
     # --- the answers of the API -----------------------------------------------------------
 
@@ -131,6 +186,7 @@ class Searches:
                 "facets": facets,
                 "next_cursor": found.next_cursor,
                 "pending": found.stats.pending,
+                "unread_documents": found.stats.unread,
             }
         )
 

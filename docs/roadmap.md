@@ -222,7 +222,8 @@ order after 0.4 may change.
 - **Search in everything**, in the interface: filters with counts, the fields `author:`, `site:` and
   `type:`, results that open at their place, **Ctrl/Cmd+K** to add or find. Done, not released yet;
   see [Search in everything](guides/interface.md#search-in-everything).
-- Search in the text of PDF and office documents.
+- **Search in the text of documents**: saved PDF, DOCX, ODT, TXT and Markdown files, with the page of a
+  PDF. Done, not released yet; see [Text of documents](reference/cli.md#text-of-documents).
 
 ## 0.5 — monitoring
 

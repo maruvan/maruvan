@@ -66,11 +66,12 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: entities built again from the raw layer by a normalizer (`CaptureReader`), kept beside the package with their ids; every reader finds them through `rebuilt.entities_path` ([ADR-0036](../adr/0036-normalizers.md), in Russian) |
 | `warcindex.py` | `WarcIndex`: the WARC records of a finished capture by URL, for normalizers |
 | `search.py`, `query.py` | The search index `<storage>/search/index.sqlite` (SQLite FTS5): what a query means, the filters, the facets, the results ([ADR-0030](../adr/0030-search-index-fts5.md), [ADR-0045](../adr/0045-search-everywhere.md), in Russian). `file_types.py` says what a file is for people |
+| `doctext.py` | The text of saved documents for the search: PDF with `pypdf`, DOCX, ODT and plain text, in a process of its own with limits of time and memory ([ADR-0046](../adr/0046-text-of-documents.md), in Russian) |
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
 | `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
 | `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |
 | `exitcodes.py`, `errors.py` | `ExitCode` and the exceptions that map to it (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`) |
-| `ids.py`, `units.py`, `system.py` | Prefixed ULIDs, sizes and durations, free memory of the machine |
+| `ids.py`, `units.py`, `system.py`, `wal.py` | Prefixed ULIDs, sizes and durations, memory of the machine and of a process, the write-ahead log of shared SQLite files |
 
 ## The run flow
 
@@ -128,7 +129,7 @@ What ends up in the package: [the capture package](../concepts/capture-package.m
 | `trees.py` | Folders and files as a file manager ([ADR-0042](../adr/0042-file-viewer.md)). The tree itself is `maruvan_core/files.py`, a Markdown document as data `maruvan_core/document.py` |
 | `blogs.py` | The posts and pages of a site from its CMS ([ADR-0043](../adr/0043-post-viewer.md)). The posts themselves are `maruvan_core/posts.py`; the media library is `trees.py` |
 | `packages.py` | The files of a package, its job log and the records of its WARC files ([ADR-0044](../adr/0044-package-inspector.md)). The files are `maruvan_core/package_files.py`, the records `maruvan_core/records.py` |
-| `searches.py` | The search over the whole storage, and the thread that keeps its index up to date ([ADR-0045](../adr/0045-search-everywhere.md)) |
+| `searches.py` | The search over the whole storage, and the thread that keeps its index up to date and reads the documents ([ADR-0045](../adr/0045-search-everywhere.md), [ADR-0046](../adr/0046-text-of-documents.md)) |
 
 To add a path, add its models, a method of `Api` and a line of `ROUTES`. The description and
 the tests of it follow. Then run `scripts/gen_api_types.py`, which writes the types of the pages.

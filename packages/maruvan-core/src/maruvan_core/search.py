@@ -21,6 +21,11 @@ search reads its row for every match, and the text of the documents only for the
 it returns. One of the numbers names a group, the documents of the same project, kind,
 platform and type: there are few of them, so they are counted once and the facets come from
 the counts (NFR-PERF-08).
+
+A saved PDF, DOCX, ODT or text is found by what is in it too (FR-SRCH-02, ADR-0046). That takes
+long to read, so a document is in the index without its text first and waits in ``files``;
+:func:`read_documents` adds the texts one by one. ``texts`` keeps them by the
+SHA-256 of the file: the same file is read once, and a rebuild does not read it again.
 """
 
 from __future__ import annotations
@@ -35,16 +40,26 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import time
 import zlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Literal, get_args
+from typing import Any, Literal, NamedTuple, get_args
 
 import platformdirs
 
+from .doctext import (
+    READER,
+    DocumentText,
+    Format,
+    ReadingStopped,
+    TextReader,
+    format_of,
+    parts_of,
+)
 from .errors import MaruvanError, UsageError
 from .exitcodes import ExitCode
 from .export import MANIFEST, capture_dirs, find_capture, find_project, has_entities, iter_entities
@@ -53,10 +68,12 @@ from .ids import CAPTURE_ID
 from .query import (
     MAX_INDEXED_CHARS,
     Query,
+    best_part,
     clean,
     entity_kinds,
     file_type_of,
     parse_query,
+    places,
     snippet,
     tags_of,
     terms,
@@ -64,10 +81,12 @@ from .query import (
 )
 from .rebuilt import rebuilt_times
 from .storage import Storage
+from .view import packaged_file
+from .wal import use_wal
 
 INDEX_DIR = "search"
 INDEX_FILE = "index.sqlite"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 """Format of the index: an older index is built again, a newer one is refused (another
 Maruvan may still use it)."""
 DEFAULT_LIMIT = 20
@@ -84,6 +103,11 @@ KEPT_NUMBERS = 100_000
 """Numbers of groups and authors remembered while a capture is added."""
 STOP_EVERY = 500
 """Entities between two questions whether to stop."""
+READ_SECONDS = 10.0
+"""How long a search reads documents before it answers without the texts of the others."""
+NO_FILE = "the package does not have the file"
+WINDOW = 3
+"""Lines of a page that a snippet looks at together."""
 SEPARATOR = "\ue000"
 """Between title, text and author in the ``exact`` column: a private-use character that
 FTS5 keeps as a token and queries never produce, so a phrase cannot run across them."""
@@ -178,11 +202,29 @@ SCHEMA = (
     ) WITHOUT ROWID""",
     "CREATE INDEX IF NOT EXISTS occurrences_doc ON occurrences (doc)",
     "CREATE INDEX IF NOT EXISTS occurrences_entity ON occurrences (entity_id)",
+    # the documents whose text is read; tags: the words of fts, which a change must give again
+    """CREATE TABLE IF NOT EXISTS files (
+        doc INTEGER PRIMARY KEY,
+        sha256 TEXT NOT NULL,
+        path TEXT NOT NULL,
+        format TEXT NOT NULL,
+        tags TEXT NOT NULL,
+        waiting INTEGER NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS files_waiting ON files (doc) WHERE waiting",
+    "CREATE INDEX IF NOT EXISTS files_content ON files (sha256)",
+    """CREATE TABLE IF NOT EXISTS texts (
+        sha256 TEXT PRIMARY KEY,
+        reader INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        text BLOB
+    )""",
 )
 FTS = (
     "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(title, body, exact, author, tags{options}, "
     "tokenize = 'unicode61 remove_diacritics 0')"
 )
+ADD_WORDS = "INSERT INTO fts (rowid, title, body, exact, author, tags) VALUES (?, ?, ?, ?, ?, ?)"
 CONTENTLESS = ", content = '', contentless_delete = 1"
 """Keep only the inverted index, not a copy of the columns (SQLite 3.43 and newer); the
 text for snippets is in ``docs``. Older SQLite keeps the copy."""
@@ -220,6 +262,8 @@ class _Stopped(Exception):
     """The index is wanted no more: a capture that was half added is taken back."""
 
 
+Row = tuple[str, str, str, str, str]
+"""The columns of the fts table."""
 Progress = Callable[[dict[str, Any]], None]
 """Receives ``progress`` events (see machine-interface.md) while captures are indexed."""
 
@@ -278,6 +322,8 @@ class SyncStats:
     errors: list[dict[str, str]] = field(default_factory=list)
     pending: int = 0
     """Finished captures that are not in the index as they are, for :meth:`SearchIndex.behind`."""
+    unread: int = 0
+    """Documents whose text the index does not know yet."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -288,7 +334,20 @@ class SyncStats:
             "entities": self.entities,
             "busy": self.busy,
             "errors": self.errors,
+            "unread_documents": self.unread,
         }
+
+
+class Unread(NamedTuple):
+    """A document that waits for its text."""
+
+    doc: int
+    sha256: str
+    path: str
+    how: Format
+    source: Path | None
+    there: bool
+    """Whether a capture that has it is there: without ``source`` its package is damaged."""
 
 
 class SearchIndex:
@@ -371,7 +430,7 @@ class SearchIndex:
                 db.close()
                 self._drop()
                 db = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT, isolation_level=None)
-            db.execute("PRAGMA journal_mode = WAL")
+            use_wal(db, BUSY_TIMEOUT)
             db.execute("PRAGMA synchronous = NORMAL")
             db.execute(f"PRAGMA cache_size = -{CACHE_KIB}")
             if version != SCHEMA_VERSION:
@@ -487,11 +546,18 @@ class SearchIndex:
                     stats.errors.append({"capture": str(capture), "error": _describe(exc)})
                     continue
                 stats.added += 1
+            else:
+                if project_dir is None and collection is None and (todo or gone):
+                    with self._writing():  # what deleted captures had must not stay
+                        self.db.execute(
+                            "DELETE FROM texts WHERE sha256 NOT IN (SELECT sha256 FROM files)"
+                        )
         except sqlite3.OperationalError as exc:
-            if "locked" not in str(exc) and "busy" not in str(exc):
+            if not _locked(exc):
                 raise
             stats.busy = True
         stats.captures = self.db.execute("SELECT count(*) FROM captures").fetchone()[0]
+        stats.unread = self.unread(project_dir, collection)
         return stats
 
     def rebuild(self, progress: Progress | None = None) -> SyncStats:
@@ -506,7 +572,7 @@ class SearchIndex:
             # virtual tables first: dropping one drops its shadow tables
             tables = self.db.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' "
-                "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' "
+                "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name != 'texts' "
                 "ORDER BY sql LIKE 'CREATE VIRTUAL TABLE%' DESC, name"
             ).fetchall()
             for (table,) in tables:
@@ -514,7 +580,98 @@ class SearchIndex:
                 quoted = str(table).replace('"', '""')
                 self.db.execute(f'DROP TABLE IF EXISTS "{quoted}"')
             _make_schema(self.db)
+            self.db.execute("DELETE FROM texts WHERE state = 'failed'")  # to be tried again
             return self.sync(progress=progress)
+
+    # --- the text of documents --------------------------------------------------------------
+
+    def unread(self, project_dir: Path | None = None, collection: str | None = None) -> int:
+        """How many documents of the scope wait for their text."""
+        where, values = _of_documents(project_dir, collection)
+        # asked after every document that is read, so without the table of texts if possible
+        joined = "JOIN docs d ON d.id = f.doc" if values else ""
+        row = self.db.execute(
+            f"SELECT count(*) FROM files f {joined} WHERE {where}", values
+        ).fetchone()
+        return int(row[0])
+
+    def documents(self) -> dict[str, int]:
+        """How many documents there are, by what is known of their text."""
+        found = {"read": 0, "empty": 0, "failed": 0, "unread": 0}
+        for state, count in self.db.execute(
+            "SELECT iif(f.waiting, 'unread', t.state), count(*) FROM files f "
+            "LEFT JOIN texts t ON t.sha256 = f.sha256 GROUP BY 1"
+        ):
+            found[state] = count
+        return found
+
+    def next_document(
+        self, after: int, project_dir: Path | None = None, collection: str | None = None
+    ) -> Unread | None:
+        """The next document of the scope that waits for its text, with the file of a capture
+        that has it."""
+        where, values = _of_documents(project_dir, collection)
+        row = self.db.execute(
+            f"SELECT f.doc, f.sha256, f.path, f.format FROM files f JOIN docs d ON d.id = f.doc "
+            f"WHERE {where} AND f.doc > ? ORDER BY f.doc LIMIT 1",
+            (*values, after),
+        ).fetchone()
+        if row is None:
+            return None
+        captures = [
+            self.root / str(rel)
+            for (rel,) in self.db.execute(
+                "SELECT capture FROM occurrences WHERE doc = ?", (row[0],)
+            )
+        ]
+        files = (packaged_file(capture.resolve(), str(row[2])) for capture in captures)
+        source = next((file for file in files if file is not None), None)
+        there = any((capture / MANIFEST).exists() for capture in captures)
+        doc, sha256, path, how = row
+        return Unread(doc, sha256, path, how, source, there)
+
+    def keep_text(self, sha256: str, found: DocumentText) -> bool:
+        """Put a text into the index, for every document that is this file. ``False``: the index
+        cannot be changed now; it is of use without the texts that are missing."""
+        waiting = self.db.execute(
+            "SELECT f.doc, d.title, d.text, d.author, f.tags FROM files f "
+            "JOIN docs d ON d.id = f.doc WHERE f.sha256 = ? AND f.waiting",
+            (sha256,),
+        ).fetchall()
+        if not found.text:
+            waiting = []  # the words stay as they are
+        rows = [
+            (doc, *_words(title, text, author, tags, found.text))
+            for doc, title, text, author, tags in waiting
+        ]
+        try:
+            with self._writing():
+                self.db.execute(
+                    "INSERT OR REPLACE INTO texts (sha256, reader, state, text) "
+                    "VALUES (?, ?, ?, ?)",
+                    (sha256, READER, found.state, _packed(found.text)),
+                )
+                for row in rows:
+                    # another process may have read it, or dropped its capture, meanwhile
+                    if self.db.execute(
+                        "SELECT 1 FROM files WHERE doc = ? AND sha256 = ? AND waiting",
+                        (row[0], sha256),
+                    ).fetchone():
+                        self.db.execute("DELETE FROM fts WHERE rowid = ?", (row[0],))
+                        self.db.execute(ADD_WORDS, row)
+                self.db.execute("UPDATE files SET waiting = 0 WHERE sha256 = ?", (sha256,))
+        except sqlite3.OperationalError as exc:
+            if _locked(exc) or self.refused(exc):
+                return False
+            raise
+        return True
+
+    def text_of(self, sha256: str) -> DocumentText | None:
+        """The text of a file, if it was read."""
+        row = self.db.execute(
+            "SELECT state, text FROM texts WHERE sha256 = ? AND reader = ?", (sha256, READER)
+        ).fetchone()
+        return None if row is None else DocumentText(row[0], _unpacked(row[1]))
 
     def scope(self, *, project_dir: Path | None = None, collection: str | None = None) -> str:
         """The start of the ``rel`` of the captures of a project, a collection or all."""
@@ -601,8 +758,11 @@ class SearchIndex:
         # `content_hash` is of the source: another version of Maruvan may read other text out
         # of the same source, so the text counts too (`maruvan normalize`, ADR-0036)
         content_hash = _optional(entity.get("content_hash")) or ""
+        # an attachment says nothing of its content: another file is another version
+        how = format_of(entity)
+        file = _storable(str(entity["file"].get("sha256"))) if how else ""
         version = hashlib.sha256(
-            f"{content_hash}\0{title}\0{text}\0{author_name}".encode()
+            f"{content_hash}\0{title}\0{text}\0{author_name}\0{file}".encode()
         ).hexdigest()
         key = (collection, project, kind, native_id)
         versions = self.db.execute(
@@ -645,20 +805,17 @@ class SearchIndex:
                     started,
                 ),
             )
-            self.db.execute(
-                "INSERT INTO fts (rowid, title, body, exact, author, tags) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    doc,
-                    terms(title),
-                    terms(f"{text} {author_name}"),
-                    f" {SEPARATOR} ".join(
-                        " ".join(tokens(part)) for part in (title, text, author_name)
-                    ),
-                    " ".join(tokens(author_name)),
-                    " ".join(tags_of(entity)),
-                ),
-            )
+            tags = " ".join(tags_of(entity))
+            known = self.text_of(file) if how else None
+            if how:
+                path = _storable(str(entity["file"].get("path")))
+                self.db.execute(
+                    "INSERT INTO files (doc, sha256, path, format, tags, waiting) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (doc, file, path, how, tags, known is None),
+                )
+            inside = known.text if known else ""
+            self.db.execute(ADD_WORDS, (doc, *_words(title, text, author_name, tags, inside)))
         self.db.execute(
             "INSERT OR REPLACE INTO occurrences (capture, entity_id, doc) VALUES (?, ?, ?)",
             (rel, entity_id, doc),
@@ -711,6 +868,7 @@ class SearchIndex:
                 self.db.execute(f"DELETE FROM fts WHERE rowid IN ({marks})", orphans)
                 self.db.execute(f"DELETE FROM docs WHERE id IN ({marks})", orphans)
                 self.db.execute(f"DELETE FROM facts WHERE doc IN ({marks})", orphans)
+                self.db.execute(f"DELETE FROM files WHERE doc IN ({marks})", orphans)
             kept = sorted(set(chunk) - set(orphans))
             if kept:
                 marks = ", ".join("?" * len(kept))
@@ -851,9 +1009,11 @@ class SearchIndex:
         """A document with the latest capture that has it."""
         row = self.db.execute(
             "SELECT o.entity_id, c.capture_id, d.collection, d.project, d.kind, "
-            "nullif(g.type, ''), d.platform, d.url, d.created_at, d.title, d.text, d.author "
-            "FROM docs d JOIN facts f ON f.doc = d.id JOIN groups g ON g.id = f.grp "
+            "nullif(g.type, ''), d.platform, d.url, d.created_at, d.title, d.text, d.author, "
+            "t.text FROM docs d JOIN facts f ON f.doc = d.id JOIN groups g ON g.id = f.grp "
             "JOIN occurrences o ON o.doc = d.id JOIN captures c ON c.rel = o.capture "
+            "LEFT JOIN files x ON x.doc = d.id AND NOT x.waiting "
+            "LEFT JOIN texts t ON t.sha256 = x.sha256 "
             "WHERE d.id = ? AND (?2 IS NULL OR c.capture_id = ?2) "
             "ORDER BY c.started DESC, c.rel DESC LIMIT 1",
             (doc, capture_id),
@@ -879,7 +1039,9 @@ class SearchIndex:
             (captures,) = self.db.execute(
                 f"SELECT count(DISTINCT capture) FROM occurrences WHERE doc IN ({marks})", versions
             ).fetchone()
-        return {**dict(zip(RESULT, row, strict=True)), "captures": captures}
+        found = dict(zip(RESULT, row[:-1], strict=True))
+        found["text"], page = _passage(found["text"], _unpacked(row[-1]), query)
+        return {**found, "page": page, "captures": captures}
 
     def entities_of(self, rel: str, query: Query) -> list[str]:
         """Ids of the entities of one capture that match, in no order. ``rel`` is the folder
@@ -918,7 +1080,11 @@ class SearchIndex:
     def state(self, scope: str = "collections/") -> str:
         """A short token that changes whenever a capture of ``scope`` (see :meth:`scope`) is
         added to the index or dropped, and when the index is rebuilt: the tables made again
-        change the schema version of the file, while the rows may come back the same."""
+        change the schema version of the file, while the rows may come back the same.
+
+        The text of a document does not change it. They come in one after the other for as long
+        as there are any, and no list would have a second page until then; a result may be on
+        two pages or on none meanwhile."""
         row = self.db.execute(
             "SELECT count(*), total(mtime_ns), max(rowid) FROM captures "
             "WHERE substr(rel, 1, ?) = ?",
@@ -930,7 +1096,7 @@ class SearchIndex:
     def stats(self) -> SyncStats:
         """The index as it is, without bringing it up to date."""
         count = self.db.execute("SELECT count(*) FROM captures").fetchone()[0]
-        return SyncStats(self.path, captures=int(count))
+        return SyncStats(self.path, captures=int(count), unread=self.unread())
 
     def locate(self, entity_id: str) -> Path | None:
         """The latest capture that holds an entity, if the index knows it."""
@@ -1305,6 +1471,55 @@ def _string(value: Any) -> str:
     return _storable(value[:MAX_INDEXED_CHARS]) if isinstance(value, str) else ""
 
 
+def _words(title: str | None, text: str | None, author: str | None, tags: str, inside: str) -> Row:
+    """What the fts table has of a document, with the text ``inside`` its file."""
+    title, text, author = title or "", text or "", author or ""
+    parts = [title, text, author, *([inside] if inside else [])]
+    return (
+        terms(title),
+        terms(f"{text} {author} {inside}"),
+        f" {SEPARATOR} ".join(" ".join(tokens(part)) for part in parts),
+        " ".join(tokens(author)),
+        tags,
+    )
+
+
+def _packed(text: str) -> bytes | None:
+    return zlib.compress(text.encode()) if text else None
+
+
+def _unpacked(data: bytes | None) -> str:
+    return zlib.decompress(data).decode() if data else ""
+
+
+def _of_documents(project_dir: Path | None, collection: str | None) -> tuple[str, list[str]]:
+    """SQL for the documents ``f`` of the scope that wait for their text."""
+    wanted = {"collection": collection}
+    if project_dir is not None:
+        wanted = {"collection": project_dir.parents[1].name, "project": project_dir.name}
+    given = {name: value for name, value in wanted.items() if value}
+    return " AND ".join(["f.waiting", *(f"d.{name} = ?" for name in given)]), [*given.values()]
+
+
+def _passage(text: str | None, inside: str, query: Query) -> tuple[str | None, int | None]:
+    """What a result shows of an entity: its own text, or the place in its file that has the
+    most of the query, with the number of the page if the file has pages."""
+    if not inside or (text and next(places(text, query), None)):
+        return text, None
+    parts, paged = parts_of(inside)
+    best = best_part(parts, query)
+    if best is None:
+        return text or parts[0], None
+    lines = parts[best].split("\n")
+    windows = ["\n".join(lines[start : start + WINDOW]) for start in range(len(lines))]
+    first = best_part(windows, query) or 0
+    return "\n".join(lines[first:]), best + 1 if paged else None
+
+
+def _locked(exc: sqlite3.OperationalError) -> bool:
+    return "locked" in str(exc) or "busy" in str(exc)
+
+
 def _optional(value: Any) -> str | None:
     return _storable(value) if isinstance(value, str) and value else None
 
@@ -1397,6 +1612,13 @@ def find(
     # the next pages read the index of the first one, wherever it was
     later = token is not None and cache_in_use(storage.root)
     stats, matches = _using_index(storage, work, cache=later)
+    if token is None and sync and stats.unread:
+        left = read_documents(
+            storage, project_dir=part, collection=collection, seconds=READ_SECONDS
+        )
+        if left < stats.unread:
+            _, matches = _using_index(storage, work)
+            stats.unread = left
     if token is not None and matches.state != token:
         raise SearchIndexChanged(
             "the search index changed since the first page (a capture in the scope of the "
@@ -1472,6 +1694,93 @@ def update(
     return _using_index(storage, lambda index: index.sync(progress=progress, stop=stop))
 
 
+def read_documents(
+    storage: Storage,
+    *,
+    project_dir: Path | None = None,
+    collection: str | None = None,
+    seconds: float | None = None,
+    progress: Progress | None = None,
+    stop: Callable[[], bool] | None = None,
+    reader: TextReader | None = None,
+) -> int:
+    """Add the texts of the documents that wait for them to the index, one by one: that takes
+    long, and other processes change the index meanwhile. ``seconds`` ends the work after the
+    document that it falls on. Returns how many documents still wait.
+
+    The index is not open while a document is read: the system ends a process that touches the
+    index of a disk that is gone (FR-STO-14)."""
+
+    def waiting(index: SearchIndex) -> int:
+        return index.unread(project_dir, collection)
+
+    unread = total = _using_index(storage, waiting)
+    until = None if seconds is None else time.monotonic() + seconds
+    after = 0
+    with TextReader() as own:
+        while unread and not (stop is not None and stop()):
+            if until is not None and time.monotonic() >= until:
+                break
+            found = _using_index(storage, _next_after(after, project_dir, collection))
+            if found is None:
+                break
+            after = found.doc
+            if progress is not None:
+                progress(
+                    {
+                        "event": "progress",
+                        "phase": "text of documents",
+                        "done": total - unread,
+                        "total": total,
+                        "current": found.path,
+                    }
+                )
+            if found.source is not None:
+                try:
+                    text = (reader or own).read(found.source, found.how)
+                except ReadingStopped:
+                    break
+            elif found.there:
+                text = DocumentText("failed", error=NO_FILE)
+            else:
+                continue  # its disk is gone, or somebody deleted the capture just now
+            if not _using_index(storage, _keeping(found.sha256, text)):
+                break
+            unread = _using_index(storage, waiting)
+    return unread
+
+
+def _next_after(
+    after: int, project_dir: Path | None, collection: str | None
+) -> Callable[[SearchIndex], Unread | None]:
+    return lambda index: index.next_document(after, project_dir, collection)
+
+
+def _keeping(sha256: str, text: DocumentText) -> Callable[[SearchIndex], bool]:
+    return lambda index: index.keep_text(sha256, text)
+
+
+def document_text(
+    storage: Storage, capture: Path, entity: dict[str, Any], *, read: bool = True
+) -> DocumentText | None:
+    """The text of the saved file of an entity, as the search has it; if it has not, it is read
+    now, or ``unread``. ``None``: the entity has no file whose text is searched."""
+    how = format_of(entity)
+    if how is None:
+        return None
+    sha256 = str(entity["file"].get("sha256"))
+    found = _using_index(storage, lambda index: index.text_of(sha256))
+    if found is None and not read:
+        return DocumentText("unread")
+    if found is None:
+        source = packaged_file(capture.resolve(), str(entity["file"].get("path")))
+        if source is None:
+            return DocumentText("failed", error=NO_FILE)
+        with TextReader() as reader:
+            found = reader.read(source, how)
+    return found
+
+
 def matching_entities(storage: Storage, capture: Path, query: Query) -> list[str]:
     """Ids of the entities of one capture of the storage that match, all of them and in no
     order: the filter of a viewer (FR-VIEW-25). The words match as in :func:`search`."""
@@ -1514,20 +1823,23 @@ def reindex(storage: Storage, *, progress: Progress | None = None) -> dict[str, 
     a storage that cannot be written. Searches running meanwhile read the old index until
     the new one is committed.
     """
+
     try:
         stats = _using_index(storage, lambda index: index.rebuild(progress), wait=True)
+        stats.unread = read_documents(storage, progress=progress)
+        documents = _using_index(storage, lambda index: index.documents())
     except sqlite3.OperationalError as exc:
         if _code(exc) == sqlite3.SQLITE_FULL:
             raise SearchIndexFull(
                 f"no room on the disk to rebuild the search index ({exc}); the index is left "
                 "as it was. A rebuild needs free space of about the size of the index"
             ) from None
-        if "locked" not in str(exc) and "busy" not in str(exc):
+        if not _locked(exc):
             raise
         raise SearchIndexBusy(
             "another process is updating the search index; run reindex again when it is done"
         ) from None
-    return {"search": stats.to_dict()}
+    return {"search": {**stats.to_dict(), "documents": documents}}
 
 
 def find_entity(

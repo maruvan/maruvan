@@ -897,6 +897,8 @@ export interface SearchPage {
   next_cursor: string | null;
   /** Captures that the search does not know yet. */
   pending: number;
+  /** Saved documents that it knows by name only: their text is not read yet. */
+  unread_documents: number;
 }
 
 export interface SearchResult {
@@ -915,6 +917,8 @@ export interface SearchResult {
   title_runs: FeedRun[];
   /** The text around the words that were found. */
   runs: FeedRun[];
+  /** The page of a PDF that this text is on. */
+  page: number | null;
   author: string | null;
   created_at: string | null;
   url: string | null;
