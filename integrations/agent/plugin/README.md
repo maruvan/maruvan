@@ -17,12 +17,12 @@ manifest. This plugin brings it into Claude Code:
 
 ## Requirements
 
-Maruvan 0.2 or newer with the `mcp` extra on `PATH`: Claude Code starts the plugin's
+Maruvan 0.3 or newer with the `mcp` extra on `PATH`: Claude Code starts the plugin's
 server as `maruvan mcp --require-elicitation`. The plugin does not install Maruvan. Install it
 yourself:
 
 ```bash
-uv tool install "maruvan[mcp]>=0.2"
+uv tool install "maruvan[mcp]>=0.3"
 ```
 
 Browser recording, Telegram accounts and some other strategies need more extras or tools;

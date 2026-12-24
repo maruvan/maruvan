@@ -29,7 +29,7 @@ maruvan run project.yaml
 
 > **Status: early development.** The `maruvan` command line tool works today with
 > 18 built-in strategies, and so does the agent skill. The MCP server and the Claude Code
-> plugin came with 0.2; the interface in the browser is ready on `main` and comes with 0.3. See
+> plugin came with 0.2, the interface in the browser with 0.3. See
 > the [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
 
 ## Key features
@@ -131,14 +131,14 @@ address and IP family, and random jitter between requests.
 
 ### An interface in your browser
 
-`maruvan serve` (on `main`, for 0.3) opens a page on your own computer: paste a link, choose how to
+`maruvan serve` (since 0.3) opens a page on your own computer: paste a link, choose how to
 save it, follow the capture and open it without a network. It works with the same projects and
 the same storage as the commands, in English and Russian, from the keyboard too, and asks
 nothing of other hosts. See [The interface in the browser](docs/guides/interface.md).
 
 ### Export and offline view
 
-`maruvan view` opens a capture in your browser without a network (on `main`, for 0.3): a saved
+`maruvan view` opens a capture in your browser without a network (since 0.3): a saved
 website as a site, with a searchable list of its pages, anything else as a static HTML view.
 
 `maruvan export` turns a capture into:

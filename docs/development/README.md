@@ -120,9 +120,10 @@ weaken them. Never put secrets in project files, logs, WARC files or fixtures. S
 
 ### Priorities
 
-Release 0.1 is the `maruvan` CLI and the agent skill; 0.2 adds the MCP server and the
-Claude Code plugin; 0.3 the graphical interface ([ADR-0015](../adr/0015-cli-first.md)).
-GUI work does not start before that. See the [roadmap](../roadmap.md).
+The CLI and the agents came first: 0.1 is the `maruvan` CLI and the agent skill, 0.2 the MCP
+server and the Claude Code plugin ([ADR-0015](../adr/0015-cli-first.md)). Since 0.3, which
+brings the interface in the browser, each release has one subject and finishes it
+([ADR-0037](../adr/0037-smaller-releases.md)). See the [roadmap](../roadmap.md).
 
 ## Making a change
 

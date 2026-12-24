@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from capture_contract import check_capture
 from keyring_fixture import KEYRING_FILE_ENV, FileKeyring
+from maruvan_cli.logfile import LOG_ENV
 from maruvan_core import search as search_module
 from maruvan_core.catalog import db as catalog_db
 from maruvan_core.diskspace import RESERVE_ENV
@@ -107,6 +108,14 @@ def _settings_file(
     path = tmp_path_factory.mktemp("config") / "maruvan" / "config.yaml"
     monkeypatch.setenv(SETTINGS_ENV, str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def _log_folder(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The log of ``maruvan serve`` goes to a folder of the test (NFR-MAINT-07)."""
+    folder = tmp_path_factory.mktemp("log")
+    monkeypatch.setenv(LOG_ENV, str(folder))
+    return folder
 
 
 @pytest.fixture(autouse=True)

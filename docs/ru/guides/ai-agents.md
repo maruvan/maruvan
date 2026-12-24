@@ -46,11 +46,11 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 
 ## Перед началом
 
-1. **Установите Maruvan** 0.2 или новее с дополнением `mcp`, которое нужно MCP-серверу
+1. **Установите Maruvan** 0.3 или новее с дополнением `mcp`, которое нужно MCP-серверу
    и плагину:
 
    ```bash
-   uv tool install "maruvan[mcp]>=0.2"
+   uv tool install "maruvan[mcp]>=0.3"
    ```
 
    Одному скиллу дополнение не нужно. Другие способы — на странице
@@ -90,10 +90,10 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 параметры скилл берёт из `maruvan describe --json` вашей установки, поэтому он не
 устаревает, когда меняются стратегии.
 
-Берите скилл той же версии, что и CLI. Для Maruvan 0.2.0 возьмите его тег:
+Берите скилл той же версии, что и CLI. Для Maruvan 0.3.0 возьмите его тег:
 
 ```bash
-git clone --depth 1 --branch v0.2.0 https://github.com/maruvan/maruvan.git maruvan-0.2.0
+git clone --depth 1 --branch v0.3.0 https://github.com/maruvan/maruvan.git maruvan-0.3.0
 ```
 
 Скилл другой версии тоже работает: он сверяет свою версию с `maruvan describe --json`,
@@ -251,7 +251,7 @@ claude mcp add-json maruvan '{"type": "http", "url": "http://127.0.0.1:6786/mcp"
 
 ### Claude Code
 
-Плагин приносит скилл, MCP-сервер и три команды. Ему нужен Maruvan 0.2 или
+Плагин приносит скилл, MCP-сервер и три команды. Ему нужен Maruvan 0.3 или
 новее с дополнением `mcp` на `PATH`. Установите плагин из каталога, в Claude Code:
 
 ```text
@@ -546,7 +546,7 @@ Claude Code работает с их моделями. Maruvan не зависи
 | Проблема | Причина и решение |
 |---|---|
 | Клиент не может запустить сервер: `ENOENT`, `command not found`, `spawn maruvan` | Клиент не видит ваш `PATH`. Укажите в `command` полный путь к `maruvan` |
-| Сервер сразу завершается с кодом 4 и говорит, как поставить дополнение `mcp` | Maruvan установлен без дополнения `mcp` или это версия 0.1. Установите 0.2 или новее: `uv tool install "maruvan[mcp]>=0.2"` |
+| Сервер сразу завершается с кодом 4 и говорит, как поставить дополнение `mcp` | Maruvan установлен без дополнения `mcp` или это версия 0.1. Установите 0.3 или новее: `uv tool install "maruvan[mcp]>=0.3"` |
 | Инструменты Maruvan не появляются | Начните новую сессию или перезапустите приложение. Проверьте сервер: `/mcp` в Claude Code и Kimi Code, `/reload` в ZCode, `mcode mcp tools maruvan` в MiniMax Code |
 | `run_project` отклонён с кодом 2: клиент «cannot ask the user» | Сервер запущен с `--require-elicitation` в клиенте без elicitation. Уберите флаг или запустите снимок командой `maruvan run` в терминале |
 | `run_project` отклонён: размер неизвестен или выше порога | У клиента нет elicitation. Задайте `max_bytes` в проекте и сделайте новый пробный запуск или запустите снимок в терминале |

@@ -251,6 +251,23 @@ The newest supported version wins. Maruvan does not install tools into it by its
 environment with `maruvan-install.json`, when you ask; you can also put a tool there or on
 `PATH`. `maruvan tools status` shows where each tool was found.
 
+## Log folder
+
+[`maruvan serve`](cli.md#maruvan-serve) writes what happened to it into `serve.log` (since 0.3):
+
+| OS | Default log folder |
+|---|---|
+| macOS | `~/Library/Logs/maruvan` |
+| Linux | `~/.local/state/maruvan/log` |
+| Windows | `%LOCALAPPDATA%\maruvan\Logs` |
+
+Each line is a JSON object: `ts`, `level` (`info`, `warning`, `error`), `logger`, `message`, and
+sometimes `data` or the `traceback` of an error. The log has the start and the end of the
+server, the jobs it ran, warnings and errors. Requests are not in it, and secrets in addresses
+are masked. A file of 1 MB is put aside as `serve.log.1`, and four older ones are kept. Only you
+can read the files, and they can be deleted at any time. What a capture did is in the journal of
+its job, see [`maruvan jobs show`](cli.md#maruvan-jobs-show).
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -259,6 +276,7 @@ environment with `maruvan-install.json`, when you ask; you can also put a tool t
 | `MARUVAN_CONFIG` | Another [settings file](#the-settings-file). Meant for tests and isolated setups |
 | `MARUVAN_CREDENTIALS_DIR` | Credentials folder. Meant for tests and isolated setups; tests never use the real one |
 | `MARUVAN_TOOLS_DIR` | Managed tools folder, for tests and portable installations |
+| `MARUVAN_LOG_DIR` | The folder of the [log](#log-folder) of `maruvan serve` |
 | `MARUVAN_UV` | The uv executable `maruvan tools install` runs; `uv` on `PATH` by default |
 | `MARUVAN_PACING_FILE` | The file of the turns of hosts shared by Maruvan processes (FR-NET-15); by default `pacing.sqlite` in the cache folder. Empty: each process paces itself |
 | `MARUVAN_MIN_FREE_SPACE` | The free space a capture keeps on the disk of its package, such as `2GB`; below it the capture pauses (FR-JOB-09). By default the larger of 5 GB and 5% of the disk; `0` turns the check off |

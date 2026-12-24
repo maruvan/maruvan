@@ -13,8 +13,10 @@ from __future__ import annotations
 import hmac
 import html
 import json
+import logging
 import os
 import secrets
+import sys
 import threading
 import time
 from importlib.resources import files
@@ -32,6 +34,8 @@ from .events import Hub
 from .failures import ApiError, error_document, failure_of
 from .views import PREFIX as VIEW_PREFIX
 from .views import Views
+
+log = logging.getLogger(__name__)
 
 MAX_BODY = 1024 * 1024
 CODE_LIFE = 120.0
@@ -90,6 +94,10 @@ class InterfaceServer(LocalServer):
         self.hub: Hub
         self._codes: dict[str, float] = {}
         self._lock = threading.Lock()
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if not isinstance(sys.exc_info()[1], ConnectionError | TimeoutError):
+            log.error("a request failed", exc_info=True)
 
     @property
     def policy(self) -> str:

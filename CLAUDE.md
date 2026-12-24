@@ -119,7 +119,9 @@ not build one of a later release, and do not start GUI work, unless asked.
   built from `ui/` into `serve/ui/`, which is committed. A limit that stopped a job is raised by
   `POST /jobs/{id}/resume` with `limit` (`raise_limit` of `limits.py`); the language and the
   theme are in the settings file (`settings.py`), because the port, and with it the origin of
-  the pages, is new in every run. Tests in `tests/test_serve.py` talk to it over HTTP.
+  the pages, is new in every run. `logfile.py` (NFR-MAINT-07) is its log, JSON Lines with
+  rotation in the log folder of the user (`MARUVAN_LOG_DIR` in tests): never log a request,
+  addresses of saved pages have a secret. Tests in `tests/test_serve.py` talk to it over HTTP.
 - `ui/` — the pages of `maruvan serve` (ADR-0040): React and TypeScript, Vite, Biome, npm packages
   only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Four screens in
   `src/screens/`; every text is in `src/locales/en.json` and `ru.json` (raw text in JSX is a lint

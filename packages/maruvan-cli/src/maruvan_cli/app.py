@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import platform
 import re
@@ -196,6 +197,7 @@ from .console import (
     human_duration,
     reset_logging,
 )
+from .logfile import logging_to_file
 from .parent import (
     job_id_from_environment,
     job_owner_from_environment,
@@ -206,6 +208,8 @@ from .worker import Worker, queue_options
 
 if TYPE_CHECKING:
     from .mcp.http import Endpoint
+
+log = logging.getLogger(__name__)
 
 app = typer.Typer(
     name="maruvan",
@@ -2360,21 +2364,43 @@ def serve_command(
     It saves links, shows the jobs and the library, and opens captures; saved websites need
     the extra maruvan[view]. It also runs the queued jobs, as maruvan worker does. The address
     works only on this computer and only while the command runs, and has a secret: whoever has
-    it can use the interface.
+    it can use the interface. Its log file, which --json names, has the errors and the jobs.
 
     Ctrl+C stops the captures and puts their jobs back in the queue: the next maruvan serve or
     maruvan worker goes on with them. A second Ctrl+C kills them. With --json the address is
     one line of JSON on stdout.
     """
+    root = _first_root(storage, json_output)
+    with logging_to_file() as log_file:
+        _serve(root, port, workers, verify_every, open_browser, json_output, log_file)
+
+
+def _serve(
+    root: Path,
+    port: int,
+    workers: int,
+    verify_every: int,
+    open_browser: bool,
+    json_output: bool,
+    log_file: Path | None,
+) -> None:
     from .serve import Interface
 
-    root = _first_root(storage, json_output)
     stopping = threading.Event()
     try:
         interface = Interface(root, port=port, workers=workers, verify_every=verify_every)
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     _tell_recovery(interface.catalog)
+    about = {
+        "maruvan": __version__,
+        "python": platform.python_version(),
+        "system": platform.platform(),
+        "storage": str(root),
+        "workers": workers,
+        "pid": os.getpid(),
+    }
+    log.info("the interface started", extra={"data": about})
 
     def on_signal(signum: int, frame: object) -> None:
         if stopping.is_set() or interface.worker.runs:
@@ -2396,6 +2422,7 @@ def serve_command(
                     "storage": str(root),
                     "opened": opened,
                     "pid": os.getpid(),
+                    "log": str(log_file) if log_file else None,
                 }
                 typer.echo(json.dumps(document, ensure_ascii=False))
             else:
@@ -2407,6 +2434,7 @@ def serve_command(
             if interface.worker.runs and not json_output:
                 with contextlib.suppress(OSError):  # the terminal may be gone
                     typer.echo("stopping: the captures go back to the queue", err=True)
+        log.info("the interface stopped")
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     finally:
