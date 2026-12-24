@@ -30,7 +30,7 @@ FORMS = {"en": {"one", "other"}, "ru": {"one", "few", "many", "other"}}
 PLURAL = re.compile(r"_(one|few|many|other)$")
 BY_NAME = ("type", "scope", "entities", "state", "capture_status", "phase", "limit", "option",
            "skipped", "error", "feed_kind", "feed_media", "file_type", "medium",
-           "service", "role", "record_type", "level")  # fmt: skip
+           "service", "role", "record_type", "level", "kind", "platform")  # fmt: skip
 """Groups looked up by a name that the server sends."""
 CHOSEN = {f"choice.{name}" for name in ("completeness", "speed", "access", "reliability")}
 

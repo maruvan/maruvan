@@ -35,9 +35,24 @@ with one version.
   file opens as its records, with a search by address and a filter by type; a record has its HTTP
   and WARC headers, its content and links to the records that belong to it. A file that was saved
   only in WARC opens from there.
+- **Search in everything** in the interface (FR-SRCH-02, FR-SRCH-04, FR-SRCH-05, ADR-0045): posts,
+  messages, pages, comments and names of files of all captures, with the number of results of each
+  kind, type of file, collection, project, platform, author and year, a period and three orders. A
+  result opens where it belongs: a message in the feed, a post in the blog, a file in its folder, a
+  page in the copy of the site. The index follows the captures while the interface is open.
+- **`Ctrl/Cmd+K`** on any screen: paste a link to save it, type words to find them, or open a project
+  by its title (FR-UI-12).
+- `maruvan search` and the MCP tool `search`: the fields `author:`, `site:` and `type:` in a query
+  (FR-SRCH-07), the filters `--platform`, `--since` and `--until`, `--sort` by date, and `--facets`,
+  which counts the results (FR-SRCH-04).
 - Saved text and files stay away from the interface (NFR-SEC-02): the text comes as data and never
   as HTML, and media come from an address of their own, on which nothing runs. A file that
   can run on the computer carries a warning (FR-VIEW-33).
+
+### Changed
+
+- The search index has a new format. The first search after the update builds it again, which
+  takes a while in a large storage; the captures are not changed.
 
 ### Fixed
 

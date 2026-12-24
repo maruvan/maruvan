@@ -30,6 +30,7 @@ from .events import Hub
 from .feeds import Feeds
 from .opened import FilesServer
 from .packages import Packages
+from .searches import Searches
 from .server import InterfaceServer
 from .trees import Trees
 from .views import Views
@@ -97,6 +98,7 @@ class Interface:
         self.trees = Trees(Storage(root), locate, self.files)
         self.blogs = Blogs(Storage(root), locate, self.files)
         self.packages = Packages(Storage(root), locate, self.files)
+        self.searches = Searches(Storage(root), self.catalog, watch, self.hub)
         self.detections = Detections(self.hub.emit)
         self.worker = Worker(root, workers=workers, verify_every=verify_every, report=self._report)
         self._worker_thread = threading.Thread(target=self._work, name="maruvan-worker")
@@ -112,6 +114,7 @@ class Interface:
             self.trees,
             self.blogs,
             self.packages,
+            self.searches,
             self.detections,
             workers=workers,
             worker_running=self._worker_running,
@@ -125,6 +128,7 @@ class Interface:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.server.running = True
         threading.Thread(target=self._list_missing, daemon=True).start()
+        self.searches.start()
         self._worker_thread.start()
         return self
 
@@ -144,6 +148,7 @@ class Interface:
         if self.worker.stops == 0:
             self.worker.stop()
         self.detections.close()
+        self.searches.close()
         self.hub.close()
         if self.server.running:
             self.server.shutdown()

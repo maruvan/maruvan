@@ -274,6 +274,12 @@ class LiveView:
         with self._lock:
             return self._view.page(name)
 
+    def place(self, entity_id: str) -> str | None:
+        """The page of the view that has an entity, with the anchor of the entity."""
+        with self._lock:
+            found = self._view._lookup(entity_id)
+        return None if found is None else found[1]
+
     def file(self, path: str) -> tuple[Path, str] | None:
         """The file of the package behind a link of the view (``data/…``) and its type."""
         if path not in self._view.linked:

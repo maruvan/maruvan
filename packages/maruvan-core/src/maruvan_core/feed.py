@@ -32,8 +32,9 @@ from .opened import (
     short_text,
     web_address,
 )
+from .query import Query, places
 from .richtext import Block, from_html, from_text, with_found
-from .search import Query, places, readable_entities
+from .search import readable_entities
 from .storage import Storage
 from .view import file_mime, is_program, packaged_file
 from .wacz import saved_image

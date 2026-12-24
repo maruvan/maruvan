@@ -32,10 +32,11 @@ from .opened import (
     short_text,
     web_address,
 )
+from .query import Query, places
 from .richtext import Block, Run, from_text
 from .richtext import from_html as blocks_from_html
 from .richtext import with_found as with_found_in_blocks
-from .search import Query, places, readable_entities
+from .search import readable_entities
 from .view import file_mime, packaged_file
 
 PostKind = Literal["post", "page"]

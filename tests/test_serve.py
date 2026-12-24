@@ -1168,7 +1168,7 @@ def test_nfr_perf_01_actions_are_answered_fast(
         route.path.format(**ids, job_id="job_site-00000-0")
         for route in ROUTES
         if route.method == "GET"
-        and not route.path.startswith(("/detect", "/events"))
+        and not route.path.startswith(("/detect", "/events", "/search"))
         and "/feed" not in route.path
         and "/files" not in route.path
         and "/posts" not in route.path
@@ -1181,6 +1181,7 @@ def test_nfr_perf_01_actions_are_answered_fast(
         ("GET", f"/projects?{urlencode({'q': 'сайт 1'})}", None),
         ("GET", "/projects?q=nothing-has-this", None),
         ("GET", "/jobs?group=attention", None),
+        ("GET", "/search?q=lighthouse", None),
         ("POST", f"/captures/{ids['capture_id']}/view", {}),
     ]
     times: dict[str, list[float]] = {}

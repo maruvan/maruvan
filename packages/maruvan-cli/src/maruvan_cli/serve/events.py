@@ -16,7 +16,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +49,8 @@ EVENTS = {
     "capture.finished": "job_id, project_id and capture_id of a new finished capture.",
     "project.updated": "project_id of a project that was added or has a new capture.",
     "detect.finished": "detection_id and state.",
+    "search.updated": "pending: the captures that the search does not know yet. 0: it knows more "
+    "of them than before, so ask again.",
     "storage.warning": "kind (away, back, low_space, damaged, worker) and message.",
 }
 
@@ -104,6 +106,8 @@ class Hub:
         self._away: str | None = None
         self._low = False
         self._next_storage = 0.0
+        self.on_change: Callable[[], None] = lambda: None
+        """Called when a project has another capture than before."""
         self._thread = threading.Thread(target=self._work, name="maruvan-events", daemon=True)
 
     def start(self) -> None:
@@ -140,6 +144,8 @@ class Hub:
         self._wake.set()
 
     def emit(self, name: str, data: dict[str, Any]) -> None:
+        if name == "project.updated":
+            self.on_change()
         with self._lock:
             streams = list(self._streams)
         for stream in streams:

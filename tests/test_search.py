@@ -23,6 +23,7 @@ from maruvan_cli.app import app
 from maruvan_core import search as search_module
 from maruvan_core.errors import MaruvanError, UsageError
 from maruvan_core.exitcodes import ExitCode
+from maruvan_core.query import parse_query, snippet
 from maruvan_core.search import (
     INDEX_DIR,
     INDEX_FILE,
@@ -31,10 +32,8 @@ from maruvan_core.search import (
     SearchUnavailable,
     find_entity,
     index_path,
-    parse_query,
     reindex,
     search,
-    snippet,
 )
 from maruvan_core.storage import Storage
 from search_fixture import capture, entity, entity_ids
@@ -299,7 +298,7 @@ def test_index_damaged_inside_is_built_again(storage: Storage) -> None:
     data = bytearray(index.read_bytes())
     assert len(data) > 16 * 4096
     for start in range(2 * 4096, len(data) - 4096, 4096):  # the first two pages stay
-        data[start + 100 : start + 400] = b"\xab" * 300
+        data[start : start + 400] = b"\xab" * 400
     index.write_bytes(bytes(data))
     assert search(storage, "маяк")["total"] == 400
     assert search(storage, "маяк -текст")["total"] == 0

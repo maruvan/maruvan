@@ -203,7 +203,8 @@ class Shell:
 
     def answer(self, request: Request) -> Answer | None:
         if request.path == "":
-            return Answer(self._page())
+            query = parse_qs(request.query)
+            return Answer(self._page(query.get("page", [""])[0], query.get("item", [""])[0]))
         if request.path in ("shell.js", "shell.css"):
             kind = "javascript" if request.path.endswith(".js") else "css"
             text = files(__package__).joinpath(request.path).read_text(encoding="utf-8")
@@ -230,7 +231,9 @@ class Shell:
             f"frame-ancestors {ancestors}"
         )
 
-    def _page(self) -> str:
+    def _page(self, page: str = "", item: str = "") -> str:
+        """``page`` is a saved address and ``item`` an entity to open the capture at; the one
+        for a web copy, the other for the static view."""
         texts = TEXTS[self.language]
         capture = self.replay.capture
         manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
@@ -249,10 +252,13 @@ class Shell:
                 f"{texts['original']}</a>"
             )
         frame = self.replay.start_url
+        if item and self.replay.view is not None:
+            place = self.replay.view.place(item)
+            frame = f"{self.replay.base_url}{place}" if place else frame
         side = toggle = ""
         credit = texts["static"]
         if self.replay.wacz is not None and self.replay.assets is not None:
-            page_url, ts = main_page(self.web)
+            page_url, ts = (page, "") if page else main_page(self.web)
             hash_ = urlencode({"url": page_url, **({"ts": ts} if ts else {})}) if page_url else ""
             frame += f"#{hash_}" if hash_ else ""
             toggle = (

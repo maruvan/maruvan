@@ -183,7 +183,9 @@ message, a page, a file, a letter), search the storage instead of reading packag
 maruvan search "QUERY" --json
 ```
 
-Narrow it with `--project NAME`, `--kind KIND` or `--capture ID`; pass `next_cursor` back
+Narrow it with `--project NAME`, `--kind KIND`, `--capture ID`, `--since DAY` and `--until DAY`, or
+with fields in the query: `author:NAME`, `site:example.org`, `type:pdf`. `--facets` counts the
+results by project, kind, author, year and more: use it when they are many. Pass `next_cursor` back
 with `--cursor` for the next page (exit code 2 there means a capture was added or removed
 meanwhile, or the index was rebuilt: search again without `--cursor`). Words match in their other Russian and English forms,
 `"a phrase"` matches the words as written, `-word` excludes (put `--` before a query that

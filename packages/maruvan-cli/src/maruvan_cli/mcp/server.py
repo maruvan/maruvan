@@ -61,6 +61,7 @@ from maruvan_core.project import (
 from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import STOP_LIMITS, RunRequest, run_project
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
+from maruvan_core.search import Sort as SearchSort
 from maruvan_core.search import find_entity
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage, read_id
@@ -524,7 +525,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         project: str | None = None,
         collection: str | None = None,
         kind: str | None = None,
+        platform: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
         capture: str | None = None,
+        sort: SearchSort = "relevance",
+        facets: bool = False,
         limit: int = SEARCH_LIMIT,
         cursor: str | None = None,
     ) -> CallToolResult:
@@ -532,12 +538,16 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         (`search --json`).
 
         `query`: words (all of them must match), "an exact phrase", -excluded, a OR b,
-        prefix*; Russian and English word forms match each other. `project`, `collection`,
-        `kind` (post, message, page, file and the other entity kinds) and `capture` (an id,
-        or a project name for its latest capture) narrow it; `limit` is at most 100. One
-        result per entity, from its latest capture whose version matches: pass its
-        `entity_id` and `capture_id` to get_entity for the whole content. Titles, authors
-        snippets (matches marked **) and links of the results are under `untrusted`. The
+        prefix*, author:NAME or author:"FULL NAME", site:example.org (with its subdomains),
+        type:pdf (a kind of entity, a type of file such as image, video, document, table, or a
+        MIME type); Russian and English word forms match each other. `project`, `collection`,
+        `kind` (post, message, page, file and the other entity kinds), `platform`, the days
+        `since` and `until` (2026-03-01) and `capture` (an id, or a project name for its latest
+        capture) narrow it; `limit` is at most 100. `facets` also counts all the results by
+        project, kind, type, author, year and so on. One result per entity, from its latest
+        capture whose version matches: pass its `entity_id` and `capture_id` to get_entity for
+        the whole content. Titles, authors, snippets (matches marked **) and links of the
+        results are under `untrusted`, and so are the values of the facets author and platform. The
         next pages read the index of the first one: when a capture was added or removed
         meanwhile, or the index was rebuilt, the call fails and the search starts again
         without `cursor`."""
@@ -549,11 +559,19 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 project=project,
                 collection=collection,
                 kind=kind,
+                platform=platform,
+                since=since,
+                until=until,
                 capture=capture,
+                sort=sort,
+                facets=facets,
                 limit=limit,
                 cursor=cursor,
             )
             untrusted: dict[str, Any] = {}
+            for name in ("author", "platform"):
+                if name in document.get("facets", {}):
+                    untrusted[f"facets.{name}"] = document["facets"].pop(name)
             for index, item in enumerate(document["results"]):
                 for key in ("title", "author", "url", "snippet"):
                     value = item.pop(key, None)

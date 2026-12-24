@@ -19,7 +19,6 @@ from maruvan_core.catalog.index import rebuild
 
 PROJECT = "prj_01HZZZZZZZZZZZZZZZZZZZZZZZ"
 CAPTURE = "cap_01HZZZZZZZZZZZZZZZZZZZZZZZ"
-FOLDER = f"collections/default/projects/lighthouse/captures/20260301T000000Z-{CAPTURE}"
 HOME = "https://t.me/lighthouse"
 START = dt.datetime(2025, 1, 1, 12, tzinfo=dt.UTC)
 STEP = dt.timedelta(hours=7)
@@ -264,9 +263,17 @@ def write_capture(
     resource_type: str,
     strategy: str,
     broken: Iterable[str] = (),
+    name: str = "lighthouse",
+    collection: str = "default",
+    number: int = 0,
 ) -> Path:
-    """A finished capture of the project "Lighthouse" with these entities and files."""
-    capture = storage / FOLDER
+    """A finished capture of the project "Lighthouse" with these entities and files. Another
+    ``name`` and ``number`` make another project, for a storage with several."""
+    project_id, capture_id = PROJECT, CAPTURE
+    if number:
+        project_id, capture_id = (f"{one[:-2]}{number:02}" for one in (PROJECT, CAPTURE))
+    folder = f"collections/{collection}/projects/{name}/captures/20260301T000000Z-{capture_id}"
+    capture = storage / folder
     for path, data in files.items():
         (capture / path).parent.mkdir(parents=True, exist_ok=True)
         (capture / path).write_bytes(data)
@@ -281,14 +288,14 @@ def write_capture(
             fh.write(line + "\n")
     manifest = {
         "maruvan": "1.0",
-        "capture_id": CAPTURE,
+        "capture_id": capture_id,
         "status": "complete",
         "started_at": "2026-03-01T00:00:00Z",
         "finished_at": "2026-03-01T00:05:00Z",
         "project": {
-            "id": PROJECT,
-            "name": "lighthouse",
-            "title": "Lighthouse",
+            "id": project_id,
+            "name": name,
+            "title": name.capitalize(),
             "canonical_url": url,
             "resource_type": resource_type,
         },
@@ -298,8 +305,8 @@ def write_capture(
     }
     (capture / "maruvan.json").write_text(json.dumps(manifest), encoding="utf-8")
     (capture.parents[1] / "project.yaml").write_text(
-        f'maruvan: "1.0"\nkind: project\nid: {PROJECT}\nname: lighthouse\n'
-        f"title: Lighthouse\ndescription: A test.\ntarget:\n  url: {url}\n"
+        f'maruvan: "1.0"\nkind: project\nid: {project_id}\nname: {name}\n'
+        f"title: {name.capitalize()}\ndescription: A test.\ntarget:\n  url: {url}\n"
         f"  type: {resource_type}\nstrategy:\n  id: {strategy}\n",
         encoding="utf-8",
     )

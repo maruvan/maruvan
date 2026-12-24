@@ -219,8 +219,10 @@ order after 0.4 may change.
 - **The files of a capture**: everything in the package with its checksums, the job log, and the
   records of the WARC files with their headers and contents. Done, not released yet; see
   [See what is on the disk](guides/interface.md#see-what-is-on-the-disk).
-- Full-text search of web pages and PDF documents, facets and search fields (`author:`,
-  `site:`), and search in the interface.
+- **Search in everything**, in the interface: filters with counts, the fields `author:`, `site:` and
+  `type:`, results that open at their place, **Ctrl/Cmd+K** to add or find. Done, not released yet;
+  see [Search in everything](guides/interface.md#search-in-everything).
+- Search in the text of PDF and office documents.
 
 ## 0.5 — monitoring
 
