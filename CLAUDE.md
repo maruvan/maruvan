@@ -383,9 +383,13 @@ saved (it takes the query most alike), it asks for at `replay/saved`: `saved_add
 `wacz.py` looks in the index for the URL, also under the other scheme and without tracking and
 session parameters (`sessionids.py`) and with the letters that wabac.js loses in the links of a
 page in windows-1251 (`_with_letters`), and says whether the other page is the same one; if not,
-the reader gets "Archived Page Not Found". `frames.js` is a part of every saved page
+the reader gets "Archived Page Not Found". Of an index in blocks wabac.js reads the right one at
+once only for a page or an `<iframe>`, else seven at a time from the first of the path, so it takes
+another query although the right one is saved: `worker.js` gives a `<frame>` out for an `<iframe>`
+and asks again for the rest (`askAsPage`). `frames.js` is a part of every saved page
 (`injectScripts` of the player): it follows a link that names another frame from inside that
-frame, because `sandbox` lets a page change only itself. Other captures go through `LiveView` of
+frame, because `sandbox` lets a page change only itself, and so it does with `window.open` of a
+script in a frame after a click. Other captures go through `LiveView` of
 `view.py`, page by page, in the language of the user (`view_texts.py`) and in local time; an
 exported view is English and UTC.
 `ShellServer` is the page around it (`shell.js`, `shell.css`, `texts.py` in ru and en) and never

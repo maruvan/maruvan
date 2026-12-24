@@ -81,6 +81,11 @@ with one version.
   script was shown without a word. "Archived Page Not Found" is shown now with the address of the
   link; a query that differs only in tracking or session parameters still opens the saved page
   (FR-VIEW-10).
+- `maruvan view`: in a large saved site, a frame, a picture or a script whose address has a query
+  could show the content of another address of the same script until it was opened again, such as
+  the contents of another dictionary, although the right one is in the capture (FR-VIEW-10).
+- `maruvan view`: a link in a frame that a script of the site opens in a new window did nothing. It
+  opens in place of the page now, or in the frame that the script names (FR-VIEW-10).
 
 ## [0.3.0] - 2026-12-24
 
