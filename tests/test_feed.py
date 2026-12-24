@@ -14,10 +14,11 @@ import pytest
 
 import telegram_fake as fake
 import telegram_fixture as tg
-from channel_fixture import Channel
+from channel_fixture import LAST, Channel
 from http_server import serve
 from maruvan_core.errors import MaruvanError, UsageError
-from maruvan_core.feed import FILTERS, KINDS, Feed, FeedClosed, Filters, is_feed, message_key
+from maruvan_core.feed import FILTERS, KINDS, Feed, Filters, is_feed, message_key
+from maruvan_core.opened import CaptureClosed
 from maruvan_core.richtext import Block, Run, from_html, from_text, with_found
 from maruvan_core.storage import Storage
 from maruvan_core.view import is_program
@@ -339,6 +340,20 @@ def test_nfr_sec_02_a_foreign_capture_gives_no_other_files(tmp_path: Path) -> No
         feed.close()
 
 
+def test_a_date_that_is_none_does_not_reach_the_pages(tmp_path: Path) -> None:
+    """FR-IMP-06: the entities of an imported package say anything."""
+    channel = Channel()
+    channel.message(LAST + 1, "When?", created_at="yesterday", edited_at="2026-99-99")
+    storage = tmp_path / "storage"
+    feed = Feed(channel.write(storage), Storage(storage))
+    try:
+        items = feed.page(limit=100)["items"]
+        (item,) = [item for item in items if item["id"] == f"ent_{LAST + 1}"]
+        assert (item["created_at"], item["edited_at"]) == (None, None)
+    finally:
+        feed.close()
+
+
 def test_damaged_entities_are_an_error_in_words(tmp_path: Path) -> None:
     capture = Channel().write(tmp_path / "storage", broken=["{"])
     with pytest.raises(MaruvanError, match="cannot read the entities"):
@@ -351,7 +366,7 @@ def test_a_closed_feed_says_so(channel: tuple[Path, Storage]) -> None:
     assert folder.exists()
     feed.close()
     assert not folder.exists()
-    with pytest.raises(FeedClosed):
+    with pytest.raises(CaptureClosed):
         feed.page()
 
 

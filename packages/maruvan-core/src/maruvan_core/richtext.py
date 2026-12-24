@@ -51,6 +51,8 @@ class Run:
     text: str
     marks: tuple[Mark, ...] = ()
     href: str | None = None
+    item: str | None = None
+    """The entity of the capture that a link opens, where the reader knows it."""
 
 
 @dataclass

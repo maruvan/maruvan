@@ -15,27 +15,19 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
-import tempfile
-import threading
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from .errors import UsageError
-from .export import MANIFEST
-from .rebuilt import entities_path
+from .opened import Document, OpenedCapture, date_text, kinds_of, moment_of, web_address
 from .richtext import Block, from_html, from_text, with_found
 from .search import Query, matching_entities, parse_query, places, readable_entities
 from .storage import Storage
 from .view import file_mime, is_program, packaged_file
 from .wacz import saved_image
-
-Document = dict[str, Any]
 
 KINDS = {
     "photo": "photo",
@@ -64,10 +56,6 @@ _CLOCK = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
-class FeedClosed(Exception):
-    """The feed was closed while a request was on its way to it."""
-
-
 @dataclass(frozen=True)
 class Filters:
     """What part of a feed is wanted (FR-VIEW-25)."""
@@ -90,63 +78,28 @@ class Filters:
 
 def is_feed(capture: Path) -> bool:
     """True for a capture of a channel or a chat, by the kinds of its entities (FR-VIEW-06)."""
-    manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
-    kinds = manifest.get("stats", {}).get("entities", {})
+    kinds = kinds_of(capture)
     return bool(kinds.get("channel") and kinds.get("message"))
 
 
-class Feed:
+class Feed(OpenedCapture):
     """The messages of one capture. Safe to use from several threads."""
 
     def __init__(self, capture: Path, storage: Storage) -> None:
-        self.capture = capture
-        self.storage = storage
-        self.root = capture.resolve()
-        self.manifest: Document = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
-        self.stamp = feed_stamp(capture)
-        """Of the entities it was made from: ``maruvan normalize`` may replace them."""
-        self._lock = threading.Lock()
-        self._closed = False
-        self._tmp = tempfile.TemporaryDirectory(prefix="maruvan-feed-")
-        self.workdir = Path(self._tmp.name)
-        self.db = sqlite3.connect(
-            self.workdir / "feed.sqlite", check_same_thread=False, isolation_level=None
-        )
         self._about: Document | None = None
         self._queries: dict[str, int] = {}
         self._images: dict[str, tuple[Path, str] | None] = {}
-        try:
-            self._load()
-        except BaseException:
-            self.close()
-            raise
-
-    def close(self) -> None:
-        with self._lock:
-            self._closed = True
-            self.db.close()
-            self._tmp.cleanup()
-
-    @contextmanager
-    def _reading(self) -> Iterator[None]:
-        """Requests come from several threads and share one connection."""
-        with self._lock:
-            if self._closed:
-                raise FeedClosed
-            yield
+        super().__init__(capture, storage)
 
     # --- reading the capture --------------------------------------------------------------
 
     def _load(self) -> None:
         db = self.db
-        for pragma in ("journal_mode = OFF", "synchronous = OFF"):
-            db.execute(f"PRAGMA {pragma}")
         db.execute(
             "CREATE TABLE entities (seq INTEGER PRIMARY KEY, id TEXT, kind TEXT, data TEXT, "
             "url TEXT, thread TEXT, album TEXT, sort REAL, number INTEGER, day TEXT, kinds INTEGER)"
         )
         db.execute("CREATE TABLE attached (message TEXT, n INTEGER, media TEXT, kind TEXT)")
-        db.execute("BEGIN")
         db.executemany(
             "INSERT INTO entities (id, kind, data, url, thread, album, sort, number, day, kinds) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -191,8 +144,6 @@ class Feed:
         db.execute(
             "CREATE TABLE found (query INTEGER, item TEXT, PRIMARY KEY (query, item)) WITHOUT ROWID"
         )
-        db.execute("COMMIT")
-        db.execute("PRAGMA optimize")
 
     def _rows(self) -> Iterator[tuple[Any, ...]]:
         for entity in readable_entities(self.capture):
@@ -204,7 +155,7 @@ class Feed:
             extra = entity.get("extra") or {}
             thread = MAIN if kind == "message" else entity.get("thread_id")
             album = extra.get("grouped_id")
-            moment = _moment(entity.get("created_at"))
+            moment = moment_of(entity.get("created_at"))
             kinds = 0
             for n, one in enumerate(entity.get("attachments") or []):
                 name = KINDS.get(str(one.get("role")), "document")
@@ -372,7 +323,7 @@ class Feed:
                 media.append(
                     {
                         "item": item,
-                        "created_at": message.get("created_at"),
+                        "created_at": date_text(message.get("created_at")),
                         "media": self._saved(entity_id, kind),
                     }
                 )
@@ -388,11 +339,12 @@ class Feed:
         source = packaged_file(self.root, str(file.get("path") or ""))
         return None if source is None else (source, file_mime(file), _name(entity))
 
-    def image(self, url: str) -> tuple[Path, str] | None:
+    def image(self, url: str) -> tuple[Path, str, str] | None:
         """A picture that the capture has only among the records of its web copy, such as the
         avatar in the web preview of Telegram."""
         with self._reading():
-            return self._image(url)
+            found = self._image(url)
+        return None if found is None else (*found, "image")
 
     # --- parts of the answers -------------------------------------------------------------
 
@@ -420,7 +372,7 @@ class Feed:
             "id": channel.get("id"),
             "title": channel.get("title") or channel.get("native_id"),
             "username": extra.get("username"),
-            "url": _web(channel.get("url")),
+            "url": web_address(channel.get("url")),
             "verified": bool(extra.get("verified")),
             "description": _blocks(from_text(str(channel.get("text") or ""))),
             "subscribers": subscribers if isinstance(subscribers, int) else None,
@@ -523,14 +475,14 @@ class Feed:
             text = with_found(text, lambda one: places(one, wanted))
         metrics = first.get("metrics") or {}
         service = extra.get("service")
-        edited = [str(one["edited_at"]) for one in messages if one.get("edited_at")]
+        edited = [one for one in (date_text(m.get("edited_at")) for m in messages) if one]
         author = first.get("author") or {}
         return {
             "id": item,
             "kind": first["kind"],
             "messages": [message["id"] for message in messages],
-            "url": _web(first.get("url")),
-            "created_at": first.get("created_at"),
+            "url": web_address(first.get("url")),
+            "created_at": date_text(first.get("created_at")),
             "edited": bool(edited or any(one.get("edited") for one in extras)),
             "edited_at": max(edited) if edited else None,
             "author": author.get("name"),
@@ -611,7 +563,7 @@ class Feed:
             text, author = about.get("text"), about.get("author")
             return {
                 "item": None,
-                "url": _web(about.get("url")),
+                "url": web_address(about.get("url")),
                 "author": author,
                 "text": _short(text),
                 "kind": None,
@@ -619,7 +571,7 @@ class Feed:
         roles = [str(one.get("role")) for one in entity.get("attachments") or []]
         return {
             "item": entity["id"],
-            "url": _web(entity.get("url")),
+            "url": web_address(entity.get("url")),
             "author": (entity.get("author") or {}).get("name"),
             "text": _short(entity.get("text")),
             "kind": KINDS.get(roles[0], "document") if roles else None,
@@ -630,14 +582,14 @@ class Feed:
         if not source:
             return None
         url = source.get("url")
-        return {"name": source.get("name"), "url": _web(url), "item": self._target(url)}
+        return {"name": source.get("name"), "url": web_address(url), "item": self._target(url)}
 
     def _preview(self, link: Document | None) -> Document | None:
         if not link:
             return None
         image = link.get("image")
         return {
-            "url": _web(link.get("url")),
+            "url": web_address(link.get("url")),
             "site": link.get("site_name"),
             "title": link.get("title"),
             "description": _short(link.get("description"), 400),
@@ -663,12 +615,6 @@ class Feed:
         if key not in self._images:
             self._images[key] = saved_image(self.capture / "data" / "web", url, self.workdir)
         return self._images[key]
-
-
-def feed_stamp(capture: Path) -> tuple[str, int]:
-    """What tells one version of the entities of a capture from another."""
-    source = entities_path(capture)
-    return str(source), source.stat().st_mtime_ns
 
 
 def message_key(url: Any) -> str | None:
@@ -778,14 +724,6 @@ def _name(entity: Document) -> str:
     return re.sub(r'[\x00-\x1f\x7f/\\:*?"<>|]+', "_", name).strip(" .")[:200] or "file"
 
 
-def _moment(value: Any) -> datetime | None:
-    """A time of an entity on the clock of this computer."""
-    try:
-        return datetime.fromisoformat(str(value)).astimezone() if value else None
-    except (ValueError, OverflowError, OSError):
-        return None
-
-
 def _number(native_id: Any) -> int | None:
     tail = str(native_id or "").rpartition("/")[2]
     return int(tail) if tail.isdecimal() and len(tail) < 19 else None
@@ -815,18 +753,11 @@ def _short(text: Any, limit: int = QUOTE_CHARS) -> str | None:
     return shown if len(shown) <= limit else shown[:limit].rstrip() + "…"
 
 
-def _web(url: Any) -> str | None:
-    text = str(url or "")
-    return text if text.lower().startswith(("http://", "https://")) else None
-
-
 __all__ = [
     "FILTERS",
     "MAIN",
     "Feed",
-    "FeedClosed",
     "Filters",
-    "feed_stamp",
     "is_feed",
     "message_key",
 ]

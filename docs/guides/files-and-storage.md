@@ -328,6 +328,9 @@ data/
 └── normalized/entities.jsonl.gz folder and file entities with sizes and checksums
 ```
 
+The [interface](interface.md#look-through-files) shows them as a file manager, the
+[HTML view](export.md) as lists.
+
 ## Limits
 
 - No logins: only public files, anonymous FTP, unsigned S3 requests, shares without a

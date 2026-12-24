@@ -340,6 +340,9 @@ data/
 └── normalized/entities.jsonl.gz folder and file entities with sizes and checksums
 ```
 
+[Интерфейс](interface.md#смотреть-файлы) показывает их файловым менеджером,
+[HTML-просмотр](export.md) — списками.
+
 ## Ограничения
 
 - Без входа: только публичные файлы, анонимный FTP, запросы S3 без подписи, общие папки

@@ -126,7 +126,9 @@ flowchart TB
 | `detections.py` | Распознавание в фоне, с отменой |
 | `events.py` | Server-Sent Events: смотрит на каталог и сообщает страницам, что изменилось |
 | `views.py` | Открытые снимки, у каждого свой origin ([ADR-0038](../../adr/0038-local-view.md)) |
-| `feeds.py` | Каналы, открытые лентой, и сервер их медиа со своим origin ([ADR-0041](../../adr/0041-feed-viewer.md)). Сама лента — в `maruvan_core/feed.py` |
+| `opened.py` | Снимки, открытые в просмотрщике, и сервер их файлов со своим origin ([ADR-0041](../../adr/0041-feed-viewer.md)) |
+| `feeds.py` | Каналы, открытые лентой. Сама лента — в `maruvan_core/feed.py` |
+| `trees.py` | Папки и файлы в файловом менеджере ([ADR-0042](../../adr/0042-file-viewer.md)). Само дерево — в `maruvan_core/files.py`, документ Markdown данными — в `maruvan_core/document.py` |
 
 Чтобы добавить путь, добавьте его модели, метод `Api` и строку в `ROUTES`. Описание и его
 тесты подхватят его сами. Затем запустите `scripts/gen_api_types.py`: он записывает типы для
@@ -140,7 +142,7 @@ flowchart TB
 
 | Путь в `ui/src/` | Что там |
 |---|---|
-| `screens/` | Четыре экрана: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Project.tsx`; и `Feed.tsx`, просмотрщик канала |
+| `screens/` | Четыре экрана: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Project.tsx`; и два просмотрщика: `Feed.tsx` для канала и `Files.tsx` для папок и файлов |
 | `components/` | Общее для экранов: вкладки, диалоги, сообщения, форма параметров, задание; для просмотрщиков — длинный список (`stream.tsx`), календарь и медиа |
 | `api/` | `schema.ts` (генерируется), запросы, поток событий и то, что устаревает после события |
 | `locales/` | Все тексты, в `en.json` и `ru.json` |

@@ -18,10 +18,11 @@ from typing import Literal
 from maruvan_core.errors import UsageError
 from maruvan_core.export import has_web
 from maruvan_core.feed import is_feed
+from maruvan_core.files import is_files
 from maruvan_core.viewer import Viewer, is_website, replay_assets
 from maruvan_core.viewer.server import SECRET_BYTES, Answer, Request
 
-from .models import Language, View
+from .models import Language, View, ViewMode
 
 KEPT = 8
 """Captures open at the same time; the one not looked at for the longest time is closed."""
@@ -48,21 +49,24 @@ class Views:
         self,
         capture_id: str,
         capture: Path,
-        mode: Literal["auto", "feed", "replay", "static"],
+        mode: ViewMode | Literal["auto"],
         language: Language,
     ) -> View:
-        """What shows a capture (FR-VIEW-06): the interface itself for a channel, a page of
-        its own for everything else."""
+        """What shows a capture (FR-VIEW-06): the interface itself for a channel and for files,
+        a page of its own for everything else."""
         web = has_web(capture)
-        feed = is_feed(capture)
+        feed, files = is_feed(capture), is_files(capture)
         if mode == "feed" and not feed:
             raise UsageError(f"{capture.name} is not a capture of a channel or a chat")
-        if mode == "feed" or (mode == "auto" and feed):
+        if mode == "files" and not files:
+            raise UsageError(f"{capture.name} is not a capture of a folder or a file")
+        if mode in ("feed", "files") or (mode == "auto" and (feed or files)):
             return View(
                 capture_id=capture_id,
                 url=None,
-                mode="feed",
-                can_feed=True,
+                mode="feed" if feed else "files",
+                can_feed=feed,
+                can_files=files,
                 can_replay=web,
                 replay_missing=False,
             )
@@ -85,6 +89,7 @@ class Views:
             url=f"{PREFIX}{secret}/",
             mode="replay" if replay else "static",
             can_feed=feed,
+            can_files=files,
             can_replay=web,
             replay_missing=missing,
         )

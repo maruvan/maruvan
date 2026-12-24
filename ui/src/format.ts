@@ -93,3 +93,10 @@ export function formatMoment(value: string, locale: string): string {
 export function secondsBetween(from: string, to: string): number {
   return (Date.parse(to) - Date.parse(from)) / 1000;
 }
+
+/** The day of a time on the clock of the user, as the server names days. */
+export function localDay(value: string): string {
+  const time = new Date(value);
+  const two = (part: number) => String(part).padStart(2, "0");
+  return `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())}`;
+}

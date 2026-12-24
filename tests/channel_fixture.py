@@ -10,7 +10,7 @@ import json
 import struct
 import wave
 import zlib
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -244,48 +244,65 @@ class Channel:
 
     def write(self, storage: Path, *, broken: Iterable[str] = ()) -> Path:
         """Write the capture and put it into the catalog; ``broken`` lines go to the entities."""
-        capture = storage / FOLDER
-        for path, data in self.files.items():
-            (capture / path).parent.mkdir(parents=True, exist_ok=True)
-            (capture / path).write_bytes(data)
-        (capture / "data/normalized").mkdir(parents=True, exist_ok=True)
-        entities = capture / "data/normalized/entities.jsonl.gz"
-        with gzip.open(entities, "wt", encoding="utf-8", compresslevel=1) as fh:
-            for entity in self.entities:
-                fh.write(json.dumps(entity, ensure_ascii=False) + "\n")
-            for line in broken:
-                fh.write(line + "\n")
-        counts: dict[str, int] = {}
-        for entity in self.entities:
-            counts[entity["kind"]] = counts.get(entity["kind"], 0) + 1
-        manifest = {
-            "maruvan": "1.0",
-            "capture_id": CAPTURE,
-            "status": "complete",
-            "started_at": "2026-03-01T00:00:00Z",
-            "finished_at": "2026-03-01T00:05:00Z",
-            "project": {
-                "id": PROJECT,
-                "name": "lighthouse",
-                "title": "Lighthouse",
-                "canonical_url": HOME,
-                "resource_type": "telegram.channel",
-            },
-            "strategy": {"id": "telegram.channel.mtproto", "version": "1.0"},
-            "stats": {"entities": counts},
-            "artifacts": [{"path": path, "bytes": len(data)} for path, data in _sorted(self.files)],
-        }
-        (capture / "maruvan.json").write_text(json.dumps(manifest), encoding="utf-8")
-        (capture.parents[1] / "project.yaml").write_text(
-            f'maruvan: "1.0"\nkind: project\nid: {PROJECT}\nname: lighthouse\n'
-            f"title: Lighthouse\ndescription: A channel.\ntarget:\n  url: {HOME}\n"
-            "  type: telegram.channel\nstrategy:\n  id: telegram.channel.mtproto\n",
-            encoding="utf-8",
+        return write_capture(
+            storage,
+            self.files,
+            self.entities,
+            url=HOME,
+            resource_type="telegram.channel",
+            strategy="telegram.channel.mtproto",
+            broken=broken,
         )
-        with Catalog.open(storage) as catalog:
-            assert rebuild(catalog, storage)["errors"] == []
-        return capture
 
 
-def _sorted(files: dict[str, bytes]) -> Iterator[tuple[str, bytes]]:
-    yield from sorted(files.items())
+def write_capture(
+    storage: Path,
+    files: dict[str, bytes],
+    entities: Iterable[dict[str, Any]],
+    *,
+    url: str,
+    resource_type: str,
+    strategy: str,
+    broken: Iterable[str] = (),
+) -> Path:
+    """A finished capture of the project "Lighthouse" with these entities and files."""
+    capture = storage / FOLDER
+    for path, data in files.items():
+        (capture / path).parent.mkdir(parents=True, exist_ok=True)
+        (capture / path).write_bytes(data)
+    (capture / "data/normalized").mkdir(parents=True, exist_ok=True)
+    counts: dict[str, int] = {}
+    stream = capture / "data/normalized/entities.jsonl.gz"
+    with gzip.open(stream, "wt", encoding="utf-8", compresslevel=1) as fh:
+        for entity in entities:
+            counts[entity["kind"]] = counts.get(entity["kind"], 0) + 1
+            fh.write(json.dumps(entity, ensure_ascii=False) + "\n")
+        for line in broken:
+            fh.write(line + "\n")
+    manifest = {
+        "maruvan": "1.0",
+        "capture_id": CAPTURE,
+        "status": "complete",
+        "started_at": "2026-03-01T00:00:00Z",
+        "finished_at": "2026-03-01T00:05:00Z",
+        "project": {
+            "id": PROJECT,
+            "name": "lighthouse",
+            "title": "Lighthouse",
+            "canonical_url": url,
+            "resource_type": resource_type,
+        },
+        "strategy": {"id": strategy, "version": "1.0"},
+        "stats": {"entities": counts},
+        "artifacts": [{"path": path, "bytes": len(data)} for path, data in sorted(files.items())],
+    }
+    (capture / "maruvan.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (capture.parents[1] / "project.yaml").write_text(
+        f'maruvan: "1.0"\nkind: project\nid: {PROJECT}\nname: lighthouse\n'
+        f"title: Lighthouse\ndescription: A test.\ntarget:\n  url: {url}\n"
+        f"  type: {resource_type}\nstrategy:\n  id: {strategy}\n",
+        encoding="utf-8",
+    )
+    with Catalog.open(storage) as catalog:
+        assert rebuild(catalog, storage)["errors"] == []
+    return capture

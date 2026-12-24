@@ -33,6 +33,7 @@ dependencies = [
     "httpcore>=1,<2",
     "certifi>=2024.7.4",
     "platformdirs>=4",
+    "markdown-it-py>=3",
     "jsonschema>=4.18",
     "pydantic>=2.7",
     "ruamel.yaml>=0.18",

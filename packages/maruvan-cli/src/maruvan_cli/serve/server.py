@@ -32,6 +32,7 @@ from . import routes
 from .api import Api
 from .events import Hub
 from .failures import ApiError, error_document, failure_of
+from .opened import FilesServer
 from .views import PREFIX as VIEW_PREFIX
 from .views import Views
 
@@ -43,11 +44,12 @@ CODE_LIFE = 120.0
 
 POLICY = (
     "default-src 'self'; img-src 'self' data: {files}; media-src {files}; object-src 'none'; "
-    "base-uri 'none'; form-action 'none'; frame-src 'self'; frame-ancestors 'none'"
+    "base-uri 'none'; form-action 'none'; frame-src 'self' {files}; frame-ancestors 'none'"
 )
-"""For the pages of the interface. The only frame in them is the page around a capture, of
-this server too; the policy of that page names the one origin with its saved content. Pictures
-and films of a feed come from the server that has only files (:mod:`.feeds`)."""
+"""For the pages of the interface. A frame in them is the page around a capture, of this server
+too, whose own policy names the one origin with its saved content, or a saved PDF. That, and
+the pictures and films of a viewer, come from the server that has only files
+(:mod:`.opened`)."""
 
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -92,6 +94,7 @@ class InterfaceServer(LocalServer):
         self.pages = pages or built_pages()
         self.api: Api
         self.views: Views
+        self.files: FilesServer
         self.hub: Hub
         self._codes: dict[str, float] = {}
         self._lock = threading.Lock()
@@ -102,7 +105,7 @@ class InterfaceServer(LocalServer):
 
     @property
     def policy(self) -> str:
-        return POLICY.format(files=self.api.feeds.files.origin)
+        return POLICY.format(files=self.files.origin)
 
     @property
     def url(self) -> str:

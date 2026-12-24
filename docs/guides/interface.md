@@ -64,7 +64,8 @@ command runs. After Ctrl+C the unfinished jobs wait in the queue for the next `m
 three tabs:
 
 - **View** opens a capture without a network: a website as a site, a channel as a
-  [feed of messages](#read-a-channel), everything else as plain pages. Choose an older capture or
+  [feed of messages](#read-a-channel), a shared folder or a storage as
+  [folders and files](#look-through-files), everything else as plain pages. Choose an older capture or
   another form above it.
 - **Captures** lists all captures with their dates, contents, sizes and the last check.
 - **Details** tells where a capture comes from, what was skipped, its checksum, a line for
@@ -97,6 +98,32 @@ channel of 100,000 messages opens in a few seconds.
 Every message and comment has a link of its own: its date, or **Copy the link**. It opens the
 message while this `maruvan serve` runs, because the address of the interface is a new one in
 each run. For a link that others can open, take **Original**.
+
+## Look through files
+
+**Planned (0.4):** in the development version. In 0.3 a folder opens as plain pages.
+
+A capture of a file, a cloud folder, an FTP server, an S3 bucket or Google Takeout opens as a file
+manager: the folders on the left, the way to the open folder above its list. A folder with 100,000
+files opens in a few seconds.
+
+- **Sort by** name, size, date or type, and turn the order round with **Reverse order**. **Tiles**
+  shows the pictures themselves. The size of a folder is that of all saved files in it.
+- **Search by name in all folders** finds files and folders whose name has all the words.
+- A click opens a file. Pictures, video, audio, PDF, text, Markdown and CSV are shown in the page, a
+  long text or table from its beginning; other types can be downloaded. **Previous** and **Next** go
+  through the folder.
+- Under the preview is everything that is known of the file: the dates and the size at the source,
+  its checksums, that of the saved file, and whether they are the same. A mark in the list
+  says when a checksum differs, and when a file of Google Drive or Yandex Disk was not saved; its
+  page says why. What was skipped on an FTP server, in a bucket or in Nextcloud is in **Details**.
+- A document of Google Drive that was saved in several formats is one file, with
+  **Other formats** under it.
+
+Saved files are never opened by themselves. A page or a program is only downloaded, and a file that
+can run on your computer carries a warning. A PDF is shown by the viewer of your browser: it
+loads nothing from the network, but a link in it that you click opens in place of the interface; the
+**Back** button returns.
 
 ## Language, theme and keyboard
 

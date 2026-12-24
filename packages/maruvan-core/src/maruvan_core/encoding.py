@@ -89,6 +89,11 @@ def guess(data: bytes) -> str:
     return best if scores[best] else "cp1252"
 
 
+def text_encoding(data: bytes) -> str:
+    """Encoding of a plain text, which says nothing about it itself."""
+    return _bom(data) or guess(data)
+
+
 def html_encoding(data: bytes, content_type: str | None, override: str | None = None) -> str:
     """Encoding of an HTML document; ``override`` is the ``remote_encoding`` option."""
     if override and (forced := normalize(override)):

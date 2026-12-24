@@ -881,9 +881,10 @@ def test_nfr_sec_02_a_capture_opens_in_an_origin_of_its_own(
     file = save(interface, f"{base_url}/file.bin", name="file")["capture_id"]
     views = {}
     for capture, mode in ((site, "replay"), (file, "static")):
-        status, view = ask(interface, "POST", f"/captures/{capture}/view", {"language": "ru"})
+        asked = {"language": "ru", "mode": mode}
+        status, view = ask(interface, "POST", f"/captures/{capture}/view", asked)
         assert status == 200 and view["mode"] == mode and view["url"].startswith("/view/")
-        assert ask(interface, "POST", f"/captures/{capture}/view", {"language": "ru"})[1] == view
+        assert ask(interface, "POST", f"/captures/{capture}/view", asked)[1] == view
         response, body = send(interface, "GET", view["url"])
         assert response.status == 200 and b'lang="ru"' in body
         views[capture] = (view, response.headers["Content-Security-Policy"])
@@ -926,9 +927,10 @@ def test_the_oldest_view_is_closed(
 ) -> None:
     monkeypatch.setattr(views_module, "KEPT", 1)
     capture = save(interface, f"{base_url}/file.bin")["capture_id"]
-    _, first = ask(interface, "POST", f"/captures/{capture}/view", {"language": "en"})
+    plain = {"language": "en", "mode": "static"}
+    _, first = ask(interface, "POST", f"/captures/{capture}/view", plain)
     replay = next(iter(interface.views._open.values())).viewer.replay
-    _, second = ask(interface, "POST", f"/captures/{capture}/view", {"language": "ru"})
+    _, second = ask(interface, "POST", f"/captures/{capture}/view", {**plain, "language": "ru"})
     assert send(interface, "GET", first["url"])[0].status == 404
     assert send(interface, "GET", second["url"])[0].status == 200
     with pytest.raises(OSError):
@@ -1159,13 +1161,15 @@ def test_nfr_perf_01_actions_are_answered_fast(
     job = save(interface, website)
     fill(storage, 2000)
     ids = {"project_id": job["project_id"], "capture_id": job["capture_id"]}
-    # a detection waits for the resource, not for the server; test_serve_feed.py has the feeds
+    # a detection waits for the resource, not for the server; what a site does not have is in
+    # test_serve_feed.py and test_serve_files.py
     paths = [
         route.path.format(**ids, job_id="job_site-00000-0")
         for route in ROUTES
         if route.method == "GET"
         and not route.path.startswith(("/detect", "/events"))
         and "/feed" not in route.path
+        and "/files" not in route.path
     ]
     cursor = ask(interface, "GET", "/projects")[1]["next_cursor"]
     actions: list[tuple[str, str, Any]] = [

@@ -27,7 +27,9 @@ from .api import Api, capture_folder
 from .detections import Detections
 from .events import Hub
 from .feeds import Feeds
+from .opened import FilesServer
 from .server import InterfaceServer
+from .trees import Trees
 from .views import Views
 
 log = logging.getLogger(__name__)
@@ -86,18 +88,24 @@ class Interface:
         watch = StorageWatch(root)
         self.hub = Hub(self.catalog, watch)
         self.views = Views(self.server.origin)
-        self.feeds = Feeds(Storage(root), partial(capture_folder, self.catalog, root))
+        self.files = FilesServer()
+        """The origin of the media and files that the pages show themselves."""
+        locate = partial(capture_folder, self.catalog, root)
+        self.feeds = Feeds(Storage(root), locate, self.files)
+        self.trees = Trees(Storage(root), locate, self.files)
         self.detections = Detections(self.hub.emit)
         self.worker = Worker(root, workers=workers, verify_every=verify_every, report=self._report)
         self._worker_thread = threading.Thread(target=self._work, name="maruvan-worker")
         self.server.hub = self.hub
         self.server.views = self.views
+        self.server.files = self.files
         self.server.api = Api(
             self.catalog,
             watch,
             self.hub,
             self.views,
             self.feeds,
+            self.trees,
             self.detections,
             workers=workers,
             worker_running=self._worker_running,
@@ -135,7 +143,9 @@ class Interface:
             self.server.shutdown()
         self.server.server_close()
         self.views.close()
+        self.files.close()
         self.feeds.close()
+        self.trees.close()
         while self._worker_thread.is_alive():
             self._worker_thread.join(timeout=0.5)  # short: a signal is handled in between
         self.catalog.close()

@@ -24,6 +24,7 @@ import { secondsBetween } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, useAddress, withQuery } from "../router.tsx";
 import { Feed } from "./Feed.tsx";
+import { Files } from "./Files.tsx";
 
 /** One project (FR-VIEW-04): a look at a capture, all its captures, and what is known of one. */
 export function Project({ id }: { id: string }) {
@@ -181,6 +182,7 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
   const modes = (
     [
       ["feed", view.data?.can_feed],
+      ["files", view.data?.can_files],
       ["replay", view.data?.can_replay && !view.data.replay_missing],
       ["static", true],
     ] as const
@@ -216,6 +218,7 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
       {view.isPending && <p role="status">{t("project.opening")}</p>}
       {view.isError && <Problem error={view.error} />}
       {shown === "feed" && <Feed capture={capture.capture_id} />}
+      {shown === "files" && <Files capture={capture.capture_id} />}
       {view.data?.url && (
         <iframe src={view.data.url} title={t("project.frame", { title: project.title })} />
       )}
