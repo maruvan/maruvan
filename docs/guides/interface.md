@@ -63,14 +63,40 @@ command runs. After Ctrl+C the unfinished jobs wait in the queue for the next `m
 **Library** has all projects, by collection, with a search by title and address. A project has
 three tabs:
 
-- **View** opens a capture without a network: a website as a site, everything else as plain
-  pages. Choose an older capture or the other form above it.
+- **View** opens a capture without a network: a website as a site, a channel as a
+  [feed of messages](#read-a-channel), everything else as plain pages. Choose an older capture or
+  another form above it.
 - **Captures** lists all captures with their dates, contents, sizes and the last check.
 - **Details** tells where a capture comes from, what was skipped, its checksum, a line for
   citation and the full manifest.
 
 A capture made with a login and an import of a personal archive carry a warning: they may hold
 personal data of other people.
+
+## Read a channel
+
+**Planned (0.4):** in the development version. In 0.3 a channel opens as plain pages.
+
+A capture of a Telegram channel, group or chat opens as a feed, the newest messages first. A
+channel of 100,000 messages opens in a few seconds.
+
+- **Go to a date** opens a calendar, in which only days with messages can be chosen.
+- **Search in the messages** takes the same queries as
+  [`maruvan search`](../reference/cli.md#maruvan-search): words, "a phrase", `-without`. It looks in
+  the messages, not in the comments. **Show**, **From** and **To** leave messages with photos,
+  files, links or polls, and those of a period. The first search after a new capture takes longer.
+- A click on a picture opens it large; the arrow keys go through an album. Videos and voice messages
+  play in place. Files are downloaded and never opened by the page, and a file that can run
+  on your computer carries a warning.
+- What the capture does not have says why, such as a video that was larger than the limit.
+- **Comments** under a message open its discussion. A reply, and a link to another message of the
+  channel, lead to that message inside the capture; the **Back** button of the browser returns.
+- **Photos**, **Videos**, **Audio** and **Files** on the left are galleries of everything that was
+  saved, the newest first.
+
+Every message and comment has a link of its own: its date, or **Copy the link**. It opens the
+message while this `maruvan serve` runs, because the address of the interface is a new one in
+each run. For a link that others can open, take **Original**.
 
 ## Language, theme and keyboard
 
@@ -90,6 +116,6 @@ passwords or tokens, but they name your projects.
 ## What still needs the terminal
 
 Several links at once, imports of mail and Google Takeout, logins, exports, deletion, and moving
-the storage: see the [CLI reference](../reference/cli.md). Search in the text of captures comes
-to the interface with 0.4 (**Planned**, see the [roadmap](../roadmap.md));
+the storage: see the [CLI reference](../reference/cli.md). Search in all
+projects at once comes to the interface with 0.4 (**Planned**, see the [roadmap](../roadmap.md));
 [`maruvan search`](../reference/cli.md#maruvan-search) has it now.

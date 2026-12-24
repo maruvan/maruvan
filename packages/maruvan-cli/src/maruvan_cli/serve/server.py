@@ -42,11 +42,12 @@ CODE_LIFE = 120.0
 """Seconds a one-time code of the address for the browser works."""
 
 POLICY = (
-    "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
-    "form-action 'none'; frame-src 'self'; frame-ancestors 'none'"
+    "default-src 'self'; img-src 'self' data: {files}; media-src {files}; object-src 'none'; "
+    "base-uri 'none'; form-action 'none'; frame-src 'self'; frame-ancestors 'none'"
 )
 """For the pages of the interface. The only frame in them is the page around a capture, of
-this server too; the policy of that page names the one origin with its saved content."""
+this server too; the policy of that page names the one origin with its saved content. Pictures
+and films of a feed come from the server that has only files (:mod:`.feeds`)."""
 
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -101,7 +102,7 @@ class InterfaceServer(LocalServer):
 
     @property
     def policy(self) -> str:
-        return POLICY
+        return POLICY.format(files=self.api.feeds.files.origin)
 
     @property
     def url(self) -> str:

@@ -1159,11 +1159,13 @@ def test_nfr_perf_01_actions_are_answered_fast(
     job = save(interface, website)
     fill(storage, 2000)
     ids = {"project_id": job["project_id"], "capture_id": job["capture_id"]}
-    # a detection waits for the resource, not for the server
+    # a detection waits for the resource, not for the server; test_serve_feed.py has the feeds
     paths = [
         route.path.format(**ids, job_id="job_site-00000-0")
         for route in ROUTES
-        if route.method == "GET" and not route.path.startswith(("/detect", "/events"))
+        if route.method == "GET"
+        and not route.path.startswith(("/detect", "/events"))
+        and "/feed" not in route.path
     ]
     cursor = ask(interface, "GET", "/projects")[1]["next_cursor"]
     actions: list[tuple[str, str, Any]] = [

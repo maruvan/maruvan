@@ -133,7 +133,7 @@ export const useCapture = (id: string) =>
     queryFn: () => call("capture", { path: { capture_id: id } }),
   });
 
-export type Mode = "auto" | "replay" | "static";
+export type Mode = "auto" | "feed" | "replay" | "static";
 export const useView = (capture: Capture, mode: Mode, language: Language) =>
   useQuery<View>({
     queryKey: ["view", capture.capture_id, mode, language],

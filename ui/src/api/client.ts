@@ -12,7 +12,7 @@ type Given<N extends Name> = keyof Needs<Operations[N]> extends never
   : [given: Needs<Operations[N]>];
 type Loose = {
   path?: Record<string, string>;
-  query?: Record<string, string | number | null | undefined>;
+  query?: Record<string, string | number | boolean | null | undefined>;
   body?: unknown;
 };
 

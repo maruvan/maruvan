@@ -672,12 +672,323 @@ dt {
   padding-left: 1.25rem;
 }
 
+/* A channel */
+.feed {
+  display: grid;
+  grid-template-columns: 17rem minmax(0, 44rem);
+  gap: 1.5rem 2rem;
+  align-items: start;
+}
+.feed > div > * + *,
+.channel > * + * {
+  margin-top: 0.75rem;
+}
+.channel h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 50%;
+  background: var(--active-bg);
+  color: var(--accent);
+  font-size: 1.75rem;
+  object-fit: cover;
+}
+.parts a {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.4rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+.parts a:hover {
+  background: var(--panel);
+}
+.parts a[aria-current] {
+  background: var(--active-bg);
+  font-weight: 600;
+}
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+}
+.filter .words {
+  flex: 1 1 100%;
+}
+.bar {
+  justify-content: flex-start;
+  min-height: 2.5rem;
+}
+/* the list keeps the place of the reader itself */
+.stream {
+  max-height: max(26rem, calc(100vh - 12rem));
+  overflow-y: auto;
+  overflow-anchor: none;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+.message {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.message > * + * {
+  margin-top: 0.5rem;
+}
+.message:focus-visible {
+  outline-offset: -3px;
+}
+.message.service {
+  text-align: center;
+}
+.message.target {
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+.message footer,
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.9rem;
+}
+.message footer {
+  margin-bottom: 0;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.message.service footer {
+  justify-content: center;
+}
+.message footer .button {
+  padding: 0;
+  font-size: inherit;
+}
+.reactions li {
+  padding: 0.1rem 0.55rem;
+  border-radius: 1rem;
+  background: var(--panel);
+}
+.post > * + * {
+  margin-top: 0.75rem;
+}
+.post .message {
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+.text {
+  overflow-wrap: anywhere;
+}
+.text > * {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.text > * + * {
+  margin-top: 0.6rem;
+}
+.text pre {
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.4rem;
+  background: var(--panel);
+}
+.text blockquote,
+.reply,
+.preview {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--line);
+}
+.reply p,
+.preview p {
+  overflow-wrap: anywhere;
+}
+.preview {
+  display: flex;
+  gap: 0.75rem;
+}
+.preview img {
+  flex: none;
+  width: 6rem;
+  height: 6rem;
+  border-radius: 0.4rem;
+  object-fit: cover;
+}
+mark {
+  background: var(--warn-bg);
+  color: inherit;
+}
+.poll li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+  margin-top: 0.35rem;
+}
+.poll meter {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+/* Media have a height before they are loaded, so that the list does not move */
+.picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0.4rem;
+  background: var(--panel);
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.picture img,
+.picture video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.single {
+  height: min(22rem, 70vw);
+}
+.single img {
+  object-fit: contain;
+}
+.film video {
+  display: block;
+  width: 100%;
+  height: min(22rem, 70vw);
+  border-radius: 0.4rem;
+  background: #000;
+}
+.sticker {
+  display: block;
+  width: 11rem;
+  height: 11rem;
+  object-fit: contain;
+}
+.album {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  grid-auto-rows: 11rem;
+  gap: 0.25rem;
+}
+.sound {
+  margin-inline: 0;
+}
+.sound audio {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+.play {
+  position: absolute;
+  inset: 0;
+  width: 3rem;
+  height: 3rem;
+  margin: auto;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+}
+.play::after {
+  content: "";
+  position: absolute;
+  inset: 0.9rem 0.8rem 0.9rem 1.1rem;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  grid-auto-rows: 9rem;
+  gap: 0.25rem;
+  padding: 0.25rem;
+}
+.gallery .sticker {
+  width: 100%;
+  height: 7rem;
+}
+.files > li {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.lightbox {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
+  padding: 0.75rem;
+  border: 0;
+  border-radius: 0;
+}
+.lightbox[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+}
+.stage > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.calendar > * + * {
+  margin-top: 0.75rem;
+}
+.calendar table,
+.calendar tbody {
+  width: auto;
+}
+.calendar th,
+.calendar td {
+  padding: 0.1rem;
+  border: 0;
+  text-align: center;
+}
+.calendar td > * {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+}
+.calendar td button {
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  background: var(--active-bg);
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.calendar td button[aria-current] {
+  border-color: var(--accent);
+}
+
 @media (max-width: 46rem) {
   main,
   .top {
     padding-inline: 1rem;
   }
-  .library {
+  .library,
+  .feed {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.25rem;
   }

@@ -58,6 +58,30 @@ export function formatDate(value: string, locale: string): string {
   );
 }
 
+/** A day of the server, "2026-03-01": it is a day of the user already. */
+export function formatDay(value: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
+    new Date(`${value}T12:00:00`),
+  );
+}
+
+/** A count that need not be exact: "1.2K". */
+export function formatCompact(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { notation: "compact" }).format(value);
+}
+
+/** Where a time is on a clock that starts at zero: "1:02:03", "0:05". */
+export function formatLength(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const [hours, minutes, rest] = [
+    Math.floor(total / 3600),
+    Math.floor(total / 60) % 60,
+    total % 60,
+  ];
+  const two = (value: number) => String(value).padStart(2, "0");
+  return hours ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+}
+
 /** The same with seconds, for the lines of a journal. */
 export function formatMoment(value: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(

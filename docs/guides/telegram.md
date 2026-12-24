@@ -13,7 +13,8 @@ Two strategies save Telegram:
   edits, reactions and, if you want, the comments under posts. See
   [With your account](#with-your-account-telegramchannelmtproto).
 
-Both write messages of the same shape, so the [HTML view](export.md) shows them alike.
+Both write messages of the same shape, so the [HTML view](export.md) and the
+[interface](interface.md#read-a-channel) show them alike.
 
 ## When to choose which
 

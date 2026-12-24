@@ -51,6 +51,8 @@ class Saved:
     body: bool = True
     """False when the body was left out by the ``bodies`` filter: there is no body file,
     and the size and the digests of the response are not set."""
+    refers_to: str = ""
+    """For a revisit record, the URL of the response that has the body."""
 
     @property
     def end(self) -> int:
@@ -136,6 +138,7 @@ def _records(
                 date=str(headers.get_header("WARC-Date") or ""),
                 digest=str(headers.get_header("WARC-Payload-Digest") or ""),
                 capture_id=capture_id,
+                refers_to=str(headers.get_header("WARC-Refers-To-Target-URI") or "").strip("<>"),
             )
 
 

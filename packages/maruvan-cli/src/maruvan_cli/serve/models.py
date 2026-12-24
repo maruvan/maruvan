@@ -310,20 +310,206 @@ class CaptureDetail(Capture):
 
 
 class ViewRequest(Body):
-    mode: Literal["auto", "replay", "static"] = Field(
-        default="auto", description="replay: the saved site; static: its content as plain pages."
+    mode: Literal["auto", "feed", "replay", "static"] = Field(
+        default="auto",
+        description="feed: the messages of a channel; replay: the saved site; static: its "
+        "content as plain pages. auto takes the first of them that suits the capture.",
     )
     language: Language | None = None
 
 
 class View(Document):
     capture_id: str
-    url: str = Field(description="The path of the page for an iframe or a new tab.")
-    mode: Literal["replay", "static"]
+    url: str | None = Field(
+        description="The path of the page for an iframe or a new tab. None for a feed, which "
+        "the interface shows itself."
+    )
+    mode: Literal["feed", "replay", "static"]
+    can_feed: bool = Field(description="The capture is of a channel or a chat.")
     can_replay: bool = Field(description="The capture has a web copy.")
     replay_missing: bool = Field(
         description="A web copy is shown as plain pages: ReplayWeb.page is not installed."
     )
+
+
+# --- the feed of a channel (FR-VIEW-20..26) --------------------------------------------
+
+FeedKind = Literal["photo", "video", "audio", "document", "sticker", "link", "poll"]
+MediaKind = Literal["photo", "video", "audio", "document", "sticker", "other"]
+DAY = r"^\d{4}-\d{2}-\d{2}$"
+
+
+class FeedFilter(Body):
+    q: str | None = Field(default=None, max_length=1000, description="As maruvan search has it.")
+    kind: FeedKind | None = None
+    since: str | None = Field(default=None, pattern=DAY)
+    until: str | None = Field(default=None, pattern=DAY)
+    thread: str = Field(default="", description="A message: only the comments to it.")
+
+
+class FeedQuery(FeedFilter):
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=40, ge=1, le=100)
+    newest: bool = Field(default=False, description="The newest messages first.")
+
+
+class FeedPlaceQuery(FeedFilter):
+    item: str | None = Field(default=None, description="A message, a comment or a medium.")
+    day: str | None = Field(default=None, pattern=DAY)
+    newest: bool = False
+
+
+class FeedMediaQuery(Body):
+    kind: MediaKind
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=60, ge=1, le=100)
+
+
+class FeedRun(Document):
+    text: str
+    marks: list[Literal["bold", "italic", "underline", "strike", "code", "found"]]
+    href: str | None
+    item: str | None = Field(description="The message of this capture that the link opens.")
+
+
+class FeedBlock(Document):
+    kind: Literal["text", "quote", "code"]
+    runs: list[FeedRun]
+
+
+class FeedMedia(Document):
+    id: str | None
+    url: str | None = Field(description="Of the saved file, on an origin of its own.")
+    kind: MediaKind
+    type: str = Field(description="As the source names it, such as voice.")
+    state: Literal["saved", "cut", "lost", "missing"] = Field(
+        description="cut: only the beginning was saved; lost: the file is gone from the capture; "
+        "missing: it was not saved."
+    )
+    reason: str | None
+    name: str | None
+    program: bool = Field(description="The file runs something when it is opened.")
+    place: list[float] | None = Field(description="Latitude and longitude.")
+    mime: str | None
+    size: int | None
+    duration: float | None
+
+
+class FeedReply(Document):
+    item: str | None = Field(description="None: the capture does not have the message.")
+    url: str | None
+    author: str | None
+    text: str | None
+    kind: MediaKind | None = Field(description="What was in it besides text.")
+
+
+class FeedForward(Document):
+    name: str | None
+    url: str | None
+    item: str | None
+
+
+class FeedLink(Document):
+    url: str | None
+    site: str | None
+    title: str | None
+    description: str | None
+    image: str | None
+    item: str | None
+
+
+class FeedPollOption(Document):
+    text: str
+    votes: int | None
+    share: int | None = Field(description="Per cent.")
+
+
+class FeedPoll(Document):
+    question: str
+    options: list[FeedPollOption]
+    votes: int | None
+
+
+class FeedReaction(Document):
+    name: str = Field(description="Empty for the emoji that a channel made itself.")
+    count: int
+
+
+class FeedItem(Document):
+    id: str
+    kind: Literal["message", "comment"]
+    messages: list[str] = Field(description="More than one for an album.")
+    url: str | None
+    created_at: str | None
+    edited: bool
+    edited_at: str | None
+    author: str | None
+    text: list[FeedBlock]
+    media: list[FeedMedia]
+    reply: FeedReply | None
+    forwarded: FeedForward | None
+    link: FeedLink | None
+    poll: FeedPoll | None
+    service: str | None = Field(
+        description="What happened, for a message that the source made itself; empty when the "
+        "text says it."
+    )
+    pinned: bool
+    views: int | None
+    forwards: int | None
+    reactions: list[FeedReaction]
+    comments: int = Field(description="How many of them were saved.")
+
+
+class FeedPage(Document):
+    total: int = Field(description="Of the messages that the filter leaves.")
+    offset: int
+    items: list[FeedItem]
+
+
+class FeedPlace(Document):
+    item: str
+    thread: str | None = Field(description="The message it is a comment to.")
+    offset: int | None = Field(description="None: the filter leaves it out.")
+
+
+class FeedDay(Document):
+    day: str
+    items: int
+
+
+class FeedDays(Document):
+    days: list[FeedDay]
+
+
+class FeedPicture(Document):
+    item: str
+    created_at: str | None
+    media: FeedMedia
+
+
+class FeedGallery(Document):
+    total: int
+    offset: int
+    media: list[FeedPicture]
+
+
+class FeedAbout(Document):
+    id: str | None
+    title: str | None
+    username: str | None
+    url: str | None
+    verified: bool
+    description: list[FeedBlock]
+    subscribers: int | None
+    captured_at: str | None = Field(description="When the subscribers were counted.")
+    avatar: str | None
+    messages: int
+    comments: int
+    first_day: str | None
+    last_day: str | None
+    counts: dict[str, int] = Field(description="Messages by what can be filtered for.")
+    media: dict[str, int] = Field(description="Saved media by kind.")
 
 
 # --- projects --------------------------------------------------------------------------
