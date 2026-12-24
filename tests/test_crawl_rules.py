@@ -283,7 +283,7 @@ def test_fr_crw_18_queue_of_an_earlier_version_is_ranked(tmp_path: Path) -> None
 
 
 def test_fr_crw_08_session_params() -> None:
-    from maruvan_strategies.sessionids import is_session_param, strip_path
+    from maruvan_core.sessionids import is_session_param, strip_path
 
     assert is_session_param("JSESSIONID", "anything")
     assert is_session_param("PHPSESSID", "0123456789abcdef0123456789")
