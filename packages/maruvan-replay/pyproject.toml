@@ -1,6 +1,6 @@
 [project]
 name = "maruvan-replay"
-version = "0.3.0"
+version = "0.4.0.dev0"
 description = "ReplayWeb.page, unmodified, for viewing the web captures of Maruvan without a network"
 readme = "README.md"
 requires-python = ">=3.12"
