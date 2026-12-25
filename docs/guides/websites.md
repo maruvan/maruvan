@@ -482,7 +482,7 @@ Options that matter:
 - `media_types`: MIME types of the media files to keep, as glob patterns such as `image/*`.
   Empty downloads all.
 - `page_size`, `timeout`, `retry_count`: how wparc reads the API.
-- `workers`: API routes read in parallel (wparc 1.0.9 or later), never more than
+- `workers`: API routes read in parallel (wparc 1.0.10 or later), never more than
   `network.per_host_connections`.
 - `app_password`: a WordPress application password for data that is closed to anonymous
   readers; see [logins](logins-and-certificates.md#wordpress-application-passwords).
@@ -509,6 +509,7 @@ Limits:
   `/pll/v1/languages` of the Polylang plugin. Maruvan notices it, stops the capture with
   exit code 4 and names the route; update wparc (`maruvan tools update wparc`) and run the
   project again.
+- wparc 1.0.9 is not accepted: it ignores the login that Maruvan gives it.
 - Routes that answer 401 or 403 are not public and are skipped. Other failed routes and
   media files that were not saved make the capture partial (exit code 3).
 - `robots.txt` does not apply to an API ([ADR-0006](../adr/0006-robots-policy.md)).

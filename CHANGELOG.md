@@ -16,7 +16,8 @@ Fixes for sites that drop connections and for WordPress sites that a capture nev
 
 - `maruvan tools install wparc` installs wparc 1.0.10 instead of 1.0.8. It follows
   `network.per_host_rps` and the option `workers`, which 1.0.8 cannot. An installed wparc from
-  1.0.8 on still works; `maruvan tools update wparc` replaces the one that Maruvan installed.
+  1.0.8 on still works, except 1.0.9, which is refused: it ignores the login of a project and
+  sends a wrong one. `maruvan tools update wparc` replaces the one that Maruvan installed.
 
 ### Fixed
 
