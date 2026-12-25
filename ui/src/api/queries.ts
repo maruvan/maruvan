@@ -9,6 +9,7 @@ import {
 import { useEffect, useState } from "react";
 import type { Language } from "../format.ts";
 import { ended, progressed } from "../live.ts";
+import { askAgain } from "./again.ts";
 import { ApiError, call } from "./client.ts";
 import { follow } from "./events.ts";
 import type {
@@ -53,11 +54,11 @@ export function useEvents(): boolean {
 }
 
 function take(client: QueryClient, { name, data }: ServerEvent): void {
-  const again = (...key: string[]) => void client.invalidateQueries({ queryKey: key });
+  const again = (...key: string[]) => askAgain(client, key);
   const jobId = String(data.job_id ?? "");
   switch (name) {
     case "ready":
-      void client.invalidateQueries();
+      again();
       break;
     case "job.progress":
       progressed(jobId, data.progress as JobProgress);
