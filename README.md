@@ -32,6 +32,10 @@ maruvan run project.yaml
 > plugin came with 0.2, the interface in the browser with 0.3. See
 > the [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
 
+![The Save screen: a link to a wiki is recognized as MediaWiki, and two ways to save it are offered with their pros, cons and estimates; the API is recommended](docs/images/interface-save.png)
+
+*`maruvan serve`: a link is recognized, and the ways to save it are compared.*
+
 ## Key features
 
 ### Resource-aware detection
@@ -135,6 +139,10 @@ address and IP family, and random jitter between requests.
 save it, follow the capture and open it without a network. It works with the same projects and
 the same storage as the commands, in English and Russian, from the keyboard too, and asks
 nothing of other hosts. See [The interface in the browser](docs/guides/interface.md).
+
+![The page of a project: a saved website is open inside the interface, with its captures and details in the other tabs](docs/images/interface-capture.png)
+
+*A saved website, opened from the archive without a network.*
 
 ### Export and offline view
 
