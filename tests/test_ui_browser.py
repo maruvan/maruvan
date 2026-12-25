@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+import trustme
 
 import telegram_fixture as tg
 from browser_fixture import browser_available, open_browser
@@ -26,6 +27,7 @@ from maruvan_core.registry import discover_detectors
 from maruvan_core.view_texts import translate
 from nextcloud_server import NextcloudConfig, ShareConfig, serve_nextcloud
 from test_serve import ask, save, wait_for
+from tls_server import Drop, https_server, https_site
 
 pytestmark = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
 AXE = Path(__file__).resolve().parent.parent / "ui/node_modules/axe-core/axe.min.js"
@@ -380,6 +382,38 @@ def test_fr_ui_10_errors_say_what_to_do(page: Any, interface: Interface, site: S
 
     page.goto(f"{interface.server.origin}/projects/prj_none")
     expect(page.get_by_role("alert")).to_contain_text("Not found")
+
+
+@pytest.mark.parametrize("how", ["eof", "reset"])
+def test_fr_det_08_a_dropped_connection_does_not_blame_the_certificate(
+    page: Any, how: Drop
+) -> None:
+    """Going on without the check is offered only for a certificate that failed it."""
+    from playwright.sync_api import expect
+
+    without = page.get_by_role("button", name="Recognize without the check")
+    said = page.get_by_role("alert")
+    cert = trustme.CA().issue_cert("127.0.0.1")
+    with https_server(cert, drops=1_000_000, how=how) as site:
+        page.get_by_label("Link").fill(f"{site.url}/")
+        page.keyboard.press("Enter")
+        expect(said).to_contain_text("The connection to the site broke off", timeout=30_000)
+        expect(said).to_contain_text("try again")
+        expect(said).not_to_contain_text("certificate")
+        expect(without).to_have_count(0)
+
+        site.drops = 0  # the site answers again, and its certificate is of an unknown CA
+        page.get_by_role("button", name="Recognize", exact=True).click()
+        expect(said).to_contain_text("The certificate of the site is not valid", timeout=30_000)
+        expect(without).to_be_visible()
+
+
+def test_fr_net_03_an_untrusted_certificate_can_be_passed_by(page: Any) -> None:
+    with https_site(trustme.CA().issue_cert("127.0.0.1")) as url:
+        page.get_by_label("Link").fill(f"{url}/")
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Recognize without the check").click(timeout=30_000)
+        page.get_by_role("group", name="How to save it").wait_for(timeout=30_000)
 
 
 def test_nfr_sec_01_a_page_without_the_key_has_nothing(chromium: Any, interface: Interface) -> None:

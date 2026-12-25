@@ -254,6 +254,14 @@
       "title": "Le site est injoignable",
       "action": "Vérifiez l’adresse et le réseau. Le site est peut-être en panne."
     },
+    "connection_lost": {
+      "title": "La connexion au site a été coupée",
+      "action": "C’est souvent temporaire : réessayez. Si cela arrive à chaque fois, le site ou un réseau sur le chemin vous bloque peut-être. Essayez alors depuis un autre réseau."
+    },
+    "tls_failed": {
+      "title": "Impossible d’établir une connexion sécurisée avec le site",
+      "action": "Le site et Maruvan n’ont pas trouvé de chiffrement commun. Le site ne prend peut-être en charge que d’anciennes versions de TLS."
+    },
     "tls_error": {
       "title": "Le certificat du site n’est pas valide",
       "action": "Maruvan ne peut pas être sûr que c’est le vrai site. Si vous en connaissez la raison, par exemple un certificat expiré, vous pouvez enregistrer sans la vérification. Le projet en garde la trace."

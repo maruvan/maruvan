@@ -28,6 +28,7 @@ import anyio
 import httpx
 import httpx2
 import pytest
+import trustme
 from mcp import Client, StdioServerParameters
 from mcp.client.context import ClientRequestContext
 from mcp.client.streamable_http import streamable_http_client
@@ -46,6 +47,7 @@ from maruvan_cli.mcp.server import Plan, ServerConfig, build_server
 from maruvan_core import describe as describe_module
 from maruvan_core.exitcodes import ExitCode
 from search_fixture import capture, entity, entity_ids
+from tls_server import https_server
 
 MODES = ("legacy", "2026-07-28")
 READ_TOOLS = {
@@ -215,6 +217,21 @@ def test_describe_detect_project_dry_run_run(tmp_path: Path, base_url: str, mode
             exported = await call(c, "export_capture", capture="report", format="bagit")
             assert Path(exported["path"]).parent == tmp_path / "storage" / "exports"
             assert Path(exported["path"]).stat().st_size == exported["bytes"]
+
+    anyio.run(scenario)
+
+
+def test_fr_det_08_a_dropped_connection_never_offers_to_skip_the_check(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        cert = trustme.CA().issue_cert("127.0.0.1")
+        with https_server(cert, drops=1_000_000, how="reset") as site:
+            async with Client(build_server(config(tmp_path))) as c:
+                found = (await call(c, "detect", urls=[f"{site.url}/"]))["results"][0]
+                refused = await failing(c, "create_project", url=f"{site.url}/")
+        assert found["availability"] == "unreachable" and found["connection_lost"] is True
+        assert "tls_problem" not in found and "tls_verify" not in found
+        assert "broke off; try again" in refused["message"]
+        assert "tls_verify" not in refused["message"] and "certificate" not in refused["message"]
 
     anyio.run(scenario)
 

@@ -238,6 +238,14 @@
       "title": "Die Website ist nicht erreichbar",
       "action": "Prüfen Sie die Adresse und das Netz. Vielleicht ist die Website gerade nicht in Betrieb."
     },
+    "connection_lost": {
+      "title": "Die Verbindung zur Website ist abgebrochen",
+      "action": "Das ist oft vorübergehend: Versuchen Sie es noch einmal. Wenn es jedes Mal passiert, sperrt Sie vielleicht die Website oder ein Netz auf dem Weg aus. Versuchen Sie es dann aus einem anderen Netz."
+    },
+    "tls_failed": {
+      "title": "Eine sichere Verbindung zur Website kam nicht zustande",
+      "action": "Die Website und Maruvan haben keine gemeinsame Verschlüsselung gefunden. Vielleicht unterstützt die Website nur alte Versionen von TLS."
+    },
     "tls_error": {
       "title": "Das Zertifikat der Website ist ungültig",
       "action": "Maruvan kann nicht sicher sein, dass das die echte Website ist. Wenn Sie den Grund kennen, etwa ein abgelaufenes Zertifikat, können Sie ohne die Prüfung speichern. Das wird im Projekt vermerkt."
