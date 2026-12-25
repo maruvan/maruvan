@@ -89,10 +89,10 @@ def test_fr_tool_03_nothing_is_installed_without_a_yes(tmp_path: Path, fake_uv: 
     document = json.loads(result.stdout)
     assert (
         "run again with --yes" in document["message"]
-        and "wparc 1.0.10 (~5 MB)" in document["message"]
+        and "wparc 1.0.10 (~20 MB)" in document["message"]
     )
     [plan] = document["plans"]
-    assert plan["version"] == "1.0.10" and plan["size"] == "~5 MB" and not plan["installed"]
+    assert plan["version"] == "1.0.10" and plan["size"] == "~20 MB" and not plan["installed"]
     assert plan["path"] == str(tmp_path / "tools" / "wparc" / "1.0.10")
     assert calls(fake_uv) == [] and not (tmp_path / "tools").exists()
 

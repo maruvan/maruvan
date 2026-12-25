@@ -28,6 +28,8 @@ Fixes for sites that drop connections and for WordPress sites that a capture nev
   does not look like a hang.
 - The version of a tool installed with `setup.py install` (an `.egg-info` folder) is read: an
   unsupported wparc 1.0.5 passed as a tool of unknown version.
+- `maruvan tools install` names the real size of wparc and ydiskarc before it asks: about 20 MB
+  each, not 5 MB.
 - A site that drops the connection inside the TLS handshake is no longer reported as a site with
   an invalid certificate (FR-DET-08). The interface, `maruvan detect` and the MCP tools say that the
   connection broke off and to try again, and offer to go on without the certificate check only for a

@@ -37,7 +37,7 @@ WPARC = ToolSpec(
         "maruvan tools install wparc, or uv tool install wparc==1.0.10 "
         "(or pipx install wparc==1.0.10)"
     ),
-    install_size="~5 MB",
+    install_size="~20 MB",
 )
 
 YDISKARC = ToolSpec(
@@ -53,7 +53,7 @@ YDISKARC = ToolSpec(
         "maruvan tools install ydiskarc, or uv tool install ydiskarc==1.1.0 --with tqdm "
         "(or pipx install ydiskarc==1.1.0 and pipx inject ydiskarc tqdm)"
     ),
-    install_size="~5 MB",
+    install_size="~20 MB",
     # ydiskarc 1.1.0 imports tqdm in every command that downloads and does not declare it
     also_install=("tqdm",),
 )
