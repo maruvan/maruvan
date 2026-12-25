@@ -294,13 +294,11 @@ erDiagram
 |---|---|
 | `collections` | id, slug, title, description, settings_json, created_at |
 | `projects` | id, collection_id, name, title, description, tags, language, operator, rights, input_url, canonical_url, resource_type, scope, platform, descriptor_json, strategy_id, options_json, credential_refs, llm_policy, file_path, file_sha256, synced_from_sha256, status, created_at, updated_at, last_capture_at |
-| `captures` | id, project_id, job_id, status (`complete`, `partial`, `failed`), strategy_id, strategy_version, tool_versions_json, parent_capture_id, started_at, finished_at, stats_json, coverage_json, package_path, manifest_sha256 |
+| `captures` | id, project_id, job_id, status (`complete`, `partial`, `failed`), strategy_id, strategy_version, tool_versions_json, parent_capture_id, started_at, finished_at, stats_json, coverage_json, changes_json, package_path, manifest_sha256 |
 | `artifacts` | id, capture_id, role (`warc`, `cdxj`, `pages`, `raw`, `file`, `normalized`, `screenshot`, `pdf`, `log`), path, bytes, sha256, mime, meta_json |
 | `jobs` | id, kind (`detect`, `capture`, `normalize`, `export`, `import`, `verify`, `reindex`), project_id, state, priority, progress_json, checkpoint_ref, attempts, error_json, lease_owner, lease_expires_at, created_at, started_at, finished_at |
 | `job_events` | id, job_id, ts, level, type, payload_json |
 | `integrity_checks` | capture_id, package_path, checked_at, valid, files, bytes, problems, problems_json: последняя проверка снимка (FR-STO-16) |
-| `entities` | id, project_id, kind, native_id, parent_id, url, author_entity_id, created_at, edited_at, title, text, first_seen_capture_id, last_seen_capture_id, deleted_detected_at, content_hash |
-| `entity_versions` | entity_id, capture_id, content_hash, data_json, raw_ref_json |
 | `schedules` | id, project_id, rule (интервал или cron), mode (`full`, `incremental`), next_run_at, enabled, catch_up |
 | `credentials` | id, kind, provider, label, secret_ref, scope_json, created_at, last_used_at, status |
 | `rules` | id, scope (`global`, `collection`), match_json, strategy_id, options_json, priority |
@@ -308,6 +306,11 @@ erDiagram
 | `llm_results` | id, project_id, task, target, provider, model, prompt_version, input_hash, output_ref, tokens_in, tokens_out, cost_estimate, created_at |
 | `audit_log` | id, ts, actor, action, target, details_json |
 | `users`, `roles` | Только серверный режим, релиз 1.0 |
+
+Сущностей и их версий в каталоге нет. История проекта — отдельный производный файл
+`history/<project_id>.sqlite` (0.5): объекты по тройке (`project_id`, `kind`, `native_id`), события `new`,
+`changed`, `gone`, `returned` со снимком и `revision`. Его строят по пакетам ядро после каждого снимка
+и `maruvan reindex`. В каталоге от него только счётчики снимка `changes_json` ([ADR-0049](adr/0049-versions-and-deletions.md)).
 
 Идентификаторы — ULID с префиксом типа: `prj_…`, `cap_…`, `ent_…`, `job_…`, `ann_…`.
 
@@ -340,11 +343,13 @@ erDiagram
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
 | FR-VER-01 | Каждый запуск стратегии создаёт новый снимок. Предыдущие снимки не изменяются | M | 0.1 |
-| FR-VER-02 | Инкрементальный снимок хранит только новые и изменённые данные и ссылается на родительский снимок (`parent_capture_id`). Просмотр проекта объединяет цепочку снимков | S | 0.5 |
-| FR-VER-03 | Если `content_hash` сущности изменился, создаётся новая запись `entity_versions` | S | 0.5 |
-| FR-VER-04 | Стратегия должна сообщать о покрытии (`coverage`): какие диапазоны или идентификаторы проверены в этом запуске. Без этого «не проверено» нельзя отличить от «удалено» | S | 0.5 |
-| FR-VER-05 | Сущность помечается удалённой (`deleted_detected_at`), только если она входит в проверенное покрытие и источник подтвердил её отсутствие | S | 0.5 |
+| FR-VER-02 | Инкрементальный снимок (`mode: incremental` в манифесте) хранит только новые и изменённые данные и ссылается на родительский снимок (`parent_capture_id`). Неизменное отмечено строкой `same`, его содержимое — в последнем более раннем снимке, где оно есть. Просмотр проекта объединяет цепочку снимков ([ADR-0049](adr/0049-versions-and-deletions.md)) | S | 0.5 |
+| FR-VER-03 | Новая версия сущности появляется, когда изменилось то, что видит читатель (`revision`: заголовок, текст, вложения, SHA-256 файла), а не только `content_hash`. Токены форм, счётчики, просмотры и реакции версий не дают. Версии хранит история проекта ([ADR-0049](adr/0049-versions-and-deletions.md)) | S | 0.5 |
+| FR-VER-04 | Стратегия сообщает о покрытии (`coverage`), что проверено в этом запуске: области — в `coverage.checked` манифеста, отдельные объекты, которые источник назвал, а снимок не сохранил, — в `normalized/checked.jsonl.gz` с состоянием `same`, `present` или `gone`. Без этого «не проверено» нельзя отличить от «удалено». `coverage.complete` для этого не годится ([ADR-0049](adr/0049-versions-and-deletions.md)) | S | 0.5 |
+| FR-VER-05 | Сущность считается удалённой (`deleted_detected_at`), только если источник подтвердил её отсутствие: ответил 404, 410 или пустым сообщением либо не показал её в проверенной области той же стратегии с тем же доступом. Ошибки, закрытый доступ, лимиты, фильтры проекта и пропавшая ссылка удаления не доказывают. Вывод вычисляет ядро по снимкам, пакеты не меняются ([ADR-0049](adr/0049-versions-and-deletions.md)) | S | 0.5 |
 | FR-VER-06 | Пользователь видит состояние проекта на любую дату снимка и историю изменений каждой сущности | S | 0.5 |
+| FR-VER-07 | Массовое исчезновение (за один снимок не меньше 20 объектов и больше половины известных) отмечается «не подтверждено» и считается удалением, когда его подтвердит следующий снимок ([ADR-0049](adr/0049-versions-and-deletions.md)) | S | 0.5 |
+| FR-VER-08 | Снимок, на который опираются инкрементальные снимки, удаляется только вместе с ними: `captures delete` называет их и отказывает без явного согласия. Политика хранения (FR-SCH-06) такие снимки не удаляет ([ADR-0049](adr/0049-versions-and-deletions.md)) | S | 0.5 |
 
 ### 5.5. Проект архивации
 
@@ -668,6 +673,7 @@ stateDiagram-v2
 ├── backups/                         # резервные копии каталога
 ├── search/                          # поисковый индекс (перестраиваемый)
 ├── normalized/<capture-id>/         # сущности, построенные заново (FR-ENT-03, 0.2)
+├── history/<project-id>.sqlite      # версии и удаления (FR-VER-03, FR-VER-05, 0.5; перестраиваемый)
 ├── collections/
 │   └── <collection-slug>/
 │       ├── collection.yaml
@@ -1466,6 +1472,12 @@ Maruvan может использовать большие языковые мо
 | AC-22 | Установщик десктопа | На чистых Windows 11, macOS 14 и Ubuntu 24.04 установщик ставит приложение без Docker и системного Python. Первый запуск до интерфейса — не дольше 10 с | 0.7 |
 | AC-14 | Юзабилити интерфейса | 5 участников-неспециалистов выполняют С1–С4 без подсказок. Успешно ≥ 80% задач, SUS ≥ 70 | 0.7 |
 | AC-15 | Локализация интерфейса | Все строки интерфейса есть на ru и en, с 0.4 — на всех языках FR-UI-06, автоматическая проверка проходит | 0.3 |
+| AC-24 | Версии и удаления | В тестовых источниках (сайт, корзина S3, папка FTP, WordPress, канал Telegram, вики) между снимками объекты добавлены, изменены, удалены и возвращены. Другие объекты закрыты (403), отвечают 500, больше лимита, потеряли ссылку, а папка не читается. Отмечены ровно добавленные, изменённые, удалённые и возвращённые; ложных удалений — 0. Новый токен формы, просмотры и повтор без изменений новых версий не дают. Массовое исчезновение отмечено «не подтверждено» до следующего снимка. История с первым снимком версии 0.4 строится, после `maruvan reindex` она та же | 0.5 |
+| AC-25 | Инкрементальная цепочка | После полного и трёх инкрементальных снимков состояние проекта на дату каждого равно полному снимку, сделанному в тот же момент: те же сущности, версии и содержимое. Содержимое неизменных объектов повторно не загружается. Удаление снимка, на который опираются другие, без согласия отклонено, и зависимые снимки названы. Без родительского снимка остальные открываются, а у недоступного содержимого указан его снимок | 0.5 |
+| AC-26 | Расписание | С подменёнными часами `maruvan worker` и `maruvan schedule tick` запускают проект в срок и только в заданном окне. Запуски, пропущенные при выключенном компьютере, выполнены один раз. Снимки одного проекта не идут одновременно. Результат равен `maruvan run` | 0.5 |
+| AC-27 | Сравнение снимков | `maruvan captures diff` и интерфейс дают одинаковые списки нового, изменённого и удалённого для сайта, папки с файлами, записей CMS и ленты, и они совпадают с изменениями тестового источника. Из списка открывается объект и его прежняя версия, у страницы виден diff текста. Тест проходит этот путь в браузере без окна | 0.5 |
+| AC-28 | Дедупликация между снимками | Повторный полный снимок папки с 1 ГБ неизменных файлов занимает не больше 5% дополнительного места на файловой системе с жёсткими ссылками или reflink. На файловой системе без них файлы копируются. Оба пакета проходят `maruvan verify` и bagit-python, удаление одного не вредит другому | 0.5 |
+| AC-29 | Настройки проекта в интерфейсе | Правка в форме и правка текста `project.yaml` дают один и тот же файл, комментарии и порядок ключей сохранены. Файл с ошибкой не записывается, место ошибки названо. Проект, созданный из шаблона «Telegram-канал ежедневно», проходит проверку и запускается по расписанию | 0.5 |
 
 ## 20. Этапы разработки
 
@@ -1478,7 +1490,7 @@ Maruvan может использовать большие языковые мо
 | **4. Релиз 0.2 — агенты и архив** | MCP-сервер, плагин Claude Code, скилл v1, `maruvan cite`. Каталог, очередь и воркеры, `reindex`, поиск. Хранилище секретов ОС, cookies входа, установка внешних инструментов. Корзина, перенос и проверка хранилища, импорт пакетов. Нормализаторы, версии и разрешения плагинов, пауза и лимиты заданий ([ADR-0022](adr/0022-release-0-1-scope.md), [ADR-0023](adr/0023-release-0-1-known-limits.md)). Сценарий «сохранить источники» (FR-AGT-09) перешёл в 0.3 | **Релиз 0.2**: приёмка AC-04, AC-18, AC-19, AC-20 |
 | **5. Релиз 0.3 — интерфейс: сохранить и посмотреть** | `maruvan serve` на своём компьютере и страница в браузере: ссылка, карточка выбора, задания, библиотека, проект. Воспроизведение сайтов через ReplayWeb.page, остальное — статический HTML-просмотр. `maruvan view`. Интерфейс на ru и en ([ADR-0037](adr/0037-smaller-releases.md)) | Релиз 0.3: приёмка AC-15, AC-21, AC-23 |
 | **6. Релиз 0.4 — просмотр и поиск** | Просмотрщики лент, файлов и записей CMS, инспектор пакета. Поиск по тексту страниц и PDF, фасеты, поиск в интерфейсе | Релиз 0.4 |
-| **7. Релиз 0.5 — мониторинг** | Расписание, инкрементальные снимки, версии сущностей, удаления, сравнение снимков, дедупликация, шаблоны проектов, настройки проекта в интерфейсе | Релиз 0.5 |
+| **7. Релиз 0.5 — мониторинг** | Расписание, инкрементальные снимки, версии сущностей, удаления, сравнение снимков, дедупликация, шаблоны проектов, настройки проекта в интерфейсе ([ADR-0037](adr/0037-smaller-releases.md), [ADR-0049](adr/0049-versions-and-deletions.md)) | Релиз 0.5: приёмка AC-24…AC-29 |
 | **8. Релиз 0.6 — новые источники** | Браузерный обход и Browsertrix, профили CMS, `cms.wordpress.hybrid`, видео через yt-dlp, RSS, импорт WARC/WACZ, Telegram Desktop, wparc и ydiskarc. Пакетный режим в интерфейсе. Эталонный набор ссылок (AC-02) | Релиз 0.6 |
 | **9. Релиз 0.7 — десктоп** | Electron, установщики, подпись, автообновление, трей и уведомления, мастер первого запуска, настройки и правила выбора в интерфейсе. Docker-образ, CI на трёх ОС, сообщения CLI на русском | Релиз 0.7: приёмка AC-14, AC-22 |
 | **10. Релиз 0.8 — LLM** | Функции раздела 17 с ключом пользователя | Релиз 0.8 |
@@ -1777,6 +1789,21 @@ class JobContext(Protocol):
 }
 ```
 
+С 0.5 — версия манифеста 1.2: `mode` (`full` или `incremental`) и проверенные области в `coverage`
+(FR-VER-04, [ADR-0049](adr/0049-versions-and-deletions.md)):
+
+```json
+"mode": "incremental",
+"parent_capture_id": "cap_01JDX…",
+"coverage": {
+  "complete": true,
+  "checked": [
+    {"kinds": ["file", "folder"], "of": "public/", "by": "listing", "except": ["public/data/2023/"]},
+    {"kinds": ["message"], "of": "examplechannel", "by": "range", "from": 4611, "to": 4711}
+  ]
+}
+```
+
 ### Г. Нормализованная сущность
 
 ```json
@@ -1808,6 +1835,10 @@ class JobContext(Protocol):
   "content_hash": "sha256:…"
 }
 ```
+
+Поля `first_seen_capture_id`, `last_seen_capture_id` и `deleted_detected_at` в пакете говорят только
+о нём самом: `deleted_detected_at` там всегда `null`. По всем снимкам проекта их вычисляет история
+(0.5, [ADR-0049](adr/0049-versions-and-deletions.md)).
 
 У сущностей вида `file` и `media` заполнено поле `file`:
 
