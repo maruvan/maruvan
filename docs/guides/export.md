@@ -26,7 +26,7 @@ maruvan view example-news
 
 A saved website opens as a site in ReplayWeb.page: links lead to the saved pages, and the
 **Pages** button lists all of them, with a search by address and title, and with small pictures of
-the pages when a browser recorded them (planned, 0.4). A link to `https` opens
+the pages when a browser recorded them (since 0.4). A link to `https` opens
 the page saved under `http` when only that one is in the capture, and the other way round; "Page
 Not Found" means that the capture has neither. A link to a frame of the site, such as from a
 table of contents to the text beside it, opens in that frame; a link to a new window, also one

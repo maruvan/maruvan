@@ -261,7 +261,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 `last_seen_capture_id` и `content_hash`. URL в сущностях проходят через
 `maruvan_core.warc.mask_url`.
 
-**Запланировано (0.4):** у файла, который есть только в записи WARC, `file` равно `null`. Поиск и просмотрщик
+С версии 0.4 у файла, который есть только в записи WARC, `file` равно `null`. Поиск и просмотрщик
 файлов читают его оттуда, если `kind` — `file`, `raw_ref` называет файл WARC и запись (`offset:N` или
 `WARC-Record-ID`), а `content_hash` — это `sha256:` и SHA-256 записанного тела.
 

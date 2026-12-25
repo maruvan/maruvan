@@ -1,6 +1,6 @@
 [project]
 name = "maruvan"
-version = "0.4.0.dev0"
+version = "0.4.0"
 description = "Maruvan command line tool: archive websites, channels, cloud folders and other resources"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -39,17 +39,17 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "maruvan-core==0.4.0.dev0",
-    "maruvan-strategies==0.4.0.dev0",
+    "maruvan-core==0.4.0",
+    "maruvan-strategies==0.4.0",
     "typer>=0.12",
     "click>=8.4",
 ]
 
 [project.optional-dependencies]
-browser = ["maruvan-strategies[browser]==0.4.0.dev0"]
-telegram = ["maruvan-strategies[telegram]==0.4.0.dev0"]
+browser = ["maruvan-strategies[browser]==0.4.0"]
+telegram = ["maruvan-strategies[telegram]==0.4.0"]
 mcp = ["mcp>=2.3,<3", "anyio>=4.9", "uvicorn>=0.31.1"]
-view = ["maruvan-replay==0.4.0.dev0"]
+view = ["maruvan-replay==0.4.0"]
 
 [project.scripts]
 maruvan = "maruvan_cli.app:main"

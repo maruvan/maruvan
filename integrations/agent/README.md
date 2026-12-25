@@ -61,7 +61,7 @@ uv run python scripts/build_skill_archive.py
   `uv run python scripts/sync_plugin_skill.py`, а `tests/test_claude_plugin.py` падает,
   если копия отстала.
 
-Плагину нужен Maruvan 0.3 с дополнением `mcp` на `PATH`; сервер запускается как
+Плагину нужен Maruvan 0.4 с дополнением `mcp` на `PATH`; сервер запускается как
 `maruvan mcp --require-elicitation`. Плагин из рабочей копии пробуют так: `uv sync`, затем `. .venv/bin/activate`,
 чтобы первым на `PATH` был `maruvan` рабочей копии, и в той же оболочке
 `claude --plugin-dir integrations/agent/plugin`.

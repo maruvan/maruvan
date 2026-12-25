@@ -41,9 +41,9 @@ Every command accepts `--json`. The main documents:
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (personal data warnings) |
 | `maruvan view TARGET --json` | One line when the view is ready: `url`, `capture`, `mode` (`replay` or `static`), `opened`, `pid`. The command then runs until SIGINT or SIGTERM |
 | `maruvan serve --json` | One line when the server is ready: `url`, `storage`, `opened`, `pid`. The command then runs until SIGINT or SIGTERM. Its API is internal until 1.0 and may change in any version |
-| `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet`, `page` and more), `next_cursor`, `index`; with `--facets` (planned, 0.4) `facets`: per name `total` and `values` (`value`, `count`) |
+| `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet`, `page` and more), `next_cursor`, `index`; with `--facets` (since 0.4) `facets`: per name `total` and `values` (`value`, `count`) |
 | `maruvan annotations list --json` | `annotations`: `id`, `target`, `text`, `tags`, `author`, `created_at`, `updated_at`, `in_storage`. The file of `annotations export` follows the schema `annotations` |
-| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors`, `documents` (planned, 0.4) |
+| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors`, `documents` (since 0.4) |
 | `maruvan tools status --json` | External tools with their status, version and the strategies that use them |
 
 With `--json`, `maruvan run` keeps stderr quiet unless `--progress` or `--debug` is given.

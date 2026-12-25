@@ -1117,7 +1117,7 @@ wheels = [
 
 [[package]]
 name = "maruvan"
-version = "0.4.0.dev0"
+version = "0.4.0"
 source = { editable = "packages/maruvan-cli" }
 dependencies = [
     { name = "click" },
@@ -1159,7 +1159,7 @@ provides-extras = ["browser", "telegram", "mcp", "view"]
 
 [[package]]
 name = "maruvan-core"
-version = "0.4.0.dev0"
+version = "0.4.0"
 source = { editable = "packages/maruvan-core" }
 dependencies = [
     { name = "alembic" },
@@ -1200,17 +1200,17 @@ requires-dist = [
 
 [[package]]
 name = "maruvan-replay"
-version = "0.4.0.dev0"
+version = "0.4.0"
 source = { editable = "packages/maruvan-replay" }
 
 [[package]]
 name = "maruvan-schemas"
-version = "0.4.0.dev0"
+version = "0.4.0"
 source = { editable = "schemas" }
 
 [[package]]
 name = "maruvan-strategies"
-version = "0.4.0.dev0"
+version = "0.4.0"
 source = { editable = "packages/maruvan-strategies" }
 dependencies = [
     { name = "maruvan-core" },

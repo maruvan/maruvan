@@ -255,7 +255,7 @@ where in the source layer the entity comes from), `first_seen_capture_id`,
 `last_seen_capture_id` and `content_hash`. URLs in entities go through
 `maruvan_core.warc.mask_url`.
 
-**Planned (0.4):** a file that is only in a WARC record has `file: null`. The search and the file viewer
+Since 0.4, a file that is only in a WARC record has `file: null`. The search and the file viewer
 read it from there when `kind` is `file`, `raw_ref` names the WARC file and the record (`offset:N` or a
 `WARC-Record-ID`), and `content_hash` is `sha256:` with the SHA-256 of the recorded body.
 

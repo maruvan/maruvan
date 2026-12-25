@@ -8,11 +8,12 @@ line and AI agents first, the graphical interface later, one finished subject pe
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-24, release `0.3.0`.
+Last updated: 2026-12-25, release `0.4.0`.
 
 ## Built so far
 
-Release 0.3.0 (2026-12-24, see the [changelog](../CHANGELOG.md)). What it added is under
+Release 0.4.0 (2026-12-25, see the [changelog](../CHANGELOG.md)). What it added is under
+[0.4](#04--viewers-and-search), what 0.3 added under
 [0.3](#03--an-interface-to-save-and-view), what 0.2 added under
 [0.2](#02--agents-and-the-archive); this is what the 0.1 releases brought:
 
@@ -207,27 +208,29 @@ order after 0.4 may change.
 
 ## 0.4 — viewers and search
 
+Released as 0.4.0 on 2026-12-25.
+
 - **A channel as a feed**, in the interface: messages from any date, albums, comments, search
-  and filters, a gallery. Done, not released yet; see
+  and filters, a gallery. See
   [Read a channel](guides/interface.md#read-a-channel).
 - **A folder as a file manager**: a tree, a list and tiles, previews of pictures, PDF, text,
-  Markdown and tables, checksums. Done, not released yet; see
+  Markdown and tables, checksums. See
   [Look through files](guides/interface.md#look-through-files).
 - **A WordPress site as posts and pages**: filters by category, tag, author and date, search, comments,
-  links that stay inside the capture, a media library. Done, not released yet; see
+  links that stay inside the capture, a media library. See
   [Read a blog](guides/interface.md#read-a-blog).
 - **The files of a capture**: everything in the package with its checksums, the job log, and the
-  records of the WARC files with their headers and contents. Done, not released yet; see
+  records of the WARC files with their headers and contents. See
   [See what is on the disk](guides/interface.md#see-what-is-on-the-disk).
 - **Search in everything**, in the interface: filters with counts, the fields `author:`, `site:` and
-  `type:`, results that open at their place, **Ctrl/Cmd+K** to add or find. Done, not released yet;
-  see [Search in everything](guides/interface.md#search-in-everything).
+  `type:`, results that open at their place, **Ctrl/Cmd+K** to add or find.
+  See [Search in everything](guides/interface.md#search-in-everything).
 - **Search in the text of documents**: saved PDF, DOCX, ODT, TXT and Markdown files, those of websites
-  included, with the page of a PDF. Done, not released yet; see [Text of documents](reference/cli.md#text-of-documents).
-- **The interface in Armenian, French and German**, next to English and Russian. Done, not released
-  yet; see [Language, theme and keyboard](guides/interface.md#language-theme-and-keyboard).
+  included, with the page of a PDF. See [Text of documents](reference/cli.md#text-of-documents).
+- **The interface in Armenian, French and German**, next to English and Russian. See
+  [Language, theme and keyboard](guides/interface.md#language-theme-and-keyboard).
 - Small pictures of the pages in the list of a browser recording, and the size of what a cancel
-  throws away. Done, not released yet.
+  throws away.
 
 ## 0.5 — monitoring
 

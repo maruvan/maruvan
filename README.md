@@ -29,8 +29,9 @@ maruvan run project.yaml
 
 > **Status: early development.** The `maruvan` command line tool works today with
 > 18 built-in strategies, and so does the agent skill. The MCP server and the Claude Code
-> plugin came with 0.2, the interface in the browser with 0.3. See
-> the [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
+> plugin came with 0.2, the interface in the browser with 0.3, its viewers and the search in
+> documents with 0.4. See the [roadmap](docs/roadmap.md). Formats and options may still change
+> before 1.0.
 
 ![The Save screen: a link to a wiki is recognized as MediaWiki, and two ways to save it are offered with their pros, cons and estimates; the API is recommended](docs/images/interface-save.png)
 
@@ -137,13 +138,21 @@ address and IP family, and random jitter between requests.
 
 `maruvan serve` (since 0.3) opens a page on your own computer: paste a link, choose how to
 save it, follow the capture and open it without a network. It works with the same projects and
-the same storage as the commands, in English and Russian (from 0.4 also in Armenian, French
-and German), from the keyboard too, and asks nothing of other hosts. See
+the same storage as the commands, in English, Russian and, since 0.4, Armenian, French
+and German, from the keyboard too, and asks nothing of other hosts.
+
+Since 0.4 a Telegram channel opens as a feed, a folder as a file manager and a WordPress site
+as its posts and pages. One search looks through everything that is saved, the text of PDF,
+DOCX and ODT files included, and opens a result at its place. See
 [The interface in the browser](docs/guides/interface.md).
 
 ![The page of a project: a saved website is open inside the interface, with its captures and details in the other tabs](docs/images/interface-capture.png)
 
 *A saved website, opened from the archive without a network.*
+
+![The Search screen: the word lamp is found in a PDF with its page, in a blog post and in messages of a channel; on the left are the numbers of results by kind, type of file, project and platform](docs/images/interface-search.png)
+
+*One search over everything that is saved: a PDF, a blog, a channel.*
 
 ### Export and offline view
 
