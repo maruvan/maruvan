@@ -87,6 +87,7 @@ from maruvan_core.describe import describe as build_describe
 from maruvan_core.describe import tools_info
 from maruvan_core.detect import (
     AVAILABILITY_HINTS,
+    CONNECTION_LOST_HINT,
     DETECT_CONCURRENCY,
     DETECT_PER_HOST,
     PROXY_FAILED_HINT,
@@ -693,6 +694,8 @@ def _print_detection(result: dict[str, Any]) -> None:
     if result.get("proxy"):
         typer.echo("  detected through the proxy")
     hint = AVAILABILITY_HINTS.get(result["availability"])
+    if result.get("connection_lost"):
+        hint = CONNECTION_LOST_HINT
     problem = result.get("tls_problem")
     if result.get("tls_verify") is False:
         typer.echo(

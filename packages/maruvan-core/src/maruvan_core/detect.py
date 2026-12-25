@@ -14,7 +14,14 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import USER_AGENT
 from .events import utc_now
-from .http import Fetched, Head, HttpSession, certificate_problem, retry_after
+from .http import (
+    Fetched,
+    Head,
+    HttpSession,
+    certificate_problem,
+    connection_broke,
+    retry_after,
+)
 from .ids import new_id
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .plugin_api import Detector, ResourceCandidate, Strategy, Text, localized, points_of
@@ -336,7 +343,7 @@ async def _detect(
     web = urlsplit(normalized).scheme in WEB_SCHEMES
     tls: dict[str, Any] = {}
     if web:
-        availability, final_url, problem = await _availability(ctx, normalized)
+        availability, final_url, problem, lost = await _availability(ctx, normalized)
         if problem:
             tls["tls_problem"] = problem
         if problem and not tls_verify:
@@ -344,8 +351,10 @@ async def _detect(
             # the site gets no more of them; the time starts again, as a slow handshake may
             # have used it up (FR-DET-03)
             ctx = ProbeContext(sessions.unverified, requests=ctx.requests, pacer=sessions.pacer)
-            availability, final_url, _ = await _availability(ctx, normalized)
+            availability, final_url, _, lost = await _availability(ctx, normalized)
             tls["tls_verify"] = False
+        if lost:
+            tls["connection_lost"] = True
     else:
         # other protocols (FTP) are probed by their own detectors, not over HTTP
         availability, final_url = "available", None
@@ -500,30 +509,34 @@ def detect_many_sync(values: Sequence[str], **kwargs: Any) -> list[dict[str, Any
     return asyncio.run(detect_many(values, **kwargs))
 
 
-async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None, str | None]:
-    """Availability, the final URL, and why the certificate failed the check if it did."""
+async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None, str | None, bool]:
+    """Availability, the final URL, why the certificate failed the check if it did, and
+    whether the site dropped the connection, also when it was asked again (FR-DET-08)."""
     try:
         response = await ctx.get(url)
     except HostBusy:
-        return "blocked", None, None  # it answered 429 or 503 to an earlier link
+        return "blocked", None, None, False  # it answered 429 or 503 to an earlier link
     except ProbeBudgetExceeded:
-        return "available", None, None
+        return "available", None, None, False
     except Exception as exc:  # the HTTP layer wraps transport errors (Unreachable)
-        if _tls_failure(exc):
-            return "tls_error", None, certificate_problem(exc)
-        return "unreachable", None, None
+        problem = certificate_problem(exc)
+        if problem is None and connection_broke(exc):
+            return "unreachable", None, None, True
+        if problem is not None or _tls_failure(exc):
+            return "tls_error", None, problem, False
+        return "unreachable", None, None, False
     if response.status in (404,):
-        return "not_found", response.url, None
+        return "not_found", response.url, None, False
     if response.status == 410:
-        return "gone", response.url, None
+        return "gone", response.url, None, False
     # 402: some bot checks answer so; 429: rate limited
     if response.status in (401, 402, 403, 429, 451):
-        return "blocked", response.url, None
+        return "blocked", response.url, None, False
     if response.status >= 500:
-        return "unreachable", response.url, None
+        return "unreachable", response.url, None, False
     if response.redirects:
-        return "redirected", response.url, None
-    return "available", response.url, None
+        return "redirected", response.url, None, False
+    return "available", response.url, None, False
 
 
 AVAILABILITY_HINTS = {
@@ -539,6 +552,11 @@ AVAILABILITY_HINTS = {
     ),
 }
 """Explanations of availability values for people (FR-DET-08)."""
+CONNECTION_LOST_HINT = (
+    "the connection broke off before the site answered, twice in a row: this is often "
+    "temporary, so try again"
+)
+"""What to say about ``connection_lost`` in place of the hint of ``unreachable`` (FR-DET-08)."""
 TLS_VERIFY_HINT = (
     "to save the site anyway, detect it again with --no-tls-verify: its project then turns "
     "the certificate check off (network.tls_verify: false, recorded in the manifest)"
@@ -555,6 +573,8 @@ PROXY_FAILED_HINT = (
 
 
 def _tls_failure(exc: BaseException) -> bool:
+    """TLS failed. The messages of Maruvan name the URL, so only the mark of OpenSSL counts in
+    a text: ``ssl.example.org`` that does not resolve is not a TLS error."""
     seen: set[int] = set()
     pending: list[BaseException] = [exc]
     while pending:
@@ -562,8 +582,9 @@ def _tls_failure(exc: BaseException) -> bool:
         if id(current) in seen:
             continue
         seen.add(id(current))
-        text = str(current).lower()
-        if isinstance(current, ssl.SSLError) or "ssl" in text or "certificate" in text:
+        # a handshake that waits for the other side raises these two: not failures
+        waits = isinstance(current, ssl.SSLWantReadError | ssl.SSLWantWriteError)
+        if (isinstance(current, ssl.SSLError) and not waits) or "[ssl:" in str(current).lower():
             return True
         if isinstance(current, BaseExceptionGroup):
             pending.extend(current.exceptions)

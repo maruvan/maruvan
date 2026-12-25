@@ -155,6 +155,8 @@ def choose(
                 f"{detection['normalized_url']} is not one page but a whole "
                 f"{whole['scope']} ({whole['resource_type']}): save it as a project of its own"
             )
+        if detection.get("connection_lost"):
+            message += ": the connection to the site broke off; try again"
         problem = detection.get("tls_problem")
         if problem and detection.get("tls_verify") is not False:
             message += (

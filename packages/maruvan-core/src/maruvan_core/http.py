@@ -1177,6 +1177,36 @@ def untrusted_certificate(exc: BaseException) -> bool:
     return certificate_problem(exc) is not None
 
 
+def connection_broke(exc: BaseException) -> bool:
+    """The other side dropped the connection: a reset, or its end inside the TLS handshake.
+
+    Nothing is known about the certificate then, and the next request may go through.
+    """
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(
+            current,
+            ConnectionResetError
+            | ConnectionAbortedError
+            | BrokenPipeError
+            | ssl.SSLEOFError
+            | ssl.SSLZeroReturnError,
+        ):
+            return True
+        # OpenSSL 3 gives some of these ends as a plain SSLError with this reason
+        if isinstance(current, ssl.SSLError) and "UNEXPECTED_EOF_WHILE_READING" in str(current):
+            return True
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        pending.extend(e for e in (current.__cause__, current.__context__) if e is not None)
+    return False
+
+
 def certificate_hint(problem: str) -> str:
     """The end of an error message for a certificate that failed the check (FR-NET-03)."""
     return (

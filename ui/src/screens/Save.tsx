@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { call, failureOf } from "../api/client.ts";
 import { useDetect, useDetection, useJobs, useProjects, useStatus } from "../api/queries.ts";
-import type { Detection } from "../api/schema.ts";
+import type { Detection, DetectionResult } from "../api/schema.ts";
 import { Button, Problem, Title } from "../components/basic.tsx";
 import { JobCard } from "../components/jobs.tsx";
 import { ProjectTable } from "../components/projects.tsx";
@@ -125,6 +125,14 @@ function Running({ detection }: { detection: Detection }) {
 
 const REASONS = ["not_found", "gone", "blocked", "unreachable", "tls_error"] as const;
 
+/** Why there is nothing to save. Only a certificate that failed the check is `tls_error` here: a
+ * connection that broke off says nothing about it, and going on without the check would not help. */
+function reasonOf(result: DetectionResult) {
+  if (result.connection_lost) return "connection_lost";
+  if (result.availability === "tls_error" && !result.tls_problem) return "tls_failed";
+  return REASONS.find((one) => one === result.availability) ?? "none";
+}
+
 function Found({
   detection,
   onWithoutCheck,
@@ -141,7 +149,7 @@ function Found({
     // the key: another detection starts with fresh fields
     return <Choice key={detection.detection_id} detection={detection} onOther={onOther} />;
   }
-  const reason = REASONS.find((one) => one === result.availability) ?? "none";
+  const reason = reasonOf(result);
   return (
     <div className="note bad" role="alert">
       <strong>{t(`unavailable.${reason}.title`)}</strong>

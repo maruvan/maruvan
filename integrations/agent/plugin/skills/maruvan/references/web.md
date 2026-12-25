@@ -45,8 +45,12 @@ ones worth saving.
   `network.tls_verify: false`. Validation and the dry run warn about it: pass the warning on
   in the plan.
 - For a site of a private CA (a corporate network), offer `network.ca_bundle` instead.
-- A TLS error without `tls_problem` is a broken handshake, not a certificate problem: the
-  flag does not help. Report it.
+- A TLS error without `tls_problem` is not a certificate problem (the site may support only
+  old versions of TLS): the flag does not help. Report it.
+- `connection_lost: true` with `unreachable` means that the site dropped the connection twice.
+  It says nothing about the certificate, so never offer `--no-tls-verify` for it. Detect the
+  link once more a little later; if it is dropped again, tell the user and offer to try later
+  or from another network.
 
 ## Sites that block the network
 

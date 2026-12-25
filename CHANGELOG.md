@@ -18,6 +18,14 @@ with one version.
   does not look like a hang.
 - The version of a tool installed with `setup.py install` (an `.egg-info` folder) is read: an
   unsupported wparc 1.0.5 passed as a tool of unknown version.
+- A site that drops the connection inside the TLS handshake is no longer reported as a site with
+  an invalid certificate (FR-DET-08). The interface, `maruvan detect` and the MCP tools say that the
+  connection broke off and to try again, and offer to go on without the certificate check only for a
+  certificate that failed it. The detection result has the new optional field `connection_lost`,
+  and its availability is then `unreachable`. A TLS failure of another kind, such as a site that supports
+  only old versions of TLS, has a message of its own in the interface.
+- A site with `ssl` or `certificate` in its address that cannot be reached, and one that does not
+  answer the TLS handshake in time, are `unreachable`, not `tls_error`.
 
 ## [0.4.0] - 2026-12-25
 

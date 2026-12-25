@@ -19,6 +19,10 @@
       "type": "string",
       "description": "Why the server certificate failed the check, in the words of OpenSSL, such as 'certificate has expired' (FR-DET-08)."
     },
+    "connection_lost": {
+      "const": true,
+      "description": "Present when the site dropped the connection before it answered (a reset, or its end inside the TLS handshake), also when it was asked again; availability is then 'unreachable'. Often temporary: detect the link again. It says nothing about the certificate (FR-DET-08)."
+    },
     "tls_verify": {
       "const": false,
       "description": "Present when the certificate failed the check and detection went on without it, as asked (--no-tls-verify); a project drafted from this result sets network.tls_verify: false (FR-NET-03)."
