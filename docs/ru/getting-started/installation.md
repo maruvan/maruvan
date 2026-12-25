@@ -173,7 +173,7 @@ sudo dnf install libpst
 | Инструмент | Лицензия | Кто использует | Установка |
 |---|---|---|---|
 | `readpst` | GPL-2.0-or-later | `import.mail` для файлов PST и OST | см. [выше](#необязательно-почтовые-файлы-pst) |
-| `wparc` | MIT | `cms.wordpress.api` | `uv tool install wparc==1.0.8` или `pipx install wparc==1.0.8` |
+| `wparc` | MIT | `cms.wordpress.api` | `uv tool install wparc==1.0.10` или `pipx install wparc==1.0.10` |
 | `ydiskarc` | MIT | `cloud.yandex_disk.public` | `uv tool install ydiskarc==1.1.0 --with tqdm` или `pipx install ydiskarc==1.1.0` и `pipx inject ydiskarc tqdm` |
 
 Посмотрите, какие инструменты установлены, их версии и какие стратегии их используют:

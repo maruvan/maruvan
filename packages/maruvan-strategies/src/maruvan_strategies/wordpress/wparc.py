@@ -1,8 +1,8 @@
 """wparc, the WordPress REST API archiver of Ruarxive, as a separate process (ADR-0009).
 
-wparc 1.0.8 (the release on PyPI) takes a domain, reads ``https://DOMAIN/wp-json/`` and
-writes ``DOMAIN/data/*.jsonl`` into its working folder; ``getfiles`` downloads the files of
-``DOMAIN/data/wp_v2_media.jsonl`` to ``DOMAIN/files/<URL path>``. It has no flags for a
+wparc takes a domain, reads ``https://DOMAIN/wp-json/`` and writes ``DOMAIN/data/*.jsonl``
+into its working folder; ``getfiles`` downloads the files of
+``DOMAIN/data/wp_v2_media.jsonl`` to ``DOMAIN/files/<URL path>``. 1.0.8 has no flags for a
 request rate, a login or an index; 1.0.9 adds ``--rate-limit``, ``-w``, ``--index`` and
 ``getfiles -w``, and they are passed only to a version that has them.
 
@@ -329,7 +329,7 @@ async def find_endless(
         raise ToolMissing(  # a person has to install a newer version
             f"wparc {wparc.version} cannot finish {site.origin}: the route {route} {reason}, "
             "and this version of wparc would read it forever. Update wparc to 1.0.10 or later "
-            "and run the project again",
+            "(maruvan tools update wparc) and run the project again",
             tool="wparc",
         )
 

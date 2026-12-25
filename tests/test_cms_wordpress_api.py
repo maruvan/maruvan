@@ -457,7 +457,7 @@ def test_a_route_that_ignores_pages_does_not_hang_the_capture(
     assert result.exit_code == 4  # a person has to update wparc
     assert result.message is not None
     assert "/pll/v1/languages gives the same list for every page" in result.message
-    assert "Update wparc to 1.0.10" in result.message
+    assert "Update wparc to 1.0.10 or later (maruvan tools update wparc)" in result.message
     assert any(e.get("message") == "wparc: stopping: SIGTERM" for e in events)
 
     tools = tmp_path / "tools-1010"
@@ -651,7 +651,7 @@ def test_without_wparc_the_run_stops_with_a_hint(
     monkeypatch.setenv("PATH", "/nonexistent")
     result = run(project(tmp_path), tmp_path)
     assert result.exit_code == 4
-    assert result.message and "uv tool install wparc==1.0.8" in result.message
+    assert result.message and "uv tool install wparc==1.0.10" in result.message
 
 
 @pytest.mark.parametrize(

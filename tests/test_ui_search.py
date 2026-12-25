@@ -23,7 +23,7 @@ from maruvan_cli.serve import Interface
 from maruvan_core.viewer import replay_assets
 from papers_site import save_papers
 from search_fixture import capture, entity
-from test_serve import save, website  # noqa: F401
+from test_serve import ask, save, website  # noqa: F401
 from test_ui_browser import AXE, axe, chromium, frame_with, page  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
@@ -228,6 +228,28 @@ def test_more_results_after_the_index_changed(find: Any, interface: Interface) -
     expect(rows).to_have_count(31)
     names = page.locator(".results h2").all_inner_texts()
     assert len(set(names)) == 31
+
+
+def test_fr_ui_05_a_change_during_the_first_answer(
+    page: Any, find: Any, interface: Interface
+) -> None:
+    """The index gets a capture while the first answer, made before it, is on its way."""
+    from playwright.sync_api import expect
+
+    find("harbour")
+    held: list[Any] = []
+    page.route("**/api/v1/search?*", lambda route: held.append(route), times=1)
+    page.goto(f"{interface.server.origin}/search?q=harbour")
+    while not held:
+        page.wait_for_timeout(50)
+    old = held[0].fetch()
+    capture(interface.root, "new", [entity("1", "harbour", title="Harbour")])
+    interface.searches.look()
+    while ask(interface, "GET", "/search?q=harbour")[1]["total"] == old.json()["total"]:
+        page.wait_for_timeout(50)
+    page.wait_for_timeout(500)  # the event is in the page before the answer
+    held[0].fulfill(response=old)
+    expect(page.get_by_text("31 results")).to_be_visible()
 
 
 def test_words_that_mean_nothing(find: Any, page: Any, interface: Interface) -> None:

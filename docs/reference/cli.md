@@ -114,8 +114,8 @@ prove that it came from the real site. For a site of a private CA, set
 
 A connection that breaks off, also inside the TLS handshake, says nothing about the
 certificate. Detection asks once more; if the site drops that connection too, the
-availability is `unreachable` and the result has `"connection_lost": true`. This is often
-temporary: run the command again. `--no-tls-verify` changes nothing there. `tls_error`
+availability is `unreachable` and the result has `"connection_lost": true` (since 0.4.1). This is
+often temporary: run the command again. `--no-tls-verify` changes nothing there. `tls_error`
 without `tls_problem` means that TLS failed for another reason, such as a site that supports
 only old versions of it; the flag does not help there either.
 

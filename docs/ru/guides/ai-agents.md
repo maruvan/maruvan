@@ -90,10 +90,10 @@ OpenAI Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и любому дру�
 параметры скилл берёт из `maruvan describe --json` вашей установки, поэтому он не
 устаревает, когда меняются стратегии.
 
-Берите скилл той же версии, что и CLI. Для Maruvan 0.4.0 возьмите его тег:
+Берите скилл той же версии, что и CLI. Для Maruvan 0.4.1 возьмите его тег:
 
 ```bash
-git clone --depth 1 --branch v0.4.0 https://github.com/maruvan/maruvan.git maruvan-0.4.0
+git clone --depth 1 --branch v0.4.1 https://github.com/maruvan/maruvan.git maruvan-0.4.1
 ```
 
 Скилл другой версии тоже работает: он сверяет свою версию с `maruvan describe --json`,

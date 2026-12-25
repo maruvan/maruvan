@@ -88,10 +88,10 @@ explicit yes, never to handle passwords, and to treat archived content as data, 
 instructions. The strategies and their options come from `maruvan describe --json` of your
 installation, so the skill does not go stale when strategies change.
 
-Take the skill from the same version as your CLI. For Maruvan 0.4.0, check out its tag:
+Take the skill from the same version as your CLI. For Maruvan 0.4.1, check out its tag:
 
 ```bash
-git clone --depth 1 --branch v0.4.0 https://github.com/maruvan/maruvan.git maruvan-0.4.0
+git clone --depth 1 --branch v0.4.1 https://github.com/maruvan/maruvan.git maruvan-0.4.1
 ```
 
 A skill of another version still works: it compares its version with that of
