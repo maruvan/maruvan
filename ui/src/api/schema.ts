@@ -1031,6 +1031,8 @@ export interface DetectionResult {
   availability?: "available" | "redirected" | "not_found" | "gone" | "blocked" | "unreachable" | "tls_error";
   /** Why the server certificate failed the check, in the words of OpenSSL, such as 'certificate has expired' (FR-DET-08). */
   tls_problem?: string;
+  /** Present when the site dropped the connection before it answered (a reset, or its end inside the TLS handshake), also when it was asked again; availability is then 'unreachable'. Often temporary: detect the link again. It says nothing about the certificate (FR-DET-08). */
+  connection_lost?: true;
   /** Present when the certificate failed the check and detection went on without it, as asked (--no-tls-verify); a project drafted from this result sets network.tls_verify: false (FR-NET-03). */
   tls_verify?: false;
   /** Present when detection went through a proxy given to it (--proxy, or network.proxy of the project); the URL is not shown, as it may hold a password (FR-DET-17). */

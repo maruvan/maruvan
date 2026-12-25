@@ -115,6 +115,13 @@ maruvan detect --from-file links.txt --json
 с настоящего сайта. Для сайта с частным удостоверяющим центром вместо этого задайте
 `network.ca_bundle`.
 
+Оборванное соединение, в том числе во время рукопожатия TLS, ничего не говорит
+о сертификате. Распознавание повторяет запрос один раз; если сайт оборвал и это соединение,
+доступность — `unreachable`, а в результате есть `"connection_lost": true`. Часто это
+временный сбой: запустите команду ещё раз. `--no-tls-verify` здесь ничего не меняет.
+`tls_error` без `tls_problem` значит, что TLS не сработал по другой причине, например сайт
+поддерживает только старые его версии; флаг не поможет и здесь.
+
 ```bash
 maruvan detect old.example.org --no-tls-verify
 maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml

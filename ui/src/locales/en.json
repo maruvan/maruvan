@@ -238,6 +238,14 @@
       "title": "The site cannot be reached",
       "action": "Check the address and the network. The site may be down."
     },
+    "connection_lost": {
+      "title": "The connection to the site broke off",
+      "action": "This is often temporary: try again. If it happens every time, the site or a network on the way may be keeping you out. Try another network then."
+    },
+    "tls_failed": {
+      "title": "A secure connection to the site could not be made",
+      "action": "The site and Maruvan found no common encryption. The site may support only old versions of TLS."
+    },
     "tls_error": {
       "title": "The certificate of the site is not valid",
       "action": "Maruvan cannot be sure that this is the real site. If you know the reason, such as a certificate that expired, you can save it without the check. This is recorded in the project."
