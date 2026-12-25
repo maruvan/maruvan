@@ -101,7 +101,7 @@ class CmsWordpressApiOptions(BaseModel):
         ge=1,
         le=8,
         description=(
-            "API routes read in parallel (wparc 1.0.9 or later); never more than "
+            "API routes read in parallel (wparc 1.0.10 or later); never more than "
             "network.per_host_connections."
         ),
     )

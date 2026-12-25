@@ -4,7 +4,8 @@ wparc takes a domain, reads ``https://DOMAIN/wp-json/`` and writes ``DOMAIN/data
 into its working folder; ``getfiles`` downloads the files of
 ``DOMAIN/data/wp_v2_media.jsonl`` to ``DOMAIN/files/<URL path>``. 1.0.8 has no flags for a
 request rate, a login or an index; 1.0.9 adds ``--rate-limit``, ``-w``, ``--index`` and
-``getfiles -w``, and they are passed only to a version that has them.
+``getfiles -w``, and they are passed only to a version that has them. 1.0.9 itself is not
+supported: it sends the login ``None:None`` in every request and ignores the netrc file.
 
 Up to 1.0.9 wparc never leaves a route that gives the same list for every page and does not
 count its pages, such as ``/pll/v1/languages`` of the plugin Polylang: ``find_endless``
@@ -63,7 +64,7 @@ USER_AGENT = (
 RATE_WARNING = (
     "wparc {version} cannot limit the request rate (network.per_host_rps): it reads the API "
     "one request at a time without pauses and downloads media in 5 parallel streams; "
-    "wparc 1.0.9 or later follows per_host_rps"
+    "wparc 1.0.10 or later follows per_host_rps"
 )
 _LEVEL = re.compile(r" - (DEBUG|INFO|WARNING|ERROR|CRITICAL) - (.*)$")
 _STATUS = re.compile(r"\(HTTP (\d{3})\)|\b(\d{3}) (?:Client|Server) Error\b")

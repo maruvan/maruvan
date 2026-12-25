@@ -414,10 +414,10 @@ def test_without_media(tmp_path: Path, wparc: Path) -> None:
 def test_newer_wparc_gets_rate_limit_index_and_workers(
     tmp_path: Path, wparc: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tools = tmp_path / "tools-109"
-    wp.install_wparc(tools, "1.0.9")
+    tools = tmp_path / "tools-new"
+    wp.install_wparc(tools, "1.0.10")
     monkeypatch.setenv("MARUVAN_TOOLS_DIR", str(tools))
-    monkeypatch.setenv("FAKE_WPARC_VERSION", "1.0.9")
+    monkeypatch.setenv("FAKE_WPARC_VERSION", "1.0.10")
     path = project(tmp_path, options="    workers: 4\n")
     path.write_text(
         path.read_text(encoding="utf-8") + "network:\n  per_host_rps: 4\n", encoding="utf-8"
@@ -652,6 +652,21 @@ def test_without_wparc_the_run_stops_with_a_hint(
     result = run(project(tmp_path), tmp_path)
     assert result.exit_code == 4
     assert result.message and "uv tool install wparc==1.0.10" in result.message
+
+
+def test_wparc_that_ignores_the_login_is_refused(
+    tmp_path: Path, wparc: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """wparc 1.0.9 sends ``None:None`` and never reads the netrc file with the login."""
+    tools = tmp_path / "tools-109"
+    wp.install_wparc(tools, "1.0.9")
+    monkeypatch.setenv("MARUVAN_TOOLS_DIR", str(tools))
+    monkeypatch.setenv("PATH", "/nonexistent")
+    result = run(project(tmp_path), tmp_path)
+    assert result.exit_code == 4
+    assert result.message and "wparc 1.0.9 is not supported" in result.message
+    assert "uv tool install wparc==1.0.10" in result.message
+    assert wp.calls(wparc) == []
 
 
 @pytest.mark.parametrize(

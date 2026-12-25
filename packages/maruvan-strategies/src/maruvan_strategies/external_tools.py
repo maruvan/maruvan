@@ -26,7 +26,8 @@ READPST = ToolSpec(
 WPARC = ToolSpec(
     name="wparc",
     title="Ruarxive wparc: WordPress REST API archiver",
-    versions=">=1.0.8,<2",
+    # 1.0.9 sends the login None:None and ignores the netrc file with the login of the user
+    versions=">=1.0.8,!=1.0.9,<2",
     pinned="1.0.10",
     # wparc has no version command: the version comes from its package metadata
     version_args=(),

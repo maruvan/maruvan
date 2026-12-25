@@ -191,7 +191,7 @@ Cons:
 | `page_size` | integer | `100` | Records per API request (per_page). |
 | `timeout` | integer | `360` | Seconds to wait for one API response. |
 | `retry_count` | integer | `5` | Attempts for one API page. |
-| `workers` | integer | `1` | API routes read in parallel (wparc 1.0.9 or later); never more than network.per_host_connections. |
+| `workers` | integer | `1` | API routes read in parallel (wparc 1.0.10 or later); never more than network.per_host_connections. |
 | `app_password` | string \| null | `null` | Login with a WordPress application password for data that is closed to anonymous readers: a reference app_password:NAME, also listed in credentials. The secret comes from the OS keyring, where `maruvan auth add app_password` saves it, or as LOGIN:PASSWORD from the environment variable MARUVAN_CRED_NAME; it never goes into the project. HTTPS only. |
 
 ## file.http

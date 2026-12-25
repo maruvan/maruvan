@@ -8,6 +8,12 @@ with one version.
 
 ## [Unreleased]
 
+### Fixed
+
+- wparc 1.0.9 is no longer accepted: it ignores the login of a project and sends a wrong one, so a
+  WordPress capture with `app_password` was one without it. `maruvan run` stops with exit code 4
+  and says how to install 1.0.10, which `maruvan tools install wparc` gives.
+
 ## [0.4.1] - 2026-12-25
 
 Fixes for sites that drop connections and for WordPress sites that a capture never finished.
