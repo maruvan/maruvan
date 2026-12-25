@@ -49,7 +49,7 @@ Set up a login in the terminal, then save this way with the commands: see
 journal of each job.
 
 - **Pause** stops a capture and keeps what was saved. **Continue** goes on from there.
-- **Cancel** asks what to do with the part that was saved, and names its size (planned, 0.4): keep
+- **Cancel** asks what to do with the part that was saved, and names its size (since 0.4): keep
   it for the next capture or move it to the trash.
   [`maruvan trash`](../reference/cli.md#maruvan-trash-restore) gives it back.
 - **Needs your attention** has the jobs that wait for you. A capture that stopped at a limit can
@@ -79,7 +79,7 @@ personal data of other people.
 
 ## Read a channel
 
-**Planned (0.4):** in the development version. In 0.3 a channel opens as plain pages.
+New in 0.4.
 
 A capture of a Telegram channel, group or chat opens as a feed, the newest messages first. A
 channel of 100,000 messages opens in a few seconds.
@@ -104,7 +104,7 @@ each run. For a link that others can open, take **Original**.
 
 ## Look through files
 
-**Planned (0.4):** in the development version. In 0.3 a folder opens as plain pages.
+New in 0.4.
 
 A capture of a file, a cloud folder, an FTP server, an S3 bucket or Google Takeout opens as a file
 manager: the folders on the left, the way to the open folder above its list. A folder with 100,000
@@ -131,7 +131,7 @@ loads nothing from the network, but a link in it that you click opens in place o
 
 ## Read a blog
 
-**Planned (0.4):** in the development version. In 0.3 a blog opens as plain pages.
+New in 0.4.
 
 A capture made with [`cms.wordpress.api`](websites.md#a-wordpress-site-as-data-cmswordpressapi)
 opens as the site itself: **Posts**, **Pages** and **Media**. A site of 50,000 posts opens in a few
@@ -157,7 +157,7 @@ does not give its text.
 
 ## See what is on the disk
 
-**Planned (0.4):** in the development version. In 0.3 the files of a capture are in its folder only.
+New in 0.4.
 
 The tab **Capture files** of a project shows the [package](../concepts/capture-package.md) of a
 capture: every file in it, whatever kind of capture it is. It works as
@@ -181,7 +181,7 @@ A WARC file of 200 MB opens in about two seconds. The search goes through one fi
 
 ## Search in everything
 
-**Planned (0.4):** in the development version. In 0.3 only the command `maruvan search` does it.
+New in 0.4.
 
 **Search** looks in posts, messages, pages, comments and files of all captures: the names of all files,
 and the text of PDF, DOCX, ODT, TXT and Markdown. Type the words and press Enter.
@@ -216,9 +216,9 @@ Choose the language and a light or a dark theme at the top of the page. The choi
 [settings file](../reference/storage-and-environment.md#the-settings-file). Dates are shown in the
 time zone of your computer.
 
-The languages are English and Russian; **planned (0.4):** Armenian, French and German, in the
-development version. The names and descriptions of all settings of a strategy are in English in
-every language. A date field has the format of your browser.
+The languages are English, Russian and, since 0.4, Armenian, French and German. The names and
+descriptions of all settings of a strategy are in English in every language. A date field has the
+format of your browser.
 
 Everything works from the keyboard, and the pages are checked against WCAG 2.1 AA.
 

@@ -8,6 +8,11 @@ with one version.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+Viewers for channels, folders, blogs and the files of a capture, and a search over everything that
+is saved, the text of documents included.
+
 ### Added
 
 - **A channel as a feed** in the interface (FR-VIEW-06, FR-VIEW-20 to FR-VIEW-23, FR-VIEW-25,
@@ -638,7 +643,8 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/maruvan/maruvan/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/maruvan/maruvan/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/maruvan/maruvan/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/maruvan/maruvan/compare/v0.1.1...v0.1.2

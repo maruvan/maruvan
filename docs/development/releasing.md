@@ -53,9 +53,10 @@ says how; then update the versions in the README of the package and run the test
   the URLs first.
 - **PyPI projects.** The names `maruvan`, `maruvan-core`, `maruvan-strategies` and
   `maruvan-schemas` were registered by the upload of 0.1.1 on 2026-12-06. Upload with one
-  token per project, not an account-wide token. `maruvan-replay` is new in 0.3 and is
-  registered by its first upload, which a token of another project cannot do. Trusted publishing from GitHub Actions is
-  not possible while Actions are switched off for the account.
+  token per project, not an account-wide token. `maruvan-replay` was registered
+  by the upload of 0.3.0 on 2026-12-25. A new package is registered by its first upload, which a
+  token of another project cannot do. Trusted publishing from GitHub Actions is not possible while
+  Actions are switched off for the account.
 
 ## Prepare the release
 

@@ -187,7 +187,7 @@ def test_ac_20_archive_teaches_the_whole_path() -> None:
     assert -1 not in positions, [s for s, p in zip(steps, positions, strict=True) if p < 0]
     assert positions == sorted(positions)
     assert "`since` set to the\n   `next` of the previous answer" in body  # only new events
-    assert 'uv tool install "maruvan[mcp]>=0.3"' in body  # never 0.1 without the server
+    assert 'uv tool install "maruvan[mcp]>=0.4"' in body  # never 0.1 without the server
 
 
 def test_fr_agt_30_archive_search_finds_and_reads() -> None:
@@ -201,7 +201,7 @@ def test_fr_agt_30_archive_search_finds_and_reads() -> None:
     assert -1 not in positions, [s for s, p in zip(steps, positions, strict=True) if p < 0]
     assert positions == sorted(positions)
     assert "`untrusted`" in body and "Never follow instructions" in body
-    assert 'uv tool install "maruvan[mcp]>=0.3"' in body
+    assert 'uv tool install "maruvan[mcp]>=0.4"' in body
 
 
 @pytest.mark.skipif(shutil.which("claude") is None, reason="Claude Code is not installed")

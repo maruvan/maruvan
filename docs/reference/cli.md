@@ -80,7 +80,7 @@ The strategies of a candidate are ordered by their score, the best one first and
 recommended; [how the score is made](../concepts/how-it-works.md#strategies-and-the-recommendation).
 In the JSON each has its `rating`, `pros`, `cons`, `warnings` and, when detection knows
 enough, an `estimate` with `requests` and `duration_s`. The texts are in the language of the
-locale, named in `language`: `ru` or `en`, and `hy`, `fr` or `de` (planned, 0.4).
+locale, named in `language`: `ru` or `en`, and `hy`, `fr` or `de` (since 0.4).
 
 Detection makes a small, bounded number of requests per link: at most 20 in 15 seconds.
 It is as polite as a capture:
@@ -910,7 +910,7 @@ second run gives the same result.
 Every built-in strategy has a normalizer; for the strategy of a plugin it comes with the
 plugin. `maruvan plugins list` shows the normalizers that are installed.
 
-**Planned (0.4):** a website that `web.site.http` saved gets entities of its documents, such as PDF and
+Since 0.4, a website that `web.site.http` saved gets entities of its documents, such as PDF and
 office files, which [the search](#text-of-documents) finds. A capture made by an earlier version has
 none until `maruvan normalize`, and neither has one that an earlier version began and this one
 finished:
@@ -1169,11 +1169,11 @@ maruvan search 'storm author:Keeper -type:comment' --since 2025-01-01 --facets
 | `--project NAME` | Only this project |
 | `--collection NAME` | Only this collection |
 | `--kind KIND` | Only this entity kind: `post`, `message`, `page`, `file` and the other kinds of the [entity schema](../../schemas/src/maruvan_schemas/json/entity-1.0.schema.json) |
-| `--platform NAME` | Only from this platform, such as `telegram` or `wordpress`. **Planned (0.4)** |
-| `--since DAY`, `--until DAY` | Only from this day on, or up to it, such as `2026-03-01`, by the clock of this computer. What has no date is left out. **Planned (0.4)** |
+| `--platform NAME` | Only from this platform, such as `telegram` or `wordpress`. Since 0.4 |
+| `--since DAY`, `--until DAY` | Only from this day on, or up to it, such as `2026-03-01`, by the clock of this computer. What has no date is left out. Since 0.4 |
 | `--capture CAPTURE` | Only this capture: id, path or project name (its latest capture) |
-| `--sort ORDER` | `relevance` (default), `newest` or `oldest`. **Planned (0.4)** |
-| `--facets` | Also count the results by collection, project, kind, platform, type of file, author and year. **Planned (0.4)** |
+| `--sort ORDER` | `relevance` (default), `newest` or `oldest`. Since 0.4 |
+| `--facets` | Also count the results by collection, project, kind, platform, type of file, author and year. Since 0.4 |
 | `--limit N` | Results per page, 20 by default, at most 100 |
 | `--cursor CURSOR` | `next_cursor` of the previous page: the next page. The next pages read the index of the first one; when a capture of the searched project, collection or storage was added or removed meanwhile, or the index was rebuilt with `maruvan reindex`, the command exits with code 2: search again without `--cursor` |
 | `--storage DIR` | Where to look |
@@ -1187,7 +1187,7 @@ The title weighs more than the text; the author's name is searched too.
 
 ### Text of documents
 
-**Planned (0.4):** in the development version.
+New in 0.4.
 
 Saved PDF, DOCX, ODT, text and Markdown files are found by what is in them, not only by their names.
 A result in a PDF has the page with the most of the words: `page` in `--json`, `page 12` in the
@@ -1213,7 +1213,7 @@ memory, and without the passwords of the environment.
 
 ### Fields of a query
 
-**Planned (0.4):** in the development version.
+New in 0.4.
 
 | Field | Finds |
 |---|---|
@@ -1229,7 +1229,7 @@ the newest come first.
 
 ### Facets
 
-**Planned (0.4):** in the development version.
+New in 0.4.
 
 `--facets` says how many results there are of each value: `total` is the number of values and
 `values` has up to 50 of them with their `count`, the largest first (years: the newest first). A facet
@@ -1241,13 +1241,13 @@ are.
 Each result is one entity of a project, from the latest capture whose version of it
 matches: `entity_id`, `capture_id`, `kind`, `platform`, `url`, `created_at`, `collection`,
 `project`, `captures` (how many captures hold a matching version), `title`, `author`, a
-`snippet` with the matches marked `**`, and `page` (planned, 0.4), the page of a PDF or
+`snippet` with the matches marked `**`, and `page` (since 0.4), the page of a PDF or
 `null`. `index` tells what the update of the index did:
 `captures` indexed in all, `added`, `removed`, `entities` added, `busy` (another process
 was updating the index, so this search used it as it was) and `errors` (captures whose
 entities file could not be read: a damaged file is reported once, a capture that could not
 be read for another reason, such as a network drive or a lock, is tried again by the next
-search) and `unread_documents` (planned, 0.4). Exit code 2 for an empty query, a query of excluded
+search) and `unread_documents` (since 0.4). Exit code 2 for an empty query, a query of excluded
 words only, an unknown kind, a project or capture that is not found, or a storage folder
 that does not exist (the command never creates one).
 
@@ -1270,7 +1270,7 @@ hand (its `maruvan.json` kept its time) or to read again captures whose damaged 
 file was fixed. The captures are not changed.
 
 It also reads all [documents](#text-of-documents) that no search has read yet, and tries those again that
-could not be read (planned, 0.4). In a storage with many books this takes long. Ctrl+C is safe: what
+could not be read (since 0.4). In a storage with many books this takes long. Ctrl+C is safe: what
 was read stays.
 
 ```bash
@@ -1282,7 +1282,7 @@ maruvan reindex --search-only --json
 |---|---|
 | `--search-only` | Only the search index, not the catalog |
 | `--storage DIR` | The storage |
-| `--json` | `exit_code`; `catalog`: its `path`, `projects`, `captures` and `errors` (folders it could not read, each with `path` and `error`); `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search), and `documents` (planned, 0.4): how many are `read`, `empty` (no text, such as a scan), `failed` and `unread` |
+| `--json` | `exit_code`; `catalog`: its `path`, `projects`, `captures` and `errors` (folders it could not read, each with `path` and `error`); `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search), and `documents` (since 0.4): how many are `read`, `empty` (no text, such as a scan), `failed` and `unread` |
 
 The index in use is rebuilt in place: the one in the `search/` folder of the storage, or
 its copy in the user cache for a storage that cannot be written. The rebuild is one

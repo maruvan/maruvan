@@ -265,7 +265,7 @@ data/
 └── normalized/entities.jsonl.gz
 ```
 
-The entities are the pages with their text and, **planned (0.4)**, the saved documents: PDF, office, book
+The entities are the pages with their text and, since 0.4, the saved documents: PDF, office, book
 and text files. [The search](../reference/cli.md#text-of-documents) finds them by name, and PDF, DOCX,
 ODT, text and Markdown files by what is in them. Their content is only in the WARC files.
 

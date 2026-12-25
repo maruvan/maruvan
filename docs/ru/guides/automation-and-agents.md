@@ -343,7 +343,7 @@ claude mcp add --scope project maruvan -- maruvan mcp
 ### Плагин Claude Code
 
 Плагин `maruvan` для Claude Code (с версии 0.2) объединяет скилл, MCP-сервер
-и три команды. Ему нужен Maruvan 0.3 или новее с дополнением `mcp` на `PATH`; сам плагин
+и три команды. Ему нужен Maruvan 0.4 или новее с дополнением `mcp` на `PATH`; сам плагин
 его не устанавливает. Установите плагин из каталога, в Claude Code:
 
 ```text
