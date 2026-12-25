@@ -34,12 +34,20 @@ from maruvan_core.events import Emitter
 from maruvan_core.http import HttpSession
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.runner import RunRequest, RunResult, run_project
+from maruvan_core.tools import Tool, ToolMissing
 from maruvan_core.view import export_view
 from maruvan_strategies.web_site_http import WebSiteHttp
 from maruvan_strategies.wordpress import api
 from maruvan_strategies.wordpress.api import CmsWordpressApi, CmsWordpressApiOptions, select_media
 from maruvan_strategies.wordpress.content import MediaIndex, media_path, plain, render
-from maruvan_strategies.wordpress.wparc import RouteLog, Site
+from maruvan_strategies.wordpress.wparc import (
+    MAX_UNCOUNTED_PAGES,
+    WPARC,
+    RouteLog,
+    Site,
+    Wparc,
+    find_endless,
+)
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake wparc is a script")
 
@@ -51,6 +59,7 @@ RAW = "data/raw/wparc/blog.example.test/data"
 def _reset_site() -> Iterator[None]:
     wp.Handler.rest_api = True
     wp.Handler.users_need_login = True
+    wp.Handler.languages = None
     wp.Handler.requests = []
     yield
 
@@ -73,6 +82,17 @@ def wparc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str) -> Path:
     log = tmp_path / "wparc-calls.jsonl"
     monkeypatch.setenv("FAKE_WPARC_CALLS", str(log))
     return log
+
+
+@pytest.fixture
+def local_http(monkeypatch: pytest.MonkeyPatch, origin: str) -> None:
+    """The requests of Maruvan itself reach the fake site too, as those of the fake wparc."""
+    fetch = HttpSession.fetch
+
+    async def local(self: HttpSession, url: str, **kwargs: Any) -> Any:
+        return await fetch(self, url.replace(wp.PUBLIC, origin), **kwargs)
+
+    monkeypatch.setattr(HttpSession, "fetch", local)
 
 
 def project(
@@ -201,6 +221,29 @@ def test_route_log_tells_closed_routes_from_failures() -> None:
     assert log.closed == {"/wp/v2/users": 401}
     assert set(log.failed) == {"/wp/v2/posts", "/myplugin/v1/x"}
     assert log.downloads == {"downloaded": 2, "failed": 1, "skipped": 0}
+
+
+def test_fr_str_17_route_log_shows_the_pages_of_a_long_route() -> None:
+    """The count of routes stands still while wparc reads a long one: the page moves."""
+    events: list[dict[str, Any]] = []
+    log = RouteLog()
+    ctx = JobContext("prj", "cap", HttpSession(user_agent="t"), Emitter(events.append))
+    prefix = "2026-12-25 10:00:00,000 - root - INFO -"
+    for line in (
+        "Total routes 140",
+        "Dump objects route /pll/v1/languages",
+        *(f"Processing page {n} of /pll/v1/languages" for n in range(1, 5)),
+        "Processing page 1 of 2 for /wp/v2/posts",  # wparc 1.0.9: no "Dump objects route"
+        "Processing page 2 of 2 for /wp/v2/posts",
+    ):
+        log.feed(ctx, f"{prefix} {line}")
+    shown = [(e["done"], e["total"], e["current"]) for e in events if e["event"] == "progress"]
+    assert shown[0] == (1, 140, "/pll/v1/languages")
+    assert shown[4] == (1, 140, "/pll/v1/languages?page=4")
+    assert shown[-1] == (2, 140, "/wp/v2/posts?page=2")
+    assert log.started == ["/pll/v1/languages", "/wp/v2/posts"]
+    # only a route that does not count its pages may never end, and it is checked once
+    assert (log.uncounted.qsize(), log.uncounted.get_nowait()) == (1, ("/pll/v1/languages", 3))
 
 
 # --- a capture: FR-STR-11, FR-ENT-01…06, AC-06 --------------------------------------------
@@ -400,6 +443,58 @@ def test_old_wparc_warns_about_the_rate(tmp_path: Path, wparc: Path) -> None:
     messages = [e.get("message", "") for e in events if e.get("event") == "warning"]
     assert any("cannot limit the request rate" in m for m in messages)
     assert any("workers is ignored" in m for m in messages)
+
+
+def test_a_route_that_ignores_pages_does_not_hang_the_capture(
+    tmp_path: Path, wparc: Path, local_http: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """opendata.am: Polylang gives the same list for every page, wparc up to 1.0.9 read it
+    forever. The run stops with the reason, and goes on with a wparc that ends the route."""
+    wp.Handler.languages = "same"
+    path = project(tmp_path)
+    events: list[dict[str, Any]] = []
+    result = run(path, tmp_path, Emitter(events.append))
+    assert result.exit_code == 4  # a person has to update wparc
+    assert result.message is not None
+    assert "/pll/v1/languages gives the same list for every page" in result.message
+    assert "Update wparc to 1.0.10" in result.message
+    assert any(e.get("message") == "wparc: stopping: SIGTERM" for e in events)
+
+    tools = tmp_path / "tools-1010"
+    wp.install_wparc(tools, "1.0.10")
+    monkeypatch.setenv("MARUVAN_TOOLS_DIR", str(tools))
+    monkeypatch.setenv("FAKE_WPARC_VERSION", "1.0.10")
+    result = run(path, tmp_path)
+    assert result.exit_code == 3, result.message  # the lost media file of the fixture
+    assert [c["argv"][0] for c in wp.calls(wparc)] == ["ping", "dump"] * 2 + ["getfiles"]
+    assert result.capture_dir is not None
+    saved = (result.capture_dir / RAW / "pll_v1_languages.jsonl").read_text(encoding="utf-8")
+    assert [json.loads(line) for line in saved.splitlines()] == wp.LANGUAGES
+
+
+def test_a_route_with_pages_but_no_count_is_read_to_its_end(
+    tmp_path: Path, wparc: Path, local_http: None
+) -> None:
+    wp.Handler.languages = "pages"
+    result = run(project(tmp_path, options="    page_size: 1\n"), tmp_path)
+    assert result.exit_code == 3, result.message
+    first = [u for u, _ in wp.Handler.requests if u.startswith("/wp-json/pll/v1/languages?page=1&")]
+    assert len(first) == 2  # one of wparc, one of the check that lets the route go on
+    assert result.capture_dir is not None
+    saved = (result.capture_dir / RAW / "pll_v1_languages.jsonl").read_text(encoding="utf-8")
+    assert [json.loads(line) for line in saved.splitlines()] == wp.LANGUAGES
+
+
+def test_a_route_without_an_end_has_a_page_limit() -> None:
+    async def check() -> None:
+        ctx = JobContext("prj", "cap", HttpSession(user_agent="t"), Emitter())
+        routes = RouteLog()
+        routes.uncounted.put_nowait(("/x/v1/now", MAX_UNCOUNTED_PAGES))
+        old = Wparc(Tool(WPARC, "wparc", "1.0.8", "path"))
+        await find_endless(ctx, old, Site.from_url(f"{wp.PUBLIC}/"), routes, 100)
+
+    with pytest.raises(ToolMissing, match=f"/x/v1/now gave {MAX_UNCOUNTED_PAGES} pages"):
+        asyncio.run(check())
 
 
 # --- credentials: ADR-0018, FR-AUTH-04, FR-REC-02 -----------------------------------------

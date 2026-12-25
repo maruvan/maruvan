@@ -474,7 +474,8 @@ def distribution_version(executable: str, distribution: str) -> str | None:
 
     ``uv tool install`` and ``pipx`` put a script in ``<env>/bin`` (often linked from
     ``~/.local/bin``) whose interpreter lives in the same environment; the version is
-    read from ``<env>/lib/python*/site-packages/<name>-<version>.dist-info``.
+    read from ``<env>/lib/python*/site-packages/<name>-<version>.dist-info``, or from the
+    ``<name>-<version>-py3.x.egg-info`` that ``setup.py install`` leaves.
     """
     wanted = _normalize(distribution)
     script = Path(executable)
@@ -487,8 +488,9 @@ def distribution_version(executable: str, distribution: str) -> str | None:
         for site in sites:
             if not site.is_dir():
                 continue
-            for info in site.glob("*.dist-info"):
-                name, _, version = info.name[: -len(".dist-info")].partition("-")
+            for info in (*site.glob("*.dist-info"), *site.glob("*.egg-info")):
+                name, _, version = info.stem.partition("-")
+                version = version.partition("-")[0]
                 if version and _normalize(name) == wanted:
                     return version
     return None

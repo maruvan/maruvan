@@ -10,6 +10,14 @@ with one version.
 
 ### Fixed
 
+- **A WordPress capture no longer hangs** on a site with a route that gives the same list for every
+  page, such as `/pll/v1/languages` of the Polylang plugin (`cms.wordpress.api`). wparc before
+  1.0.10 reads such a route forever; Maruvan notices it, stops with exit code 4 and says to
+  update wparc.
+- The progress of a WordPress capture shows the page of the route that is read, so a long route
+  does not look like a hang.
+- The version of a tool installed with `setup.py install` (an `.egg-info` folder) is read: an
+  unsupported wparc 1.0.5 passed as a tool of unknown version.
 - A site that drops the connection inside the TLS handshake is no longer reported as a site with
   an invalid certificate (FR-DET-08). The interface, `maruvan detect` and the MCP tools say that the
   connection broke off and to try again, and offer to go on without the certificate check only for a

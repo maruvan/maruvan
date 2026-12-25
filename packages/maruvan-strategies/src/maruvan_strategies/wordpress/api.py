@@ -18,6 +18,7 @@ the capture partial. An interrupted capture continues: finished steps are not re
 
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import json
 import mimetypes
@@ -53,7 +54,16 @@ from maruvan_core.tools import ToolMissing, ToolResult
 from ..formats import WPARC_FORMATS, extra_schema
 from .content import media_path
 from .entities import WordPressEntities
-from .wparc import USER_AGENT, RouteLog, Site, Wparc, compact_password, failure, netrc_file
+from .wparc import (
+    USER_AGENT,
+    RouteLog,
+    Site,
+    Wparc,
+    compact_password,
+    failure,
+    find_endless,
+    netrc_file,
+)
 
 STATE_FILE = "wordpress.json"
 WORK_DIR = "wparc-files"
@@ -451,14 +461,7 @@ class WordpressCapture:
             )
         routes = RouteLog()
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        result = await self.wparc.tool.run(
-            args,
-            self.ctx,
-            env=self.env,
-            secrets=self.secrets,
-            on_line=routes.handler(self.ctx),
-            watch=self.data_dir,
-        )
+        result = await self._run_dump(args, routes)
         if not result.ok:
             raise self._failure(result, "dump")
         self.state.finish(
@@ -470,6 +473,29 @@ class WordpressCapture:
                 "failed": routes.failed,
             },
         )
+
+    async def _run_dump(self, args: list[str], routes: RouteLog) -> ToolResult:
+        # without ``watch``: wparc writes a file when its route is done, so the pages of
+        # RouteLog say more, and one progress does not replace the other all the time
+        dump = self.wparc.tool.run(
+            args,
+            self.ctx,
+            env=self.env,
+            secrets=self.secrets,
+            on_line=routes.handler(self.ctx),
+        )
+        if self.wparc.ends_repeats:
+            return await dump
+        try:
+            async with asyncio.TaskGroup() as group:
+                guard = group.create_task(
+                    find_endless(self.ctx, self.wparc, self.site, routes, self.opts.page_size)
+                )
+                result = await dump  # an endless route cancels it, which stops wparc
+                guard.cancel()
+        except BaseExceptionGroup as failed:
+            raise failed.exceptions[0] from None
+        return result
 
     async def _files(self) -> dict[str, int]:
         selection = select_media(self.data_dir / "wp_v2_media.jsonl", self.opts.media_types)
