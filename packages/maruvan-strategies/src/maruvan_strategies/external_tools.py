@@ -27,15 +27,15 @@ WPARC = ToolSpec(
     name="wparc",
     title="Ruarxive wparc: WordPress REST API archiver",
     versions=">=1.0.8,<2",
-    pinned="1.0.8",
-    # wparc 1.0.8 has no version command: the version comes from its package metadata
+    pinned="1.0.10",
+    # wparc has no version command: the version comes from its package metadata
     version_args=(),
     distribution="wparc",
     license="MIT",
     homepage="https://github.com/ruarxive/wparc",
     install_hint=(
-        "maruvan tools install wparc, or uv tool install wparc==1.0.8 "
-        "(or pipx install wparc==1.0.8)"
+        "maruvan tools install wparc, or uv tool install wparc==1.0.10 "
+        "(or pipx install wparc==1.0.10)"
     ),
     install_size="~5 MB",
 )

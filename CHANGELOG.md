@@ -12,12 +12,18 @@ with one version.
 
 Fixes for sites that drop connections and for WordPress sites that a capture never finished.
 
+### Changed
+
+- `maruvan tools install wparc` installs wparc 1.0.10 instead of 1.0.8. It follows
+  `network.per_host_rps` and the option `workers`, which 1.0.8 cannot. An installed wparc from
+  1.0.8 on still works; `maruvan tools update wparc` replaces the one that Maruvan installed.
+
 ### Fixed
 
 - **A WordPress capture no longer hangs** on a site with a route that gives the same list for every
   page, such as `/pll/v1/languages` of the Polylang plugin (`cms.wordpress.api`). wparc before
   1.0.10 reads such a route forever; Maruvan notices it, stops with exit code 4 and says to
-  update wparc. With an older wparc, `web.site.http` saves such a site.
+  update wparc. `maruvan tools update wparc` installs 1.0.10, which reads such a site to its end.
 - The progress of a WordPress capture shows the page of the route that is read, so a long route
   does not look like a hang.
 - The version of a tool installed with `setup.py install` (an `.egg-info` folder) is read: an
