@@ -8,12 +8,16 @@ with one version.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-25
+
+Fixes for sites that drop connections and for WordPress sites that a capture never finished.
+
 ### Fixed
 
 - **A WordPress capture no longer hangs** on a site with a route that gives the same list for every
   page, such as `/pll/v1/languages` of the Polylang plugin (`cms.wordpress.api`). wparc before
   1.0.10 reads such a route forever; Maruvan notices it, stops with exit code 4 and says to
-  update wparc.
+  update wparc. With an older wparc, `web.site.http` saves such a site.
 - The progress of a WordPress capture shows the page of the route that is read, so a long route
   does not look like a hang.
 - The version of a tool installed with `setup.py install` (an `.egg-info` folder) is read: an
@@ -662,7 +666,8 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/maruvan/maruvan/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/maruvan/maruvan/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/maruvan/maruvan/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/maruvan/maruvan/compare/v0.1.2...v0.2.0
