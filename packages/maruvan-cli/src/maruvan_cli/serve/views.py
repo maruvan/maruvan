@@ -20,12 +20,13 @@ from maruvan_core.errors import UsageError
 from maruvan_core.export import has_web
 from maruvan_core.feed import is_feed
 from maruvan_core.files import has_documents, is_files
+from maruvan_core.languages import Language
 from maruvan_core.posts import is_posts
 from maruvan_core.viewer import Viewer, is_website, replay_assets
 from maruvan_core.viewer.server import SECRET_BYTES, Answer, Request
 from maruvan_core.wacz import saved_address
 
-from .models import Language, View, ViewMode
+from .models import View, ViewMode
 
 KEPT = 8
 """Captures open at the same time; the one not looked at for the longest time is closed."""

@@ -73,7 +73,10 @@ def test_fr_str_16_the_card_does_not_repeat_the_numbers_of_the_resource() -> Non
     assert "     estimate: requests 57, time 29s" in card(document, candidate, {}).splitlines()
 
 
-@pytest.mark.parametrize(("locale", "language"), [("ru_RU.UTF-8", "ru"), ("en_US.UTF-8", "en")])
+@pytest.mark.parametrize(
+    ("locale", "language"),
+    [("ru_RU.UTF-8", "ru"), ("en_US.UTF-8", "en"), ("hy_AM.UTF-8", "hy"), ("ja_JP.UTF-8", "en")],
+)
 def test_fr_str_15_the_commands_ask_for_the_language_of_the_locale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str, language: str
 ) -> None:

@@ -49,8 +49,9 @@ Set up a login in the terminal, then save this way with the commands: see
 journal of each job.
 
 - **Pause** stops a capture and keeps what was saved. **Continue** goes on from there.
-- **Cancel** asks what to do with the part that was saved: keep it for the next capture or move it
-  to the trash. [`maruvan trash`](../reference/cli.md#maruvan-trash-restore) gives it back.
+- **Cancel** asks what to do with the part that was saved, and names its size (planned, 0.4): keep
+  it for the next capture or move it to the trash.
+  [`maruvan trash`](../reference/cli.md#maruvan-trash-restore) gives it back.
 - **Needs your attention** has the jobs that wait for you. A capture that stopped at a limit can
   go on: enter a higher limit and press **Raise and continue**. The new limit is written into the
   project.
@@ -211,9 +212,13 @@ find them, or begin the title of a project to open it.
 
 ## Language, theme and keyboard
 
-Choose English or Russian and a light or a dark theme at the top of the page. The choice is kept
-in the [settings file](../reference/storage-and-environment.md#the-settings-file). Dates are
-shown in the time zone of your computer.
+Choose the language and a light or a dark theme at the top of the page. The choice is kept in the
+[settings file](../reference/storage-and-environment.md#the-settings-file). Dates are shown in the
+time zone of your computer.
+
+The languages are English and Russian; **planned (0.4):** Armenian, French and German, in the
+development version. The names and descriptions of all settings of a strategy are in English in
+every language. A date field has the format of your browser.
 
 Everything works from the keyboard, and the pages are checked against WCAG 2.1 AA.
 

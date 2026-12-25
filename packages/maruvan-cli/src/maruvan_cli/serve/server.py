@@ -75,6 +75,12 @@ NO_PAGES_TEXT = {
     "use the maruvan command.",
     "ru": "Сервер работает, но страниц интерфейса в этой версии ещё нет. Пока пользуйтесь "
     "командой maruvan.",
+    "hy": "Սերվերն աշխատում է, բայց այս տարբերակում միջերեսի էջերը դեռ չկան։ Առայժմ օգտագործեք "
+    "maruvan հրամանը։",
+    "fr": "Le serveur fonctionne, mais cette version n’a pas encore les pages de l’interface. "
+    "D’ici là, utilisez la commande maruvan.",
+    "de": "Der Server läuft, aber diese Version hat noch keine Seiten der Oberfläche. "
+    "Benutzen Sie bis dahin den Befehl maruvan.",
 }
 
 

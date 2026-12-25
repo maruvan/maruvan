@@ -21,7 +21,7 @@ import zipfile
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote, urlsplit
 
 import pytest
@@ -36,9 +36,11 @@ from maruvan_core import viewer as viewer_module
 from maruvan_core import wacz as wacz_module
 from maruvan_core.errors import UsageError
 from maruvan_core.events import Emitter
+from maruvan_core.export import PACKAGE_ENTITIES
+from maruvan_core.languages import Language
 from maruvan_core.runner import RunRequest, run_project
-from maruvan_core.view_texts import Language, local_time
-from maruvan_core.viewer import Viewer, replay_assets
+from maruvan_core.view_texts import local_time
+from maruvan_core.viewer import Viewer, page_thumbnails, replay_assets
 from maruvan_core.wacz import VirtualWacz, main_page, saved_address, search_pages
 from maruvan_core.web import WebIndex
 
@@ -623,6 +625,67 @@ def test_fr_view_01_other_captures_open_as_the_static_view(mail: Path) -> None:
                 assert response.headers["Content-Disposition"] == "attachment"
 
 
+# --- the thumbnails of a browser recording (FR-VIEW-12) ------------------------------------
+
+PICTURE = base64.b64decode("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==")
+"""A WebP picture of one pixel."""
+
+
+@pytest.fixture
+def pictured(web: Path, tmp_path: Path) -> Path:
+    """A capture of three pages: with a thumbnail, with the names of files that are not one,
+    and without any."""
+    urls = [f"https://a.example/{name}" for name in ("", "bad.html", "none.html")]
+    capture = saved_site(
+        tmp_path / "capture",
+        web / "maruvan.json",
+        {url: f"<title>Page {n}</title>{n}" for n, url in enumerate(urls)},
+    )
+    pictures = capture / "data" / "screenshots"
+    pictures.mkdir()
+    (pictures / "1.thumb.webp").write_bytes(PICTURE)
+    (pictures / "1.png").write_bytes(b"large")
+    (tmp_path / "secret.webp").write_bytes(b"secret")
+    (pictures / "2.thumb.webp").symlink_to(tmp_path / "secret.webp")
+    names = [
+        (urls[0], "data/screenshots/1.thumb.webp"),
+        (urls[1], "data/screenshots/1.png"),
+        (urls[1], "data/screenshots/2.thumb.webp"),
+        (urls[1], "data/screenshots/3.thumb.webp"),
+        (urls[1], "data/screenshots/../../maruvan.json"),
+        (urls[1], ["data/screenshots/1.thumb.webp"]),
+        (urls[2], None),
+    ]
+    entities = capture / PACKAGE_ENTITIES
+    entities.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(entities, "wt", encoding="utf-8") as out:
+        for url, name in names:
+            print(json.dumps({"kind": "page", "url": url, "extra": {"thumbnail": name}}), file=out)
+        print(json.dumps({"kind": "page", "url": urls[2], "extra": "text"}), file=out)
+    return capture
+
+
+def test_fr_view_12_pages_have_their_thumbnails(pictured: Path) -> None:
+    with Viewer(pictured, language="en") as viewer:
+        listed = json.loads(get(f"{viewer.url}pages.json")[1])["pages"]
+        assert [page.get("thumbnail") for page in listed] == ["thumbnails/1.thumb.webp", None, None]
+        response, body = get(f"{viewer.url}thumbnails/1.thumb.webp")
+        assert response.status == 200 and body == PICTURE
+        assert response.headers["Content-Type"] == "image/webp"
+        assert "img-src 'self';" in response.headers["Content-Security-Policy"]
+        for name in ("1.png", "2.thumb.webp", "3.thumb.webp", "../../maruvan.json", ""):
+            assert get(f"{viewer.url}thumbnails/{quote(name)}")[0].status == 404, name
+
+
+def test_fr_view_12_a_capture_without_screenshots_is_not_read_for_them(
+    pictured: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The entities of a crawl can be a million lines."""
+    shutil.rmtree(pictured / "data" / "screenshots")
+    monkeypatch.setattr(viewer_module, "iter_entities", lambda *_: pytest.fail("entities read"))
+    assert page_thumbnails(pictured) == {}
+
+
 @pytest.fixture
 def moscow(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The clock of a computer three hours ahead of UTC."""
@@ -651,6 +714,10 @@ def test_nfr_i18n_03_the_static_view_speaks_russian_and_tells_local_time(
     assert "UTC+3" in index and "UTC+3" in messages
     english, _ = pages("en")
     assert '<html lang="en">' in english and "Contents" in english and "UTC+3" in english
+    for language, title in (("hy", "Բովանդակություն"), ("fr", "Sommaire"), ("de", "Inhalt")):
+        index, messages = pages(cast(Language, language))
+        assert f'<html lang="{language}">' in index and title in index
+        assert "Contents" not in index and "UTC+3" in messages
 
 
 @pytest.mark.parametrize(
@@ -802,6 +869,20 @@ def test_fr_view_10_site_is_replayed_offline(chromium: Any, web_viewer: Viewer) 
 
 
 @needs_browser
+def test_fr_view_12_a_thumbnail_is_shown_in_the_list(chromium: Any, pictured: Path) -> None:
+    page = chromium.new_page()
+    try:
+        with Viewer(pictured, language="en") as viewer:
+            page.goto(viewer.url)
+            page.locator("#toggle").click()
+            page.locator("#pages button").nth(2).wait_for()
+            assert page.locator("#pages img").count() == 1
+            loaded = "document.querySelector('#pages img').naturalWidth > 0"
+            page.wait_for_function(loaded)
+    finally:
+        page.close()
+
+
 def test_fr_view_11_large_site_is_replayed(
     chromium: Any, web: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

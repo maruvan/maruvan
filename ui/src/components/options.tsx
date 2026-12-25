@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useText } from "../i18n.ts";
 
 // The settings of a strategy, from the JSON Schema of its options. The ones a person asks
-// for have a name in both languages and stand in front; the rest is under one lid.
+// for have a name in every language and stand in front; the rest is under one lid.
 export type Options = Record<string, unknown>;
 
 interface Schema {

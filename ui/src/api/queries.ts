@@ -194,6 +194,15 @@ export const useJob = (id: string, enabled = true) =>
     enabled,
   });
 
+/** The size of what a job saved so far, counted anew for every question (FR-UI-13). */
+export const useSaved = (id: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ["saved", id],
+    queryFn: () => call("job", { path: { job_id: id }, query: { limit: 1, saved: true } }),
+    enabled,
+    gcTime: 0,
+  });
+
 export const useDetect = () =>
   useMutation({
     mutationFn: (body: { url: string; tls_verify?: boolean }) =>

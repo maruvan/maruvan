@@ -61,6 +61,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `describe.py` | The `maruvan describe --json` document |
 | `registry.py` | Discovery of strategies, detectors, normalizers and crawl hooks from entry points |
 | `plugin_api.py` | The plugin API: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `Normalizer`, `CrawlHook` |
+| `languages.py`, `locales/` | The languages of the interface, the one of a locale, and the translations of texts that the core and the strategies have in English and Russian ([ADR-0048](../adr/0048-interface-languages.md), in Russian) |
 | `package_import.py` | `maruvan import`: packages of another computer, checked and put into the project with their id |
 | `export.py` | Finding captures and exporting them as WACZ, BagIt ZIP, JSON Lines or CSV; personal data warnings |
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: entities built again from the raw layer by a normalizer (`CaptureReader`), kept beside the package with their ids; every reader finds them through `rebuilt.entities_path` ([ADR-0036](../adr/0036-normalizers.md), in Russian) |
@@ -146,7 +147,7 @@ repository, in `serve/ui/`, so that nobody needs Node.js to install Maruvan.
 | `screens/` | The five screens: `Save.tsx` and `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; and the viewers: `Feed.tsx` of a channel, `Files.tsx` of folders and files, `Posts.tsx` of a site from its CMS, `Package.tsx` of the job log and the WARC records of a package |
 | `components/` | What several screens use: tabs, dialogs, messages, the form of options, a job; for viewers a long list (`stream.tsx`), the fields of a filter, the preview of a file, a calendar and media; the quick command (`quick.tsx`) |
 | `api/` | `schema.ts` (generated), requests, the event stream and what an event makes stale |
-| `locales/` | All texts, in `en.json` and `ru.json` |
+| `locales/` | All texts, a file for each language: `en.json`, `ru.json`, `hy.json`, `fr.json`, `de.json` |
 | `session.ts`, `router.tsx`, `i18n.ts`, `format.ts` | The token, the addresses, the language, numbers and dates |
 
 To change them you need Node.js 24 or newer:

@@ -30,7 +30,7 @@
     "language": {
       "type": "string",
       "pattern": "^[a-z]{2}$",
-      "description": "Language of the pros, cons and warnings of the strategies: ru or en, from the locale of the user. A text a plugin gives in one language only stays in it (FR-STR-15)."
+      "description": "Language of the pros, cons and warnings of the strategies: ru, en, hy, fr or de, from the locale of the user. A text a plugin gives in one language only stays in it (FR-STR-15)."
     },
     "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } }
   },

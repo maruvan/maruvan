@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { call } from "../api/client.ts";
 import type { FeedDay, Operations } from "../api/schema.ts";
-import { dayOf, firstWeekday, monthNear, weekdays, weeksOf } from "../calendar.ts";
+import { dayOf, firstWeekday, monthName, monthNear, weekdays, weeksOf } from "../calendar.ts";
 import { useText } from "../i18n.ts";
 import { Button, Dialog, Loading, Problem } from "./basic.tsx";
 
@@ -58,10 +58,6 @@ function Months({
   if (!from || !to) return <p>{t("feed.none_found")}</p>;
   const [firstYear, lastYear] = [Number(from.slice(0, 4)), Number(to.slice(0, 4))];
   const first = firstWeekday(locale);
-  const monthName = (m: number) =>
-    new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(
-      new Date(Date.UTC(2024, m - 1, 1)),
-    );
   const step = (by: number) => {
     const next = monthNear(year, month, by);
     const [y, m] = next;
@@ -84,7 +80,7 @@ function Months({
         >
           {Array.from({ length: 12 }, (_, n) => n + 1).map((m) => (
             <option key={m} value={m}>
-              {monthName(m)}
+              {monthName(locale, m)}
             </option>
           ))}
         </select>
@@ -101,7 +97,7 @@ function Months({
           ))}
         </select>
       </div>
-      <table aria-label={`${monthName(month)} ${year}`}>
+      <table aria-label={`${monthName(locale, month)} ${year}`}>
         <thead>
           <tr>
             {weekdays(locale, first).map((name) => (

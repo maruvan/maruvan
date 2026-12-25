@@ -123,7 +123,7 @@ uv run python scripts/gen_strategy_reference.py
 | Значения по умолчанию для вежливости, маскирования или учётных данных | [Безопасность и этика](../concepts/safety-and-ethics.md), [Вход в аккаунты и клиентские сертификаты](../guides/logins-and-certificates.md) |
 | Папки хранилища или переменные окружения | [`reference/storage-and-environment.md`](../reference/storage-and-environment.md) |
 | Установку или зависимости | [Установку](../getting-started/installation.md); для зависимости времени выполнения запустите `scripts/check_licenses.py --write` (её лицензия должна быть в списке разрешённых лицензий [ADR-0001](../../adr/0001-license.md)) |
-| Экран интерфейса | [Интерфейс в браузере](../guides/interface.md), оба языка в `ui/src/locales/` и сборку в `ui/` ([архитектура](architecture.md#страницы)) |
+| Экран интерфейса | [Интерфейс в браузере](../guides/interface.md), все языки в `ui/src/locales/` и сборку в `ui/` ([архитектура](architecture.md#страницы)) |
 | Структуру пакетов или ход запуска | [Архитектуру](architecture.md) и `CLAUDE.md` для агентов, которые пишут код |
 | Релиз | [Журнал изменений](../../../CHANGELOG.md), [дорожную карту](../roadmap.md) (перенесите пункты из запланированного в сделанное), строку версии в начале [`docs/README.md`](../README.md), пометки **Planned**, которые уже выполнены; шаги описаны на странице [Выпуск релиза](releasing.md) |
 

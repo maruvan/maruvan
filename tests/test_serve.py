@@ -42,6 +42,7 @@ from maruvan_core.catalog import Catalog, JobRecorder, get_job, list_jobs, reque
 from maruvan_core.catalog.schema import captures, job_events, jobs, projects
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import iter_entities
+from maruvan_core.languages import LANGUAGES
 from maruvan_core.settings import settings_path
 from test_view import _Site
 
@@ -343,6 +344,9 @@ def test_without_built_pages_the_server_says_so(interface: Interface, tmp_path: 
     assert response.status == 200 and b"The server works" in body
     assert ask(interface, "POST", "/preferences", {"language": "ru"})[0] == 200
     assert "Сервер работает" in send(interface, "GET", "/")[1].decode()
+    assert ask(interface, "POST", "/preferences", {"language": "hy"})[0] == 200
+    page = send(interface, "GET", "/")[1].decode()
+    assert '<html lang="hy">' in page and "Սերվերն աշխատում է" in page
 
 
 def test_openapi_describes_every_path(interface: Interface) -> None:
@@ -610,6 +614,27 @@ def test_fr_job_14_a_job_is_paused_resumed_and_cancelled(
     assert [event["seq"] for event in rest["events"]] == seqs[1:]
 
 
+def test_fr_ui_13_what_a_cancel_throws_away_is_measured_and_goes_to_the_trash(
+    interface: Interface, storage: Path, tmp_path: Path, base_url: str
+) -> None:
+    """Also for a paused job, which has no run that could move its capture."""
+    with listening(interface) as events:
+        job_id = queue_slow(storage, tmp_path, base_url)
+        events.wait("job.log", job_id=job_id, event="log")
+        ask(interface, "POST", f"/jobs/{job_id}/pause")
+        events.wait("job.awaiting_input", job_id=job_id, state="paused")
+    (partial,) = storage.rglob("captures/*.partial")
+    size = sum(path.stat().st_size for path in partial.rglob("*") if path.is_file())
+    assert size > 0
+    assert ask(interface, "GET", f"/jobs/{job_id}")[1]["saved_bytes"] is None  # not counted unasked
+    assert ask(interface, "GET", f"/jobs/{job_id}?saved=true")[1]["saved_bytes"] == size
+    status, cancelled = ask(interface, "POST", f"/jobs/{job_id}/cancel", {"discard": True})
+    assert status == 200 and cancelled["job"]["state"] == "cancelled"
+    assert not partial.exists()
+    assert len(list((storage / "trash").iterdir())) == 1
+    assert ask(interface, "GET", f"/jobs/{job_id}?saved=true")[1]["saved_bytes"] == 0
+
+
 def limited(website: str, **more: Any) -> str:
     """A project file for the website that stops after its first page."""
     options = {"max_pages": 1, "use_sitemaps": False, **more}
@@ -678,6 +703,10 @@ def test_fr_ui_06_fr_ui_07_the_language_and_the_theme_are_kept(
     assert (status["language"], status["theme"]) == ("en", "dark")
     text = settings_path().read_text(encoding="utf-8")
     assert text == '# mine\nstorage: /disk\ntheme: "dark"\nlanguage: "en"\n'
+    for language in LANGUAGES:
+        assert ask(interface, "POST", "/preferences", {"language": language})[0] == 200
+        assert ask(interface, "GET", "/status")[1]["language"] == language
+    assert ask(interface, "POST", "/preferences", {"language": "it"})[0] == 422
     assert ask(interface, "POST", "/preferences", {"theme": "pink"})[0] == 422
     # a file broken by hand does not close the interface, but it is not overwritten either
     settings_path().write_text("theme: [\n", encoding="utf-8")
@@ -869,6 +898,9 @@ def test_status(interface: Interface, storage: Path, base_url: str) -> None:
     site = next(s for s in strategies if s["id"] == "web.site.http")
     assert site["available"] and "max_pages" in site["options_schema"]["properties"]
     assert set(site["pros"]) == {"ru", "en"}
+    # the page shows the title in its language; describe itself keeps the two of the strategy
+    for name in ("title", "description"):
+        assert set(site[name]) == set(LANGUAGES) and len(set(site[name].values())) == 5
 
 
 # --- captures opened from the interface (FR-VIEW-01, FR-VIEW-03) --------------------------

@@ -118,7 +118,7 @@ Update the documentation in the same change.
 | Defaults of politeness, masking or credentials | [safety and ethics](../concepts/safety-and-ethics.md), [logins and client certificates](../guides/logins-and-certificates.md) |
 | Storage folders or environment variables | [`reference/storage-and-environment.md`](../reference/storage-and-environment.md) |
 | Installation or dependencies | [installation](../getting-started/installation.md); for a runtime dependency, run `scripts/check_licenses.py --write` (its license must be on the allow-list of [ADR-0001](../adr/0001-license.md)) |
-| A screen of the interface | [the interface in the browser](../guides/interface.md), both languages of `ui/src/locales/`, and the build in `ui/` ([architecture](architecture.md#the-pages)) |
+| A screen of the interface | [the interface in the browser](../guides/interface.md), all languages of `ui/src/locales/`, and the build in `ui/` ([architecture](architecture.md#the-pages)) |
 | The package structure or the run flow | [architecture](architecture.md), and `CLAUDE.md` for coding agents |
 | A release | The [changelog](../../CHANGELOG.md), the [roadmap](../roadmap.md) (move items from planned to built), the version line at the top of [`docs/README.md`](../README.md), **Planned** markers that are now done; the steps are in [releasing](releasing.md) |
 

@@ -13,7 +13,10 @@ import {
   type Language,
   localeOf,
 } from "./format.ts";
+import de from "./locales/de.json";
 import en from "./locales/en.json";
+import fr from "./locales/fr.json";
+import hy from "./locales/hy.json";
 import ru from "./locales/ru.json";
 
 declare module "i18next" {
@@ -23,21 +26,39 @@ declare module "i18next" {
   }
 }
 
-export const LANGUAGES: Record<Language, string> = { en: "English", ru: "Русский" };
+/** Every language by its own name, in the order of the list. */
+export const LANGUAGES: Record<Language, string> = {
+  de: "Deutsch",
+  en: "English",
+  fr: "Français",
+  ru: "Русский",
+  hy: "Հայերեն",
+};
 export type Theme = "system" | "light" | "dark";
 
 /** The language of the browser, for a page that cannot ask Maruvan. */
 export function browserLanguage(): Language {
-  return navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+  const code = navigator.language.toLowerCase().split("-")[0] as string;
+  return code in LANGUAGES ? (code as Language) : "en";
 }
 
 export async function startTexts(language: Language): Promise<void> {
   await i18next.use(initReactI18next).init({
     lng: language,
     fallbackLng: "en",
-    resources: { en: { translation: en }, ru: { translation: ru } },
+    resources: {
+      de: { translation: de },
+      en: { translation: en },
+      fr: { translation: fr },
+      hy: { translation: hy },
+      ru: { translation: ru },
+    },
     interpolation: { escapeValue: false }, // React escapes
   });
+  // {{count, number}}: Intl alone does not know every language in every browser
+  i18next.services.formatter?.add("number", (value: number, lng) =>
+    formatNumber(value, lng ?? language),
+  );
   document.documentElement.lang = language;
 }
 

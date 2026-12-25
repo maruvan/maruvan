@@ -27,6 +27,13 @@
       url.textContent = page.url;
       button.append(url);
     }
+    if (page.thumbnail) {
+      const picture = document.createElement("img");
+      picture.src = page.thumbnail;
+      picture.alt = ""; // the title is next to it
+      picture.loading = "lazy";
+      button.prepend(picture);
+    }
     button.addEventListener("click", () => open(page));
     const row = document.createElement("li");
     row.append(button);

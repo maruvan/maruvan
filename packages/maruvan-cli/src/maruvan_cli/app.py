@@ -103,7 +103,6 @@ from maruvan_core.drafts import (
     choose,
     draft_project,
     draft_projects,
-    locale_language,
     parse_set_options,
     project_proxy,
 )
@@ -130,6 +129,7 @@ from maruvan_core.integrity import (
     check_now,
     damage_note,
 )
+from maruvan_core.languages import locale_language
 from maruvan_core.linklists import read_links
 from maruvan_core.location import (
     first_use,

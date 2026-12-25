@@ -224,11 +224,16 @@ order after 0.4 may change.
   see [Search in everything](guides/interface.md#search-in-everything).
 - **Search in the text of documents**: saved PDF, DOCX, ODT, TXT and Markdown files, those of websites
   included, with the page of a PDF. Done, not released yet; see [Text of documents](reference/cli.md#text-of-documents).
+- **The interface in Armenian, French and German**, next to English and Russian. Done, not released
+  yet; see [Language, theme and keyboard](guides/interface.md#language-theme-and-keyboard).
+- Small pictures of the pages in the list of a browser recording, and the size of what a cancel
+  throws away. Done, not released yet.
 
 ## 0.5 — monitoring
 
 - **Schedules and incremental captures**, comparison of captures, tracking of deletions.
 - Deduplication across captures, project templates.
+- Settings of a project in the interface: a form and the text of `project.yaml`.
 
 ## 0.6 — new sources
 

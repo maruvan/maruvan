@@ -43,7 +43,7 @@ theme: dark
 | Setting | Meaning |
 |---|---|
 | `storage` | The root of the storage; the path is absolute or starts with `~` |
-| `language` | Language of [the interface](../guides/interface.md): `en` or `ru`; without it, that of the computer. Since 0.3 |
+| `language` | Language of [the interface](../guides/interface.md): `en` or `ru`, and `hy`, `fr` or `de` (planned, 0.4); without it, that of the computer. Since 0.3 |
 | `theme` | Theme of the interface: `system` (the default), `light` or `dark`. Since 0.3 |
 
 The interface writes `language` and `theme` itself when you choose them there. A file with an

@@ -28,6 +28,8 @@ from maruvan_core.normalize import normalize_capture
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.registry import discover_normalizers
 from maruvan_core.runner import RunRequest, RunResult, run_project
+from maruvan_core.viewer import page_thumbnails
+from maruvan_core.wacz import search_pages
 from maruvan_strategies.web_page_browser import PAGES, WebPageBrowser, WebPageBrowserOptions
 from maruvan_strategies.web_site_http import WebSiteHttp
 
@@ -157,6 +159,10 @@ def test_screenshot_thumbnail_pdf_and_dom(js_capture: RunResult) -> None:
     height = int.from_bytes(png[20:24], "big")
     assert height > 3000
     assert (data / "screenshots/1.thumb.webp").read_bytes()[8:12] == b"WEBP"
+    # the list of pages finds the thumbnail by the address of the page (FR-VIEW-12)
+    listed = {page["url"] for page in search_pages(data / "web")["pages"]}
+    thumbnails = page_thumbnails(capture)
+    assert thumbnails and set(thumbnails) <= listed
     assert (data / "files/1.pdf").read_bytes().startswith(b"%PDF")
     dom = (data / "files/1.html").read_text(encoding="utf-8")
     assert "Пункт 2" in dom and "<script" not in dom and "<base " in dom

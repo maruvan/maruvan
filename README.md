@@ -137,8 +137,9 @@ address and IP family, and random jitter between requests.
 
 `maruvan serve` (since 0.3) opens a page on your own computer: paste a link, choose how to
 save it, follow the capture and open it without a network. It works with the same projects and
-the same storage as the commands, in English and Russian, from the keyboard too, and asks
-nothing of other hosts. See [The interface in the browser](docs/guides/interface.md).
+the same storage as the commands, in English and Russian (from 0.4 also in Armenian, French
+and German), from the keyboard too, and asks nothing of other hosts. See
+[The interface in the browser](docs/guides/interface.md).
 
 ![The page of a project: a saved website is open inside the interface, with its captures and details in the other tabs](docs/images/interface-capture.png)
 

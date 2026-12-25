@@ -15,7 +15,7 @@ from typing import Any
 
 import click
 
-from maruvan_core.plugin_api import Strategy
+from maruvan_core.plugin_api import Strategy, localized
 
 from .console import human_bytes, human_duration
 
@@ -99,8 +99,7 @@ def asker(
 def _title(cls: type[Strategy] | None, language: str) -> str:
     if cls is None:
         return ""
-    titles = getattr(cls, "title", None) or {}
-    return str(titles.get(language) or titles.get("en") or "")
+    return localized(getattr(cls, "title", None) or {}, language)
 
 
 def _numbers(estimate: Mapping[str, Any]) -> list[str]:

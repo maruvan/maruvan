@@ -241,6 +241,23 @@ def test_fr_str_15_the_assessment_speaks_the_language_asked_for(name: str) -> No
             assert all(CYRILLIC.search(text) for text in other[kind]), (strategy_id, kind)
 
 
+@pytest.mark.parametrize("language", ["hy", "fr", "de"])
+@pytest.mark.parametrize("name", sorted(CANDIDATES))
+def test_fr_str_15_the_assessment_speaks_the_languages_of_the_catalogs(
+    name: str, language: str
+) -> None:
+    """Also a text with a number in it, such as the warning about a big site. What a tool says
+    about itself is English for everyone."""
+    english, other = assessed(CANDIDATES[name], "en"), assessed(CANDIDATES[name], language)
+    russian = assessed(CANDIDATES[name], "ru")
+    assert list(english) == list(other)
+    for strategy_id, item in english.items():
+        for kind in ("pros", "cons", "warnings"):
+            three = (item[kind], russian[strategy_id][kind], other[strategy_id][kind])
+            left = [en for en, ru, text in zip(*three, strict=True) if en != ru and en == text]
+            assert left == [], (strategy_id, kind)
+
+
 def test_fr_str_15_the_points_of_the_candidate_follow_those_of_the_strategy() -> None:
     copy = assessed(CANDIDATES["wordpress"])["web.site.http"]
     always = points_of(STRATEGIES["web.site.http"], "cons")["en"]
@@ -254,6 +271,9 @@ def test_fr_str_15_a_text_falls_back_to_english_then_to_what_there_is() -> None:
     assert localized({"en": "yes"}, "ru") == "yes"
     assert localized({"de": "ja"}, "ru") == "ja"
     assert localized("as it is", "ru") == "as it is"
+    assert localized({"ru": "Записи", "en": "Posts"}, "de") == "Beiträge"  # of the catalog
+    assert localized({"en": "Posts", "de": "Artikel"}, "de") == "Artikel"  # of the plugin
+    assert localized({"ru": "да", "en": "yes"}, "fr") == "yes"
 
 
 def test_fr_str_15_a_plugin_may_give_one_language_or_none() -> None:

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { call } from "../api/client.ts";
-import { useJob, useJobAction } from "../api/queries.ts";
+import { useJob, useJobAction, useSaved } from "../api/queries.ts";
 import type { Job, JobLimit } from "../api/schema.ts";
 import { useText } from "../i18n.ts";
 import { useLive } from "../live.ts";
@@ -61,9 +61,10 @@ export function jobName(job: Job, check: string): string {
 
 /** Pause, continue and cancel, with the question what to do with what is saved (FR-JOB-14). */
 export function JobActions({ job }: { job: Job }) {
-  const { t } = useText();
+  const { t, bytes } = useText();
   const action = useJobAction();
   const [asking, setAsking] = useState(false);
+  const saved = useSaved(job.job_id, asking).data?.saved_bytes ?? null;
   const name = jobName(job, t("jobs.check"));
   const path = { job_id: job.job_id };
   const active = job.state === "queued" || job.state === "running";
@@ -107,6 +108,13 @@ export function JobActions({ job }: { job: Job }) {
       {asking && (
         <Dialog title={t("jobs.cancel_title")} onClose={() => setAsking(false)}>
           <p>{t("jobs.cancel_text", { name })}</p>
+          <p aria-live="polite">
+            {saved === null
+              ? t("loading")
+              : saved > 0
+                ? t("jobs.cancel_saved", { size: bytes(saved) })
+                : t("jobs.cancel_empty")}
+          </p>
           <div className="actions">
             <Button kind="main" onClick={() => cancel(false)}>
               {t("jobs.cancel_keep")}

@@ -1,4 +1,5 @@
 // The days of a month as a calendar shows them. Days are "2026-03-01", as the server has them.
+import { armenianMonth, armenianWeekday, isArmenian } from "./armenian.ts";
 
 /** The first day of the week where the user is: 1 is Monday, 7 is Sunday. */
 export function firstWeekday(locale: string): number {
@@ -34,12 +35,22 @@ export function monthNear(year: number, month: number, step: number): [number, n
   return [Math.floor(count / 12), (count % 12) + 1];
 }
 
+/** The name of a month, 1 to 12. */
+export function monthName(locale: string, month: number): string {
+  if (isArmenian(locale)) return armenianMonth(month);
+  return new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(
+    new Date(Date.UTC(2024, month - 1, 1)),
+  );
+}
+
 /** Names of the days of the week in their order, the short and the long ones. */
 export function weekdays(locale: string, first: number): { short: string; long: string }[] {
   const name = (day: number, weekday: "short" | "long") =>
-    new Intl.DateTimeFormat(locale, { weekday, timeZone: "UTC" }).format(
-      new Date(Date.UTC(2024, 0, day)), // 1 January 2024 was a Monday
-    );
+    isArmenian(locale)
+      ? armenianWeekday(day, weekday)
+      : new Intl.DateTimeFormat(locale, { weekday, timeZone: "UTC" }).format(
+          new Date(Date.UTC(2024, 0, day)), // 1 January 2024 was a Monday
+        );
   return Array.from({ length: 7 }, (_, n) => ({
     short: name(first + n, "short"),
     long: name(first + n, "long"),

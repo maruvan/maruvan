@@ -80,7 +80,7 @@ The strategies of a candidate are ordered by their score, the best one first and
 recommended; [how the score is made](../concepts/how-it-works.md#strategies-and-the-recommendation).
 In the JSON each has its `rating`, `pros`, `cons`, `warnings` and, when detection knows
 enough, an `estimate` with `requests` and `duration_s`. The texts are in the language of the
-locale, `ru` or `en`, named in `language`.
+locale, named in `language`: `ru` or `en`, and `hy`, `fr` or `de` (planned, 0.4).
 
 Detection makes a small, bounded number of requests per link: at most 20 in 15 seconds.
 It is as polite as a capture:

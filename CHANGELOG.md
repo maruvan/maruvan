@@ -57,6 +57,15 @@ with one version.
 - `maruvan search` and the MCP tool `search`: the fields `author:`, `site:` and `type:` in a query
   (FR-SRCH-07), the filters `--platform`, `--since` and `--until`, `--sort` by date, and `--facets`,
   which counts the results (FR-SRCH-04).
+- **The interface in Armenian, French and German** (FR-UI-06, ADR-0048), next to English and Russian: the
+  pages of `maruvan serve`, the texts of the strategies, the plain view of a capture and `maruvan view`.
+  The language is chosen at the top of the page or by the `language` of the settings file; without
+  it, the locale of the computer decides, also for the choice card and the pros and cons in
+  the terminal. Armenian numbers and dates are right in Chrome and Edge too, which have no data for
+  them.
+- The list of pages in `maruvan view` and in the interface shows the thumbnails of a browser recording
+  (`web.page.browser`, FR-VIEW-12).
+- The question before a job is cancelled names the size of what is saved so far (FR-UI-13).
 - Saved text and files stay away from the interface (NFR-SEC-02): the text comes as data and never
   as HTML, and media come from an address of their own, on which nothing runs. A file that
   can run on the computer carries a warning (FR-VIEW-33).
@@ -71,6 +80,8 @@ with one version.
 - After a sleep of the computer, a job whose process went on was `interrupted` for good, although its
   capture was finished, and a job of the queue could be started a second time. The job stays with its
   process now (FR-JOB-13).
+- **Stop and move to the trash** in the interface left the partial capture of a paused or waiting job
+  in the project. It goes to the trash now, as with `maruvan jobs cancel --discard` (FR-JOB-14).
 - The main buttons of the interface, such as **Recognize**, lost their colour under the pointer: white
   words on almost white, or dark on dark.
 - The Russian interface ended the text about a limit of time with two full stops.
