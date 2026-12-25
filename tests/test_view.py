@@ -753,14 +753,27 @@ def chromium(web: Path, mail: Path) -> Iterator[Any]:
         browser.close()
 
 
+def saved_frames(page: Any, seconds: float) -> Iterator[Any]:
+    """The frames of the saved site, again and again for so long, whenever all have loaded.
+
+    Playwright runs a script of a test, that of ``title()`` too, as if the reader had clicked,
+    and the browser counts the click for every frame of the site. Asked while the site loads,
+    it lets a page open the window that must stay closed without a click (``frames.js``). The
+    wait for the load only listens."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        frames = [frame for frame in page.frames if "/replay/w/" in frame.url]
+        for frame in frames:  # the outermost one is the first, and loads with those inside it
+            frame.wait_for_load_state(timeout=seconds * 1000)
+        yield from frames
+        page.wait_for_timeout(50)
+
+
 def saved_page(page: Any, title: str) -> Any:
     """The frame that shows the saved page with this title."""
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        for frame in page.frames:
-            if "/replay/w/" in frame.url and frame.title() == title:
-                return frame
-        page.wait_for_timeout(50)
+    for frame in saved_frames(page, 10):
+        if frame.title() == title:
+            return frame
     raise AssertionError(f"no {title!r} in {[f.url for f in page.frames]}")
 
 
@@ -829,12 +842,9 @@ def test_fr_view_10_link_to_the_other_scheme_opens_the_saved_page(
 
 def frame_named(page: Any, name: str, title: str) -> Any:
     """The frame of this name of the saved site, when it shows the page with this title."""
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        for frame in page.frames:
-            if "/replay/w/" in frame.url and frame.name == name and frame.title() == title:
-                return frame
-        page.wait_for_timeout(50)
+    for frame in saved_frames(page, 5):
+        if frame.name == name and frame.title() == title:
+            return frame
     raise AssertionError(f"no {title!r} in {[(f.name, f.url) for f in page.frames]}")
 
 
