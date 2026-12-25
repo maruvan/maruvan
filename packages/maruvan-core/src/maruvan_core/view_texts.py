@@ -1,12 +1,12 @@
 """Russian texts of the static view (NFR-I18N-01). The English ones are in ``view.py``, where
-they are also the keys: a text without a translation fails ``tests/test_view.py``."""
+they are also the keys, here and in the catalogs of the other languages (:mod:`.languages`): a
+text without a translation fails ``tests/test_view.py``."""
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
 
-Language = Literal["ru", "en"]
+from .languages import Language, translated
 
 RU = {
     "Overview": "Обзор",
@@ -92,7 +92,8 @@ RU = {
 
 
 def translate(text: str, language: Language) -> str:
-    return RU.get(text, text) if language == "ru" else text
+    found = RU.get(text) if language == "ru" else translated(text, language)
+    return found or text
 
 
 def local_time(value: str) -> str:

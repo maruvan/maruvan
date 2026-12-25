@@ -35,12 +35,14 @@ from maruvan_core.cite import as_bibtex, as_csl, as_text, citation
 from maruvan_core.describe import describe
 from maruvan_core.detect import PROBE_DEADLINE_S
 from maruvan_core.diskspace import configured_reserve, disk_space
-from maruvan_core.drafts import Choice, default_name, draft_project, locale_language
+from maruvan_core.drafts import Choice, default_name, draft_project
 from maruvan_core.errors import ConflictError, MaruvanError, UsageError
 from maruvan_core.export import MANIFEST, capture_summary, personal_data_reasons
+from maruvan_core.languages import LANGUAGES, Language, locale_language
 from maruvan_core.limits import kind_of, limit_value, raise_limit
 from maruvan_core.location import StorageWatch
 from maruvan_core.package import UNFINISHED
+from maruvan_core.plugin_api import localized
 from maruvan_core.project import ProjectFileError, load_project
 from maruvan_core.registry import discover_strategies
 from maruvan_core.rename import renamed_to
@@ -50,6 +52,7 @@ from maruvan_core.search import entity_summary
 from maruvan_core.settings import interface_settings, set_interface_settings
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage
 from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
+from maruvan_core.trash import folder_size, partial_captures, trash_capture
 from maruvan_core.viewer import replay_assets
 
 from ..worker import queue_options
@@ -89,7 +92,6 @@ from .models import (
     JobQuery,
     Jobs,
     JobsQuery,
-    Language,
     LanguageQuery,
     PackageAbout,
     PackageLog,
@@ -204,7 +206,7 @@ class Api:
             chosen = interface_settings()
         except UsageError:
             chosen = {}  # a broken settings file: whoever changes a setting is told
-        language = chosen.get("language") or ("ru" if locale_language() == "ru" else "en")
+        language = chosen.get("language") or locale_language()
         return Preferences.model_validate(
             {"language": language, "theme": chosen.get("theme", "system")}
         )
@@ -281,7 +283,12 @@ class Api:
 
     def strategies(self) -> Strategies:
         """The installed strategies with the JSON Schemas of their options."""
-        return Strategies.model_validate({"strategies": describe()["strategies"]})
+        found = describe()["strategies"]
+        for one in found:  # describe has only the languages that the strategy itself speaks
+            for name in ("title", "description"):
+                texts = {language: localized(one[name], language) for language in LANGUAGES}
+                one[name] = {**one[name], **texts}
+        return Strategies.model_validate({"strategies": found})
 
     # --- projects ----------------------------------------------------------------------
 
@@ -549,6 +556,9 @@ class Api:
                 event_document({**event, "seq": seq, "job_id": job_id}) for seq, event in events
             ],
             limit=self._limit(row),
+            saved_bytes=sum(folder_size(path)[0] for path in self._unfinished(row))
+            if query.saved
+            else None,
         )
 
     def pause_job(self, job_id: str) -> Started:
@@ -580,10 +590,16 @@ class Api:
         )
 
     def cancel_job(self, job_id: str, body: CancelRequest) -> Started:
-        """Stop a job for good."""
-        return self._change(
-            job_id, lambda: request_cancel(self.catalog, job_id, discard=body.discard)
-        )
+        """Stop a job for good. With ``discard`` its unfinished capture goes to the trash: the
+        run of a running job moves it, and here it is done for a job that nobody runs."""
+
+        def change() -> None:
+            row = request_cancel(self.catalog, job_id, discard=body.discard)
+            if body.discard and row["state"] == "cancelled":
+                for path in self._unfinished(row):
+                    trash_capture(self.storage, path)
+
+        return self._change(job_id, change)
 
     # ------------------------------------------------------------------------------------
 
@@ -600,6 +616,14 @@ class Api:
             return events_after(self.catalog, job_id, after, limit=limit)
         except UsageError:
             raise NotFound(f"no job {job_id!r}") from None
+
+    def _unfinished(self, row: dict[str, Any]) -> list[Path]:
+        """The interrupted captures that the project of a job keeps for a resume."""
+        if row["kind"] != "capture" or not row.get("project"):
+            return []
+        return partial_captures(
+            self.storage.project_dir(row["collection"] or DEFAULT_COLLECTION, row["project"])
+        )
 
     def _limit(self, row: dict[str, Any]) -> JobLimit | None:
         """The limit a waiting job stopped at, with its value in the project now."""

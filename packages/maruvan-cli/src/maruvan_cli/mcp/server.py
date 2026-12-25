@@ -36,7 +36,7 @@ from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.detect import detect, detect_many
 from maruvan_core.doctext import PAGE, DocumentText
-from maruvan_core.drafts import AmbiguousChoice, choose, draft_project, locale_language
+from maruvan_core.drafts import AmbiguousChoice, choose, draft_project
 from maruvan_core.errors import ConflictError, MaruvanError, UsageError
 from maruvan_core.events import Emitter, utc_now
 from maruvan_core.exitcodes import ExitCode
@@ -53,6 +53,7 @@ from maruvan_core.export import (
 )
 from maruvan_core.ids import new_ulid
 from maruvan_core.integrity import add_integrity, check_now
+from maruvan_core.languages import locale_language
 from maruvan_core.project import (
     ProjectFileError,
     load_project,

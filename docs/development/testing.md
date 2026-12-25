@@ -109,7 +109,7 @@ AC-04).
   time is measured on a large library without a further test (NFR-PERF-01), if it is a `GET`.
 - **Keep the proxy of the shell out.** Maruvan obeys `HTTP_PROXY`, so a test that names its
   server `localhost` sets `NO_PROXY`. `127.0.0.1` needs it too on a computer with a proxy.
-- **The pages of the interface** have two files. `tests/test_ui.py` needs no browser: both
+- **The pages of the interface** have two files. `tests/test_ui.py` needs no browser: all
   languages have every text and every plural form (AC-15), the types of the API and the built
   pages are up to date. `tests/test_ui_browser.py` goes the way of the user in a browser, from a
   link to a capture that opens when its source is switched off (AC-23), and runs axe-core on

@@ -11,7 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Language = Literal["ru", "en"]
+from maruvan_core.languages import Language
+
 Theme = Literal["system", "light", "dark"]
 MAX_PAGE = 200
 MAX_EVENTS = 1000
@@ -222,6 +223,7 @@ class JobQuery(Body):
         default=None, ge=0, description="Only events after this seq; without it, the last ones."
     )
     limit: int = Field(default=200, ge=1, le=MAX_EVENTS)
+    saved: bool = Field(default=False, description="Also count the size of what is saved so far.")
 
 
 class JobLimit(Document):
@@ -239,6 +241,11 @@ class JobDetail(Document):
     events: list[JobEvent]
     limit: JobLimit | None = Field(
         default=None, description="Only for a job that waits because it reached a limit."
+    )
+    saved_bytes: int | None = Field(
+        default=None,
+        description="With `saved`: the size of the unfinished capture, which a cancel with "
+        "`discard` moves to the trash.",
     )
 
 

@@ -163,7 +163,10 @@ strategy's `resource_types`. It runs without network. Return an `Assessment` wit
   asks for an account or a key, and 0 when the source is closed to the strategy. A strategy
   without a rating gives a `score` from 0 to 1 itself, as in API 0.1;
 - `pros`, `cons` and `warnings` — what depends on this candidate, shown after the `pros` and
-  `cons` of the class. A text is `{"ru": "…", "en": "…"}`, or a string in one language;
+  `cons` of the class. A text is `{"ru": "…", "en": "…"}`, or a string in one language.
+  The other languages of the interface have their translations by the English text in
+  `maruvan_core/locales/`: a built-in strategy needs them there (`tests/test_languages.py`), a
+  plugin may put `"fr"` or another language into its own text;
 - `estimate` — what detection already knows, with `requests` counted from it (FR-STR-16).
   Leave out what is unknown. The core adds `duration_s`: the requests at the per-host rate
   and the known `bytes` at 5 MB/s; give your own when something else sets the pace;

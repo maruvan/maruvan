@@ -63,6 +63,7 @@ flowchart TB
 | `describe.py` | Документ `maruvan describe --json` |
 | `registry.py` | Поиск стратегий, детекторов, нормализаторов и хуков обхода по точкам входа |
 | `plugin_api.py` | API плагинов: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `Normalizer`, `CrawlHook` |
+| `languages.py`, `locales/` | Языки интерфейса, язык локали и переводы текстов, которые у ядра и стратегий есть на английском и русском ([ADR-0048](../../adr/0048-interface-languages.md)) |
 | `package_import.py` | `maruvan import`: пакеты с другого компьютера проверяются и попадают в проект с их идентификатором |
 | `export.py` | Поиск снимков и их экспорт в WACZ, BagIt ZIP, JSON Lines или CSV; предупреждения о персональных данных |
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: нормализатор строит сущности заново из исходного слоя (`CaptureReader`), они лежат рядом с пакетом с прежними идентификаторами; все читают их через `rebuilt.entities_path` ([ADR-0036](../../adr/0036-normalizers.md)) |
@@ -151,7 +152,7 @@ flowchart TB
 | `screens/` | Пять экранов: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; и просмотрщики: `Feed.tsx` для канала, `Files.tsx` для папок и файлов, `Posts.tsx` для сайта из CMS, `Package.tsx` для журнала задания и записей WARC |
 | `components/` | Общее для экранов: вкладки, диалоги, сообщения, форма параметров, задание; для просмотрщиков — длинный список (`stream.tsx`), поля фильтра, предпросмотр файла, календарь и медиа; быстрая команда (`quick.tsx`) |
 | `api/` | `schema.ts` (генерируется), запросы, поток событий и то, что устаревает после события |
-| `locales/` | Все тексты, в `en.json` и `ru.json` |
+| `locales/` | Все тексты, по файлу на язык: `en.json`, `ru.json`, `hy.json`, `fr.json`, `de.json` |
 | `session.ts`, `router.tsx`, `i18n.ts`, `format.ts` | Токен, адреса, язык, числа и даты |
 
 Чтобы менять их, нужен Node.js 24 или новее:

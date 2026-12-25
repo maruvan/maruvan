@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_chec
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .languages import translated
+
 if TYPE_CHECKING:
     from .context import JobContext
     from .detect import ProbeContext
@@ -76,7 +78,8 @@ class ResourceCandidate(BaseModel):
 
 
 Text = str | dict[str, str]
-"""A text for people: by language, ``{"ru": "…", "en": "…"}``, or in one language only."""
+"""A text for people: by language, ``{"ru": "…", "en": "…"}``, or in one language only. For the
+other languages of the interface the core looks for the English text in its catalogs."""
 
 NEEDS_NOTHING = 1.0
 """``Rating.access`` of a strategy that can start now."""
@@ -144,7 +147,13 @@ def localized(text: Text, language: str = "en") -> str:
     """The text in ``language``, else in English, else in the language there is (FR-STR-15)."""
     if isinstance(text, str):
         return text
-    return text.get(language) or text.get("en") or next(iter(text.values()), "")
+    english = text.get("en", "")
+    return (
+        text.get(language)
+        or (english and translated(english, language))
+        or english
+        or next(iter(text.values()), "")
+    )
 
 
 @dataclass

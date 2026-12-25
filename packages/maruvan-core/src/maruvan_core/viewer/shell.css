@@ -31,5 +31,8 @@ iframe { flex: 1; min-width: 0; border: 0; background: #fff; }
 #pages button { display: block; width: 100%; text-align: left; border: 0; padding: 6px 4px;
   overflow-wrap: anywhere; }
 #pages button:hover { background: var(--panel); }
+#pages img { display: block; width: 100%; aspect-ratio: 16 / 9; margin-bottom: 6px;
+  object-fit: cover; object-position: top; background: #fff; border: 1px solid var(--line);
+  border-radius: 4px; }
 #pages span { display: block; color: var(--muted); font-size: 12px; }
 [hidden] { display: none !important; }

@@ -47,7 +47,8 @@ from .export import (
     personal_data_warnings,
     stored_project,
 )
-from .view_texts import Language, local_time, translate
+from .languages import Language
+from .view_texts import local_time, translate
 from .warc import mask_url, mask_urls, mask_urls_in_text
 
 VIEW_MARKER = "maruvan-view.json"
@@ -476,7 +477,7 @@ class _View:
 
     def _size(self, size: int) -> str:
         amount, unit = _size(size).split(" ")
-        return f"{amount.replace('.', ',') if self.live == 'ru' else amount} {self.t(unit)}"
+        return f"{amount if self.live in (None, 'en') else amount.replace('.', ',')} {self.t(unit)}"
 
     def _title(self) -> str:
         project = self.manifest.get("project", {})

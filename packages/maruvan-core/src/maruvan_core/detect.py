@@ -690,7 +690,10 @@ def _points(
 ) -> list[str]:
     """The pros or cons of a strategy, then those of the candidate, in one language."""
     always = points_of(cls, name)
-    texts = always.get(language) or always.get("en") or next(iter(always.values()), [])
+    texts = always.get(language)
+    if not texts and always.get("en"):
+        texts = [localized({"en": text}, language) for text in always["en"]]
+    texts = texts or next(iter(always.values()), [])
     return list(dict.fromkeys([*texts, *(localized(text, language) for text in own)]))
 
 

@@ -22,18 +22,20 @@ from __future__ import annotations
 import html
 import importlib.util
 import json
+import re
 import tempfile
 import threading
+from functools import cached_property
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, Self
 from urllib.parse import parse_qs, quote, urlencode
 
-from ..drafts import locale_language
 from ..errors import AccessDenied, UsageError
-from ..export import MANIFEST, has_web, write_wacz
+from ..export import MANIFEST, has_entities, has_web, iter_entities, write_wacz
+from ..languages import Language, locale_language
 from ..view import LiveView
-from ..view_texts import Language, local_time
+from ..view_texts import local_time
 from ..wacz import VirtualWacz, main_page, saved_address, search_pages
 from ..warc import mask_url
 from .server import Answer, LocalServer, Request
@@ -43,6 +45,8 @@ INSTALL_HINT = (
     "uv tool install 'maruvan[view]' (or pip install 'maruvan[view]'; uv sync in a checkout)"
 )
 PAGE_LIMIT = 50
+THUMBNAIL = re.compile(r"data/screenshots/(\d+\.thumb\.webp)")
+"""A small picture of a page that ``web.page.browser`` recorded, as its entity names it."""
 
 REPLAY_CSP = (
     "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: mediastream:; "
@@ -193,13 +197,36 @@ class ReplayServer(LocalServer):
         return f"{REPLAY_CSP}; frame-ancestors 'self' {self.shell_origin}"
 
 
+def page_thumbnails(capture: Path) -> dict[str, str]:
+    """The names of the thumbnails in ``data/screenshots`` by the address of their page
+    (FR-VIEW-12). A capture without screenshots, such as a crawl of a million pages, is not
+    read for it."""
+    folder = capture / "data" / "screenshots"
+    if folder.is_symlink() or not folder.is_dir() or not has_entities(capture):
+        return {}
+    found: dict[str, str] = {}
+    for entity in iter_entities(capture):
+        extra = entity.get("extra")
+        name = extra.get("thumbnail") if isinstance(extra, dict) else None
+        named = THUMBNAIL.fullmatch(str(name))
+        if entity.get("kind") == "page" and entity.get("url") and named:
+            path = folder / named[1]
+            if path.is_file() and not path.is_symlink():  # an imported package may say anything
+                found.setdefault(str(entity["url"]), named[1])
+    return found
+
+
 class Shell:
     """The page around the capture. No saved HTML or script is ever part of it."""
 
-    def __init__(self, replay: ReplayServer, language: Literal["ru", "en"]) -> None:
+    def __init__(self, replay: ReplayServer, language: Language) -> None:
         self.replay = replay
         self.language = language
         self.web = replay.capture / "data" / "web"
+
+    @cached_property
+    def thumbnails(self) -> dict[str, str]:
+        return page_thumbnails(self.replay.capture)
 
     def answer(self, request: Request) -> Answer | None:
         if request.path == "":
@@ -220,14 +247,20 @@ class Shell:
                 offset=int(offset) if offset.isascii() and offset.isdigit() else 0,
                 limit=PAGE_LIMIT,
             )
+            for page in found["pages"]:
+                if page["url"] in self.thumbnails:
+                    page["thumbnail"] = f"thumbnails/{self.thumbnails[page['url']]}"
             return Answer(json.dumps(found, ensure_ascii=False), "application/json")
+        folder, _, name = request.path.partition("/")
+        if folder == "thumbnails" and name in self.thumbnails.values():
+            return Answer(self.replay.capture / "data" / "screenshots" / name, "image/webp")
         return None
 
     def policy(self, ancestors: str = "'none'") -> str:
         """``ancestors``: the pages that may show this one in a frame."""
         return (
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-            f"frame-src {self.replay.origin}; form-action 'none'; base-uri 'none'; "
+            f"img-src 'self'; frame-src {self.replay.origin}; form-action 'none'; base-uri 'none'; "
             f"frame-ancestors {ancestors}"
         )
 
@@ -333,7 +366,7 @@ class Viewer:
         capture: Path,
         *,
         replay: bool | None = None,
-        language: Literal["ru", "en"] | None = None,
+        language: Language | None = None,
         shell_origin: str | None = None,
     ) -> None:
         if replay and not has_web(capture):
@@ -349,7 +382,7 @@ class Viewer:
         self._servers: list[LocalServer] = []
         try:
             if language is None:
-                language = "ru" if locale_language() == "ru" else "en"
+                language = locale_language()
             self.replay = ReplayServer(capture, Path(self._tmp.name), assets, language)
             self._servers.append(self.replay)
             self.shell = Shell(self.replay, language)

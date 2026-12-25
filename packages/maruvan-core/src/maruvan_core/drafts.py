@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import io
-import os
 import re
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
@@ -20,8 +19,9 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 from .detect import page_candidate
 from .errors import UsageError
 from .exitcodes import ExitCode, combine
+from .languages import locale_language
 from .linklists import Link
-from .plugin_api import Strategy
+from .plugin_api import Strategy, localized
 from .project import ProjectFileError, parse_project_text, validate_project
 
 Policy = Literal["recommended", "warc-only", "ask"] | None
@@ -98,6 +98,12 @@ _LABELS: dict[str, tuple[str, str]] = {
     "storage.s3": ("Public S3 bucket", "Публичный бакет S3"),
     "export.google_takeout": ("Google Takeout export", "Выгрузка Google Takeout"),
     "export.mail": ("Mail archive", "Архив почты"),
+}
+
+
+DRAFT_NOTE = {
+    "en": "Draft description, please refine.",
+    "ru": "Черновик описания — уточните его.",
 }
 
 
@@ -257,17 +263,17 @@ def draft_texts(
     candidate: dict[str, Any], *, title: str | None = None, language: str | None = None
 ) -> tuple[str, str]:
     """Title and description of a new project, for a person to change."""
-    fallback = (candidate["resource_type"], candidate["resource_type"])
-    label = _LABELS.get(candidate["resource_type"], fallback)[_language(language) == "ru"]
+    known = _LABELS.get(candidate["resource_type"])
+    label = (
+        localized({"en": known[0], "ru": known[1]}, language or locale_language())
+        if known
+        else candidate["resource_type"]
+    )
     url = candidate["canonical_url"]
     return (
         title or candidate.get("title") or f"{label}: {urlsplit(url).hostname}",
         f"{label}: {url}.",
     )
-
-
-def _language(language: str | None) -> str:
-    return language or locale_language()
 
 
 def draft_project(
@@ -295,9 +301,7 @@ def draft_project(
     final_title, draft = draft_texts(candidate, title=title, language=language)
     if description is None:
         # nobody saw this text yet: the file says so (the interface shows it in a field)
-        ru = _language(language) == "ru"
-        note = "Черновик описания — уточните его." if ru else "Draft description, please refine."
-        description = f"{draft} {note}"
+        description = f"{draft} {localized(DRAFT_NOTE, language or locale_language())}"
     doc = CommentedMap()
     doc["maruvan"] = "1.0"
     doc["kind"] = "project"
@@ -372,15 +376,6 @@ def parse_set_options(items: list[str]) -> dict[str, Any]:
         value = yaml.load(raw) if raw.strip() else ""
         result[key.strip()] = value
     return result
-
-
-def locale_language() -> str:
-    """``ru`` or ``en`` from the locale of the user, for drafts and the choice card."""
-    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
-        value = os.environ.get(var, "")
-        if value:
-            return "ru" if value.lower().startswith("ru") else "en"
-    return "en"
 
 
 _UNAVAILABLE = {

@@ -23,6 +23,7 @@ from maruvan_cli.serve import detections as detections_module
 from maruvan_core.detect import ProbeContext, detect_in
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.registry import discover_detectors
+from maruvan_core.view_texts import translate
 from nextcloud_server import NextcloudConfig, ShareConfig, serve_nextcloud
 from test_serve import ask, save, wait_for
 
@@ -319,6 +320,7 @@ def test_fr_job_14_pause_continue_and_cancel(page: Any, interface: Interface) ->
     expect(dialog).to_be_hidden()
     expect(card.get_by_role("button", name="Cancel: Lighthouse")).to_be_focused()
     card.get_by_role("button", name="Cancel: Lighthouse").click()
+    expect(dialog.get_by_text(re.compile(r"^Saved so far: \d.* [kM]?B\.$"))).to_be_visible()
     dialog.get_by_role("button", name="Stop and move to the trash").click()
     site.go.set()
     expect(card.get_by_text("Cancelled")).to_be_visible(timeout=20_000)
@@ -436,6 +438,31 @@ def test_fr_ui_06_fr_ui_07_language_and_theme_change_at_once(
     assert (status["language"], status["theme"]) == ("ru", "dark")
 
 
+@pytest.mark.parametrize(
+    ("language", "way", "title", "save"),
+    [
+        ("hy", "Ինչպես պահել", "Կայքի պատճեն (HTTP շրջանցում)", "Պահել"),
+        ("fr", "Comment l’enregistrer", "Copie du site (parcours HTTP)", "Enregistrer"),
+        ("de", "Wie es gespeichert wird", "Kopie der Website (HTTP-Durchlauf)", "Speichern"),
+    ],
+)
+def test_fr_ui_06_the_choice_card_speaks_the_language(
+    page: Any, site: SlowSite, language: str, way: str, title: str, save: str
+) -> None:
+    """The texts of the strategies too, which come from the server (ADR-0048)."""
+    from playwright.sync_api import expect
+
+    choose(page, site.url)
+    page.get_by_label("Language").select_option(language)
+    ways = page.get_by_role("group", name=way)
+    expect(ways).to_contain_text(title)
+    assert page.evaluate("document.documentElement.lang") == language
+    card = ways.inner_text()
+    for english in ("Does not run JavaScript", "Website copy", "requests", "Recommended"):
+        assert english not in card
+    expect(page.get_by_role("button", name=save, exact=True)).to_be_visible()
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_a_main_button_is_read_under_the_pointer(
     chromium: Any, interface: Interface, scheme: str
@@ -484,7 +511,10 @@ def test_nfr_a11y_01_the_keyboard_is_enough(page: Any, interface: Interface, sit
 
 
 @pytest.mark.skipif(not AXE.is_file(), reason="axe-core is not installed: npm ci in ui/")
-@pytest.mark.parametrize(("language", "theme"), [("en", "light"), ("ru", "dark")])
+@pytest.mark.parametrize(
+    ("language", "theme"),
+    [("en", "light"), ("ru", "dark"), ("hy", "light"), ("fr", "dark"), ("de", "light")],
+)
 def test_nfr_a11y_01_axe_finds_nothing(
     page: Any, interface: Interface, site: SlowSite, language: str, theme: str
 ) -> None:
@@ -524,6 +554,8 @@ def test_nfr_a11y_01_axe_finds_nothing(
     page.goto(f"{origin}/library")
     page.locator("table").wait_for()
     check("the library")
+    if language == "hy":  # Chrome would write the date in the language of the browser
+        assert " թ. " in page.locator("table").inner_text()
     href = page.locator("table a").first.get_attribute("href")
     page.goto(f"{origin}{href}")
     page.locator("iframe").wait_for()
@@ -531,7 +563,7 @@ def test_nfr_a11y_01_axe_finds_nothing(
     check("a project")
     check("the page around the capture", shell)
     page.locator("select").last.select_option("static")
-    plain = frame_with(page, "Contents" if language == "en" else "Содержание")
+    plain = frame_with(page, translate("Contents", language))
     alone = page.context.new_page()  # its frame runs no scripts, those of axe included
     alone.goto(plain.url)
     check("the plain view", alone)

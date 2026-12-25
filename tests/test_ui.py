@@ -1,5 +1,5 @@
 """The sources of the pages (``ui/``, ADR-0040): the types of the API, the built pages in the
-package, both languages (AC-15, NFR-I18N-01, NFR-I18N-02) and the checks of the sources."""
+package, the languages (AC-15, NFR-I18N-01, NFR-I18N-02) and the checks of the sources."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from maruvan_core import drafts, errors, feed, package_files
+from maruvan_core.languages import LANGUAGES
 from maruvan_core.limits import LIMIT_OPTIONS
 from maruvan_core.registry import discover_strategies
 from maruvan_core.view_texts import RU
@@ -25,7 +26,13 @@ UI = ROOT / "ui"
 BUILT = ROOT / "packages/maruvan-cli/src/maruvan_cli/serve/ui"
 SOURCES = ("index.html", "package-lock.json", "vite.config.ts", "public", "src")
 """What ``vite.config.ts`` builds from, and what its digest covers."""
-FORMS = {"en": {"one", "other"}, "ru": {"one", "few", "many", "other"}}
+FORMS = {
+    "en": {"one", "other"},
+    "ru": {"one", "few", "many", "other"},
+    "hy": {"one", "other"},
+    "fr": {"one", "many", "other"},
+    "de": {"one", "other"},
+}
 """The plural forms of a language (CLDR)."""
 PLURAL = re.compile(r"_(one|few|many|other)$")
 BY_NAME = ("type", "scope", "entities", "state", "capture_status", "phase", "limit", "option",
@@ -56,16 +63,21 @@ def source() -> str:
     )
 
 
-# --- both languages -----------------------------------------------------------------------
+# --- languages ----------------------------------------------------------------------------
 
 
-def test_ac_15_both_languages_have_every_text() -> None:
-    en, ru = texts("en"), texts("ru")
-    assert {PLURAL.sub("", key) for key in en} == {PLURAL.sub("", key) for key in ru}
-    assert not [key for key, text in {**en, **ru}.items() if not text.strip()]
+def test_fr_ui_06_the_pages_have_the_languages_of_the_core() -> None:
+    assert {path.stem for path in (UI / "src/locales").glob("*.json")} == set(LANGUAGES)
 
 
-@pytest.mark.parametrize("language", ["en", "ru"])
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_ac_15_a_language_has_every_text(language: str) -> None:
+    found = texts(language)
+    assert {PLURAL.sub("", key) for key in found} == {PLURAL.sub("", key) for key in texts("en")}
+    assert not [key for key, text in found.items() if not text.strip()]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
 def test_nfr_i18n_01_plural_forms_are_complete(language: str) -> None:
     forms: dict[str, set[str]] = {}
     for key in texts(language):
@@ -76,7 +88,8 @@ def test_nfr_i18n_01_plural_forms_are_complete(language: str) -> None:
     assert {key: found for key, found in forms.items() if found != FORMS[language]} == {}
 
 
-def test_nfr_i18n_02_translations_have_the_same_fields() -> None:
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_nfr_i18n_02_translations_have_the_same_fields(language: str) -> None:
     def fields(language: str) -> dict[str, set[str]]:
         found: dict[str, set[str]] = {}
         for key, text in texts(language).items():
@@ -84,7 +97,7 @@ def test_nfr_i18n_02_translations_have_the_same_fields() -> None:
             found.setdefault(PLURAL.sub("", key), set()).update(names)
         return found
 
-    assert fields("en") == fields("ru")
+    assert fields(language) == fields("en")
 
 
 def test_nfr_i18n_01_no_text_is_left_over() -> None:

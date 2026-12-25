@@ -352,6 +352,8 @@
     "paused_text": "What was saved is kept. Continue when you like.",
     "cancel_title": "Cancel saving?",
     "cancel_text": "“{{name}}” stops. What was saved so far can stay, and the next capture goes on from there, or it goes to the trash.",
+    "cancel_saved": "Saved so far: {{size}}.",
+    "cancel_empty": "Nothing is saved so far.",
     "cancel_keep": "Stop and keep",
     "cancel_discard": "Stop and move to the trash",
     "cancel_no": "Go on saving"

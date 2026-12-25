@@ -4,6 +4,7 @@ import { useCollections, useCreateProject, useStrategies } from "../api/queries.
 import type { Assessment, Candidate, Detection, Strategy } from "../api/schema.ts";
 import { Badge, Button, Command, Loading, Problem } from "../components/basic.tsx";
 import { OptionFields, type Options } from "../components/options.tsx";
+import type { Language } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate } from "../router.tsx";
 
@@ -77,7 +78,7 @@ function Offer({
   detection: Detection;
   candidate: Candidate;
   strategies: Strategy[];
-  language: "ru" | "en";
+  language: Language;
 }) {
   const { t } = useText();
   const create = useCreateProject();
@@ -266,7 +267,7 @@ function StrategyCard({
   offer: Assessment;
   strategy: Strategy | undefined;
   candidate: Candidate;
-  language: "ru" | "en";
+  language: Language;
   checked: boolean;
   onChoose: () => void;
 }) {

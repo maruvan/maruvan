@@ -12,21 +12,21 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, get_args
+from typing import Any
 
 from maruvan_core.detect import detect_in, normalize_url
 from maruvan_core.drafts import default_name, draft_texts
 from maruvan_core.errors import UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.ids import new_ulid
+from maruvan_core.languages import LANGUAGES, Language
 
 from .failures import ApiError, NotFound, failure_of
-from .models import Detection, Draft, Failure, Language
+from .models import Detection, Draft, Failure
 
 RUNNING = 4
 """Detections at the same time; each asks its site at the per-host rate anyway."""
 KEPT = 50
-LANGUAGES: tuple[Language, ...] = get_args(Language)
 
 Emit = Callable[[str, dict[str, Any]], None]
 

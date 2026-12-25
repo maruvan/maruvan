@@ -485,6 +485,8 @@ export interface JobDetail {
   events: JobEvent[];
   /** Only for a job that waits because it reached a limit. */
   limit: JobLimit | null;
+  /** With `saved`: the size of the unfinished capture, which a cancel with `discard` moves to the trash. */
+  saved_bytes: number | null;
 }
 
 export interface JobEvent {
@@ -696,12 +698,12 @@ export interface PostsAbout {
 }
 
 export interface Preferences {
-  language: "ru" | "en";
+  language: "en" | "ru" | "hy" | "fr" | "de";
   theme: "system" | "light" | "dark";
 }
 
 export interface PreferencesRequest {
-  language?: "ru" | "en" | null;
+  language?: "en" | "ru" | "hy" | "fr" | "de" | null;
   theme?: "system" | "light" | "dark" | null;
 }
 
@@ -777,7 +779,7 @@ export interface ProjectRequest {
   description?: string | null;
   collection?: string | null;
   /** The language of a title and a description that are not given. */
-  language?: "ru" | "en" | null;
+  language?: "en" | "ru" | "hy" | "fr" | "de" | null;
   /** Save it now. */
   run?: boolean;
 }
@@ -941,7 +943,7 @@ export interface Started {
 export interface Status {
   version: string;
   /** What the user chose, else the language of the computer. */
-  language: "ru" | "en";
+  language: "en" | "ru" | "hy" | "fr" | "de";
   theme: "system" | "light" | "dark";
   storage: StorageStatus;
   /** ReplayWeb.page is installed: saved sites can be replayed. */
@@ -1015,7 +1017,7 @@ export interface View {
 export interface ViewRequest {
   /** feed: the messages of a channel; files: folders and files; posts: the posts and pages of a site from its CMS; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
   mode?: "feed" | "files" | "posts" | "replay" | "static" | "auto";
-  language?: "ru" | "en" | null;
+  language?: "en" | "ru" | "hy" | "fr" | "de" | null;
   /** An entity to open the capture at, such as a found page. */
   item?: string | null;
 }
@@ -1033,7 +1035,7 @@ export interface DetectionResult {
   tls_verify?: false;
   /** Present when detection went through a proxy given to it (--proxy, or network.proxy of the project); the URL is not shown, as it may hold a password (FR-DET-17). */
   proxy?: "configured";
-  /** Language of the pros, cons and warnings of the strategies: ru or en, from the locale of the user. A text a plugin gives in one language only stays in it (FR-STR-15). */
+  /** Language of the pros, cons and warnings of the strategies: ru, en, hy, fr or de, from the locale of the user. A text a plugin gives in one language only stays in it (FR-STR-15). */
   language?: string;
   candidates: Candidate[];
 }
@@ -1127,7 +1129,7 @@ export interface Operations {
   /** Start to recognize a link. The event ``detect.finished`` tells when it is done. */
   detect: { path: undefined; query: undefined; body: DetectRequest; answer: Detection; };
   /** A detection: its state and, when it is done, what can be saved and how. */
-  get_detection: { path: { detection_id: string }; query: { language?: "ru" | "en" | null }; body: undefined; answer: Detection; };
+  get_detection: { path: { detection_id: string }; query: { language?: "en" | "ru" | "hy" | "fr" | "de" | null }; body: undefined; answer: Detection; };
   /** Stop a detection (FR-UI-02). */
   cancel_detection: { path: { detection_id: string }; query: undefined; body: undefined; answer: Detection; };
   /** The installed strategies with the JSON Schemas of their options. */
@@ -1201,11 +1203,11 @@ export interface Operations {
   /** Jobs, the newest first. */
   jobs: { path: undefined; query: { group?: "all" | "open" | "attention" | "finished"; limit?: number; cursor?: string | null }; body: undefined; answer: Jobs; };
   /** A job and its journal. */
-  job: { path: { job_id: string }; query: { after?: number | null; limit?: number }; body: undefined; answer: JobDetail; };
+  job: { path: { job_id: string }; query: { after?: number | null; limit?: number; saved?: boolean }; body: undefined; answer: JobDetail; };
   /** Stop a job and keep what was saved, to go on later (FR-JOB-14). */
   pause_job: { path: { job_id: string }; query: undefined; body: undefined; answer: Started; };
   /** Queue a paused job again, or one that stopped at a limit: with ``limit``, the new value is written into the project first (FR-JOB-16). */
   resume_job: { path: { job_id: string }; query: undefined; body: ResumeRequest; answer: Started; };
-  /** Stop a job for good. */
+  /** Stop a job for good. With ``discard`` its unfinished capture goes to the trash: the run of a running job moves it, and here it is done for a job that nobody runs. */
   cancel_job: { path: { job_id: string }; query: undefined; body: CancelRequest; answer: Started; };
 }

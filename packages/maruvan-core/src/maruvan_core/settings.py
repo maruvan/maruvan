@@ -23,10 +23,11 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from .errors import MaruvanError, UsageError
+from .languages import LANGUAGES
 
 SETTINGS_ENV = "MARUVAN_CONFIG"
 INTERFACE: dict[str, tuple[str, ...]] = {
-    "language": ("ru", "en"),
+    "language": LANGUAGES,
     "theme": ("system", "light", "dark"),
 }
 """The settings of the interface and their values."""
