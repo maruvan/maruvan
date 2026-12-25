@@ -219,11 +219,11 @@ def test_fr_job_13_an_expired_lease_is_an_interrupted_job(
     monkeypatch.setattr(jobs_module, "owner", lambda: "host:1")  # another computer
     with Catalog.open(tmp_path) as catalog:
         recorder = JobRecorder.start(
-            catalog, project_id="prj_x", project_name="p", collection="default", lease=0.5
+            catalog, project_id="prj_x", project_name="p", collection="default"
         )
         recorder.close()  # the process went away without finishing the job
         assert list_jobs(catalog)[0]["state"] == "running"
-        time.sleep(1.2)
+        expire(catalog, recorder.job_id)
         (job,) = list_jobs(catalog)
     assert job["state"] == "interrupted"
     assert job["lease_owner"] is None and "lease expired" in job["message"]
