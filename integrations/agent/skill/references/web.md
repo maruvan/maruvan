@@ -94,6 +94,9 @@ Things to know:
   [../examples/projects/wordpress.yaml](../examples/projects/wordpress.yaml).
 - wparc 1.0.8 cannot slow down to `per_host_rps`: the dry run warns. Pass the warning on
   before asking for confirmation.
+- wparc before 1.0.10 cannot finish a site with a route that gives the same list for every
+  page (the Polylang plugin does): the run stops with exit code 4 and names the route. The
+  user has to update wparc, or offer the web copy.
 - Routes closed to anonymous readers (HTTP 401 or 403) are skipped and listed in
   `coverage`. Exit code 3 means some routes failed or media files were not saved.
 - Closed data with the user's own account needs a WordPress application password: see

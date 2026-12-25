@@ -176,6 +176,19 @@ def test_unsupported_managed_version_falls_back_to_path(tool_path: Path, tmp_pat
     assert (status.source, status.version) == ("path", "1.2.3")
 
 
+@needs_posix
+def test_version_from_the_egg_info_of_an_old_installation(tmp_path: Path) -> None:
+    """``setup.py install`` leaves ``wparc-1.0.5-py3.13.egg-info``: it must not pass as a
+    version that nobody knows."""
+    root = tmp_path / "tools"
+    script = install_managed(root, "faketool", "1.0.5", distribution="faketool")
+    (info,) = script.parent.parent.rglob("faketool-1.0.5.dist-info")
+    info.rename(info.with_name("faketool-1.0.5-py3.13.egg-info"))
+    spec = ToolSpec(name="faketool", versions=">=1.2,<2", version_args=(), distribution="faketool")
+    status = find_tool(spec, tools_root=root, path="")
+    assert (status.state, status.version) == ("unsupported", "1.0.5")
+
+
 def test_strategy_tools_reads_requires() -> None:
     class Strategy:
         requires = ("browser", "tool:wparc")

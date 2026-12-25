@@ -8,6 +8,17 @@ with one version.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A WordPress capture no longer hangs** on a site with a route that gives the same list for every
+  page, such as `/pll/v1/languages` of the Polylang plugin (`cms.wordpress.api`). wparc before
+  1.0.10 reads such a route forever; Maruvan notices it, stops with exit code 4 and says to
+  update wparc.
+- The progress of a WordPress capture shows the page of the route that is read, so a long route
+  does not look like a hang.
+- The version of a tool installed with `setup.py install` (an `.egg-info` folder) is read: an
+  unsupported wparc 1.0.5 passed as a tool of unknown version.
+
 ## [0.4.0] - 2026-12-25
 
 Viewers for channels, folders, blogs and the files of a capture, and a search over everything that

@@ -7,7 +7,8 @@ Records are made up for the tests.
 The fake wparc is a Python script that mimics the CLI and the output of wparc 1.0.8: the
 commands ``ping``, ``dump`` and ``getfiles``, the option checks of Typer (an unknown option
 is exit code 2), log lines in the format of the logging module, ``DOMAIN/data/*.jsonl`` and
-``DOMAIN/files/<URL path>``. ``FAKE_WPARC_VERSION=1.0.9`` adds the options of 1.0.9. Public
+``DOMAIN/files/<URL path>``. ``FAKE_WPARC_VERSION=1.0.9`` adds the options of 1.0.9, and
+``1.0.10`` also ends a route that repeats its list; older ones read it forever. Public
 host names go to the local server through ``FAKE_WPARC_HOSTS``; a login comes from the file
 named by ``NETRC``, as requests reads it. Every call is appended to ``FAKE_WPARC_CALLS``.
 """
@@ -274,6 +275,8 @@ LISTS: dict[str, list[dict[str, Any]]] = {
     "/wp/v2/tags": TAGS,
     "/myplugin/v1/items": PLUGIN_ITEMS,
 }
+LANGUAGES = [{"slug": slug, "locale": slug, "term_id": n} for n, slug in enumerate("abcde", 1)]
+"""The route ``/pll/v1/languages`` of Polylang: a list without ``X-WP-TotalPages``."""
 DICTS = {"/wp/v2/types": {"post": {"name": "Posts", "slug": "post"}}}
 CLOSED = {"/wp/v2/settings"}
 HOME = f"""<!DOCTYPE html><html><head><title>Городской блог</title>
@@ -296,6 +299,8 @@ def index() -> dict[str, Any]:
     routes: dict[str, Any] = {"/": {"namespace": "", "methods": ["GET"], "endpoints": []}}
     for path in LISTS:
         routes[path] = _route(path, paged=True)
+    if Handler.languages is not None:
+        routes["/pll/v1/languages"] = _route("/pll/v1/languages", paged=True)
     for path in (*DICTS, *CLOSED):
         routes[path] = _route(path, paged=False)
     routes["/wp/v2/posts/(?P<id>[\\d]+)"] = {"namespace": "wp/v2", "endpoints": []}
@@ -312,6 +317,9 @@ class Handler(BaseHTTPRequestHandler):
 
     rest_api: ClassVar[bool] = True
     users_need_login: ClassVar[bool] = True
+    languages: ClassVar[str | None] = None
+    """The route of Polylang: ``None`` without it, ``same`` for a list that ignores ``page``,
+    ``pages`` for one that follows it."""
     requests: ClassVar[list[tuple[str, str | None]]] = []
     """``(path with query, Authorization)`` of every request."""
 
@@ -351,6 +359,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
         if route in DICTS:
             self._json(200, DICTS[route])
+            return
+        if route == "/pll/v1/languages" and self.languages is not None:
+            size = int(query.get("per_page", "10"))
+            start = (int(query.get("page", "1")) - 1) * size
+            same = self.languages == "same"
+            self._json(200, LANGUAGES if same else LANGUAGES[start : start + size])
             return
         items = LISTS.get(route)
         if items is None:
@@ -404,6 +418,7 @@ from urllib.parse import urlparse, urlsplit
 
 VERSION = os.environ.get("FAKE_WPARC_VERSION", "1.0.8")
 NEWER = tuple(int(p) for p in VERSION.split(".")) >= (1, 0, 9)
+ENDS_REPEATS = tuple(int(p) for p in VERSION.split(".")) >= (1, 0, 10)
 HOSTS = json.loads(os.environ.get("FAKE_WPARC_HOSTS", "{}"))
 UA = "Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build MRA58N) wparc-fake"
 logging.basicConfig(
@@ -547,9 +562,15 @@ def dump_list(url, route, folder, size, retries):
                 logging.warning(f"Retry {attempt}/{retries} for page {page}: {exc}")
         if page == 1:
             total_pages = int(headers.get("X-WP-TotalPages", "0") or 0) or None
-        logging.info("Processing page %d of %s for %s" % (page, total_pages, route))
+        if total_pages:
+            logging.info("Processing page %d of %d for %s" % (page, total_pages, route))
+        else:
+            logging.info("Processing page %d of %s" % (page, route))
+            time.sleep(0.05)
         data = json.loads(body)
         if not isinstance(data, list) or not data:
+            break
+        if ENDS_REPEATS and not total_pages and out[-len(data):] == data:
             break
         out.extend(data)
         if total_pages and page >= total_pages:
