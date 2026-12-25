@@ -1,10 +1,14 @@
 """wparc, the WordPress REST API archiver of Ruarxive, as a separate process (ADR-0009).
 
-wparc 1.0.8 (the release on PyPI) takes a domain, reads ``https://DOMAIN/wp-json/`` and
-writes ``DOMAIN/data/*.jsonl`` into its working folder; ``getfiles`` downloads the files of
-``DOMAIN/data/wp_v2_media.jsonl`` to ``DOMAIN/files/<URL path>``. It has no flags for a
+wparc takes a domain, reads ``https://DOMAIN/wp-json/`` and writes ``DOMAIN/data/*.jsonl``
+into its working folder; ``getfiles`` downloads the files of
+``DOMAIN/data/wp_v2_media.jsonl`` to ``DOMAIN/files/<URL path>``. 1.0.8 has no flags for a
 request rate, a login or an index; 1.0.9 adds ``--rate-limit``, ``-w``, ``--index`` and
 ``getfiles -w``, and they are passed only to a version that has them.
+
+Up to 1.0.9 wparc never leaves a route that gives the same list for every page and does not
+count its pages, such as ``/pll/v1/languages`` of the plugin Polylang: ``find_endless``
+notices it while wparc runs. 1.0.10 ends such a route by itself.
 
 A login goes to wparc through a netrc file in a private temporary folder outside the
 capture (the ``NETRC`` variable, read by requests): never in the arguments, which other
@@ -14,6 +18,7 @@ login ``NETRC`` names an empty file, so a ``~/.netrc`` of the user is not used e
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import shutil
@@ -28,13 +33,26 @@ from maruvan_core.context import JobContext
 from maruvan_core.credentials import AppPassword
 from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable, UsageError
 from maruvan_core.http import proxy_hint, refusal
-from maruvan_core.tools import Tool, ToolResult, ToolStatus, find_tool, version_matches
+from maruvan_core.tools import (
+    Tool,
+    ToolMissing,
+    ToolResult,
+    ToolStatus,
+    find_tool,
+    version_matches,
+)
 from maruvan_core.warc import mask_url
 
 from ..external_tools import WPARC
 
 NEWER = ">=1.0.9"
 """Versions with ``--rate-limit``, ``--workers``, ``--index`` and ``getfiles -w``."""
+ENDS_REPEATS = ">=1.0.10"
+"""Versions that end a route which gives the same list for every page."""
+SUSPECT_PAGE = 3
+"""The page of a route without a page count at which its paging is checked."""
+MAX_UNCOUNTED_PAGES = 1000
+"""Pages an older wparc may read from a route without a page count, as in wparc 1.0.10."""
 GETFILES_WORKERS = 5
 """Parallel downloads of ``getfiles`` in wparc 1.0.8: not configurable there."""
 USER_AGENT = (
@@ -50,6 +68,7 @@ RATE_WARNING = (
 _LEVEL = re.compile(r" - (DEBUG|INFO|WARNING|ERROR|CRITICAL) - (.*)$")
 _STATUS = re.compile(r"\(HTTP (\d{3})\)|\b(\d{3}) (?:Client|Server) Error\b")
 _FOR_URL = re.compile(r"for url: (\S+)")
+_PAGE = re.compile(r"Processing page (\d+)(?: of (\d+) for| of) (/\S*)$")
 
 
 @dataclass(frozen=True)
@@ -129,6 +148,10 @@ class Wparc:
         """The version has the flags of 1.0.9; an unknown version is taken as 1.0.8."""
         return self.tool.version is not None and version_matches(self.tool.version, NEWER)
 
+    @property
+    def ends_repeats(self) -> bool:
+        return self.tool.version is not None and version_matches(self.tool.version, ENDS_REPEATS)
+
     def warnings(self) -> list[str]:
         if self.newer:
             return []
@@ -204,6 +227,8 @@ class RouteLog:
     """Routes that answered 401 or 403: not public, skipped (catalog 1.3)."""
     failed: dict[str, str] = field(default_factory=dict)
     downloads: dict[str, int] = field(default_factory=dict)
+    uncounted: asyncio.Queue[tuple[str, int]] = field(default_factory=asyncio.Queue)
+    """``(route, page)`` of the routes without a page count that may never end."""
 
     def handler(self, ctx: JobContext) -> Callable[[str, str], None]:
         def on_line(stream: str, line: str) -> None:
@@ -224,13 +249,26 @@ class RouteLog:
             number = message.removeprefix("Total routes ").strip()
             self.total = int(number) if number.isdigit() else None
         elif message.startswith(("Dump objects route ", "Dump dict route ")):
-            route = message.split(" route ", 1)[1].strip()
-            self.started.append(route)
-            ctx.events.progress(
-                "api", done=len(self.started), total=self.total, current=route, message="routes"
-            )
+            self.progress(ctx, message.split(" route ", 1)[1].strip())
+        elif page := _PAGE.match(message):
+            number, pages, route = int(page[1]), page[2], page[3]
+            self.progress(ctx, route, number)
+            if pages is None and number in (SUSPECT_PAGE, MAX_UNCOUNTED_PAGES):
+                self.uncounted.put_nowait((route, number))
         elif level in ("ERROR", "CRITICAL"):
             self.error(ctx, message)
+
+    def progress(self, ctx: JobContext, route: str, page: int | None = None) -> None:
+        """A long route shows its pages: a route count that stands still looks like a hang."""
+        if route not in self.started:  # wparc 1.0.9 names a known route only by its pages
+            self.started.append(route)
+        ctx.events.progress(
+            "api",
+            done=len(self.started),
+            total=self.total,
+            current=route if page is None else f"{route}?page={page}",
+            message="routes",
+        )
 
     def error(self, ctx: JobContext, message: str) -> None:
         route = None
@@ -268,6 +306,46 @@ def _status(text: str) -> int | None:
     if match is None:
         return None
     return int(match.group(1) or match.group(2))
+
+
+async def find_endless(
+    ctx: JobContext, wparc: Wparc, site: Site, routes: RouteLog, page_size: int
+) -> None:
+    """Raise when wparc reads a route that never ends; runs beside ``wparc dump``.
+
+    A route without a page count is asked for two pages: the same list twice means that it
+    ignores ``page``, so the empty page wparc waits for never comes. A route whose answers
+    cannot be compared is stopped after :data:`MAX_UNCOUNTED_PAGES` pages.
+    """
+    while True:
+        route, page = await routes.uncounted.get()
+        if page < MAX_UNCOUNTED_PAGES and not await _ignores_pages(ctx, site, route, page_size):
+            continue
+        reason = (
+            f"gave {page} pages and does not say how many it has"
+            if page >= MAX_UNCOUNTED_PAGES
+            else "gives the same list for every page"
+        )
+        raise ToolMissing(  # a person has to install a newer version
+            f"wparc {wparc.version} cannot finish {site.origin}: the route {route} {reason}, "
+            "and this version of wparc would read it forever. Update wparc to 1.0.10 or later "
+            "(maruvan tools update wparc) and run the project again",
+            tool="wparc",
+        )
+
+
+async def _ignores_pages(ctx: JobContext, site: Site, route: str, page_size: int) -> bool:
+    lists = []
+    interval = 1 / _number(ctx.network.get("per_host_rps"), 2.0)
+    for page in (1, 2):
+        query = f"page={page}&order=asc&orderby=id&per_page={page_size}"  # as wparc asks
+        await ctx.pace(site.api_root, interval)
+        try:
+            answer = await ctx.http.fetch(f"{site.api_root}{route.lstrip('/')}?{query}")
+            lists.append(answer.json() if answer.status == 200 else None)
+        except (MaruvanError, ValueError):
+            return False
+    return isinstance(lists[0], list) and bool(lists[0]) and lists[0] == lists[1]
 
 
 def failure(
@@ -314,7 +392,9 @@ def failure(
 
 
 __all__ = [
+    "ENDS_REPEATS",
     "GETFILES_WORKERS",
+    "MAX_UNCOUNTED_PAGES",
     "NEWER",
     "USER_AGENT",
     "RouteLog",
@@ -322,5 +402,6 @@ __all__ = [
     "Wparc",
     "compact_password",
     "failure",
+    "find_endless",
     "netrc_file",
 ]

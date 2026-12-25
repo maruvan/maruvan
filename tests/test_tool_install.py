@@ -89,11 +89,11 @@ def test_fr_tool_03_nothing_is_installed_without_a_yes(tmp_path: Path, fake_uv: 
     document = json.loads(result.stdout)
     assert (
         "run again with --yes" in document["message"]
-        and "wparc 1.0.8 (~5 MB)" in document["message"]
+        and "wparc 1.0.10 (~20 MB)" in document["message"]
     )
     [plan] = document["plans"]
-    assert plan["version"] == "1.0.8" and plan["size"] == "~5 MB" and not plan["installed"]
-    assert plan["path"] == str(tmp_path / "tools" / "wparc" / "1.0.8")
+    assert plan["version"] == "1.0.10" and plan["size"] == "~20 MB" and not plan["installed"]
+    assert plan["path"] == str(tmp_path / "tools" / "wparc" / "1.0.10")
     assert calls(fake_uv) == [] and not (tmp_path / "tools").exists()
 
 
@@ -103,17 +103,17 @@ def test_fr_tool_09_a_python_tool_gets_its_own_uv_environment(
     result = cli("tools", "install", "wparc", "--yes", "--json")
     assert result.exit_code == 0, result.output
     [installed] = json.loads(result.stdout)["installed"]
-    env = tmp_path / "tools" / "wparc" / "1.0.8"
+    env = tmp_path / "tools" / "wparc" / "1.0.10"
     assert installed["executable"] == str(env / "bin" / "wparc")
     assert installed["bytes"] > 50_000
     record = json.loads((env / MARKER).read_text(encoding="utf-8"))
-    assert record["installer"] == "uv" and record["version"] == "1.0.8"
+    assert record["installer"] == "uv" and record["version"] == "1.0.10"
     venv, pip = calls(fake_uv)
     assert venv[0] == "venv" and venv[venv.index("--python") + 1] == sys.executable
-    assert pip[:2] == ["pip", "install"] and pip[-1] == "wparc==1.0.8"
+    assert pip[:2] == ["pip", "install"] and pip[-1] == "wparc==1.0.10"
 
     status = find_tool("wparc", tools_root=tmp_path / "tools", path="")
-    assert (status.state, status.source, status.version) == ("ok", "managed", "1.0.8")
+    assert (status.state, status.source, status.version) == ("ok", "managed", "1.0.10")
     shown = json.loads(cli("tools", "status", "wparc", "--json").stdout)
     [tool] = shown["tools"]
     assert tool["source"] == "managed" and tool["installable"] is True
@@ -179,9 +179,9 @@ def test_fr_tool_03_update_replaces_older_versions_maruvan_installed(
     tmp_path: Path, fake_uv: Path
 ) -> None:
     root = tmp_path / "tools" / "wparc"
-    old = root / "1.0.7"  # installed by an older Maruvan
+    old = root / "1.0.8"  # installed by an older Maruvan
     (old / "bin").mkdir(parents=True)
-    (old / MARKER).write_text('{"version": "1.0.7"}', encoding="utf-8")
+    (old / MARKER).write_text('{"version": "1.0.8"}', encoding="utf-8")
     own = root / "1.0.6"  # put there by hand: not Maruvan's to remove
     (own / "bin").mkdir(parents=True)
 
@@ -192,8 +192,8 @@ def test_fr_tool_03_update_replaces_older_versions_maruvan_installed(
     updated = cli("tools", "update", "--yes", "--json")
     assert updated.exit_code == 0, updated.output
     [done] = json.loads(updated.stdout)["installed"]
-    assert done["version"] == "1.0.8" and done["removed"] == [str(old)]
-    assert (root / "1.0.8" / MARKER).exists() and not old.exists() and own.exists()
+    assert done["version"] == "1.0.10" and done["removed"] == [str(old)]
+    assert (root / "1.0.10" / MARKER).exists() and not old.exists() and own.exists()
 
     nothing = cli("tools", "update", "--json")
     assert nothing.exit_code == 0

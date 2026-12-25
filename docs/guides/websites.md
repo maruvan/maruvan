@@ -468,7 +468,7 @@ it:
 maruvan tools install wparc
 ```
 
-(or `uv tool install wparc==1.0.8` on your own)
+(or `uv tool install wparc==1.0.10` on your own)
 
 ```bash
 maruvan tools status wparc
@@ -505,6 +505,10 @@ Limits:
   is not applicable; save it with `web.site.http`.
 - wparc 1.0.8 cannot slow down to `network.per_host_rps`; the dry run warns. Newer wparc
   versions get the rate limit.
+- wparc before 1.0.10 never leaves a route that gives the same list for every page, such as
+  `/pll/v1/languages` of the Polylang plugin. Maruvan notices it, stops the capture with
+  exit code 4 and names the route; update wparc (`maruvan tools update wparc`) and run the
+  project again.
 - Routes that answer 401 or 403 are not public and are skipped. Other failed routes and
   media files that were not saved make the capture partial (exit code 3).
 - `robots.txt` does not apply to an API ([ADR-0006](../adr/0006-robots-policy.md)).

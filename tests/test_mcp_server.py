@@ -536,12 +536,15 @@ def test_cancel_keeps_resumable_capture(tmp_path: Path, base_url: str) -> None:
             started = await call(c, "run_project", project="slow", plan_id=plan["plan_id"])
             again = await failing(c, "run_project", project="slow", plan_id=plan["plan_id"])
             assert again["exit_code"] == ExitCode.CONFLICT
-            result = await c.call_tool(
-                "job_status",
-                {"job_id": started["job_id"], "wait_seconds": 3},
-                progress_callback=on_progress,
-            )
-            assert data(result)["state"] == "running"
+            for _ in range(10):  # the process of the capture starts slowly on a busy computer
+                result = await c.call_tool(
+                    "job_status",
+                    {"job_id": started["job_id"], "wait_seconds": 3},
+                    progress_callback=on_progress,
+                )
+                assert data(result)["state"] == "running"
+                if progress:
+                    break
             assert progress and progress == sorted(progress)
             listed = await call(c, "list_jobs")
             assert [(i["job_id"], i["state"]) for i in listed["items"]] == [

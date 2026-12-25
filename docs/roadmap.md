@@ -8,11 +8,11 @@ line and AI agents first, the graphical interface later, one finished subject pe
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-25, release `0.4.0`.
+Last updated: 2026-12-25, release `0.4.1`.
 
 ## Built so far
 
-Release 0.4.0 (2026-12-25, see the [changelog](../CHANGELOG.md)). What it added is under
+Release 0.4.1 (2026-12-25, see the [changelog](../CHANGELOG.md)). What 0.4 added is under
 [0.4](#04--viewers-and-search), what 0.3 added under
 [0.3](#03--an-interface-to-save-and-view), what 0.2 added under
 [0.2](#02--agents-and-the-archive); this is what the 0.1 releases brought:
@@ -208,7 +208,7 @@ order after 0.4 may change.
 
 ## 0.4 — viewers and search
 
-Released as 0.4.0 on 2026-12-25.
+Released as 0.4.0 on 2026-12-25; 0.4.1 of the same day has only fixes.
 
 - **A channel as a feed**, in the interface: messages from any date, albums, comments, search
   and filters, a gallery. See

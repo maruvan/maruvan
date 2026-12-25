@@ -103,7 +103,8 @@ not build one of a later release, and do not start GUI work, unless asked.
   `tests/telegram_fake.py`, never Telegram),
   `cms.wordpress.api` in `wordpress/` (wparc through the tool adapter: `ping`, `dump` into
   `data/raw/wparc/`, `getfiles` in `.tmp/wparc-files/` with a filtered, path-safe media
-  list; flags of wparc 1.0.9 only for that version; a login goes as a netrc file via
+  list; flags of wparc 1.0.9 only for that version; `find_endless` stops wparc before 1.0.10
+  on a route that ignores `page`; a login goes as a netrc file via
   `NETRC`, never in arguments; entities with sanitized `content_html` from `content.py`;
   tests use the fake wparc and local site of `tests/wordpress_fixture.py`). Browser strategies need
   the optional `browser` extra (Playwright); `browser.py` launches an installed Chrome or Edge
