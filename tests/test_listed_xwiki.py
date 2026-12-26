@@ -29,6 +29,8 @@ from wikis_fixture import OldXWiki, XWiki, json_of
 PAGES = {"main/home": "Home", "main/old": "Old", "talk/home": "Talk"}
 FILES = {"main/home/a.png": b"a", "main/old/d.pdf": b"d"}
 OLD = {"main/old", "main/old/d.pdf"}
+LONG_RUN = 6_000
+"""Closed pages in a row that the capture takes for the end of the list (``test_xwiki_list.py``)."""
 
 
 @pytest.fixture
@@ -94,8 +96,8 @@ def test_fr_ver_04_every_known_page_and_attachment_has_an_answer(wiki: XWiki) ->
 
 
 def test_fr_ver_05_pages_that_the_list_lost_are_saved(wiki: XWiki) -> None:
-    """300 closed pages in a row look like the end of the list."""
-    wiki.fake.closed_rows = 300
+    """So many closed pages in a row look like the end of the list."""
+    wiki.fake.closed_rows = LONG_RUN
     wiki.run()
     assert wiki.events() == {} and wiki.there() == wiki.there_now() == wiki.there()
     assert captured(wiki) == set(PAGES) and wiki.lines == {} and wiki.areas == []
@@ -180,7 +182,7 @@ def test_fr_ver_05_a_page_that_xwiki_could_not_load(
     wiki: XWiki, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An error of the database is a 404 too. The history of the page still has its versions."""
-    wiki.fake.closed_rows = 300
+    wiki.fake.closed_rows = LONG_RUN
     wiki.odd = {"main/old": lambda reply: (404, {}, b"Not Found")}
     wiki.run()
     assert wiki.events() == {} and wiki.there() >= OLD
@@ -290,7 +292,7 @@ def test_fr_ver_05_names_with_other_characters(wiki: XWiki, name: str) -> None:
     pages, files = {**PAGES, f"main/{name}": "x"}, {**FILES, f"main/{name}/f.png": b"f"}
     wiki.put(pages, files)
     assert wiki.run().exit_code == 0 and wiki.there() == wiki.there_now()
-    wiki.fake.closed_rows = 300  # the list has only the first page
+    wiki.fake.closed_rows = LONG_RUN  # the list has only the first page
     assert wiki.run().exit_code == 0 and wiki.events() == {} and wiki.there() == wiki.there_now()
     sure = not {"%", "+", "\\"} & set(name)
     assert (f"main/{name}" in captured(wiki)) == sure
@@ -308,7 +310,7 @@ def test_fr_ver_05_a_version_without_nested_spaces_is_not_asked(wiki: XWiki) -> 
 
 
 def test_fr_ver_05_a_page_beyond_the_limit_is_not_saved(wiki: XWiki) -> None:
-    wiki.fake.closed_rows = 300  # the list has one page, the wiki three
+    wiki.fake.closed_rows = LONG_RUN  # the list has one page, the wiki three
     result = wiki.run(max_pages=2)
     assert result.exit_code == 3 and wiki.manifest["coverage"]["stopped_by"] == "max_pages"
     assert len(captured(wiki)) == 2 and wiki.events() == {}
@@ -322,7 +324,7 @@ def test_fr_ver_05_a_page_beyond_the_limit_is_not_saved(wiki: XWiki) -> None:
 def test_fr_job_06_a_resumed_capture_knows_that_the_wiki_has_more(
     wiki: XWiki, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    wiki.fake.closed_rows = 300
+    wiki.fake.closed_rows = LONG_RUN
 
     async def interrupted(*args: object) -> None:
         raise KeyboardInterrupt
@@ -368,7 +370,7 @@ def test_fr_job_06_a_run_that_was_blocked_or_killed_asks_again(
     wiki.put(pages, FILES)
     wiki.run()
     wiki.put({name: pages[name] for name in ("main/home", "talk/x")}, FILES)
-    wiki.fake.closed_rows = 300  # talk/x is not in the list
+    wiki.fake.closed_rows = LONG_RUN  # talk/x is not in the list
     wiki.odd = {"talk/y": lambda reply: (429, {}, b"")}
     result = wiki.run()
     assert result.exit_code == ExitCode.BLOCKED
@@ -485,7 +487,7 @@ def test_fr_ver_05_no_false_deletion_whatever_xwiki_leaves_out(wiki: XWiki, seed
         wiki.fake.closed = {SECRET, *(one for one in ids.values() if chance.random() < 0.15)}
         for one in ids.values():
             wiki.fake.pages[one]["hidden"] = chance.random() < 0.2
-        wiki.fake.closed_rows = chance.choice([1, 300])
+        wiki.fake.closed_rows = chance.choice([1, 300, LONG_RUN])
         wiki.fake.keeps_versions = chance.random() < 0.9
         wiki.denied = {name for name in sorted({*pages, *files}) if chance.random() < 0.1}
         not_loaded = {name for name in ids if name not in wiki.denied and chance.random() < 0.1}

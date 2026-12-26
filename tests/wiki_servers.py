@@ -823,7 +823,11 @@ class FakeXWiki:
         self.closed = {SECRET}
         """Pages that a guest may not view, whether they exist or not."""
         self.closed_rows = 1
-        """Rows of closed pages that come second in the list."""
+        """How many rows of closed pages stand together in the list."""
+        self.closed_at = 1
+        """The row where they begin; the end of the list when it is shorter."""
+        self.most_rows = 1000
+        """The most rows of a window, a setting of XWiki since 16.10.11."""
         self.version = "16.10.5"
         self.keeps_versions = True
         """An administrator may switch the versions off."""
@@ -873,7 +877,9 @@ class FakeXWiki:
                 rows.append(summary)
                 if key == "xwiki:Main.WebHome":
                     rows.append(dict(summary))  # a translation row of the same page
-            rows[1:1] = [{"id": SECRET}] * self.closed_rows
+            if number > self.most_rows:
+                return 400, headers, b"Invalid limit value"
+            rows[self.closed_at : self.closed_at] = [{"id": SECRET}] * self.closed_rows
             # view rights are checked after the limit: the window comes back shorter
             window = [r for r in rows[start : start + number] if r["id"] not in self.closed]
             return json_reply({"pageSummaries": window}, headers=headers)

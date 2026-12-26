@@ -99,7 +99,11 @@ request for each old revision. On a big wiki with a long history, `history: fals
   visible.
 - **XWiki** ([reference](../reference/strategies.md#wikixwikiapi)): `rest_url`, `wiki`,
   `spaces` with their nested spaces, `objects` (on by default) — blog posts, comments, tags
-  and application data that many XWiki applications keep outside the page text.
+  and application data that many XWiki applications keep outside the page text. XWiki leaves the
+  pages that you may not view out of its list without a word, so the capture reads on after them.
+  Up to 3,000 closed pages in a row do not end the list; a longer run may, and the pages after it
+  are missing then. The capture warns when a whole window of 100 pages was closed and others
+  came after it: such a wiki may have longer runs too.
 - **Wiki.js** ([reference](../reference/strategies.md#wikiwikijsgraphql)): `base_url`,
   `comments`, `rendered`. What a guest may read depends on the Guests group: without
   `read:source` the rendered HTML is saved instead of the source; without `read:history`
