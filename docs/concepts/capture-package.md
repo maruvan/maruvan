@@ -138,8 +138,7 @@ Since 0.5 (manifest version 1.2) a capture can say what it checked at the source
 it saved. Without that, "not checked" cannot be told from "deleted". The strategies that list
 folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public` and `cloud.gdrive.public`), those for wikis (`wiki.*`),
-`cms.wordpress.api`, those for Telegram (`telegram.*`) and `web.site.http`; `wiki.xwiki.api` does not
-prove deletions yet: **Planned (0.5)**. There are two parts:
+`cms.wordpress.api`, those for Telegram (`telegram.*`) and `web.site.http`. There are two parts:
 
 - `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
   answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did

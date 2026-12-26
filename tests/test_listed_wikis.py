@@ -67,9 +67,9 @@ def test_fr_ver_05_exactly_what_was_deleted_is_gone(wiki: Wiki) -> None:
     assert wiki.events() == {
         "new": {"talk/new", "talk/new/e.pdf"},
         "changed": {"main/guide", "main/home/a.png"},
-        **({"gone": gone} if wiki.finds else {}),
+        "gone": gone,
     }
-    assert wiki.there() == wiki.there_now() | (set() if wiki.finds else gone)
+    assert wiki.there() == wiki.there_now()
 
 
 def test_fr_ver_05_what_could_not_be_read_is_there(wiki: Wiki) -> None:
@@ -77,7 +77,7 @@ def test_fr_ver_05_what_could_not_be_read_is_there(wiki: Wiki) -> None:
     wiki.denied = {"main/guide", "main/home/a.png"}
     wiki.run()
     left = {"main/guide", "main/home/a.png"}
-    if wiki.attached:  # the attachments of a page are listed with it
+    if wiki.attached and wiki.lists:  # the attachments of a page are listed with it
         assert wiki.listed == {"page": set(), "file": {"main/guide"}}
     else:
         assert wiki.listed == wiki.whole
@@ -88,7 +88,7 @@ def test_fr_ver_05_what_could_not_be_read_is_there(wiki: Wiki) -> None:
     if wiki.attached:
         del wiki.files["main/guide/c.pdf"]
     wiki.run()
-    assert wiki.events() == ({"gone": set(PAGES | FILES) - wiki.there_now()} if wiki.finds else {})
+    assert wiki.events() == {"gone": set(PAGES | FILES) - wiki.there_now()}
 
 
 def test_fr_ver_05_a_list_that_max_pages_cut_proves_nothing(wiki: Wiki) -> None:
@@ -100,28 +100,27 @@ def test_fr_ver_05_a_list_that_max_pages_cut_proves_nothing(wiki: Wiki) -> None:
     assert result.exit_code == 3 and wiki.listed == {}
     assert wiki.events() == {} and wiki.there() == set(PAGES | FILES)
     wiki.run(max_pages=3)  # as many as there are
-    gone = {"main/old", "main/old/d.pdf"}
-    assert wiki.events() == ({"gone": gone} if wiki.finds else {})
+    assert wiki.events() == {"gone": {"main/old", "main/old/d.pdf"}}
 
 
 def test_fr_ver_05_a_capture_that_stopped_after_its_lists(wiki: Wiki) -> None:
     """The pages were listed and nothing of them was saved: only what the list does not have is
-    gone. No list of files was read."""
+    gone. No list of files was read. A wiki that has to be asked was not asked."""
     wiki.run()
     wiki.put({name: PAGES[name] for name in PAGES if name != "main/old"}, FILES)
     wiki.run(max_bytes=1)
     assert wiki.lines == dict.fromkeys(wiki.pages, "present")
     unread = {"file": set(wiki.pages)} if wiki.attached else {}
-    assert wiki.listed == ({"page": set(), **unread} if wiki.finds else {})
+    assert wiki.listed == ({"page": set(), **unread} if wiki.lists else {})
     gone = {"main/old"} | ({"main/old/d.pdf"} if wiki.attached else set())
-    assert wiki.events() == ({"gone": gone} if wiki.finds else {})
+    assert wiki.events() == ({"gone": gone} if wiki.lists else {})
 
 
 def test_fr_ver_05_a_project_without_files_says_nothing_of_them(wiki: Wiki) -> None:
     wiki.run()
     wiki.put(PAGES, {})
     wiki.run(files=False)
-    assert wiki.listed == ({"page": set()} if wiki.finds else {}) and wiki.lines == {}
+    assert wiki.listed == ({"page": set()} if wiki.lists else {}) and wiki.lines == {}
     assert wiki.events() == {} and wiki.there() == set(PAGES | FILES)
 
 
@@ -135,7 +134,7 @@ def test_fr_ver_05_a_file_that_was_never_saved_can_be_deleted_too(wiki: Wiki) ->
     wiki.denied = set()
     wiki.put(PAGES, {name: FILES[name] for name in FILES if name != "main/home/b.png"})
     wiki.run(max_file_bytes=10)
-    assert wiki.events() == ({"gone": {"main/home/b.png"}} if wiki.finds else {})
+    assert wiki.events() == {"gone": {"main/home/b.png"}}
 
 
 @pytest.mark.parametrize("what", ["pages", "files"])
@@ -147,9 +146,11 @@ def test_fr_ver_05_an_answer_that_is_no_list_proves_nothing(wiki: Wiki, what: st
     wiki.run()
     kind = what.removesuffix("s")
     if what == "files" and wiki.attached:
-        assert wiki.listed == {"page": set(), "file": {"main/home"}}
+        assert wiki.listed == ({"page": set(), "file": {"main/home"}} if wiki.lists else {})
         gone = set(PAGES | FILES) - {"main/home", "main/home/a.png", "main/home/b.png"}
-    elif wiki.attached or not wiki.finds:
+    elif not wiki.lists:  # it is asked about all of them
+        gone = set(PAGES | FILES) - wiki.there_now()
+    elif wiki.attached:
         assert wiki.listed == {}
         gone = set()
     else:
@@ -169,7 +170,7 @@ def test_fr_ver_05_an_item_nobody_understands_makes_the_list_doubtful(
     wiki.put(PAGES, FILES)
     wiki.run()
     kind = what.removesuffix("s")
-    if what == "files" and wiki.attached:
+    if what == "files" and wiki.attached and wiki.lists:
         assert wiki.listed == {"page": set(), "file": set(PAGES)}
     else:
         assert kind not in wiki.listed
@@ -189,10 +190,10 @@ def test_fr_ver_05_the_spaces_that_the_project_chose(wiki: Wiki) -> None:
     wiki.put({name: PAGES[name] for name in PAGES if name != "main/old"}, FILES)
     wiki.run(**wiki.choice("main"))
     gone = {"main/old"} | ({"main/old/d.pdf"} if wiki.attached else set())
-    assert wiki.events() == ({"gone": gone} if wiki.finds else {})
+    assert wiki.events() == {"gone": gone}
     wiki.put({"main/home": "Home", "main/guide": "Guide"}, FILES)
     wiki.run(**wiki.choice("main", "talk"))
-    assert wiki.events() == ({"gone": {"talk/home"}} if wiki.finds else {})
+    assert wiki.events() == {"gone": {"talk/home"}}
 
 
 def test_fr_ver_04_a_capture_begun_by_an_earlier_version(
@@ -223,8 +224,7 @@ def test_fr_ver_04_a_capture_begun_by_an_earlier_version(
     monkeypatch.setattr(engine, "capture_pages", real)
     wiki.put(wiki.pages, FILES)
     wiki.run()
-    if wiki.finds:
-        assert "main/old" in wiki.events()["gone"]
+    assert "main/old" in wiki.events()["gone"]
 
 
 def test_fr_ver_04_an_interrupted_capture_knows_its_lists(
@@ -245,7 +245,7 @@ def test_fr_ver_04_an_interrupted_capture_knows_its_lists(
     wiki.run()
     assert wiki.listed == wiki.whole
     gone = {"main/old"} | ({"main/old/d.pdf"} if wiki.attached else set())
-    assert wiki.events() == ({"gone": gone} if wiki.finds else {})
+    assert wiki.events() == {"gone": gone}
 
 
 @pytest.mark.parametrize("seed", range(2))
@@ -280,9 +280,6 @@ def test_fr_ver_05_no_false_deletion_in_a_random_wiki(wiki: Wiki, seed: int) -> 
         events = wiki.events()
         gone = events.get("gone", set()) | events.get("missing", set())
         assert not gone & wiki.there_now(), (seed, step, options, wiki.denied)
-        assert wiki.finds or not gone
     wiki.denied = set()
     wiki.run()
-    assert wiki.there() >= wiki.there_now()
-    if wiki.finds:
-        assert wiki.there() == wiki.there_now()
+    assert wiki.there() == wiki.there_now()

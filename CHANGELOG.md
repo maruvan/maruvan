@@ -13,8 +13,8 @@ with one version.
 - **What changed at the source** (FR-VER-03, FR-VER-04, FR-VER-05, FR-VER-07, ADR-0049): a new capture
   of a project is compared with the earlier ones, and `maruvan run` says how many objects are new,
   changed, back and, for FTP, S3, Nextcloud, Yandex Disk, Google Drive, MediaWiki, DokuWiki, Confluence,
-  Wiki.js, WordPress, Telegram and websites, gone. A file or a page is gone only when the capture read the
-  whole list of its folder or wiki; a WordPress record, a Telegram message or a page of a website when the
+  XWiki, Wiki.js, WordPress, Telegram and websites, gone. A file or a page is gone only when the capture read the
+  whole list of its folder or wiki; a WordPress record, a Telegram message, a page of an XWiki or of a website when the
   source is asked about it and does not have it. What the project leaves out, a refused download, a folder
   that cannot be read, a lost link and a limit do not count. The captures say what they checked in
   `coverage.checked` of the manifest (version 1.2) and in `normalized/checked.jsonl.gz`.
@@ -25,6 +25,8 @@ with one version.
   capture that its history left out (`telegram.channel.mtproto`, FR-VER-04).
 - `web.site.http` saves the pages and documents of earlier captures that no link leads to any more
   (FR-VER-04): it asks the site about them after the last link, under the rules and limits of the project.
+- `wiki.xwiki.api` saves the pages of earlier captures that the list of the wiki leaves out (FR-VER-04):
+  XWiki drops closed pages from it without a word, and many of them in a row look like its end.
 - Strategies get the objects that earlier captures of the project saw from `ctx.previous` (plugin API 0.3).
 
 ### Fixed
@@ -47,6 +49,8 @@ with one version.
   custom emoji or a sticker, and Maruvan counted such posts as messages with unavailable media, so a
   capture that lacked nothing was partial (exit code 3). A post that the web preview really does not show
   still counts. Captures made before keep their status and their marks: save the channel again.
+- The attachments of hidden XWiki pages are saved (`wiki.xwiki.api`). Newer versions of XWiki leave them out
+  of the list of attachments, so they are now read together with their page.
 - Animated and video stickers of a Telegram channel are saved as files of their messages
   (`telegram.channel.preview`). They were only in the web copy, and the message was marked as one with
   unavailable media.

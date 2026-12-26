@@ -140,8 +140,7 @@ gzip. Каждая сущность следует
 что сохранил. Без этого «не проверено» нельзя отличить от «удалено». Об этом сообщают стратегии,
 которые читают списки папок (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public` и `cloud.gdrive.public`), стратегии для вики (`wiki.*`),
-`cms.wordpress.api`, стратегии для Telegram (`telegram.*`) и `web.site.http`; `wiki.xwiki.api` удалений пока
-не доказывает — **Planned (0.5)**. Две части:
+`cms.wordpress.api`, стратегии для Telegram (`telegram.*`) и `web.site.http`. Две части:
 
 - `data/normalized/checked.jsonl.gz` — по строке на каждый объект, который источник назвал или про
   который ответил, а снимок его не сохранил. В строке `kind`, `native_id`, `state` (`same` —
