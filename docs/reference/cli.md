@@ -333,7 +333,7 @@ maruvan run example-org
 | `--queue` | Download nothing: check and register the project, then add it to the queue that [`maruvan worker`](#maruvan-worker) runs. Not with `--dry-run`, `--no-register` or `--output` |
 | `--priority N` | With `--queue`: higher runs first, from -100 to 100 (default 0) |
 | `-v`, `-q`, `--debug` | Output detail, as the global options |
-| `--json` | Print the result: exit code, message, [`error_class`](machine-interface.md#classes-of-errors), capture path, project folder, manifest, plan, problems. For a folder: `exit_code` and `runs`, one such result per project with its `path` |
+| `--json` | Print the result: exit code, message, [`error_class`](machine-interface.md#classes-of-errors), capture path, project folder, manifest, `changes` (since 0.5), plan, problems. For a folder: `exit_code` and `runs`, one such result per project with its `path` |
 
 What `run` does:
 
@@ -350,6 +350,11 @@ What `run` does:
    With `--progress json` the events carry its `job_id`. A catalog that cannot be written is
    a warning; the capture goes on without it. Dry runs and runs with `--no-register` are not
    jobs.
+7. Compares the capture with the earlier ones of the project (since 0.5) and prints, for example,
+   `since the last capture: 12 new, 3 changed`; with `--json` it is `changes`. What counts as a
+   change is in the [history of a project](storage-and-environment.md#history-of-a-project). The
+   capture and its job are finished by then: a comparison that fails or is stopped with Ctrl+C is
+   only a warning, and the next run does the work.
 
 With `--queue`, steps 1 to 3 run as above, so a wrong project, a missing tool or a choice
 of strategy is reported at once, and a folder above the thresholds still needs `--yes`.
@@ -675,7 +680,8 @@ The package moves as it is to `<storage>/trash/<deleted>-<capture id>/`, with
 `maruvan-trash.json` beside it: where it was, when it was deleted, its size. Nothing is
 deleted for good until you run [`maruvan trash empty`](#maruvan-trash-empty). A capture of a
 project that runs now is refused with exit code 6. The catalog follows the move, and
-searches stop finding the capture.
+searches stop finding the capture. The other captures of the project are compared again (since
+0.5): this may take a while for a large project, and Ctrl+C is safe then.
 
 ## maruvan project rename
 
@@ -1280,6 +1286,10 @@ It also reads all [documents](#text-of-documents) that no search has read yet, a
 could not be read (since 0.4). In a storage with many books this takes long. Ctrl+C is safe: what
 was read stays.
 
+The [history](storage-and-environment.md#history-of-a-project) of every project is built again too
+(since 0.5), which reads the entities of all its captures. A project with a million messages takes
+about 15 seconds for each full capture.
+
 ```bash
 maruvan reindex
 maruvan reindex --search-only --json
@@ -1287,9 +1297,9 @@ maruvan reindex --search-only --json
 
 | Option | Meaning |
 |---|---|
-| `--search-only` | Only the search index, not the catalog |
+| `--search-only` | Only the search index, not the catalog and the history of projects |
 | `--storage DIR` | The storage |
-| `--json` | `exit_code`; `catalog`: its `path`, `projects`, `captures` and `errors` (folders it could not read, each with `path` and `error`); `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search), and `documents` (since 0.4): how many are `read`, `empty` (no text, such as a scan), `failed` and `unread` |
+| `--json` | `exit_code`; `catalog`: its `path`, `projects`, `captures` and `errors` (folders it could not read, each with `path` and `error`); `history` (since 0.5): `projects`, `captures` and the same `errors` for captures that could not be compared; `search`: the `path` of the index, `captures`, `added`, `removed`, `entities`, `busy` and `errors`, as `index` of [`maruvan search`](#maruvan-search), and `documents` (since 0.4): how many are `read`, `empty` (no text, such as a scan), `failed` and `unread` |
 
 The index in use is rebuilt in place: the one in the `search/` folder of the storage, or
 its copy in the user cache for a storage that cannot be written. The rebuild is one

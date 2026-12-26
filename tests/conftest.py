@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 from capture_contract import check_capture
 from keyring_fixture import KEYRING_FILE_ENV, FileKeyring
 from maruvan_cli.logfile import LOG_ENV
+from maruvan_core import history as history_module
 from maruvan_core import search as search_module
 from maruvan_core.catalog import db as catalog_db
 from maruvan_core.diskspace import RESERVE_ENV
@@ -114,6 +115,7 @@ def _user_cache(tmp_path_factory: pytest.TempPathFactory, _guards: pytest.Monkey
     folder = tmp_path_factory.mktemp("user-cache")
     _guards.setattr(search_module, "user_cache_root", lambda: folder)
     _guards.setattr(catalog_db, "user_cache_root", lambda: folder)
+    _guards.setattr(history_module, "user_cache_root", lambda: folder)
     return folder
 
 

@@ -10,9 +10,9 @@ Python distribution. Both are found through the `maruvan.strategies` entry point
 This page walks through the plugin API with the real `file.http` strategy
 (`packages/maruvan-strategies/src/maruvan_strategies/file_http.py`) as the example.
 
-> The plugin API is version `0.2` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). It will
+> The plugin API is version `0.3` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). It will
 > change before 1.0. Name the version your plugin is written for in `plugin_api`: Maruvan
-> loads plugins for `0.1` (`OLDEST_PLUGIN_API`) to `0.2` and disables the others with the
+> loads plugins for `0.1` (`OLDEST_PLUGIN_API`) to `0.3` and disables the others with the
 > reason, which `maruvan plugins list` shows (FR-PLG-02). Pin `maruvan-core` in a
 > third-party plugin and expect to follow changes.
 
@@ -61,7 +61,7 @@ class FileHttp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
-    plugin_api: ClassVar[str] = "0.2"
+    plugin_api: ClassVar[str] = "0.3"
     permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file"}),
@@ -94,7 +94,7 @@ class FileHttp:
 | `experimental` | `True` when options or output may still change |
 | `requires` | Hard dependencies: `browser` (Playwright and a browser, as in `web.page.browser`) or `tool:NAME` (an external tool). Without a required tool the strategy is shown as unavailable in `describe` and `maruvan run` refuses it with exit code 4 |
 | `optional_requires` | Optional, not part of the `Strategy` protocol: tools used when they are installed, such as `("tool:readpst",)` of `import.mail` |
-| `plugin_api` | The plugin API the strategy is written for, such as `"0.2"`. Without it the strategy counts as written for `0.1` (FR-PLG-02) |
+| `plugin_api` | The plugin API the strategy is written for, such as `"0.3"`. Without it the strategy counts as written for `0.1` (FR-PLG-02) |
 | `permissions` | What the strategy does: `network`, `browser`, `docker`, and `credentials:KIND` for each kind of credentials it uses (`browser_profile`, `client_cert`, `cookies`, `app_password`, `api_key`, `telegram`). A project that lists credentials of an undeclared kind is refused, and `ctx.credentials` refuses them too (FR-PLG-04). Without the attribute: `network` only. An offline import declares `frozenset()` (FR-PLG-03) |
 | `adjustable_options` | Optional, for a `resumable` strategy: the names of the options an interrupted capture can be resumed with a new value of, such as its size limits (FR-JOB-17). A change of any other option makes the next run keep the interrupted capture as `.abandoned` and start a new one. Declare only options the strategy reads again in every run and that do not change what is already saved; `describe` and the strategy reference list them |
 | `produces` | What the strategy writes (below). Optional in the protocol, required for built-in strategies |
@@ -240,7 +240,9 @@ Never print. Emit `log` events instead; the CLI decides what people see.
 |---|---|
 | `entities` | Normalized entities. A list, or a generator when there are too many to keep in memory: the runner writes them to `data/normalized/entities.jsonl.gz` as they come |
 | `stats` | Counters for the manifest. `requests` is added to the HTTP request count, for protocols the session does not see (FTP commands) |
-| `coverage` | What was saved and what was not; `{"complete": True}` by default. Put `stopped_by` and similar facts here |
+| `coverage` | What was saved and what was not; `{"complete": True}` by default. Put `stopped_by` and similar facts here, and the [areas that were checked](#what-a-strategy-checked) |
+| `checked` | The objects that the source named and the strategy did not save, a list or a generator; see [below](#what-a-strategy-checked). `None`: the strategy does not report it |
+| `parent_capture_id`, `mode` | For a capture that continues an earlier one: its id, and `incremental` when what did not change is not in the capture |
 | `status` | `complete` or `partial`. A partial capture exits with code 3 |
 | `exit_code`, `message` | A specific exit code and message, such as `ExitCode.INVALID` when `file.http` finds a sha256 mismatch |
 | `robots_policy` | The `robots.txt` policy applied, or `None` when it does not apply (recorded as `n/a`) |
@@ -259,6 +261,42 @@ Since 0.4, a file that is only in a WARC record has `file: null`. The search and
 read it from there when `kind` is `file`, `raw_ref` names the WARC file and the record (`offset:N` or a
 `WARC-Record-ID`), and `content_hash` is `sha256:` with the SHA-256 of the recorded body.
 
+### What a strategy checked
+
+Since plugin API `0.3` a strategy can say what it checked besides what it saved. Without that,
+Maruvan shows what is new and changed, but never what is deleted (FR-VER-05,
+[ADR-0049](../adr/0049-versions-and-deletions.md), in Russian). A strategy only reports what it
+saw; the core draws the conclusions by comparing the captures of the project.
+
+```python
+return RunOutput(
+    entities=entities,
+    checked=[
+        {"kind": "file", "native_id": "pub/big.iso", "state": "present", "reason": "max_file_bytes"},
+        {"kind": "file", "native_id": "pub/old.txt", "state": "gone", "reason": "404"},
+    ],
+    coverage={
+        "complete": True,
+        "checked": [
+            {"kinds": ["file", "folder"], "of": "pub/", "by": "listing", "except": ["pub/private/"]}
+        ],
+    },
+)
+```
+
+- Give a line of `checked` for every object that the source named and you did not save:
+  `present` when it is there, `same` when the source confirmed that it did not change, `gone`
+  when the source answered that it does not exist (`404`, `410`). An answer that proves nothing,
+  such as `403`, `500` or a timeout, gets no line.
+- Name an area in `coverage["checked"]` only when you read it to its end. A known object of
+  these kinds that is neither among the entities nor in `checked` counts as deleted. List the
+  branches that could not be read in `except`; leave a list that a limit cut short out.
+- `of` is the `native_id` of the root; the objects below it are found through `parent_id`, or by
+  the start of their `native_id` when the root ends in `/`. Without `of` the area is the whole
+  address of the project. `by: range` has `from` and `to`, and the object N is named `of/N`.
+- `checked` may be a generator. When a line or an area is wrong, the run warns and the capture
+  shows no deletions.
+
 ## A normalizer
 
 A normalizer builds the entities of a finished capture again from its raw files, for
@@ -269,7 +307,7 @@ A normalizer builds the entities of a finished capture again from its raw files,
 class ExampleNormalizer:
     id = "example.forum"
     version = "1.0"
-    plugin_api = "0.2"
+    plugin_api = "0.3"
     handles = frozenset({"example.forum"})  # ids of the strategies whose captures it reads
 
     def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:

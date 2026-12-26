@@ -31,7 +31,7 @@ Every command accepts `--json`. The main documents:
 | `maruvan project new URL --json` | `path`, `text` (the YAML), `strategy`, `candidate`, `problems` |
 | `maruvan project new --from-file FILE -o DIR --json` | `exit_code`, `created`, `ambiguous` (with the candidates to choose from), `failed` |
 | `maruvan project validate PATH --json` | Problems per file: message, field path, line, column, severity |
-| `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `plan` (with `--dry-run`), `problems` |
+| `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `changes` (since 0.5): how many objects are `new`, `changed`, `gone`, `returned` and `missing` against the [earlier captures](storage-and-environment.md#history-of-a-project), `null` for the first capture and when they could not be compared; `plan` (with `--dry-run`), `problems` |
 | `maruvan run DIR --json` | `exit_code` and `runs`: one result of `run FILE` per project, with its `path`. Above the confirmation thresholds without `--yes`: exit code 2 with `message`, `projects`, `estimate`, `plans` |
 | `maruvan captures show CAPTURE --json` | The capture manifest, schema `manifest` |
 | `maruvan verify TARGET --json` | `valid`, and per capture `path`, `capture_id`, `valid`, `files`, `bytes`, `problems`; with `--due` also `job_id` |
@@ -43,7 +43,7 @@ Every command accepts `--json`. The main documents:
 | `maruvan serve --json` | One line when the server is ready: `url`, `storage`, `opened`, `pid`. The command then runs until SIGINT or SIGTERM. Its API is internal until 1.0 and may change in any version |
 | `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet`, `page` and more), `next_cursor`, `index`; with `--facets` (since 0.4) `facets`: per name `total` and `values` (`value`, `count`) |
 | `maruvan annotations list --json` | `annotations`: `id`, `target`, `text`, `tags`, `author`, `created_at`, `updated_at`, `in_storage`. The file of `annotations export` follows the schema `annotations` |
-| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors`, `documents` (since 0.4) |
+| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors`, `documents` (since 0.4); without `--search-only` also `catalog` and `history` (since 0.5): `projects`, `captures`, `errors` |
 | `maruvan tools status --json` | External tools with their status, version and the strategies that use them |
 
 With `--json`, `maruvan run` keeps stderr quiet unless `--progress` or `--debug` is given.
@@ -99,7 +99,7 @@ The manifest lists the file with the role `log`.
 | 0 | `ok` | Success | — |
 | 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback. A file download that broke off, or a crawl whose site stopped answering, keeps its `.partial` capture: run the same command again (for a site, when it answers) to continue it |
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
-| 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest. For `maruvan reindex`: some captures could not be read and are not in the search index (`errors`). For `maruvan cite --collection`: some projects have no finished capture yet (`missing`) | Inspect. The capture is finished: to get more, raise the limits and run again, which starts a new capture from the beginning. A `web.site.http` crawl with `continue_partial: true` takes what the capture saved instead of downloading it again. For `reindex`, fix or remove the captures listed and run it again |
+| 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest. For `maruvan reindex`: some captures could not be read and are not in the search index, the catalog or the history of the project (`errors`). For `maruvan cite --collection`: some projects have no finished capture yet (`missing`) | Inspect. The capture is finished: to get more, raise the limits and run again, which starts a new capture from the beginning. A `web.site.http` crawl with `continue_partial: true` takes what the capture saved instead of downloading it again. For `reindex`, fix or remove the captures listed and run it again |
 | 4 | `needs_access` | Authorization or user input is needed: HTTP 401, a login that is refused, a right the source says is missing. Or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
 | 5 | `invalid` | Validation failed: a project file, or `verify` found a missing, changed or unlisted file | Fix the file; restore a damaged capture from a copy |
 | 6 | `conflict` | The project is already running, the stored copy differs from the external file, an output file exists, another process is changing the search index (`maruvan reindex`), or the storage is being moved | Wait, or use `--force`; for `reindex`, run it again later |
@@ -181,13 +181,14 @@ adds optional fields.
 | `project` | `urn:maruvan:schema:project:1.0` | Project file `project.yaml` — see [Project file](project-file.md) |
 | `manifest` | `urn:maruvan:schema:manifest:1.0` | Capture manifest `maruvan.json` — see [The capture package](../concepts/capture-package.md) |
 | `entity` | `urn:maruvan:schema:entity:1.0` | A normalized entity in `entities.jsonl.gz` |
+| `checked` | `urn:maruvan:schema:checked:1.0` | An object that a capture checked and did not save, in `checked.jsonl.gz` (since 0.5) |
 | `detection` | `urn:maruvan:schema:detection:1.0` | Detection result with candidates and strategy assessments |
 | `event` | `urn:maruvan:schema:event:1.0` | One event of `--progress json` |
 | `describe` | `urn:maruvan:schema:describe:1.0` | Output of `maruvan describe --json` |
 | `extra/<strategy id>` | `urn:maruvan:schema:extra:<strategy id>:1.0` | `extra` of the entities of one built-in strategy: one definition per kind in `$defs` |
 
-The manifest version is 1.1: version 1.0 plus `schema` and `extra_schema` of artifacts. The
-schema file and its `$id` stay `1.0`, as a minor version only adds optional fields.
+The manifest version is 1.2: 1.1 added `schema` and `extra_schema` of artifacts to 1.0, and
+1.2 (since 0.5) `mode` and `coverage.checked`. The schema file and its `$id` stay `1.0`, as a minor version only adds optional fields.
 
 Load them from Python by name or by `$id`:
 

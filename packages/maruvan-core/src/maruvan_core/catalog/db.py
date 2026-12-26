@@ -34,7 +34,7 @@ CATALOG_FILE = "maruvan.db"
 CACHE_DIR = "catalog"
 BUSY_TIMEOUT = 30.0
 """Seconds to wait for another process that writes the catalog."""
-REVISIONS = ("0001", "0002", "0003", "0004", "0005")
+REVISIONS = ("0001", "0002", "0003", "0004", "0005", "0006")
 """Every revision in ``migrations/versions``, oldest first; the last one is the head."""
 REFUSED = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
 REFUSED_BY_SQLITE = (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM, sqlite3.SQLITE_CANTOPEN)

@@ -934,7 +934,7 @@ def test_cli_reindex_clears_the_progress_line_when_stopped(
 
     monkeypatch.setattr(app_module, "Console", console)
     monkeypatch.setattr(app_module, "reindex_storage", stopped)
-    result = runner.invoke(app, ["reindex", "--storage", str(storage.root)])
+    result = runner.invoke(app, ["reindex", "--search-only", "--storage", str(storage.root)])
     assert result.exit_code != 0
     assert "search index: 0/1" in terminal.getvalue()
     assert terminal.getvalue().endswith(CLEAR_LINE)

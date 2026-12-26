@@ -1,0 +1,142 @@
+"""What a capture checked at its source besides what it saved (FR-VER-04, ADR-0049).
+
+Two things, and both are observations: ``data/normalized/checked.jsonl.gz`` has a line for
+every object that the source named or answered about and that the capture did not save, and
+``coverage.checked`` of the manifest has the areas that were looked through as a whole. What
+follows from them, that an object is new or gone, is no matter of a capture: :mod:`.history`
+finds it by comparing the captures of a project.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import maruvan_schemas
+
+from .warc import mask_url
+
+CHECKED = "normalized/checked.jsonl.gz"
+"""Under ``data/`` of a package."""
+SAME, PRESENT, GONE = "same", "present", "gone"
+STATES = (SAME, PRESENT, GONE)
+LISTING, RANGE = "listing", "range"
+
+
+@dataclass(frozen=True)
+class Area:
+    """An entry of ``coverage.checked``: whatever it holds and the capture does not name is
+    not in the source any more."""
+
+    kinds: frozenset[str]
+    by: str
+    of: str | None = None
+    """``native_id`` of the root; ``None`` is the whole address of the project."""
+    excluded: tuple[str, ...] = ()
+    """Branches that could not be read."""
+    first: int = 0
+    last: int = 0
+    """The numbers of a range: an object N has the ``native_id`` ``OF/N``."""
+
+
+@cache
+def _kinds() -> frozenset[str]:
+    return frozenset(maruvan_schemas.load("entity")["properties"]["kind"]["enum"])
+
+
+def masked_id(native_id: str) -> str:
+    """As an entity has it: the secrets of an address in it are masked (FR-REC-02)."""
+    try:
+        return mask_url(native_id) if "://" in native_id else native_id
+    except ValueError:  # not an address, whatever it looks like
+        return native_id
+
+
+def line_problem(line: Any) -> str | None:
+    """Why a line of a strategy cannot go into the package, or ``None``."""
+    if not isinstance(line, Mapping):
+        return f"a checked object is not a mapping: {line!r}"
+    if line.get("kind") not in _kinds():
+        return f"a checked object has the kind {line.get('kind')!r}"
+    if not isinstance(line.get("native_id"), str) or not line["native_id"]:
+        return f"a checked object of kind {line['kind']} has no native_id"
+    if line.get("state") not in STATES:
+        return f"{line['native_id']}: the state {line.get('state')!r} is not in {STATES}"
+    return None
+
+
+def read_area(entry: Any) -> Area:
+    """An area as the manifest has it; ``ValueError`` when it does not say what was checked."""
+    if not isinstance(entry, Mapping):
+        raise ValueError(f"a checked area is not a mapping: {entry!r}")
+    kinds, by, of = entry.get("kinds"), entry.get("by"), entry.get("of")
+    if not isinstance(kinds, list) or not kinds or not set(kinds) <= _kinds():
+        raise ValueError(f"a checked area has the kinds {kinds!r}")
+    if by not in (LISTING, RANGE):
+        raise ValueError(f"a checked area was checked by {by!r}")
+    if of is not None and (not isinstance(of, str) or not of):
+        raise ValueError(f"a checked area starts at {of!r}")
+    if by == RANGE:
+        first, last = entry.get("from"), entry.get("to")
+        if of is None or type(first) is not int or type(last) is not int:
+            raise ValueError("a checked range needs of, from and to")
+        return Area(frozenset(kinds), RANGE, of, first=first, last=last)
+    excluded = entry.get("except") or []
+    if not isinstance(excluded, list) or not all(isinstance(one, str) and one for one in excluded):
+        raise ValueError(f"the exceptions of a checked area are {excluded!r}")
+    return Area(frozenset(kinds), LISTING, of, tuple(excluded))
+
+
+def write_checked(path: Path, lines: Iterable[Mapping[str, Any]]) -> tuple[int, str | None]:
+    """Write the lines of a strategy: how many, and the first problem when some were wrong.
+    Those are left out, so the areas of the capture prove nothing any more."""
+    count, problem = 0, None
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        for line in lines:  # may be a generator, like the entities
+            wrong = line_problem(line)
+            if wrong is not None:
+                problem = problem or wrong
+                continue
+            line = {**line, "native_id": masked_id(line["native_id"])}
+            fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+            count += 1
+    return count, problem
+
+
+def read_checked(path: Path) -> Iterator[tuple[str, str, str]]:
+    """``(kind, native_id, state)`` of every line. A state that this Maruvan does not know
+    counts as present: the source named the object, so it is not gone."""
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        for text in fh:
+            if not text.strip():
+                continue
+            line = json.loads(text)
+            if not isinstance(line, dict):
+                raise ValueError(f"{path.name}: a line is not an object")
+            kind, native_id = line.get("kind"), line.get("native_id")
+            if not isinstance(kind, str) or not isinstance(native_id, str):
+                raise ValueError(f"{path.name}: a line names no object")
+            state = line.get("state")
+            yield kind, native_id, state if state in STATES else PRESENT
+
+
+__all__ = [
+    "CHECKED",
+    "GONE",
+    "LISTING",
+    "PRESENT",
+    "RANGE",
+    "SAME",
+    "STATES",
+    "Area",
+    "line_problem",
+    "masked_id",
+    "read_area",
+    "read_checked",
+    "write_checked",
+]

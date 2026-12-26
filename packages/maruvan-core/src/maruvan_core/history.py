@@ -1,0 +1,997 @@
+"""What changed in a project from capture to capture (FR-VER-03…05, FR-VER-07, ADR-0049).
+
+The captures of a project are observations: what was saved, what was looked at
+(:mod:`.checked`). This module takes them in the order they were made and finds what is new,
+changed, gone or back. The conclusions are in ``<storage>/history/<project_id>.sqlite``, never
+in the packages: a capture that is deleted, restored or imported changes them. The file is
+derived, so a new capture is added to it, and after any other change it is built again. A
+storage that cannot be written keeps it in the user cache.
+
+An object is an entity by its kind and ``native_id``. It has an event in a capture only when
+the capture told something new about it:
+
+``new``
+    seen for the first time;
+``changed``
+    another version of what a reader sees: the title, the text, the attachments, the file;
+``gone``
+    the source confirmed that it is not there: it answered so, or did not show it in an area
+    that the capture checked as a whole;
+``returned``
+    seen again after it was gone;
+``missing``
+    not there, but so much else disappeared with it that this may be a broken site: ``gone``
+    when another capture does not find it either;
+``seen``
+    no change: a missing object turned out to be there, or the content of one that was only
+    known is saved for the first time.
+"""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import tempfile
+import zlib
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import TracebackType
+from typing import Any
+from urllib.parse import urlsplit
+
+import platformdirs
+
+from .checked import CHECKED, GONE, RANGE, Area, masked_id, read_area, read_checked
+from .errors import MaruvanError, UsageError
+from .export import MANIFEST, capture_dirs, iter_entities, stored_project
+from .ids import CAPTURE_ID
+from .rebuilt import PACKAGE_ENTITIES, entities_path, rebuilt_info, rebuilt_times
+from .recorded import place_of
+from .storage import read_id
+from .wal import use_wal
+
+HISTORY_DIR = "history"
+SCHEMA_VERSION = 1
+"""Format of the file and of the rules: a file of another version is built again."""
+BUSY_TIMEOUT = 60.0
+"""Seconds to wait for another process that adds captures to the same history."""
+MASS_COUNT = 20
+MASS_SHARE = 0.5
+"""So many objects, and more than this share of the known ones, do not disappear in one
+capture without a second one that confirms it (FR-VER-07)."""
+
+EVENTS = ("new", "changed", "gone", "returned", "missing", "seen")
+_NEW, _CHANGED, _GONE, _RETURNED, _MISSING, _SEEN = range(1, len(EVENTS) + 1)
+CHANGES = EVENTS[:5]
+"""The events that are counted: ``seen`` is not a change."""
+THERE, LOST, AWAY = 1, 2, 3
+"""States of an object: in the source, missing without a confirmation, gone."""
+STATES = {THERE: "there", LOST: "missing", AWAY: "gone"}
+
+FILES = frozenset({"file", "media"})
+"""Kinds that are their content."""
+NAMED = frozenset({"folder", "taxonomy", "playlist"})
+"""Kinds that are their name."""
+WITH_ATTACHMENTS = ("page", "post", "message", "comment")
+BATCH = 5000
+
+REFUSED = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
+DAMAGED = (EOFError, ValueError, zlib.error)
+"""Errors of a package that is damaged. ``gzip.BadGzipFile`` is an ``OSError`` without an
+``errno``; other ``OSError`` are of a disk that could not be read now."""
+
+SCHEMA = (
+    # one row for every finished capture, seq in the order they were made; view: who looked;
+    # maker: whose rules read the entities; reports: it says what it did not save
+    """CREATE TABLE captures (
+        seq INTEGER PRIMARY KEY,
+        folder TEXT NOT NULL UNIQUE,
+        stamp INTEGER NOT NULL,
+        capture_id TEXT NOT NULL,
+        started_at TEXT,
+        view INTEGER,
+        maker TEXT,
+        reports INTEGER NOT NULL DEFAULT 0,
+        error TEXT
+    )""",
+    "CREATE INDEX captures_id ON captures (capture_id)",
+    """CREATE TABLE views (
+        id INTEGER PRIMARY KEY,
+        strategy TEXT NOT NULL,
+        access TEXT NOT NULL,
+        source TEXT NOT NULL,
+        UNIQUE (strategy, access, source)
+    )""",
+    # first, seen, saved: captures; visible, content, listed, hash: see Revision
+    """CREATE TABLE objects (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        native_id TEXT NOT NULL,
+        parent INTEGER,
+        state INTEGER NOT NULL,
+        first INTEGER NOT NULL,
+        seen INTEGER NOT NULL,
+        saved INTEGER,
+        view INTEGER,
+        visible BLOB,
+        content BLOB,
+        listed BLOB,
+        hash BLOB,
+        UNIQUE (kind, native_id)
+    )""",
+    """CREATE TABLE events (
+        object INTEGER NOT NULL,
+        capture INTEGER NOT NULL,
+        what INTEGER NOT NULL,
+        revision BLOB,
+        entity_id TEXT,
+        PRIMARY KEY (object, capture)
+    ) WITHOUT ROWID""",
+    "CREATE INDEX events_capture ON events (capture, object, what)",
+    # the attachments of the last saved version
+    """CREATE TABLE attached (
+        object INTEGER NOT NULL,
+        target INTEGER NOT NULL,
+        PRIMARY KEY (object, target)
+    ) WITHOUT ROWID""",
+)
+TABLES = ("captures", "views", "objects", "events", "attached")
+WORK = (
+    """CREATE TEMP TABLE IF NOT EXISTS rows (
+        n INTEGER PRIMARY KEY, kind TEXT, native_id TEXT, entity_id TEXT, parent TEXT,
+        visible BLOB, content BLOB, listed BLOB, hash BLOB, revision BLOB
+    )""",
+    "CREATE TEMP TABLE IF NOT EXISTS links (entity_id TEXT, target TEXT)",
+    """CREATE TEMP TABLE IF NOT EXISTS lines (
+        kind TEXT, native_id TEXT, gone INTEGER, PRIMARY KEY (kind, native_id)
+    ) WITHOUT ROWID""",
+    "CREATE TEMP TABLE IF NOT EXISTS ids (entity_id TEXT PRIMARY KEY, object INTEGER)"
+    " WITHOUT ROWID",
+    # what this capture says of the objects it has seen
+    """CREATE TEMP TABLE IF NOT EXISTS now (
+        object INTEGER PRIMARY KEY, saved INTEGER, entity_id TEXT, parent INTEGER,
+        visible BLOB, content BLOB, listed BLOB, hash BLOB, revision BLOB
+    )""",
+    """CREATE TEMP TABLE IF NOT EXISTS pairs (
+        object INTEGER, target INTEGER, PRIMARY KEY (object, target)
+    ) WITHOUT ROWID""",
+    "CREATE TEMP TABLE IF NOT EXISTS lost (object INTEGER PRIMARY KEY)",
+)
+WORK_TABLES = ("rows", "links", "lines", "ids", "now", "pairs", "lost")
+
+Progress = Callable[[dict[str, Any]], None]
+
+
+class HistoryUnavailable(MaruvanError):
+    """The history of a project cannot be read or written now."""
+
+
+@dataclass(frozen=True)
+class Revision:
+    """What a reader sees of an entity, in digests that can be compared (FR-VER-03)."""
+
+    visible: bytes
+    """The title and the text; of a file or a folder the name."""
+    content: bytes | None
+    """The bytes of a saved file."""
+    listed: bytes | None
+    """What the source said of a file that was not saved."""
+    hash: bytes
+    """``content_hash``: the source the entity was made from."""
+
+    @property
+    def digest(self) -> bytes:
+        return _digest(self.visible, self.content or self.listed or b"")
+
+
+def _digest(*parts: bytes) -> bytes:
+    return hashlib.sha256(b"\0".join(parts)).digest()[:16]
+
+
+def _seen(value: Any) -> bytes:
+    """A text as a reader has it: spaces and line breaks of the source are not a change."""
+    return " ".join(value.split()).encode("utf-8", "replace") if isinstance(value, str) else b""
+
+
+def revision_of(entity: dict[str, Any]) -> Revision:
+    kind = entity.get("kind")
+    title = _seen(entity.get("title"))
+    of_name = kind in FILES or kind in NAMED
+    visible = _digest(title) if of_name else _digest(title, _seen(entity.get("text")))
+    source = _digest(str(entity.get("content_hash") or "").encode())
+    if kind not in FILES:
+        return Revision(visible, None, None, source)
+    place = place_of(entity)
+    whole = place is not None and place.sha256 and not (entity.get("extra") or {}).get("truncated")
+    if place is not None and whole:
+        return Revision(visible, _digest(place.sha256.encode()), None, source)
+    return Revision(visible, None, source, source)
+
+
+# --- the file ---------------------------------------------------------------------------
+
+
+def user_cache_root() -> Path:
+    return platformdirs.user_cache_path("maruvan", appauthor=False)
+
+
+def _cache_folder(root: Path) -> Path:
+    key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+    return user_cache_root() / HISTORY_DIR / key
+
+
+def history_paths(root: Path, project_id: str) -> tuple[Path, Path]:
+    """Where the history of a project belongs, and where it is when the storage refuses it."""
+    name = f"{project_id}.sqlite"
+    return root / HISTORY_DIR / name, _cache_folder(root) / name
+
+
+def forget_history(root: Path, project_id: str) -> None:
+    """Delete the history of a project that left the storage; it can be made again."""
+    for path in history_paths(root, project_id):
+        _delete(path)
+
+
+def forget_others(root: Path, project_ids: Iterable[str]) -> None:
+    """Delete the histories of projects that are not in the storage any more."""
+    kept = {f"{project_id}.sqlite" for project_id in project_ids}
+    for folder in (root / HISTORY_DIR, _cache_folder(root)):
+        if folder.is_dir():
+            for path in folder.glob("prj_*.sqlite"):
+                if path.name not in kept:
+                    _delete(path)
+
+
+def _delete(path: Path) -> None:
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{path}{suffix}").unlink(missing_ok=True)
+
+
+@dataclass
+class SyncStats:
+    """What bringing a history up to date did."""
+
+    captures: int = 0
+    added: int = 0
+    rebuilt: bool = False
+    errors: list[dict[str, str]] = field(default_factory=list)
+    """Captures of the history that are damaged: it goes on without them."""
+
+
+class History:
+    """The history of one project. Use :func:`open_history`, which brings it up to date."""
+
+    def __init__(self, root: Path, project_dir: Path, *, cache: bool = False) -> None:
+        try:
+            project_id = read_id((project_dir / "project.yaml").read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as exc:
+            raise UsageError(f"{project_dir}: cannot read project.yaml: {exc}") from None
+        if project_id is None:
+            raise UsageError(f"{project_dir}: project.yaml has no project id")
+        self.root, self.project_dir, self.project_id = root, project_dir, project_id
+        self.path = history_paths(root, project_id)[1 if cache else 0]
+        # not with parents: nothing is made in the place of a storage that is away (FR-STO-14)
+        self.path.parent.mkdir(exist_ok=True, parents=cache)
+        try:
+            self.db = self._connect()
+        except sqlite3.DatabaseError as exc:
+            if _code(exc) not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+                raise
+            _delete(self.path)
+            self.db = self._connect()
+
+    def __enter__(self) -> History:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self.db.close()
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT, isolation_level=None)
+        try:
+            use_wal(db, BUSY_TIMEOUT)
+            db.execute("PRAGMA synchronous = NORMAL")
+            if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                db.execute("BEGIN IMMEDIATE")
+                # another process may have made it while this one waited
+                if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                    tables = "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    for (name,) in db.execute(tables).fetchall():
+                        db.execute(f'DROP TABLE "{name}"')
+                    for statement in SCHEMA:
+                        db.execute(statement)
+                    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                db.execute("COMMIT")
+            db.execute("SELECT count(*) FROM captures").fetchone()
+        except BaseException:
+            db.close()
+            raise
+        return db
+
+    # --- bringing it up to date ------------------------------------------------------------
+
+    def _found(self) -> list[tuple[str, int]]:
+        """The finished captures, the oldest first: the folder and when it was written. The
+        name of a folder begins with the time the capture started and goes on with its id."""
+        rebuilt = rebuilt_times(self.root)  # entities of `maruvan normalize` (ADR-0036)
+        found = []
+        for capture in capture_dirs(self.project_dir):
+            try:
+                stamp = (capture / MANIFEST).stat().st_mtime_ns
+            except OSError:
+                continue  # deleted meanwhile
+            name = CAPTURE_ID.search(capture.name)
+            found.append((capture.name, rebuilt.get(name.group(1), stamp) if name else stamp))
+        return found
+
+    def _known(self) -> list[tuple[str, int]]:
+        return self.db.execute("SELECT folder, stamp FROM captures ORDER BY seq").fetchall()
+
+    def sync(self, *, fresh: bool = False, progress: Progress | None = None) -> SyncStats:
+        """Add the captures that came after the last one, or build the history again when
+        another was added, changed or taken away, or when ``fresh`` asks for it."""
+        stats = SyncStats()
+        found = self._found()
+        if fresh or found != self._known():
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                known = self._known()  # another process may have done the work meanwhile
+                if fresh or found[: len(known)] != known:
+                    for table in TABLES:
+                        self.db.execute(f"DELETE FROM {table}")
+                    stats.rebuilt, known = bool(known), []
+                for statement in WORK:
+                    self.db.execute(statement)
+                for done, (folder, stamp) in enumerate(found[len(known) :], len(known)):
+                    if progress is not None:
+                        progress(
+                            {
+                                "event": "progress",
+                                "phase": "history",
+                                "done": done,
+                                "total": len(found),
+                                "current": f"{self.project_dir.name}/{folder}",
+                            }
+                        )
+                    self._add(done + 1, folder, stamp)
+                    stats.added += 1
+                for table in WORK_TABLES:
+                    self.db.execute(f"DELETE FROM temp.{table}")
+                self.db.execute("COMMIT")
+            except BaseException:
+                if self.db.in_transaction:
+                    self.db.execute("ROLLBACK")
+                raise
+        stats.captures = len(found)
+        stats.errors = [
+            {"capture": str(self.project_dir / "captures" / folder), "error": error}
+            for folder, error in self.db.execute(
+                "SELECT folder, error FROM captures WHERE error IS NOT NULL ORDER BY seq"
+            )
+        ]
+        return stats
+
+    def _add(self, seq: int, folder: str, stamp: int) -> None:
+        capture = self.project_dir / "captures" / folder
+        try:
+            seen = self._read(capture)
+        except (*DAMAGED, OSError) as exc:
+            if isinstance(exc, OSError) and exc.errno is not None:
+                raise  # a disk that is away or busy: try the whole of it again later
+            # what the capture saved is not known, so it says nothing of what is gone either
+            name = CAPTURE_ID.search(folder)
+            self.db.execute(
+                "INSERT INTO captures (seq, folder, stamp, capture_id, error) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    seq,
+                    folder,
+                    stamp,
+                    name.group(1) if name else folder,
+                    f"{type(exc).__name__}: {exc}",
+                ),
+            )
+            return
+        view = self._view(seen)
+        self.db.execute(
+            "INSERT INTO captures (seq, folder, stamp, capture_id, started_at, view, maker, "
+            "reports) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (seq, folder, stamp, seen.capture_id, seen.started_at, view, seen.maker, seen.reports),
+        )
+        # what was there before this capture, for the share of it that disappeared
+        known = dict(
+            self.db.execute(
+                "SELECT kind, count(*) FROM objects WHERE state = ? GROUP BY kind", (THERE,)
+            )
+        )
+        self._take_seen(seq, view, seen)
+        self._find_lost(seq, view, seen)
+        self._judge_lost(seq, known)
+
+    # --- reading a capture -----------------------------------------------------------------
+
+    def _read(self, capture: Path) -> _Capture:
+        """The capture as rows of the work tables. Nothing of the history is changed here, so a
+        package that turns out to be damaged leaves no trace."""
+        for table in WORK_TABLES:
+            self.db.execute(f"DELETE FROM temp.{table}")
+        seen = _Capture.read(capture)
+        if entities_path(capture).exists():
+            self._read_entities(iter_entities(capture))
+        elif PACKAGE_ENTITIES in seen.artifacts:
+            raise ValueError(f"the package has no {PACKAGE_ENTITIES}")
+        if (capture / "data" / CHECKED).exists():
+            self.db.executemany(
+                "INSERT INTO lines (kind, native_id, gone) VALUES (?, ?, ?) "
+                "ON CONFLICT DO UPDATE SET gone = min(gone, excluded.gone)",
+                (
+                    (kind, _storable(native_id), state == GONE)
+                    for kind, native_id, state in read_checked(capture / "data" / CHECKED)
+                ),
+            )
+        elif f"data/{CHECKED}" in seen.artifacts:
+            raise ValueError(f"the package has no data/{CHECKED}")
+        return seen
+
+    def _read_entities(self, entities: Iterator[Any]) -> None:
+        rows: list[tuple[Any, ...]] = []
+        links: list[tuple[str, str]] = []
+
+        def flush() -> None:
+            self.db.executemany(
+                "INSERT INTO rows (kind, native_id, entity_id, parent, visible, content, listed,"
+                " hash, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+            self.db.executemany("INSERT INTO links (entity_id, target) VALUES (?, ?)", links)
+            rows.clear()
+            links.clear()
+
+        for entity in entities:
+            if not isinstance(entity, dict):
+                raise ValueError("an entity is not an object")
+            kind, entity_id = entity.get("kind"), entity.get("id")
+            native = entity.get("native_id")
+            if not isinstance(kind, str) or not isinstance(entity_id, str) or native is None:
+                raise ValueError("an entity has no kind, id or native_id")
+            parent = entity.get("parent_id")
+            parent = parent if isinstance(parent, str) else None
+            of = revision_of(entity)
+            rows.append(
+                (
+                    *(kind, _storable(str(native)), entity_id, parent),
+                    *(of.visible, of.content, of.listed, of.hash, of.digest),
+                )
+            )
+            if kind in WITH_ATTACHMENTS:
+                for one in entity.get("attachments") or []:
+                    if isinstance(one, dict):
+                        links.append((entity_id, str(one.get("entity_id"))))
+            if len(rows) >= BATCH:
+                flush()
+        flush()
+
+    def _view(self, seen: _Capture) -> int:
+        key = (seen.strategy, seen.access, seen.source)
+        self.db.execute(
+            "INSERT OR IGNORE INTO views (strategy, access, source) VALUES (?, ?, ?)", key
+        )
+        row = self.db.execute(
+            "SELECT id FROM views WHERE strategy = ? AND access = ? AND source = ?", key
+        ).fetchone()
+        return int(row[0])
+
+    # --- what is there ---------------------------------------------------------------------
+
+    def _take_seen(self, seq: int, view: int, seen: _Capture) -> None:
+        db = self.db
+        for source in ("rows ORDER BY n", "lines WHERE NOT gone"):
+            db.execute(
+                "INSERT OR IGNORE INTO objects (kind, native_id, state, first, seen) "
+                f"SELECT kind, native_id, {THERE}, ?, 0 FROM {source}",
+                (seq,),
+            )
+        db.execute(
+            "INSERT OR IGNORE INTO ids SELECT r.entity_id, o.id FROM rows r "
+            "JOIN objects o ON o.kind = r.kind AND o.native_id = r.native_id"
+        )
+        # of entities with the same native_id the first; _merge puts the others in
+        db.execute(
+            "INSERT INTO now (object, saved, entity_id, parent, visible, content, listed, hash,"
+            " revision) SELECT object, 1, entity_id, parent, visible, content, listed, hash,"
+            " revision FROM (SELECT o.id AS object, r.entity_id, p.object AS parent, r.visible,"
+            " r.content, r.listed, r.hash, r.revision, min(r.n) FROM rows r"
+            " JOIN objects o ON o.kind = r.kind AND o.native_id = r.native_id"
+            " LEFT JOIN ids p ON p.entity_id = r.parent GROUP BY o.id)"
+        )
+        self._merge()
+        db.execute(
+            "INSERT OR IGNORE INTO now (object, saved) SELECT o.id, 0 FROM lines l "
+            "JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id WHERE NOT l.gone"
+        )
+        named = ", ".join(f"'{kind}'" for kind in sorted(FILES | NAMED))
+        # only what both sides have is compared: NULL makes a condition not true. The second
+        # line: other bytes of the source, or the name of a file or folder, which they do not
+        # hold; another Maruvan may read another name or text out of the same bytes
+        db.execute(
+            f"""INSERT INTO events (object, capture, what, revision, entity_id)
+            SELECT id, ?1, what, revision, entity_id FROM (
+                SELECT o.id, w.revision, w.entity_id, CASE
+                    WHEN o.first = ?1 THEN {_NEW}
+                    WHEN o.state = {AWAY} THEN {_RETURNED}
+                    WHEN o.visible != w.visible
+                        AND (o.hash != w.hash OR (o.kind IN ({named}) AND c.maker = ?2))
+                        THEN {_CHANGED}
+                    WHEN o.content != w.content THEN {_CHANGED}
+                    WHEN w.content IS NULL AND o.listed != w.listed THEN {_CHANGED}
+                    WHEN o.state = {LOST} OR (w.saved AND o.saved IS NULL)
+                        OR (o.content IS NULL AND w.content IS NOT NULL) THEN {_SEEN}
+                END AS what
+                FROM now w JOIN objects o ON o.id = w.object
+                LEFT JOIN captures c ON c.seq = o.saved
+            ) WHERE what IS NOT NULL""",
+            (seq, seen.maker),
+        )
+        self._compare_attachments(seq, seen)
+        db.execute(
+            f"""UPDATE objects SET state = {THERE}, seen = ?1, view = ?2,
+                saved = CASE WHEN w.saved THEN ?1 ELSE objects.saved END,
+                parent = coalesce(w.parent, objects.parent),
+                visible = coalesce(w.visible, objects.visible),
+                content = coalesce(w.content, objects.content),
+                listed = CASE WHEN w.content IS NULL THEN coalesce(w.listed, objects.listed) END,
+                hash = coalesce(w.hash, objects.hash)
+            FROM now w WHERE w.object = objects.id""",
+            (seq, view),
+        )
+
+    def _merge(self) -> None:
+        """Entities with one ``native_id``, such as copies of a message, are compared as a set."""
+        doubles = self.db.execute(
+            "SELECT kind, native_id FROM rows GROUP BY kind, native_id HAVING count(*) > 1"
+        ).fetchall()
+        for key in doubles:
+            parts = self.db.execute(
+                "SELECT visible, content, listed, hash, revision FROM rows "
+                "WHERE kind = ? AND native_id = ?",
+                key,
+            ).fetchall()
+            merged = [
+                _digest(*sorted(set(column))) if all(column) else None
+                for column in zip(*parts, strict=True)
+            ]
+            self.db.execute(
+                "UPDATE now SET visible = ?, content = ?, listed = ?, hash = ?, revision = ? "
+                "WHERE object = (SELECT id FROM objects WHERE kind = ? AND native_id = ?)",
+                (*merged, *key),
+            )
+
+    def _compare_attachments(self, seq: int, seen: _Capture) -> None:
+        """Another photo in a message is another version of it. An attachment that is not there
+        may only not have been saved: this is told apart in captures that name what they did
+        not save, so others are not compared."""
+        db = self.db
+        db.execute(
+            "INSERT OR IGNORE INTO pairs SELECT o.object, t.object FROM links l "
+            "JOIN ids o ON o.entity_id = l.entity_id JOIN ids t ON t.entity_id = l.target"
+        )
+        if seen.reports:
+            db.execute(
+                f"""INSERT INTO events (object, capture, what, revision, entity_id)
+                SELECT w.object, ?1, {_CHANGED}, w.revision, w.entity_id
+                FROM now w JOIN objects o ON o.id = w.object JOIN captures c ON c.seq = o.saved
+                WHERE w.saved AND c.reports AND o.first < ?1 AND (
+                    EXISTS (SELECT 1 FROM pairs p JOIN objects t ON t.id = p.target
+                        WHERE p.object = w.object AND t.first = ?1)
+                    OR EXISTS (SELECT 1 FROM attached a WHERE a.object = w.object
+                        AND NOT EXISTS (SELECT 1 FROM now n WHERE n.object = a.target)))
+                ON CONFLICT (object, capture) DO UPDATE SET what = excluded.what
+                    WHERE what = {_SEEN}""",
+                (seq,),
+            )
+            db.execute(
+                "DELETE FROM attached WHERE object IN (SELECT object FROM now WHERE saved) "
+                "AND NOT EXISTS (SELECT 1 FROM pairs p "
+                "WHERE p.object = attached.object AND p.target = attached.target) "
+                "AND NOT EXISTS (SELECT 1 FROM now n WHERE n.object = attached.target)"
+            )
+        db.execute("INSERT OR IGNORE INTO attached SELECT object, target FROM pairs")
+
+    # --- what is not -----------------------------------------------------------------------
+
+    def _find_lost(self, seq: int, view: int, seen: _Capture) -> None:
+        """Objects that the source says it does not have, into the table ``lost``."""
+        views = self.db.execute("SELECT id, strategy, access, source FROM views").fetchall()
+        # an answer about the object itself counts for whoever could see no more before
+        own = set(seen.access.split())
+        able = [one[0] for one in views if set(one[2].split()) <= own]
+        self.db.execute(
+            "INSERT INTO lost SELECT o.id FROM lines l "
+            "JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id "
+            f"WHERE l.gone AND o.seen < ? AND o.state != {AWAY} AND o.view IN ({_list(able)})",
+            (seq,),
+        )
+        # an area counts for what was seen in the same way (ADR-0049, item 5)
+        alike = [one[0] for one in views if one[1:3] == (seen.strategy, seen.access)]
+        for area in seen.areas:
+            if area.by == RANGE:
+                self._lost_of_range(seq, area, alike)
+        listings = [area for area in seen.areas if area.by != RANGE]
+        if listings:
+            here = [one[0] for one in views if one[0] in alike and one[3] == seen.source]
+            self._lost_of_listings(seq, listings, alike, set(here))
+
+    def _lost_of_range(self, seq: int, area: Area, views: list[int]) -> None:
+        start = f"{area.of}/"
+        for kind in sorted(area.kinds):
+            self.db.execute(
+                "INSERT OR IGNORE INTO lost SELECT id FROM objects WHERE kind = ? "
+                "AND native_id > ? AND native_id < ? "  # "0" is the character after "/"
+                f"AND seen < ? AND state != {AWAY} AND view IN ({_list(views)}) "
+                "AND substr(native_id, ?) NOT GLOB '*[^0-9]*' "
+                "AND CAST(substr(native_id, ?) AS INTEGER) BETWEEN ? AND ?",
+                (kind, start, f"{area.of}0", seq, *(len(start) + 1,) * 2, area.first, area.last),
+            )
+
+    def _lost_of_listings(
+        self, seq: int, areas: list[Area], views: list[int], here: set[int]
+    ) -> None:
+        kinds = sorted({kind for area in areas for kind in area.kinds})
+        rooted: dict[str, list[Area]] = {}
+        for area in areas:
+            if area.of is not None:
+                rooted.setdefault(area.of, []).append(area)
+        whole = [area for area in areas if area.of is None]
+        folders = [area for area in areas if area.of is not None and area.of.endswith("/")]
+        above = _Ancestors(self.db)
+        lost = []
+        for number, kind, native_id, parent, view in self.db.execute(
+            "SELECT id, kind, native_id, parent, view FROM objects "
+            f"WHERE seen < ? AND state != {AWAY} AND view IN ({_list(views)}) "
+            f"AND kind IN ({', '.join('?' * len(kinds))})",
+            (seq, *kinds),
+        ).fetchall():
+            name = masked_id(native_id)
+            chain = above.of(parent)
+            found = [area for root in chain for area in rooted.get(root, ())]
+            found += [
+                one for one in folders if one.of and name.startswith(one.of) and name != one.of
+            ]
+            found += whole if view in here else []
+            if any(kind in one.kinds and not _within(one.excluded, name, chain) for one in found):
+                lost.append((number,))
+        self.db.executemany("INSERT OR IGNORE INTO lost (object) VALUES (?)", lost)
+
+    def _judge_lost(self, seq: int, known: dict[str, int]) -> None:
+        """Whether what is lost is gone, or missing until another capture confirms it
+        (FR-VER-07): of all objects, or of one kind, because a source is asked kind by kind."""
+        lost = dict(
+            self.db.execute(
+                "SELECT o.kind, count(*) FROM lost l JOIN objects o ON o.id = l.object "
+                "WHERE o.state = ? GROUP BY o.kind",
+                (THERE,),
+            )
+        )
+        if _mass(sum(lost.values()), sum(known.values())):
+            doubted = sorted(lost)
+        else:
+            doubted = [
+                kind for kind, count in sorted(lost.items()) if _mass(count, known.get(kind, 0))
+            ]
+        marks = ", ".join("?" * len(doubted))
+        doubt = f"o.state = {THERE} AND o.kind IN ({marks})"
+        self.db.execute(
+            "INSERT INTO events (object, capture, what) "
+            f"SELECT o.id, ?, CASE WHEN {doubt} THEN {_MISSING} ELSE {_GONE} END "
+            "FROM lost l JOIN objects o ON o.id = l.object",
+            (seq, *doubted),
+        )
+        self.db.execute(
+            f"UPDATE objects AS o SET state = CASE WHEN {doubt} THEN {LOST} ELSE {AWAY} END "
+            "WHERE o.id IN (SELECT object FROM lost)",
+            doubted,
+        )
+
+    # --- what it tells ---------------------------------------------------------------------
+
+    def changes(self) -> dict[str, dict[str, int] | None]:
+        """How many objects are new, changed, gone, returned and missing in each capture, by
+        capture id; ``None`` for a capture that is damaged."""
+        found: dict[str, dict[str, int] | None] = {}
+        by_seq: dict[int, dict[str, int]] = {}
+        for seq, capture_id, error in self.db.execute(
+            "SELECT seq, capture_id, error FROM captures ORDER BY seq"
+        ):
+            by_seq[seq] = dict.fromkeys(CHANGES, 0)
+            found[capture_id] = None if error is not None else by_seq[seq]
+        for seq, what, count in self.db.execute(
+            "SELECT capture, what, count(*) FROM events WHERE what != ? GROUP BY capture, what",
+            (_SEEN,),
+        ):
+            by_seq[seq][EVENTS[what - 1]] = count
+        return found
+
+    def changed(self, capture_id: str, *, after: int = 0, limit: int = 100) -> list[dict[str, Any]]:
+        """A page of what is new, changed, gone, returned or missing in a capture; the next one
+        begins ``after`` the ``number`` of the last object."""
+        rows = self.db.execute(
+            "SELECT o.id, o.kind, o.native_id, e.what, e.entity_id FROM events e "
+            "JOIN objects o ON o.id = e.object WHERE e.capture = ? AND e.what != ? "
+            "AND e.object > ? ORDER BY e.object LIMIT ?",
+            (self._seq(capture_id), _SEEN, after, limit),
+        )
+        return [
+            {
+                "number": number,
+                "kind": kind,
+                "native_id": native_id,
+                "event": EVENTS[what - 1],
+                "entity_id": entity_id,
+            }
+            for number, kind, native_id, what, entity_id in rows
+        ]
+
+    def entity(self, kind: str, native_id: str) -> dict[str, Any] | None:
+        """All that is known of an object: whether the source has it, when it was seen first and
+        last, since when it is gone, and its events with the entity of each version."""
+        row = self.db.execute(
+            "SELECT o.id, o.state, f.capture_id, s.capture_id FROM objects o "
+            "JOIN captures f ON f.seq = o.first JOIN captures s ON s.seq = o.seen "
+            "WHERE o.kind = ? AND o.native_id = ?",
+            (kind, _storable(native_id)),
+        ).fetchone()
+        if row is None:
+            return None
+        number, state, first, last = row
+        events = [
+            {
+                "event": EVENTS[what - 1],
+                "capture_id": capture_id,
+                "started_at": started_at,
+                "revision": revision.hex() if revision is not None else None,
+                "entity_id": entity_id,
+            }
+            for what, capture_id, started_at, revision, entity_id in self.db.execute(
+                "SELECT e.what, c.capture_id, c.started_at, e.revision, e.entity_id FROM events e "
+                "JOIN captures c ON c.seq = e.capture WHERE e.object = ? ORDER BY e.capture",
+                (number,),
+            )
+        ]
+        detected = None
+        if state == AWAY:
+            # since the first capture that did not find it, also when a later one confirmed it
+            missed = len(events) > 1 and events[-2]["event"] == "missing"
+            detected = events[-2 if missed else -1]["started_at"]
+        return {
+            "kind": kind,
+            "native_id": native_id,
+            "state": STATES[state],
+            "first_seen_capture_id": first,
+            "last_seen_capture_id": last,
+            "deleted_detected_at": detected,
+            "events": events,
+        }
+
+    def at(self, capture_id: str) -> Iterator[tuple[str, str, str]]:
+        """``(kind, native_id, state)`` of everything known at the time of a capture."""
+        rows = self.db.execute(
+            "SELECT kind, native_id, what FROM (SELECT o.kind, o.native_id, (SELECT e.what "
+            "FROM events e WHERE e.object = o.id AND e.capture <= ?1 ORDER BY e.capture DESC "
+            "LIMIT 1) AS what FROM objects o WHERE o.first <= ?1 ORDER BY o.id)",
+            (self._seq(capture_id),),
+        )
+        states = {_GONE: STATES[AWAY], _MISSING: STATES[LOST]}
+        for kind, native_id, what in rows:
+            yield kind, native_id, states.get(what, STATES[THERE])
+
+    def _seq(self, capture_id: str) -> int:
+        row = self.db.execute(
+            "SELECT seq FROM captures WHERE capture_id = ? ORDER BY seq", (capture_id,)
+        ).fetchone()
+        if row is None:
+            raise UsageError(f"the history of {self.project_dir.name} has no capture {capture_id}")
+        return int(row[0])
+
+
+@dataclass(frozen=True)
+class _Capture:
+    """What the manifest and the project file of a capture say of how it looked."""
+
+    capture_id: str
+    started_at: str | None
+    strategy: str
+    access: str
+    """The credentials it was made with, separated by spaces."""
+    source: str
+    maker: str
+    """The versions whose rules made its entities."""
+    reports: bool
+    areas: tuple[Area, ...]
+    artifacts: frozenset[str]
+
+    @classmethod
+    def read(cls, capture: Path) -> _Capture:
+        manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
+        try:
+            return cls._of(capture, manifest)
+        except (AttributeError, TypeError) as exc:
+            raise ValueError(f"{MANIFEST} is not a manifest: {exc}") from None
+
+    @classmethod
+    def _of(cls, capture: Path, manifest: Any) -> _Capture:
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("capture_id"), str):
+            raise ValueError(f"{MANIFEST} has no capture_id")
+        strategy = manifest.get("strategy") or {}
+        coverage = manifest.get("coverage") or {}
+        project = manifest.get("project") or {}
+        checked = coverage.get("checked")
+        areas = []
+        for entry in checked if isinstance(checked, list) else ():
+            try:
+                areas.append(read_area(entry))
+            except ValueError:
+                continue  # made by a newer Maruvan: what is not understood proves nothing
+        rebuilt = rebuilt_info(capture)
+        software = {
+            str(one.get("name")): str(one.get("version")) for one in manifest.get("software") or []
+        }
+        version = str(rebuilt.get("maruvan_version")) if rebuilt else software.get("maruvan", "")
+        return cls(
+            manifest["capture_id"],
+            manifest.get("started_at"),
+            str(strategy.get("id") or ""),
+            _access(capture),
+            _address(str(project.get("canonical_url") or project.get("input_url") or "")),
+            f"{version} {strategy.get('version') or ''}",
+            isinstance(checked, list),
+            tuple(areas),
+            frozenset(str(one.get("path")) for one in manifest.get("artifacts") or []),
+        )
+
+
+class _Ancestors:
+    """The ``native_id`` of the objects above an object, the nearest first."""
+
+    def __init__(self, db: sqlite3.Connection) -> None:
+        self._db = db
+        self._known: dict[int | None, tuple[str, ...]] = {None: ()}
+
+    def of(self, number: int | None) -> tuple[str, ...]:
+        path: list[tuple[int, str]] = []
+        while number not in self._known:
+            assert number is not None
+            row = self._db.execute(
+                "SELECT native_id, parent FROM objects WHERE id = ?", (number,)
+            ).fetchone()
+            if row is None or any(number == one for one, _ in path):
+                break  # damaged data: a parent that is not there, or its own ancestor
+            path.append((number, masked_id(row[0])))
+            number = row[1]
+        chain = self._known.get(number, ())
+        for one, name in reversed(path):
+            chain = (name, *chain)
+            self._known[one] = chain
+        return chain
+
+
+def _within(branches: tuple[str, ...], name: str, chain: tuple[str, ...]) -> bool:
+    return any(
+        branch == name or branch in chain or (branch.endswith("/") and name.startswith(branch))
+        for branch in branches
+    )
+
+
+def _mass(lost: int, known: int) -> bool:
+    return lost >= MASS_COUNT and lost > known * MASS_SHARE
+
+
+def _list(numbers: Iterable[int]) -> str:
+    return ", ".join(str(int(one)) for one in numbers) or "NULL"
+
+
+def _access(capture: Path) -> str:
+    """The credentials the project listed: two accounts do not see the same."""
+    project = stored_project(capture)
+    network = project.get("network")
+    network = network if isinstance(network, dict) else {}
+    secret = {str(name).lower() for name in network.get("mask_headers") or ()}
+    headers = {str(name).lower() for name in network.get("headers") or {}} & secret
+    names = [str(ref) for ref in project.get("credentials") or ()]
+    return " ".join(sorted({*names, *(f"header:{name}" for name in headers)}))
+
+
+def _address(url: str) -> str:
+    """The address of a project without what does not make it another source."""
+    parts = urlsplit(url)
+    if not parts.netloc:
+        return url
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{parts.netloc.lower().removeprefix('www.')}{parts.path.rstrip('/')}{query}"
+
+
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _storable(text: str) -> str:
+    """Text that SQLite can store: a lone surrogate cannot be encoded as UTF-8."""
+    return _SURROGATE.sub("\ufffd", text) if _SURROGATE.search(text) else text
+
+
+def _code(exc: BaseException) -> int:
+    return int(getattr(exc, "sqlite_errorcode", 0)) & 0xFF
+
+
+def _refused(exc: BaseException, folder: Path) -> bool:
+    """Whether the storage does not let the file be written, and not for a passing reason."""
+    if isinstance(exc, OSError):
+        return exc.errno in REFUSED
+    code = _code(exc)
+    if code in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM):
+        return True
+    if code != sqlite3.SQLITE_CANTOPEN:
+        return False
+    try:
+        handle, name = tempfile.mkstemp(prefix=".write-test-", dir=folder)
+    except OSError as error:
+        return error.errno in REFUSED
+    os.close(handle)
+    os.unlink(name)
+    return False
+
+
+def open_history(
+    root: Path, project_dir: Path, *, fresh: bool = False, progress: Progress | None = None
+) -> tuple[History, SyncStats]:
+    """The history of a project, with all its finished captures. The caller closes it.
+
+    On a disk or a share that is read-only it is made in the user cache; the copy goes when the
+    storage takes writes again."""
+    for cache in (False, True):
+        history = None
+        try:
+            history = History(root, project_dir, cache=cache)
+            stats = history.sync(fresh=fresh, progress=progress)
+        except BaseException as exc:
+            if history is not None:
+                history.close()
+            if not isinstance(exc, OSError | sqlite3.Error):
+                raise
+            if cache or not _refused(exc, root / HISTORY_DIR):
+                raise HistoryUnavailable(
+                    f"the history of {project_dir.name} cannot be brought up to date: {exc}"
+                ) from exc
+            continue
+        if not cache:
+            _delete(history_paths(root, history.project_id)[1])
+        return history, stats
+    raise AssertionError("not reached")
+
+
+__all__ = [
+    "CHANGES",
+    "EVENTS",
+    "HISTORY_DIR",
+    "MASS_COUNT",
+    "History",
+    "HistoryUnavailable",
+    "Revision",
+    "SyncStats",
+    "forget_history",
+    "forget_others",
+    "history_paths",
+    "open_history",
+    "revision_of",
+]

@@ -32,7 +32,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `maruvan project new URL --json` | `path`, `text` (YAML), `strategy`, `candidate`, `problems` |
 | `maruvan project new --from-file FILE -o DIR --json` | `exit_code`, `created`, `ambiguous` (с кандидатами для выбора), `failed` |
 | `maruvan project validate PATH --json` | Проблемы по каждому файлу: сообщение, путь к полю, строка, столбец, серьёзность |
-| `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (схема `manifest`), `plan` (с `--dry-run`), `problems` |
+| `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (схема `manifest`), `changes` (с версии 0.5): сколько объектов `new`, `changed`, `gone`, `returned` и `missing` по сравнению с [предыдущими снимками](storage-and-environment.md#история-проекта), `null` у первого снимка и если сравнить не удалось; `plan` (с `--dry-run`), `problems` |
 | `maruvan run DIR --json` | `exit_code` и `runs`: по одному результату `run FILE` на проект, с его `path`. Выше порогов подтверждения без `--yes`: код выхода 2 с `message`, `projects`, `estimate`, `plans` |
 | `maruvan captures show CAPTURE --json` | Манифест снимка, схема `manifest` |
 | `maruvan verify TARGET --json` | `valid` и для каждого снимка `path`, `capture_id`, `valid`, `files`, `bytes`, `problems`; с `--due` ещё `job_id` |
@@ -44,7 +44,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `maruvan serve --json` | Одна строка, когда сервер готов: `url`, `storage`, `opened`, `pid`. Дальше команда работает до SIGINT или SIGTERM. Её API внутренний до версии 1.0 и может измениться в любой версии |
 | `maruvan search QUERY --json` | `query`, `total`, `results` (`entity_id`, `capture_id`, `kind`, `url`, `title`, `snippet`, `page` и другие), `next_cursor`, `index`; с `--facets` (с версии 0.4) — `facets`: у каждого имени `total` и `values` (`value`, `count`) |
 | `maruvan annotations list --json` | `annotations`: `id`, `target`, `text`, `tags`, `author`, `created_at`, `updated_at`, `in_storage`. Файл `annotations export` следует схеме `annotations` |
-| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors`, `documents` (с версии 0.4) |
+| `maruvan reindex --json` | `exit_code`, `search`: `path`, `captures`, `added`, `removed`, `entities`, `busy`, `errors`, `documents` (с версии 0.4); без `--search-only` также `catalog` и `history` (с версии 0.5): `projects`, `captures`, `errors` |
 | `maruvan tools status --json` | Внешние инструменты с их статусом, версией и стратегиями, которые их используют |
 
 С `--json` команда `maruvan run` ничего не пишет в stderr, если не задан `--progress` или
@@ -101,7 +101,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | 0 | `ok` | Успех | — |
 | 1 | `error` | Ошибка во время работы | Прочитайте сообщение; `--debug` показывает трассировку. Оборвавшееся скачивание файла или обход, сайт которого перестал отвечать, сохраняют свой снимок `.partial`: чтобы продолжить, запустите ту же команду снова (для сайта — когда он снова отвечает) |
 | 2 | `usage` | Нужен выбор или аргументы неверны, например подходят несколько стратегий, а не задан ни `--strategy`, ни `--policy` | Выберите и запустите снова |
-| 3 | `partial` | Частичный результат: снимок остановился раньше или заведомо не содержит части элементов, например достигнуто ограничение; см. `coverage` в манифесте. Для `maruvan reindex`: некоторые снимки не удалось прочитать, и их нет в поисковом индексе (`errors`). Для `maruvan cite --collection`: у некоторых проектов ещё нет завершённого снимка (`missing`) | Проверьте. Снимок закончен: чтобы получить больше, поднимите ограничения и запустите снова — начнётся новый снимок с самого начала. Обход `web.site.http` с `continue_partial: true` берёт сохранённое из этого снимка и не загружает его повторно. Для `reindex` исправьте или удалите перечисленные снимки и запустите его снова |
+| 3 | `partial` | Частичный результат: снимок остановился раньше или заведомо не содержит части элементов, например достигнуто ограничение; см. `coverage` в манифесте. Для `maruvan reindex`: некоторые снимки не удалось прочитать, и их нет в поисковом индексе, каталоге или истории проекта (`errors`). Для `maruvan cite --collection`: у некоторых проектов ещё нет завершённого снимка (`missing`) | Проверьте. Снимок закончен: чтобы получить больше, поднимите ограничения и запустите снова — начнётся новый снимок с самого начала. Обход `web.site.http` с `continue_partial: true` берёт сохранённое из этого снимка и не загружает его повторно. Для `reindex` исправьте или удалите перечисленные снимки и запустите его снова |
 | 4 | `needs_access` | Нужна авторизация или ввод пользователя: HTTP 401, отказ при входе, право, которого, по словам источника, не хватает. Или нет обязательного внешнего инструмента | Добавьте учётные данные или установите инструмент (`maruvan tools status`), затем запустите снова |
 | 5 | `invalid` | Проверка не прошла: файл проекта, или `verify` нашёл пропавший, изменённый или неучтённый файл | Исправьте файл; восстановите повреждённый снимок из копии |
 | 6 | `conflict` | Проект уже выполняется, сохранённая копия отличается от внешнего файла, выходной файл уже существует, другой процесс меняет поисковый индекс (`maruvan reindex`), или хранилище переносят | Подождите или используйте `--force`; для `reindex` запустите его позже |
@@ -183,13 +183,14 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `project` | `urn:maruvan:schema:project:1.0` | Файл проекта `project.yaml` — см. [Файл проекта](project-file.md) |
 | `manifest` | `urn:maruvan:schema:manifest:1.0` | Манифест снимка `maruvan.json` — см. [Пакет снимка](../concepts/capture-package.md) |
 | `entity` | `urn:maruvan:schema:entity:1.0` | Нормализованная сущность в `entities.jsonl.gz` |
+| `checked` | `urn:maruvan:schema:checked:1.0` | Объект, который снимок проверил и не сохранил, в `checked.jsonl.gz` (с версии 0.5) |
 | `detection` | `urn:maruvan:schema:detection:1.0` | Результат распознавания с кандидатами и оценками стратегий |
 | `event` | `urn:maruvan:schema:event:1.0` | Одно событие `--progress json` |
 | `describe` | `urn:maruvan:schema:describe:1.0` | Вывод `maruvan describe --json` |
 | `extra/<strategy id>` | `urn:maruvan:schema:extra:<strategy id>:1.0` | `extra` сущностей одной встроенной стратегии: по одному определению на вид в `$defs` |
 
-Версия манифеста — 1.1: версия 1.0 плюс `schema` и `extra_schema` у артефактов. Файл схемы
-и его `$id` остаются `1.0`, потому что младшая версия только добавляет необязательные поля.
+Версия манифеста — 1.2: 1.1 добавила к 1.0 `schema` и `extra_schema` у артефактов, 1.2
+(с версии 0.5) — `mode` и `coverage.checked`. Файл схемы и его `$id` остаются `1.0`, потому что младшая версия только добавляет необязательные поля.
 
 Загружайте схемы из Python по имени или по `$id`:
 

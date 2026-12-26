@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from .detect import ProbeContext
     from .normalize import CaptureReader
 
-PLUGIN_API_VERSION = "0.2"
+PLUGIN_API_VERSION = "0.3"
 """Version of this API, ``MAJOR.MINOR`` (FR-PLG-02). A plugin names the version it is written
 for as ``plugin_api``, a class attribute of a strategy, detector or crawl hook; without one
 it counts as ``0.1``. Maruvan loads plugins written for :data:`OLDEST_PLUGIN_API` up to this
@@ -27,7 +27,7 @@ version and disables the others with the reason: a newer one needs a newer Maruv
 older one an updated plugin. Until 1.0 a minor version may change the API, so the oldest
 supported one moves when an old shape is dropped. 0.2 added ``ctx.pace``,
 ``ctx.disk_guard``, ``plugin_api``, ``permissions``, ``pros``, ``cons``, :class:`Rating` and
-:class:`Normalizer`."""
+:class:`Normalizer`; 0.3 ``RunOutput.checked`` and ``RunOutput.mode``."""
 OLDEST_PLUGIN_API = "0.1"
 
 PERMISSIONS = ("network", "browser", "docker")
@@ -164,6 +164,14 @@ class RunOutput:
     """Normalized entities: a list, or a generator when there are too many to keep in memory."""
     stats: dict[str, Any] = field(default_factory=dict)
     coverage: dict[str, Any] = field(default_factory=lambda: {"complete": True})
+    """``coverage`` of the manifest. ``checked`` in it lists the areas of the source that the
+    run looked through as a whole (``coverage.checked`` of the manifest schema, FR-VER-04): a
+    known object there that is neither among ``entities`` nor in :attr:`checked` counts as
+    deleted. An area that a limit or an error cut short has no place in it."""
+    checked: Iterable[dict[str, Any]] | None = None
+    """The objects that the source named or answered about and that are not among
+    ``entities``: lines of the ``checked`` schema (``kind``, ``native_id``, ``state``,
+    ``reason``), a list or a generator. ``None``: the strategy does not say what it left out."""
     status: Literal["complete", "partial"] = "complete"
     exit_code: int = 0
     message: str | None = None
@@ -175,6 +183,10 @@ class RunOutput:
     """Additions to ``environment`` of the manifest, such as the browser's User-Agent."""
     parent_capture_id: str | None = None
     """The capture an incremental capture continues; ``parent_capture_id`` of the manifest."""
+    mode: Literal["full", "incremental"] | None = None
+    """``mode`` of the manifest (ADR-0049): ``incremental`` when what did not change since
+    ``parent_capture_id`` is not in the capture. A capture without a parent is full; one with
+    a parent has to say what it is, or the manifest has no mode."""
 
 
 @dataclass(frozen=True)

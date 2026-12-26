@@ -80,13 +80,13 @@ def installed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_fr_plg_02_the_api_versions_a_plugin_may_be_written_for() -> None:
-    assert (PLUGIN_API_VERSION, OLDEST_PLUGIN_API) == ("0.2", "0.1")
+    assert (PLUGIN_API_VERSION, OLDEST_PLUGIN_API) == ("0.3", "0.1")
     assert plugin_api_problem(Current) is None
     assert plugin_api_problem(DummyStrategy) is None  # says nothing: written for 0.1
     newer = plugin_api_problem(Newer)
     assert newer is not None and "update maruvan" in newer
     older = plugin_api_problem(Older)
-    assert older is not None and "update the plugin" in older and "0.1 to 0.2" in older
+    assert older is not None and "update the plugin" in older and "0.1 to 0.3" in older
 
     class Odd:
         plugin_api = "two"
@@ -115,7 +115,7 @@ def test_fr_plg_02_an_incompatible_plugin_is_disabled_with_the_reason(installed:
     assert document["plugin_api_oldest"] == "0.1"
     assert {p["name"] for p in document["disabled_plugins"]} == set(reasons)
     [strategy] = document["strategies"]
-    assert strategy["plugin_api"] == "0.2"
+    assert strategy["plugin_api"] == "0.3"
     assert strategy["permissions"] == ["credentials:client_cert", "network"]
 
 

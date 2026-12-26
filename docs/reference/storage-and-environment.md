@@ -87,6 +87,7 @@ packages and exports, and `maruvan verify` does not count them.
 ├── backups/                               daily copies of the catalog, the last 7
 ├── search/                                search index, built again when deleted
 ├── normalized/                            entities rebuilt by `maruvan normalize`
+├── history/                               what changed between captures, built again when deleted
 ├── trash/                                 deleted captures and projects, until emptied
 └── collections/
     └── <collection>/                      default: "default"
@@ -186,6 +187,33 @@ folder `<capture id>/` with `entities.jsonl.gz` and `maruvan-normalized.json`, w
 normalizer, the version of Maruvan and how many entities of each kind there are. Only captures whose entities differ from those of
 their package have one. Deleting it loses nothing: the entities of the package count again,
 and the command can rebuild the others. `maruvan trash empty` deletes it with its capture.
+
+### History of a project
+
+`history/` holds one SQLite file per project, `<project id>.sqlite` (since 0.5,
+[ADR-0049](../adr/0049-versions-and-deletions.md), in Russian): what is new, changed, deleted
+and back in each capture. It is made from the packages, so deleting it loses nothing: the next
+run of the project, or [`maruvan reindex`](cli.md#maruvan-reindex), builds it again. A million
+messages need about 250 MB.
+
+- **Changed** means that a reader would see a difference: in the title, the text, the
+  attachments, the content or the name of a file. Views, reactions and parts of the HTML that
+  nobody sees do not count.
+- **Gone** means that the source answered that the object does not exist, or did not show it in
+  a list that the capture read to its end, with the same strategy and the same credentials. An
+  error, a limit, a closed access or a lost link does not prove it. A capture has to say
+  [what it checked](../concepts/capture-package.md#what-a-capture-checked); the built-in
+  strategies do not do this yet, so no deletions are found so far: **Planned (0.5)**.
+- **Missing** means that 20 objects or more, and more than half of the known ones, of all or of
+  one kind, disappeared at once. A broken source looks like this, so the next capture confirms
+  them or brings them back.
+
+The counts of each capture are in the catalog too. When a capture is deleted, restored or
+imported, or its entities are built again, the project is compared once more. When the storage
+cannot be written, the history lives in the user cache: `history/<key>/` under the cache folder
+of Maruvan.
+
+### Other folders
 
 `trash/` holds deleted captures and projects (since 0.2, FR-STO-09):
 each in a folder `<deleted>-<id>/` with `maruvan-trash.json` and the moved folder as it was.

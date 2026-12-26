@@ -17,8 +17,9 @@ from typing import Any
 from ruamel.yaml import YAML
 from sqlalchemy import Connection, Table, delete, insert, select, update
 
-from ..errors import UsageError
+from ..errors import MaruvanError, UsageError
 from ..export import capture_dirs
+from ..history import Progress, SyncStats, forget_history, forget_others, open_history
 from ..storage import read_id
 from ..warc import mask_url
 from .db import Catalog, utc_now
@@ -95,6 +96,62 @@ def sync_project(catalog: Catalog, root: Path, project_dir: Path) -> None:
         for row in rows:
             row["job_id"] = job_of.get(row["id"])
             _upsert(conn, captures, row)
+
+
+def record_changes(
+    catalog: Catalog,
+    root: Path,
+    project_dir: Path,
+    *,
+    fresh: bool = False,
+    progress: Progress | None = None,
+) -> tuple[dict[str, dict[str, int] | None], SyncStats]:
+    """Compare the captures of a project with each other (ADR-0049) and keep the counts of each
+    one that the catalog lists. Returns the counts by capture id, the oldest capture first."""
+    try:
+        project_id = project_row(root, project_dir, utc_now())["id"]
+    except _Skip as exc:
+        raise UsageError(f"{project_dir}: {exc}") from None
+    if not capture_dirs(project_dir):
+        forget_history(root, project_id)
+        return {}, SyncStats()
+    history, stats = open_history(root, project_dir, fresh=fresh, progress=progress)
+    with history:
+        changes = history.changes()
+    with catalog.write() as conn:
+        listed = select(captures.c.id, captures.c.changes_json)
+        for capture_id, before in conn.execute(
+            listed.where(captures.c.project_id == project_id)
+        ).all():
+            counts = changes.get(capture_id)
+            if counts != before:
+                conn.execute(
+                    update(captures).where(captures.c.id == capture_id).values(changes_json=counts)
+                )
+    return changes, stats
+
+
+def rebuild_changes(
+    catalog: Catalog, root: Path, *, progress: Progress | None = None
+) -> dict[str, Any]:
+    """Build the history of every project in the catalog again and delete the others."""
+    errors: list[dict[str, str]] = []
+    compared = 0
+    with catalog.read() as conn:
+        listed = conn.execute(
+            select(projects.c.id, projects.c.file_path).order_by(projects.c.file_path)
+        ).all()
+    for _, file_path in listed:
+        project_dir = (root / file_path).parent
+        try:
+            _, stats = record_changes(catalog, root, project_dir, fresh=True, progress=progress)
+        except MaruvanError as exc:
+            errors.append({"path": str(project_dir), "error": str(exc)})
+            continue
+        errors += [{"path": one["capture"], "error": one["error"]} for one in stats.errors]
+        compared += stats.captures - len(stats.errors)
+    forget_others(root, (project_id for project_id, _ in listed))
+    return {"projects": len(listed), "captures": compared, "errors": errors}
 
 
 def known_project(
