@@ -30,6 +30,7 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 from maruvan_core import __version__
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import BROWSER_PROFILE, NAME_PATTERN, BrowserProfile
+from maruvan_core.encoding import decode
 from maruvan_core.errors import Blocked, MaruvanError, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import Captured, describe_error, proxy_hint
@@ -59,6 +60,7 @@ from .web_site_http import (
     ROBOTS_AGENT,
     SKIPPED_LOG_HEADER,
     HostLimiter,
+    decoded_body,
     robots_refusal,
 )
 
@@ -323,7 +325,7 @@ class Robots:
             parser: RobotFileParser | None = None
             if status == 200:
                 parser = RobotFileParser()
-                parser.parse(body.decode("utf-8", errors="replace").splitlines())
+                parser.parse(decode(body, "utf-8").splitlines())
             elif status in (401, 403):
                 self.refused[origin] = status
                 parser = RobotFileParser()
@@ -658,7 +660,7 @@ class BrowserCapture:
             return 0, b""
         try:
             self._write_captured(captured, "requisite")
-            return captured.status, captured.body_path.read_bytes()
+            return captured.status, decoded_body(captured)
         finally:
             captured.body_path.unlink(missing_ok=True)
 

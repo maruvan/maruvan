@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from urllib.parse import urlsplit, urlunsplit
 
 from .errors import UsageError
 
@@ -29,6 +30,19 @@ def ascii_host(host: str) -> str:
         return value.encode("idna").decode("ascii")
     except UnicodeError:
         return value
+
+
+def readable_url(url: str) -> str:
+    """The URL with an international host name in letters, as people write it."""
+    parts = urlsplit(url)
+    if "xn--" not in parts.netloc:
+        return url
+    host, colon, port = parts.netloc.partition(":")
+    try:
+        host = host.encode("ascii").decode("idna")
+    except UnicodeError:
+        return url
+    return urlunsplit(parts._replace(netloc=host + colon + port))
 
 
 def host_allowed(host: str, allowed: Iterable[str]) -> bool:

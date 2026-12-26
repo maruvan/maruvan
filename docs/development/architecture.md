@@ -55,6 +55,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `http.py` | `HttpSession` over httpx: retries, `Retry-After`, redirects, size limits, proxy, client certificates, cookies, host overrides, recording of every exchange to WARC |
 | `context.py` | `JobContext`, the object a strategy receives |
 | `credentials.py` | Browser profiles, client certificates, imported cookies, passwords and keys with their sites on this computer; `Credentials` resolves only the references a project lists |
+| `addresses.py` | Which addresses are of this computer or of the network around it: a public site must not lead a crawl there |
 | `cookies.py` | `cookies.txt` files and `LoginCookieJar`, which keeps the cookies of a login on their sites ([ADR-0035](../adr/0035-cookies-import.md), in Russian) |
 | `secretstore.py` | Secrets of credentials in the keyring of the operating system, through the `keyring` library ([ADR-0034](../adr/0034-os-keyring.md), in Russian) |
 | `events.py` | `Emitter` of progress and job events (schema `event`) |

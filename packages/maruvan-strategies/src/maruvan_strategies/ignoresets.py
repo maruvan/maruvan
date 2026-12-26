@@ -27,6 +27,7 @@ from urllib.parse import unquote
 from ruamel.yaml import YAML
 
 from maruvan_core.errors import UsageError
+from maruvan_core.hosts import readable_url
 from maruvan_core.plugin_api import IGNORE_SET_ENTRY_POINT_GROUP
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ log = logging.getLogger(__name__)
 SEED_HOST = "{seed_host}"
 DEFAULT_SETS = ("global", "nosortedindex")
 FILE_SUFFIXES = (".yaml", ".yml")
+_GROUP_REFERENCE = re.compile(r"\\[1-9]|\(\?P|\(\?\(")  # \1, (?P<name>…), (?P=name), (?(1)…)
 
 
 @dataclass(frozen=True)
@@ -121,7 +123,7 @@ class IgnoreRules:
 
     def __init__(self, sets: Iterable[IgnoreSet | str]) -> None:
         self.sets = [load(item) if isinstance(item, str) else item for item in sets]
-        self._compiled: list[tuple[str, re.Pattern[str] | None, re.Pattern[str] | None]] = []
+        self._compiled: list[tuple[str, list[re.Pattern[str]], list[re.Pattern[str]]]] = []
 
     def compile(self, seed_netlocs: Iterable[str]) -> None:
         """(Re)build the patterns for the given start hosts, e.g. after a seed redirect.
@@ -136,7 +138,7 @@ class IgnoreRules:
             anywhere: list[str] = []
             for pattern in item.patterns:
                 (at_start if _at_start(pattern) else anywhere).append(
-                    f"(?:{pattern.replace(SEED_HOST, hosts)})"
+                    pattern.replace(SEED_HOST, hosts)
                 )
             if item.patterns:
                 self._compiled.append((item.id, _any_of(at_start), _any_of(anywhere)))
@@ -144,15 +146,30 @@ class IgnoreRules:
     def match(self, url: str) -> str | None:
         # patterns written for raw URLs (%25252525) and for readable ones (Служебная:)
         decoded = unquote(url) if "%" in url else url
+        if "xn--" in decoded:
+            decoded = readable_url(decoded)
         for name, at_start, anywhere in self._compiled:
             for text in (url,) if decoded == url else (url, decoded):
-                if (at_start and at_start.match(text)) or (anywhere and anywhere.search(text)):
+                if any(p.match(text) for p in at_start) or any(p.search(text) for p in anywhere):
                     return name
         return None
 
 
-def _any_of(patterns: list[str]) -> re.Pattern[str] | None:
-    return re.compile("|".join(patterns)) if patterns else None
+def _any_of(patterns: list[str]) -> list[re.Pattern[str]]:
+    """One expression for the patterns, and one for each that means something else in it.
+
+    In a common expression the groups get other numbers, so ``\\1`` names the group of
+    another pattern, and flags such as ``(?i)`` are an error or would count for all.
+    """
+    joined: list[str] = []
+    alone: list[re.Pattern[str]] = []
+    for pattern in patterns:
+        compiled = re.compile(pattern)
+        if compiled.flags != re.UNICODE or _GROUP_REFERENCE.search(pattern):
+            alone.append(compiled)
+        else:
+            joined.append(f"(?:{pattern})")
+    return [re.compile("|".join(joined)), *alone] if joined else alone
 
 
 def _at_start(pattern: str) -> bool:

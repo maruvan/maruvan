@@ -25,6 +25,7 @@ import certifi
 import httpcore
 import httpx
 
+from .addresses import is_internal
 from .cookies import LoginCookieJar
 from .credentials import ClientCertificate, CookieLogin
 from .diskspace import DiskGuard
@@ -33,13 +34,14 @@ from .errors import (
     AccessDenied,
     Blocked,
     ConnectionLost,
+    InternalAddress,
     MaruvanError,
     Unavailable,
     Unreachable,
     UsageError,
 )
 from .events import Emitter
-from .hosts import host_allowed
+from .hosts import ascii_host, host_allowed
 from .warc import MASKED_HEADERS, WarcRecorder, mask_headers, mask_url, response_header_fields
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
@@ -117,7 +119,10 @@ class Captured(Exchange):
     @property
     def location(self) -> str | None:
         value = self.header("location")
-        return urljoin(self.url, value) if value else None
+        try:
+            return urljoin(self.url, value) if value else None
+        except ValueError:
+            return None  # not an address, such as http://[::1/x
 
 
 @dataclass
@@ -188,7 +193,7 @@ class HttpSession:
         self.response_timeout = response_timeout
         """Limit of a whole crawl response in seconds (FR-NET-09); ``None``: no limit."""
         self.proxy = proxy or None
-        self.host_overrides = {k.lower(): v for k, v in (host_overrides or {}).items()}
+        self.host_overrides = {ascii_host(k): v for k, v in (host_overrides or {}).items()}
         self.local_address = local_address
         """Local address to connect from; ``0.0.0.0`` or ``::`` picks IPv4 or IPv6 (FR-NET-13)."""
         # a CA bundle path becomes a TLS context: httpx no longer takes a path in verify
@@ -400,6 +405,7 @@ class HttpSession:
         method: str = "GET",
         content: bytes | None = None,
         headers: dict[str, str] | None = None,
+        internal: bool = True,
     ) -> Captured:
         """One request for crawling: any status is a result, redirects are not followed.
 
@@ -410,6 +416,8 @@ class HttpSession:
         headers before the body: a returned reason rejects the response unread.
         ``method``, ``content`` and ``headers`` serve API calls (a GraphQL or JSON-RPC
         POST); the request body is kept in :attr:`Captured.request_body` for the WARC.
+        Without ``internal`` a host whose address is of this computer or of its network is
+        not asked: :class:`InternalAddress`. Behind a proxy the address is not known.
         """
         request = self._build_request(
             method,
@@ -418,6 +426,9 @@ class HttpSession:
             headers={"Accept-Encoding": "identity", **(headers or {})},
             timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
         )
+        host = request.url.raw_host.decode("ascii")
+        if not (internal or host in self.host_overrides or self.proxied(url)):
+            request.extensions = {**request.extensions, "trace": _refuse_internal}
         response = await self._send_request(request, stream=True, retries=retries)
         sha256 = hashlib.sha256()
         sha1 = hashlib.sha1()
@@ -1049,6 +1060,17 @@ def _override_transport(
     pool = transport._pool  # httpx has no option for the network backend of its pool
     pool._network_backend = _FixedAddresses(pool._network_backend, addresses)
     return transport
+
+
+async def _refuse_internal(event: str, info: Mapping[str, Any]) -> None:
+    """Close a new connection to an internal address before the request goes out."""
+    if event != "connection.connect_tcp.complete":
+        return
+    stream = info["return_value"]
+    address = stream.get_extra_info("server_addr")
+    if isinstance(address, tuple) and address and is_internal(str(address[0])):
+        await stream.aclose()
+        raise InternalAddress(f"the name leads to the internal address {address[0]}")
 
 
 def raw_headers(headers: httpx.Headers) -> list[tuple[str, str]]:

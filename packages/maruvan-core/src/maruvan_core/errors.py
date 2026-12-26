@@ -92,3 +92,7 @@ class Unreachable(MaruvanError):
 
     exit_code = ExitCode.UNAVAILABLE
     error_class = "unreachable"
+
+
+class InternalAddress(MaruvanError):
+    """A page of a public site leads to this computer or its network: not asked (FR-CRW-02)."""

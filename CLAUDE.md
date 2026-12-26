@@ -311,6 +311,13 @@ for. A URL skipped before it was queued keeps `cls` NULL in the frontier.
 `Crawl._enqueue` leaves a URL that the frontier knows alone (`Frontier.knows`) before the costly
 checks, unless the project has hooks; `IgnoreRules` tries the patterns that begin with `^` only at the
 start of a URL.
+Faults of sites (`tests/test_crawl_faults.py`): `join` of `htmlparse.py` and `Crawl.canonical` give
+`None` for a link that is not an address, never an exception; a host is compared in punycode, and
+`include`, `exclude` and the ignore sets see it in letters too (`readable_url`). `attributes.py` reads the
+attributes of a tag for `htmlparse.py` and `htmltree.py`, because `HTMLParser` of Python 3.12 takes
+`&section=` for `§ion=`. The fingerprint of `dupes.py` has the links whose numbers differ, without those to
+neighbours. What a site names is asked for through `Crawl._ask`: a public site must not lead to an address
+of `maruvan_core/addresses.py`, by its number or by the name it connects to.
 Memory of a crawl (NFR-PERF-06): what grows with the site is in the frontier and is read row by
 row, never collected in a list: `cdx_rows` and `page_rows` go into `WebIndex.write(entries=,
 pages=)`, `saved_entities` is the generator of `RunOutput.entities`, start URLs are read again

@@ -35,7 +35,7 @@ Row = dict[str, Any]
 
 class MailNormalizer:
     id: ClassVar[str] = "import.mail"
-    version: ClassVar[str] = "1.0"
+    version: ClassVar[str] = "1.1"
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
     handles: ClassVar[frozenset[str]] = frozenset({"import.mail"})
 

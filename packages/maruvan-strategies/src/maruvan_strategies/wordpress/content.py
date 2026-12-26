@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import quote, unquote, urljoin, urlparse, urlsplit
 
+from ..htmlparse import parse_srcset
 from ..htmltree import DROPPED as HTMLTREE_DROPPED
 from ..htmltree import Node, parse
 
@@ -225,7 +226,7 @@ class _Cleaner:
         alt = item.get("alt") or ""
         sources = [item.get(name) for name in _LAZY_SOURCES]
         srcset = item.get("srcset") or item.get("data-srcset") or ""
-        sources += [candidate.strip().split(" ")[0] for candidate in srcset.split(",")]
+        sources += parse_srcset(srcset)
         urls = [u for u in (_url(s, self.base, frozenset({"http", "https"})) for s in sources) if u]
         for url in urls:
             local = self.media.local(url)

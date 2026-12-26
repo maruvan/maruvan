@@ -15,24 +15,33 @@ import shutil
 import sqlite3
 import time
 import zlib
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
-from urllib.parse import quote, unquote, urldefrag, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urldefrag, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
+from maruvan_core.addresses import is_internal, names_internal
 from maruvan_core.context import JobContext
 from maruvan_core.cookies import ends_session
 from maruvan_core.diskspace import disk_space, gigabytes
 from maruvan_core.encoding import css_encoding, decode, encode_url, html_encoding, normalize
-from maruvan_core.errors import Blocked, ConnectionLost, MaruvanError, Unavailable, UsageError
+from maruvan_core.errors import (
+    Blocked,
+    ConnectionLost,
+    InternalAddress,
+    MaruvanError,
+    Unavailable,
+    UsageError,
+)
 from maruvan_core.events import utc_now
 from maruvan_core.history import HistoryUnavailable
+from maruvan_core.hosts import ascii_host, readable_url
 from maruvan_core.http import (
     DEFAULT_TIMEOUTS,
     REFUSALS,
@@ -72,7 +81,15 @@ from . import site_absent as absent
 from .dupes import fingerprint
 from .filetypes import URL_CLASSES, TypeFilter, check_rule, url_class
 from .formats import extra_schema
-from .htmlparse import ParsedPage, js_urls, parse_css, parse_html, parse_sitemap, robots_sitemaps
+from .htmlparse import (
+    ParsedPage,
+    join,
+    js_urls,
+    parse_css,
+    parse_html,
+    parse_sitemap,
+    robots_sitemaps,
+)
 from .ignoresets import DEFAULT_SETS, IgnoreRules, IgnoreSet, available, is_file, load_file
 from .site_documents import document_entity, saved_document
 
@@ -121,15 +138,21 @@ TRAP_NOTES = 20  # paths the log names when the guard starts to skip their queri
 ROBOTS = "robots "  # frontier state: how the site answered for the robots.txt of an origin
 STARTED = "started"  # frontier state: whether all start URLs and sitemaps are queued
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
-LINK_RULES = 2
+LINK_RULES = 3
 """Version of the rules that find links in a saved response (FR-CRW-14).
 
 A capture keeps the version its pages were read with. When a capture that other rules
 started is resumed, its saved pages are read again, so the links that only the rules of
 this version find are queued too. Raise it when the rules find more links.
 2: event handlers, ``javascript:`` links and the ``background`` attribute.
+3: links after one that is not an address, ``&section=`` in a link, commas in ``srcset``,
+international host names, pages that differ in the numbers of their links only.
 """
-MAX_SITEMAPS = 10
+MAX_SITEMAPS = 1000
+DRY_RUN_SITEMAPS = 10  # the dry run only counts pages, and it should not take minutes
+SITEMAP_NOTES = 3  # sitemaps a warning names
+INTERNAL = "internal_address"  # skipped: a public site leads to the user's own network
+SITE_INTERNAL = "site_internal"  # frontier state: whether the site itself is in that network
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 JS_TYPES = (
     "application/javascript",
@@ -469,6 +492,7 @@ class WebSiteHttp:
         pages: int | None = None
         if opts.use_sitemaps and crawl.scope != "page":
             pages = sum([len(urls) async for urls in crawl.sitemap_urls(seed)]) or None
+            warnings.extend(crawl.sitemap_warnings)
         if pages is None:
             warnings.append("page count is unknown: no sitemap")
         plan: dict[str, Any] = {
@@ -1245,8 +1269,13 @@ class Crawl:
         self.scope_netlocs: set[str] = set()
         self.prefixes: set[tuple[str, str]] = set()
         self.domains: set[str] = set()
+        self.start_hosts: set[str] = set()
         for seed in self.start_urls():
             self._extend_scope(seed)
+            self.start_hosts.add(urlsplit(seed).hostname or "")
+        # whether the site is in the network of the user, an intranet; None: not known yet
+        self.site_internal: bool | None = any(map(names_internal, self.start_hosts)) or None
+        self.sitemap_warnings: list[str] = []
         sets: list[IgnoreSet | str] = [
             load_file(seed_lists.project_path(ctx.project_dir, name, "ignore_sets"))
             if is_file(name)
@@ -1321,8 +1350,12 @@ class Crawl:
             base, state = url.split("#!", 1)
             joiner = "&" if "?" in base else "?"
             url = f"{base}{joiner}_escaped_fragment_={quote(state, safe='/=:;,$()*@![]~')}"
-        url, _ = urldefrag(encode_url(url))
-        parts = urlsplit(url)
+        try:
+            url, _ = urldefrag(encode_url(url))
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return None  # not an address, such as http://host:abc/
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return None
         strip_sessions = sessions and self.opts.strip_session_ids
@@ -1332,11 +1365,12 @@ class Crawl:
             if pair and not self._stripped(pair, strip_sessions)
         )
         netloc = parts.hostname.lower()
-        if parts.port and not (
-            (parts.scheme == "http" and parts.port == 80)
-            or (parts.scheme == "https" and parts.port == 443)
-        ):
-            netloc += f":{parts.port}"
+        if not netloc.isascii():
+            netloc = ascii_host(netloc)  # one host, however its name is written
+        elif ":" in netloc:
+            netloc = f"[{netloc}]"
+        if port and (parts.scheme, port) not in (("http", 80), ("https", 443)):
+            netloc += f":{port}"
         path = strip_path(parts.path) if strip_sessions else parts.path
         return urlunsplit((parts.scheme, netloc, path or "/", query, ""))
 
@@ -1435,9 +1469,17 @@ class Crawl:
     def in_scope(self, url: str) -> bool:
         if not self.in_area(url):
             return False
-        if self.include and not any(p.search(url) for p in self.include):
+        if self.include and not _found(self.include, url):
             return False
-        return not any(p.search(url) for p in self.exclude)
+        return not _found(self.exclude, url)
+
+    def _guarded(self, url: str) -> bool:
+        """The user did not name the host: it must not be one of the user's own network,
+        unless the site is there too (FR-CRW-02)."""
+        return not self.site_internal and urlsplit(url).hostname not in self.start_hosts
+
+    def _leads_inside(self, url: str) -> bool:
+        return self._guarded(url) and names_internal(urlsplit(url).hostname or "")
 
     def trap(self, frontier: Frontier, url: str) -> str | None:
         if len(url) > MAX_URL_LENGTH:
@@ -1534,7 +1576,7 @@ class Crawl:
             else:
                 result = await self._capture_and_record(robots_url)
                 status = result[0].status if result else 0
-                body = result[0].body_path.read_bytes() if result else b""
+                body = decoded_body(result[0]) if result else b""
                 if result:
                     result[0].body_path.unlink(missing_ok=True)
             parser = self._read_robots(origin, status, body)
@@ -1568,7 +1610,7 @@ class Crawl:
         """The rules of a robots.txt response; ``None`` when the site has none."""
         self._robots_refused.pop(origin, None)
         if status == 200:
-            text = body.decode("utf-8", errors="replace")
+            text = decode(body, "utf-8")
             parser = RobotFileParser()
             parser.parse(text.splitlines())
             self._robots_texts[origin] = text
@@ -1601,24 +1643,54 @@ class Crawl:
         return parser is None or parser.can_fetch(ROBOTS_AGENT, url)
 
     async def sitemap_urls(self, seed: str) -> AsyncIterator[list[str]]:
-        """The pages of the sitemaps of the site, up to ``max_pages``, one sitemap at a time."""
+        """The pages of the sitemaps of the site, up to ``max_pages``, one sitemap at a time.
+
+        :attr:`sitemap_warnings` says afterwards which sitemaps were not read.
+        """
         parts = urlsplit(seed)
         origin = f"{parts.scheme}://{parts.netloc}"
         listed = robots_sitemaps(self._robots_texts.get(origin, ""))
-        candidates = list(dict.fromkeys([*listed, origin + "/sitemap.xml"]))
+        usual = origin + "/sitemap.xml"  # many sites have none and name none
+        candidates = deque(dict.fromkeys([*listed, usual]))
+        known = set(candidates)
+        limit = DRY_RUN_SITEMAPS if self.dry_run else MAX_SITEMAPS
         left = self.opts.max_pages
         visited = 0
-        while candidates and visited < MAX_SITEMAPS and left > 0:
-            sitemap = candidates.pop(0)
+        unread: list[str] = []
+        while candidates and visited < limit and left > 0:
+            sitemap = candidates.popleft()
             visited += 1
             data = await self._fetch_bytes(sitemap)
-            if not data:
+            try:
+                pages, nested = parse_sitemap(data or b"")
+            except ValueError as exc:
+                log.debug("%s: %s", mask_url(sitemap), exc)
+                if sitemap != usual or usual in listed:
+                    unread.append(sitemap)
                 continue
-            pages, nested = parse_sitemap(data)
-            candidates.extend(nested)
+            new = [url for url in dict.fromkeys(nested) if url not in known]
+            known.update(new)
+            candidates.extend(new)
             if pages:
                 yield pages[:left]
                 left -= len(pages)
+        self.sitemap_warnings = []
+        if unread:
+            shown = ", ".join(map(mask_url, unread[:SITEMAP_NOTES]))
+            more = ", ..." if len(unread) > SITEMAP_NOTES else ""
+            self.sitemap_warnings.append(
+                f"sitemaps that could not be read: {len(unread)} ({shown}{more}). Of their pages "
+                "the crawl finds only those that other pages link to"
+            )
+        if candidates and left > 0:
+            self.sitemap_warnings.append(
+                f"sitemaps left out: {len(candidates)}, "
+                + (
+                    f"because the dry run reads {limit}: the site has more pages"
+                    if self.dry_run
+                    else f"because the limit is {limit}"
+                )
+            )
 
     async def _fetch_bytes(self, url: str) -> bytes | None:
         try:
@@ -1629,13 +1701,30 @@ class Crawl:
             if result is None:
                 return None
             captured = result[0]
-            data = captured.body_path.read_bytes() if captured.status == 200 else None
+            data = decoded_body(captured) if captured.status == 200 else None
             captured.body_path.unlink(missing_ok=True)
             return data
         except Exception:
             return None
 
     # --- capture --------------------------------------------------------------------------
+
+    async def _ask(self, url: str, **options: Any) -> Captured:
+        """One request. :class:`InternalAddress` when a public site leads to the network of
+        the user: a page of it could have the answer of a router saved and published."""
+        if self._leads_inside(url):
+            raise InternalAddress("the address is of this computer or of its network")
+        # a name shows its address only when it is connected to
+        refused = self.site_internal is False and self._guarded(url)
+        captured = await self.ctx.http.capture(url, internal=not refused, **options)
+        self._locate(self.frontier, captured)
+        return captured
+
+    def _locate(self, frontier: Frontier, captured: Captured) -> None:
+        """Learn from an answer of the site whether it is in the network of the user."""
+        if self.site_internal is None and captured.ip and not self._guarded(captured.url):
+            self.site_internal = is_internal(captured.ip)
+            frontier.set_meta(SITE_INTERNAL, self.site_internal)
 
     async def _capture_and_record(
         self, url: str, kind: str = "requisite"
@@ -1648,9 +1737,12 @@ class Crawl:
         async with self.limiter.semaphore(host):
             await self.limiter.wait_turn(host)
             try:
-                captured = await self.ctx.http.capture(
+                captured = await self._ask(
                     url, max_bytes=int(self.opts.max_file_bytes), retries=AUX_RETRIES
                 )
+            except InternalAddress as exc:
+                self.ctx.events.warning(f"{mask_url(url)}: {exc}; not saved")
+                return None
             except Exception as exc:
                 self.stats.errors += 1
                 self._host_failed(host, url, error_class(exc), exc)
@@ -1858,13 +1950,16 @@ class Crawl:
                 await asyncio.sleep(min(extra, MAX_HOOK_WAIT))
             self._sent[url] = time.monotonic()
             try:
-                captured = await self.ctx.http.capture(
+                captured = await self._ask(
                     url,
                     max_bytes=int(self.opts.max_file_bytes),
                     retries=0,
                     check=lambda response: self._check_response(item, response),
                     stream_limit=self.stream_limit,
                 )
+            except InternalAddress:
+                frontier.done(url, "skipped", INTERNAL)
+                return None
             except Exception as exc:
                 error = error_class(exc)
                 for name, hook in self.hooks:
@@ -2110,6 +2205,8 @@ class Crawl:
                     "log", level="debug", message=f"cookie jar restored: {restored} cookies"
                 )
         try:
+            if self.site_internal is None:
+                self.site_internal = frontier.meta(SITE_INTERNAL)
             for url in frontier.seed_rows():  # targets of seed redirects of an earlier run
                 self._extend_scope(url)
             self.ignore.compile(self.scope_netlocs)
@@ -2164,6 +2261,8 @@ class Crawl:
                     from_sitemaps += len(urls)
                 if from_sitemaps:
                     self._note(f"sitemaps: {from_sitemaps} page URLs found")
+                for warning in self.sitemap_warnings:
+                    self.ctx.events.warning(warning)
             if not self.blocked_hosts:
                 frontier.set_meta(STARTED, True)
             await self._work(frontier, limits)
@@ -2521,6 +2620,7 @@ class Crawl:
     def _take(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
         """One saved record: into the index, and through the crawl when its URL is queued."""
         captured = saved.captured
+        self._locate(frontier, captured)
         if captured.status in REFUSALS and frontier.find(captured.url) is not None:
             # the site may have refused that crawl, not the page: a later record of the URL
             # counts, or the URL stays in the queue and is asked again (FR-JOB-15)
@@ -2633,13 +2733,14 @@ class Crawl:
     def _look_again(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
         """The links of one saved response, by the rules of this version."""
         captured = saved.captured
+        self._locate(frontier, captured)
         self._saved_body(frontier, saved, archive, tmp)
         parts = urlsplit(captured.url)
         if parts.path == "/robots.txt" and not parts.query:
             # the links are judged by the robots.txt the capture was made with
             origin = f"{parts.scheme}://{parts.netloc}"
             if not self._robots_lost(origin, captured.status):
-                body = captured.body_path.read_bytes()
+                body = decoded_body(captured)
                 self._robots[origin] = self._read_robots(origin, captured.status, body)
             return
         found = frontier.find(captured.url)
@@ -2658,7 +2759,7 @@ class Crawl:
         if parts.path == "/robots.txt" and not parts.query:
             if self._robots_lost(origin, captured.status):
                 return
-            body = captured.body_path.read_bytes()
+            body = decoded_body(captured)
             self._robots[origin] = self._read_robots(origin, captured.status, body)
             if frontier.meta(ROBOTS + origin) is None:
                 frontier.set_meta(ROBOTS + origin, captured.status)
@@ -2675,7 +2776,10 @@ class Crawl:
         if captured.url not in known or self._saved_sitemaps >= MAX_SITEMAPS:
             return
         self._saved_sitemaps += 1
-        pages, nested = parse_sitemap(captured.body_path.read_bytes())
+        try:
+            pages, nested = parse_sitemap(decoded_body(captured))
+        except ValueError:
+            return  # the crawl asks for the sitemaps again and says which it cannot read
         self._saved_nested.update(nested)
         for page in pages:
             if self._saved_sitemap_pages >= self.opts.max_pages:
@@ -2823,12 +2927,12 @@ class Crawl:
         elif captured.status == 200 and captured.mime in HTML_TYPES:
             note = self._html(frontier, item, captured, ids)
         elif captured.status == 200 and captured.mime == "text/css":
-            data = _decoded(captured)
+            data = decoded_body(captured)
             css = decode(data, css_encoding(data, captured.header("content-type")))
             for link in parse_css(css, captured.url):
                 self._enqueue(frontier, link, "requisite", item.depth, url, hops=item.hops + 1)
         elif captured.status == 200 and captured.mime in JS_TYPES and self.opts.js_link_extraction:
-            script = _decoded(captured).decode("utf-8", errors="replace")
+            script = decoded_body(captured).decode("utf-8", errors="replace")
             self._js_links(frontier, item, js_urls(script))
         return note
 
@@ -2838,7 +2942,7 @@ class Crawl:
             return
         body = None
         if captured.size <= MAX_HOOK_BODY and not captured.truncated:
-            body = _decoded(captured)
+            body = decoded_body(captured)
         view = self._hook_view(item, captured, body)
         for name, hook in self.hooks:
             self._hook(name, hook.on_response, None, view)
@@ -2853,7 +2957,8 @@ class Crawl:
     def _js_links(self, frontier: Frontier, item: Item, found: Iterable[tuple[str, str]]) -> None:
         """URL candidates of JavaScript, only inside the scope (FR-CRW-14)."""
         for value, kind in found:
-            link = self.canonical(urljoin(item.url, value))
+            joined = join(item.url, value)
+            link = self.canonical(joined) if joined is not None else None
             if link is None or not self.in_area(link):
                 continue
             if kind == "page":
@@ -2873,9 +2978,16 @@ class Crawl:
         # outside the scope (redirect targets, external pages, requisites such as frames)
         # only requisites are taken, links to pages are not followed (FR-CRW-01, 02, 06)
         follow = self.in_area(item.url)
+        # an event handler or a javascript: link names a file relative to the page
+        code: list[tuple[str, str]] = []
+        if self.opts.js_link_extraction:
+            code += (link for script in parsed.scripts for link in js_urls(script))
+            code += parsed.handler_links
         note = None
         if follow and item.kind == "page" and self.opts.dupe_detection:
-            digest = fingerprint(text, captured.url)
+            links = [link for link, _ in parsed.links]
+            links += [link for value, _ in code if (link := join(captured.url, value))]
+            digest = fingerprint(text, captured.url, links)
             first = frontier.fingerprint(digest, captured.url) if digest else None
             if first is not None and first != captured.url:
                 # same content under another URL: a trap such as an endless calendar
@@ -2904,11 +3016,8 @@ class Crawl:
                     hops=item.hops + 1,
                     hint=hint,
                 )
-        if self.opts.js_link_extraction and (follow or item.kind == "requisite"):
-            for script in parsed.scripts:
-                self._js_links(frontier, item, js_urls(script))
-            # an event handler or a javascript: link names a file relative to the page
-            self._js_links(frontier, item, parsed.handler_links)
+        if follow or item.kind == "requisite":
+            self._js_links(frontier, item, code)
         # <meta name="fragment" content="!">: the page has an HTML snapshot (FR-CRW-16)
         snapshot_wanted = self.opts.escaped_fragment and parsed.fragment_meta and follow
         if snapshot_wanted and "_escaped_fragment_=" not in item.url:
@@ -2924,6 +3033,9 @@ class Crawl:
             # the server sends back to the URL with its session id: take it as it is
             target, sessions = self.canonical(location, sessions=False), False
         if target is None or target == item.url:
+            return
+        if self._leads_inside(target):
+            frontier.offsite(target, item.url, INTERNAL)
             return
         if item.redirects >= self.opts.max_redirects:
             frontier.skip(target, item.kind, item.depth, item.url, "max_redirects")
@@ -2961,7 +3073,7 @@ class Crawl:
         if url is None:
             return
         cls = url_class(url, kind, hint)
-        excluded = bool(self.exclude) and any(p.search(url) for p in self.exclude)
+        excluded = _found(self.exclude, url)
         if kind == "page":
             # the target of a redirect is fetched even outside the scope (FR-CRW-01);
             # with external_links: depth1, so is a page another site links to (FR-CRW-06)
@@ -2985,6 +3097,9 @@ class Crawl:
             if hops > self.opts.requisites_depth:
                 frontier.skip(url, kind, depth, via, "requisites_depth")
                 return
+        if self._leads_inside(url):
+            frontier.offsite(url, via, INTERNAL)
+            return
         if not self.hooks and frontier.knows(url):
             # most links of a page are in its menu and known since the first page: nothing
             # below changes a URL the crawl knows. Hooks are asked about every link.
@@ -3034,6 +3149,14 @@ class Crawl:
         return f", goal {self.opts.goal}, queue {shown}"
 
 
+def _found(patterns: list[re.Pattern[str]], url: str) -> bool:
+    """One of the patterns finds something in the URL, or in it with its host in letters."""
+    if not patterns:
+        return False
+    texts = {url, readable_url(url)}
+    return any(pattern.search(text) for pattern in patterns for text in texts)
+
+
 def robots_refusal(http: HttpSession, origin: str, status: int) -> MaruvanError:
     """The error of a site that answers 401 or 403 for its robots.txt (FR-JOB-15).
 
@@ -3049,7 +3172,7 @@ def robots_refusal(http: HttpSession, origin: str, status: int) -> MaruvanError:
 
 def parse_page(captured: Captured, encoding: str | None) -> tuple[str, ParsedPage]:
     """The text and the parsed HTML of a response; ``encoding`` is the forced one."""
-    data = _decoded(captured)
+    data = decoded_body(captured)
     found = html_encoding(data, captured.header("content-type"), encoding)
     text = decode(data, found)
     return text, parse_html(text, captured.url, found)
@@ -3097,7 +3220,7 @@ def saved_entities(path: Path) -> Iterator[dict[str, Any]]:
         db.close()
 
 
-def _decoded(captured: Captured) -> bytes:
+def decoded_body(captured: Captured) -> bytes:
     """The body for parsing: WARC keeps it as received, compressed or not (FR-REC-01)."""
     data = captured.body_path.read_bytes()
     encoding = (captured.header("content-encoding") or "").strip().lower()

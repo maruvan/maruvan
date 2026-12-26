@@ -631,11 +631,12 @@ def test_fr_crw_13_duplicate_pages_stop_a_trap(tmp_path: Path, base_url: str) ->
     assert result.exit_code == 0, result.message
     assert result.capture_dir
     days = [url for url in all_urls(result.capture_dir) if "/crw/cal/" in url]
-    assert days == [f"{base_url}/crw/cal/", f"{base_url}/crw/cal/?d=1"]
+    # the first page has no day in its address; the second day repeats the first
+    assert days == [f"{base_url}/crw/cal/{query}" for query in ("", "?d=1", "?d=2")]
     log = {row["url"]: row for row in tsv(result.capture_dir / "data/web/logs/crawl.log.tsv")}
-    assert log[f"{base_url}/crw/cal/?d=1"]["note"] == f"dupe:{base_url}/crw/cal/"
+    assert log[f"{base_url}/crw/cal/?d=2"]["note"] == f"dupe:{base_url}/crw/cal/?d=1"
     # the copy is saved: only its links are not followed
-    assert f"{base_url}/crw/cal/?d=1" in page_titles(result.capture_dir)
+    assert f"{base_url}/crw/cal/?d=2" in page_titles(result.capture_dir)
 
 
 def test_fr_crw_13_can_be_turned_off(tmp_path: Path, base_url: str) -> None:

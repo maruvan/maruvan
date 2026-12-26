@@ -112,12 +112,19 @@ More start URLs:
   `{001..100}` keeps the zeros. All start URLs together may not exceed `max_pages`.
 
 `use_sitemaps` (on by default) adds the URLs of `sitemap.xml` and of the sitemaps listed in
-`robots.txt`.
+`robots.txt`, also of those in `.xml.gz` files and in XML with mistakes. A crawl reads up to
+1000 sitemaps, `--dry-run` the first 10. A warning names the sitemaps that could not be read.
 
 `external_links: depth1` also saves the pages of other sites that the crawled pages link
 to, one hop away. Requisites from other hosts (CDN images, fonts) are saved by default
 (`external_requisites: true`); `requisites_depth` limits the hops from a page to its
 requisites such as CSS imports and frames.
+
+A public site cannot make Maruvan ask your computer or your local network: a link to
+`http://localhost/` or `http://192.168.1.1/`, or to a name with such an address, is skipped with
+the reason `internal_address`. This does not apply to an intranet site, whose own address is in
+the local network, and to the hosts of your start URLs. Behind a proxy Maruvan does not know the
+address of a name, so it checks only the addresses written in links.
 
 ### robots.txt and politeness
 
@@ -167,7 +174,9 @@ Maruvan guards against that:
 - `strip_session_ids` removes ids such as `;jsessionid=`; `strip_params` removes query
   parameters by name pattern (default: `utm_*`, `fbclid`, `gclid`, `yclid`, `_openstat`).
 - `dupe_detection` does not follow the links of a page whose content repeats an earlier
-  page. Directory listings are never treated as copies.
+  page. Dates and counters in the text do not make a page different; the numbers in its links
+  do, so every page of a photo gallery is followed. Directory listings are never treated as
+  copies.
 
 To see what a running or interrupted crawl is doing, look at its queue:
 

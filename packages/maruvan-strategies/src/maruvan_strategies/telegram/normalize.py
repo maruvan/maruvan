@@ -52,7 +52,7 @@ class PreviewNormalizer:
     """``telegram.channel.preview``: the messages read from the pages of ``t.me/s/``."""
 
     id: ClassVar[str] = "telegram.preview"
-    version: ClassVar[str] = "1.0"
+    version: ClassVar[str] = "1.1"
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
     handles: ClassVar[frozenset[str]] = frozenset({"telegram.channel.preview"})
 
