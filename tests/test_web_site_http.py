@@ -656,8 +656,9 @@ def test_fr_crw_14_links_from_javascript(tmp_path: Path, base_url: str) -> None:
     assert f"{base_url}/crw/js/api/items" not in seen  # no extension: an API route
     assert not [url for url in seen if "example.invalid" in url or "${" in url]
 
+    # in a storage of its own: a page that an earlier capture had is asked for without a link
     off = RULES + "    js_link_extraction: false\n"
-    result = run(project(tmp_path, f"{base_url}/crw/js/", off), tmp_path)
+    result = run(project(tmp_path, f"{base_url}/crw/js/", off), tmp_path / "off")
     assert result.capture_dir
     assert f"{base_url}/crw/js/page.html" not in all_urls(result.capture_dir)
 
