@@ -305,7 +305,9 @@ only (`Crawl._reread`, FR-CRW-14), and takes back what they left out of the scop
 (FR-CRW-20) gives a page link or a sitemap at the host with `www.` or without it the host of the project, before
 every rule of the queue; targets of redirects, files of pages and the addresses of earlier
 captures (`site_absent.py`) stay as they are. Tests in
-`tests/test_www_host.py`. A resume
+`tests/test_www_host.py`. `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);
+those beyond go into the table `offsite` as `sitemap_limit`, never into a list. Tests in
+`tests/test_sitemaps.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
 captures of the version before `.abandoned`. The exception is `adjustable_options` of a
 strategy (FR-JOB-17, `plugin_api.adjustable_options_of`): options it reads again in every

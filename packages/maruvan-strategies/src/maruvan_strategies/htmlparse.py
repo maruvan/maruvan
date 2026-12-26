@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import gzip
+import io
 import re
 import xml.etree.ElementTree as ET
+import zlib
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Literal
@@ -12,6 +15,9 @@ from urllib.parse import urljoin
 from maruvan_core.encoding import encode_url
 
 LinkKind = Literal["page", "requisite"]
+
+MAX_SITEMAP_BYTES = 20_000_000
+"""What is read of one sitemap, after it is unpacked."""
 
 _SKIP_SCHEMES = ("mailto:", "javascript:", "data:", "tel:", "about:", "blob:", "#")
 _CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""", re.IGNORECASE)
@@ -395,10 +401,16 @@ def parse_srcset(value: str) -> list[str]:
 
 
 def parse_sitemap(data: bytes) -> tuple[list[str], list[str]]:
-    """``(page_urls, nested_sitemaps)`` from a sitemap or sitemap index."""
+    """``(page_urls, nested_sitemaps)`` from a sitemap or sitemap index.
+
+    Sites also give them as ``sitemap.xml.gz``, a file that HTTP does not unpack.
+    """
     try:
-        root = ET.fromstring(data[:20_000_000])
-    except ET.ParseError:
+        if data.startswith(b"\x1f\x8b"):
+            with gzip.open(io.BytesIO(data)) as packed:
+                data = packed.read(MAX_SITEMAP_BYTES)
+        root = ET.fromstring(data[:MAX_SITEMAP_BYTES])
+    except (ET.ParseError, OSError, EOFError, zlib.error):
         return [], []
     pages: list[str] = []
     sitemaps: list[str] = []
