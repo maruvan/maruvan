@@ -19,7 +19,6 @@ from wikis_fixture import (
     DokuWiki,
     MediaWiki,
     WikiJs,
-    XWiki,
     json_of,
 )
 
@@ -255,16 +254,7 @@ def test_more_unread_pages_than_a_manifest_holds(
         assert wiki.events() == {"gone": {"main/home/a.png"}}
 
 
-# --- XWiki, Wiki.js -------------------------------------------------------------------------
-
-
-def test_closed_pages_that_look_like_the_end_of_the_list(serve: Serve) -> None:
-    """XWiki leaves out what a guest may not view: 300 such pages in a row hide the rest."""
-    with serve(XWiki) as wiki:
-        wiki.fake.hidden = 300
-        wiki.run()
-        assert wiki.events() == {} and wiki.there() == wiki.there_now()
-        assert {area["by"] for area in wiki.areas} == {"part"}
+# --- Wiki.js; XWiki is in test_listed_xwiki.py ----------------------------------------------
 
 
 def test_a_wiki_that_closes_its_assets(serve: Serve) -> None:

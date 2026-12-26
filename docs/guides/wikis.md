@@ -144,7 +144,8 @@ since the last capture: 12 new, 3 changed, 2 gone
 ```
 
 A page or a file is *gone* only when the capture read the whole list of the wiki and it was not in
-it. These do not count as deleted:
+it, or, for XWiki, when the wiki was asked about it and does not have it. These do not count as
+deleted:
 
 - pages and files that could not be saved, or that the project leaves out (`files: false`,
   `max_file_bytes`): the list still has them;
@@ -155,8 +156,12 @@ it. These do not count as deleted:
 
 What the engines cannot tell:
 
-- **XWiki**: no deletions yet. Its list leaves out closed pages without a word, so its end cannot be
-  told from a long run of closed pages. **Planned (0.5)**: ask about each known page.
+- **XWiki**: its list leaves out closed pages without a word and may end too early, so the capture
+  asks about each page of the earlier captures that is not in it, and saves those that open. A page
+  is gone when XWiki has neither the page nor a version of it, an attachment when its page no longer
+  has it. A page that was closed is not gone: XWiki does not tell whether it exists. Nothing is found
+  in a wiki older than 7.2 or without page versions, nor for a page with `/`, `\`, `%`, `+` or `;` in
+  its name.
 - **DokuWiki** with `namespaces`: deleted pages are found, deleted files are not.
 - **Confluence**: a page that was archived, or moved to a space that the project does not read, looks
   deleted. The same goes for a MediaWiki page moved to a namespace that the project leaves out. A

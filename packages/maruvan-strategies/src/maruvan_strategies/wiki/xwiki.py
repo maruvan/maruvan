@@ -5,11 +5,13 @@ The REST API (``<context>/rest``) answers anonymously within the view rights of 
 - ``/wikis/{wiki}/pages?start&number``: every page of the wiki, nested spaces included;
 - ``…/pages/{page}``: the page with its source (``content``) and syntax;
 - ``…/pages/{page}/history`` and ``…/history/{version}``: old versions;
-- ``…/pages/{page}/attachments``: attachments, downloaded by ``xwikiAbsoluteUrl``.
+- ``…/pages/{page}?attachments=true``: the page with its attachments, downloaded by
+  ``xwikiAbsoluteUrl``; ``…/attachments`` in versions that do not know the parameter.
 """
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import re
 from collections.abc import AsyncIterator
@@ -19,8 +21,17 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
-from maruvan_core.http import REFUSALS
+from maruvan_core.errors import (
+    AccessDenied,
+    Blocked,
+    MaruvanError,
+    StorageUnavailable,
+    Unavailable,
+    Unreachable,
+    UsageError,
+)
+from maruvan_core.history import HistoryUnavailable
+from maruvan_core.http import REFUSALS, describe_error
 from maruvan_core.plugin_api import (
     PLUGIN_API_VERSION,
     Assessment,
@@ -32,9 +43,13 @@ from maruvan_core.plugin_api import (
 )
 
 from ..formats import WIKI_FORMATS, extra_schema
+from ..listed import PARTLY_READ
+from . import xwiki_absent as absent
 from .base import (
+    MAX_FAILURES,
     NOT_FOUND,
     FileItem,
+    Listing,
     PageItem,
     PageResult,
     WikiCapture,
@@ -156,19 +171,26 @@ class XWikiCapture(WikiCapture):
             raise WikiError(f"{url}: unexpected answer of the XWiki REST API")
         return data
 
-    async def paged(self, url: str, key: str) -> AsyncIterator[dict[str, Any]]:
-        """Items of a REST collection, ``number`` at a time.
+    async def paged(
+        self, url: str, key: str, listing: Listing | None = None
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Items of a REST collection, ``number`` at a time; ``listing`` learns of an answer that
+        is not a list.
 
         The page list is checked for view rights after the limit, so a short or even
         empty window does not mean the end there: it ends after empty windows in a row.
         """
+        listing = listing or Listing()
         start, empty = 0, 0
         seen: set[str] = set()
         while True:
             data = await self.json(url, {"start": start, "number": PAGE_SIZE})
             items = [i for i in data.get(key) or [] if isinstance(i, dict)]
+            if not isinstance(data.get(key), list) or len(items) < len(data[key]):
+                listing.doubt()
             ids = {str(i.get("id") or i.get("version") or i.get("name")) for i in items}
             if items and ids <= seen:
+                listing.doubt()
                 return  # a server that ignores start: the same window again
             seen |= ids
             for item in items:
@@ -281,19 +303,30 @@ class XWikiCapture(WikiCapture):
         href = item.info.get("href")
         if href:
             return str(href)
-        path = "".join(f"/spaces/{s}" for s in space_path(str(item.info.get("space") or "")))
-        return f"{self.rest}/wikis/{self.wiki}{path}/pages/{item.info.get('name')}"
+        spaces = tuple(space_path(str(item.info.get("space") or "")))
+        return f"{self.rest}/{absent.PageName(spaces, str(item.info.get('name'))).path(self.wiki)}"
 
     async def capture_pages(self, items: list[PageItem]) -> list[PageResult]:
         return [await self._page(item) for item in items]
 
     async def _page(self, item: PageItem) -> PageResult:
-        href = self.href(item)
         try:
-            data = await self.json(href, {"objects": "true"} if self.xw.objects else None)
+            data = await self._open(item)
         except Unavailable:
             row: dict[str, Any] = {"key": item.key, "title": item.title, "status": "missing"}
             return PageResult(item.key, row, state="missing", reason=NOT_FOUND)
+        return await self._opened(item, data)
+
+    async def _open(self, item: PageItem) -> dict[str, Any]:
+        """The current version of a page; ``Unavailable`` when XWiki answers 404."""
+        parts = {"objects": self.xw.objects, "attachments": self.opts.files}
+        return await self.json(
+            self.href(item), {name: "true" for name, wanted in parts.items() if wanted}
+        )
+
+    async def _opened(self, item: PageItem, data: dict[str, Any]) -> PageResult:
+        """The rest of a page that opened: its history and its attachments."""
+        href = self.href(item)
         current = str(data.get("version") or "")
         revisions = [self._revision(item.key, data)]
         history = "latest"
@@ -312,7 +345,8 @@ class XWikiCapture(WikiCapture):
                 saved.append(self._revision(item.key, old))
             revisions = saved + revisions
             history = "truncated" if truncated else "full"
-        files = await self._attachments(item, href) if self.opts.files else []
+        listing = Listing()
+        files = await self._attachments(item, data, listing) if self.opts.files else []
         row = {
             "key": item.key,
             "title": data.get("title") or item.info.get("title") or item.title,
@@ -334,7 +368,8 @@ class XWikiCapture(WikiCapture):
             **({"objects": compact_objects(data.get("objects"))} if self.xw.objects else {}),
             "status": "ok",
         }
-        return PageResult(item.key, row, revisions, files)
+        unread = None if listing.whole else PARTLY_READ
+        return PageResult(item.key, row, revisions, files, reason=unread)
 
     @staticmethod
     def page_text(row: dict[str, Any], content: str | None) -> str | None:
@@ -374,9 +409,24 @@ class XWikiCapture(WikiCapture):
             "content": content if isinstance(content, str) else None,
         }
 
-    async def _attachments(self, item: PageItem, href: str) -> list[tuple[str, dict[str, Any]]]:
+    async def _attachments(
+        self, item: PageItem, data: dict[str, Any], listing: Listing
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """The attachments of a page. They come with the page itself: the list of its own leaves
+        out those of hidden pages in newer versions of XWiki, without a word."""
+        given = data.get("attachments")
+        if isinstance(given, dict):
+            items = given.get("attachments")
+            if not isinstance(items, list):
+                listing.doubt()
+        else:  # before 7.3
+            url = f"{self.href(item)}/attachments"
+            items = [att async for att in self.paged(url, "attachments", listing)]
         found = []
-        async for att in self.paged(f"{href}/attachments", "attachments"):
+        for att in items or []:
+            if not isinstance(att, dict) or not att.get("name"):
+                listing.doubt()
+                continue
             size = att.get("longSize", att.get("size"))
             found.append(
                 (
@@ -395,6 +445,165 @@ class XWikiCapture(WikiCapture):
                 )
             )
         return found
+
+    # --- what earlier captures had (FR-VER-04, ADR-0049) ------------------------------------
+
+    async def ask_about_known(self, state: WikiState) -> str | None:
+        """Ask about the known pages that are not in the list; those that open are saved."""
+        if state.get("known") is not None or state.get("pages_whole") is None:
+            return None  # a resumed capture: it did this, or an earlier version began it
+        if self.truncated or not absent.knows_nested_spaces(str(self.site.get("generator"))):
+            return None
+        try:
+            known = await asyncio.to_thread(lambda: list(self.ctx.previous.known()))
+        except HistoryUnavailable as exc:
+            self.ctx.events.warning(f"it is not known whether the missing pages are deleted: {exc}")
+            return None
+        pages = [key for kind, key in known if kind == "page"]
+        gone, whole, stop = await self._ask_about_pages(state, pages)
+        lines = [absent.page_line(key) for key in gone]
+        files = [key for kind, key in known if kind == "file"]
+        found = self._judge_files(state, files, pages, set(gone))
+        lines += [line for line in found if line is not None]
+        state.put("known", {"lines": lines, "whole": whole and None not in found})
+        return stop
+
+    async def _ask_about_pages(
+        self, state: WikiState, known: list[str]
+    ) -> tuple[list[str], bool, str | None]:
+        """Those that are gone, whether each is gone or saved, and the limit that ended it."""
+        listed = state.page_ends()
+        asked = [key for key in known if key not in listed]
+        if asked:
+            self._log(
+                f"{len(asked)} pages of earlier captures are not in the list: "
+                "asking the wiki about them"
+            )
+        gone: list[str] = []
+        whole, stop, failures, saved = True, None, 0, 0
+        for number, key in enumerate(asked, 1):
+            page = absent.page_name(key, self.wiki)
+            if page is None or not self.wanted(page.space):
+                whole = False
+                continue
+            stop = self.over_limit()
+            if stop is not None:
+                whole = False
+                break
+            href = f"{self.rest}/{page.path(self.wiki)}"
+            info = {"href": href, "space": page.space, "name": page.name}
+            item = PageItem(key, key.removeprefix(f"{self.wiki}:"), info)
+            try:
+                answer = await self._ask_about(state, item)
+            except (Blocked, StorageUnavailable):
+                raise  # the next run goes on with this capture
+            except AccessDenied:
+                answer = None  # closed: XWiki does not tell whether there is such a page
+            except MaruvanError as exc:
+                whole = False
+                failures += 1
+                self.ctx.events.warning(f"{item.title}: {describe_error(exc)}")
+                if failures >= MAX_FAILURES:
+                    break
+                continue
+            failures = 0
+            if answer == absent.NO_PAGE:
+                gone.append(key)
+            elif answer == absent.SAVED:
+                saved += 1
+            else:
+                whole = False
+            if self.truncated:
+                stop = "max_pages"
+                break
+            self.ctx.events.progress(
+                "known pages", done=number, total=len(asked), current=item.title
+            )
+        if saved:
+            self.ctx.events.warning(
+                f"the list of the wiki left out {saved} known pages that open; they are saved. "
+                "New pages that it left out are not known"
+            )
+        if gone and not await self._still_answers(state):
+            self.ctx.events.warning(
+                f"the wiki says that {len(gone)} known pages do not exist, but no saved page has a "
+                "history now: this does not count as a deletion, the next capture asks again"
+            )
+            gone, whole = [], False
+        return gone, whole, stop
+
+    async def _ask_about(self, state: WikiState, item: PageItem) -> str | None:
+        """``NO_PAGE``, ``SAVED`` for a page that opens, ``None`` when the answer proves nothing."""
+        try:
+            data = await self._open(item)
+        except Unavailable:
+            return absent.NO_PAGE if await self._versions(item.info["href"]) == 0 else None
+        if str(data.get("id")) != item.key:
+            return None  # the answer is about another page
+        if state.count_pages("done") >= self.opts.max_pages:
+            self.truncated = True
+            state.put("listing_truncated", True)
+            return None
+        result = await self._opened(item, data)
+        state.add_page(item.key, item.title, item.info)
+        state.finish_page(result)
+        return absent.SAVED
+
+    async def _versions(self, href: str) -> int | None:
+        """How many versions of a page the database has, up to one; ``None`` when the answer is
+        not a list."""
+        try:
+            data = await self.json(f"{href}/history", {"start": 0, "number": 1})
+        except Unavailable:
+            return None
+        found = data.get("historySummaries")
+        return len(found) if isinstance(found, list) else None
+
+    async def _still_answers(self, state: WikiState) -> bool:
+        """Whether a page of this capture has a history, at an address made like those of the
+        pages that were asked about."""
+        for key in state.last_pages(absent.WITNESSES):
+            page = absent.page_name(key, self.wiki)
+            if page is None:
+                continue
+            try:
+                if await self._versions(f"{self.rest}/{page.path(self.wiki)}"):
+                    return True
+            except (Blocked, StorageUnavailable):
+                raise
+            except MaruvanError:
+                continue
+        return False
+
+    def _judge_files(
+        self, state: WikiState, known: list[str], pages: list[str], gone: set[str]
+    ) -> list[dict[str, Any] | None]:
+        """A line for each known attachment that no page has now; ``None`` for one whose page was
+        not read."""
+        ends, listed = state.page_ends(), state.listed_files()
+        found: list[dict[str, Any] | None] = []
+        named = {*pages, *ends}
+        there = {key for files in listed.values() for key in files}
+        for key in known:
+            if key in there:
+                continue
+            page, name = absent.file_of(key, named) or ("", "")
+            if page in gone:
+                found.append(absent.file_line(key, page, absent.PAGE_GONE))
+            elif not self.opts.files or ends.get(page) != ("done", None):
+                found.append(None)
+            elif absent.is_among(name, listed.get(page, {}).values()):
+                found.append(absent.file_line(key, page, absent.ELSEWHERE))
+            else:
+                found.append(absent.file_line(key, page, absent.NOT_ATTACHED))
+        return found
+
+    def _checked(
+        self, state: WikiState, stop: str | None
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        lines, areas = super()._checked(state, stop)
+        known = state.get("known") or {"lines": [], "whole": False}
+        return lines + known["lines"], [] if known["whole"] else areas
 
     def file_target(self, item: FileItem) -> str:
         return file_path(
