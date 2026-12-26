@@ -63,6 +63,16 @@ with one version.
   sites, `exclude` keeps the other one out.
 - A sitemap that redirects, such as from `http` to `https`, is read where it leads (`web.site.http`).
   Its pages were left out.
+- **All parts of a large sitemap index are read** (`web.site.http`, FR-CRW-21). A crawl read 10 sitemaps
+  of a site, the index included, and said nothing about the others, so the pages that only they name were
+  missing from a capture that looked complete. The limit is 1000 now, only a guard against an index without
+  an end; sitemaps beyond it are counted in a warning and in `coverage.skipped` (`sitemap_limit`) and
+  listed in `logs/skipped.tsv`. Make a new capture of a site with a large index; an interrupted capture
+  of an earlier version goes on without the other parts.
+- Packed sitemaps (`sitemap.xml.gz`) are read (`web.site.http`). They were saved, but their pages were
+  left out.
+- A dry run of `web.site.http` keeps to `per_host_rps` and `Crawl-delay` while it reads sitemaps, for a
+  minute at most, and warns when it did not read all of them.
 
 ## [0.4.1] - 2026-12-25
 

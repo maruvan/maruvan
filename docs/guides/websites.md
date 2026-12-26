@@ -58,7 +58,8 @@ maruvan run project.yaml
 
 `--dry-run` downloads no pages. It reads `robots.txt` and sitemaps and prints the plan as
 JSON: the crawl rules after expansion (scope, hosts, ignore sets, limits) and warnings such
-as a long `Crawl-delay`.
+as a long `Crawl-delay`. It reads sitemaps for a minute at most, at the rate of the project, and
+warns when that was not enough to count all pages (since 0.5).
 
 ### A project file
 
@@ -117,7 +118,11 @@ More start URLs:
   `{001..100}` keeps the zeros. All start URLs together may not exceed `max_pages`.
 
 `use_sitemaps` (on by default) adds the URLs of `sitemap.xml` and of the sitemaps listed in
-`robots.txt`. A sitemap that redirects to another address is read there (since 0.5).
+`robots.txt`. A sitemap that redirects to another address is read there, and a packed one
+(`sitemap.xml.gz`) is unpacked (since 0.5). A sitemap index may have many parts: a capture reads up to
+1000 sitemaps (10 before 0.5). When a site names more, the log warns with their number, and
+`logs/skipped.tsv` of the web copy lists them with the reason `sitemap_limit`. To save the pages that
+only they name, put the addresses into `seeds_file`.
 
 `external_links: depth1` also saves the pages of other sites that the crawled pages link
 to, one hop away. Requisites from other hosts (CDN images, fonts) are saved by default
