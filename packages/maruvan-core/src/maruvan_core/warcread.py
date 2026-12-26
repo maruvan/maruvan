@@ -21,6 +21,7 @@ from warcio.archiveiterator import ArchiveIterator
 from warcio.exceptions import ArchiveLoadFailed
 
 from .http import CHUNK, Captured
+from .warc import header_address
 
 HTTP_RECORDS = ("response", "revisit")
 NO_BODY = "maruvan-no-body"
@@ -152,7 +153,7 @@ def _records(
                 date=str(headers.get_header("WARC-Date") or ""),
                 digest=str(headers.get_header("WARC-Payload-Digest") or ""),
                 capture_id=capture_id,
-                refers_to=str(headers.get_header("WARC-Refers-To-Target-URI") or "").strip("<>"),
+                refers_to=header_address(headers.get_header("WARC-Refers-To-Target-URI")),
             )
 
 
@@ -162,7 +163,7 @@ def _captured(record: Any, tmp: Path, bodies: BodyFilter | None) -> Captured:
     code, _, reason = str(http.statusline or "").strip().partition(" ")
     headers = record.rec_headers
     captured = Captured(
-        url=str(headers.get_header("WARC-Target-URI") or "").strip("<>"),
+        url=header_address(headers.get_header("WARC-Target-URI")),
         status=int(code) if code.isdigit() else 0,
         reason=reason,
         http_version=str(http.protocol or "HTTP/1.1"),

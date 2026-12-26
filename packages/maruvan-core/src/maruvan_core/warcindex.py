@@ -27,7 +27,7 @@ from warcio.exceptions import ArchiveLoadFailed
 from .errors import MaruvanError
 from .http import CHUNK, REDIRECT_STATUSES
 from .normalize import CaptureReader
-from .warc import mask_url, warc_fields
+from .warc import header_address, mask_url, warc_fields
 
 ANSWERS = ("response", "metadata")
 """Records of an HTTP answer: with its body, or with the path of the body."""
@@ -209,7 +209,7 @@ class WarcIndex:
             "type": str(record.rec_type),
             "id": str(headers.get_header("WARC-Record-ID")),
             # a masked secret is `<masked>` in entities and `%3Cmasked%3E` in WARC
-            "url": mask_url(str(headers.get_header("WARC-Target-URI") or "").strip("<>")),
+            "url": mask_url(header_address(headers.get_header("WARC-Target-URI"))),
             "file": file,
             "truncated": int(bool(headers.get_header("WARC-Truncated"))),
         }

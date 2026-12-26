@@ -34,6 +34,10 @@ with one version.
   code 3) and names the route and the page; `coverage.skipped` has the reason `route_cut_short`.
 - A route of a WordPress site that answers 401 or 403 after its first page counts as failed, and the
   capture is partial. It was reported as not public, in a complete capture without its records.
+- A picture that a capture has at two addresses is shown when the first of them ends with a masked
+  secret, such as `?token=<masked>`: the feed of a channel left it out (FR-VIEW-06). The list of WARC
+  records shows such an address as it is in the file, not as `?token=masked` (FR-VIEW-61). Captures that
+  are already saved need no change.
 
 ## [0.4.1] - 2026-12-25
 

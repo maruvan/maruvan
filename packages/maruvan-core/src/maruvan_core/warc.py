@@ -114,6 +114,14 @@ def mask_url(url: str) -> str:
     return urlunsplit(parts._replace(query=urlencode(masked, safe="<>")))
 
 
+def header_address(value: Any) -> str:
+    """The address in a WARC header, such as ``WARC-Target-URI``. Some programs write it as
+    ``<https://…>``: brackets around the whole address are not a part of it. One at its end
+    alone is, because a masked secret has it (:data:`MASK`)."""
+    url = str(value or "").strip()
+    return url[1:-1] if url.startswith("<") and url.endswith(">") else url
+
+
 def mask_urls_in_text(text: str) -> str:
     """Every URL in a text through :func:`mask_url`: project files, README, titles.
 
