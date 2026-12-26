@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 Reply = tuple[int, dict[str, str] | list[tuple[str, str]], bytes]
 """Status, headers (a list of pairs may repeat a name) and body."""
@@ -773,8 +774,16 @@ class FakeDokuWiki:
 XW_LOGO = b"\x89PNG xwiki logo"
 
 
+SECRET = "xwiki:Secret.WebHome"
+
+
 class FakeXWiki:
-    """XWiki 16.10 at /xwiki with nested spaces and a page the guest may not view."""
+    """XWiki 16.10 at /xwiki with nested spaces and a page the guest may not view.
+
+    It answers as the source of XWiki does: rights come before existence (401, then 404), the
+    list of pages leaves out closed ones without a word after it cut the window, the history and
+    the list of attachments know nothing of a page that is absent and answer an empty list, and
+    that list leaves out the attachments of hidden pages."""
 
     def __init__(self) -> None:
         self.base = ""
@@ -811,19 +820,32 @@ class FakeXWiki:
         self.attachments: dict[str, dict[str, bytes]] = {
             "xwiki:Main.WebHome": {"logo.png": XW_LOGO}
         }
-        self.hidden = 1
+        self.closed = {SECRET}
+        """Pages that a guest may not view, whether they exist or not."""
+        self.closed_rows = 1
         """Rows of closed pages that come second in the list."""
+        self.version = "16.10.5"
+        self.keeps_versions = True
+        """An administrator may switch the versions off."""
 
     @property
     def rest(self) -> str:
         return f"{self.base}/xwiki/rest"
 
+    @property
+    def _known_since(self) -> tuple[int, ...]:
+        return tuple(int(part) for part in self.version.split(".")[:2])
+
     def _download(self, path: str) -> Reply:
         for key, files in self.attachments.items():
             for name, content in files.items():
-                if path == f"{self.pages[key]['space'].replace('.', '/')}/WebHome/{name}":
+                if unquote(path) == f"{self._folder(self.pages[key])}/{name}":
                     return 200, {"Content-Type": "image/png"}, content
         return 404, {}, b""
+
+    @staticmethod
+    def _folder(page: dict[str, Any]) -> str:
+        return "/".join(unquote(one) for one in page["path"].split("/")[1::2])
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path == "/xwiki/bin/view/Main/":
@@ -839,10 +861,10 @@ class FakeXWiki:
             return 404, {}, b""
         if query.get("media") != "json":
             return 406, {}, b"json only in this fake"
-        headers = {"XWiki-Version": "16.10.5"}
+        headers = {"XWiki-Version": self.version}
         route = path.removeprefix("/xwiki/rest/")
         if route == "":
-            return json_reply({"version": "16.10.5"}, headers=headers)
+            return json_reply({"version": self.version}, headers=headers)
         if route == "wikis/xwiki/pages":
             start, number = int(query.get("start", "0")), int(query.get("number", "25"))
             rows = []
@@ -851,47 +873,62 @@ class FakeXWiki:
                 rows.append(summary)
                 if key == "xwiki:Main.WebHome":
                     rows.append(dict(summary))  # a translation row of the same page
-            rows[1:1] = [{"id": "xwiki:Secret.WebHome"}] * self.hidden
+            rows[1:1] = [{"id": SECRET}] * self.closed_rows
             # view rights are checked after the limit: the window comes back shorter
-            window = [r for r in rows[start : start + number] if r["id"] != "xwiki:Secret.WebHome"]
+            window = [r for r in rows[start : start + number] if r["id"] not in self.closed]
             return json_reply({"pageSummaries": window}, headers=headers)
-        for key, page in self.pages.items():
-            prefix = f"wikis/xwiki/{page['path']}"
-            if not route.startswith(prefix):
-                continue
-            rest = route.removeprefix(prefix)
-            if rest == "":
-                return json_reply(self._page(key, page, page["versions"][-1]), headers=headers)
-            if rest == "/history":
-                items = [
-                    {"version": v, "modified": 1700000000000 + i, "modifier": "XWiki.Admin"}
-                    for i, (v, _) in enumerate(page["versions"])
-                ]
-                items.reverse()
-                start = int(query.get("start", "0"))
-                return json_reply({"historySummaries": items[start:]}, headers=headers)
-            if rest.startswith("/history/"):
-                version = rest.removeprefix("/history/")
-                found = next(v for v in page["versions"] if v[0] == version)
-                return json_reply(self._page(key, page, found), headers=headers)
-            if rest == "/attachments":
-                folder = f"{self.base}/xwiki/bin/download/{page['space'].replace('.', '/')}"
-                atts = [
-                    {
-                        "id": f"{key}@{name}",
-                        "name": name,
-                        "longSize": len(content),
-                        "mimeType": "image/png",
-                        "authorName": "Admin",
-                        "date": 1700000000000,
-                        "version": "1.1",
-                        "xwikiAbsoluteUrl": f"{folder}/WebHome/{name}?rev=1.1",
-                    }
-                    for name, content in self.attachments.get(key, {}).items()
-                ]
-                start = int(query.get("start", "0"))
-                return json_reply({"attachments": atts[start:]}, headers=headers)
-        return 404, {}, b""
+        found = re.fullmatch(r"wikis/([^/]+)/(spaces/.+/pages/[^/]+?)(/(?:history|att).*)?", route)
+        if found is None:
+            return 404, headers, b""
+        wiki, place, rest = found[1], unquote(found[2]), found[3] or ""
+        key = next((one for one, page in self.pages.items() if unquote(page["path"]) == place), "")
+        if wiki != "xwiki" or key in self.closed or place == "spaces/Secret/pages/WebHome":
+            return 401, headers, b"Unauthorized"
+        start, number = int(query.get("start", "0")), int(query.get("number", "25"))
+        if rest == "/history":
+            versions = self.pages[key]["versions"] if key and self.keeps_versions else []
+            items = [
+                {"version": v, "modified": 1700000000000 + i, "modifier": "XWiki.Admin"}
+                for i, (v, _) in enumerate(versions)
+            ]
+            items.reverse()
+            return json_reply({"historySummaries": items[start : start + number]}, headers=headers)
+        if rest == "/attachments" and self._known_since >= (13, 10):
+            atts = [] if not key or self.pages[key].get("hidden") else self._attachments(key)
+            return json_reply({"attachments": atts[start : start + number]}, headers=headers)
+        if not key:
+            return 404, headers, b"Not Found"
+        page = self.pages[key]
+        if rest == "":
+            data = self._page(key, page, page["versions"][-1])
+            if query.get("attachments") == "true" and self._known_since >= (7, 3):
+                data["attachments"] = {"links": [], "attachments": self._attachments(key)}
+            return json_reply(data, headers=headers)
+        if rest == "/attachments":
+            atts = self._attachments(key)
+            return json_reply({"attachments": atts[start : start + number]}, headers=headers)
+        version = next(v for v in page["versions"] if v[0] == rest.removeprefix("/history/"))
+        return json_reply(self._page(key, page, version), headers=headers)
+
+    def file_reference(self, name: str) -> str:
+        """The name of an attachment in its id."""
+        return name.replace("@", r"\@") if self._known_since >= (11, 5) else name
+
+    def _attachments(self, key: str) -> list[dict[str, Any]]:
+        folder = f"{self.base}/xwiki/bin/download/{quote(self._folder(self.pages[key]))}"
+        return [
+            {
+                "id": f"{key}@{self.file_reference(name)}",
+                "name": name,
+                "longSize": len(content),
+                "mimeType": "image/png",
+                "authorName": "Admin",
+                "date": 1700000000000,
+                "version": "1.1",
+                "xwikiAbsoluteUrl": f"{folder}/{quote(name)}?rev=1.1",
+            }
+            for name, content in self.attachments.get(key, {}).items()
+        ]
 
     def _summary(self, key: str, page: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -921,6 +958,8 @@ class FakeXWiki:
             "minorVersion": minor,
             "content": content,
             "syntax": "xwiki/2.1",
+            "hidden": page.get("hidden", False),
+            "attachments": None,
             "created": 1690000000000,
             "modified": 1700000000000 + major * 10 + minor,
             "creator": "XWiki.Admin",

@@ -561,6 +561,27 @@ class WikiState:
             "SELECT key, state, reason FROM pages WHERE state != 'done' ORDER BY seq"
         )
 
+    def page_ends(self) -> dict[str, tuple[str, str | None]]:
+        """The state and the reason of every page."""
+        rows = self.db.execute("SELECT key, state, reason FROM pages")
+        return {str(key): (str(state), reason) for key, state, reason in rows}
+
+    def last_pages(self, limit: int) -> list[str]:
+        """The pages that were saved last."""
+        rows = self.db.execute(
+            "SELECT key FROM pages WHERE state = 'done' ORDER BY seq DESC LIMIT ?", (limit,)
+        )
+        return [str(key) for (key,) in rows]
+
+    def listed_files(self) -> dict[str, dict[str, str]]:
+        """The names of the files that the pages have: ``{page: {key: name}}``."""
+        found: dict[str, dict[str, str]] = {}
+        for key, page, info in self.db.execute(
+            "SELECT key, page, info FROM files WHERE page IS NOT NULL"
+        ):
+            found.setdefault(str(page), {})[str(key)] = str(json.loads(info).get("name") or "")
+        return found
+
     def pages_with_unread_files(self) -> list[str]:
         return [
             str(key)
@@ -709,6 +730,11 @@ class WikiCapture:
         answer is whether the list has all files of the wiki."""
         return False
 
+    async def ask_about_known(self, state: WikiState) -> str | None:
+        """Ask the wiki about what earlier captures had and its lists do not name, for an engine
+        whose lists prove nothing. The answer is the limit that stopped it."""
+        return None
+
     async def capture_extras(self, package: PackageWriter, state: WikiState) -> None:
         """Other data of the wiki saved after the pages (the MediaWiki log)."""
 
@@ -808,6 +834,8 @@ class WikiCapture:
                 state.put("pages_listed", True)
                 self._log(f"pages listed: {state.count_pages()}")
             stop = await self._pages(state)
+            if stop is None:
+                stop = await self.ask_about_known(state)
             # the page limit still lets the rest of the wiki and the files be saved
             more = stop in (None, "max_pages")
             if more and not state.get("extras_done"):

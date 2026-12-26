@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -37,8 +39,8 @@ class Wiki(Source):
     """``denied`` are pages and files that answer HTTP 500, ``odd`` changes an answer: by the
     name of a page or file, ``pages`` for the lists of pages, ``files`` for those of files."""
 
-    finds = True
-    """Whether its lists tell what is gone."""
+    lists = True
+    """Whether its lists tell what is gone; else the wiki is asked about every known page."""
     attached = False
     """Whether files belong to pages for the engine too."""
     space_option = ""
@@ -127,12 +129,14 @@ class Wiki(Source):
     @property
     def whole(self) -> dict[str, set[str]]:
         """What ``listed`` is when everything could be read."""
-        return {"page": set(), "file": set()} if self.finds else {}
+        return {"page": set(), "file": set()} if self.lists else {}
 
 
 def json_of(reply: Reply, change: Callable[[Any], Any]) -> Reply:
-    """An answer with other JSON."""
+    """An answer with other JSON; an error stays as it is."""
     status, headers, body = reply
+    if status != 200:
+        return reply
     return status, headers, json.dumps(change(json.loads(body))).encode()
 
 
@@ -323,28 +327,40 @@ class ConfluenceCloud(Confluence):
 
 class XWiki(Wiki):
     strategy = "wiki.xwiki.api"
-    finds = False
+    lists = False
+    attached = True
     space_option = "spaces"
+    version = "16.10.5"
+    together = True
+    """Whether the attachments come with their page."""
 
     def app(self) -> FakeXWiki:
-        return FakeXWiki()
+        fake = FakeXWiki()
+        fake.version = self.version
+        return fake
 
     def address(self, base: str) -> str:
         return f"{base}/xwiki/bin/view/Main/"
 
+    @staticmethod
+    def space(name: str) -> str:
+        """A space of a space, as XWiki writes it: a dot in a name is no separator."""
+        return ".".join(re.sub(r"([.:\\])", r"\\\1", one) for one in name.split("/"))
+
     def page_id(self, name: str) -> str:
-        return f"xwiki:{name.replace('/', '.')}.WebHome"
+        return f"xwiki:{self.space(name)}.WebHome"
 
     def file_id(self, name: str) -> str:
         page, _, title = name.rpartition("/")
-        return f"{self.page_id(page)}@{title}"
+        return f"{self.page_id(page)}@{self.fake.file_reference(title)}"
 
     def show(self) -> None:
         self.fake.pages = {
             self.page_id(name): {
-                "space": name.replace("/", "."),
+                "space": self.space(name),
                 "name": "WebHome",
-                "path": "/".join(f"spaces/{one}" for one in name.split("/")) + "/pages/WebHome",
+                "path": "/".join(f"spaces/{quote(one, safe='')}" for one in name.split("/"))
+                + "/pages/WebHome",
                 "versions": [("1.1", text)],
             }
             for name, text in sorted(self.pages.items())
@@ -356,25 +372,44 @@ class XWiki(Wiki):
 
     def asked(self, path: str, query: dict[str, str], body: bytes) -> str | None:
         if path.startswith("/xwiki/bin/download/"):
-            return path.removeprefix("/xwiki/bin/download/").replace("/WebHome", "")
+            return unquote(path).removeprefix("/xwiki/bin/download/").replace("/WebHome", "")
         route = path.removeprefix("/xwiki/rest/wikis/xwiki/")
         if route == "pages":
             return PAGES
         if route.endswith("/attachments"):
             return FILES
         if route.endswith("/pages/WebHome"):
+            if self.together and FILES in self.odd and "attachments" in query:
+                return FILES
             parts = route.removesuffix("/pages/WebHome").split("/")
-            return "/".join(parts[1::2])
+            return "/".join(unquote(one) for one in parts[1::2])
         return None
 
     def choice(self, *spaces: str) -> dict[str, Any]:
         return {"spaces": list(spaces)}
 
     def without_list(self, reply: Reply) -> Reply:
-        return json_of(reply, lambda data: {})
+        return json_of(reply, lambda data: {**data, "attachments": {}} if self.about(data) else {})
 
     def with_an_odd_item(self, reply: Reply) -> Reply:
-        return json_of(reply, lambda data: {name: [*items, {}] for name, items in data.items()})
+        def change(data: Any) -> Any:
+            if self.about(data):
+                return {**data, "attachments": change(data["attachments"])}
+            return {name: [*items, {}] for name, items in data.items()}
+
+        return json_of(reply, change)
+
+    @staticmethod
+    def about(data: Any) -> bool:
+        """Whether an answer is a page, not a list."""
+        return "content" in data
+
+
+class OldXWiki(XWiki):
+    """The list of the attachments is an answer of its own."""
+
+    version = "7.2"
+    together = False
 
 
 class WikiJs(Wiki):
@@ -426,4 +461,4 @@ class WikiJs(Wiki):
         return json_of(reply, change)
 
 
-WIKIS = (MediaWiki, OldMediaWiki, DokuWiki, Confluence, ConfluenceCloud, XWiki, WikiJs)
+WIKIS = (MediaWiki, OldMediaWiki, DokuWiki, Confluence, ConfluenceCloud, XWiki, OldXWiki, WikiJs)
