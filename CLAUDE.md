@@ -95,15 +95,21 @@ not build one of a later release, and do not start GUI work, unless asked.
   with the numbers of messages (`telegram/absent.py`, `_absent` of both strategies): a gap proves nothing,
   because the preview shows an album under one number. They ask only within what the run read, not when
   the name was another chat before (`other_chat`, `other_channel`), and give a `part` when not all have an
-  answer; `media_line` names every file that is not saved. `web.site.http` and XWiki do not report
-  yet, so their captures show no deletions. `record_changes` of
+  answer; `media_line` names every file that is not saved. `web.site.http` claims no area
+  either (`site_absent.py`): when the queue is empty, `Crawl._ask_about_known` queues the known addresses
+  that no link led to (`via` is `earlier_capture`), under the rules and limits of the project, and what
+  opens is saved. `gone` is a 404 or 410 of this run (`_answered_before`: not one of the run before a
+  resume or of a continued capture) from a host whose last opened page opens once more (`_settle_known`).
+  The tables `known` and `checked` are in the frontier. XWiki does not report deletions yet.
+  `record_changes` of
   `catalog/index.py` writes the counts into `captures.changes_json`; the runner calls it after the
   job is finished, the commands that move captures once for each project (`_compare` of the CLI). Tests in `tests/test_history.py` (the rules, with
   `tests/history_fixture.py`), `tests/test_history_run.py` and `tests/test_listed_folders.py` (the
   five folder strategies, with one tree on every test server of `tests/folders_fixture.py`), and
   `tests/test_listed_wikis.py` and `tests/test_listed_wiki_engines.py` (the wikis, with
   `tests/wikis_fixture.py`), and `tests/test_listed_wordpress.py` (with `tests/blog_fixture.py`), and
-  `tests/test_listed_telegram.py` (both strategies, with `tests/chats_fixture.py`).
+  `tests/test_listed_telegram.py` (both strategies, with `tests/chats_fixture.py`), and
+  `tests/test_listed_websites.py` (with `tests/pages_fixture.py`).
   `languages.py` (ADR-0048): the five languages of the interface and that of a locale. A text of the
   core or a strategy is written in en and ru where it is used; hy, fr and de are in
   `locales/<language>.json` by the English text, a text with a value as a template. A changed or new

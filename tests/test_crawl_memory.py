@@ -22,8 +22,10 @@ from maruvan_core.events import Emitter
 from maruvan_core.http import HttpSession
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import ResourceCandidate
+from maruvan_core.previous import Previous
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.web import WebIndex, index_entry
+from maruvan_strategies import site_absent as absent
 from maruvan_strategies.web_site_http import Crawl, Frontier, WebSiteHttpOptions
 
 SITE = "http://site.test"
@@ -131,6 +133,36 @@ def test_nfr_perf_06_the_queue_is_on_the_disk(tmp_path: Path) -> None:
     enqueue(0, 100)  # what is made once: compiled patterns, statements of SQLite
     assert peak_of(lambda: enqueue(100, 10_000)) < MB
     assert frontier.queued() == 10_000
+    frontier.close()
+
+
+def test_nfr_perf_06_the_pages_of_earlier_captures_are_on_the_disk(tmp_path: Path) -> None:
+    """FR-VER-04: one half has no link any more, the other answers 404."""
+    count = 20_000
+    crawl, path = offline(tmp_path)
+
+    class Before(Previous):
+        def known(self) -> Iterator[tuple[str, str]]:
+            return (("page", f"{SITE}/article/{n}/?v={n}") for n in range(count))
+
+    frontier = crawl.frontier = Frontier(path)
+    frontier.begin()
+    for n in range(0, count, 2):
+        url = f"{SITE}/article/{n}/?v={n}"
+        frontier.add(url, "page", 1, f"{SITE}/")
+        frontier.done(url)
+        frontier.add_result(url, "page", 404, 9, "response", "", "text/html", None, None)
+    frontier.commit()
+    crawl._enqueue(frontier, f"{SITE}/?v=0", "page", 1, f"{SITE}/")  # what is made once
+
+    def ask() -> None:
+        absent.learn(path, Before())
+        assert crawl._ask_about_known(frontier)
+        assert not absent.settle(frontier.db, 0, {"site.test": True})
+
+    assert peak_of(ask) < 2 * MB
+    assert frontier.queued() == count // 2 + 1
+    assert sum(line["state"] == "gone" for line in absent.saved_lines(path)) == count // 2
     frontier.close()
 
 

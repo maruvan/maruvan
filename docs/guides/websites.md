@@ -276,6 +276,33 @@ ODT, text and Markdown files by what is in them. Their content is only in the WA
 
 See [the capture package](../concepts/capture-package.md) and [export](export.md).
 
+### Save the site again
+
+Run the same project again and Maruvan makes a new capture, compares it with the earlier ones and
+says what changed (since 0.5):
+
+```text
+since the last capture: 12 new, 3 changed, 2 gone
+```
+
+That the crawl does not find a page does not mean that it was deleted: the site may only have dropped the
+link to it. So after the last link Maruvan asks the site about every page and document that an earlier
+capture had and that it did not come to. What opens is saved like any other page; `crawl.log.tsv` has
+`earlier_capture` for it in place of the page with the link. A page is *gone* when the site answers 404 or
+410, and the page that opened last still opens after that. These do not count as deleted:
+
+- pages that answer 401, 403 or an error, or that lead to another address;
+- pages that the project leaves out now (`scope`, `exclude`, `skip_types`, robots.txt), and all that a
+  crawl stopped by a limit did not come to. The next capture that may ask about them does;
+- all pages of a site that begins to answer 404 to everything. The capture warns;
+- a page whose address has a secret, such as `token=`, because Maruvan does not keep secrets.
+
+A page that says "not found" with the code 200 counts as changed, not as deleted. The questions are requests
+like any other: they keep to the rate of the project and count for `max_pages`.
+
+See the [history of a project](../reference/storage-and-environment.md#history-of-a-project) for
+the rules.
+
 ### Limits
 
 - No JavaScript: content that scripts build is not saved. Use `web.page.browser` for such
