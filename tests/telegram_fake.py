@@ -89,6 +89,8 @@ class Chat:
     messages: dict[int, RawMessage] = field(default_factory=dict)
     comments: dict[int, list[RawMessage]] = field(default_factory=dict)
     photo: bytes | None = None
+    unlisted: set[int] = field(default_factory=set)
+    """Messages that Telegram gives by their number, but leaves out of the history."""
 
 
 def message(
@@ -359,10 +361,12 @@ class FakeClient:
         reverse: bool = False,
     ) -> AsyncIterator[RawMessage]:
         self.world.check("iter_messages")
+        there = self.world.chat(chat.id)
         found = [
             m
-            for m in self.world.chat(chat.id).messages.values()
-            if m.id > min_id
+            for m in there.messages.values()
+            if m.id > max(min_id, there.details.raw.get("available_min_id", 0))
+            and m.id not in there.unlisted
             and (not max_id or m.id < max_id)
             and (offset_date is None or max_id or (m.date is not None and m.date < offset_date))
         ]
@@ -372,8 +376,9 @@ class FakeClient:
 
     async def get_messages(self, chat: ChatInfo, ids: list[int]) -> list[RawMessage | None]:
         self.world.check("get_messages")
-        messages = self.world.chat(chat.id).messages
-        return [messages.get(i) for i in ids]
+        there = self.world.chat(chat.id)
+        hidden = there.details.raw.get("available_min_id", 0)
+        return [there.messages.get(i) if i > hidden else None for i in ids]
 
     async def iter_replies(
         self, chat: ChatInfo, post_id: int, *, max_id: int = 0, limit: int | None = None

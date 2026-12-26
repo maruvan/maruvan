@@ -16,10 +16,12 @@ import asyncio
 import base64
 import datetime as dt
 import gzip
+import itertools
 import json
 import mimetypes
 import sqlite3
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -32,11 +34,13 @@ from maruvan_core.context import JobContext
 from maruvan_core.errors import (
     AccessDenied,
     MaruvanError,
+    StorageUnavailable,
     Unavailable,
     Unreachable,
     UsageError,
 )
 from maruvan_core.events import utc_now
+from maruvan_core.history import HistoryUnavailable
 from maruvan_core.http import REDIRECT_STATUSES, REFUSALS, Captured, describe_error
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import PackageWriter
@@ -56,9 +60,22 @@ from ..file_http import store_body
 from ..formats import TELEGRAM_PREVIEW_FORMATS, extra_schema
 from ..htmlparse import parse_css, parse_html
 from ..web_site_http import CRAWL_LOG_HEADER, ROBOTS_AGENT, SKIPPED_LOG_HEADER, HostLimiter
+from .absent import (
+    GONE,
+    NO_MESSAGE,
+    PRESENT,
+    WITNESSES,
+    Known,
+    NoAnswer,
+    area,
+    known_messages,
+    media_line,
+    message_line,
+    other_channel,
+)
 from .normalize import PREVIEW_RAW as RAW_DIR
 from .normalize import PreviewNormalizer
-from .parse import ChannelRef, channel_ref, parse_channel_page, parse_feed
+from .parse import ChannelRef, channel_ref, parse_channel_page, parse_feed, shows_post
 
 MAX_PAGE_BYTES = 20_000_000
 FEED_PAGE = 20
@@ -66,6 +83,8 @@ FEED_PAGE = 20
 MAX_REQUISITE_BYTES = 50_000_000
 MAX_REDIRECTS = 5
 STREAM_LIMIT = 60.0
+ASKED_AT_MOST = 200
+"""Messages asked about in one capture, each with a page of its own; the next capture goes on."""
 MEDIA_EXTENSIONS = {"photo": ".jpg", "video": ".mp4", "round_video": ".mp4", "voice": ".ogg"}
 MTPROTO_HINT = (
     "the web preview does not give them (large files, documents, new formats); "
@@ -222,6 +241,8 @@ class State:
         "CREATE TABLE IF NOT EXISTS fetched (url TEXT PRIMARY KEY)",
         "CREATE TABLE IF NOT EXISTS digests (digest TEXT PRIMARY KEY, url TEXT, date TEXT)",
         "CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, kind TEXT, data TEXT)",
+        # messages that Telegram told of and that are not saved
+        "CREATE TABLE IF NOT EXISTS checked (id INTEGER PRIMARY KEY, state TEXT, reason TEXT)",
     )
 
     def __init__(self, path: Path) -> None:
@@ -250,6 +271,19 @@ class State:
     def count(self, table: str) -> int:
         assert table in self.TABLES
         return int(self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+
+    def check(self, message: int, state: str, reason: str) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO checked (id, state, reason) VALUES (?, ?, ?)",
+            (message, state, reason),
+        )
+
+    def checked(self) -> list[tuple[int, str, str]]:
+        """The messages that are not saved: id, state and reason."""
+        return self.db.execute(
+            "SELECT id, state, reason FROM checked WHERE id NOT IN (SELECT id FROM messages) "
+            "ORDER BY id"
+        ).fetchall()
 
     def close(self) -> None:
         self.db.close()
@@ -376,6 +410,8 @@ class PreviewCapture:
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 captured = await self._capture(current, max_bytes)
+            except StorageUnavailable:
+                raise
             except MaruvanError as exc:
                 self.failure = exc
                 self.errors += 1
@@ -429,6 +465,7 @@ class PreviewCapture:
                 await self._start()
             while (cursor := self.state.get("cursor")) and not self.state.get("stopped_by"):
                 await self._page(package, cursor)
+            await self._absent()
             return self._finish(package)
         finally:
             self.state.close()
@@ -445,6 +482,7 @@ class PreviewCapture:
                         f"robots.txt disallows {ref.feed_url}; "
                         "set network.robots_policy: ignore to save it anyway (ADR-0006)"
                     )
+                self.state.put("may_ask", parser.can_fetch(ROBOTS_AGENT, ref.post_url(1)))
         page = await self.fetch_text(ref.page_url, "page")
         if page is None:
             raise self._no_answer(ref.page_url)
@@ -519,6 +557,9 @@ class PreviewCapture:
         next_cursor = self.ref.before_url(feed.before) if feed.before and not reached else None
         if next_cursor == cursor:
             next_cursor = None  # no way further back
+        if feed.messages:
+            self.state.put("oldest_shown", feed.messages[0]["id"])
+        self.state.put("read_to_end", next_cursor is None and not reached)
         self.state.put("cursor", next_cursor)
         total = self.state.count("messages")
         if self.opts.max_messages and total >= self.opts.max_messages and next_cursor:
@@ -531,13 +572,14 @@ class PreviewCapture:
             current=cursor,
         )
 
-    def _in_period(self, message: dict[str, Any]) -> bool:
+    def _outside(self, message: dict[str, Any]) -> str | None:
+        """The option that leaves out a message of another day."""
         day = _day(message.get("date"))
-        if day is None:
-            return True
-        if self.opts.date_to and day > self.opts.date_to:
-            return False
-        return not (self.opts.date_from and day < self.opts.date_from)
+        if day is not None and self.opts.date_to and day > self.opts.date_to:
+            return "date_to"
+        if day is not None and self.opts.date_from and day < self.opts.date_from:
+            return "date_from"
+        return None
 
     def _reached_start(self, messages: list[dict[str, Any]]) -> bool:
         """The page goes back before ``date_from``: older pages are not needed."""
@@ -550,9 +592,11 @@ class PreviewCapture:
         saved = []
         total = self.state.count("messages")
         for message in sorted(messages, key=lambda m: -int(m["id"])):  # newest first
-            if self.opts.max_messages and total >= self.opts.max_messages:
-                break
-            if not self._in_period(message):
+            outside = self._outside(message)
+            if outside is None and self.opts.max_messages and total >= self.opts.max_messages:
+                outside = "max_messages"
+            if outside is not None:
+                self.state.check(message["id"], PRESENT, outside)
                 continue
             inserted = self.state.db.execute(
                 "INSERT OR IGNORE INTO messages (id, data) VALUES (?, ?)",
@@ -637,6 +681,92 @@ class PreviewCapture:
             finally:
                 captured.body_path.unlink(missing_ok=True)
 
+    # --- what only the captures before have -----------------------------------------------
+
+    async def _absent(self) -> None:
+        """Ask Telegram about the messages that captures before had and this one does not have.
+        The capture is whole without the answers: when there are none, the next one asks again."""
+        whole = False
+        try:
+            known = await asyncio.to_thread(known_messages, self.ctx.previous, self.ref.name)
+            whole = await self._ask(known)
+        except (NoAnswer, HistoryUnavailable) as exc:
+            self.ctx.events.warning(
+                f"it is not known whether the missing messages are deleted: {exc}"
+            )
+        self.state.put("asked", whole)
+
+    async def _ask(self, known: Known) -> bool:
+        """Whether every message that was known is saved or has an answer."""
+        query = "SELECT id FROM messages UNION SELECT id FROM checked"
+        here = {row[0] for row in self.state.db.execute(query)}
+        absent = sorted((one for one in known.messages if one not in here), reverse=True)
+        # only what this run looked at: older messages than those are left to a limit
+        after = 0 if self.state.get("read_to_end") else self.state.get("oldest_shown") or 0
+        asked = [one for one in absent if one > after]
+        if not asked:
+            return not (absent or known.elsewhere)
+        if self.state.get("may_ask") is False:
+            raise NoAnswer("robots.txt disallows the pages of single messages")
+        saved = {int(message["id"]): message for message in self.state.rows("messages")}
+        if await asyncio.to_thread(other_channel, self.ctx.captures_dir, saved):
+            raise NoAnswer(f"@{self.ref.name} was another channel in an earlier capture")
+        self.ctx.events.emit(
+            "log",
+            level="info",
+            message=f"asking Telegram about {len(asked)} messages that the captures before had "
+            "and this one does not have"
+            + (f", now about {ASKED_AT_MOST} of them" if len(asked) > ASKED_AT_MOST else ""),
+        )
+        for witness in sorted(saved, reverse=True)[:WITNESSES]:
+            if await self._shows(witness):
+                break
+        else:
+            raise NoAnswer("Telegram does not show a message that it has just shown")
+        answered = 0
+        for number in asked[:ASKED_AT_MOST]:
+            shown = await self._shows(number)
+            if shown is not None:
+                state = (PRESENT, "not_in_the_feed") if shown else (GONE, NO_MESSAGE)
+                self.state.check(number, *state)
+                answered += 1
+            self.ctx.events.progress("check", done=answered, total=len(asked))
+        return answered == len(absent) and not known.elsewhere
+
+    async def _shows(self, message_id: int) -> bool | None:
+        """Whether Telegram has a message; ``None`` when its page does not say."""
+        url = self.ref.post_url(message_id)
+        await self._pace()
+        page = await self.fetch_text(url, "check")
+        if page is None:
+            raise NoAnswer(describe_error(self.failure) if self.failure else f"{url} redirects")
+        if page.status in REFUSALS:
+            raise NoAnswer(str(self.ctx.http.refusal(url, page.status)))
+        if page.status != 200 or page.url != url:
+            raise NoAnswer(f"{url}: HTTP {page.status}")
+        text = page.body.decode("utf-8", errors="replace")
+        return shows_post(text, f"{self.ref.name}/{message_id}")
+
+    def _unsaved_media(
+        self,
+        messages: list[dict[str, Any]],
+        rows: dict[tuple[int, int], dict[str, Any]],
+    ) -> Iterator[dict[str, Any]]:
+        """Lines for the files of the saved messages that are not saved."""
+        for message in messages:
+            parent = f"{self.ref.name}/{message['id']}"
+            count = len(message.get("media") or [])
+            for n in range(1, count + 1):
+                row = rows.get((int(message["id"]), n))
+                if row is None:
+                    # of two messages with one file only the first has it
+                    reason = "saved_elsewhere" if self.opts.download_media else "download_media"
+                    yield media_line("message", parent, n, reason)
+                elif row["state"] not in ("saved", "truncated"):
+                    yield media_line("message", parent, n, "failed")
+            for n in range(len(message.get("unavailable_media") or [])):
+                yield media_line("message", parent, count + n + 1, "not_in_the_preview")
+
     # --- results --------------------------------------------------------------------------
 
     def _finish(self, package: PackageWriter) -> RunOutput:
@@ -695,6 +825,7 @@ class PreviewCapture:
         }
         if stopped_by:
             coverage["stopped_by"] = stopped_by
+        coverage["checked"] = [] if self.state.get("asked") else [area(self.ref.name, "message")]
         notes = []
         if stopped_by == "max_messages":
             notes.append(
@@ -709,8 +840,13 @@ class PreviewCapture:
         media_saved = sum(
             1 for row in media_rows.values() if row["state"] in ("saved", "truncated")
         )
+        named = [
+            message_line(self.ref.name, number, state, reason)
+            for number, state, reason in self.state.checked()
+        ]
         return RunOutput(
             entities=entities,
+            checked=itertools.chain(named, self._unsaved_media(messages, media_rows)),
             stats={
                 "entities": dict(sorted(_kinds(entities).items())),
                 "messages": len(messages),

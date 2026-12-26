@@ -36,6 +36,10 @@ class ChannelRef:
     def feed_url(self) -> str:
         return f"{self.origin}/s/{self.name}"
 
+    def post_url(self, message_id: int) -> str:
+        """The widget of one message: a small page that also says that there is no such one."""
+        return f"{self.origin}/{self.name}/{message_id}?embed=1"
+
     def before_url(self, before: int) -> str:
         return f"{self.feed_url}?before={before}"
 
@@ -115,6 +119,18 @@ def parse_feed(text: str, page_url: str) -> Feed:
     if feed.before is not None and feed.messages and feed.before > feed.messages[0]["id"]:
         feed.before = None  # a link to a newer page is not a way back
     return feed
+
+
+def shows_post(text: str, post: str) -> bool | None:
+    """Whether the widget of ``post`` (``name/id``) shows a message: ``False`` when Telegram says
+    that there is none, ``None`` when the page says neither. A channel that is gone, closed or
+    not shown in a country has another text."""
+    root = parse(text)
+    for node in root.find_all(cls="tgme_widget_message"):
+        if (node.get("data-post") or "").lower() == post.lower():
+            return True
+    error = root.find(cls="tgme_widget_message_error")
+    return False if error is not None and error.text() == "Post not found" else None
 
 
 def _channel_header(root: Node, page_url: str) -> dict[str, Any]:

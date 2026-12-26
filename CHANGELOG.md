@@ -13,14 +13,16 @@ with one version.
 - **What changed at the source** (FR-VER-03, FR-VER-04, FR-VER-05, FR-VER-07, ADR-0049): a new capture
   of a project is compared with the earlier ones, and `maruvan run` says how many objects are new,
   changed, back and, for FTP, S3, Nextcloud, Yandex Disk, Google Drive, MediaWiki, DokuWiki, Confluence,
-  Wiki.js and WordPress, gone. A file or a page is gone only when the capture read the whole list of its
-  folder or wiki, a WordPress record when the site answers a question about it without it; what the
-  project leaves out, a refused download, a folder that cannot be read and a limit do not
+  Wiki.js, WordPress and Telegram, gone. A file or a page is gone only when the capture read the whole
+  list of its folder or wiki, a WordPress record or a Telegram message when the source is asked about it
+  and does not have it; what the project leaves out, a refused download, a folder that cannot be read and a limit do not
   count. The captures say what they checked in
   `coverage.checked` of the manifest (version 1.2) and in `normalized/checked.jsonl.gz`.
 - A WordPress capture is partial, and says so, when the site shows records of an earlier capture that
   its lists did not have (`cms.wordpress.api`, FR-VER-04). wparc stops at an empty page in the middle of a
   list and does not report it, so such captures looked complete.
+- A Telegram capture with your account is partial, and says so, when Telegram shows messages of an earlier
+  capture that its history left out (`telegram.channel.mtproto`, FR-VER-04).
 - Strategies get the objects that earlier captures of the project saw from `ctx.previous` (plugin API 0.3).
 
 ### Fixed

@@ -219,8 +219,40 @@ The manifest names the client, its version, the API layer and the account as
   deferred until my.telegram.org issues API keys again
   ([ADR-0025](../adr/0025-telegram-live-check-after-0-1-0.md), in Russian); its steps are in
   [Telegram check on a real account](../development/telegram-live-check.md).
-- Edits and deletions of old messages are not tracked between incremental runs yet.
+- An `incremental` run does not look at older messages, so it finds no edits and no deletions among
+  them. A run without it does: see [below](#save-the-channel-again).
 - Channels that forbid saving content may refuse to give media.
+
+## Save the channel again
+
+Run the same project again and Maruvan makes a new capture, compares it with the earlier ones and
+says what changed (since 0.5):
+
+```text
+since the last capture: 12 new, 3 changed, 2 gone
+```
+
+That a number is missing does not mean that the message was deleted: the web preview, for example, shows
+an album under one number. So Maruvan asks Telegram about every message that an earlier capture had and
+this one does not have. A message is *gone* when Telegram says that there is none with this number. These
+do not count as deleted:
+
+- messages that this capture did not look at: older than `max_messages`, `date_from` or the start of an
+  `incremental` run. The next full capture asks about them;
+- messages for which Telegram gave no clear answer. The capture warns, and the next one asks again;
+- all of them, when the name of the channel belonged to another channel in an earlier capture.
+
+A file that was not downloaded this time does not make another version of its message.
+
+- **Without an account** each question is a page of its own, with the pause `page_delay`, so one capture asks
+  about at most 200 messages and the next one goes on. The pages are in the WARC files.
+- **With your account** up to 99 messages fit into one request. With `comments: true` Maruvan asks about the
+  comments too. It does not ask in small groups and in dialogs, where every account has its own numbers,
+  and not about the history that a group hides from members who joined later. If Telegram shows a message
+  that its history left out, the capture lacks it and is partial (exit code 3).
+
+See the [history of a project](../reference/storage-and-environment.md#history-of-a-project) for
+the rules.
 
 ## Related
 
