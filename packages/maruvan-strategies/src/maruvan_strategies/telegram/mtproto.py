@@ -20,13 +20,14 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import functools
+import itertools
 import json
 import math
 import mimetypes
 import os
 import re
 import sqlite3
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, ClassVar, TypeVar
@@ -35,8 +36,15 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field, model_validator
 
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import NAME_PATTERN, TELEGRAM, TelegramSession
-from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, UsageError
+from maruvan_core.errors import (
+    AccessDenied,
+    Blocked,
+    MaruvanError,
+    StorageUnavailable,
+    UsageError,
+)
 from maruvan_core.events import utc_now
+from maruvan_core.history import HistoryUnavailable
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import PackageWriter, sha256_file
 from maruvan_core.plugin_api import (
@@ -53,6 +61,22 @@ from maruvan_core.plugin_api import (
 
 from ..formats import TELEGRAM_MTPROTO_FORMATS, extra_schema
 from . import client as port
+from .absent import (
+    GONE,
+    NO_MESSAGE,
+    NOT_LISTED,
+    PRESENT,
+    WITNESSES,
+    Known,
+    NoAnswer,
+    area,
+    ask_by_number,
+    finished_captures,
+    known_messages,
+    message_line,
+    other_chat,
+    unsaved_media,
+)
 from .client import (
     DEFAULT_MEDIA_TYPES,
     INSTALL_TELETHON,
@@ -384,6 +408,9 @@ class State:
         "CREATE TABLE IF NOT EXISTS accounts (key TEXT PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS media (key TEXT PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, data TEXT)",
+        # messages that Telegram told of and that are not saved; a comment has its post
+        "CREATE TABLE IF NOT EXISTS checked (post INTEGER, id INTEGER, state TEXT, reason TEXT,"
+        " PRIMARY KEY (post, id))",
     )
 
     def __init__(self, path: Path) -> None:
@@ -416,6 +443,20 @@ class State:
             "INSERT OR REPLACE INTO media (key, data) VALUES (?, ?)",
             (key, json.dumps(data, ensure_ascii=False)),
         )
+
+    def check(self, message: int, state: str, reason: str, post: int = 0) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO checked (post, id, state, reason) VALUES (?, ?, ?, ?)",
+            (post, message, state, reason),
+        )
+
+    def checked(self) -> list[tuple[int, int, str, str]]:
+        """The messages that are not saved: post (0 for a message of the chat), id, state and
+        reason."""
+        return self.db.execute(
+            "SELECT post, id, state, reason FROM checked AS c WHERE NOT EXISTS "
+            "(SELECT 1 FROM messages WHERE c.post = 0 AND id = c.id) ORDER BY post, id"
+        ).fetchall()
 
     def close(self) -> None:
         self.db.close()
@@ -488,8 +529,10 @@ class MtprotoCapture:
 
     # --- requests and FloodWait --------------------------------------------------------------
 
-    async def call(self, request: Callable[[], Awaitable[T]]) -> T:
-        """One request to Telegram; a FloodWait is waited out and the request repeated."""
+    async def call(self, request: Callable[[], Awaitable[T]], *, optional: bool = False) -> T:
+        """One request to Telegram; a FloodWait is waited out and the request repeated. One
+        longer than ``max_flood_wait`` stops the job, unless the capture can do without the
+        answer (``optional``)."""
         while True:
             async with self.flood_lock:  # another task may be waiting out a FloodWait
                 pass
@@ -497,6 +540,8 @@ class MtprotoCapture:
             try:
                 return await request()
             except RateLimited as exc:
+                if optional and exc.seconds > self.opts.max_flood_wait:
+                    raise
                 await self.flood_wait(exc.seconds)
 
     async def page(self, request: Callable[[], AsyncIterator[RawMessage]]) -> list[RawMessage]:
@@ -566,6 +611,7 @@ class MtprotoCapture:
             else:
                 await self._start(package)
             await self._history(package)
+            await self._absent()
             return self._finish(package)
         finally:
             self.state.close()
@@ -644,12 +690,7 @@ class MtprotoCapture:
 
     def _previous(self) -> tuple[str, int] | None:
         """``(capture_id, newest message id)`` of the latest earlier capture of this chat."""
-        folder = self.ctx.captures_dir
-        if folder is None or not folder.is_dir():
-            return None
-        for path in sorted(folder.iterdir(), reverse=True):
-            if not path.is_dir() or path.name.endswith((".partial", ".abandoned")):
-                continue
+        for path in finished_captures(self.ctx.captures_dir):
             try:
                 manifest = json.loads((path / "maruvan.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -706,8 +747,11 @@ class MtprotoCapture:
             )
             batch = [m for m in batch if m.id > floor and (not cursor or m.id < cursor)]
             if not batch:
+                self.state.put("read_to_end", True)
                 self.state.put("history_done", True)
                 break
+            if not cursor:
+                self.state.put("top", max(m.id for m in batch))
             saved, stop = self._save_batch(batch)
             await self._media_of(package, saved, "message")
             if opts.comments:
@@ -718,6 +762,7 @@ class MtprotoCapture:
                 self.state.put("stopped_by", stop)
             self.state.put("cursor", lowest)
             if done:
+                self.state.put("read_to_end", stop is None)
                 self.state.put("history_done", True)
             total = (self.state.get("chat") or {}).get("total_messages")
             self.ctx.events.progress(
@@ -733,18 +778,23 @@ class MtprotoCapture:
     def _save_batch(self, batch: list[RawMessage]) -> tuple[list[RawMessage], str | None]:
         opts = self.opts
         saved: list[RawMessage] = []
+        stop: str | None = None
         total = self.state.count("messages")
         for message in sorted(batch, key=lambda m: -m.id):  # newest first
             day = message.date.astimezone(dt.UTC).date() if message.date else None
             if opts.date_to and day and day > opts.date_to:
+                self.state.check(message.id, PRESENT, "date_to")
                 continue
-            if opts.date_from and day and day < opts.date_from:
-                return saved, "date_from"
+            if stop is None and opts.date_from and day and day < opts.date_from:
+                stop = "date_from"
             known = self.state.db.execute(
                 "SELECT 1 FROM messages WHERE id = ?", (message.id,)
             ).fetchone()
-            if known is None and opts.max_messages and total >= opts.max_messages:
-                return saved, "max_messages"
+            if stop is None and known is None and opts.max_messages and total >= opts.max_messages:
+                stop = "max_messages"
+            if stop is not None:
+                self.state.check(message.id, PRESENT, stop)
+                continue
             self.state.db.execute(  # a resumed batch replaces what it saved before
                 "INSERT OR REPLACE INTO messages (id, data) VALUES (?, ?)",
                 (message.id, json.dumps(_record(message), ensure_ascii=False)),
@@ -753,7 +803,7 @@ class MtprotoCapture:
             total += known is None
             if self.chat.kind != "channel":
                 self._account(message.sender)
-        return saved, None
+        return saved, stop
 
     def _account(self, peer: Peer | None) -> None:
         """Authors of group messages and comments: ``account`` entities (catalog 1.6)."""
@@ -806,6 +856,117 @@ class MtprotoCapture:
                 return
             if self.opts.batch_delay:
                 await _sleep(self.opts.batch_delay)
+
+    # --- what only the captures before have --------------------------------------------------
+
+    async def _absent(self) -> None:
+        """Ask Telegram about the messages and comments that captures before had and this one
+        does not have. The capture is whole without the answers: when there are none, the next
+        one asks again."""
+        whole = False
+        try:
+            known = await asyncio.to_thread(known_messages, self.ctx.previous, self.chat.prefix)
+            whole = await self._ask(known)
+        except (NoAnswer, HistoryUnavailable) as exc:
+            self.ctx.events.warning(
+                f"it is not known whether the missing messages are deleted: {exc}"
+            )
+        self.state.put("asked", whole)
+
+    async def _ask(self, known: Known) -> bool:
+        """Whether every message and comment that was known is saved or has an answer."""
+        query = "SELECT id FROM messages UNION SELECT id FROM checked WHERE post = 0"
+        here = {row[0] for row in self.state.db.execute(query)}
+        query = "SELECT post, id FROM comments UNION SELECT post, id FROM checked WHERE post > 0"
+        here_too = {(row[0], row[1]) for row in self.state.db.execute(query)}
+        messages = [one for one in known.messages if one not in here]
+        comments = [one for one in known.comments if one not in here_too]
+        if not (messages or comments):
+            return not known.elsewhere
+        if self.chat.kind not in ("channel", "supergroup"):
+            return False  # the numbers there are those of the account, not of the chat
+        chat_doc = self.state.get("chat")
+        group = chat_doc["linked_chat_id"]
+        another, regrouped = await asyncio.to_thread(
+            other_chat, self.ctx.captures_dir, self.chat, group
+        )
+        if another:
+            raise NoAnswer(f"{self.chat.prefix} was another chat in an earlier capture")
+        # only what this run looked at: older messages than those are left to a limit or a floor
+        end = self.state.get("read_to_end")
+        after = int(self.state.get("floor" if end else "cursor") or 0)
+        top = int(self.state.get("top") or 0) if self.opts.date_to else math.inf
+        asked = [one for one in messages if max(after, _hidden(chat_doc["full"])) < one < top]
+        if asked:
+            await self._ask_messages(sorted(asked, reverse=True))
+        whole = not known.elsewhere and len(asked) == len(messages)
+        if not comments:
+            return whole
+        if group is None or regrouped or not self.opts.comments:
+            return False
+        wanted = {comment: post for post, comment in comments if after < post < top}
+        return await self._ask_comments(group, wanted) and whole and len(wanted) == len(comments)
+
+    async def _ask_messages(self, numbers: list[int]) -> None:
+        self.ctx.events.emit(
+            "log",
+            level="info",
+            message=f"asking Telegram about {len(numbers)} messages that the captures before had "
+            "and this one does not have",
+        )
+        newest = self.state.db.execute(
+            "SELECT id FROM messages ORDER BY id DESC LIMIT ?", (WITNESSES,)
+        ).fetchall()
+        done = 0
+        async for gone, there in ask_by_number(
+            functools.partial(self._by_number, self.chat), numbers, [row[0] for row in newest]
+        ):
+            for number in gone:
+                self.state.check(number, GONE, NO_MESSAGE)
+            for message in there:
+                self.state.check(message.id, PRESENT, NOT_LISTED)
+            done += len(gone) + len(there)
+            self.ctx.events.progress("check", done=done, total=len(numbers))
+
+    async def _ask_comments(self, group: int, posts: dict[int, int]) -> bool:
+        """Ask the discussion group about comments, given with their posts."""
+        if not posts:
+            return True
+        chat = await self._question(lambda: self.client.resolve(ChatRef("internal", str(group))))
+        details = await self._question(lambda: self.client.full_info(chat))
+        numbers = sorted((one for one in posts if one > _hidden(details.raw)), reverse=True)
+        witnesses = [details.newest_id] if details.newest_id else []
+        async for gone, there in ask_by_number(
+            functools.partial(self._by_number, chat), numbers, witnesses
+        ):
+            for number in gone:
+                self.state.check(number, GONE, NO_MESSAGE, posts[number])
+            for message in there:
+                self.state.check(message.id, PRESENT, "not_in_the_thread", posts[message.id])
+        return len(numbers) == len(posts)
+
+    async def _by_number(self, chat: ChatInfo, numbers: list[int]) -> list[RawMessage | None]:
+        if self.opts.batch_delay:
+            await _sleep(self.opts.batch_delay)
+        return await self._question(lambda: self.client.get_messages(chat, numbers))
+
+    async def _question(self, request: Callable[[], Awaitable[T]]) -> T:
+        try:
+            return await self.call(request, optional=True)
+        except StorageUnavailable:
+            raise
+        except MaruvanError as exc:  # the connection, a chat that is closed, a long FloodWait
+            raise NoAnswer(str(exc)) from None
+
+    def _checked(self, capture: CaptureReader) -> Iterable[dict[str, Any]]:
+        """What Telegram told of and the capture does not have. The messages are read at once,
+        the state is closed when the runner writes them."""
+        prefix = self.chat.prefix
+        lines = [
+            message_line(prefix, number, state, reason, post=post or None)
+            for post, number, state, reason in self.state.checked()
+        ]
+        return itertools.chain(lines, unsaved_media(capture, prefix))
 
     # --- media -------------------------------------------------------------------------------
 
@@ -911,8 +1072,9 @@ class MtprotoCapture:
         skipped = [row for row in media.values() if row["state"] == "skipped"]
         threads = dict(self.state.db.execute("SELECT post, state FROM threads").fetchall())
         failed_threads = [post for post, state in threads.items() if state == "failed"]
+        not_listed = sum(reason == NOT_LISTED for *_, reason in self.state.checked())
         coverage: dict[str, Any] = {
-            "complete": not (stopped_by or failed or failed_threads),
+            "complete": not (stopped_by or failed or failed_threads or not_listed),
             "chat_id": self.chat.id,
             "chat_kind": self.chat.kind,
             "messages": len(ids),
@@ -930,6 +1092,8 @@ class MtprotoCapture:
             }
         if stopped_by:
             coverage["stopped_by"] = stopped_by
+        kinds = ["message", "comment"] if self.opts.comments else ["message"]
+        coverage["checked"] = [] if self.state.get("asked") else [area(self.chat.prefix, *kinds)]
         notes = []
         if stopped_by == "max_messages":
             notes.append(
@@ -941,6 +1105,8 @@ class MtprotoCapture:
             )
         if failed_threads:
             notes.append(f"comments of {len(failed_threads)} posts failed to load")
+        if not_listed:
+            notes.append(f"{not_listed} messages that Telegram has are not in its history")
         too_large = sum(1 for row in skipped if row.get("reason") == "max_media_bytes")
         if too_large:
             notes.append(f"{too_large} media files are larger than max_media_bytes and skipped")
@@ -953,17 +1119,17 @@ class MtprotoCapture:
             "accounts": self.state.count("accounts"),
             "media": len(saved_media),
             "bytes": self.bytes or sum(int(row.get("size") or 0) for row in saved_media),
-            "errors": len(failed) + len(failed_threads),
+            "errors": len(failed) + len(failed_threads) + not_listed,
             "telegram_requests": self.calls,
             "flood_waits": self.flood_waits,
             "flood_wait_seconds": round(self.waited),
         }
         self.session.update_info(dc=info.dc)
+        capture = CaptureReader.running(self.ctx, self.chat.url or "")
         return RunOutput(
             # read by the runner from the raw files above, after `run` has returned
-            entities=MtprotoNormalizer().normalize(
-                CaptureReader.running(self.ctx, self.chat.url or "")
-            ),
+            entities=MtprotoNormalizer().normalize(capture),
+            checked=self._checked(capture),
             stats=stats,
             coverage=coverage,
             status="complete" if coverage["complete"] else "partial",
@@ -1039,6 +1205,12 @@ class MtprotoCapture:
             "media": len(saved_media),
         }
         return {kind: n for kind, n in sorted(counts.items()) if n}
+
+
+def _hidden(full: dict[str, Any]) -> int:
+    """The newest message that the chat hides from the account: the history of a supergroup may
+    begin where the account joined. Telegram says of those before that there is none."""
+    return int(full.get("available_min_id") or 0)
 
 
 def _suffix(kind: str, name: str | None, mime: str | None) -> str:

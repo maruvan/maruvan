@@ -305,7 +305,8 @@ return RunOutput(
   saying so, claim no area and ask the source about each known object that you did not find.
   `ctx.previous.known()` gives them: those that your strategy saw at this address with no more
   rights than now. Read it in a thread (`asyncio.to_thread`), because it may compare earlier captures
-  first, and go on without it when it raises `HistoryUnavailable`. `cms.wordpress.api` works this way.
+  first, and go on without it when it raises `HistoryUnavailable`. `cms.wordpress.api` and `telegram.*`
+  work this way.
 - `coverage["checked"]` may be an empty list: no area was read as a whole, but `checked` names all that is
   known and was not saved. Set it to `None` when some of that has no line; the lines still count.
 - `checked` may be a generator. When a line or an area is wrong, the run warns and the capture
