@@ -11,6 +11,10 @@ Up to 1.0.9 wparc never leaves a route that gives the same list for every page a
 count its pages, such as ``/pll/v1/languages`` of the plugin Polylang: ``find_endless``
 notices it while wparc runs. 1.0.10 ends such a route by itself.
 
+Up to 1.0.10 wparc leaves a route at the first empty page and does not say so, although the
+site counts more pages: WordPress gives an empty page when the visitor may read none of its
+records. ``RouteLog.cut_short`` finds such routes by the pages that wparc names in its log.
+
 A login goes to wparc through a netrc file in a private temporary folder outside the
 capture (the ``NETRC`` variable, read by requests): never in the arguments, which other
 users of the computer can see, and never in a file of the package (FR-AUTH-04). Without a
@@ -229,11 +233,25 @@ class RouteLog:
     total: int | None = None
     started: list[str] = field(default_factory=list)
     closed: dict[str, int] = field(default_factory=dict)
-    """Routes that answered 401 or 403: not public, skipped (catalog 1.3)."""
+    """Routes that answered 401 or 403: not public, skipped (catalog 1.3). One that gave a
+    page before is public, and such an answer is a failure."""
     failed: dict[str, str] = field(default_factory=dict)
     downloads: dict[str, int] = field(default_factory=dict)
+    pages: dict[str, tuple[int, int]] = field(default_factory=dict)
+    """The last page read and the page count of every route that has one."""
     uncounted: asyncio.Queue[tuple[str, int]] = field(default_factory=asyncio.Queue)
     """``(route, page)`` of the routes without a page count that may never end."""
+
+    @property
+    def cut_short(self) -> dict[str, tuple[int, int]]:
+        """The routes that wparc left before their last page without an error, with the last
+        page read and the page count: the records after it are lost. A last page that is empty
+        loses nothing."""
+        return {
+            route: (last, count)
+            for route, (last, count) in self.pages.items()
+            if last < count and route not in self.failed
+        }
 
     def handler(self, ctx: JobContext) -> Callable[[str, str], None]:
         def on_line(stream: str, line: str) -> None:
@@ -258,7 +276,9 @@ class RouteLog:
         elif page := _PAGE.match(message):
             number, pages, route = int(page[1]), page[2], page[3]
             self.progress(ctx, route, number)
-            if pages is None and number in (SUSPECT_PAGE, MAX_UNCOUNTED_PAGES):
+            if pages is not None:
+                self.pages[route] = (number, int(pages))
+            elif number in (SUSPECT_PAGE, MAX_UNCOUNTED_PAGES):
                 self.uncounted.put_nowait((route, number))
         elif level in ("ERROR", "CRITICAL"):
             self.error(ctx, message)
@@ -288,7 +308,7 @@ class RouteLog:
         status = _status(message)
         if route is None:
             return
-        if status in (401, 403):
+        if status in (401, 403) and route not in self.pages:
             self.closed[route] = status
             ctx.events.emit(
                 "log", level="info", message=f"wparc: {route} is not public (HTTP {status})"

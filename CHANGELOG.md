@@ -28,6 +28,12 @@ with one version.
 - wparc 1.0.9 is no longer accepted: it ignores the login of a project and sends a wrong one, so a
   WordPress capture with `app_password` was one without it. `maruvan run` stops with exit code 4
   and says how to install 1.0.10, which `maruvan tools install wparc` gives.
+- **A WordPress capture that lost the end of a list no longer looks complete** (`cms.wordpress.api`).
+  wparc stops at an empty page, which WordPress gives when a visitor may read none of its records, and does
+  not say that more pages follow. Such a capture, also the first one of a project, is now partial (exit
+  code 3) and names the route and the page; `coverage.skipped` has the reason `route_cut_short`.
+- A route of a WordPress site that answers 401 or 403 after its first page counts as failed, and the
+  capture is partial. It was reported as not public, in a complete capture without its records.
 
 ## [0.4.1] - 2026-12-25
 

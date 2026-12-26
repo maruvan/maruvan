@@ -26,7 +26,7 @@ import json
 import mimetypes
 import os
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -471,6 +471,9 @@ class WordpressCapture:
         result = await self._run_dump(args, routes)
         if not result.ok:
             raise self._failure(result, "dump")
+        cut_short = routes.cut_short
+        if cut_short:
+            self.ctx.events.warning(f"wparc stopped before the last page of {_pages(cut_short)}")
         self.state.finish(
             "dump",
             routes={
@@ -478,6 +481,7 @@ class WordpressCapture:
                 "dumped": len(routes.started),
                 "closed": routes.closed,
                 "failed": routes.failed,
+                "cut_short": cut_short,
             },
         )
 
@@ -570,6 +574,7 @@ class WordpressCapture:
         routes: dict[str, Any] = self.state.data.get("routes") or {}
         closed: dict[str, int] = routes.get("closed") or {}
         failed: dict[str, str] = routes.get("failed") or {}
+        cut_short: dict[str, Sequence[int]] = routes.get("cut_short") or {}
         missing = int(media.get("missing", 0))
         absent: dict[str, Any] = self.state.data.get("absent") or {}
         lines: list[dict[str, str]] = absent.get("lines") or []
@@ -581,6 +586,10 @@ class WordpressCapture:
             skipped.append(
                 {"reason": "route_failed", "count": len(failed), "routes": sorted(failed)}
             )
+        if cut_short:
+            skipped.append(
+                {"reason": "route_cut_short", "count": len(cut_short), "routes": sorted(cut_short)}
+            )
         if missing:
             skipped.append({"reason": "media_not_saved", "count": missing})
         if not_listed:
@@ -588,7 +597,7 @@ class WordpressCapture:
         for key in ("skipped_media_types", "skipped_unsafe_url"):
             if media.get(key):
                 skipped.append({"reason": key.removeprefix("skipped_"), "count": media[key]})
-        complete = not failed and not missing and not not_listed
+        complete = not (failed or cut_short or missing or not_listed)
         records = WordPressEntities(CaptureReader.running(self.ctx, self.site.url), self.site)
         counts: dict[str, int] = records.counts  # filled while the runner writes entities
         stats: dict[str, Any] = {
@@ -597,11 +606,13 @@ class WordpressCapture:
             "routes_not_public": len(closed),
             "media_files": media.get("saved", 0),
             "bytes": media.get("bytes", 0),
-            "errors": len(failed) + missing + not_listed,
+            "errors": len(failed) + len(cut_short) + missing + not_listed,
         }
         problems = []
         if failed:
             problems.append(f"{len(failed)} API routes failed")
+        if cut_short:
+            problems.append(f"wparc stopped before the last page of {_pages(cut_short)}")
         if missing:
             problems.append(f"{missing} of {media.get('selected', 0)} media files were not saved")
         if not_listed:
@@ -625,6 +636,13 @@ class WordpressCapture:
             robots_policy=None,
             environment=environment,
         )
+
+
+def _pages(cut_short: Mapping[str, Sequence[int]]) -> str:
+    """``/wp/v2/media (page 2 of 5)`` for every route that was cut short."""
+    return ", ".join(
+        f"{route} (page {last} of {count})" for route, (last, count) in sorted(cut_short.items())
+    )
 
 
 def _drop_newest(folder: Path, count: int) -> None:
