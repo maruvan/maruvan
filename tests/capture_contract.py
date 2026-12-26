@@ -13,6 +13,7 @@ import gzip
 import json
 import shutil
 import tempfile
+from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -70,7 +71,8 @@ def check_capture(capture: Path) -> None:
     produces = _builtin_produces()[strategy_id]
     assert produces is not None, f"{strategy_id} does not declare produces"
     entity_schema = maruvan_schemas.load("entity")["$id"]
-    allowed = {entity_schema} | {f.schema for f in produces.formats}
+    checked_schema = maruvan_schemas.load("checked")["$id"]
+    allowed = {entity_schema, checked_schema} | {f.schema for f in produces.formats}
     normalized = None
     for artifact in manifest["artifacts"]:
         schema = artifact.get("schema")
@@ -83,7 +85,9 @@ def check_capture(capture: Path) -> None:
         )
         if declared is not None:
             assert schema == declared, f"{strategy_id}: {artifact['path']} lacks {declared}"
-        if artifact["role"] == "normalized":
+        if schema == checked_schema:
+            check_lines(capture / artifact["path"], produces.kinds)
+        elif artifact["role"] == "normalized":
             normalized = artifact
     check_normalizer(capture, strategy_id)
     if normalized is None:
@@ -103,6 +107,15 @@ def check_capture(capture: Path) -> None:
             if produces.extra_schema is not None and entity.get("extra") is not None:
                 _extra_validator(produces.extra_schema, kind).validate(entity["extra"])
     check_contents(capture, normalized["path"])
+
+
+def check_lines(path: Path, kinds: Iterable[str]) -> None:
+    """What the capture checked and did not save is of the kinds it saves (ADR-0049)."""
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        for text in fh:
+            line = json.loads(text)
+            _validator("checked").validate(line)
+            assert line["kind"] in kinds, f"{path}: undeclared kind {line['kind']!r}"
 
 
 def check_contents(capture: Path, entities: str) -> None:

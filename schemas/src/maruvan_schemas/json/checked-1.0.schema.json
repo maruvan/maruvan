@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:checked:1.0",
+  "title": "Maruvan checked object",
+  "description": "One line of data/normalized/checked.jsonl.gz: an object that the source named or answered about and that the capture did not save (FR-VER-04, ADR-0049). An answer that proves nothing, such as 403, 500 or a timeout, has no line.",
+  "type": "object",
+  "required": ["kind", "native_id", "state"],
+  "properties": {
+    "kind": { "type": "string", "enum": ["page", "post", "message", "comment", "media", "file", "folder", "account", "channel", "video", "playlist", "taxonomy"] },
+    "native_id": { "type": "string", "minLength": 1, "description": "The native_id its entity has, or would have." },
+    "state": {
+      "type": "string",
+      "enum": ["same", "present", "gone"],
+      "description": "same: the source confirmed that the object did not change, its content is in an earlier capture. present: it is there and was not saved, reason says why. gone: the source answered that there is no such object (404, 410, an empty message of Telegram)."
+    },
+    "reason": { "type": "string", "description": "Why a present object was not saved, such as max_file_bytes, or what the source answered." }
+  },
+  "additionalProperties": true
+}

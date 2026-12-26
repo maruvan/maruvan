@@ -1,5 +1,5 @@
 {
-  "maruvan_manifest_version": "1.1",
+  "maruvan_manifest_version": "1.2",
   "capture_id": "cap_01JDX0A1B2C3D4E5F6G7H8J9KM",
   "project": {
     "id": "prj_01JDW8Z3K4Q9M2V7N5T6R1Y0XB",
@@ -19,8 +19,9 @@
   "finished_at": "2026-11-27T12:31:40Z",
   "status": "complete",
   "parent_capture_id": null,
+  "mode": "full",
   "stats": {"entities": {"post": 1240, "page": 80}, "requests": 9812, "bytes": 8123456789, "errors": 12},
-  "coverage": {"complete": true, "skipped": [{"reason": "max_media_bytes", "count": 9}]},
+  "coverage": {"complete": true, "skipped": [{"reason": "max_media_bytes", "count": 9}], "checked": [{"kinds": ["post", "page"], "by": "listing"}]},
   "environment": {"os": "macOS 15.1", "proxy": "none", "robots_policy": "pages", "tls_verify": true, "masked_headers": ["Authorization", "Cookie"]},
   "artifacts": [
     {"path": "data/web/archive/maruvan-20261127100005-00000.warc.gz", "role": "warc", "bytes": 1073741824, "sha256": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"},

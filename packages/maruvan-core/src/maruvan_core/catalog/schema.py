@@ -97,6 +97,8 @@ captures = Table(
     Column("bytes", Integer),
     Column("package_path", Text, nullable=False),
     Column("manifest_sha256", String),
+    # counts of the history of the project (ADR-0049); None when they are not known
+    Column("changes_json", JSON),
     Index("ix_captures_project_id", "project_id"),
 )
 

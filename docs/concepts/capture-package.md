@@ -49,8 +49,10 @@ records:
 - software: Maruvan, Python, the strategy package and libraries, the browser and the
   external tools that ran, with their versions;
 - `started_at`, `finished_at` and `status`;
-- `stats` (requests, bytes, entities) and `coverage` (what was saved completely and why a
-  capture stopped early);
+- `mode` (since 0.5): `full`, or `incremental` when what did not change since
+  `parent_capture_id` is not in the capture;
+- `stats` (requests, bytes, entities) and `coverage` (what was saved completely, why a
+  capture stopped early and, since 0.5, [what was checked](#what-a-capture-checked));
 - the environment: OS, whether a proxy was used, User-Agent, `robots.txt` policy (`n/a`
   for strategies where it does not apply), TLS verification, masked headers, host
   overrides and client certificate bindings when used;
@@ -90,7 +92,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `raw/takeout/` | `files.jsonl`: the archive and the original path of every imported file | `import.google.takeout` |
 | `raw/mail/` | `folders.jsonl` and `messages.jsonl`: where each folder and message was in the source | `import.mail` |
 | `logs/` | `maruvan.jsonl`, the job log: the events of the runs, secrets masked; strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | every capture (`maruvan.jsonl`); `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, strategies that run external tools |
-| `normalized/` | `entities.jsonl.gz`: normalized entities | all strategies that produce entities |
+| `normalized/` | `entities.jsonl.gz`: normalized entities; `checked.jsonl.gz` (since 0.5): [what the capture checked and did not save](#what-a-capture-checked) | all strategies that produce entities; `checked.jsonl.gz`: strategies that report it |
 
 What each strategy saves, in detail: [guides](../guides/README.md).
 
@@ -129,6 +131,32 @@ are kept in the storage, outside the package, under the same ids.
 `kind` and the common fields are the same for every strategy. Fields that only one platform
 has, such as the subscribers of a Telegram channel or the `From` header of a message, are in
 `extra`; their schema depends on the strategy (see below).
+
+### What a capture checked
+
+Since 0.5 (manifest version 1.2) a capture can say what it checked at the source besides what
+it saved. Without that, "not checked" cannot be told from "deleted". The built-in strategies do
+not report it yet: **Planned (0.5)**. There are two parts:
+
+- `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
+  answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did
+  not change, `present`: it is there but was not saved, `gone`: the source says it does not
+  exist) and `reason`; see the
+  [`checked` schema](../../schemas/src/maruvan_schemas/json/checked-1.0.schema.json);
+- `coverage.checked` in `maruvan.json` has the areas that were looked through as a whole: a
+  list that was read to its end (`by: listing`, apart from the branches in `except`), or a range
+  of numbers (`by: range`).
+
+```json
+"checked": [
+  {"kinds": ["file", "folder"], "of": "public/", "by": "listing", "except": ["public/data/2023/"]},
+  {"kinds": ["message"], "of": "examplechannel", "by": "range", "from": 4611, "to": 4711}
+]
+```
+
+These are observations. The package does not say that an object is new, changed or deleted:
+Maruvan finds it by comparing the captures of a project and keeps it in the
+[history of the project](../reference/storage-and-environment.md#history-of-a-project).
 
 ## Schemas of the data
 

@@ -20,7 +20,7 @@ import threading
 import time
 import traceback
 import webbrowser
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -52,6 +52,8 @@ from maruvan_core.catalog import (
     list_annotations,
     list_jobs,
     rebuild,
+    rebuild_changes,
+    record_changes,
     rename_project_jobs,
     request_cancel,
     request_pause,
@@ -122,6 +124,7 @@ from maruvan_core.export import (
     output_size,
     personal_data_warnings,
 )
+from maruvan_core.history import forget_history
 from maruvan_core.integrity import (
     MAX_AGE_DAYS,
     DueCheck,
@@ -596,6 +599,8 @@ def _print_run(path: Path, result: RunResult, level: int, seconds: float) -> Non
         typer.echo(result.message, err=True)
     if result.manifest is not None and level >= NORMAL:
         typer.echo(_summary(result.manifest, seconds), err=True)
+    if result.changes is not None and level >= NORMAL:
+        typer.echo(_changes_line(result.changes), err=True)
     if result.capture_dir is not None:
         typer.echo(f"saved: {result.capture_dir}")
     elif result.exit_code == 0 and result.job_id and result.plan is None:
@@ -618,6 +623,18 @@ def _summary(manifest: dict[str, Any], seconds: float) -> str:
         parts.append(f"{stats['errors']} errors")
     detail = ", ".join(parts)
     return f"{manifest.get('status', 'done')}: {detail} in {human_duration(seconds)}"
+
+
+def _changes_line(changes: dict[str, int]) -> str:
+    """One line about what differs from the captures before (FR-VER-02)."""
+    parts = [f"{count} {name}" for name, count in changes.items() if count and name != "missing"]
+    line = f"since the last capture: {', '.join(parts) or 'no changes'}"
+    if changes["missing"]:
+        line += (
+            f"; {changes['missing']} not found, which is too many at once to call them gone: "
+            "the next capture confirms it or not"
+        )
+    return line
 
 
 @app.command("detect")
@@ -1057,6 +1074,7 @@ def captures_delete(
     """
     root = Storage(_root(storage, json_output))
     trashed: list[TrashItem] = []
+    changed: dict[Path, None] = {}
     try:
         for ref in captures:
             as_path = Path(ref)
@@ -1071,10 +1089,14 @@ def captures_delete(
                 )
             item = trash_capture(root, capture_dir)
             trashed.append(item)
-            _sync_catalog(root.root, project_dir=Path(capture_dir).resolve().parent.parent)
+            project_dir = Path(capture_dir).resolve().parent.parent
+            _sync_catalog(root.root, project_dir=project_dir)
+            changed[project_dir] = None
     except MaruvanError as exc:
         _report_trashed(trashed, json_output)
         raise _fail(exc, json_output) from None
+    finally:
+        _compare(root.root, changed, json_output)
     _report_trashed(trashed, json_output, final=True)
 
 
@@ -1162,10 +1184,38 @@ def _sync_catalog(
             _tell_recovery(catalog)
             if forget is not None:
                 forget_project(catalog, forget)
+                forget_history(root, forget)
             if project_dir is not None and (project_dir / "project.yaml").is_file():
                 sync_project(catalog, root, project_dir)
     except Exception as exc:  # the catalog never blocks the trash (ADR-0032)
         typer.echo(f"warning: the catalog was not updated: {exc}; run `maruvan reindex`", err=True)
+
+
+def _compare(root: Path, project_dirs: Collection[Path], json_output: bool) -> None:
+    """Find again what changed between the captures of these projects, after some of them came,
+    left or got other entities (ADR-0049). One time for each project, as it reads them all; what
+    fails, or is stopped with Ctrl+C, is done by the next run."""
+    if not project_dirs:
+        return
+    console = Console(verbosity=QUIET if json_output else OUTPUT.level())
+    problem = None
+    try:
+        with Catalog.open(root) as catalog:
+            for project_dir in project_dirs:
+                if (project_dir / "project.yaml").is_file():
+                    record_changes(catalog, root, project_dir, progress=console)
+    except KeyboardInterrupt:
+        problem = "stopped"
+    except Exception as exc:
+        problem = str(exc)
+    finally:
+        console.close()
+    if problem is not None:
+        typer.echo(
+            f"warning: the captures were not compared again: {problem}; the next run of the "
+            "project does it, or `maruvan reindex`",
+            err=True,
+        )
 
 
 @trash_app.command("list")
@@ -1204,12 +1254,14 @@ def trash_restore(
     6; a capture needs its project in the storage."""
     root = Storage(_root(storage, json_output))
     restored: list[dict[str, Any]] = []
+    changed: dict[Path, None] = {}
     try:
         for item in find_items(root, items):
             target = restore(root, item)
             restored.append({**item.to_dict(), "path": str(target)})
             project_dir = target if item.kind == "project" else target.parent.parent
             _sync_catalog(root.root, project_dir=project_dir)
+            changed[project_dir] = None
             if not json_output:
                 typer.echo(f"restored: {target}")
     except MaruvanError as exc:
@@ -1219,6 +1271,8 @@ def trash_restore(
             )
             raise typer.Exit(int(exc.exit_code)) from None
         raise _fail(exc, json_output) from None
+    finally:
+        _compare(root.root, changed, json_output)
     if json_output:
         _print_json({"exit_code": 0, "restored": restored})
 
@@ -2220,18 +2274,21 @@ def reindex_command(
     The catalog lists projects and captures again from the project files and packages; its
     history of jobs and the annotations stay. Every search brings the index up to date by
     itself; rebuild both when they seem wrong or after captures were changed by hand. All
-    documents that no search has read yet are read, which may take long. The
+    documents that no search has read yet are read, which may take long. The versions and
+    deletions of every project are found again from all its captures. The
     captures are not changed. Exit code 3 when some projects or captures could not be read,
     6 when another process is updating the index.
     """
     root = _root(storage, json_output)
     catalog_document: dict[str, Any] | None = None
-    if not search_only:
-        with _catalog(storage, json_output) as catalog:
-            catalog_document = rebuild(catalog, root)
+    history_document: dict[str, Any] | None = None
     level = OUTPUT.level()
     console = Console(verbosity=QUIET if json_output and level <= NORMAL else level)
     try:
+        if not search_only:
+            with _catalog(storage, json_output) as catalog:
+                catalog_document = rebuild(catalog, root)
+                history_document = rebuild_changes(catalog, root, progress=console)
         document = reindex_storage(Storage(root), progress=console)
     except MaruvanError as exc:
         console.close()
@@ -2240,9 +2297,9 @@ def reindex_command(
         console.close()  # also on Ctrl+C: the old index stays, and so must not the line
     index = document["search"]
     if catalog_document is not None:
-        document = {"catalog": catalog_document, **document}
+        document = {"catalog": catalog_document, "history": history_document, **document}
     # one transaction: another process cannot take the index midway, so no `busy` here
-    failed = bool(index["errors"]) or bool(catalog_document and catalog_document["errors"])
+    failed = any(one and one["errors"] for one in (index, catalog_document, history_document))
     code = ExitCode.PARTIAL if failed else ExitCode.OK
     document = {"exit_code": int(code), **document}
     if json_output:
@@ -2257,6 +2314,10 @@ def reindex_command(
                 f"catalog: {catalog_document['projects']} projects, "
                 f"{catalog_document['captures']} captures ({catalog_document['path']})"
             )
+        if history_document is not None:
+            for error in history_document["errors"]:
+                typer.echo(f"warning: not compared: {error['path']}: {error['error']}", err=True)
+            typer.echo(f"history: {history_document['captures']} captures compared")
         for error in index["errors"]:
             typer.echo(f"warning: not indexed: {error['capture']}: {error['error']}", err=True)
         typer.echo(
@@ -2694,6 +2755,7 @@ def import_command(
     def say(line: str) -> None:
         typer.echo(line, err=True)
 
+    changed: dict[Path, None] = {}
     sources: list[Path] = []
     for path in paths:
         try:
@@ -2709,6 +2771,7 @@ def import_command(
         items.append({**done.to_dict(), "exit_code": 0})
         if not done.present:
             _sync_catalog(root.root, project_dir=done.directory.parent.parent)
+            changed[done.directory.parent.parent] = None
         if json_output:
             continue
         where = f"{done.collection}/{done.project_name}"
@@ -2719,6 +2782,7 @@ def import_command(
             typer.echo(f"imported into {where}{new}: {done.capture_id}, {human_bytes(done.bytes)}")
         for warning in done.warnings:
             typer.echo(f"warning: {warning}", err=True)
+    _compare(root.root, changed, json_output)
     code = combine(item["exit_code"] for item in items)
     if json_output:
         _print_json({"exit_code": code, "storage": str(root.root), "packages": items})
@@ -2960,6 +3024,11 @@ def normalize_command(
                 _print_normalized(result, dry_run)
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
+    finally:
+        rebuilt = [result.capture for result in results if result.status == "rebuilt"]
+        if rebuilt and not dry_run:
+            projects = dict.fromkeys(capture.resolve().parents[1] for capture in rebuilt)
+            _compare(root.root, projects, json_output)
     unsupported = sum(result.status == "unsupported" for result in results)
     if json_output:
         _print_json({"dry_run": dry_run, "captures": [result.to_dict() for result in results]})

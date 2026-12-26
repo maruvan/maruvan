@@ -11,9 +11,9 @@
 Эта страница разбирает API плагинов на примере настоящей стратегии `file.http`
 (`packages/maruvan-strategies/src/maruvan_strategies/file_http.py`).
 
-> У API плагинов версия `0.2` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). Он изменится
+> У API плагинов версия `0.3` (`maruvan_core.plugin_api.PLUGIN_API_VERSION`). Он изменится
 > до 1.0. Укажите в `plugin_api` версию, для которой написан ваш плагин: Maruvan загружает
-> плагины для версий от `0.1` (`OLDEST_PLUGIN_API`) до `0.2` и отключает остальные
+> плагины для версий от `0.1` (`OLDEST_PLUGIN_API`) до `0.3` и отключает остальные
 > с причиной, которую показывает `maruvan plugins list` (FR-PLG-02). Закрепите версию
 > `maruvan-core` в стороннем плагине и будьте готовы следовать за изменениями.
 
@@ -62,7 +62,7 @@ class FileHttp:
     capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
-    plugin_api: ClassVar[str] = "0.2"
+    plugin_api: ClassVar[str] = "0.3"
     permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:client_cert"})
     produces: ClassVar[Produces] = Produces(
         kinds=frozenset({"file"}),
@@ -95,7 +95,7 @@ class FileHttp:
 | `experimental` | `True`, если параметры или результат ещё могут измениться |
 | `requires` | Жёсткие зависимости: `browser` (Playwright и браузер, как у `web.page.browser`) или `tool:NAME` (внешний инструмент). Без обязательного инструмента стратегия показывается в `describe` как недоступная, а `maruvan run` отказывается её запускать с кодом выхода 4 |
 | `optional_requires` | Необязательный атрибут, не входит в протокол `Strategy`: инструменты, которые используются, если они установлены, например `("tool:readpst",)` у `import.mail` |
-| `plugin_api` | Версия API плагинов, для которой написана стратегия, например `"0.2"`. Без него стратегия считается написанной для `0.1` (FR-PLG-02) |
+| `plugin_api` | Версия API плагинов, для которой написана стратегия, например `"0.3"`. Без него стратегия считается написанной для `0.1` (FR-PLG-02) |
 | `permissions` | Что делает стратегия: `network`, `browser`, `docker` и `credentials:KIND` для каждого вида учётных данных, которыми она пользуется (`browser_profile`, `client_cert`, `cookies`, `app_password`, `api_key`, `telegram`). Проект, который перечисляет учётные данные необъявленного вида, отклоняется, и `ctx.credentials` тоже их не выдаёт (FR-PLG-04). Без атрибута — только `network`. Импорт без сети объявляет `frozenset()` (FR-PLG-03) |
 | `adjustable_options` | Необязательный, для стратегии с возможностью `resumable`: имена параметров, новое значение которых принимает прерванный снимок при продолжении, например лимиты объёма (FR-JOB-17). При изменении любого другого параметра следующий запуск оставляет прерванный снимок как `.abandoned` и начинает новый. Объявляйте только параметры, которые стратегия читает заново в каждом запуске и которые не меняют уже сохранённое; их перечисляют `describe` и справочник стратегий |
 | `produces` | Что пишет стратегия (ниже). Необязателен в протоколе, обязателен для встроенных стратегий |
@@ -246,7 +246,9 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 |---|---|
 | `entities` | Нормализованные сущности. Список или генератор, если их слишком много, чтобы держать в памяти: раннер пишет их в `data/normalized/entities.jsonl.gz` по мере поступления |
 | `stats` | Счётчики для манифеста. `requests` прибавляется к числу запросов HTTP — для протоколов, которых сессия не видит (команды FTP) |
-| `coverage` | Что сохранено и что нет; по умолчанию `{"complete": True}`. Сюда кладите `stopped_by` и похожие факты |
+| `coverage` | Что сохранено и что нет; по умолчанию `{"complete": True}`. Сюда кладите `stopped_by` и похожие факты, а также [проверенные области](#что-стратегия-проверила) |
+| `checked` | Объекты, которые источник назвал, а стратегия не сохранила, списком или генератором; см. [ниже](#что-стратегия-проверила). `None` — стратегия об этом не сообщает |
+| `parent_capture_id`, `mode` | Для снимка, который продолжает более ранний: его идентификатор и `incremental`, если того, что не изменилось, в снимке нет |
 | `status` | `complete` или `partial`. Частичный снимок завершается с кодом 3 |
 | `exit_code`, `message` | Особый код выхода и сообщение, например `ExitCode.INVALID`, когда `file.http` находит несовпадение sha256 |
 | `robots_policy` | Применённая политика `robots.txt` или `None`, если она неприменима (записывается как `n/a`) |
@@ -265,6 +267,42 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 файлов читают его оттуда, если `kind` — `file`, `raw_ref` называет файл WARC и запись (`offset:N` или
 `WARC-Record-ID`), а `content_hash` — это `sha256:` и SHA-256 записанного тела.
 
+### Что стратегия проверила
+
+С API плагинов `0.3` стратегия может сказать, что она проверила, кроме того, что сохранила. Без этого
+Maruvan показывает новое и изменённое, но никогда не показывает удалённое (FR-VER-05,
+[ADR-0049](../../adr/0049-versions-and-deletions.md)). Стратегия сообщает только то, что видела;
+выводы делает ядро, сравнивая снимки проекта.
+
+```python
+return RunOutput(
+    entities=entities,
+    checked=[
+        {"kind": "file", "native_id": "pub/big.iso", "state": "present", "reason": "max_file_bytes"},
+        {"kind": "file", "native_id": "pub/old.txt", "state": "gone", "reason": "404"},
+    ],
+    coverage={
+        "complete": True,
+        "checked": [
+            {"kinds": ["file", "folder"], "of": "pub/", "by": "listing", "except": ["pub/private/"]}
+        ],
+    },
+)
+```
+
+- Дайте строку `checked` для каждого объекта, который источник назвал, а вы не сохранили: `present`, если
+  он есть, `same`, если источник подтвердил, что он не изменился, `gone`, если источник ответил, что
+  его нет (`404`, `410`). Ответ, который ничего не доказывает, такой как `403`, `500` или таймаут,
+  строки не получает.
+- Назовите область в `coverage["checked"]`, только если прочитали её до конца. Известный объект
+  этих видов, которого нет ни среди сущностей, ни в `checked`, считается удалённым. Ветви, которые
+  прочитать не удалось, перечислите в `except`; список, который оборвал лимит, не называйте вовсе.
+- `of` — `native_id` корня; объекты под ним находятся по `parent_id` или по началу `native_id`, если
+  корень кончается на `/`. Без `of` область — весь адрес проекта. У `by: range` есть `from` и `to`,
+  а объект N называется `of/N`.
+- `checked` может быть генератором. Если строка или область неверна, запуск предупреждает, а снимок
+  не показывает удалений.
+
 ## Нормализатор
 
 Нормализатор строит сущности законченного снимка заново из его исходных файлов для
@@ -275,7 +313,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 class ExampleNormalizer:
     id = "example.forum"
     version = "1.0"
-    plugin_api = "0.2"
+    plugin_api = "0.3"
     handles = frozenset({"example.forum"})  # ids of the strategies whose captures it reads
 
     def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:

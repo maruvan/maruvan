@@ -73,6 +73,18 @@ not build one of a later release, and do not start GUI work, unless asked.
   `._NAME` files of macOS on ExFAT, `delete_tree` deletes such trees. Tests in
   `tests/test_storage_location.py`; `MARUVAN_CONFIG` names a temporary settings file in all
   tests.
+  `history.py` (ADR-0049): what is new, changed, gone, returned and missing in every capture of a
+  project, in `<storage>/history/<project_id>.sqlite` (in the user cache for a read-only storage),
+  found by comparing the captures; a package has only observations. `open_history` brings it up to
+  date: a capture after the last one is added, any other change builds it again. `revision_of` says
+  what a version is, `_find_lost` what is gone, `_judge_lost` holds a mass disappearance back until
+  the next capture. A change of a rule or a table raises its `SCHEMA_VERSION`. `checked.py` has the
+  observations beside the entities: the lines of `RunOutput.checked` (`checked.jsonl.gz`) and the
+  areas of `coverage.checked`. No built-in strategy reports them yet, so real captures show no
+  deletions. `record_changes` of `catalog/index.py` writes the counts into `captures.changes_json`;
+  the runner calls it after the job is finished, the commands that move captures once for each
+  project (`_compare` of the CLI). Tests in `tests/test_history.py` (the rules, with
+  `tests/history_fixture.py`) and `tests/test_history_run.py`.
   `languages.py` (ADR-0048): the five languages of the interface and that of a locale. A text of the
   core or a strategy is written in en and ru where it is used; hy, fr and de are in
   `locales/<language>.json` by the English text, a text with a value as a template. A changed or new

@@ -29,8 +29,9 @@ from pydantic import BaseModel
 import maruvan_schemas
 
 from . import USER_AGENT, __version__
-from .catalog import Catalog, JobRecorder, enqueue, record_run
+from .catalog import Catalog, JobRecorder, enqueue, record_changes, record_run
 from .catalog.jobs import CANCELLED_EXIT
+from .checked import CHECKED, read_area, write_checked
 from .context import JobContext
 from .credentials import KINDS, REF_RE, Credentials, CredentialStore, parse_ref
 from .detect import detect
@@ -78,8 +79,9 @@ from .trash import trash_capture
 from .units import parse_duration
 from .warc import MASK, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
-MANIFEST_VERSION = "1.1"
-"""``maruvan_manifest_version``: 1.1 adds ``schema`` and ``extra_schema`` of artifacts."""
+MANIFEST_VERSION = "1.2"
+"""``maruvan_manifest_version``: 1.1 added ``schema`` and ``extra_schema`` of artifacts, 1.2
+``mode`` and ``coverage.checked`` (ADR-0049)."""
 
 
 @dataclass
@@ -136,6 +138,9 @@ class RunResult:
     """``option`` and ``value`` of the size limit that stopped the capture (FR-JOB-16)."""
     error_class: str | None = None
     """``MaruvanError.error_class`` of the error that ended the run (FR-JOB-15)."""
+    changes: dict[str, int] | None = None
+    """How many objects are new, changed, gone, returned and missing against the captures
+    before (FR-VER-02); None for the first capture and when they could not be compared."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -147,6 +152,7 @@ class RunResult:
             "capture": str(self.capture_dir) if self.capture_dir else None,
             "project_dir": str(self.project_dir) if self.project_dir else None,
             "manifest": self.manifest,
+            "changes": self.changes,
             "plan": self.plan,
             "problems": [p.to_dict() for p in self.problems],
         }
@@ -193,6 +199,7 @@ def run_project(request: RunRequest) -> RunResult:
             job.finish_result(result)
             if result.job_id is None:
                 result.job_id = job.job_id
+            result.changes = job.compare(result)
             return result
     finally:
         job_log.close()
@@ -321,6 +328,39 @@ class _Job:
             message,
             capture_dir=result.capture_dir,
             capture_id=manifest.get("capture_id"),
+        )
+
+    def compare(self, result: RunResult) -> dict[str, int] | None:
+        """What changed against the captures before (ADR-0049). The capture and its job are
+        finished, so nothing here can harm them: what fails now is done by the next run."""
+        if self.catalog is None or result.manifest is None or result.capture_dir is None:
+            return None
+        assert self.root is not None and self.project_dir is not None
+        said = False
+
+        def say(event: dict[str, Any]) -> None:
+            nonlocal said
+            if not said and event["total"] - event["done"] > 1:
+                said = True  # after an update of Maruvan, or when a capture was deleted
+                count = event["total"] - event["done"]
+                self.request.events.emit(
+                    "log", level="info", message=f"comparing {count} captures of the project"
+                )
+
+        try:
+            changes, _ = record_changes(self.catalog, self.root, self.project_dir, progress=say)
+        except KeyboardInterrupt:
+            self._not_compared("stopped")
+            return None
+        except Exception as exc:
+            self._not_compared(str(exc))
+            return None
+        return changes.get(result.manifest["capture_id"]) if len(changes) > 1 else None
+
+    def _not_compared(self, reason: str) -> None:
+        self.request.events.warning(
+            f"the capture is finished, but was not compared with the ones before: {reason}; "
+            "the next run compares it, or `maruvan reindex`"
         )
 
     def close(self) -> None:
@@ -811,6 +851,7 @@ async def _run(
         produces = produces_of(cls)
         if ended is None:
             _write_entities(package, output, produces)
+            _write_checked(package, output, request.events)
             _save_output(package, output)
         if produces is not None:
             package.set_formats((f.pattern, f.schema) for f in produces.formats)
@@ -1009,7 +1050,7 @@ def _save_output(package: PackageWriter, output: RunOutput) -> None:
     ended = {
         field.name: getattr(output, field.name)
         for field in fields(output)
-        if field.name != "entities"  # in the package already
+        if field.name not in ("entities", "checked")  # in the package already
     }
     package.write_resume_state({**package.read_resume_state(), OUTPUT: mask_urls(ended)})
 
@@ -1047,6 +1088,38 @@ def _write_entities(
     )
 
 
+def _write_checked(package: PackageWriter, output: RunOutput, events: Emitter) -> None:
+    """What the run checked and did not save (FR-VER-04), and the areas it checked.
+
+    A strategy that says something wrong here must not cost the capture, and must not make
+    anything look deleted: the areas are left out then, and nothing follows from them."""
+    if output.checked is None and "checked" not in output.coverage:
+        return
+    target = package.path(CHECKED)
+    count, problem = write_checked(target, output.checked or ())
+    if count:
+        schema = maruvan_schemas.load("checked")["$id"]
+        package.register(CHECKED, "normalized", "application/gzip", schema=schema)
+    else:
+        target.unlink()
+        if not any(target.parent.iterdir()):
+            target.parent.rmdir()
+    try:
+        areas = list(output.coverage.get("checked") or [])
+        for area in areas:
+            read_area(area)
+    except (TypeError, ValueError) as exc:
+        problem = problem or str(exc)
+    output.coverage = {name: one for name, one in output.coverage.items() if name != "checked"}
+    if problem is None:
+        output.coverage["checked"] = areas
+    else:
+        events.warning(
+            f"the strategy gave a wrong account of what it checked, so this capture shows no "
+            f"deletions: {problem}"
+        )
+
+
 def _manifest(
     *,
     capture_id: str,
@@ -1065,6 +1138,8 @@ def _manifest(
     cookie_logins: list[dict[str, Any]],
     artifacts: list[Artifact],
 ) -> dict[str, Any]:
+    # with a parent it may be either: a crawl that goes on from a partial capture has it all
+    mode = output.mode or ("full" if output.parent_capture_id is None else None)
     manifest: dict[str, Any] = {
         "maruvan_manifest_version": MANIFEST_VERSION,
         "capture_id": capture_id,
@@ -1090,6 +1165,7 @@ def _manifest(
         "finished_at": utc_now(),
         "status": output.status,
         "parent_capture_id": output.parent_capture_id,
+        **({"mode": mode} if mode is not None else {}),
         "stats": output.stats,
         "coverage": output.coverage,
         "environment": {

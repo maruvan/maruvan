@@ -69,6 +69,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `search.py`, `query.py` | The search index `<storage>/search/index.sqlite` (SQLite FTS5): what a query means, the filters, the facets, the results ([ADR-0030](../adr/0030-search-index-fts5.md), [ADR-0045](../adr/0045-search-everywhere.md), in Russian). `file_types.py` says what a file is for people |
 | `doctext.py` | The text of saved documents for the search: PDF with `pypdf`, DOCX, ODT and plain text, in a process of its own with limits of time and memory ([ADR-0046](../adr/0046-text-of-documents.md), in Russian) |
 | `recorded.py` | The content of a saved file, wherever the package has it: a file, or only a WARC record (`place_of`, `Contents`), for the search and the file viewer ([ADR-0047](../adr/0047-documents-of-websites.md), in Russian) |
+| `checked.py`, `history.py` | What a capture checked besides what it saved (`checked.jsonl.gz`, `coverage.checked`), and the history of a project: what is new, changed and gone, found by comparing its captures ([ADR-0049](../adr/0049-versions-and-deletions.md), in Russian) |
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
 | `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
 | `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |
@@ -108,6 +109,8 @@ All in `packages/maruvan-core/src/maruvan_core/`:
    capture with a saved `RunOutput` does not run the strategy again: it only finalizes.
 10. **Report.** Emit `finished` with the exit code: 0, 3 for a partial capture, or the code
     the strategy set.
+11. **Compare.** The job is finished; `record_changes` adds the capture to the history of the
+    project and writes the counts of changes into the catalog. An error here is a warning.
 
 What ends up in the package: [the capture package](../concepts/capture-package.md).
 
@@ -197,8 +200,8 @@ break the CLI.
 | `maruvan.crawl_hooks` | `CrawlHook` subclasses for `web.site.http` (`hooks` option) | — |
 | `maruvan.tools` | `ToolSpec` objects of external tools that strategies run as separate programs | `readpst`, `wparc`, `ydiskarc` in `maruvan_strategies/external_tools.py` |
 
-The plugin API version is `0.2` (`PLUGIN_API_VERSION`); plugins written for `0.1`
-(`OLDEST_PLUGIN_API`) to `0.2` load, the others are disabled with the reason
+The plugin API version is `0.3` (`PLUGIN_API_VERSION`); plugins written for `0.1`
+(`OLDEST_PLUGIN_API`) to `0.3` load, the others are disabled with the reason
 (`registry.py`, FR-PLG-02). It is not stable until 1.0.
 How to write a strategy: [writing a strategy](writing-a-strategy.md).
 

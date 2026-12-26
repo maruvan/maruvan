@@ -9,7 +9,7 @@
     "maruvan_manifest_version": {
       "type": "string",
       "pattern": "^1\\.[0-9]+$",
-      "description": "1.0, or 1.1 when artifacts may name their schema and extra_schema. Readers of 1.0 ignore the new fields."
+      "description": "1.1 added schema and extra_schema of artifacts, 1.2 mode and coverage.checked. Readers of an earlier version ignore the new fields."
     },
     "capture_id": { "type": "string", "pattern": "^cap_[0-9A-HJKMNP-TV-Z]{26}$" },
     "project": {
@@ -55,6 +55,11 @@
     "parent_capture_id": {
       "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^cap_[0-9A-HJKMNP-TV-Z]{26}$" }]
     },
+    "mode": {
+      "type": "string",
+      "enum": ["full", "incremental"],
+      "description": "Manifest 1.2, ADR-0049. full: the capture holds what it says by itself. incremental: only what is new or changed since parent_capture_id, the rest is in earlier captures. Without it nothing is known."
+    },
     "provenance": {
       "description": "Where the content came from when it was not fetched from the live source, for example reconstructed from a web archive.",
       "type": "object",
@@ -87,6 +92,11 @@
             "properties": { "reason": { "type": "string" }, "count": { "type": "integer", "minimum": 0 } },
             "additionalProperties": true
           }
+        },
+        "checked": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/checkedArea" },
+          "description": "Manifest 1.2, FR-VER-04: the areas of the source that the capture checked. A known object of such an area that the capture neither saved nor named in data/normalized/checked.jsonl.gz is not in the source any more. An empty list: the strategy names what it did not save, but checked no area."
         }
       },
       "additionalProperties": true
@@ -132,6 +142,37 @@
   },
   "additionalProperties": true,
   "$defs": {
+    "checkedArea": {
+      "type": "object",
+      "required": ["kinds", "by"],
+      "properties": {
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["page", "post", "message", "comment", "media", "file", "folder", "account", "channel", "video", "playlist", "taxonomy"] }
+        },
+        "by": {
+          "type": "string",
+          "enum": ["listing", "range"],
+          "description": "listing: the list of the objects was read to its end. range: every number from..to was asked for; an object N has the native_id OF/N."
+        },
+        "of": {
+          "type": "string",
+          "minLength": 1,
+          "description": "native_id of the root the list started from: the area is what lies below it. Without it the area is the whole address of the project, for a source whose objects have no common root."
+        },
+        "except": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "native_id of the branches of a listing that could not be read."
+        },
+        "from": { "type": "integer", "minimum": 0 },
+        "to": { "type": "integer", "minimum": 0 }
+      },
+      "if": { "properties": { "by": { "const": "range" } } },
+      "then": { "required": ["of", "from", "to"] },
+      "additionalProperties": true
+    },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "timestamp": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$" }
   }

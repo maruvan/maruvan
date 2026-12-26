@@ -17,6 +17,14 @@ def test_schema_is_valid_draft_2020_12(name: str) -> None:
     assert schema["$id"].startswith("urn:maruvan:schema:")
 
 
+def test_the_kinds_of_a_checked_object_are_those_of_an_entity() -> None:
+    """Written out in each schema: a validator without a registry knows only one of them."""
+    kinds = maruvan_schemas.load("entity")["properties"]["kind"]["enum"]
+    assert maruvan_schemas.load("checked")["properties"]["kind"]["enum"] == kinds
+    area = maruvan_schemas.load("manifest")["$defs"]["checkedArea"]
+    assert area["properties"]["kinds"]["items"]["enum"] == kinds
+
+
 def test_unknown_schema_name() -> None:
     with pytest.raises(KeyError):
         maruvan_schemas.load("nope")
