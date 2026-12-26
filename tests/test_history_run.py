@@ -61,6 +61,8 @@ class Board:
     areas: ClassVar[list[Any] | None]
     parent: ClassVar[str | None]
     mode: ClassVar[Any]
+    known: ClassVar[set[tuple[str, str]] | None] = None
+    """What the last run was told of the captures before it, when it asks for that."""
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         return Assessment(applicable=True, score=0.9)
@@ -69,6 +71,8 @@ class Board:
         return {}
 
     async def run(self, ctx: Any, candidate: ResourceCandidate, options: Any) -> RunOutput:
+        if self.known is not None:
+            type(self).known = set(ctx.previous.known())
         rows = []
         for path, text in self.pages.items():
             row = entity(f"{SITE}{path}", text, title=path, kind="page", platform="web")
@@ -98,6 +102,7 @@ class Site:
     def set(self, *, lines: Any = None, areas: Any = None, **pages: str) -> None:
         Board.pages = {f"/{name}": text for name, text in pages.items()}
         Board.lines, Board.areas, Board.parent, Board.mode = lines, areas, None, None
+        Board.known = None
 
     def run(self) -> RunResult:
         self.events.clear()
@@ -267,6 +272,66 @@ def test_fr_ver_04_nothing_said_and_nothing_left_out_differ(site: Site) -> None:
     assert before is not None and "checked" not in before["coverage"]
     assert after is not None and after["coverage"]["checked"] == []
     assert not any(one["path"] == f"data/{CHECKED}" for one in after["artifacts"])
+
+
+def test_fr_ver_04_lines_without_a_claim_to_be_all(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A strategy that could not ask about everything says what it knows, and no more."""
+    site.set(a="one", b="two", c="three")
+    site.run()
+    site.set(lines=[line("page", f"{SITE}/b", "gone")], a="one")
+    whole = Board.run
+
+    async def not_all(self: Board, *args: Any) -> RunOutput:
+        output = await whole(self, *args)
+        output.coverage["checked"] = None
+        return output
+
+    monkeypatch.setattr(Board, "run", not_all)
+    result = site.run()
+    after = result.manifest
+    assert after is not None and "checked" not in after["coverage"]
+    assert any(one["path"] == f"data/{CHECKED}" for one in after["artifacts"])
+    assert result.changes == zeros(gone=1) and "wrong account" not in str(site.warnings())
+
+
+def test_fr_ver_04_a_run_knows_what_the_captures_before_saw(site: Site) -> None:
+    """``ctx.previous`` (ADR-0049): what a strategy may ask the source about."""
+
+    def known() -> str:
+        """The pages that the run was told of, by the last letter."""
+        Board.known = set()
+        assert site.run().exit_code == 0
+        assert all(kind == "page" for kind, _ in Board.known)
+        return "".join(sorted(native_id[-1] for _, native_id in Board.known))
+
+    site.set(**{name: name for name in "abc"})
+    assert known() == ""  # the capture that runs is not among those before it
+    assert known() == "abc"
+    site.set(lines=[line("page", f"{SITE}/b", "gone")], a="a")  # nothing is said of /c
+    assert known() == "abc"
+    assert known() == "ac"
+    # the numbers and the names of one site mean nothing on another
+    text = site.file.read_text(encoding="utf-8")
+    site.file.write_text(text.replace(f"{SITE}/", "https://example.net/"), encoding="utf-8")
+    assert known() == ""
+
+
+def test_fr_ver_04_a_capture_into_a_folder_has_none_before(site: Site, tmp_path: Path) -> None:
+    site.set(a="one")
+    site.run()
+    Board.known = {("page", "not asked")}
+    request = RunRequest(
+        path=site.file,
+        storage_root=site.storage,
+        events=Emitter(None),
+        strategies={Board.id: Board},  # type: ignore[dict-item]
+        register=False,
+        output_dir=tmp_path / "out",
+    )
+    assert run_project(request).exit_code == 0
+    assert Board.known == set()
 
 
 @pytest.mark.parametrize(

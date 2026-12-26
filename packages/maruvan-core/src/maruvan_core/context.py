@@ -12,6 +12,7 @@ from .events import Emitter
 from .http import HttpSession
 from .pacing import HostPacer
 from .package import PackageWriter, sha256_file
+from .previous import Previous
 from .warc import MASKED_HEADERS, WarcRecorder, repair_warc
 
 
@@ -37,6 +38,9 @@ class JobContext:
     captures_dir: Path | None = None
     """Folder with the captures of this project: an incremental strategy reads the manifest
     of the previous capture there (read only)."""
+    previous: Previous = field(default_factory=Previous)
+    """What the captures before this one saw: a strategy whose list may not be whole asks the
+    source about what it does not find (FR-VER-04, ADR-0049)."""
     software: list[dict[str, str]] = field(default_factory=list)
     """External tools run in this job with their versions; they go to ``software`` of the
     manifest (FR-TOOL-05). :class:`maruvan_core.tools.Tool` adds itself here."""

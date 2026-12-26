@@ -818,6 +818,24 @@ class History:
         for kind, native_id, what in rows:
             yield kind, native_id, states.get(what, STATES[THERE])
 
+    def known(self, strategy: str, access: str, source: str) -> Iterator[tuple[str, str]]:
+        """``(kind, native_id)`` of what was there, or is missing without a confirmation, when
+        captures of this strategy at this address looked last, with no other credentials than
+        those of ``access``. An answer of the source about such an object says whether it is
+        gone (:meth:`_find_lost`)."""
+        own = set(access.split())
+        views = [
+            number
+            for number, one, rights in self.db.execute(
+                "SELECT id, strategy, access FROM views WHERE source = ?", (source,)
+            )
+            if one == strategy and set(rights.split()) <= own
+        ]
+        yield from self.db.execute(
+            f"SELECT kind, native_id FROM objects WHERE state != {AWAY} "
+            f"AND view IN ({_list(views)}) ORDER BY id"
+        )
+
     def _seq(self, capture_id: str) -> int:
         row = self.db.execute(
             "SELECT seq FROM captures WHERE capture_id = ? ORDER BY seq", (capture_id,)
@@ -874,8 +892,8 @@ class _Capture:
             manifest["capture_id"],
             manifest.get("started_at"),
             str(strategy.get("id") or ""),
-            _access(capture),
-            _address(str(project.get("canonical_url") or project.get("input_url") or "")),
+            access_of(stored_project(capture)),
+            address_of(str(project.get("canonical_url") or project.get("input_url") or "")),
             f"{version} {strategy.get('version') or ''}",
             isinstance(checked, list),
             tuple(areas),
@@ -945,9 +963,8 @@ def _list(numbers: Iterable[int]) -> str:
     return ", ".join(str(int(one)) for one in numbers) or "NULL"
 
 
-def _access(capture: Path) -> str:
-    """The credentials the project listed: two accounts do not see the same."""
-    project = stored_project(capture)
+def access_of(project: Mapping[str, Any]) -> str:
+    """The credentials that a project file lists: two accounts do not see the same."""
     network = project.get("network")
     network = network if isinstance(network, dict) else {}
     secret = {str(name).lower() for name in network.get("mask_headers") or ()}
@@ -956,7 +973,7 @@ def _access(capture: Path) -> str:
     return " ".join(sorted({*names, *(f"header:{name}" for name in headers)}))
 
 
-def _address(url: str) -> str:
+def address_of(url: str) -> str:
     """The address of a project without what does not make it another source."""
     parts = urlsplit(url)
     if not parts.netloc:
@@ -1032,6 +1049,8 @@ __all__ = [
     "HistoryUnavailable",
     "Revision",
     "SyncStats",
+    "access_of",
+    "address_of",
     "forget_history",
     "forget_others",
     "history_paths",

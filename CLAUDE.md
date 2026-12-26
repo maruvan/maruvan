@@ -87,13 +87,18 @@ not build one of a later release, and do not start GUI work, unless asked.
   engine return whether the list is known to be whole (`Listing.doubt` for an answer that is not), else
   the area is a `part`, which proves nothing; `chosen` says what the project chose (`only`), and the
   history keeps that for every object (`objects.chosen`, `_holds`). XWiki never proves the end of its
-  list. The other strategies do not report yet, so their captures show no deletions. `record_changes` of
+  list. `cms.wordpress.api` claims no area, because WordPress leaves records out of its lists without a
+  word: `wordpress/absent.py` asks the site about every record of `ctx.previous` (`previous.py`,
+  `History.known`: what the same strategy saw at the same address with no more rights) that the capture
+  does not have (`include=`, with a witness in every request), and each answer is a line; `checked` in the
+  coverage is `[]` when all have one, else `None`, which the runner leaves out. The other strategies do
+  not report yet, so their captures show no deletions. `record_changes` of
   `catalog/index.py` writes the counts into `captures.changes_json`; the runner calls it after the
   job is finished, the commands that move captures once for each project (`_compare` of the CLI). Tests in `tests/test_history.py` (the rules, with
   `tests/history_fixture.py`), `tests/test_history_run.py` and `tests/test_listed_folders.py` (the
   five folder strategies, with one tree on every test server of `tests/folders_fixture.py`), and
   `tests/test_listed_wikis.py` and `tests/test_listed_wiki_engines.py` (the wikis, with
-  `tests/wikis_fixture.py`).
+  `tests/wikis_fixture.py`), and `tests/test_listed_wordpress.py` (with `tests/blog_fixture.py`).
   `languages.py` (ADR-0048): the five languages of the interface and that of a locale. A text of the
   core or a strategy is written in en and ru where it is used; hy, fr and de are in
   `locales/<language>.json` by the English text, a text with a value as a template. A changed or new

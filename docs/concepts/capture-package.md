@@ -137,8 +137,8 @@ has, such as the subscribers of a Telegram channel or the `From` header of a mes
 Since 0.5 (manifest version 1.2) a capture can say what it checked at the source besides what
 it saved. Without that, "not checked" cannot be told from "deleted". The strategies that list
 folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
-`cloud.yandex_disk.public` and `cloud.gdrive.public`), and those for wikis (`wiki.*`); the others:
-**Planned (0.5)**. There are two parts:
+`cloud.yandex_disk.public` and `cloud.gdrive.public`), those for wikis (`wiki.*`) and
+`cms.wordpress.api`; the others: **Planned (0.5)**. There are two parts:
 
 - `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
   answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did
@@ -150,8 +150,11 @@ folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
   list that was read to its end (`by: listing`, apart from the branches in `except`), or a range
   of numbers (`by: range`). `only` says what the project chose, such as the namespaces of a wiki.
   `by: part` is an area that was not looked through as a whole: nothing is deleted because of it. An
-  empty list means that the capture cannot tell, for example because a limit stopped it before all
-  folders were listed.
+  empty list means that no area was looked through as a whole, for example because a limit stopped the
+  capture before all folders were listed. `cms.wordpress.api` always gives an empty list, because the
+  lists of WordPress leave out records without a word: it asks the site about each missing record
+  instead, and the answers are lines of `checked.jsonl.gz`. Without the field the capture could not ask
+  about all of them.
 
 ```json
 "checked": [

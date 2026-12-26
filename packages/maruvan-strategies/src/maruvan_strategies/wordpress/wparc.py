@@ -166,8 +166,7 @@ class Wparc:
             args.append("--no-verify-ssl")
         args += ["--timeout", str(timeout)]
         if self.newer:
-            rps = _number(network.get("per_host_rps"), 2.0)
-            args += ["--rate-limit", f"{1 / rps:g}"]
+            args += ["--rate-limit", f"{request_interval(network):g}"]
         return args
 
     def getfiles_workers(self, network: dict[str, object]) -> int:
@@ -180,6 +179,11 @@ def _number(value: object, default: float) -> float:
     if isinstance(value, int | float) and not isinstance(value, bool) and value > 0:
         return float(value)
     return default
+
+
+def request_interval(network: dict[str, object]) -> float:
+    """Seconds between two requests to the site (``network.per_host_rps``)."""
+    return 1 / _number(network.get("per_host_rps"), 2.0)
 
 
 def compact_password(login: AppPassword) -> str:
@@ -337,7 +341,7 @@ async def find_endless(
 
 async def _ignores_pages(ctx: JobContext, site: Site, route: str, page_size: int) -> bool:
     lists = []
-    interval = 1 / _number(ctx.network.get("per_host_rps"), 2.0)
+    interval = request_interval(ctx.network)
     for page in (1, 2):
         query = f"page={page}&order=asc&orderby=id&per_page={page_size}"  # as wparc asks
         await ctx.pace(site.api_root, interval)
@@ -405,4 +409,5 @@ __all__ = [
     "failure",
     "find_endless",
     "netrc_file",
+    "request_interval",
 ]
