@@ -87,7 +87,8 @@ not build one of a later release, and do not start GUI work, unless asked.
   engine return whether the list is known to be whole (`Listing.doubt` for an answer that is not), else
   the area is a `part`, which proves nothing; `chosen` says what the project chose (`only`), and the
   history keeps that for every object (`objects.chosen`, `_holds`). XWiki never proves the end of its
-  list, so `ask_about_known` asks about every known page that is not in it (`wiki/xwiki_absent.py`): what
+  list (`PageList` of `wiki/xwiki_list.py` reads on after empty windows, `tests/test_xwiki_list.py`), so
+  `ask_about_known` asks about every known page that is not in it (`wiki/xwiki_absent.py`): what
   opens is saved, `gone` is a 404 and an empty `/history` while a saved page still has one, 401 says
   nothing. `cms.wordpress.api` claims no area, because WordPress leaves records out of its lists without a
   word: `wordpress/absent.py` asks the site about every record of `ctx.previous` (`previous.py`,

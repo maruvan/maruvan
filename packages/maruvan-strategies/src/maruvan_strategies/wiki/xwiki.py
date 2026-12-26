@@ -59,11 +59,10 @@ from .base import (
     file_path,
     raise_for_status,
 )
+from .xwiki_list import WINDOW, PageList
 
 PAGE_SIZE = 100
-"""Items per request: XWiki allows up to 1000 since 16.10.11; 100 suits older versions too."""
-EMPTY_WINDOWS = 2
-"""Empty answers in a row that end a listing: rights are checked after the limit is applied."""
+"""Versions or attachments per request."""
 REL_PAGE = "http://www.xwiki.org/rel/page"
 _REST_ATTR = re.compile(r"""data-xwiki-rest-url=["']([^"']+)["']""")
 _WIKI_ATTR = re.compile(r"""data-xwiki-wiki=["']([^"']+)["']""")
@@ -174,14 +173,10 @@ class XWikiCapture(WikiCapture):
     async def paged(
         self, url: str, key: str, listing: Listing | None = None
     ) -> AsyncIterator[dict[str, Any]]:
-        """Items of a REST collection, ``number`` at a time; ``listing`` learns of an answer that
-        is not a list.
-
-        The page list is checked for view rights after the limit, so a short or even
-        empty window does not mean the end there: it ends after empty windows in a row.
-        """
+        """The versions or the attachments of a page, ``number`` at a time; ``listing`` learns of an
+        answer that is not a list. The list of pages has gaps: ``PageList`` reads it."""
         listing = listing or Listing()
-        start, empty = 0, 0
+        start = 0
         seen: set[str] = set()
         while True:
             data = await self.json(url, {"start": start, "number": PAGE_SIZE})
@@ -195,10 +190,7 @@ class XWikiCapture(WikiCapture):
             seen |= ids
             for item in items:
                 yield item
-            if key != "pageSummaries" and len(items) < PAGE_SIZE:
-                return
-            empty = 0 if items else empty + 1
-            if empty >= EMPTY_WINDOWS:
+            if len(items) < PAGE_SIZE:
                 return
             start += PAGE_SIZE
 
@@ -276,10 +268,15 @@ class XWikiCapture(WikiCapture):
             return True
         return any(space == s or space.startswith(s + ".") for s in self.xw.spaces)
 
+    async def page_window(self, start: int, number: int) -> list[dict[str, Any]]:
+        data = await self.json(f"wikis/{self.wiki}/pages", {"start": start, "number": number})
+        return [row for row in data.get("pageSummaries") or [] if isinstance(row, dict)]
+
     async def list_pages(self, state: WikiState) -> bool:
         """Never as a whole: XWiki leaves pages that a guest may not view out of its windows
         without a word, so many closed pages in a row look like the end of the list."""
-        async for item in self.paged(f"wikis/{self.wiki}/pages", "pageSummaries"):
+        pages = PageList(self.page_window)
+        async for item in pages.rows():
             key = item.get("id") or item.get("fullName")
             space = str(item.get("space") or "")
             if not key or not self.wanted(space):
@@ -297,6 +294,11 @@ class XWikiCapture(WikiCapture):
             ):
                 break
         state.commit()
+        if pages.has_gaps:
+            self.ctx.events.warning(
+                "the wiki leaves closed pages out of its list without a word, here "
+                f"{WINDOW} or more in a row; pages after a much longer run of them are not found"
+            )
         return False
 
     def href(self, item: PageItem) -> str:

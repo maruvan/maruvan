@@ -49,6 +49,11 @@ with one version.
   custom emoji or a sticker, and Maruvan counted such posts as messages with unavailable media, so a
   capture that lacked nothing was partial (exit code 3). A post that the web preview really does not show
   still counts. Captures made before keep their status and their marks: save the channel again.
+- **A capture of an XWiki no longer stops at a run of closed pages** (`wiki.xwiki.api`). XWiki leaves the
+  pages that a visitor may not view out of its list without a word, and since July 2026 (18.7, late releases of
+  17.10 and 18.4) they stand next to each other there. Maruvan took 200 of them in a row for the end of the
+  list, saved the few pages before them and reported a complete capture. Now it reads on, and warns when the
+  wiki has such runs. Save the wiki again if a capture has fewer pages than you expect.
 - The attachments of hidden XWiki pages are saved (`wiki.xwiki.api`). Newer versions of XWiki leave them out
   of the list of attachments, so they are now read together with their page.
 - Animated and video stickers of a Telegram channel are saved as files of their messages
