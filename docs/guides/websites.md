@@ -512,6 +512,11 @@ Limits:
 - wparc 1.0.9 is not accepted: it ignores the login that Maruvan gives it.
 - Routes that answer 401 or 403 are not public and are skipped. Other failed routes and
   media files that were not saved make the capture partial (exit code 3).
+- wparc stops reading a list at an empty page, also when more pages follow. WordPress gives such
+  a page when a visitor may read none of its records, for example the files of drafts. The
+  records after it are not in the capture, so it is partial and names the route and the page (since
+  0.5): `wparc stopped before the last page of /wp/v2/media (page 2 of 5)`. Running the project again
+  does not help; a login (`app_password`) of an account that may read these records does.
 - `robots.txt` does not apply to an API ([ADR-0006](../adr/0006-robots-policy.md)).
 
 Options: [reference](../reference/strategies.md#cmswordpressapi).

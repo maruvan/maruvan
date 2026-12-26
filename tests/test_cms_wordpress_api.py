@@ -25,6 +25,7 @@ from jsonschema import Draft202012Validator
 
 import maruvan_schemas
 import wordpress_fixture as wp
+from blog_fixture import Blog
 from keyring_fixture import FileKeyring
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import Credentials, CredentialStore
@@ -246,6 +247,30 @@ def test_fr_str_17_route_log_shows_the_pages_of_a_long_route() -> None:
     assert (log.uncounted.qsize(), log.uncounted.get_nowait()) == (1, ("/pll/v1/languages", 3))
 
 
+def test_fr_str_11_route_log_finds_routes_that_were_cut_short() -> None:
+    """wparc leaves a route at an empty page and does not say so. With ``workers`` the pages of
+    several routes are mixed in its log."""
+    log = RouteLog()
+    ctx = JobContext("prj", "cap", HttpSession(user_agent="t"), Emitter())
+    error = "ERROR - Failed to fetch page 2 after 5 retries:"
+    for line in (
+        "INFO - Processing page 1 of 4 for /wp/v2/media",
+        "INFO - Processing page 1 of 2 for /wp/v2/comments",
+        "INFO - Processing page 1 of 3 for /wp/v2/posts",
+        "INFO - Processing page 2 of 4 for /wp/v2/media",
+        "INFO - Processing page 1 of 3 for /wp/v2/users",
+        "INFO - Processing page 1 of 2 for /myplugin/v1/items",  # the first page is empty
+        "INFO - Processing page 1 of /pll/v1/languages",
+        "INFO - Processing page 2 of 2 for /wp/v2/comments",  # empty or not: nothing is after it
+        f"{error} 500 Server Error: x for url: {wp.PUBLIC}/wp-json/wp/v2/posts?page=2",
+        f"{error} 403 Client Error: x for url: {wp.PUBLIC}/wp-json/wp/v2/users?page=2",
+    ):
+        log.feed(ctx, f"2026-12-26 10:00:00,000 - root - {line}")
+    assert log.cut_short == {"/wp/v2/media": (2, 4), "/myplugin/v1/items": (1, 2)}
+    # these have an error of their own; a route that gave a page is not closed
+    assert set(log.failed) == {"/wp/v2/posts", "/wp/v2/users"} and log.closed == {}
+
+
 # --- a capture: FR-STR-11, FR-ENT-01…06, AC-06 --------------------------------------------
 
 
@@ -443,6 +468,62 @@ def test_old_wparc_warns_about_the_rate(tmp_path: Path, wparc: Path) -> None:
     messages = [e.get("message", "") for e in events if e.get("event") == "warning"]
     assert any("cannot limit the request rate" in m for m in messages)
     assert any("workers is ignored" in m for m in messages)
+
+
+@pytest.fixture
+def blog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Blog]:
+    """Seven posts on three pages of the API, and one page."""
+    source = Blog(tmp_path)
+    with source.serve(monkeypatch):
+        source.put(*(f"posts/{one}" for one in range(1, 8)), "pages/11")
+        yield source
+
+
+CUT_SHORT = (
+    "wparc stopped before the last page of /wp/v2/posts (page 2 of 3); see data/logs/wparc.log"
+)
+
+
+def test_fr_str_11_a_route_that_ends_before_its_last_page_is_reported(blog: Blog) -> None:
+    """A visitor may read none of the records of page 2: WordPress gives it empty and wparc
+    stops there. No earlier capture tells that posts/7 is missing, the page count does."""
+    blog.hidden = {"posts/4", "posts/5", "posts/6"}
+    result = blog.run()
+    assert result.exit_code == 3 and result.message == CUT_SHORT
+    info = blog.manifest
+    assert info["status"] == "partial" and info["stats"]["errors"] == 1
+    assert info["stats"]["entities"]["post"] == 3
+    assert info["coverage"]["complete"] is False
+    assert info["coverage"]["skipped"] == [
+        {"reason": "route_cut_short", "count": 1, "routes": ["/wp/v2/posts"]}
+    ]
+
+
+def test_fr_str_11_an_empty_last_page_loses_nothing(blog: Blog) -> None:
+    blog.hidden = {"posts/2", "posts/7"}
+    result = blog.run()
+    assert result.exit_code == 0, result.message
+    assert blog.manifest["coverage"]["complete"] is True
+    assert blog.manifest["stats"]["entities"]["post"] == 5
+
+
+def test_fr_job_06_a_resumed_capture_reports_a_route_that_was_cut_short(
+    blog: Blog, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = tmp_path / "wparc-calls.jsonl"
+    monkeypatch.setenv("FAKE_WPARC_CALLS", str(log))
+    blog.hidden = {"posts/4", "posts/5", "posts/6"}
+
+    async def interrupted(self: api.WordpressCapture) -> dict[str, int]:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(api.WordpressCapture, "_files", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            blog.run(download_media=True)
+    result = blog.run(download_media=True)
+    assert [c["argv"][0] for c in wp.calls(log)] == ["ping", "dump"]  # the list is not read again
+    assert result.exit_code == 3 and result.message == CUT_SHORT
 
 
 def test_a_route_that_ignores_pages_does_not_hang_the_capture(
