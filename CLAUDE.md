@@ -80,11 +80,14 @@ not build one of a later release, and do not start GUI work, unless asked.
   what a version is, `_find_lost` what is gone, `_judge_lost` holds a mass disappearance back until
   the next capture. A change of a rule or a table raises its `SCHEMA_VERSION`. `checked.py` has the
   observations beside the entities: the lines of `RunOutput.checked` (`checked.jsonl.gz`) and the
-  areas of `coverage.checked`. No built-in strategy reports them yet, so real captures show no
-  deletions. `record_changes` of `catalog/index.py` writes the counts into `captures.changes_json`;
-  the runner calls it after the job is finished, the commands that move captures once for each
-  project (`_compare` of the CLI). Tests in `tests/test_history.py` (the rules, with
-  `tests/history_fixture.py`) and `tests/test_history_run.py`.
+  areas of `coverage.checked`. `storage.*` and `cloud.*` report them (`listed.py` of the strategies):
+  a line for everything that a list named and that has no entity, and the listed area without the
+  branches whose list is not known to be whole; an answer that may not be a whole list goes into
+  `except`. The other strategies do not yet, so their captures show no deletions. `record_changes` of
+  `catalog/index.py` writes the counts into `captures.changes_json`; the runner calls it after the
+  job is finished, the commands that move captures once for each project (`_compare` of the CLI). Tests in `tests/test_history.py` (the rules, with
+  `tests/history_fixture.py`), `tests/test_history_run.py` and `tests/test_listed_folders.py` (the
+  five folder strategies, with one tree on every test server of `tests/folders_fixture.py`).
   `languages.py` (ADR-0048): the five languages of the interface and that of a locale. A text of the
   core or a strategy is written in en and ru where it is used; hy, fr and de are in
   `locales/<language>.json` by the English text, a text with a value as a template. A changed or new

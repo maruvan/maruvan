@@ -128,7 +128,11 @@ class NotMultistatus(ValueError):
     """The answer is not a WebDAV ``multistatus``."""
 
 
-def parse_multistatus(body: bytes, endpoint: Endpoint) -> list[DavEntry]:
+def parse_multistatus(
+    body: bytes, endpoint: Endpoint, unread: list[str] | None = None
+) -> list[DavEntry]:
+    """The entries of the answer. ``unread`` gets the addresses of those that are not
+    understood: outside the share, or without the properties that were asked for."""
     if len(body) > MAX_MULTISTATUS_BYTES:
         raise NotMultistatus("the answer is too large for a folder listing")
     try:
@@ -141,10 +145,10 @@ def parse_multistatus(body: bytes, endpoint: Endpoint) -> list[DavEntry]:
     for response in root.findall(f"{_DAV}response"):
         href = response.findtext(f"{_DAV}href") or ""
         path = endpoint.path_of(href)
-        if path is None:
-            continue
         prop = _ok_prop(response)
-        if prop is None:
+        if path is None or prop is None:
+            if unread is not None:
+                unread.append(href)
             continue
         is_folder = prop.find(f"{_DAV}resourcetype/{_DAV}collection") is not None
         length = _int(prop.findtext(f"{_DAV}getcontentlength"))

@@ -35,6 +35,12 @@ class ShareConfig:
     hide_download: bool = False
     checksums: dict[str, str] = field(default_factory=dict)
     """Path to the ``oc:checksums`` value, such as ``SHA1:…``."""
+    denied: set[str] = field(default_factory=set)
+    """Paths whose download is forbidden."""
+    odd: set[str] = field(default_factory=set)
+    """Paths that a listing names without any of their properties."""
+    silent: set[str] = field(default_factory=set)
+    """Folders whose listing is a ``multistatus`` with nothing in it."""
 
 
 @dataclass
@@ -139,7 +145,7 @@ class _Handler(BaseHTTPRequestHandler):
         if method == "GET":
             if isinstance(node, dict):
                 self.send(405, b"", "text/plain")
-            elif share.hide_download:
+            elif share.hide_download or inner in share.denied:
                 denied = "Access to this resource has been denied"
                 self.dav_error(403, "Sabre\\DAV\\Exception\\Forbidden", denied)
             else:
@@ -150,6 +156,7 @@ class _Handler(BaseHTTPRequestHandler):
         items = [(inner, node)]
         if isinstance(node, dict) and depth == "1":
             items += [(posixpath.join(inner, name), child) for name, child in node.items()]
+            items = [] if inner in share.silent else items
         responses = "".join(self.prop_response(base, path, item, share) for path, item in items)
         body = (
             '<?xml version="1.0"?>\n'
@@ -161,10 +168,15 @@ class _Handler(BaseHTTPRequestHandler):
     def prop_response(self, base: str, path: str, node: Any, share: ShareConfig) -> str:
         folder = isinstance(node, dict)
         href = base + quote(path.rstrip("/"), safe="/") + ("/" if folder else "")
+        if path in share.odd:
+            return (
+                f"<d:response><d:href>{escape(href)}</d:href><d:propstat><d:prop><d:getetag/>"
+                "</d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat></d:response>"
+            )
         props = [
             f"<d:getlastmodified>{LAST_MODIFIED}</d:getlastmodified>",
             f'<d:getetag>"{hashlib.sha1(path.encode()).hexdigest()[:13]}"</d:getetag>',
-            f"<oc:fileid>{abs(hash(path)) % 100000}</oc:fileid>",
+            f"<oc:fileid>{file_id(path)}</oc:fileid>",
             "<oc:permissions>SR</oc:permissions>",
         ]
         missing = []
@@ -226,6 +238,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name)}")
         self.end_headers()
         self.wfile.write(body)
+
+
+def file_id(path: str) -> int:
+    return int(hashlib.sha1(path.encode()).hexdigest()[:12], 16)
 
 
 def _size(node: Any) -> int:

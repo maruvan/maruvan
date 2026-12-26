@@ -71,6 +71,8 @@ class Child:
                 gkind = kind_of_mime(mime)
                 drive_id = str(details["targetId"])
                 resource_key = details.get("targetResourceKey") or None
+            elif details.get("targetId"):
+                info["shortcut_target"] = str(details["targetId"])
         size = doc.get("size")
         checksums = {
             name: str(doc[key]).lower()

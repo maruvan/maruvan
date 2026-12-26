@@ -47,6 +47,7 @@ from maruvan_core.tools import ToolResult
 
 from ..file_http import safe_filename
 from ..formats import YANDEX_DISK_FORMATS, extra_schema
+from ..listed import area
 from .api import (
     WARC_PREFIX,
     ApiResponse,
@@ -55,7 +56,7 @@ from .api import (
     public_link,
     raise_for,
 )
-from .entities import RAW_TOOL_DIR, checksum_match, entities
+from .entities import RAW_TOOL_DIR, checksum_match, entities, native_id
 from .listing import Entry, Listing, embedded, root_entry
 from .ydiskarc import METADATA_FILE, TOOL_LIST_LIMIT, Ydiskarc, finished
 
@@ -301,6 +302,8 @@ class YandexDiskCapture:
         queue: deque[tuple[Entry, ApiResponse | None]],
     ) -> None:
         offset = 0
+        paths: set[str] = set()
+        states: set[tuple[Any, ...]] = set()
         while True:
             if response is None:
                 response = await self.api.resource(self.link, folder.path, offset=offset)
@@ -319,6 +322,10 @@ class YandexDiskCapture:
                 if entry.kind == "folder":
                     queue.append((entry, None))
             offset += len(added)
+            paths.update(entry.path for entry in added)
+            states.add(
+                (total, response.document.get("modified"), response.document.get("revision"))
+            )
             self.ctx.events.progress(
                 "list",
                 done=len(listing.entries),
@@ -326,6 +333,8 @@ class YandexDiskCapture:
                 message=f"{offset} of {total if total is not None else '?'} items",
             )
             if not added or total is None or offset >= total:
+                if (len(states) > 1 or total != len(paths)) and listing.partial is not None:
+                    listing.partial.append(folder.path)
                 return
             response = None
 
@@ -514,6 +523,7 @@ class YandexDiskCapture:
             },
             "metadata_only": self.opts.metadata_only,
             "skipped": skipped,
+            "checked": self._checked(listing),
         }
         if mismatches:
             coverage["checksum_mismatches"] = mismatches
@@ -533,6 +543,7 @@ class YandexDiskCapture:
             },
             coverage=coverage,
             status="complete" if complete else "partial",
+            checked=(),
         )
         problems = []
         if error is not None:
@@ -554,6 +565,14 @@ class YandexDiskCapture:
                 "check the source"
             )
         return output
+
+    def _checked(self, listing: Listing) -> list[dict[str, Any]]:
+        """The area that was listed (FR-VER-04). Everything in it has an entity."""
+        if listing.start == "file" or listing.partial is None:
+            return []
+        unread = {path for path, _ in listing.failed} | set(listing.partial)
+        branches = [native_id(self.link, e) for e in listing.folders if e.path in unread]
+        return area(native_id(self.link, listing.entries[0]), branches)
 
     def _register_native(self) -> None:
         for path in sorted(self.raw.rglob(METADATA_FILE)):

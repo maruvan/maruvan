@@ -51,6 +51,7 @@ from maruvan_core.warc import WarcRecorder
 from ..file_http import safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
+from ..listed import NOTES_UNREAD, PARTLY_READ, area, present
 from ..saved_files import SavedBody, numbered_names
 from .client import FtpTarget, RecordingFtp, reply_code
 from .entities import file_entity, folder_entity, printable
@@ -150,6 +151,9 @@ class Listing:
     raw: bytes
     unique: str | None
     """The ``unique`` fact of the folder itself (MLSD only)."""
+    whole: bool
+    """Whether it shows all that is in the folder. An answer without a byte does not: some
+    servers send it for a folder that they may not read."""
 
 
 @dataclass(frozen=True)
@@ -306,10 +310,12 @@ class FtpState:
         ).fetchone()
         return row is not None
 
-    def done(self, item: Item, entity: dict[str, Any], size: int = 0) -> None:
+    def done(
+        self, item: Item, entity: dict[str, Any], size: int = 0, reason: str | None = None
+    ) -> None:
         self.db.execute(
-            "UPDATE items SET state = 'done', entity = ?, bytes = ? WHERE id = ?",
-            (json.dumps(entity, ensure_ascii=False), size, item.id),
+            "UPDATE items SET state = 'done', entity = ?, bytes = ?, reason = ? WHERE id = ?",
+            (json.dumps(entity, ensure_ascii=False), size, reason, item.id),
         )
 
     def fail(self, item: Item, reason: str) -> None:
@@ -343,6 +349,21 @@ class FtpState:
             "SELECT path, state, reason FROM items WHERE state IN ('skipped', 'failed') ORDER BY id"
         )
         return [(self._text(path), f"{state}:{reason}") for path, state, reason in rows]
+
+    def without_entity(self) -> list[tuple[str, str, str, str | None]]:
+        """``(path, kind, state, reason)`` of everything that a listing named and that was not
+        saved, also what is still in the queue."""
+        rows = self.db.execute(
+            "SELECT path, kind, state, reason FROM items WHERE state != 'done' ORDER BY id"
+        )
+        return [(self._text(path), kind, state, reason) for path, kind, state, reason in rows]
+
+    def partly_read(self) -> list[str]:
+        """Folders whose listing did not show all that they have."""
+        rows = self.db.execute(
+            "SELECT path FROM items WHERE state = 'done' AND reason = ?", (PARTLY_READ,)
+        )
+        return [self._text(row[0]) for row in rows]
 
 
 class StorageFtp:
@@ -619,7 +640,11 @@ class FtpSession:
                 f"for example {printable(unparsed[0], self.opts.encoding)!r}"
             )
         unique = mlsd_folder_unique(text) if use_mlsd else None
-        return Listing(entries, "mlsd" if use_mlsd else "list", raw, unique)
+        # an entry of this folder has no other folder in its name
+        whole = (
+            bool(raw.strip()) and not unparsed and not any("/" in entry.name for entry in entries)
+        )
+        return Listing(entries, "mlsd" if use_mlsd else "list", raw, unique, whole)
 
 
 class FtpCrawl:
@@ -672,6 +697,7 @@ class FtpCrawl:
                 name = posixpath.basename(start.rstrip("/")) or "download"
                 self.state.add(start, name, "file", 0, None)
             self.state.set_meta("start", kind)
+            self.state.set_meta(NOTES_UNREAD, "1")
             self.tally = self.state.counts()
             self.ctx.events.emit(
                 "log", level="info", message=f"FTP {kind}: {self.target.url(start)}"
@@ -747,7 +773,7 @@ class FtpCrawl:
                     ) from exc
 
     async def _list(self, folder: Item) -> None:
-        url = self.target.url(folder.path.rstrip("/") + "/")
+        url = self._folder_url(folder.path)
         self.session.client.conversation.clear()
         listing = await self.session.list_folder(folder.path)
         entries = listing.entries
@@ -782,7 +808,7 @@ class FtpCrawl:
             warc_file=ids["file"],
             record_id=ids["resource"],
         )
-        self.state.done(folder, entity)
+        self.state.done(folder, entity, reason=None if listing.whole else PARTLY_READ)
         self._move("dir", "done")
         self.ctx.events.progress(
             "list",
@@ -972,6 +998,28 @@ class FtpCrawl:
                 fh.write("\t".join(c.replace("\t", " ") for c in cells) + "\n")
         return relpath
 
+    def _folder_url(self, path: str) -> str:
+        return self.target.url(path.rstrip("/") + "/")
+
+    def _checked(self, stop: str | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """What was named and not saved, and the area that was listed (FR-VER-04)."""
+        lines = []
+        unread = [self._folder_url(path) for path in self.state.partly_read()]
+        for path, kind, state, reason in self.state.without_entity():
+            why = f"failed:{reason}" if state == "failed" else reason or stop or state
+            if kind == "dir":
+                lines.append(present("folder", self._folder_url(path), why))
+            else:
+                lines.append(present("file", self.target.url(path), why))
+            if kind == "dir" or reason in ("symlink", "not_a_file"):  # these may be folders too
+                unread.append(self._folder_url(path))
+        listed = (
+            self.state.meta("start") == "folder"
+            and self.state.meta(NOTES_UNREAD) is not None
+            and not self.tally[("dir", "queued")]
+        )
+        return lines, area(self._folder_url(self.target.path), unread) if listed else []
+
     def _output(self, stop: str | None) -> RunOutput:
         counts = self.state.counts()
         entities = self.state.entities()
@@ -998,6 +1046,7 @@ class FtpCrawl:
             coverage["stopped_by"] = stop
             coverage["folders_left"] = counts[("dir", "queued")]
             coverage["files_left"] = counts[("file", "queued")]
+        checked, coverage["checked"] = self._checked(stop)
         self.session._count()
         output = RunOutput(
             entities=entities,
@@ -1011,6 +1060,7 @@ class FtpCrawl:
             },
             coverage=coverage,
             status="partial" if partial else "complete",
+            checked=checked,
         )
         messages = []
         if stop:

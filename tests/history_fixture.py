@@ -57,9 +57,13 @@ def folder(native_id: str, **fields: Any) -> dict[str, Any]:
     return page(native_id, "", kind="folder", **fields)
 
 
-def line(kind: str, native_id: str, state: str, reason: str | None = None) -> dict[str, Any]:
-    return {"kind": kind, "native_id": native_id, "state": state} | (
-        {"reason": reason} if reason else {}
+def line(
+    kind: str, native_id: str, state: str, reason: str | None = None, folder: str | None = None
+) -> dict[str, Any]:
+    return (
+        {"kind": kind, "native_id": native_id, "state": state}
+        | ({"reason": reason} if reason else {})
+        | ({"folder": folder} if folder else {})
     )
 
 
