@@ -182,7 +182,8 @@ def saved_address(
     It is the address itself or else the same one with ``http`` for ``https`` or the other way
     round, because pages of a site that has both link to both and a crawl may have only one;
     or else one of the two without the parameters that a crawl removes from the links it
-    follows: ``dropped``, its ``strip_params``, and those of :func:`_arguments`.
+    follows: ``dropped``, its ``strip_params``, and those of :func:`_arguments`; or else one of
+    them at the host with ``www.`` or without it, which a crawl takes for one site (FR-CRW-20).
 
     ``near`` is the address wabac.js took for a query that it did not find: the one most alike,
     whatever page that is. It stands for ``url`` only when both name the same page.
@@ -199,10 +200,13 @@ def saved_address(
             other = {"http": "https", "https": "http"}.get(scheme)
             if other is None:
                 return None
+            # the key of the index is the same for all four
             found = {entry.get("url") for entry in _index_entries(index, surt(address))}
-            for candidate in (address, f"{other}{separator}{rest}"):
-                if candidate in found:
-                    return candidate
+            sibling = rest[4:] if rest.startswith("www.") else f"www.{rest}"
+            for place in (rest, sibling):
+                for candidate in (f"{scheme}{separator}{place}", f"{other}{separator}{place}"):
+                    if candidate in found:
+                        return candidate
     except ValueError:  # not an address
         return None
     if near and (_KNOWN_BY_PATH.search(page) or _same_page(url, near, dropped)):

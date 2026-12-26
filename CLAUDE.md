@@ -301,7 +301,15 @@ a new capture that copies the WARC files of the latest `partial` one and reads t
 through the crawl (`warcread.py`, `Crawl._replay`) instead of downloading, then crawls the rest.
 The rules that find links have a version (`LINK_RULES` of `web_site_http.py`, kept in the
 frontier): a resumed crawl that other rules started reads its saved pages again for links
-only (`Crawl._reread`, FR-CRW-14). Raise `LINK_RULES` when the rules find more links. A resume
+only (`Crawl._reread`, FR-CRW-14), and takes back what they left out of the scope
+(`Frontier.take_offsite`). Raise `LINK_RULES` when the rules find more links. `Crawl.home`
+(FR-CRW-20) gives a page link or a sitemap at the host with `www.` or without it the host of the project, before
+every rule of the queue; targets of redirects, files of pages and the addresses of earlier
+captures (`site_absent.py`) stay as they are. Tests in
+`tests/test_www_host.py`. `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);
+those beyond go into the table `offsite` as `sitemap_limit`, never into a list; `parse_sitemap` raises
+`ValueError` for what is not a sitemap, and `sitemap_warnings` names those that were not read. Tests in
+`tests/test_sitemaps.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
 captures of the version before `.abandoned`. The exception is `adjustable_options` of a
 strategy (FR-JOB-17, `plugin_api.adjustable_options_of`): options it reads again in every
@@ -314,6 +322,13 @@ for. A URL skipped before it was queued keeps `cls` NULL in the frontier.
 `Crawl._enqueue` leaves a URL that the frontier knows alone (`Frontier.knows`) before the costly
 checks, unless the project has hooks; `IgnoreRules` tries the patterns that begin with `^` only at the
 start of a URL.
+Faults of sites (`tests/test_crawl_faults.py`): `join` of `htmlparse.py` and `Crawl.canonical` give
+`None` for a link that is not an address, never an exception; a host is compared in punycode, and
+`include`, `exclude` and the ignore sets see it in letters too (`readable_url`). `attributes.py` reads the
+attributes of a tag for `htmlparse.py` and `htmltree.py`, because `HTMLParser` of Python 3.12 takes
+`&section=` for `§ion=`. The fingerprint of `dupes.py` has the links whose numbers differ, without those to
+neighbours. What a site names is asked for through `Crawl._ask`: a public site must not lead to an address
+of `maruvan_core/addresses.py`, by its number or by the name it connects to.
 Memory of a crawl (NFR-PERF-06): what grows with the site is in the frontier and is read row by
 row, never collected in a list: `cdx_rows` and `page_rows` go into `WebIndex.write(entries=,
 pages=)`, `saved_entities` is the generator of `RunOutput.entities`, start URLs are read again
@@ -430,8 +445,8 @@ made on the fly (`VirtualWacz`; a large index in blocks and extra pages in a tem
 and `worker.js` loads the unmodified wabac.js and adds the CSP to what it answers, because saved
 pages share its origin. What wabac.js does not find, and a page it takes for a query that is not
 saved (it takes the query most alike), it asks for at `replay/saved`: `saved_address` of
-`wacz.py` looks in the index for the URL, also under the other scheme and without tracking and
-session parameters (`sessionids.py`), and says whether the other page is the same one; if not, the
+`wacz.py` looks in the index for the URL, also under the other scheme, with or without `www.`, and
+without tracking and session parameters (`sessionids.py`), and says whether the other page is the same one; if not, the
 reader gets "Archived Page Not Found". wabac.js reads the addresses of links as UTF-8: the
 `TextDecoder` that `worker.js` gives it while it loads keeps the bytes of those in another encoding,
 such as windows-1251. Of an index in blocks wabac.js reads the right one at

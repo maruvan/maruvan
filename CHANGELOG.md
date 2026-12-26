@@ -59,6 +59,44 @@ with one version.
 - Animated and video stickers of a Telegram channel are saved as files of their messages
   (`telegram.channel.preview`). They were only in the web copy, and the message was marked as one with
   unavailable media.
+- **A website crawl no longer loses pages without a word** (`web.site.http`). These captures looked
+  complete; save the site again, or resume an interrupted capture, which reads its saved pages again:
+  - a site with an international name, such as `пример.рф`: its links in letters and in punycode were
+    those of two sites (FR-CRW-01). `network.host_overrides` takes both spellings too;
+  - a gallery or an archive whose pages differ only in the numbers of their links: they were taken for
+    copies of the first one (FR-CRW-13);
+  - the links that came after an address with a mistake, such as `http://[::1/x`, and the text after it,
+    also in wiki pages and HTML letters;
+  - links with `&section=`, `&copy=`, `&region=` and the like, which Python 3.12 read as `§ion=`, also in
+    WordPress records and HTML letters;
+  - pictures of `srcset` with a comma in the address, also in WordPress records;
+  - sitemaps with an empty line at the start or with another mistake in the XML. A warning names those that
+    a crawl cannot read.
+- The rules of a `robots.txt` that comes compressed or starts with a byte order mark apply (FR-NET-06).
+  Maruvan saved the pages it closes (`web.site.http`, `web.page.browser`).
+- A public site cannot make a crawl save an answer of your computer or of a device in your network: a
+  link to such an address is skipped with the reason `internal_address` (`web.site.http`, FR-CRW-02).
+- A pattern of your own ignore set may refer to its groups (`\1`) and have flags (`(?i)`): the first never
+  matched, the second stopped the run (FR-CRW-04).
+
+- **A site with `www.` and without it is one site** (`web.site.http`, FR-CRW-20). Links and sitemaps
+  that named `www.example.org` in a project for `example.org`, or the other way round, were left out as
+  `out_of_scope`, and pages that nothing else linked to were lost without a warning. They are saved now,
+  once, at the host of the project, and the viewer opens such links. An interrupted capture takes them
+  when it is resumed; make a new capture of a site that is already saved. When the two are different
+  sites, `exclude` keeps the other one out.
+- A sitemap that redirects, such as from `http` to `https`, is read where it leads (`web.site.http`).
+  Its pages were left out.
+- **All parts of a large sitemap index are read** (`web.site.http`, FR-CRW-21). A crawl read 10 sitemaps
+  of a site, the index included, and said nothing about the others, so the pages that only they name were
+  missing from a capture that looked complete. The limit is 1000 now, only a guard against an index without
+  an end; sitemaps beyond it are counted in a warning and in `coverage.skipped` (`sitemap_limit`) and
+  listed in `logs/skipped.tsv`. Make a new capture of a site with a large index; an interrupted capture
+  of an earlier version goes on without the other parts.
+- Packed sitemaps (`sitemap.xml.gz`) are read (`web.site.http`). They were saved, but their pages were
+  left out.
+- A dry run of `web.site.http` keeps to `per_host_rps` and `Crawl-delay` while it reads sitemaps, for a
+  minute at most, and warns when it did not read all of them.
 
 ## [0.4.1] - 2026-12-25
 
