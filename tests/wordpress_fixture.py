@@ -19,7 +19,7 @@ import base64
 import json
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -320,6 +320,8 @@ class Handler(BaseHTTPRequestHandler):
     languages: ClassVar[str | None] = None
     """The route of Polylang: ``None`` without it, ``same`` for a list that ignores ``page``,
     ``pages`` for one that follows it."""
+    answer: ClassVar[Callable[[str, dict[str, str]], tuple[int, Any, dict[str, str]] | None]]
+    """What the site says instead of a list (status, JSON, headers), or ``None``."""
     requests: ClassVar[list[tuple[str, str | None]]] = []
     """``(path with query, Authorization)`` of every request."""
 
@@ -366,6 +368,10 @@ class Handler(BaseHTTPRequestHandler):
             same = self.languages == "same"
             self._json(200, LANGUAGES if same else LANGUAGES[start : start + size])
             return
+        other = Handler.answer(route, query)
+        if other is not None:
+            self._json(*other)
+            return
         items = LISTS.get(route)
         if items is None:
             self._json(404, {"code": "rest_no_route", "message": "No route"})
@@ -398,11 +404,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+Handler.answer = lambda route, query: None
+
+
 @contextmanager
 def serve() -> Iterator[str]:
     """The fake site on a local port; yields its origin."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -412,7 +421,7 @@ def serve() -> Iterator[str]:
 
 
 FAKE_WPARC = r"""
-import base64, json, logging, netrc, os, sqlite3, sys, time
+import base64, errno, json, logging, netrc, os, sqlite3, sys, time
 import urllib.error, urllib.request
 from urllib.parse import urlparse, urlsplit
 
@@ -518,11 +527,16 @@ def get(url):
     auth = auth_for(parts.hostname)
     if auth:
         request.add_header("Authorization", auth)
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.read(), dict(response.headers)
-    except urllib.error.HTTPError as exc:
-        raise HTTPError(exc.code, exc.reason, url) from None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.read(), dict(response.headers)
+        except urllib.error.HTTPError as exc:
+            raise HTTPError(exc.code, exc.reason, url) from None
+        except urllib.error.URLError as exc:
+            # macOS sometimes gives up a connection to 127.0.0.1 before it reaches the server
+            if attempt == 2 or getattr(exc.reason, "errno", None) != errno.ETIMEDOUT:
+                raise
 
 
 def api_root():

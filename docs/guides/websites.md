@@ -516,6 +516,30 @@ Limits:
 
 Options: [reference](../reference/strategies.md#cmswordpressapi).
 
+### Save the blog again
+
+Run the same project again and Maruvan makes a new capture, compares it with the earlier ones and
+says what changed (since 0.5):
+
+```text
+since the last capture: 12 new, 3 changed, 2 gone
+```
+
+That a record is not in the lists of the site does not mean that it was deleted: WordPress leaves out
+what a visitor may not read, such as the files of a draft, and says nothing about it. So Maruvan asks the
+site about every post, page, file, comment, author, category and tag that an earlier capture had and
+this one does not have. The questions and the answers are in `data/api/`. A record is *gone* when the site
+answers without it and does not count it. These do not count as deleted:
+
+- records that the site counts but does not show: they are closed to visitors;
+- records of a route that is closed or failed, and those for which the site gave no clear answer. The
+  capture warns, and the next one asks again;
+- records that the site still shows although its list did not have them. The capture lacks them, so
+  it is partial (exit code 3); run the project again.
+
+A post that was moved to the drafts or to the trash is gone for Maruvan, because a visitor
+cannot see it. So is an author whose last public post is deleted. When it is published again, it is back.
+
 ## Related
 
 - [Logins and client certificates](logins-and-certificates.md)

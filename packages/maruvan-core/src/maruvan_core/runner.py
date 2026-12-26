@@ -48,6 +48,7 @@ from .errors import (
 )
 from .events import Emitter, ProgressKeeper, utc_now
 from .exitcodes import ExitCode
+from .history import access_of, address_of
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
@@ -65,6 +66,7 @@ from .plugin_api import (
     credential_kinds,
     produces_of,
 )
+from .previous import Previous
 from .project import (
     Problem,
     ProjectFileError,
@@ -757,6 +759,17 @@ async def _run(
                 project_dir=source_dir,
                 credentials=credentials,
                 captures_dir=captures_dir,
+                previous=(
+                    Previous(
+                        storage.root,
+                        registered.directory,
+                        strategy=cls.id,
+                        access=access_of(project.data),
+                        source=address_of(mask_url(candidate.canonical_url)),
+                    )
+                    if request.register
+                    else Previous()
+                ),
                 pacer=pacer,
                 disk_guard=guard,
             )
@@ -1095,6 +1108,7 @@ def _write_checked(package: PackageWriter, output: RunOutput, events: Emitter) -
     anything look deleted: the areas are left out then, and nothing follows from them."""
     if output.checked is None and "checked" not in output.coverage:
         return
+    names_all = output.coverage.get("checked", ()) is not None
     target = package.path(CHECKED)
     count, problem = write_checked(target, output.checked or ())
     if count:
@@ -1111,9 +1125,9 @@ def _write_checked(package: PackageWriter, output: RunOutput, events: Emitter) -
     except (TypeError, ValueError) as exc:
         problem = problem or str(exc)
     output.coverage = {name: one for name, one in output.coverage.items() if name != "checked"}
-    if problem is None:
+    if problem is None and names_all:
         output.coverage["checked"] = areas
-    else:
+    elif problem is not None:
         events.warning(
             f"the strategy gave a wrong account of what it checked, so this capture shows no "
             f"deletions: {problem}"

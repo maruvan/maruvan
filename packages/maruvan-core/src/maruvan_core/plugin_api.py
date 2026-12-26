@@ -168,7 +168,9 @@ class RunOutput:
     run looked through as a whole (``coverage.checked`` of the manifest schema, FR-VER-04): a
     known object there that is neither among ``entities`` nor in :attr:`checked` counts as
     deleted. An area that a limit or an error cut short has no place in it, but as ``by: part``,
-    which proves nothing and tells what the project chose (``only``)."""
+    which proves nothing and tells what the project chose (``only``). The list, also an
+    empty one, says that :attr:`checked` names all that is known to be there and is not saved:
+    an attachment without a line was taken off. ``None`` when it does not name all."""
     checked: Iterable[dict[str, Any]] | None = None
     """The objects that the source named or answered about and that are not among
     ``entities``: lines of the ``checked`` schema (``kind``, ``native_id``, ``state``,

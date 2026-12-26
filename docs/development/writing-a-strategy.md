@@ -227,6 +227,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `network` | The project's `network` section, for settings such as `per_host_rps` and `robots_policy` |
 | `pace(url, interval)` | Wait for the turn of the host of `url` before a request: at most one request every `interval` seconds (`1 / per_host_rps`, or a `Crawl-delay`) to that host from all of Maruvan on the computer, shared with other captures and processes through `pacer` (FR-NET-15) |
 | `disk_guard` | Pauses the job while the disk of the package is below its reserve (FR-JOB-09). Requests of `http` and external tools wait on it already; a strategy that writes much without them, such as an import, can `await ctx.disk_guard.wait()` between files |
+| `previous` | What the captures before this one saw: `previous.known()` gives `(kind, native_id)` of what may still be there; see [below](#what-a-strategy-checked). Empty in a dry run and for a capture outside a storage |
 | `project_dir` | Folder of the project file: resolve relative paths in options against it |
 | `project_id`, `capture_id` | Ids for entities and `raw_ref` |
 
@@ -300,6 +301,13 @@ return RunOutput(
   wiki, say so in an area without `of`: `"only": {"namespaces": ["0", "14"]}`, with every value as a
   text. Only what was seen with the same choice or a smaller one can be gone. When such a list was not
   read to its end, give the area with `by: part`: it proves nothing, and tells the choice.
+- When a list of the source does not prove that something is gone, because it leaves items out without
+  saying so, claim no area and ask the source about each known object that you did not find.
+  `ctx.previous.known()` gives them: those that your strategy saw at this address with no more
+  rights than now. Read it in a thread (`asyncio.to_thread`), because it may compare earlier captures
+  first, and go on without it when it raises `HistoryUnavailable`. `cms.wordpress.api` works this way.
+- `coverage["checked"]` may be an empty list: no area was read as a whole, but `checked` names all that is
+  known and was not saved. Set it to `None` when some of that has no line; the lines still count.
 - `checked` may be a generator. When a line or an area is wrong, the run warns and the capture
   shows no deletions.
 

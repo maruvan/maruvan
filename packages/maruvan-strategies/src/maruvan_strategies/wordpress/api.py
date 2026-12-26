@@ -5,7 +5,9 @@ wparc runs as a separate process through the tool adapter (FR-STR-11, ADR-0009):
 1. ``wparc ping DOMAIN`` checks ``/wp-json/``; a closed or missing API is a clear error.
 2. ``wparc dump DOMAIN`` writes every public route as JSONL into
    ``data/raw/wparc/DOMAIN/data/`` (the native output, kept as it is).
-3. ``wparc getfiles DOMAIN`` downloads the media files. It gets a copy of the media list in
+3. The site is asked about the records that the captures before had and this one does not
+   have (:mod:`.absent`), because a list of wparc does not prove that something was deleted.
+4. ``wparc getfiles DOMAIN`` downloads the media files. It gets a copy of the media list in
    ``.tmp/`` with only the files that are wanted (``media_types``) and whose URL path is
    safe, so a hostile URL cannot make wparc write outside the capture; the files then move
    to ``data/files/`` in the structure of their URL paths.
@@ -52,6 +54,7 @@ from maruvan_core.plugin_api import (
 from maruvan_core.tools import ToolMissing, ToolResult
 
 from ..formats import WPARC_FORMATS, extra_schema
+from .absent import NOT_LISTED, AbsentRecords
 from .content import media_path
 from .entities import WordPressEntities
 from .wparc import (
@@ -402,6 +405,7 @@ class WordpressCapture:
         self.wparc = wparc
         self.site = site
         self.opts = opts
+        self.login = login
         self.secrets = [login.password, compact_password(login)] if login is not None else []
         self.env = {
             "NETRC": netrc,
@@ -427,6 +431,9 @@ class WordpressCapture:
             self.state.finish("ping")
         if not self.state.done("dump"):
             await self._dump()
+        if not self.state.done("absent"):
+            answers = await AbsentRecords(self.ctx, self.site, self.data_dir, self.login).ask()
+            self.state.finish("absent", absent={"lines": answers.lines, "whole": answers.whole})
         media: dict[str, int] = {}
         if self.opts.download_media:
             media = self.state.data.get("media") or {}
@@ -564,6 +571,9 @@ class WordpressCapture:
         closed: dict[str, int] = routes.get("closed") or {}
         failed: dict[str, str] = routes.get("failed") or {}
         missing = int(media.get("missing", 0))
+        absent: dict[str, Any] = self.state.data.get("absent") or {}
+        lines: list[dict[str, str]] = absent.get("lines") or []
+        not_listed = sum(line["reason"] == NOT_LISTED for line in lines)
         skipped: list[dict[str, Any]] = []
         if closed:
             skipped.append({"reason": "not_public", "count": len(closed), "routes": sorted(closed)})
@@ -573,10 +583,12 @@ class WordpressCapture:
             )
         if missing:
             skipped.append({"reason": "media_not_saved", "count": missing})
+        if not_listed:
+            skipped.append({"reason": NOT_LISTED, "count": not_listed})
         for key in ("skipped_media_types", "skipped_unsafe_url"):
             if media.get(key):
                 skipped.append({"reason": key.removeprefix("skipped_"), "count": media[key]})
-        complete = not failed and not missing
+        complete = not failed and not missing and not not_listed
         records = WordPressEntities(CaptureReader.running(self.ctx, self.site.url), self.site)
         counts: dict[str, int] = records.counts  # filled while the runner writes entities
         stats: dict[str, Any] = {
@@ -585,23 +597,29 @@ class WordpressCapture:
             "routes_not_public": len(closed),
             "media_files": media.get("saved", 0),
             "bytes": media.get("bytes", 0),
-            "errors": len(failed) + missing,
+            "errors": len(failed) + missing + not_listed,
         }
         problems = []
         if failed:
             problems.append(f"{len(failed)} API routes failed")
         if missing:
             problems.append(f"{missing} of {media.get('selected', 0)} media files were not saved")
+        if not_listed:
+            problems.append(f"{not_listed} records that the site shows are not in its lists")
         message = "; ".join(problems) + "; see data/logs/wparc.log" if problems else None
         environment: dict[str, Any] = {}
         if self.wparc.tool.version and self.wparc.tool.version.startswith("1.0."):
             environment["user_agent"] = USER_AGENT  # wparc sends its own (FR-TOOL-05)
         else:
             environment["user_agent"] = f"set by wparc {self.wparc.version}"
+        coverage: dict[str, Any] = {"complete": complete, "skipped": skipped, "media": media}
+        # no list is known to be whole; each record that was known has been asked about, or not
+        coverage["checked"] = [] if absent.get("whole") else None
         return RunOutput(
             entities=records.entities(),
+            checked=lines,
             stats=stats,
-            coverage={"complete": complete, "skipped": skipped, "media": media},
+            coverage=coverage,
             status="complete" if complete else "partial",
             message=message,
             robots_policy=None,

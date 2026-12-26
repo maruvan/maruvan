@@ -68,6 +68,7 @@ class Source:
         """The path of every item there ever was, by its kind and ``native_id``."""
         self.denied: set[str] = set()
         self.options: dict[str, Any] = {}
+        self.credentials: list[str] = []
         self.capture_dir = directory
 
     @contextmanager
@@ -98,7 +99,8 @@ class Source:
         self.file.write_text(
             'maruvan: "1.0"\nkind: project\nname: folders\ntitle: Folders\ndescription: Test.\n'
             f"target:\n  url: {self.url}\nnetwork:\n{self.network}"
-            f"strategy:\n  id: {self.strategy}\n  options: {json.dumps(chosen)}\n",
+            + (f"credentials: {json.dumps(self.credentials)}\n" if self.credentials else "")
+            + f"strategy:\n  id: {self.strategy}\n  options: {json.dumps(chosen)}\n",
             encoding="utf-8",
         )
         result = run_project(
