@@ -137,8 +137,9 @@ has, such as the subscribers of a Telegram channel or the `From` header of a mes
 Since 0.5 (manifest version 1.2) a capture can say what it checked at the source besides what
 it saved. Without that, "not checked" cannot be told from "deleted". The strategies that list
 folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
-`cloud.yandex_disk.public` and `cloud.gdrive.public`), those for wikis (`wiki.*`) and
-`cms.wordpress.api`; the others: **Planned (0.5)**. There are two parts:
+`cloud.yandex_disk.public` and `cloud.gdrive.public`), those for wikis (`wiki.*`),
+`cms.wordpress.api` and those for Telegram (`telegram.*`); the others: **Planned (0.5)**. There are two
+parts:
 
 - `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
   answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did
@@ -154,7 +155,8 @@ folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
   capture before all folders were listed. `cms.wordpress.api` always gives an empty list, because the
   lists of WordPress leave out records without a word: it asks the site about each missing record
   instead, and the answers are lines of `checked.jsonl.gz`. Without the field the capture could not ask
-  about all of them.
+  about all of them. `telegram.*` asks about each missing message in the same way: the list is empty when
+  all have an answer, else it has an area `by: part`.
 
 ```json
 "checked": [
