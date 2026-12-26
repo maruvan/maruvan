@@ -58,18 +58,29 @@ def folder(native_id: str, **fields: Any) -> dict[str, Any]:
 
 
 def line(
-    kind: str, native_id: str, state: str, reason: str | None = None, folder: str | None = None
+    kind: str,
+    native_id: str,
+    state: str,
+    reason: str | None = None,
+    parent: str | None = None,
+    parent_kind: str = "folder",
 ) -> dict[str, Any]:
     return (
         {"kind": kind, "native_id": native_id, "state": state}
         | ({"reason": reason} if reason else {})
-        | ({"folder": folder} if folder else {})
+        | ({"parent": {"kind": parent_kind, "native_id": parent}} if parent else {})
     )
 
 
-def listing(*kinds: str, of: str | None = None, without: Iterable[str] = ()) -> dict[str, Any]:
+def listing(
+    *kinds: str,
+    of: str | None = None,
+    without: Iterable[str] = (),
+    only: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
     area: dict[str, Any] = {"kinds": list(kinds), "by": "listing"}
-    return area | ({"of": of} if of else {}) | ({"except": list(without)} if without else {})
+    area |= ({"of": of} if of else {}) | ({"except": list(without)} if without else {})
+    return area | ({"only": only} if only is not None else {})
 
 
 def span(first: int, last: int, of: str = "channel", kind: str = "message") -> dict[str, Any]:

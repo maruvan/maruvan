@@ -83,11 +83,17 @@ not build one of a later release, and do not start GUI work, unless asked.
   areas of `coverage.checked`. `storage.*` and `cloud.*` report them (`listed.py` of the strategies):
   a line for everything that a list named and that has no entity, and the listed area without the
   branches whose list is not known to be whole; an answer that may not be a whole list goes into
-  `except`. The other strategies do not yet, so their captures show no deletions. `record_changes` of
+  `except`. `wiki.*` report them too (`_checked` of `wiki/base.py`): `list_pages` and `list_files` of an
+  engine return whether the list is known to be whole (`Listing.doubt` for an answer that is not), else
+  the area is a `part`, which proves nothing; `chosen` says what the project chose (`only`), and the
+  history keeps that for every object (`objects.chosen`, `_holds`). XWiki never proves the end of its
+  list. The other strategies do not report yet, so their captures show no deletions. `record_changes` of
   `catalog/index.py` writes the counts into `captures.changes_json`; the runner calls it after the
   job is finished, the commands that move captures once for each project (`_compare` of the CLI). Tests in `tests/test_history.py` (the rules, with
   `tests/history_fixture.py`), `tests/test_history_run.py` and `tests/test_listed_folders.py` (the
-  five folder strategies, with one tree on every test server of `tests/folders_fixture.py`).
+  five folder strategies, with one tree on every test server of `tests/folders_fixture.py`), and
+  `tests/test_listed_wikis.py` and `tests/test_listed_wiki_engines.py` (the wikis, with
+  `tests/wikis_fixture.py`).
   `languages.py` (ADR-0048): the five languages of the interface and that of a locale. A text of the
   core or a strategy is written in en and ru where it is used; hy, fr and de are in
   `locales/<language>.json` by the English text, a text with a value as a template. A changed or new

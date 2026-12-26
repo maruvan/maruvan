@@ -33,7 +33,9 @@ from maruvan_core.plugin_api import (
 
 from ..formats import MEDIAWIKI_FORMATS, extra_schema
 from .base import (
+    DELETED,
     FileItem,
+    Listing,
     PageItem,
     PageResult,
     WikiCapture,
@@ -116,6 +118,17 @@ def query_list(data: dict[str, Any], name: str) -> list[dict[str, Any]]:
     if isinstance(items, dict):
         items = list(items.values())
     return [i for i in items if isinstance(i, dict)]
+
+
+def has_list(data: dict[str, Any], name: str) -> bool:
+    """Whether the answer has the list, which may be empty. One without it is no answer."""
+    query = data.get("query")
+    items = query.get(name) if isinstance(query, dict) else None
+    return isinstance(items, list | dict) and len(items) == len(query_list(data, name))
+
+
+def has_more(data: dict[str, Any]) -> bool:
+    return bool(data.get("continue") or data.get("query-continue"))
 
 
 def flag(item: dict[str, Any], name: str) -> bool:
@@ -369,22 +382,38 @@ class MediaWikiCapture(WikiCapture):
             server = f"{urlsplit(self.api_url).scheme}:{server}"
         return server + path.replace("$1", quote(title.replace(" ", "_"), safe="/:"))
 
-    async def list_pages(self, state: WikiState) -> None:
+    def chosen(self, kind: str) -> dict[str, list[str]]:
+        found = super().chosen(kind)
+        if kind == "page" and self.mw.namespaces:  # files are listed for the whole wiki
+            found["namespaces"] = [str(ns) for ns in sorted(set(self.mw.namespaces))]
+        return found
+
+    async def list_pages(self, state: WikiState) -> bool:
+        listing = Listing()
+        if not self.mw.namespaces and not self.site.get("namespaces"):
+            listing.doubt()  # the wiki did not tell its namespaces: only the main one is read
         for ns in self.namespace_ids():
-            count = 0
+            count, more = 0, False
             async for data in self.query_all(
                 {"list": "allpages", "apnamespace": ns, "aplimit": "max"}
             ):
+                more = has_more(data)
+                if not has_list(data, "allpages"):
+                    listing.doubt()
                 for page in query_list(data, "allpages"):
                     if "pageid" not in page or "title" not in page:
+                        listing.doubt()
                         continue
                     if not self.queue_page(
                         state, str(page["pageid"]), str(page["title"]), {"ns": page.get("ns", ns)}
                     ):
-                        return
+                        return False
                     count += 1
                 state.commit()
+            if more:  # the continuation led back to the same request
+                listing.doubt()
             self._log(f"namespace {ns}: {count} pages", level="debug")
+        return listing.whole
 
     async def capture_pages(self, items: list[PageItem]) -> list[PageResult]:
         if self.opts.history:
@@ -451,7 +480,9 @@ class MediaWikiCapture(WikiCapture):
     ) -> PageResult:
         if page is None or flag(page, "missing") or flag(page, "invalid"):
             row: dict[str, Any] = {"key": item.key, "title": item.title, "status": "missing"}
-            return PageResult(item.key, row, state="missing", reason="deleted after listing")
+            gone = page is not None and flag(page, "missing")
+            reason = DELETED if gone else "not_in_the_answer"
+            return PageResult(item.key, row, state="missing", reason=reason)
         title = str(page.get("title") or item.title)
         timestamps = [r["timestamp"] for r in revisions if r.get("timestamp")]
         row = {
@@ -476,7 +507,8 @@ class MediaWikiCapture(WikiCapture):
 
     # --- files and log ----------------------------------------------------------------------
 
-    async def list_files(self, state: WikiState) -> None:
+    async def list_files(self, state: WikiState) -> bool:
+        listing, more = Listing(), False
         async for data in self.query_all(
             {
                 "list": "allimages",
@@ -484,9 +516,13 @@ class MediaWikiCapture(WikiCapture):
                 "ailimit": "max",
             }
         ):
+            more = has_more(data)
+            if not has_list(data, "allimages"):
+                listing.doubt()
             for image in query_list(data, "allimages"):
                 name = image.get("name") or image.get("title")
                 if not name:
+                    listing.doubt()
                     continue
                 state.add_file(
                     str(name),
@@ -506,6 +542,7 @@ class MediaWikiCapture(WikiCapture):
                 )
             state.commit()
         self._log(f"files listed: {state.count_files()}")
+        return listing.whole and not more
 
     def file_target(self, item: FileItem) -> str:
         return file_path(str(item.info.get("name") or item.key))

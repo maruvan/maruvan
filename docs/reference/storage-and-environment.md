@@ -203,8 +203,8 @@ messages need about 250 MB.
   a list that the capture read to its end, with the same strategy and the same credentials. An
   error, a limit, a closed access or a lost link does not prove it. A capture has to say
   [what it checked](../concepts/capture-package.md#what-a-capture-checked). So far the strategies
-  for FTP, S3, Nextcloud, Yandex Disk and Google Drive do this; deletions in wikis, WordPress,
-  Telegram and websites: **Planned (0.5)**.
+  for FTP, S3, Nextcloud, Yandex Disk, Google Drive and [wikis](../guides/wikis.md#save-the-wiki-again)
+  (but XWiki) do this; deletions in XWiki, WordPress, Telegram and websites: **Planned (0.5)**.
 - **Missing** means that 20 objects or more, and more than half of the known ones, of all or of
   one kind, disappeared at once. A broken source looks like this, so the next capture confirms
   them or brings them back.

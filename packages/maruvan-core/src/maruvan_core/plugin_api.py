@@ -167,11 +167,13 @@ class RunOutput:
     """``coverage`` of the manifest. ``checked`` in it lists the areas of the source that the
     run looked through as a whole (``coverage.checked`` of the manifest schema, FR-VER-04): a
     known object there that is neither among ``entities`` nor in :attr:`checked` counts as
-    deleted. An area that a limit or an error cut short has no place in it."""
+    deleted. An area that a limit or an error cut short has no place in it, but as ``by: part``,
+    which proves nothing and tells what the project chose (``only``)."""
     checked: Iterable[dict[str, Any]] | None = None
     """The objects that the source named or answered about and that are not among
     ``entities``: lines of the ``checked`` schema (``kind``, ``native_id``, ``state``,
-    ``reason``), a list or a generator. ``None``: the strategy does not say what it left out."""
+    ``reason``, ``parent``), a list or a generator. ``None``: the strategy does not say what
+    it left out."""
     status: Literal["complete", "partial"] = "complete"
     exit_code: int = 0
     message: str | None = None

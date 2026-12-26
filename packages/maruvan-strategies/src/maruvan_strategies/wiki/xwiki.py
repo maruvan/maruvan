@@ -33,6 +33,7 @@ from maruvan_core.plugin_api import (
 
 from ..formats import WIKI_FORMATS, extra_schema
 from .base import (
+    NOT_FOUND,
     FileItem,
     PageItem,
     PageResult,
@@ -253,7 +254,9 @@ class XWikiCapture(WikiCapture):
             return True
         return any(space == s or space.startswith(s + ".") for s in self.xw.spaces)
 
-    async def list_pages(self, state: WikiState) -> None:
+    async def list_pages(self, state: WikiState) -> bool:
+        """Never as a whole: XWiki leaves pages that a guest may not view out of its windows
+        without a word, so many closed pages in a row look like the end of the list."""
         async for item in self.paged(f"wikis/{self.wiki}/pages", "pageSummaries"):
             key = item.get("id") or item.get("fullName")
             space = str(item.get("space") or "")
@@ -272,6 +275,7 @@ class XWikiCapture(WikiCapture):
             ):
                 break
         state.commit()
+        return False
 
     def href(self, item: PageItem) -> str:
         href = item.info.get("href")
@@ -289,7 +293,7 @@ class XWikiCapture(WikiCapture):
             data = await self.json(href, {"objects": "true"} if self.xw.objects else None)
         except Unavailable:
             row: dict[str, Any] = {"key": item.key, "title": item.title, "status": "missing"}
-            return PageResult(item.key, row, state="missing", reason="deleted after listing")
+            return PageResult(item.key, row, state="missing", reason=NOT_FOUND)
         current = str(data.get("version") or "")
         revisions = [self._revision(item.key, data)]
         history = "latest"

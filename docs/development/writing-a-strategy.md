@@ -294,6 +294,12 @@ return RunOutput(
 - `of` is the `native_id` of the root; the objects below it are found through `parent_id`, or by
   the start of their `native_id` when the root ends in `/`. Without `of` the area is the whole
   address of the project. `by: range` has `from` and `to`, and the object N is named `of/N`.
+- When neither the `native_id` nor an entity tells where an object of `checked` belongs, name its
+  folder or page: `"parent": {"kind": "page", "native_id": "12"}`.
+- When an option makes the project read only a part of the address, such as some namespaces of a
+  wiki, say so in an area without `of`: `"only": {"namespaces": ["0", "14"]}`, with every value as a
+  text. Only what was seen with the same choice or a smaller one can be gone. When such a list was not
+  read to its end, give the area with `by: part`: it proves nothing, and tells the choice.
 - `checked` may be a generator. When a line or an area is wrong, the run warns and the capture
   shows no deletions.
 

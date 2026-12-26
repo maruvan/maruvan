@@ -21,7 +21,7 @@ import json
 import sqlite3
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar, Literal
@@ -29,6 +29,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
+from maruvan_core.checked import GONE, LISTING, PART
 from maruvan_core.context import JobContext
 from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable
 from maruvan_core.exitcodes import ExitCode
@@ -41,6 +42,7 @@ from maruvan_core.warc import mask_url, response_header_fields
 
 from ..file_http import safe_filename, store_body
 from ..htmlparse import parse_html
+from ..listed import MOST_BRANCHES, PARTLY_READ, present
 from .entities import wiki_entities
 
 PayloadPolicy = Literal["auto", "files-only", "warc-only", "both"]
@@ -49,6 +51,12 @@ MAX_REDIRECTS = 5
 MAX_FAILURES = 5
 """Consecutive failed requests after which the capture stops as partial."""
 DEFAULT_RPS = 2.0
+DELETED = "deleted after listing"
+"""Why a page has no entity: the wiki answered that it does not have it any more."""
+NOT_FOUND = "not_found"
+"""HTTP 404 for a page that the list of the same wiki names: it may be closed, or deleted."""
+NOT_THERE = ("failed:http_404", "failed:http_410")
+"""Status of a file."""
 
 
 class WikiOptions(BaseModel):
@@ -397,6 +405,19 @@ class PageResult:
     """Attachments found with the page: ``(key, info)``; ``info`` has at least ``url``."""
     state: Literal["done", "missing", "failed"] = "done"
     reason: str | None = None
+    """Why there is no page; of a saved one ``PARTLY_READ`` when its list of files was not
+    read as a whole."""
+
+
+@dataclass
+class Listing:
+    """Whether a list of a wiki was read as a whole: every answer was understood, and the last
+    one said that there is no more. Only such a list tells what is gone (FR-VER-05)."""
+
+    whole: bool = True
+
+    def doubt(self) -> None:
+        self.whole = False
 
 
 class WikiState:
@@ -519,6 +540,35 @@ class WikiState:
         )
         return cursor.rowcount > 0
 
+    def file_listed(self, key: str) -> None:
+        """A list of the wiki has a file that so far only the text of a page named."""
+        self.db.execute(
+            "UPDATE files SET info = json_remove(info, '$.only_linked') WHERE key = ?", (key,)
+        )
+
+    def files_left(self) -> Iterator[tuple[str, str | None, bool, str | None]]:
+        """Files without an entity: ``(key, page, only_linked, status)``, no status for one
+        that was not asked for."""
+        for key, page, info, data in self.db.execute(
+            "SELECT key, page, info, data FROM files WHERE state != 'done' ORDER BY seq"
+        ):
+            status = str(json.loads(data)["status"]) if data else None
+            yield str(key), page, bool(json.loads(info).get("only_linked")), status
+
+    def pages_left(self) -> Iterator[tuple[str, str, str | None]]:
+        """Pages without an entity: ``(key, state, reason)``."""
+        yield from self.db.execute(
+            "SELECT key, state, reason FROM pages WHERE state != 'done' ORDER BY seq"
+        )
+
+    def pages_with_unread_files(self) -> list[str]:
+        return [
+            str(key)
+            for (key,) in self.db.execute(
+                "SELECT key FROM pages WHERE state != 'done' OR reason = ?", (PARTLY_READ,)
+            )
+        ]
+
     def pending_files(self, limit: int) -> list[FileItem]:
         rows = self.db.execute(
             "SELECT key, page, info, path FROM files WHERE state = 'queued' ORDER BY seq LIMIT ?",
@@ -588,6 +638,8 @@ class WikiCapture:
     """Pages handed to :meth:`capture_pages` at once."""
     text_format: ClassVar[str] = "text"
     """How the source of a revision is written: ``wikitext``, ``markdown``, ``html``…"""
+    attachments: ClassVar[bool] = False
+    """Files belong to pages, and each page has a list of its own."""
 
     def __init__(self, ctx: JobContext, candidate: ResourceCandidate, opts: WikiOptions) -> None:
         self.ctx = ctx
@@ -618,9 +670,15 @@ class WikiCapture:
         """One line about the wiki for the log."""
         return str(self.site.get("name") or self.candidate.canonical_url)
 
-    async def list_pages(self, state: WikiState) -> None:
-        """Queue the pages through :meth:`queue_page`; stop when it returns False."""
+    async def list_pages(self, state: WikiState) -> bool:
+        """Queue the pages through :meth:`queue_page`; stop when it returns False. The answer is
+        whether the list was read as a whole (:class:`Listing`)."""
         raise NotImplementedError
+
+    def chosen(self, kind: str) -> dict[str, list[str]]:
+        """What the lists of pages or files hold, ``only`` of a checked area: this wiki, and the
+        parts of it that the project chose. Everything saved of this kind has to be such."""
+        return {"api": [mask_url(str(self.site.get("base") or self.site["api"]))]}
 
     def queue_page(
         self, state: WikiState, key: str, title: str, info: dict[str, Any] | None = None
@@ -646,8 +704,10 @@ class WikiCapture:
     async def capture_pages(self, items: list[PageItem]) -> list[PageResult]:
         raise NotImplementedError
 
-    async def list_files(self, state: WikiState) -> None:
-        """Queue files that are not attached to pages (MediaWiki uploads, DokuWiki media)."""
+    async def list_files(self, state: WikiState) -> bool:
+        """Queue files that are not attached to pages (MediaWiki uploads, DokuWiki media). The
+        answer is whether the list has all files of the wiki."""
+        return False
 
     async def capture_extras(self, package: PackageWriter, state: WikiState) -> None:
         """Other data of the wiki saved after the pages (the MediaWiki log)."""
@@ -742,8 +802,9 @@ class WikiCapture:
             self.listed = state.count_pages()
             self.truncated = bool(state.get("listing_truncated"))
             if not state.get("pages_listed"):
-                await self.list_pages(state)
+                whole = await self.list_pages(state)
                 state.commit()
+                state.put("pages_whole", whole and not self.truncated)
                 state.put("pages_listed", True)
                 self._log(f"pages listed: {state.count_pages()}")
             stop = await self._pages(state)
@@ -760,7 +821,7 @@ class WikiCapture:
                             "the capture; only files found with saved pages are downloaded"
                         )
                     else:
-                        await self.list_files(state)
+                        state.put("files_whole", await self.list_files(state))
                     state.commit()
                     state.put("files_listed", True)
                 stop = await self._files(state, package) or stop
@@ -905,6 +966,38 @@ class WikiCapture:
         their syntax."""
         return content or None
 
+    def _checked(
+        self, state: WikiState, stop: str | None
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """What the lists named and no entity has, and the lists that were read as a whole
+        (FR-VER-04). A state of a version that did not note this has no such list."""
+        lines = []
+        for key, page_state, reason in state.pages_left():
+            if page_state == "missing" and reason == DELETED:
+                lines.append({"kind": "page", "native_id": key, "state": GONE, "reason": reason})
+            else:
+                lines.append(present("page", key, reason or stop or page_state))
+        for key, page, only_linked, status in state.files_left():
+            line = present("file", key, status or stop or "queued")
+            if only_linked and status in NOT_THERE:  # the text of a page names what is gone
+                line["state"] = GONE
+            if page is not None:
+                line["parent"] = {"kind": "page", "native_id": page}
+            lines.append(line)
+        pages = bool(state.get("pages_whole"))
+        areas = [self._area("page", pages)]
+        if self.opts.files and self.attachments:
+            unread = sorted(state.pages_with_unread_files())
+            whole = pages and len(unread) <= MOST_BRANCHES
+            areas.append(self._area("file", whole, unread))
+        elif self.opts.files:
+            areas.append(self._area("file", bool(state.get("files_whole"))))
+        return lines, areas
+
+    def _area(self, kind: str, whole: bool, unread: Iterable[str] = ()) -> dict[str, Any]:
+        found = {"kinds": [kind], "by": LISTING if whole else PART, "only": self.chosen(kind)}
+        return {**found, "except": list(unread)} if whole and unread else found
+
     def _output(
         self, state: WikiState, entities: list[dict[str, Any]], stop: str | None
     ) -> RunOutput:
@@ -941,8 +1034,10 @@ class WikiCapture:
             coverage["stopped_by"] = stop
             coverage["pages_left"] = pages.get("queued", 0)
             coverage["files_left"] = state.count_files("queued")
+        checked, coverage["checked"] = self._checked(state, stop)
         output = RunOutput(
             entities=entities,
+            checked=checked,
             stats={
                 "entities": dict(kinds),
                 "pages": pages.get("done", 0),
@@ -986,7 +1081,10 @@ class WikiCapture:
 
 
 __all__ = [
+    "DELETED",
+    "NOT_FOUND",
     "FileItem",
+    "Listing",
     "PageItem",
     "PageResult",
     "Response",

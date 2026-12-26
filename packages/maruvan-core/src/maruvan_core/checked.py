@@ -12,7 +12,7 @@ from __future__ import annotations
 import gzip
 import json
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,9 @@ CHECKED = "normalized/checked.jsonl.gz"
 """Under ``data/`` of a package."""
 SAME, PRESENT, GONE = "same", "present", "gone"
 STATES = (SAME, PRESENT, GONE)
-LISTING, RANGE = "listing", "range"
+LISTING, RANGE, PART = "listing", "range", "part"
+"""How an area was checked. ``part``: not as a whole, so nothing is gone because of it; it only
+says what the capture looked at."""
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,9 @@ class Area:
     """``native_id`` of the root; ``None`` is the whole address of the project."""
     excluded: frozenset[str] = frozenset()
     """Branches that could not be read."""
+    only: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    """What the project chose of the whole address, such as the namespaces of a wiki: the
+    area holds only what has one of the values of every name."""
     first: int = 0
     last: int = 0
     """The numbers of a range: an object N has the ``native_id`` ``OF/N``."""
@@ -67,9 +72,19 @@ def line_problem(line: Any) -> str | None:
         return f"a checked object of kind {line['kind']} has no native_id"
     if line.get("state") not in STATES:
         return f"{line['native_id']}: the state {line.get('state')!r} is not in {STATES}"
-    if "folder" in line and (not isinstance(line["folder"], str) or not line["folder"]):
-        return f"{line['native_id']}: it is in the folder {line['folder']!r}"
+    if "parent" in line and _parent(line) is None:
+        return f"{line['native_id']}: it belongs to {line['parent']!r}"
     return None
+
+
+def _parent(line: Mapping[str, Any]) -> tuple[str, str] | None:
+    parent = line.get("parent")
+    if not isinstance(parent, Mapping):
+        return None
+    kind, native_id = parent.get("kind"), parent.get("native_id")
+    if kind not in _kinds() or not isinstance(native_id, str) or not native_id:
+        return None
+    return kind, native_id
 
 
 def read_area(entry: Any) -> Area:
@@ -79,7 +94,7 @@ def read_area(entry: Any) -> Area:
     kinds, by, of = entry.get("kinds"), entry.get("by"), entry.get("of")
     if not isinstance(kinds, list) or not kinds or not set(kinds) <= _kinds():
         raise ValueError(f"a checked area has the kinds {kinds!r}")
-    if by not in (LISTING, RANGE):
+    if by not in (LISTING, RANGE, PART):
         raise ValueError(f"a checked area was checked by {by!r}")
     if of is not None and (not isinstance(of, str) or not of):
         raise ValueError(f"a checked area starts at {of!r}")
@@ -91,7 +106,18 @@ def read_area(entry: Any) -> Area:
     excluded = entry.get("except") or []
     if not isinstance(excluded, list) or not all(isinstance(one, str) and one for one in excluded):
         raise ValueError(f"the exceptions of a checked area are {excluded!r}")
-    return Area(frozenset(kinds), LISTING, of, frozenset(excluded))
+    only = entry.get("only") or {}
+    if (
+        not isinstance(only, Mapping)
+        or (only and of is not None)
+        or not all(
+            isinstance(values, list) and all(isinstance(one, str) for one in values)
+            for values in only.values()
+        )
+    ):
+        raise ValueError(f"a checked area holds only {only!r}")
+    chosen = {name: frozenset(values) for name, values in only.items()}
+    return Area(frozenset(kinds), by, of, frozenset(excluded), chosen)
 
 
 def write_checked(path: Path, lines: Iterable[Mapping[str, Any]]) -> tuple[int, str | None]:
@@ -104,16 +130,18 @@ def write_checked(path: Path, lines: Iterable[Mapping[str, Any]]) -> tuple[int, 
             if wrong is not None:
                 problem = problem or wrong
                 continue
-            names = {key: masked_id(line[key]) for key in ("native_id", "folder") if key in line}
-            line = {**line, **names}
+            line = {**line, "native_id": masked_id(line["native_id"])}
+            if (parent := _parent(line)) is not None:
+                line["parent"] = {"kind": parent[0], "native_id": masked_id(parent[1])}
             fh.write(json.dumps(line, ensure_ascii=False) + "\n")
             count += 1
     return count, problem
 
 
-def read_checked(path: Path) -> Iterator[tuple[str, str, str, str | None]]:
-    """``(kind, native_id, state, folder)`` of every line. A state that this Maruvan does not
-    know counts as present: the source named the object, so it is not gone."""
+def read_checked(path: Path) -> Iterator[tuple[str, str, str, tuple[str, str] | None]]:
+    """``(kind, native_id, state, parent)`` of every line, the parent by its kind and
+    ``native_id``. A state that this Maruvan does not know counts as present: the source named
+    the object, so it is not gone."""
     with gzip.open(path, "rt", encoding="utf-8") as fh:
         for text in fh:
             if not text.strip():
@@ -125,17 +153,14 @@ def read_checked(path: Path) -> Iterator[tuple[str, str, str, str | None]]:
             if not isinstance(kind, str) or not isinstance(native_id, str):
                 raise ValueError(f"{path.name}: a line names no object")
             state = line.get("state")
-            folder = line.get("folder")
-            yield (
-                *(kind, native_id, state if state in STATES else PRESENT),
-                folder if isinstance(folder, str) else None,
-            )
+            yield kind, native_id, state if state in STATES else PRESENT, _parent(line)
 
 
 __all__ = [
     "CHECKED",
     "GONE",
     "LISTING",
+    "PART",
     "PRESENT",
     "RANGE",
     "SAME",

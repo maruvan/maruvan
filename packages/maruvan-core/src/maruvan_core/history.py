@@ -38,7 +38,7 @@ import re
 import sqlite3
 import tempfile
 import zlib
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
@@ -47,7 +47,7 @@ from urllib.parse import urlsplit
 
 import platformdirs
 
-from .checked import CHECKED, GONE, RANGE, Area, masked_id, read_area, read_checked
+from .checked import CHECKED, GONE, LISTING, RANGE, Area, masked_id, read_area, read_checked
 from .errors import MaruvanError, UsageError
 from .export import MANIFEST, capture_dirs, iter_entities, stored_project
 from .ids import CAPTURE_ID
@@ -57,7 +57,7 @@ from .storage import read_id
 from .wal import use_wal
 
 HISTORY_DIR = "history"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 """Format of the file and of the rules: a file of another version is built again."""
 BUSY_TIMEOUT = 60.0
 """Seconds to wait for another process that adds captures to the same history."""
@@ -108,7 +108,8 @@ SCHEMA = (
         source TEXT NOT NULL,
         UNIQUE (strategy, access, source)
     )""",
-    # first, seen, saved: captures; visible, content, listed, hash: see Revision
+    # first, seen, saved: captures; visible, content, listed, hash: see Revision; chosen: what
+    # the project chose of the address when it was seen last, NULL when no capture told
     """CREATE TABLE objects (
         id INTEGER PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -119,6 +120,7 @@ SCHEMA = (
         seen INTEGER NOT NULL,
         saved INTEGER,
         view INTEGER,
+        chosen TEXT,
         visible BLOB,
         content BLOB,
         listed BLOB,
@@ -149,7 +151,8 @@ WORK = (
     )""",
     "CREATE TEMP TABLE IF NOT EXISTS links (entity_id TEXT, target TEXT)",
     """CREATE TEMP TABLE IF NOT EXISTS lines (
-        kind TEXT, native_id TEXT, gone INTEGER, folder TEXT, PRIMARY KEY (kind, native_id)
+        kind TEXT, native_id TEXT, gone INTEGER, of_kind TEXT, of_id TEXT,
+        PRIMARY KEY (kind, native_id)
     ) WITHOUT ROWID""",
     "CREATE TEMP TABLE IF NOT EXISTS ids (entity_id TEXT PRIMARY KEY, object INTEGER)"
     " WITHOUT ROWID",
@@ -436,12 +439,16 @@ class History:
             raise ValueError(f"the package has no {PACKAGE_ENTITIES}")
         if (capture / "data" / CHECKED).exists():
             self.db.executemany(
-                "INSERT INTO lines (kind, native_id, gone, folder) VALUES (?, ?, ?, ?) "
+                "INSERT INTO lines (kind, native_id, gone, of_kind, of_id) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT DO UPDATE SET gone = min(gone, excluded.gone),"
-                " folder = coalesce(folder, excluded.folder)",
+                " of_kind = coalesce(of_kind, excluded.of_kind),"
+                " of_id = coalesce(of_id, excluded.of_id)",
                 (
-                    (kind, _storable(native_id), state == GONE, folder and _storable(folder))
-                    for kind, native_id, state, folder in read_checked(capture / "data" / CHECKED)
+                    (
+                        *(kind, _storable(native_id), state == GONE),
+                        *((parent[0], _storable(parent[1])) if parent else (None, None)),
+                    )
+                    for kind, native_id, state, parent in read_checked(capture / "data" / CHECKED)
                 ),
             )
         elif f"data/{CHECKED}" in seen.artifacts:
@@ -523,7 +530,7 @@ class History:
         db.execute(
             "INSERT OR IGNORE INTO now (object, saved, parent) SELECT o.id, 0, p.id FROM lines l "
             "JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id "
-            "LEFT JOIN objects p ON p.kind = 'folder' AND p.native_id = l.folder WHERE NOT l.gone"
+            "LEFT JOIN objects p ON p.kind = l.of_kind AND p.native_id = l.of_id WHERE NOT l.gone"
         )
         # whether a capture before this one could have named what this one only names
         told = db.execute(
@@ -565,6 +572,12 @@ class History:
             FROM now w WHERE w.object = objects.id""",
             (seq, view),
         )
+        for kind, chosen in _chosen(seen.areas).items():
+            db.execute(
+                "UPDATE objects SET chosen = ?1 WHERE kind = ?2 AND chosen IS NOT ?1 "
+                "AND id IN (SELECT object FROM now)",
+                (chosen, kind),
+            )
 
     def _merge(self) -> None:
         """Entities with one ``native_id``, such as copies of a message, are compared as a set."""
@@ -637,7 +650,7 @@ class History:
         for area in seen.areas:
             if area.by == RANGE:
                 self._lost_of_range(seq, area, alike)
-        listings = [area for area in seen.areas if area.by != RANGE]
+        listings = [area for area in seen.areas if area.by == LISTING]
         if listings:
             here = [one[0] for one in views if one[0] in alike and one[3] == seen.source]
             self._lost_of_listings(seq, listings, alike, set(here))
@@ -666,8 +679,8 @@ class History:
         folders = [area for area in areas if area.of is not None and area.of.endswith("/")]
         above = _Ancestors(self.db)
         lost = []
-        for number, kind, native_id, parent, view in self.db.execute(
-            "SELECT id, kind, native_id, parent, view FROM objects "
+        for number, kind, native_id, parent, view, chosen in self.db.execute(
+            "SELECT id, kind, native_id, parent, view, chosen FROM objects "
             f"WHERE seen < ? AND state != {AWAY} AND view IN ({_list(views)}) "
             f"AND kind IN ({', '.join('?' * len(kinds))})",
             (seq, *kinds),
@@ -678,7 +691,7 @@ class History:
             found += [
                 one for one in folders if one.of and name.startswith(one.of) and name != one.of
             ]
-            found += whole if view in here else []
+            found += [one for one in whole if view in here and _holds(one.only, chosen)]
             if any(kind in one.kinds and not _within(one.excluded, name, chain) for one in found):
                 lost.append((number,))
         self.db.executemany("INSERT OR IGNORE INTO lost (object) VALUES (?)", lost)
@@ -893,6 +906,27 @@ class _Ancestors:
             chain = (name, *chain)
             self._known[one] = chain
         return chain
+
+
+def _chosen(areas: Iterable[Area]) -> dict[str, str]:
+    """What the project chose of the whole address for every kind, as a text to compare. Of
+    two lists that hold different things nobody knows which one had an object."""
+    found: dict[str, set[str]] = {}
+    for area in areas:
+        if area.by != RANGE and area.of is None:
+            text = json.dumps({name: sorted(area.only[name]) for name in sorted(area.only)})
+            for kind in area.kinds:
+                found.setdefault(kind, set()).add(text)
+    return {kind: texts.pop() for kind, texts in found.items() if len(texts) == 1}
+
+
+def _holds(only: Mapping[str, frozenset[str]], chosen: str | None) -> bool:
+    """Whether a list of what the project chose now has to name an object that a list had
+    before: one of the main namespace is not missing in a list of the talk pages."""
+    if not only:
+        return True
+    before = json.loads(chosen) if chosen else {}
+    return all(name in before and only[name].issuperset(before[name]) for name in only)
 
 
 def _within(branches: frozenset[str], name: str, chain: tuple[str, ...]) -> bool:
