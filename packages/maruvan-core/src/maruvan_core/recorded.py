@@ -27,7 +27,7 @@ from warcio.exceptions import ArchiveLoadFailed
 
 from .errors import MaruvanError
 from .view import packaged_file
-from .warc import mask_url
+from .warc import header_address, mask_url
 
 WARC_NAMES = (".warc", ".warc.gz")
 API = "data/api"
@@ -319,7 +319,8 @@ class _Records:
                         break
                     record_id = _bare(record.rec_headers.get_header("WARC-Record-ID"))
                     if _has_content(record):
-                        url = mask_url(_bare(record.rec_headers.get_header("WARC-Target-URI")))
+                        target = record.rec_headers.get_header("WARC-Target-URI")
+                        url = mask_url(header_address(target))
                         db.execute(
                             "INSERT INTO records VALUES (?, ?, ?, ?)",
                             (file, record_id, url, offset),
@@ -356,7 +357,7 @@ def _original(path: Path, revisit: Any) -> tuple[Path, int]:
     from .wacz import original_of  # the process that reads documents does without it
 
     headers = revisit.rec_headers
-    url = mask_url(_bare(headers.get_header("WARC-Refers-To-Target-URI")))
+    url = mask_url(header_address(headers.get_header("WARC-Refers-To-Target-URI")))
     found = original_of(path.parent.parent, url, str(headers.get_header("WARC-Payload-Digest")))
     if found is None:
         raise NotKept(f"the capture does not have the record of {url} that another one repeats")
@@ -364,6 +365,7 @@ def _original(path: Path, revisit: Any) -> tuple[Path, int]:
 
 
 def _bare(value: Any) -> str:
+    """A record id without its brackets."""
     return str(value or "").strip().strip("<>")
 
 

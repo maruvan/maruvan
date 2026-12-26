@@ -40,7 +40,7 @@ from .files import (
 from .http import CHUNK
 from .opened import CaptureClosed, Document, Tables, date_text, web_address
 from .view import is_program
-from .warc import warc_fields
+from .warc import header_address, warc_fields
 
 MAX_PAGE = 100
 MAX_NAME = 120
@@ -150,7 +150,7 @@ class Records(Tables):
             stored = _value(fields, "payload-stored-at")
             code = _STATUS.match(_value(fields, "response-status") or "")
             status = int(code.group()) if code else None
-        url = _ID.sub("", str(headers.get_header("WARC-Target-URI") or ""))
+        url = header_address(headers.get_header("WARC-Target-URI"))
         self.db.execute(
             "INSERT INTO records (offset, id, type, url, fold, method, status, mime, size, date, "
             "goes_with, stored_at, again, again_date) "
@@ -168,7 +168,7 @@ class Records(Tables):
                 headers.get_header("WARC-Date"),
                 _bare(headers.get_header("WARC-Concurrent-To")),
                 stored,
-                _bare(headers.get_header("WARC-Refers-To-Target-URI")),
+                header_address(headers.get_header("WARC-Refers-To-Target-URI")),
                 headers.get_header("WARC-Refers-To-Date"),
             ),
         )
@@ -390,6 +390,7 @@ def _entry(row: tuple[Any, ...]) -> Document:
 
 
 def _bare(value: Any) -> str:
+    """A record id without its brackets."""
     return _ID.sub("", str(value or "")).strip()
 
 
