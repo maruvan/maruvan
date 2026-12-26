@@ -65,14 +65,33 @@ with one version.
   - links with `&section=`, `&copy=`, `&region=` and the like, which Python 3.12 read as `§ion=`, also in
     WordPress records and HTML letters;
   - pictures of `srcset` with a comma in the address, also in WordPress records;
-  - sitemaps in `.xml.gz`, with an empty line at the start or with another mistake, and all after the tenth.
-    A crawl reads up to 1000 now, and a warning names those it cannot read.
+  - sitemaps with an empty line at the start or with another mistake in the XML. A warning names those that
+    a crawl cannot read.
 - The rules of a `robots.txt` that comes compressed or starts with a byte order mark apply (FR-NET-06).
   Maruvan saved the pages it closes (`web.site.http`, `web.page.browser`).
 - A public site cannot make a crawl save an answer of your computer or of a device in your network: a
   link to such an address is skipped with the reason `internal_address` (`web.site.http`, FR-CRW-02).
 - A pattern of your own ignore set may refer to its groups (`\1`) and have flags (`(?i)`): the first never
   matched, the second stopped the run (FR-CRW-04).
+
+- **A site with `www.` and without it is one site** (`web.site.http`, FR-CRW-20). Links and sitemaps
+  that named `www.example.org` in a project for `example.org`, or the other way round, were left out as
+  `out_of_scope`, and pages that nothing else linked to were lost without a warning. They are saved now,
+  once, at the host of the project, and the viewer opens such links. An interrupted capture takes them
+  when it is resumed; make a new capture of a site that is already saved. When the two are different
+  sites, `exclude` keeps the other one out.
+- A sitemap that redirects, such as from `http` to `https`, is read where it leads (`web.site.http`).
+  Its pages were left out.
+- **All parts of a large sitemap index are read** (`web.site.http`, FR-CRW-21). A crawl read 10 sitemaps
+  of a site, the index included, and said nothing about the others, so the pages that only they name were
+  missing from a capture that looked complete. The limit is 1000 now, only a guard against an index without
+  an end; sitemaps beyond it are counted in a warning and in `coverage.skipped` (`sitemap_limit`) and
+  listed in `logs/skipped.tsv`. Make a new capture of a site with a large index; an interrupted capture
+  of an earlier version goes on without the other parts.
+- Packed sitemaps (`sitemap.xml.gz`) are read (`web.site.http`). They were saved, but their pages were
+  left out.
+- A dry run of `web.site.http` keeps to `per_host_rps` and `Crawl-delay` while it reads sitemaps, for a
+  minute at most, and warns when it did not read all of them.
 
 ## [0.4.1] - 2026-12-25
 

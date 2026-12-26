@@ -17,6 +17,9 @@ from .attributes import attributes
 
 LinkKind = Literal["page", "requisite"]
 
+MAX_SITEMAP_BYTES = 20_000_000
+"""What is read of one sitemap, after it is unpacked."""
+
 _SKIP_SCHEMES = ("mailto:", "javascript:", "data:", "tel:", "about:", "blob:", "#")
 _CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""", re.IGNORECASE)
 _CSS_IMPORT = re.compile(r"""@import\s+(?:url\()?\s*['"]([^'"]+)['"]""", re.IGNORECASE)
@@ -143,8 +146,6 @@ _BACKGROUND_TAGS = frozenset({"body", "table", "tr", "td", "th"})
 # attributes that may hold a javascript: URL
 _JS_URL_ATTRS = ("href", "src", "action")
 MAX_TEXT = 200_000
-SITEMAP_BYTES = 50_000_000
-"""The most that the protocol allows in a sitemap; a larger one is read up to here."""
 _LOC = re.compile(r"<(?:[\w.-]+:)?loc\s*>([^<]*(?:<!\[CDATA\[.*?\]\]>[^<]*)?)</", re.DOTALL)
 _CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
 _SITEMAP_INDEX = re.compile(r"<(?:[\w.-]+:)?sitemapindex\b")
@@ -440,10 +441,10 @@ def parse_sitemap(data: bytes) -> tuple[list[str], list[str]]:
     """
     if data.startswith(b"\x1f\x8b"):
         try:
-            data = zlib.decompressobj(wbits=31).decompress(data, SITEMAP_BYTES)
+            data = zlib.decompressobj(wbits=31).decompress(data, MAX_SITEMAP_BYTES)
         except zlib.error as exc:
             raise ValueError(f"damaged gzip: {exc}") from None
-    data = data[:SITEMAP_BYTES].lstrip()
+    data = data[:MAX_SITEMAP_BYTES].lstrip()
     try:
         root = ET.fromstring(data)
     except ET.ParseError as exc:

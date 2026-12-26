@@ -21,7 +21,6 @@ from maruvan_core.encoding import encode_url
 from maruvan_core.hosts import readable_url
 from maruvan_core.http import HttpSession
 from maruvan_core.runner import RunRequest, RunResult, run_project
-from maruvan_strategies import web_site_http
 from maruvan_strategies.dupes import fingerprint
 from maruvan_strategies.htmlparse import parse_html, parse_sitemap, parse_srcset
 from maruvan_strategies.htmltree import parse as parse_tree
@@ -58,7 +57,7 @@ def _serve() -> tuple[Site, ThreadingHTTPServer]:
                 return
             page = f"<title>{self.path}</title><p>{self.path}</p>".encode()
             mime, body, headers = site.answers.get(self.path, ("text/html", page, {}))
-            self.send_response(200)
+            self.send_response(int(headers.get("status", "200")))
             for name, value in {"Content-Type": mime, **headers}.items():
                 self.send_header(name, value)
             self.send_header("Content-Length", str(len(body)))
@@ -134,7 +133,11 @@ def warnings(result: RunResult) -> str:
 @pytest.mark.parametrize("host", ["пример.рф", "xn--e1afmkfd.xn--p1ai"])
 def test_fr_crw_01_one_host_in_two_spellings(tmp_path: Path, site: Site, host: str) -> None:
     letters, ascii_ = f"http://пример.рф:{site.port}", f"http://xn--e1afmkfd.xn--p1ai:{site.port}"
+    www = f"http://www.пример.рф:{site.port}"  # the same site too (FR-CRW-20)
     links = [f"{letters}/letters", f"{ascii_}/ascii", "/relative", f"{letters}/closed/x"]
+    links.append(f"{www}/www")
+    site.add("/robots.txt", f"Sitemap: {www}/карта.xml\n", "text/plain; charset=utf-8")
+    site.add("/%D0%BA%D0%B0%D1%80%D1%82%D0%B0.xml", urlset(f"{www}/mapped"), "text/xml")
     site.add("/", "".join(f"<a href='{link}'>x</a>" for link in links), "text/html; charset=utf-8")
     result = crawl(
         tmp_path,
@@ -143,7 +146,8 @@ def test_fr_crw_01_one_host_in_two_spellings(tmp_path: Path, site: Site, host: s
         f"  host_overrides:\n    {host}: 127.0.0.1\n",
     )
     assert result.exit_code == 0, result.message
-    pages = {f"{ascii_}{path}" for path in ("/", "/letters", "/ascii", "/relative")}
+    paths = ("/", "/letters", "/ascii", "/relative", "/www", "/mapped")
+    pages = {f"{ascii_}{path}" for path in paths}
     assert pages <= saved(result)
     assert not site.hits["/closed/x"]
     assert "out_of_scope" not in skipped(result).values()
@@ -303,12 +307,15 @@ def test_sitemaps_with_mistakes() -> None:
             parse_sitemap(other)
 
 
-def test_sitemaps_of_a_crawl(tmp_path: Path, site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sitemaps_that_cannot_be_read_are_named(tmp_path: Path, site: Site) -> None:
     at = site.url
     index = "<sitemapindex>{}</sitemapindex>"
-    names = [f"{at}/part-{n}.xml.gz" for n in range(12)]
-    listed = "".join(f"<sitemap><loc>{url}</loc></sitemap>" for url in [f"{at}/all.xml", *names])
+    names = [f"{at}/all.xml", "http://[::1/x.xml", f"{at}/again.xml", f"{at}/round.xml"]
+    names += [f"{at}/part-{n}.xml.gz" for n in range(12)]
+    listed = "".join(f"<sitemap><loc>{url}</loc></sitemap>" for url in names)
     site.add("/robots.txt", f"Sitemap: {at}/all.xml\nSitemap: {at}/lost.xml\n", "text/plain")
+    site.add("/again.xml", "", status="301", location="/all.xml")  # it was read
+    site.add("/round.xml", "", status="301", location="/round.xml")
     site.add("/all.xml", index.format(listed), "text/xml")
     site.add("/lost.xml", "<p>moved</p>")
     for n in range(12):
@@ -318,19 +325,16 @@ def test_sitemaps_of_a_crawl(tmp_path: Path, site: Site, monkeypatch: pytest.Mon
     plan = run_project(
         RunRequest(**{**vars(request(tmp_path, f"{at}/")), "dry_run": True})
     ).to_dict()
-    assert "because the dry run reads 10" in json.dumps(plan)
+    broken = f"one in {at}/all.xml that is not an address"
+    unread = f"could not be read: 3 ({broken}, {at}/lost.xml, {at}/round.xml)"
+    assert unread in json.dumps(plan)
     site.hits.clear()
 
     result = crawl(tmp_path, f"{at}/")
     assert result.exit_code == 0, result.message
     assert {f"{at}/listed/{n}" for n in range(12)} <= saved(result)
     assert site.hits["/all.xml"] == 1  # an index that names itself
-    said = warnings(result)
-    assert f"could not be read: 1 ({at}/lost.xml)" in said  # the usual /sitemap.xml is not named
-    assert "left out" not in said
-
-    monkeypatch.setattr(web_site_http, "MAX_SITEMAPS", 5)
-    assert "sitemaps left out: 10, because the limit is 5" in warnings(crawl(tmp_path, f"{at}/"))
+    assert unread in warnings(result)  # the usual /sitemap.xml is not named
 
 
 # --- srcset (FR-CRW-05) ----------------------------------------------------------------------

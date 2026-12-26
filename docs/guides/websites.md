@@ -58,7 +58,8 @@ maruvan run project.yaml
 
 `--dry-run` downloads no pages. It reads `robots.txt` and sitemaps and prints the plan as
 JSON: the crawl rules after expansion (scope, hosts, ignore sets, limits) and warnings such
-as a long `Crawl-delay`.
+as a long `Crawl-delay`. It reads sitemaps for a minute at most, at the rate of the project, and
+warns when that was not enough to count all pages (since 0.5).
 
 ### A project file
 
@@ -101,6 +102,11 @@ targets of their redirects define it.
 | `domain` | The domain with all its subdomains (`www.` is dropped) |
 | `auto` (default) | `page` when the target scope is `page`, otherwise `host` |
 
+With `host` and `prefix`, `example.org` and `www.example.org` are one site (since 0.5): a link or
+a sitemap that names the other one is followed at the host of your project, so a page is saved
+once. If they are two different sites, exclude the other one: `exclude: ['//www\.example\.org/']`.
+To save both hosts, each at its own address, add the second one to `seeds`.
+
 Narrow the scope further with `include` and `exclude`: Python regular expressions searched
 in the URL. `max_depth` limits the link depth from the start URLs (`0` means unlimited).
 
@@ -112,8 +118,12 @@ More start URLs:
   `{001..100}` keeps the zeros. All start URLs together may not exceed `max_pages`.
 
 `use_sitemaps` (on by default) adds the URLs of `sitemap.xml` and of the sitemaps listed in
-`robots.txt`, also of those in `.xml.gz` files and in XML with mistakes. A crawl reads up to
-1000 sitemaps, `--dry-run` the first 10. A warning names the sitemaps that could not be read.
+`robots.txt`. A sitemap that redirects to another address is read there, a packed one
+(`sitemap.xml.gz`) is unpacked, and mistakes in its XML do not matter (since 0.5). A sitemap index may
+have many parts: a capture reads up to 1000 sitemaps (10 before 0.5). When a site names more, the log
+warns with their number, and `logs/skipped.tsv` of the web copy lists them with the reason
+`sitemap_limit`. To save the pages that only they name, put the addresses into `seeds_file`. Another
+warning names the sitemaps that could not be read.
 
 `external_links: depth1` also saves the pages of other sites that the crawled pages link
 to, one hop away. Requisites from other hosts (CDN images, fonts) are saved by default
