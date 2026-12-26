@@ -292,7 +292,11 @@ a new capture that copies the WARC files of the latest `partial` one and reads t
 through the crawl (`warcread.py`, `Crawl._replay`) instead of downloading, then crawls the rest.
 The rules that find links have a version (`LINK_RULES` of `web_site_http.py`, kept in the
 frontier): a resumed crawl that other rules started reads its saved pages again for links
-only (`Crawl._reread`, FR-CRW-14). Raise `LINK_RULES` when the rules find more links. A resume
+only (`Crawl._reread`, FR-CRW-14), and takes back what they left out of the scope
+(`Frontier.take_offsite`). Raise `LINK_RULES` when the rules find more links. `Crawl.home`
+(FR-CRW-20) gives a page link or a sitemap at the host with `www.` or without it the host of the project, before
+every rule of the queue; targets of redirects and files of pages keep their address. Tests in
+`tests/test_www_host.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
 captures of the version before `.abandoned`. The exception is `adjustable_options` of a
 strategy (FR-JOB-17, `plugin_api.adjustable_options_of`): options it reads again in every
@@ -421,8 +425,8 @@ made on the fly (`VirtualWacz`; a large index in blocks and extra pages in a tem
 and `worker.js` loads the unmodified wabac.js and adds the CSP to what it answers, because saved
 pages share its origin. What wabac.js does not find, and a page it takes for a query that is not
 saved (it takes the query most alike), it asks for at `replay/saved`: `saved_address` of
-`wacz.py` looks in the index for the URL, also under the other scheme and without tracking and
-session parameters (`sessionids.py`), and says whether the other page is the same one; if not, the
+`wacz.py` looks in the index for the URL, also under the other scheme, with or without `www.`, and
+without tracking and session parameters (`sessionids.py`), and says whether the other page is the same one; if not, the
 reader gets "Archived Page Not Found". wabac.js reads the addresses of links as UTF-8: the
 `TextDecoder` that `worker.js` gives it while it loads keeps the bytes of those in another encoding,
 such as windows-1251. Of an index in blocks wabac.js reads the right one at

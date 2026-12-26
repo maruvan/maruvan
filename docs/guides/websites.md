@@ -101,6 +101,11 @@ targets of their redirects define it.
 | `domain` | The domain with all its subdomains (`www.` is dropped) |
 | `auto` (default) | `page` when the target scope is `page`, otherwise `host` |
 
+With `host` and `prefix`, `example.org` and `www.example.org` are one site (since 0.5): a link or
+a sitemap that names the other one is followed at the host of your project, so a page is saved
+once. If they are two different sites, exclude the other one: `exclude: ['//www\.example\.org/']`.
+To save both hosts, each at its own address, add the second one to `seeds`.
+
 Narrow the scope further with `include` and `exclude`: Python regular expressions searched
 in the URL. `max_depth` limits the link depth from the start URLs (`0` means unlimited).
 
@@ -112,7 +117,7 @@ More start URLs:
   `{001..100}` keeps the zeros. All start URLs together may not exceed `max_pages`.
 
 `use_sitemaps` (on by default) adds the URLs of `sitemap.xml` and of the sitemaps listed in
-`robots.txt`.
+`robots.txt`. A sitemap that redirects to another address is read there (since 0.5).
 
 `external_links: depth1` also saves the pages of other sites that the crawled pages link
 to, one hop away. Requisites from other hosts (CDN images, fonts) are saved by default

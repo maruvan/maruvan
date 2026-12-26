@@ -450,8 +450,13 @@ def test_fr_view_10_other_scheme_of_a_saved_page(tmp_path: Path) -> None:
         path = "long/1.html" if link.startswith("1") else "q?b=2&a=1"
         address = link.replace("1.html", "long/1.html")
         assert saved_address(tmp_path, f"https://a.example/{address}") == f"http://a.example/{path}"
+    # a crawl takes the host with www. and without it for one site (FR-CRW-20)
+    for link in ("https://a.example/www", "http://a.example/www", "https://www.a.example/www"):
+        assert saved_address(tmp_path, link) == "http://www.a.example/www"
+    assert saved_address(tmp_path, "https://www.a.example/both") == "https://a.example/both"
+    assert saved_address(tmp_path, "https://www.a.example/Case") == "http://a.example/Case"
     # the same key in the index is not the same address
-    for path in ("/case", "/www", "/q?a=1&b=2", "/none", "/zzz"):
+    for path in ("/case", "/q?a=1&b=2", "/none", "/zzz"):
         assert saved_address(tmp_path, f"https://a.example{path}") is None
     for url in ("", "a.example/", "ftp://a.example/", "https://[", "https://a.example:x/"):
         assert saved_address(tmp_path, url) is None

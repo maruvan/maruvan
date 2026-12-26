@@ -49,6 +49,15 @@ with one version.
   (`telegram.channel.preview`). They were only in the web copy, and the message was marked as one with
   unavailable media.
 
+- **A site with `www.` and without it is one site** (`web.site.http`, FR-CRW-20). Links and sitemaps
+  that named `www.example.org` in a project for `example.org`, or the other way round, were left out as
+  `out_of_scope`, and pages that nothing else linked to were lost without a warning. They are saved now,
+  once, at the host of the project, and the viewer opens such links. An interrupted capture takes them
+  when it is resumed; make a new capture of a site that is already saved. When the two are different
+  sites, `exclude` keeps the other one out.
+- A sitemap that redirects, such as from `http` to `https`, is read where it leads (`web.site.http`).
+  Its pages were left out.
+
 ## [0.4.1] - 2026-12-25
 
 Fixes for sites that drop connections and for WordPress sites that a capture never finished.
