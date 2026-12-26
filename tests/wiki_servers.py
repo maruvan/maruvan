@@ -57,7 +57,7 @@ def serve_app(app: App) -> Iterator[tuple[str, list[tuple[str, str, bytes]]]]:
     log: list[tuple[str, str, bytes]] = []
     server.app = app  # type: ignore[attr-defined]
     server.log = log  # type: ignore[attr-defined]
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}", log
     finally:
@@ -177,6 +177,9 @@ class FakeMediaWiki:
         self.base = ""
         self.lag_once = True
         self.file_headers: list[tuple[str, str]] = []
+        self.pages = MW_PAGES
+        self.files: dict[str, bytes | int] = {"Logo.png": LOGO, "Huge.bin": 10**12}
+        """Uploaded files: the content, or the size of one that nobody downloads."""
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path in ("/", "/wiki/Main_Page"):
@@ -187,8 +190,9 @@ class FakeMediaWiki:
                 f'href="{self.base}/w/api.php?action=rsd"></head>'
                 "<body>wiki</body></html>"
             )
-        if path == "/images/Logo.png":
-            return 200, [("Content-Type", "image/png"), *self.file_headers], LOGO
+        content = self.files.get(path.removeprefix("/images/"))
+        if path.startswith("/images/") and isinstance(content, bytes):
+            return 200, [("Content-Type", "image/png"), *self.file_headers], content
         if path != "/w/api.php":
             return 404, {}, b""
         if self.private:
@@ -206,30 +210,8 @@ class FakeMediaWiki:
         if query.get("prop") == "info|revisions":
             return self._revisions(query)
         if query.get("list") == "allimages":
-            return json_reply(
-                self._wrap(
-                    "allimages",
-                    [
-                        {
-                            "name": "Logo.png",
-                            "url": f"{self.base}/images/Logo.png",
-                            "descriptionurl": f"{self.base}/wiki/File:Logo.png",
-                            "size": len(LOGO),
-                            "sha1": hashlib.sha1(LOGO).hexdigest(),
-                            "mime": "image/png",
-                            "timestamp": "2020-01-02T00:00:00Z",
-                            "user": "Admin",
-                        },
-                        {
-                            "name": "Huge.bin",
-                            "url": f"{self.base}/images/Huge.bin",
-                            "size": 10**12,
-                            "sha1": "0" * 40,
-                            "mime": "application/octet-stream",
-                        },
-                    ],
-                )
-            )
+            images = [self._image(name, content) for name, content in self.files.items()]
+            return self._list("allimages", "aicontinue", images, query)
         if query.get("list") == "logevents":
             return json_reply(
                 self._wrap(
@@ -238,6 +220,21 @@ class FakeMediaWiki:
                 )
             )
         return json_reply({"error": {"code": "badvalue", "info": f"unknown request {query}"}})
+
+    def _image(self, name: str, content: bytes | int) -> dict[str, Any]:
+        found = {"name": name, "url": f"{self.base}/images/{name}"}
+        if isinstance(content, int):
+            mime = "application/octet-stream"
+            return {**found, "size": content, "sha1": "0" * 40, "mime": mime}
+        return {
+            **found,
+            "descriptionurl": f"{self.base}/wiki/File:{name}",
+            "size": len(content),
+            "sha1": hashlib.sha1(content).hexdigest(),
+            "mime": "image/png",
+            "timestamp": "2020-01-02T00:00:00Z",
+            "user": "Admin",
+        }
 
     def _wrap(self, name: str, items: list[dict[str, Any]]) -> dict[str, Any]:
         return {"batchcomplete": True, "query": {name: items}}
@@ -276,25 +273,29 @@ class FakeMediaWiki:
         ns = int(query.get("apnamespace", "0"))
         pages = [
             {"pageid": p["pageid"], "ns": p["ns"], "title": p["title"]}
-            for p in MW_PAGES
+            for p in self.pages
             if p["ns"] == ns
         ]
-        start = int(query.get("apcontinue") or 0)
-        chunk = pages[start : start + self.page_size]
-        data: dict[str, Any] = self._wrap("allpages", chunk)
-        if start + self.page_size < len(pages):
+        return self._list("allpages", "apcontinue", pages, query)
+
+    def _list(
+        self, name: str, follow: str, items: list[dict[str, Any]], query: dict[str, str]
+    ) -> Reply:
+        start = int(query.get(follow) or 0)
+        data: dict[str, Any] = self._wrap(name, items[start : start + self.page_size])
+        if start + self.page_size < len(items):
             nxt = str(start + self.page_size)
             if self.legacy:
-                data["query-continue"] = {"allpages": {"apcontinue": nxt}}
+                data["query-continue"] = {name: {follow: nxt}}
             else:
-                data["continue"] = {"apcontinue": nxt, "continue": "-||"}
+                data["continue"] = {follow: nxt, "continue": "-||"}
         return json_reply(data)
 
     def _revisions(self, query: dict[str, str]) -> Reply:
         ids = [int(i) for i in query["pageids"].split("|")]
         result = []
         cont: str | None = None
-        for page in MW_PAGES:
+        for page in self.pages:
             if page["pageid"] not in ids:
                 continue
             item = {k: v for k, v in page.items() if k != "revisions"}
@@ -317,7 +318,7 @@ class FakeMediaWiki:
                 revisions = revisions[-1:]
             item["revisions"] = revisions
             result.append(item)
-        for missing in set(ids) - {p["pageid"] for p in MW_PAGES}:
+        for missing in set(ids) - {p["pageid"] for p in self.pages}:
             result.append({"pageid": missing, "missing": True})
         if self.legacy:
             for item in result:
@@ -376,6 +377,11 @@ class FakeConfluence:
             "201": {"title": "News", "type": "blogpost", "space": "DOC", "versions": ["<p>n</p>"]},
             "301": {"title": "Other", "type": "page", "space": "OTHER", "versions": ["<p>o</p>"]},
         }
+        self.spaces = {"DOC": "Docs", "OTHER": "Other"}
+        self.attachments: dict[str, dict[str, tuple[str, bytes]]] = {
+            "101": {"att9": ("spec.pdf", SPEC_PDF)}
+        }
+        """Files of a page by their id: the name and the content."""
 
     @property
     def root(self) -> str:
@@ -391,16 +397,16 @@ class FakeConfluence:
                 '<meta name="ajs-version-number" content="7.19.0">'
                 "</head><body>Home</body></html>"
             )
-        if path == "/confluence/download/attachments/101/spec.pdf":
-            return 200, {"Content-Type": "application/pdf"}, SPEC_PDF
+        if path.startswith("/confluence/download/attachments/"):
+            return self._download(path.removeprefix("/confluence/"))
         prefix = "/confluence/rest/api/"
         if not path.startswith(prefix):
             return 404, {}, b""
         route = path.removeprefix(prefix)
         if route == "space":
             spaces = [
-                {"id": 1, "key": "DOC", "name": "Docs", "type": "global"},
-                {"id": 2, "key": "OTHER", "name": "Other", "type": "global"},
+                {"id": number, "key": key, "name": name, "type": "global"}
+                for number, (key, name) in enumerate(self.spaces.items(), 1)
             ]
             return self._paged(spaces, query, "/rest/api/space")
         if route == "content":
@@ -417,17 +423,16 @@ class FakeConfluence:
         if len(parts) == 2:
             return json_reply(self._content(key, query))
         if parts[2:] == ["child", "attachment"]:
-            atts = []
-            if key == "101":
-                atts.append(
-                    {
-                        "id": "att9",
-                        "title": "spec.pdf",
-                        "extensions": {"fileSize": len(SPEC_PDF), "mediaType": "application/pdf"},
-                        "version": {"number": 1, "when": "2023-01-01T00:00:00.000Z"},
-                        "_links": {"download": "/download/attachments/101/spec.pdf?api=v2"},
-                    }
-                )
+            atts = [
+                {
+                    "id": one,
+                    "title": name,
+                    "extensions": {"fileSize": len(content), "mediaType": "application/pdf"},
+                    "version": {"number": 1, "when": "2023-01-01T00:00:00.000Z"},
+                    "_links": {"download": f"/download/attachments/{key}/{name}?api=v2"},
+                }
+                for one, (name, content) in self.attachments.get(key, {}).items()
+            ]
             return self._paged(atts, query, f"/rest/api/content/{key}/child/attachment")
         if parts[2:] == ["child", "comment"]:
             comments = []
@@ -444,6 +449,13 @@ class FakeConfluence:
                 )
             return self._paged(comments, query, f"/rest/api/content/{key}/child/comment")
         return json_reply({"statusCode": 404}, 404)
+
+    def _download(self, path: str) -> Reply:
+        _, _, page, name = path.split("/")
+        for one, content in self.attachments.get(page, {}).values():
+            if one == name:
+                return 200, {"Content-Type": "application/pdf"}, content
+        return 404, {}, b""
 
     def _paged(self, items: list[dict[str, Any]], query: dict[str, str], route: str) -> Reply:
         limit = min(int(query.get("limit", "25")), 1)  # one item per answer: exercise paging
@@ -493,9 +505,11 @@ class FakeConfluence:
         if path == "/wiki/download/attachments/101/spec.pdf":  # a signed media redirect
             media = f"{self.base}/media/file/1/binary?token=SECRETJWT&client=c1&name=spec.pdf"
             return 302, {"Location": media}, b""
+        if path.startswith("/wiki/download/attachments/"):
+            return self._download(path.removeprefix("/wiki/"))
         route = path.removeprefix("/wiki/api/v2/")
         parts = route.split("/")
-        spaces = {"1": ("DOC", "Docs"), "2": ("OTHER", "Other")}
+        spaces = {str(number): one for number, one in enumerate(self.spaces.items(), 1)}
         if route == "spaces":
             items = [
                 {"id": k, "key": v[0], "name": v[1], "type": "global"} for k, v in spaces.items()
@@ -535,18 +549,17 @@ class FakeConfluence:
                     data["labels"] = {"results": [{"name": "howto"}]}
                 return json_reply(data)
             if parts[2] == "attachments":
-                items = []
-                if key == "101":
-                    items.append(
-                        {
-                            "id": "att9",
-                            "title": "spec.pdf",
-                            "mediaType": "application/pdf",
-                            "fileSize": len(SPEC_PDF),
-                            "version": {"number": 1, "createdAt": "2023-01-01T00:00:00Z"},
-                            "downloadLink": "/download/attachments/101/spec.pdf?version=1&api=v2",
-                        }
-                    )
+                items = [
+                    {
+                        "id": one,
+                        "title": name,
+                        "mediaType": "application/pdf",
+                        "fileSize": len(content),
+                        "version": {"number": 1, "createdAt": "2023-01-01T00:00:00Z"},
+                        "downloadLink": f"/download/attachments/{key}/{name}?version=1&api=v2",
+                    }
+                    for one, (name, content) in self.attachments.get(key, {}).items()
+                ]
                 return self._cursor(items, query, path, root)
             if parts[2] == "footer-comments":
                 items = []
@@ -588,6 +601,15 @@ class FakeDokuWiki:
             "wiki:syntax": "**bold**",
             "wiki:sub:deep": "deep {{ .:diagram.svg |}}",
         }
+        self.media = {
+            "wiki:logo.png": DW_LOGO,
+            "unused.pdf": b"unused.pdf",
+            "wiki:sub:diagram.svg": b"wiki:sub:diagram.svg",
+        }
+        self.fail: dict[str, Reply] = {}
+        """Answers instead of the right ones: by page, media id or ``call=NAME&ns=NS``."""
+        self.rewrite = False
+        """Links of media as with ``userewrite``: ``/dokuwiki/_media/wiki/logo.png``."""
         self.old = {
             "start": [
                 (1650000000, "== Start ==", "fix heading", "alice", True),
@@ -598,28 +620,29 @@ class FakeDokuWiki:
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path == "/dokuwiki/lib/exe/fetch.php":
             media = query.get("media", "")
-            if media == "wiki:logo.png":
-                return 200, {"Content-Type": "image/png"}, DW_LOGO
-            if media in ("unused.pdf", "wiki:sub:diagram.svg"):
-                return 200, {"Content-Type": "application/octet-stream"}, media.encode()
+            if media in self.fail:
+                return self.fail[media]
+            if media in self.media:
+                kind = "image/png" if media.endswith(".png") else "application/octet-stream"
+                return 200, {"Content-Type": kind}, self.media[media]
             return 404, {"Content-Type": "text/plain"}, b"Not Found"
         if path == "/dokuwiki/lib/exe/ajax.php" and method == "POST":
             form = {k: v[-1] for k, v in parse_qs(body.decode(), keep_blank_values=True).items()}
-            if form.get("call") != "medialist":
-                return 400, {}, b""
-            ns = form.get("ns", "")
-            items = {"": ["unused.pdf"], "wiki": ["wiki:logo.png"]}.get(ns, [])
-            links = "".join(
-                f'<a href="/dokuwiki/lib/exe/detail.php?id=start&amp;media={m}" '
-                f'class="mediafile mf_png">{m}</a>'
-                for m in items
-            )
-            return html_reply(f'<div id="media__content"><ul>{links}</ul></div>')
+            call, ns = form.get("call"), form.get("ns", "")
+            if (known := f"call={call}&ns={ns}") in self.fail:
+                return self.fail[known]
+            if call == "medialist":
+                return html_reply(self._media_list(ns))
+            if call == "medians":
+                return html_reply(self._media_tree(ns))
+            return html_reply(f"AJAX call '{call}' unknown!\n")
         if path != "/dokuwiki/doku.php":
             return 404, {}, b""
         page = query.get("id", "start")
         action = query.get("do")
         if action == "export_raw":
+            if page in self.fail:
+                return self.fail[page]
             if page not in self.sources:
                 return 404, {"Content-Type": "text/plain"}, b""
             text = self.sources[page]
@@ -669,7 +692,44 @@ class FakeDokuWiki:
             '</head><body><div id="dokuwiki__site">start</div></body></html>'
         )
 
+    def _media_list(self, ns: str) -> str:
+        """``media_filelist`` of DokuWiki: a row for every file, or the words that there is none."""
+
+        def row(media: str) -> str:
+            link = f"lib/exe/fetch.php?media={media}"
+            if self.rewrite:
+                link = "_media/" + media.replace(":", "/")
+            name = media.rsplit(":", 1)[-1]
+            return (
+                f'<div class="odd" title="{media}"><a id="h_:{media}" class="select mediafile '
+                f'mf_png">{name}</a> <span class="info">(2023/01/01 10:00 1 KB)</span> '
+                f'<a href="/dokuwiki/{link}" target="_blank"><img src="magnifier.png" /></a>'
+                '<div class="clearer"></div></div>'
+            )
+
+        rows = "".join(row(m) for m in sorted(self.media) if m.rpartition(":")[0] == ns)
+        return f'<h1 id="media__ns">:{ns}</h1>' + (rows or '<div class="nothing">No files</div>')
+
+    def _media_tree(self, ns: str) -> str:
+        start = f"{ns}:" if ns else ""
+        names = {
+            start + media.removeprefix(start).split(":", 1)[0]
+            for media in self.media
+            if media.startswith(start) and ":" in media.removeprefix(start)
+        }
+        items = "".join(
+            f'<li class="media level1 closed"><img src="plus.gif" alt="+" /><div class="li">'
+            f'<a href="/dokuwiki/lib/exe/mediamanager.php?ns={one.replace(":", "%3A")}" '
+            f'class="idx_dir">{one.rsplit(":", 1)[-1]}</a></div></li>'
+            for one in sorted(names)
+        )
+        return f'\n<ul class="idx">\n{items}</ul>\n' if items else ""
+
     def _index(self, idx: str) -> str:
+        """``do=index``: the tree opened down to ``idx``, whose pages it shows."""
+        if (known := f"idx={idx}") in self.fail:
+            return self.fail[known][2].decode()
+
         def page(pid: str) -> str:
             name = pid.rsplit(":", 1)[-1]
             return (
@@ -677,22 +737,33 @@ class FakeDokuWiki:
                 f'class="wikilink1" title="{pid}" data-wiki-id="{pid}">{name}</a></div></li>'
             )
 
-        def ns(name: str) -> str:
+        def ns(name: str, inner: str) -> str:
             return (
-                f'<li class="closed"><div class="li"><a href="/dokuwiki/doku.php?id=start&amp;'
-                f'idx={name.replace(":", "%3A")}" title="{name}" class="idx_dir">'
-                f"<strong>{name.rsplit(':', 1)[-1]}</strong></a></div></li>"
+                f'<li class="{"open" if inner else "closed"}"><div class="li">'
+                f'<a href="/dokuwiki/doku.php?id=start&amp;idx={name.replace(":", "%3A")}" '
+                f'title="{name}" class="idx_dir">'
+                f"<strong>{name.rsplit(':', 1)[-1]}</strong></a></div>{inner}</li>"
             )
 
-        tree = ns("wiki") + page("start")
-        if idx in ("wiki", "wiki:sub"):
-            tree += page("wiki:syntax") + page("wiki:welcome") + ns("wiki:sub")
-        if idx == "wiki:sub":
-            tree += page("wiki:sub:deep")
+        def tree(of: str) -> str:
+            start = f"{of}:" if of else ""
+            below = [p for p in sorted(self.sources) if p.startswith(start)]
+            names = {
+                start + p.removeprefix(start).split(":")[0]
+                for p in below
+                if ":" in p.removeprefix(start)
+            }
+            found = "".join(
+                ns(one, tree(one) if f"{idx}:".startswith(f"{one}:") else "")
+                for one in sorted(names)
+            )
+            found += "".join(page(p) for p in below if ":" not in p.removeprefix(start))
+            return f'<ul class="idx">{found}</ul>'
+
         return (
             '<html><body><div id="dokuwiki__aside"><a href="/dokuwiki/doku.php?id=sidebar" '
             'class="wikilink1" title="sidebar">sidebar</a></div>'
-            f'<div id="index__tree" class="index__tree"><ul class="idx">{tree}</ul></div>'
+            f'<div id="index__tree" class="index__tree">{tree("")}</div>'
             "</body></html>"
         )
 
@@ -737,10 +808,22 @@ class FakeXWiki:
                 "versions": [("1.1", "")],
             },
         }
+        self.attachments: dict[str, dict[str, bytes]] = {
+            "xwiki:Main.WebHome": {"logo.png": XW_LOGO}
+        }
+        self.hidden = 1
+        """Rows of closed pages that come second in the list."""
 
     @property
     def rest(self) -> str:
         return f"{self.base}/xwiki/rest"
+
+    def _download(self, path: str) -> Reply:
+        for key, files in self.attachments.items():
+            for name, content in files.items():
+                if path == f"{self.pages[key]['space'].replace('.', '/')}/WebHome/{name}":
+                    return 200, {"Content-Type": "image/png"}, content
+        return 404, {}, b""
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path == "/xwiki/bin/view/Main/":
@@ -750,8 +833,8 @@ class FakeXWiki:
                 'data-xwiki-rest-url="/xwiki/rest/wikis/xwiki/spaces/Main/pages/WebHome">'
                 "<head><title>Home - XWiki</title></head><body>Home</body></html>"
             )
-        if path == "/xwiki/bin/download/Main/WebHome/logo.png":
-            return 200, {"Content-Type": "image/png"}, XW_LOGO
+        if path.startswith("/xwiki/bin/download/"):
+            return self._download(path.removeprefix("/xwiki/bin/download/"))
         if not path.startswith("/xwiki/rest/"):
             return 404, {}, b""
         if query.get("media") != "json":
@@ -768,7 +851,7 @@ class FakeXWiki:
                 rows.append(summary)
                 if key == "xwiki:Main.WebHome":
                     rows.append(dict(summary))  # a translation row of the same page
-            rows.insert(1, {"id": "xwiki:Secret.WebHome"})
+            rows[1:1] = [{"id": "xwiki:Secret.WebHome"}] * self.hidden
             # view rights are checked after the limit: the window comes back shorter
             window = [r for r in rows[start : start + number] if r["id"] != "xwiki:Secret.WebHome"]
             return json_reply({"pageSummaries": window}, headers=headers)
@@ -792,23 +875,22 @@ class FakeXWiki:
                 found = next(v for v in page["versions"] if v[0] == version)
                 return json_reply(self._page(key, page, found), headers=headers)
             if rest == "/attachments":
-                atts = []
-                if key == "xwiki:Main.WebHome" and int(query.get("start", "0")) == 0:
-                    atts.append(
-                        {
-                            "id": "xwiki:Main.WebHome@logo.png",
-                            "name": "logo.png",
-                            "longSize": len(XW_LOGO),
-                            "mimeType": "image/png",
-                            "authorName": "Admin",
-                            "date": 1700000000000,
-                            "version": "1.1",
-                            "xwikiAbsoluteUrl": (
-                                f"{self.base}/xwiki/bin/download/Main/WebHome/logo.png?rev=1.1"
-                            ),
-                        }
-                    )
-                return json_reply({"attachments": atts}, headers=headers)
+                folder = f"{self.base}/xwiki/bin/download/{page['space'].replace('.', '/')}"
+                atts = [
+                    {
+                        "id": f"{key}@{name}",
+                        "name": name,
+                        "longSize": len(content),
+                        "mimeType": "image/png",
+                        "authorName": "Admin",
+                        "date": 1700000000000,
+                        "version": "1.1",
+                        "xwikiAbsoluteUrl": f"{folder}/WebHome/{name}?rev=1.1",
+                    }
+                    for name, content in self.attachments.get(key, {}).items()
+                ]
+                start = int(query.get("start", "0"))
+                return json_reply({"attachments": atts[start:]}, headers=headers)
         return 404, {}, b""
 
     def _summary(self, key: str, page: dict[str, Any]) -> dict[str, Any]:
@@ -884,15 +966,23 @@ class FakeWikiJs:
             2: {"path": "guide/install", "title": "Install", "body": "Run `npm i`."},
         }
         self.versions = {1: [(10, "initial", "# Home v1"), (11, "edit", "# Home v2")]}
+        self.folders = {3: (0, "docs")}
+        """Folders of assets by id: the one above and the name."""
+        self.assets = {
+            5: (0, "logo.png", WJ_LOGO),
+            6: (3, "manual.pdf", b"%PDF manual"),
+            7: (3, "notes.md", b"abc"),
+        }
+        """Assets by id: the folder, the name and the content."""
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path == "/graphql" and method == "POST":
             request = json.loads(body)
             return json_reply(self._graphql(request["query"], request.get("variables") or {}))
-        if path == "/logo.png":
-            return 200, {"Content-Type": "image/png"}, WJ_LOGO
-        if path == "/docs/manual.pdf":
-            return 200, {"Content-Type": "application/pdf"}, b"%PDF manual"
+        for folder, name, content in self.assets.values():
+            if path == f"{self._folder(folder)}/{name}" and not name.endswith(".md"):
+                kind = "image/png" if name.endswith(".png") else "application/pdf"
+                return 200, {"Content-Type": kind}, content
         for page_id, page in self.pages.items():
             if path == f"/s/en/{page['path']}":
                 if not self.source:
@@ -913,6 +1003,12 @@ class FakeWikiJs:
                     f'<template slot="contents">{rendered}</template></page></div></body></html>'
                 )
         return html_reply("not found", 404)
+
+    def _folder(self, folder: int) -> str:
+        if not folder:
+            return ""
+        above, slug = self.folders[folder]
+        return f"{self._folder(above)}/{slug}"
 
     def _graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         forbidden = {"errors": [{"message": "You are not authorized to view the history."}]}
@@ -979,19 +1075,23 @@ class FakeWikiJs:
                 )
             return {"data": {"comments": {"list": comments}}}
         if "folders(" in query:
-            folders = (
-                [{"id": 3, "slug": "docs", "name": "Docs"}] if variables["parent"] == 0 else []
-            )
+            folders = [
+                {"id": one, "slug": slug, "name": slug.title()}
+                for one, (above, slug) in self.folders.items()
+                if above == variables["parent"]
+            ]
             return {"data": {"assets": {"folders": folders}}}
         if "assets { list(" in query:
-            assets = {
-                0: [
-                    {"id": 5, "filename": "logo.png", "mime": "image/png", "fileSize": len(WJ_LOGO)}
-                ],
-                3: [
-                    {"id": 6, "filename": "manual.pdf", "mime": "application/pdf", "fileSize": 11},
-                    {"id": 7, "filename": "notes.md", "mime": "text/markdown", "fileSize": 3},
-                ],
-            }.get(variables["folder"], [])
+            mimes = {"png": "image/png", "pdf": "application/pdf", "md": "text/markdown"}
+            assets = [
+                {
+                    "id": one,
+                    "filename": name,
+                    "mime": mimes[name.rsplit(".", 1)[-1]],
+                    "fileSize": len(content),
+                }
+                for one, (folder, name, content) in self.assets.items()
+                if folder == variables["folder"]
+            ]
             return {"data": {"assets": {"list": assets}}}
         return {"errors": [{"message": f"unknown query {query}"}]}

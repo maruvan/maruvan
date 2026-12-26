@@ -138,23 +138,27 @@ gzip. Каждая сущность следует
 
 С версии 0.5 (версия манифеста 1.2) снимок может сказать, что он проверил в источнике, кроме того,
 что сохранил. Без этого «не проверено» нельзя отличить от «удалено». Об этом сообщают стратегии,
-которые читают списки папок: `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
-`cloud.yandex_disk.public` и `cloud.gdrive.public`; остальные — **Planned (0.5)**. Две части:
+которые читают списки папок (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+`cloud.yandex_disk.public` и `cloud.gdrive.public`), и стратегии для вики (`wiki.*`); остальные —
+**Planned (0.5)**. Две части:
 
 - `data/normalized/checked.jsonl.gz` — по строке на каждый объект, который источник назвал или про
   который ответил, а снимок его не сохранил. В строке `kind`, `native_id`, `state` (`same` —
   не изменился, `present` — есть, но не сохранён, `gone` — источник говорит, что его нет),
-  `reason` и, если этого не видно из `native_id`, папка объекта `folder`; см.
+  `reason` и, если этого не видно из `native_id`, `parent` — папка объекта или страница вложения; см.
   [схему `checked`](../../../schemas/src/maruvan_schemas/json/checked-1.0.schema.json);
 - `coverage.checked` в `maruvan.json` — области, просмотренные целиком: список, прочитанный
   до конца (`by: listing`, кроме ветвей в `except`), или промежуток номеров (`by: range`).
+  `only` называет, что выбрал проект, например пространства имён вики. `by: part` — область,
+  просмотренная не целиком: из-за неё ничего не считается удалённым.
   Пустой список значит, что снимок этого не знает: например, лимит остановил его раньше, чем были
   прочитаны все папки.
 
 ```json
 "checked": [
   {"kinds": ["file", "folder"], "of": "public/", "by": "listing", "except": ["public/data/2023/"]},
-  {"kinds": ["message"], "of": "examplechannel", "by": "range", "from": 4611, "to": 4711}
+  {"kinds": ["message"], "of": "examplechannel", "by": "range", "from": 4611, "to": 4711},
+  {"kinds": ["page"], "by": "listing", "only": {"namespaces": ["0", "14"]}}
 ]
 ```
 

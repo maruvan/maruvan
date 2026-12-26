@@ -96,7 +96,7 @@
         "checked": {
           "type": "array",
           "items": { "$ref": "#/$defs/checkedArea" },
-          "description": "Manifest 1.2, FR-VER-04: the areas of the source that the capture checked. A known object of such an area that the capture neither saved nor named in data/normalized/checked.jsonl.gz is not in the source any more. An empty list: the strategy names what it did not save, but checked no area."
+          "description": "Manifest 1.2, FR-VER-04: the areas of the source that the capture checked. A known object of a whole area (listing, range) that the capture neither saved nor named in data/normalized/checked.jsonl.gz is not in the source any more. An empty list: the strategy names what it did not save, but checked no area."
         }
       },
       "additionalProperties": true
@@ -153,8 +153,8 @@
         },
         "by": {
           "type": "string",
-          "enum": ["listing", "range"],
-          "description": "listing: the list of the objects was read to its end. range: every number from..to was asked for; an object N has the native_id OF/N."
+          "enum": ["listing", "range", "part"],
+          "description": "listing: the list of the objects was read to its end. range: every number from..to was asked for; an object N has the native_id OF/N. part: the list was not read as a whole, or nobody can tell; no object is gone because this capture does not name it, the entry only says what was looked at (only)."
         },
         "of": {
           "type": "string",
@@ -165,6 +165,11 @@
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "description": "native_id of the branches of a listing that could not be read."
+        },
+        "only": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } },
+          "description": "What the project chose of the whole address, such as {\"namespaces\": [\"0\"]}: the area holds only the objects with one of the values of every name, and all objects of its kinds that the capture saved or named are such. An object that was seen before is missing in this listing only when what was chosen then is chosen now too. Not together with of."
         },
         "from": { "type": "integer", "minimum": 0 },
         "to": { "type": "integer", "minimum": 0 }

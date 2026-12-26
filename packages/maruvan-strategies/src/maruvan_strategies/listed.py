@@ -34,7 +34,9 @@ def present(kind: str, native_id: str, reason: str, folder: str | None = None) -
     """A line about an item that is there and was not saved. ``folder`` is the ``native_id`` of
     the folder that holds it, where its own does not tell."""
     line = {"kind": kind, "native_id": native_id, "state": PRESENT, "reason": reason}
-    return line if folder is None else {**line, "folder": folder}
+    if folder is None:
+        return line
+    return {**line, "parent": {"kind": "folder", "native_id": folder}}
 
 
 def area(root: str, unread: Iterable[str]) -> list[dict[str, Any]]:

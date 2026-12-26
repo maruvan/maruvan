@@ -134,6 +134,38 @@ php maintenance/importDump.php dump.xml
 The captures are resumable: an interrupted run continues with the pages and files that are
 not saved yet. See [interrupted and large captures](large-captures.md).
 
+## Save the wiki again
+
+Run the same project again and Maruvan makes a new capture, compares it with the earlier ones and
+says what changed in the wiki (since 0.5):
+
+```text
+since the last capture: 12 new, 3 changed, 2 gone
+```
+
+A page or a file is *gone* only when the capture read the whole list of the wiki and it was not in
+it. These do not count as deleted:
+
+- pages and files that could not be saved, or that the project leaves out (`files: false`,
+  `max_file_bytes`): the list still has them;
+- everything, when `max_pages` or another limit cut the list short, or an answer was not a whole
+  list;
+- what lies outside `namespaces` or `spaces` when you narrow the project: the next capture of
+  the whole wiki finds what was deleted there.
+
+What the engines cannot tell:
+
+- **XWiki**: no deletions yet. Its list leaves out closed pages without a word, so its end cannot be
+  told from a long run of closed pages. **Planned (0.5)**: ask about each known page.
+- **DokuWiki** with `namespaces`: deleted pages are found, deleted files are not.
+- **Confluence**: a page that was archived, or moved to a space that the project does not read, looks
+  deleted. The same goes for a MediaWiki page moved to a namespace that the project leaves out. A
+  space in `spaces` that is no longer there does not count: it may be closed.
+- **Wiki.js**: deleted files are found only when guests may list the assets (`read:assets`).
+
+See the [history of a project](../reference/storage-and-environment.md#history-of-a-project) for
+the rules.
+
 ## Limits
 
 - Anonymous access, unless the project lists

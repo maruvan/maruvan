@@ -173,7 +173,7 @@ def test_fr_ver_05_a_folder_in_the_native_id_is_enough(past: Past) -> None:
     assert past.events("file", f"{SITE}pub/big") == ["new", "gone"]
 
 
-def test_fr_ver_05_a_line_names_the_folder_when_the_native_id_does_not(past: Past) -> None:
+def test_fr_ver_05_a_line_names_what_the_object_belongs_to(past: Past) -> None:
     """A cloud gives numbers, and a file that was never saved has no entity with a parent."""
     tree = [folder("1"), folder("2", parent="1")]
     lines = [
@@ -205,6 +205,64 @@ def test_fr_ver_05_a_listing_without_a_root_is_of_the_address(past: Past) -> Non
     third = past.capture([page("1")], areas=[listing("page")], url="http://www.example.org")
     assert past.changes(third) == {"gone": 1}
     assert past.there(third) == {"1", "9", "f"}
+
+
+def test_fr_ver_05_an_attachment_belongs_to_its_page(past: Past) -> None:
+    """One that was never saved has no entity with a parent. Its page could not be read."""
+    lines = [line("file", name, "present", "max_file_bytes", "1", "page") for name in ("a", "b")]
+    past.capture([page("1")], lines, [listing("page"), listing("file")])
+    unread = [line("page", "1", "present", "HTTP 500")]
+    second = past.capture([], unread, [listing("page"), listing("file", without=["1"])])
+    assert past.changes(second) == {}
+    third = past.capture([page("1")], lines[:1], [listing("page"), listing("file")])
+    assert past.changes(third) == {"gone": 1} and past.there(third) == {"1", "a"}
+
+
+def test_fr_ver_05_a_list_of_what_the_project_chose(past: Past) -> None:
+    """After a change of the project a list does not name what it is not of any more."""
+    main, talk = {"space": ["main"]}, {"space": ["talk"]}
+    past.capture([page("1"), page("2")], areas=[listing("page", only=main)])
+    other = past.capture([page("8"), page("9")], areas=[listing("page", only=talk)])
+    assert past.changes(other) == {"new": 2}
+    both = {"space": ["talk", "main"]}
+    wider = past.capture([page("1"), page("8")], areas=[listing("page", only=both)])
+    assert past.changes(wider) == {"gone": 2}  # both lists before were parts of this one
+    narrow = past.capture([page("3")], areas=[listing("page", only=main)])
+    assert past.changes(narrow) == {"new": 1}  # 1 may be a talk page by now: nobody told
+    whole = past.capture([page("3")], areas=[listing("page")])
+    assert past.changes(whole) == {"gone": 2} and past.there(whole) == {"3"}
+    again = past.capture([], areas=[listing("page", only=main)])
+    assert past.changes(again) == {}
+
+
+def test_fr_ver_05_every_choice_of_the_project_counts(past: Past) -> None:
+    chosen = {"api": ["https://example.org/api"], "space": ["main"]}
+    past.capture([page("1")], areas=[listing("page", only=chosen)])
+    for only in ({**chosen, "api": ["https://example.org/de/api"]}, {**chosen, "type": ["page"]}):
+        assert past.changes(past.capture([], areas=[listing("page", only=only)])) == {}
+    fewer = past.capture([], areas=[listing("page", only={"api": chosen["api"]})])
+    assert past.changes(fewer) == {"gone": 1}
+
+
+def test_fr_ver_05_a_part_of_a_list_only_says_what_it_is_of(past: Past) -> None:
+    main = {"space": ["main"]}
+    part = {**listing("page", only=main), "by": "part"}
+    past.capture([page("1"), page("2")], areas=[part])
+    assert past.changes(past.capture([page("1")], areas=[part])) == {}
+    third = past.capture([], areas=[listing("page", only=main)])
+    assert past.changes(third) == {"gone": 2}
+
+
+def test_fr_ver_05_what_no_list_told_is_not_missed_by_a_chosen_one(past: Past) -> None:
+    """A capture without an area does not say what it is of, and keeps what is known."""
+    main = {"space": ["main"]}
+    past.capture([page("1")], areas=[listing("page", only=main), listing("file", only={})])
+    past.capture([page("1"), page("2")], areas=[])
+    third = past.capture([], areas=[listing("page", only=main)])
+    assert past.changes(third) == {"gone": 1} and past.there(third) == {"2"}
+    two = [listing("page", only=main), listing("page", only={"space": ["talk"]})]
+    past.capture([page("3")], areas=two)  # which of them had it?
+    assert past.changes(past.capture([], areas=[listing("page", only=main)])) == {}
 
 
 def test_fr_ver_05_a_range_is_of_its_numbers_only(past: Past) -> None:

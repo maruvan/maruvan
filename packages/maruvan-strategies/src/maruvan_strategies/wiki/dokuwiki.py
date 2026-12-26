@@ -6,8 +6,8 @@ users, so the strategy uses what every public DokuWiki answers to a reader:
 - ``doku.php?do=index&idx=<ns>``: the page tree, one namespace at a time;
 - ``doku.php?id=<page>&do=revisions&first=<n>``: the list of old revisions;
 - ``doku.php?id=<page>&do=export_raw[&rev=<ts>]``: the source of a revision;
-- ``lib/exe/ajax.php`` (POST ``call=medialist&ns=<ns>``) and ``lib/exe/fetch.php?media=<id>``:
-  media.
+- ``lib/exe/ajax.php`` (POST ``call=medialist&ns=<ns>``, ``call=medians&ns=<ns>``) and
+  ``lib/exe/fetch.php?media=<id>``: media.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from maruvan_core.plugin_api import (
 from ..formats import WIKI_FORMATS, extra_schema
 from .base import (
     FileItem,
+    Listing,
     PageItem,
     PageResult,
     Response,
@@ -53,6 +54,10 @@ _REV_VALUE = re.compile(r"""name=["']rev2\[\]["'][^>]*value=["'](\d+)["']""")
 _REV_LINK = re.compile(r"""[?&;]rev=(\d+)""")
 _FIRST = re.compile(r"""[?&;]first=(-?\d+)""")
 _MEDIA_PARAM = re.compile(r"""[?&;]media=([^&"'#\s]+)""")
+_MEDIA_ITEM = re.compile(r"""\b(?:id|name)=["']h_:([^"']+)["']""")
+"""A file in a list of the media manager; its links have no ``media=`` when the wiki rewrites
+addresses."""
+_NO_MEDIA = re.compile(r"""<div\b[^>]*\bclass=["']nothing["']""")
 _MEDIA_REF = re.compile(r"\{\{\s*([^}|?\s][^}|?]*?)\s*(?:\?[^}|]*)?(?:\|[^}]*)?\}\}")
 _ITEM = re.compile(r"<li\b([^>]*)>(.*?)</li>", re.DOTALL | re.IGNORECASE)
 _SPAN = re.compile(
@@ -124,6 +129,11 @@ class IndexParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.pages: dict[str, str] = {}
         self.namespaces: set[str] = set()
+        self.opened: set[str] = set()
+        """Namespaces whose pages the tree shows."""
+        self.understood = True
+        """The tree was found, and every link in it is a page or a namespace."""
+        self._items: list[bool] = []
         self._depth = 0
         self.tree_found = False
         self._anchor: dict[str, str] | None = None
@@ -136,12 +146,24 @@ class IndexParser(HTMLParser):
         parser.close()
         if not parser.tree_found:  # a template without the tree id: read the whole page
             fallback = cls()
+            fallback.understood = False
             fallback.tree_found = True
             fallback._depth = 1
             fallback.feed(html)
             fallback.close()
             return fallback
         return parser
+
+    def shows(self, ns: str) -> bool:
+        """Whether the tree has the pages of a namespace, or shows that there is none of this
+        name: its place is among the namespaces of the one above it."""
+        parts = ns.split(":")
+        for name in (":".join(parts[:count]) for count in range(1, len(parts) + 1)):
+            if name not in self.namespaces:
+                return True
+            if name not in self.opened:
+                return False
+        return True
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {k: v or "" for k, v in attrs}
@@ -151,6 +173,8 @@ class IndexParser(HTMLParser):
             elif values.get("id") == "index__tree":
                 self._depth = 1
                 self.tree_found = True
+        if tag == "li" and self._depth:
+            self._items.append("open" in values.get("class", "").split())
         if tag == "a" and self._depth:
             self._anchor = values
             self._text = []
@@ -162,6 +186,8 @@ class IndexParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "div" and self._depth:
             self._depth -= 1
+        if tag == "li" and self._items:
+            self._items.pop()
         if tag != "a" or self._anchor is None:
             return
         anchor, self._anchor = self._anchor, None
@@ -171,10 +197,49 @@ class IndexParser(HTMLParser):
             idx = parse_qs(urlsplit(href).query).get("idx")
             if idx:
                 self.namespaces.add(clean_id(idx[0]))
+                if self._items and self._items[-1]:
+                    self.opened.add(clean_id(idx[0]))
+                return
         elif "wikilink1" in classes:
             page = anchor.get("data-wiki-id") or anchor.get("title") or ""
             if page:
                 self.pages[clean_id(page)] = "".join(self._text).strip()
+                return
+        self.understood = False
+
+
+def media_namespaces(html: str) -> set[str] | None:
+    """Namespaces in an answer of ``call=medians``; None when it is something else. One without
+    namespaces is empty."""
+    parser = _MediaTree()
+    parser.feed(html)
+    parser.close()
+    if html.strip() and not parser.found:
+        return None
+    return parser.found
+
+
+class _MediaTree(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.found: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = {k: v or "" for k, v in attrs}
+        if tag == "a" and "idx_dir" in values.get("class", "").split():
+            ns = parse_qs(urlsplit(values.get("href", "")).query).get("ns")
+            if ns:  # with rewritten addresses the parts are separated by "/" or ";"
+                self.found.add(clean_id(re.sub(r"[/;]", ":", ns[0])))
+
+
+def media_files(html: str) -> tuple[set[str], bool]:
+    """Media ids in an answer of ``call=medialist``, and whether it is a list as DokuWiki makes
+    it: with a mark for every file, or the words that there is none."""
+    marked = {clean_id(unescape(value)) for value in _MEDIA_ITEM.findall(html)} - {""}
+    linked = {clean_id(value) for value in _MEDIA_PARAM.findall(html.replace("&amp;", "&"))}
+    linked = {media for media in linked if "." in media.rsplit(":", 1)[-1]}
+    understood = bool(marked) or _NO_MEDIA.search(html) is not None
+    return marked | linked, understood and linked <= marked
 
 
 def parse_revisions(html: str) -> list[dict[str, Any]]:
@@ -283,7 +348,14 @@ class DokuWikiCapture(WikiCapture):
 
     # --- pages ----------------------------------------------------------------------------------
 
-    async def list_pages(self, state: WikiState) -> None:
+    def chosen(self, kind: str) -> dict[str, list[str]]:
+        found = super().chosen(kind)
+        if self.dw.namespaces:
+            found["namespaces"] = sorted({clean_id(ns) for ns in self.dw.namespaces})
+        return found
+
+    async def list_pages(self, state: WikiState) -> bool:
+        listing = Listing()
         wanted = [clean_id(ns) for ns in self.dw.namespaces]
         queue = list(wanted) or [""]
         seen: set[str] = set()
@@ -296,16 +368,19 @@ class DokuWikiCapture(WikiCapture):
             namespaces.append(ns)
             params = {"id": "start", "do": "index", **({"idx": ns} if ns else {})}
             parsed = IndexParser.parse((await self.get(self.doku, params)).text)
+            if not parsed.understood or not parsed.shows(ns):
+                listing.doubt()
             for page, label in parsed.pages.items():
                 if _inside(page, wanted) and not self.queue_page(
                     state, page, page, {"label": label}
                 ):
                     state.put("namespaces", namespaces)
-                    return
+                    return False
             queue += sorted(n for n in parsed.namespaces - seen if _inside(n, wanted, ns=True))
             state.commit()
         state.put("namespaces", namespaces)
         self._log(f"namespaces: {len(namespaces)}", level="debug")
+        return listing.whole
 
     async def capture_pages(self, items: list[PageItem]) -> list[PageResult]:
         return [await self._page(item) for item in items]
@@ -339,7 +414,7 @@ class DokuWikiCapture(WikiCapture):
         files = []
         if self.opts.files:
             for media in sorted(media_refs(current.text, item.key)):
-                files.append((media, self._media_info(media)))
+                files.append((media, {**self._media_info(media), "only_linked": True}))
         stamps = [r["timestamp"] for r in revisions if r["timestamp"]]
         history = "latest"
         if self.opts.history:
@@ -408,28 +483,48 @@ class DokuWikiCapture(WikiCapture):
             "extra": {"media_id": media},
         }
 
-    async def list_files(self, state: WikiState) -> None:
-        """Media of every namespace from the media manager, also those no page uses."""
-        for ns in state.get("namespaces") or [""]:
-            try:
-                # ajax.php reads ns from the POST body only
-                response = await self.api.request(
-                    urljoin(self.base, "lib/exe/ajax.php"),
-                    method="POST",
-                    body=urlencode({"call": "medialist", "ns": ns}).encode(),
-                    headers={"Content-Type": "application/x-www-form-urlencoded"},
-                )
-                raise_for_status(response)
-            except AccessDenied:
+    async def _media_manager(self, call: str, ns: str) -> str | None:
+        """An answer of the media manager about a namespace, or None when it gives none."""
+        try:
+            # ajax.php reads ns from the POST body only
+            response = await self.api.request(
+                urljoin(self.base, "lib/exe/ajax.php"),
+                method="POST",
+                body=urlencode({"call": call, "ns": ns}).encode(),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            raise_for_status(response)
+        except AccessDenied:
+            return None
+        except MaruvanError as exc:
+            self.ctx.events.warning(f"media of namespace {ns or '(root)'}: {exc}")
+            return None
+        return response.text
+
+    async def list_files(self, state: WikiState) -> bool:
+        """Media of every namespace from the media manager, also those no page uses. A namespace
+        may have files and no pages, so the media manager is asked for its own tree too."""
+        listing = Listing()
+        wanted = [clean_id(ns) for ns in self.dw.namespaces]
+        queue = list(state.get("namespaces") or [""])
+        seen: set[str] = set()
+        while queue:
+            ns = queue.pop(0)
+            if ns in seen:
                 continue
-            except MaruvanError as exc:
-                self.ctx.events.warning(f"media of namespace {ns or '(root)'}: {exc}")
-                continue
-            for value in _MEDIA_PARAM.findall(response.text.replace("&amp;", "&")):
-                media = clean_id(value)
-                if media and "." in media.rsplit(":", 1)[-1]:
-                    state.add_file(media, self._media_info(media))
+            seen.add(ns)
+            files, understood = media_files(await self._media_manager("medialist", ns) or "")
+            tree = await self._media_manager("medians", ns)
+            below = None if tree is None else media_namespaces(tree)
+            if not understood or below is None:
+                listing.doubt()
+            queue += sorted(one for one in below or () if _inside(one, wanted))
+            for media in sorted(files):
+                if not state.add_file(media, self._media_info(media)):
+                    state.file_listed(media)
             state.commit()
+        # pages of the chosen namespaces show files of others, which these lists do not have
+        return listing.whole and not wanted
 
     def file_target(self, item: FileItem) -> str:
         media = str((item.info.get("extra") or {}).get("media_id") or item.key)

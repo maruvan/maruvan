@@ -36,8 +36,11 @@ from maruvan_core.plugin_api import (
 )
 
 from ..formats import WIKI_FORMATS, extra_schema
+from ..listed import PARTLY_READ
 from .base import (
+    NOT_FOUND,
     FileItem,
+    Listing,
     PageItem,
     PageResult,
     WikiCapture,
@@ -140,6 +143,7 @@ def _storage(data: dict[str, Any]) -> str | None:
 class ConfluenceCapture(WikiCapture):
     platform: ClassVar[str] = "confluence"
     text_format: ClassVar[str] = "confluence-storage"
+    attachments: ClassVar[bool] = True
 
     def __init__(
         self, ctx: JobContext, candidate: ResourceCandidate, opts: ConfluenceOptions
@@ -161,8 +165,12 @@ class ConfluenceCapture(WikiCapture):
         if self.cf.api_version == "auto":
             self.version = "v2" if is_cloud(self.base or self.candidate.canonical_url) else "v1"
 
-    async def paged(self, path: str, params: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        """Items of a paged REST collection, following ``_links.next``."""
+    async def paged(
+        self, path: str, params: dict[str, Any], listing: Listing | None = None
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Items of a paged REST collection, following ``_links.next``. ``listing`` learns
+        whether all answers were understood."""
+        listing = listing or Listing()
         limit = V2_LIMIT if self.cloud else V1_LIMIT
         url: str | None = urljoin(self.rest, path)
         query: dict[str, Any] | None = {"limit": limit, **params}
@@ -171,7 +179,12 @@ class ConfluenceCapture(WikiCapture):
             data = await self.api.get_json(url, query)
             if not isinstance(data, dict):
                 raise WikiError(f"{url}: unexpected answer of the Confluence API")
-            results = [r for r in data.get("results") or [] if isinstance(r, dict)]
+            items = data.get("results")
+            results = [r for r in items or [] if isinstance(r, dict)]
+            if not isinstance(items, list) or not all(r.get("id") for r in results):
+                listing.doubt()
+            if isinstance(items, list) and len(results) < len(items):
+                listing.doubt()
             for item in results:
                 yield item
             links = data.get("_links") or {}
@@ -218,17 +231,23 @@ class ConfluenceCapture(WikiCapture):
             "to the base address of Confluence"
         )
 
+    def wanted(self) -> list[str]:
+        """Keys of the spaces that the project names, by an option or by its address."""
+        if self.cf.spaces:
+            return list(self.cf.spaces)
+        key = space_from_url(self.candidate.canonical_url)
+        return [key] if key else []
+
     async def discover(self) -> dict[str, Any]:
         meta: dict[str, str] = {}
         if not self.base:
             self.base, meta = await self.find_base()
         self._choose_version()
-        wanted = list(self.cf.spaces)
-        if not wanted and (key := space_from_url(self.candidate.canonical_url)):
-            wanted = [key]
+        wanted = self.wanted()
         spaces = []
         path = "spaces" if self.cloud else "space"
-        async for space in self.paged(path, {"status": "current"}):
+        listing = Listing()
+        async for space in self.paged(path, {"status": "current"}, listing):
             if not wanted or space.get("key") in wanted:
                 spaces.append(
                     {
@@ -251,6 +270,7 @@ class ConfluenceCapture(WikiCapture):
             "name": spaces[0]["name"] if len(spaces) == 1 else host,
             "generator": f"Confluence {version}" if version else "Confluence",
             "spaces": spaces,
+            "spaces_whole": listing.whole,
             "missing_spaces": missing,
         }
 
@@ -268,17 +288,28 @@ class ConfluenceCapture(WikiCapture):
 
     # --- pages ----------------------------------------------------------------------------------
 
-    async def list_pages(self, state: WikiState) -> None:
+    def chosen(self, kind: str) -> dict[str, list[str]]:
+        found = super().chosen(kind)
+        if self.wanted():  # those that were read: one of them may not be there any more
+            found["spaces"] = sorted(str(s["key"]) for s in self.site.get("spaces") or [])
+        if not self.cf.blog_posts:
+            found["types"] = ["page"]
+        return found
+
+    async def list_pages(self, state: WikiState) -> bool:
+        listing = Listing()
+        if not self.wanted() and not self.site.get("spaces_whole"):
+            listing.doubt()
         kinds = ["page", "blogpost"] if self.cf.blog_posts else ["page"]
         for space in self.site.get("spaces") or []:
             count = 0
             for kind in kinds:
                 if self.cloud:
-                    items = self.paged(f"spaces/{space['id']}/{kind}s", {"status": "current"})
+                    path, params = f"spaces/{space['id']}/{kind}s", {"status": "current"}
                 else:
-                    items = self.paged(
-                        "content", {"spaceKey": space["key"], "type": kind, "status": "current"}
-                    )
+                    path = "content"
+                    params = {"spaceKey": space["key"], "type": kind, "status": "current"}
+                items = self.paged(path, params, listing)
                 async for item in items:
                     if not item.get("id"):
                         continue
@@ -288,10 +319,11 @@ class ConfluenceCapture(WikiCapture):
                         str(item.get("title") or item["id"]),
                         {"space": space["key"], "type": kind},
                     ):
-                        return
+                        return False
                     count += 1
                 state.commit()
             self._log(f"space {space['key']}: {count} pages", level="debug")
+        return listing.whole
 
     async def capture_pages(self, items: list[PageItem]) -> list[PageResult]:
         return [await self._page(item) for item in items]
@@ -326,7 +358,7 @@ class ConfluenceCapture(WikiCapture):
             data = await self._get(item)
         except Unavailable:
             row: dict[str, Any] = {"key": item.key, "title": item.title, "status": "missing"}
-            return PageResult(item.key, row, state="missing", reason="deleted after listing")
+            return PageResult(item.key, row, state="missing", reason=NOT_FOUND)
         current = int((data.get("version") or {}).get("number") or 1)
         revisions = [self._revision(item.key, data)]
         history = "latest"
@@ -342,7 +374,8 @@ class ConfluenceCapture(WikiCapture):
                     continue  # a version removed by an administrator
             revisions = older + revisions
             history = "full" if oldest == 1 else "truncated"
-        files = await self._attachments(item) if self.opts.files else []
+        listing = Listing()
+        files = await self._attachments(item, listing) if self.opts.files else []
         comments = await self._comments(item) if self.cf.comments else []
         links = data.get("_links") or {}
         webui = links.get("webui")
@@ -359,7 +392,8 @@ class ConfluenceCapture(WikiCapture):
             "comments": comments,
             "status": "ok",
         }
-        return PageResult(item.key, row, revisions, files)
+        unread = None if listing.whole else PARTLY_READ
+        return PageResult(item.key, row, revisions, files, reason=unread)
 
     def _tree_and_labels(self, data: dict[str, Any]) -> dict[str, Any]:
         if self.cloud:
@@ -408,13 +442,16 @@ class ConfluenceCapture(WikiCapture):
             "content": body,
         }
 
-    async def _attachments(self, item: PageItem) -> list[tuple[str, dict[str, Any]]]:
+    async def _attachments(
+        self, item: PageItem, whole: Listing
+    ) -> list[tuple[str, dict[str, Any]]]:
         found = []
         if self.cloud:
             kind = "blogposts" if item.info.get("type") == "blogpost" else "pages"
-            listing = self.paged(f"{kind}/{item.key}/attachments", {})
+            listing = self.paged(f"{kind}/{item.key}/attachments", {}, whole)
         else:
-            listing = self.paged(f"content/{item.key}/child/attachment", {"expand": "version"})
+            path = f"content/{item.key}/child/attachment"
+            listing = self.paged(path, {"expand": "version"}, whole)
         async for att in listing:
             version = att.get("version") or {}
             if self.cloud:

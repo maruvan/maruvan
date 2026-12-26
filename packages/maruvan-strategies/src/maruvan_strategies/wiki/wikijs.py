@@ -44,7 +44,9 @@ from maruvan_core.plugin_api import (
 
 from ..formats import WIKI_FORMATS, extra_schema
 from .base import (
+    NOT_FOUND,
     FileItem,
+    Listing,
     PageItem,
     PageResult,
     WikiCapture,
@@ -129,6 +131,18 @@ def rendered_from_html(html: str) -> tuple[str | None, dict[str, str]]:
     attrs = {k: unescape(v) for k, v in _ATTR.findall(tag.group(1))} if tag else {}
     contents = _CONTENTS.search(html)
     return (contents.group(1).strip() if contents else None), attrs
+
+
+def _listed(data: dict[str, Any], of: str, name: str, listing: Listing) -> list[dict[str, Any]]:
+    """The items of a list in an answer of the API; one without the list is no answer."""
+    items = (data.get(of) or {}).get(name)
+    if not isinstance(items, list):
+        listing.doubt()
+        return []
+    found = [one for one in items if isinstance(one, dict)]
+    if len(found) < len(items):
+        listing.doubt()
+    return found
 
 
 def _denied(error: Any) -> bool:
@@ -222,15 +236,18 @@ class WikiJsCapture(WikiCapture):
 
     # --- pages ----------------------------------------------------------------------------------
 
-    async def list_pages(self, state: WikiState) -> None:
-        data = await self.gql(LIST)
-        for page in (data.get("pages") or {}).get("list") or []:
-            if not isinstance(page, dict) or page.get("id") is None:
+    async def list_pages(self, state: WikiState) -> bool:
+        """One answer has all pages that a guest may read: Wiki.js limits nothing by itself."""
+        listing = Listing()
+        for page in _listed(await self.gql(LIST), "pages", "list", listing):
+            if page.get("id") is None:
+                listing.doubt()
                 continue
             info = {k: page.get(k) for k in page if k != "id"}
             title = str(page.get("title") or page.get("path") or page["id"])
             if not self.queue_page(state, str(page["id"]), title, info):
-                break
+                return False
+        return listing.whole
 
     def page_url(self, info: dict[str, Any], prefix: str = "") -> str:
         path = quote(str(info.get("path") or ""), safe="/")
@@ -250,7 +267,7 @@ class WikiJsCapture(WikiCapture):
             response = await self.api.request(self.page_url(info))
             if response.status == 404:
                 row: dict[str, Any] = {"key": item.key, "title": item.title, "status": "missing"}
-                return PageResult(item.key, row, state="missing", reason="deleted after listing")
+                return PageResult(item.key, row, state="missing", reason=NOT_FOUND)
             raise_for_status(response)
             rendered, attrs = rendered_from_html(response.text)
         author = attrs.get("author-name")
@@ -424,7 +441,8 @@ class WikiJsCapture(WikiCapture):
 
     # --- assets ---------------------------------------------------------------------------------
 
-    async def list_files(self, state: WikiState) -> None:
+    async def list_files(self, state: WikiState) -> bool:
+        listing = Listing()
         queue: list[tuple[int, list[str]]] = [(0, [])]
         visited = 0
         while queue and visited < MAX_FOLDERS:
@@ -435,9 +453,11 @@ class WikiJsCapture(WikiCapture):
                 children = await self.gql(FOLDERS, {"parent": folder})
             except AccessDenied:
                 self.ctx.events.warning("guests of this wiki have no read:assets: no assets saved")
-                return
-            for asset in (listed.get("assets") or {}).get("list") or []:
-                if not isinstance(asset, dict) or not asset.get("filename"):
+                return False
+            for asset in _listed(listed, "assets", "list", listing):
+                if asset.get("id") is None or not asset.get("filename"):
+                    listing.doubt()
+                if not asset.get("filename"):
                     continue
                 name = str(asset["filename"])
                 url: str | None = "/".join([self.base, *(quote(s) for s in slugs), quote(name)])
@@ -455,10 +475,13 @@ class WikiJsCapture(WikiCapture):
                         "extra": {"kind": asset.get("kind"), "id": asset.get("id")},
                     },
                 )
-            for child in (children.get("assets") or {}).get("folders") or []:
-                if isinstance(child, dict) and child.get("id") is not None:
-                    queue.append((int(child["id"]), [*slugs, str(child.get("slug") or "")]))
+            for child in _listed(children, "assets", "folders", listing):
+                if child.get("id") is None:
+                    listing.doubt()
+                    continue
+                queue.append((int(child["id"]), [*slugs, str(child.get("slug") or "")]))
             state.commit()
+        return listing.whole and not queue
 
     def file_target(self, item: FileItem) -> str:
         return file_path(*[str(s) for s in item.info.get("folder") or []], str(item.info["name"]))
