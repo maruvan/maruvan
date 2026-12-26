@@ -22,7 +22,7 @@ from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.storage import Storage
 from maruvan_strategies.htmltree import parse, sanitize
 from maruvan_strategies.telegram import preview
-from maruvan_strategies.telegram.parse import channel_ref, count
+from maruvan_strategies.telegram.parse import channel_ref, count, parse_feed
 from maruvan_strategies.telegram.preview import TelegramChannelPreview, TelegramPreviewOptions
 
 FAST = "network:\n  per_host_rps: 1000\n"
@@ -98,6 +98,9 @@ def test_ac_07_messages_media_and_web_copy(full: RunResult) -> None:
     assert by_id[40]["signature"] == "Редактор" and by_id[40]["views_count"] == 1200
     assert by_id[20]["unavailable_media"][0]["label"] == "Please open Telegram to view this post"
     assert by_id[25]["unavailable_media"][0]["type"] == "document"
+    assert by_id[tg.UNSUPPORTED]["unavailable_media"] == [
+        {"type": "unsupported", "label": "This media is not supported in the widget"}
+    ]
 
     # media files next to the messages, also in WARC
     data = capture / "data"
@@ -135,8 +138,101 @@ def test_ac_07_messages_media_and_web_copy(full: RunResult) -> None:
     manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
     Draft202012Validator(maruvan_schemas.load("manifest")).validate(manifest)
     assert manifest["coverage"]["messages"] == len(tg.IDS)
-    assert manifest["coverage"]["media_unavailable"]["first_ids"] == [20, 25]
-    assert manifest["stats"]["entities"] == {"channel": 1, "media": 4, "message": len(tg.IDS)}
+    assert manifest["coverage"]["media_unavailable"]["first_ids"] == [20, 25, tg.UNSUPPORTED]
+    assert manifest["stats"]["entities"] == {"channel": 1, "media": 6, "message": len(tg.IDS)}
+
+
+def test_a_hidden_block_is_not_missing_media(tmp_path: Path, base_url: str) -> None:
+    # 2026-03-06 has only posts with the block that Telegram hides: custom emoji and stickers
+    options = "    date_from: 2026-03-06\n    date_to: 2026-03-06\n"
+    result = run(project(tmp_path, f"{base_url}/{tg.CHANNEL}", options), tmp_path)
+    assert result.exit_code == ExitCode.OK, result.message
+    assert result.capture_dir and result.manifest
+    assert result.manifest["status"] == "complete"
+    assert result.manifest["coverage"]["complete"] is True
+    assert result.manifest["coverage"]["media_unavailable"] == {"messages": 0, "first_ids": []}
+    by_id = {m["id"]: m for m in messages(result.capture_dir)}
+    assert list(by_id) == [26, 27, 28, 29]
+    assert by_id[tg.EMOJI]["text"] == "Сила 💪"
+    assert not any(m["unavailable_media"] for m in by_id.values())
+    # the stickers are files of the capture, the animated one too
+    media = result.capture_dir / "data/media"
+    assert (media / f"{tg.STICKER}/1-sticker.webp").read_bytes() == tg.WEBP
+    assert (media / f"{tg.ANIMATED}/1-sticker.tgs").read_bytes() == tg.TGS
+
+
+def test_an_unsupported_post_makes_the_capture_partial(tmp_path: Path, base_url: str) -> None:
+    options = "    date_from: 2026-03-06\n    date_to: 2026-03-07\n"
+    result = run(project(tmp_path, f"{base_url}/{tg.CHANNEL}", options), tmp_path)
+    assert result.exit_code == ExitCode.PARTIAL and result.manifest
+    assert result.manifest["coverage"]["media_unavailable"] == {
+        "messages": 1,
+        "first_ids": [tg.UNSUPPORTED],
+    }
+
+
+BLOCK = (
+    "<div class='message_media_not_supported_wrap'><div class='message_media_not_supported'>"
+    "<div class='message_media_not_supported_label'>Please open Telegram</div></div></div>"
+)
+HIDDEN = f"<div class='media_not_supported_cont'>{BLOCK}</div>"
+STICKER = "<div class='tgme_widget_message_sticker_wrap media_supported_cont'>{}</div>" + HIDDEN
+
+
+@pytest.mark.parametrize(
+    ("shown", "body", "media", "unavailable"),
+    [
+        ("", BLOCK, [], ["unsupported"]),
+        ("", HIDDEN, [], []),
+        # the text of an album has the block inside the part that a browser shows
+        (
+            "",
+            "<div class='media_supported_cont'><div class='tgme_widget_message_one_media "
+            f"js-message_media'>{HIDDEN}</div></div>",
+            [],
+            [],
+        ),
+        # the page itself says that the block is to be seen
+        (" media_not_supported", HIDDEN, [], ["unsupported"]),
+        ("", f"<div class='media_not_supported'>{HIDDEN}</div>", [], ["unsupported"]),
+        # a hidden block beside a file that the preview does not give
+        (
+            "",
+            f"<a class='tgme_widget_message_video_player'>{BLOCK}</a>{HIDDEN}",
+            [],
+            ["video"],
+        ),
+        (
+            "",
+            STICKER.format(
+                "<i class='tgme_widget_message_videosticker js-videosticker'>"
+                "<video src='/s.webm'><img src='data:image/png;base64,AA'></video></i>"
+            ),
+            ["https://t.me/s.webm"],
+            [],
+        ),
+        # only the outline of a sticker
+        (
+            "",
+            STICKER.format(
+                "<i class='tgme_widget_message_sticker js-sticker_image' "
+                "style=\"background-image:url('data:image/svg+xml;base64,AA')\"></i>"
+            ),
+            [],
+            ["sticker"],
+        ),
+    ],
+)
+def test_which_blocks_say_that_media_is_missing(
+    shown: str, body: str, media: list[str], unavailable: list[str]
+) -> None:
+    [message] = parse_feed(
+        f"<div class='tgme_widget_message text_not_supported_wrap{shown}' data-post='a/1'>"
+        f"<div class='tgme_widget_message_bubble'>{body}</div></div>",
+        "https://t.me/s/a",
+    ).messages
+    assert [item["url"] for item in message["media"]] == media
+    assert [item["type"] for item in message["unavailable_media"]] == unavailable
 
 
 def test_entities_are_linked(full: RunResult) -> None:

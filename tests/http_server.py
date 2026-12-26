@@ -331,6 +331,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/tgmedia/"):
             if path.endswith(".mp4"):
                 self._send(200, tg.MP4, {"Content-Type": "video/mp4"})
+            elif path.endswith(".webp"):
+                self._send(200, tg.WEBP, {"Content-Type": "image/webp"})
+            elif path.endswith(".tgs"):
+                self._send(200, tg.TGS, {"Content-Type": "application/octet-stream"})
             else:
                 self._send(200, tg.PNG, {"Content-Type": "image/jpeg"})
         elif path == "/tgassets/widget.css":
