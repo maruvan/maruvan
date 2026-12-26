@@ -333,6 +333,28 @@ data/
 The [interface](interface.md#look-through-files) shows them as a file manager, the
 [HTML view](export.md) as lists.
 
+## Save the source again
+
+Run the same project again and Maruvan makes a new capture, compares it with the earlier ones and
+says what changed at the source (since 0.5, all strategies of this page but `file.http`):
+
+```text
+since the last capture: 12 new, 3 changed, 2 gone
+```
+
+A file is *gone* only when the capture read the list of its folder to the end and the file was not
+in it. These do not count as deleted:
+
+- files that the project leaves out (`max_file_bytes`, `skip_types`, `exclude`, `max_depth`) or that
+  could not be downloaded: the list still has them;
+- everything in a folder that could not be read, or whose list was not whole or not understood;
+- everything, when a limit stopped the capture before all folders were listed.
+
+A folder list of Google Drive without an API key does not prove that something was deleted when it
+is empty or has more than 100 entries: Google does not say whether such a page is whole. List an
+[API key](#a-google-drive-folder-file-or-document-cloudgdrivepublic) to be sure. See the
+[history of a project](../reference/storage-and-environment.md#history-of-a-project) for the rules.
+
 ## Limits
 
 - No logins: only public files, anonymous FTP, unsigned S3 requests, shares without a

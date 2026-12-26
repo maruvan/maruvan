@@ -8,6 +8,15 @@ with one version.
 
 ## [Unreleased]
 
+### Added
+
+- **What changed at the source** (FR-VER-03, FR-VER-04, FR-VER-05, FR-VER-07, ADR-0049): a new capture
+  of a project is compared with the earlier ones, and `maruvan run` says how many objects are new,
+  changed, back and, for FTP, S3, Nextcloud, Yandex Disk and Google Drive, gone. A file is gone only
+  when the capture read the whole list of its folder; what the project leaves out, a refused download,
+  a folder that cannot be read and a limit do not count. The captures say what they checked in
+  `coverage.checked` of the manifest (version 1.2) and in `normalized/checked.jsonl.gz`.
+
 ### Fixed
 
 - wparc 1.0.9 is no longer accepted: it ignores the login of a project and sends a wrong one, so a

@@ -135,17 +135,21 @@ has, such as the subscribers of a Telegram channel or the `From` header of a mes
 ### What a capture checked
 
 Since 0.5 (manifest version 1.2) a capture can say what it checked at the source besides what
-it saved. Without that, "not checked" cannot be told from "deleted". The built-in strategies do
-not report it yet: **Planned (0.5)**. There are two parts:
+it saved. Without that, "not checked" cannot be told from "deleted". The strategies that list
+folders report it: `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+`cloud.yandex_disk.public` and `cloud.gdrive.public`; the others: **Planned (0.5)**. There are
+two parts:
 
 - `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
   answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did
   not change, `present`: it is there but was not saved, `gone`: the source says it does not
-  exist) and `reason`; see the
+  exist), `reason` and, where the `native_id` does not tell it, the `folder` of the object; see
+  the
   [`checked` schema](../../schemas/src/maruvan_schemas/json/checked-1.0.schema.json);
 - `coverage.checked` in `maruvan.json` has the areas that were looked through as a whole: a
   list that was read to its end (`by: listing`, apart from the branches in `except`), or a range
-  of numbers (`by: range`).
+  of numbers (`by: range`). An empty list means that the capture cannot tell, for example because
+  a limit stopped it before all folders were listed.
 
 ```json
 "checked": [

@@ -73,6 +73,8 @@ class Node:
     """The id a shortcut points to."""
     checksum: str | None = None
     """An MD5 the API reports instead of the real one."""
+    cut: bool = False
+    """The API says that it did not look for all children (``incompleteSearch``)."""
 
     def export(self, fmt: str) -> bytes:
         return f"{self.kind} {self.name} as {fmt}\n".encode() * 20
@@ -402,6 +404,8 @@ class _Handler(BaseHTTPRequestHandler):
         visible = [child for child in node.children if child.public]  # as for anyone
         page = visible[start : start + size]
         doc: dict[str, Any] = {"files": [self.metadata(child) for child in page]}
+        if node.cut:
+            doc["incompleteSearch"] = True
         if start + size < len(visible):
             doc["nextPageToken"] = str(start + size)
         self.send(200, json.dumps(doc).encode(), "application/json")

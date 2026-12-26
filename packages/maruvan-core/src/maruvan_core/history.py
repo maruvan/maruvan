@@ -11,7 +11,8 @@ An object is an entity by its kind and ``native_id``. It has an event in a captu
 the capture told something new about it:
 
 ``new``
-    seen for the first time;
+    seen for the first time. What a capture only names, saving nothing of it, is not new when
+    no capture before it told what it left out: it may have been there all the time (``seen``);
 ``changed``
     another version of what a reader sees: the title, the text, the attachments, the file;
 ``gone``
@@ -56,7 +57,7 @@ from .storage import read_id
 from .wal import use_wal
 
 HISTORY_DIR = "history"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 """Format of the file and of the rules: a file of another version is built again."""
 BUSY_TIMEOUT = 60.0
 """Seconds to wait for another process that adds captures to the same history."""
@@ -148,7 +149,7 @@ WORK = (
     )""",
     "CREATE TEMP TABLE IF NOT EXISTS links (entity_id TEXT, target TEXT)",
     """CREATE TEMP TABLE IF NOT EXISTS lines (
-        kind TEXT, native_id TEXT, gone INTEGER, PRIMARY KEY (kind, native_id)
+        kind TEXT, native_id TEXT, gone INTEGER, folder TEXT, PRIMARY KEY (kind, native_id)
     ) WITHOUT ROWID""",
     "CREATE TEMP TABLE IF NOT EXISTS ids (entity_id TEXT PRIMARY KEY, object INTEGER)"
     " WITHOUT ROWID",
@@ -435,11 +436,12 @@ class History:
             raise ValueError(f"the package has no {PACKAGE_ENTITIES}")
         if (capture / "data" / CHECKED).exists():
             self.db.executemany(
-                "INSERT INTO lines (kind, native_id, gone) VALUES (?, ?, ?) "
-                "ON CONFLICT DO UPDATE SET gone = min(gone, excluded.gone)",
+                "INSERT INTO lines (kind, native_id, gone, folder) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT DO UPDATE SET gone = min(gone, excluded.gone),"
+                " folder = coalesce(folder, excluded.folder)",
                 (
-                    (kind, _storable(native_id), state == GONE)
-                    for kind, native_id, state in read_checked(capture / "data" / CHECKED)
+                    (kind, _storable(native_id), state == GONE, folder and _storable(folder))
+                    for kind, native_id, state, folder in read_checked(capture / "data" / CHECKED)
                 ),
             )
         elif f"data/{CHECKED}" in seen.artifacts:
@@ -519,9 +521,15 @@ class History:
         )
         self._merge()
         db.execute(
-            "INSERT OR IGNORE INTO now (object, saved) SELECT o.id, 0 FROM lines l "
-            "JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id WHERE NOT l.gone"
+            "INSERT OR IGNORE INTO now (object, saved, parent) SELECT o.id, 0, p.id FROM lines l "
+            "JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id "
+            "LEFT JOIN objects p ON p.kind = 'folder' AND p.native_id = l.folder WHERE NOT l.gone"
         )
+        # whether a capture before this one could have named what this one only names
+        told = db.execute(
+            "SELECT count(*) = 0 OR max(reports) FROM captures WHERE seq < ? AND error IS NULL",
+            (seq,),
+        ).fetchone()[0]
         named = ", ".join(f"'{kind}'" for kind in sorted(FILES | NAMED))
         # only what both sides have is compared: NULL makes a condition not true. The second
         # line: other bytes of the source, or the name of a file or folder, which they do not
@@ -530,7 +538,7 @@ class History:
             f"""INSERT INTO events (object, capture, what, revision, entity_id)
             SELECT id, ?1, what, revision, entity_id FROM (
                 SELECT o.id, w.revision, w.entity_id, CASE
-                    WHEN o.first = ?1 THEN {_NEW}
+                    WHEN o.first = ?1 THEN CASE WHEN w.saved OR ?3 THEN {_NEW} ELSE {_SEEN} END
                     WHEN o.state = {AWAY} THEN {_RETURNED}
                     WHEN o.visible != w.visible
                         AND (o.hash != w.hash OR (o.kind IN ({named}) AND c.maker = ?2))
@@ -543,7 +551,7 @@ class History:
                 FROM now w JOIN objects o ON o.id = w.object
                 LEFT JOIN captures c ON c.seq = o.saved
             ) WHERE what IS NOT NULL""",
-            (seq, seen.maker),
+            (seq, seen.maker, told),
         )
         self._compare_attachments(seq, seen)
         db.execute(
@@ -887,11 +895,12 @@ class _Ancestors:
         return chain
 
 
-def _within(branches: tuple[str, ...], name: str, chain: tuple[str, ...]) -> bool:
-    return any(
-        branch == name or branch in chain or (branch.endswith("/") and name.startswith(branch))
-        for branch in branches
-    )
+def _within(branches: frozenset[str], name: str, chain: tuple[str, ...]) -> bool:
+    """There may be as many branches as folders below the depth of the project, so it is the
+    names above an object that are looked up."""
+    if name in branches or not branches.isdisjoint(chain):
+        return True
+    return any(name[: at + 1] in branches for at, one in enumerate(name) if one == "/")
 
 
 def _mass(lost: int, known: int) -> bool:

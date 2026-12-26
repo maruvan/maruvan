@@ -62,6 +62,7 @@ from maruvan_core.warc import mask_headers, mask_url
 from ..file_http import filename_from, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import GDRIVE_FORMATS, extra_schema
+from ..listed import NOTES_UNREAD, area, present
 from ..saved_files import SavedBody
 from . import links
 from .entities import (
@@ -123,6 +124,10 @@ WEB_LISTING_NOTE = (
     "the folder list comes from a web page of Google Drive, not from an API; it has no sizes "
     "or checksums and Google may change it. An API key (mode api_key) gives complete listings"
 )
+WEB_LISTING_WHOLE = 100
+"""Entries of a web list that may be all of them. Google says nothing of a limit, and lists of
+this size were seen whole; a longer one may be cut, so it does not prove that a file is gone. A
+page without an entry does not either: Google may have changed what an entry looks like."""
 
 
 _API_KEY_REF = re.compile(rf"{API_KEY}:[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -265,6 +270,7 @@ class DriveState:
         "CREATE INDEX IF NOT EXISTS items_state ON items (kind, state)",
         "CREATE TABLE IF NOT EXISTS locals (path TEXT PRIMARY KEY, item INTEGER, variant TEXT,"
         " UNIQUE (item, variant))",
+        "CREATE TABLE IF NOT EXISTS unread (drive_id TEXT PRIMARY KEY, why TEXT)",
     )
     COLUMNS = (
         "id, drive_id, kind, gkind, name, rel, depth, parent_entity, entity_id, resource_key,"
@@ -361,6 +367,31 @@ class DriveState:
             f"SELECT {self.COLUMNS}, state, reason FROM items ORDER BY id LIMIT 1"
         ).fetchone()
         return self._item(row[:-2]), str(row[-2]), row[-1]
+
+    def pass_shortcut(self, child: Child) -> None:
+        """Note the other side of a shortcut: the item is one of the two, and the project may
+        choose the other one in the next capture (``follow_shortcuts``)."""
+        for key in ("shortcut_id", "shortcut_target"):
+            if child.info.get(key) not in (None, child.drive_id):
+                self.db.execute(
+                    "INSERT OR IGNORE INTO unread (drive_id, why) VALUES (?, 'shortcut')",
+                    (child.info[key],),
+                )
+
+    def cut(self, folder: Item) -> None:
+        """Note a folder whose list is not known to be whole."""
+        self.db.execute(
+            "INSERT OR REPLACE INTO unread (drive_id, why) VALUES (?, 'cut')", (folder.drive_id,)
+        )
+
+    def unread(self) -> list[str]:
+        """The branches noted above. The other side of a shortcut may be an item of its own, in
+        another folder of the resource; then its list says what is in it."""
+        rows = self.db.execute(
+            "SELECT drive_id FROM unread"
+            " WHERE why = 'cut' OR drive_id NOT IN (SELECT drive_id FROM items)"
+        )
+        return [str(row[0]) for row in rows]
 
     def update(self, item: Item, **values: Any) -> None:
         names = ", ".join(f"{name} = ?" for name in values)
@@ -842,18 +873,19 @@ class DriveClient:
     async def list_once(self, folder: Child) -> tuple[list[Child], str | None]:
         """The first page of a folder, for a dry run."""
         if self.key:
-            children, _, error, _ = await self.api_page(folder.drive_id, folder.resource_key, None)
+            children, _, error, *_ = await self.api_page(folder.drive_id, folder.resource_key, None)
             return children, error
         children, _, error, _ = await self.web_listing(folder.drive_id, folder.resource_key)
         return children, error
 
     async def api_page(
         self, drive_id: str, resource_key: str | None, token: str | None
-    ) -> tuple[list[Child], str | None, str | None, dict[str, str]]:
-        """One page of ``files.list``: children, the next token, an error, the record."""
+    ) -> tuple[list[Child], str | None, str | None, dict[str, str], bool]:
+        """One page of ``files.list``: children, the next token, an error, the record, and
+        whether Google looked everywhere (``incompleteSearch``)."""
         params = {
             "q": f"'{drive_id}' in parents and trashed = false",
-            "fields": f"nextPageToken,files({FILE_FIELDS})",
+            "fields": f"nextPageToken,incompleteSearch,files({FILE_FIELDS})",
             "pageSize": str(PAGE_SIZE),
             "supportsAllDrives": "true",
             "includeItemsFromAllDrives": "true",
@@ -870,13 +902,19 @@ class DriveClient:
         if fetched.status != 200:
             error = parse_api_error(body)
             reason = "not_found" if fetched.status == 404 else f"http_{fetched.status}"
-            return [], None, f"{reason}: {error.describe()}", ids
+            return [], None, f"{reason}: {error.describe()}", ids, False
         try:
             doc = json.loads(body.decode("utf-8", errors="replace"))
         except ValueError:
-            return [], None, "listing: not JSON", ids
+            return [], None, "listing: not JSON", ids, False
         children = children_of_answer(doc, follow_shortcuts=self.follow_shortcuts)
-        return children, doc.get("nextPageToken") or None, None, ids
+        return (
+            children,
+            doc.get("nextPageToken") or None,
+            None,
+            ids,
+            not doc.get("incompleteSearch"),
+        )
 
     async def web_listing(
         self, drive_id: str, resource_key: str | None
@@ -942,6 +980,7 @@ class DriveCrawl:
             _check_start(start)
             self.state.set_meta("mode", self.mode)
             self.state.set_meta("start", start.gkind)
+            self.state.set_meta(NOTES_UNREAD, "1")
             name = safe_filename(start.name.replace("/", "_")) if start.name else ""
             self.state.add(start, "" if start.kind == "folder" else name, 0, None)
             self.tally = self.state.counts()
@@ -1027,12 +1066,14 @@ class DriveCrawl:
         records: list[dict[str, str]] = []
         title = None
         error = None
+        whole = True
         if self.mode == "api_key":
             token = None
             while True:
-                page, token, error, ids = await self.client.api_page(
+                page, token, error, ids, searched = await self.client.api_page(
                     folder.drive_id, folder.resource_key, token
                 )
+                whole = whole and searched
                 children.extend(page)
                 records.append(ids)
                 if error or not token:
@@ -1051,6 +1092,8 @@ class DriveCrawl:
             folder = self.state.get(folder.id)
         added = sum(self._queue(folder, child, listing) for child in children)
         entity = folder_entity(self.ctx, folder, self.mode, len(children), len(records), listing)
+        if not whole:
+            self.state.cut(folder)
         self.state.done(folder, [entity])
         self._move("folder", "done")
         self.ctx.events.progress(
@@ -1075,6 +1118,7 @@ class DriveCrawl:
         else:
             reason = self._file_reason(child, rel)
         state = "skipped" if reason else "queued"
+        self.state.pass_shortcut(child)
         if not self.state.add(
             child, rel, folder.depth + 1, folder.entity_id, listing, state=state, reason=reason
         ):
@@ -1462,6 +1506,30 @@ class DriveCrawl:
                 fh.write(json.dumps(line, ensure_ascii=False) + "\n")
         return INVENTORY
 
+    def _checked(self, stop: str | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """What was named and has no entity, and the area that was listed (FR-VER-04)."""
+        lines = []
+        unread = self.state.unread()
+        folders: dict[str | None, str] = {}
+        for item, state, reason, saved in self.state.rows():
+            if state == "queued":
+                folder = folders.get(item.parent_entity)
+                lines.append(present(item.kind, item.drive_id, reason or stop or state, folder))
+            if item.kind == "folder":
+                folders[item.entity_id] = item.drive_id
+                entries = saved[0]["extra"]["entries"] if saved else 0
+                whole = 0 < entries <= WEB_LISTING_WHOLE if self.mode == "web" else bool(saved)
+                if not whole:
+                    unread.append(item.drive_id)
+            elif item.gkind in DOC_KINDS:
+                unread.append(item.drive_id)  # its exports: the project chooses their formats
+        listed = (
+            self.state.meta("start") == "folder"
+            and self.state.meta(NOTES_UNREAD) is not None
+            and not self.tally[("folder", "queued")]
+        )
+        return lines, area(self.state.start()[0].drive_id, unread) if listed else []
+
     def _output(self, stop: str | None) -> RunOutput:
         counts = self.state.counts()
         entities: list[dict[str, Any]] = []
@@ -1507,6 +1575,7 @@ class DriveCrawl:
             coverage["stopped_by"] = stop
             coverage["folders_left"] = counts[("folder", "queued")]
             coverage["files_left"] = counts[("file", "queued")]
+        checked, coverage["checked"] = self._checked(stop)
         exported = sum(
             1 for e in entities if e["kind"] == "file" and "exports" in (e.get("extra") or {})
         )
@@ -1522,6 +1591,7 @@ class DriveCrawl:
             },
             coverage=coverage,
             status="partial" if stop or retryable else "complete",
+            checked=checked,
         )
         if stop:
             output.message = (

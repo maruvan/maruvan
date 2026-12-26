@@ -13,7 +13,8 @@
       "enum": ["same", "present", "gone"],
       "description": "same: the source confirmed that the object did not change, its content is in an earlier capture. present: it is there and was not saved, reason says why. gone: the source answered that there is no such object (404, 410, an empty message of Telegram)."
     },
-    "reason": { "type": "string", "description": "Why a present object was not saved, such as max_file_bytes, or what the source answered." }
+    "reason": { "type": "string", "description": "Why a present object was not saved, such as max_file_bytes, or what the source answered." },
+    "folder": { "type": "string", "minLength": 1, "description": "The native_id of the folder that holds it, for a source whose native_id does not tell. Without it a later listing cannot show that the object is gone." }
   },
   "additionalProperties": true
 }

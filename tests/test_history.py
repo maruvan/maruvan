@@ -173,6 +173,22 @@ def test_fr_ver_05_a_folder_in_the_native_id_is_enough(past: Past) -> None:
     assert past.events("file", f"{SITE}pub/big") == ["new", "gone"]
 
 
+def test_fr_ver_05_a_line_names_the_folder_when_the_native_id_does_not(past: Past) -> None:
+    """A cloud gives numbers, and a file that was never saved has no entity with a parent."""
+    tree = [folder("1"), folder("2", parent="1")]
+    lines = [
+        *(line("file", str(n), "present", "max_file_bytes", "2") for n in (5, 6)),
+        *(line("folder", "3", "present", "exclude", "1"), line("file", "7", "present", "x")),
+    ]
+    past.capture(tree, lines, [listing("file", "folder", of="1", without=["3"])])
+    second = past.capture([dict(one) for one in tree], [lines[0]], [listing("file", of="1")])
+    assert past.changes(second) == {"gone": 1}
+    assert past.there(second) == {"1", "2", "3", "5", "7"}  # 7 is nobody's
+    third = past.capture([folder("1")], areas=[listing("file", "folder", of="1")])
+    assert past.changes(third) == {"gone": 3}
+    assert past.there(third) == {"1", "7"}
+
+
 def test_fr_ver_05_the_root_of_a_listing_is_there(past: Past) -> None:
     """The list was read, so its root exists, whatever the strategy saved of it."""
     root = f"{SITE}pub/"
@@ -254,6 +270,20 @@ def test_fr_ver_05_captures_of_earlier_versions_only_say_what_was_there(past: Pa
     second = past.capture([page("a")], maruvan="0.4.1")
     third = past.capture([page("a")], areas=[listing("page")])
     assert past.changes(second) == {} and past.changes(third) == {"gone": 1}
+
+
+def test_fr_ver_02_what_an_earlier_version_did_not_name_is_not_new(past: Past) -> None:
+    """Maruvan 0.4 skipped large files without a word: they are there, and nobody knows since
+    when. A file that the next capture names for the first time is new."""
+    big = line("file", "big", "present", "max_file_bytes")
+    past.capture([file("a")], maruvan="0.4.1")
+    second = past.capture([file("a"), file("b")], [big], [])
+    assert past.changes(second) == {"new": 1} and past.there(second) == {"a", "b", "big"}
+    third = past.capture([file("a")], [big, line("file", "huge", "present")], [listing("file")])
+    assert past.changes(third) == {"new": 1, "gone": 1}
+    fourth = past.capture([file("a")], areas=[listing("file")])
+    assert past.changes(fourth) == {"gone": 2}
+    assert past.events("file", "big") == ["seen", "gone"]
 
 
 def test_fr_ver_04_an_area_nobody_understands_proves_nothing(past: Past) -> None:

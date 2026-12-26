@@ -47,6 +47,12 @@ class FtpConfig:
     """Close every new connection at once, as a server that went away."""
     denied: set[str] = field(default_factory=set)
     """Paths whose download is refused with 550, as files without read permission."""
+    closed: set[str] = field(default_factory=set)
+    """Folders that cannot be entered: 550."""
+    silent: set[str] = field(default_factory=set)
+    """Folders that cannot be read, which the server says only in words, as vsftpd does."""
+    odd: dict[str, str] = field(default_factory=dict)
+    """Folder to a line of its listing that is like no other."""
     commands: list[str] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -140,7 +146,7 @@ class _Handler(socketserver.StreamRequestHandler):
 
     def do_CWD(self, argument: str) -> None:
         path = self.resolve(argument)
-        if isinstance(self.lookup(path), dict):
+        if isinstance(self.lookup(path), dict) and path not in self.config.closed:
             self.cwd = path
             self.reply("250 OK")
         else:
@@ -209,7 +215,12 @@ class _Handler(socketserver.StreamRequestHandler):
             return
         self.reply("150 Here comes the listing")
         conn = self.data_connection()
-        text = "".join(line + "\r\n" for line in lines(path, folder))
+        if path in self.config.silent:
+            conn.close()
+            self.reply("226 Transfer done (but failed to open directory).")
+            return
+        found = [*lines(path, folder), *filter(None, [self.config.odd.get(path)])]
+        text = "".join(line + "\r\n" for line in found)
         conn.sendall(text.encode(self.config.encoding, "surrogateescape"))
         conn.close()
         self.reply("226 Listing sent")

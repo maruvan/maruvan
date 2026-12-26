@@ -44,6 +44,7 @@ from maruvan_core.warc import mask_headers
 from ..file_http import mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
+from ..listed import NOTES_UNREAD, area, present
 from ..saved_files import SavedBody, numbered_names
 from .bucket import (
     MAX_LISTING_BYTES,
@@ -57,7 +58,7 @@ from .bucket import (
     parse_listing,
     resolve,
 )
-from .entities import checksum_match, file_entity, folder_entity
+from .entities import checksum_match, file_entity, folder_entity, folder_url
 
 DEFAULT_RPS = 2.0
 MAX_REDIRECTS = 5
@@ -271,6 +272,13 @@ class S3State:
             )
         ]
         return folders + objects
+
+    def without_entity(self) -> list[tuple[str, str, str, str | None]]:
+        """``(key, rel, state, reason)`` of every listed key that was not saved, also of those
+        that are still in the queue."""
+        return self.db.execute(
+            "SELECT key, rel, state, reason FROM objects WHERE state != 'done' ORDER BY id"
+        ).fetchall()
 
     def not_saved(self) -> list[tuple[str, str]]:
         rows = self.db.execute(
@@ -577,6 +585,7 @@ class S3Crawl:
             ref, _ = await self.client.resolve(url, self.opts)
             self.ref = ref
             self.state.set_meta(base=ref.base, name=ref.name, prefix=ref.prefix, style=ref.style)
+            self.state.set_meta(**{NOTES_UNREAD: "1"})
             self.ctx.events.emit(
                 "log",
                 level="info",
@@ -644,6 +653,7 @@ class S3Crawl:
             # a server that claims more keys but does not move on would loop forever
             self.ctx.events.warning("the listing claims more keys but gives no way to continue")
             done = True
+            self.state.set_meta(listing_cut="1")
         self.state.set_meta(
             version=str(page.version),
             token=page.next_token if page.version == 2 else None,
@@ -816,6 +826,25 @@ class S3Crawl:
                 fh.write("\t".join(c.replace("\t", " ").replace("\n", " ") for c in cells) + "\n")
         return relpath
 
+    def _checked(self, stop: str | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """What was named and not saved, and the area that was listed (FR-VER-04)."""
+        lines = []
+        folders: set[str] = set()
+        for key, rel, state, reason in self.state.without_entity():
+            why = f"failed:{reason}" if state == "failed" else reason or stop or state
+            if not key.endswith("/"):  # else it only marks a folder
+                lines.append(present("file", self.ref.object_url(key), why))
+            for prefix in folders_of(rel, self.ref.prefix):
+                if prefix not in folders and self.state.folder(prefix) is None:
+                    lines.append(present("folder", folder_url(self.ref, prefix), "nothing_saved"))
+                folders.add(prefix)
+        listed = (
+            self.state.meta(NOTES_UNREAD) is not None
+            and self.state.meta("listing_done") is not None
+            and self.state.meta("listing_cut") is None
+        )
+        return lines, area(folder_url(self.ref, self.ref.prefix), ()) if listed else []
+
     def _output(self, stop: str | None) -> RunOutput:
         counts = self.state.counts()
         entities = self.state.entities()
@@ -849,6 +878,7 @@ class S3Crawl:
             coverage["stopped_by"] = stop
             coverage["files_left"] = counts["queued"]
             coverage["listing_finished"] = bool(self.state.meta("listing_done"))
+        checked, coverage["checked"] = self._checked(stop)
         output = RunOutput(
             entities=entities,
             stats={
@@ -859,6 +889,7 @@ class S3Crawl:
             },
             coverage=coverage,
             status="partial" if partial else "complete",
+            checked=checked,
         )
         messages = []
         if stop:

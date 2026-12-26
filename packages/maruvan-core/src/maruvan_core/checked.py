@@ -37,7 +37,7 @@ class Area:
     by: str
     of: str | None = None
     """``native_id`` of the root; ``None`` is the whole address of the project."""
-    excluded: tuple[str, ...] = ()
+    excluded: frozenset[str] = frozenset()
     """Branches that could not be read."""
     first: int = 0
     last: int = 0
@@ -67,6 +67,8 @@ def line_problem(line: Any) -> str | None:
         return f"a checked object of kind {line['kind']} has no native_id"
     if line.get("state") not in STATES:
         return f"{line['native_id']}: the state {line.get('state')!r} is not in {STATES}"
+    if "folder" in line and (not isinstance(line["folder"], str) or not line["folder"]):
+        return f"{line['native_id']}: it is in the folder {line['folder']!r}"
     return None
 
 
@@ -89,7 +91,7 @@ def read_area(entry: Any) -> Area:
     excluded = entry.get("except") or []
     if not isinstance(excluded, list) or not all(isinstance(one, str) and one for one in excluded):
         raise ValueError(f"the exceptions of a checked area are {excluded!r}")
-    return Area(frozenset(kinds), LISTING, of, tuple(excluded))
+    return Area(frozenset(kinds), LISTING, of, frozenset(excluded))
 
 
 def write_checked(path: Path, lines: Iterable[Mapping[str, Any]]) -> tuple[int, str | None]:
@@ -102,15 +104,16 @@ def write_checked(path: Path, lines: Iterable[Mapping[str, Any]]) -> tuple[int, 
             if wrong is not None:
                 problem = problem or wrong
                 continue
-            line = {**line, "native_id": masked_id(line["native_id"])}
+            names = {key: masked_id(line[key]) for key in ("native_id", "folder") if key in line}
+            line = {**line, **names}
             fh.write(json.dumps(line, ensure_ascii=False) + "\n")
             count += 1
     return count, problem
 
 
-def read_checked(path: Path) -> Iterator[tuple[str, str, str]]:
-    """``(kind, native_id, state)`` of every line. A state that this Maruvan does not know
-    counts as present: the source named the object, so it is not gone."""
+def read_checked(path: Path) -> Iterator[tuple[str, str, str, str | None]]:
+    """``(kind, native_id, state, folder)`` of every line. A state that this Maruvan does not
+    know counts as present: the source named the object, so it is not gone."""
     with gzip.open(path, "rt", encoding="utf-8") as fh:
         for text in fh:
             if not text.strip():
@@ -122,7 +125,11 @@ def read_checked(path: Path) -> Iterator[tuple[str, str, str]]:
             if not isinstance(kind, str) or not isinstance(native_id, str):
                 raise ValueError(f"{path.name}: a line names no object")
             state = line.get("state")
-            yield kind, native_id, state if state in STATES else PRESENT
+            folder = line.get("folder")
+            yield (
+                *(kind, native_id, state if state in STATES else PRESENT),
+                folder if isinstance(folder, str) else None,
+            )
 
 
 __all__ = [

@@ -41,6 +41,10 @@ class S3Config:
     """Buckets whose listing is denied while objects stay readable."""
     private: set[str] = field(default_factory=set)
     """Buckets whose listing is public while every object is denied."""
+    denied: set[str] = field(default_factory=set)
+    """Keys that the listing names and nobody may read."""
+    stuck: bool = False
+    """The listing ends after its first page, and says that there is more."""
     slow_down_once: bool = False
     """Answer the next listing request with 503 SlowDown."""
     region: str | None = None
@@ -94,7 +98,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.listing(bucket_name, bucket, query)
             return
         obj = bucket.get(key)
-        if obj is not None and bucket_name in config.private:
+        if obj is not None and (bucket_name in config.private or key in config.denied):
             self.error("AccessDenied", "Access Denied")
             return
         if obj is None:
@@ -133,6 +137,8 @@ class _Handler(BaseHTTPRequestHandler):
             after = query.get("marker", "")
         keys = sorted(k for k in bucket if k.startswith(prefix) and k > after)
         page, rest = keys[:max_keys], keys[max_keys:]
+        if config.stuck and after:
+            page, rest = [], keys
         items = []
         for key in page:
             obj = bucket[key]
@@ -151,7 +157,7 @@ class _Handler(BaseHTTPRequestHandler):
         ]
         if v2:
             head.append(f"<KeyCount>{len(page)}</KeyCount>")
-            if rest:
+            if rest and not config.stuck:
                 token = base64.urlsafe_b64encode(page[-1].encode()).decode()
                 head.append(f"<NextContinuationToken>{token}</NextContinuationToken>")
         else:

@@ -44,8 +44,9 @@ from maruvan_core.warc import mask_headers
 from ..file_http import filename_from, mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
+from ..listed import NOTES_UNREAD, PARTLY_READ, area, present
 from ..saved_files import SavedBody, numbered_names
-from .entities import checksum_match, file_entity, folder_entity
+from .entities import checksum_match, file_entity, folder_entity, native_id
 from .share import (
     MAX_MULTISTATUS_BYTES,
     PROPFIND_BODY,
@@ -226,11 +227,37 @@ class NextcloudState:
             " ORDER BY id LIMIT 1",
             (kind,),
         ).fetchone()
-        if row is None:
-            return None
+        return None if row is None else self._item(row)
+
+    def _item(self, row: tuple[Any, ...]) -> Item:
         values = list(row)
         values[12] = json.loads(values[12] or "{}")
         return Item(*values)
+
+    def start(self) -> Item:
+        """The folder or the file of the share itself."""
+        row = self.db.execute(f"SELECT {self.COLUMNS} FROM items ORDER BY id LIMIT 1").fetchone()
+        return self._item(row)
+
+    def without_entity(self) -> list[tuple[Item, str, str | None, Item]]:
+        """``(item, state, reason, its folder)`` of everything that a listing named and that
+        was not saved, also what is still in the queue."""
+        items = {}
+        found = []
+        for row in self.db.execute(f"SELECT {self.COLUMNS}, state, reason FROM items ORDER BY id"):
+            item = self._item(row[:-2])
+            if item.kind == "folder":
+                items[item.entity_id] = item
+            if row[-2] != "done" and item.parent_entity is not None:
+                found.append((item, str(row[-2]), row[-1], items[item.parent_entity]))
+        return found
+
+    def partly_read(self) -> list[Item]:
+        """Folders whose listing did not show all that they have."""
+        rows = self.db.execute(
+            f"SELECT {self.COLUMNS} FROM items WHERE state = 'done' AND reason = ?", (PARTLY_READ,)
+        )
+        return [self._item(row) for row in rows]
 
     def set_local(self, item: Item, local: str) -> None:
         self.db.execute("UPDATE items SET local = ? WHERE id = ?", (local, item.id))
@@ -241,10 +268,12 @@ class NextcloudState:
         ).fetchone()
         return row is not None
 
-    def done(self, item: Item, entity: dict[str, Any], size: int = 0) -> None:
+    def done(
+        self, item: Item, entity: dict[str, Any], size: int = 0, reason: str | None = None
+    ) -> None:
         self.db.execute(
-            "UPDATE items SET state = 'done', entity = ?, bytes = ? WHERE id = ?",
-            (json.dumps(entity, ensure_ascii=False), size, item.id),
+            "UPDATE items SET state = 'done', entity = ?, bytes = ?, reason = ? WHERE id = ?",
+            (json.dumps(entity, ensure_ascii=False), size, reason, item.id),
         )
 
     def fail(self, item: Item, reason: str) -> None:
@@ -528,20 +557,24 @@ class DavClient:
         raise Unavailable(f"{share.page_url}: the share does not answer ({'; '.join(problems)})")
 
     async def list_folder(self, endpoint: Endpoint, path: str) -> list[DavEntry]:
-        entries, _ = await self.list_folder_recorded(endpoint, path)
+        entries, _, _ = await self.list_folder_recorded(endpoint, path)
         return entries
 
     async def list_folder_recorded(
         self, endpoint: Endpoint, path: str
-    ) -> tuple[list[DavEntry], dict[str, str] | None]:
+    ) -> tuple[list[DavEntry], dict[str, str] | None, bool]:
+        """What is in the folder, the record of the answer, and whether this is all of it: the
+        folder itself is in its listing, so an answer without it is not one."""
         status, body, ids = await self.propfind(endpoint, path, 1, folder=True)
         if status != 207:
             raise ListingError(dav_error(body) or f"HTTP {status}")
+        unread: list[str] = []
         try:
-            entries = parse_multistatus(body, endpoint)
+            entries = parse_multistatus(body, endpoint, unread)
         except NotMultistatus as exc:
             raise ListingError(str(exc)) from None
-        return [e for e in entries if e.path != path], ids
+        inside = [e for e in entries if e.path != path]
+        return inside, ids, not unread and len(inside) < len(entries)
 
 
 class ListingError(Exception):
@@ -576,6 +609,7 @@ class ShareCrawl:
             self.endpoint = endpoint
             self.state.set_meta("endpoint", endpoint.kind)
             self.state.set_meta("start", start.kind)
+            self.state.set_meta(NOTES_UNREAD, "1")
             # a shared file keeps its own name; at the share root it comes with the download
             rel = "" if start.kind == "folder" else posixpath.basename(start.path)
             self.state.add(start, rel, 0, None)
@@ -630,7 +664,7 @@ class ShareCrawl:
     async def _list(self, folder: Item) -> None:
         url = self.endpoint.url(folder.path, folder=True)
         try:
-            entries, ids = await self.client.list_folder_recorded(self.endpoint, folder.path)
+            entries, ids, whole = await self.client.list_folder_recorded(self.endpoint, folder.path)
         except ListingError as exc:
             self._fail(folder, f"listing: {exc}", url)
             return
@@ -648,7 +682,7 @@ class ShareCrawl:
             warc_file=(ids or {}).get("file", ""),
             record_id=(ids or {}).get("response", ""),
         )
-        self.state.done(folder, entity)
+        self.state.done(folder, entity, reason=None if whole else PARTLY_READ)
         self._move("folder", "done")
         self.ctx.events.progress(
             "list",
@@ -810,6 +844,25 @@ class ShareCrawl:
                 fh.write("\t".join(c.replace("\t", " ").replace("\n", " ") for c in cells) + "\n")
         return relpath
 
+    def _checked(self, stop: str | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """What was named and not saved, and the area that was listed (FR-VER-04)."""
+        lines = []
+        unread = [native_id(self.share, folder.listed) for folder in self.state.partly_read()]
+        for item, state, reason, folder in self.state.without_entity():
+            why = f"failed:{reason}" if state == "failed" else reason or stop or state
+            native = native_id(self.share, item.listed)
+            # the file id does not tell the folder
+            lines.append(present(item.kind, native, why, native_id(self.share, folder.listed)))
+            if item.kind == "folder":
+                unread.append(native)
+        listed = (
+            self.state.meta("start") == "folder"
+            and self.state.meta(NOTES_UNREAD) is not None
+            and not self.tally[("folder", "queued")]
+        )
+        root = native_id(self.share, self.state.start().listed)
+        return lines, area(root, unread) if listed else []
+
     def _output(self, stop: str | None) -> RunOutput:
         counts = self.state.counts()
         entities = self.state.entities()
@@ -843,6 +896,7 @@ class ShareCrawl:
             coverage["stopped_by"] = stop
             coverage["folders_left"] = counts[("folder", "queued")]
             coverage["files_left"] = counts[("file", "queued")]
+        checked, coverage["checked"] = self._checked(stop)
         output = RunOutput(
             entities=entities,
             stats={
@@ -854,6 +908,7 @@ class ShareCrawl:
             },
             coverage=coverage,
             status="partial" if partial else "complete",
+            checked=checked,
         )
         messages = []
         if stop:

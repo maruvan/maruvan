@@ -38,6 +38,11 @@ class PublicResource:
     """Path to checksums the API reports instead of the real ones, such as ``{"md5": …}``."""
     broken_downloads: set[str] = field(default_factory=set)
     """Paths whose download link answers 404 (ydiskarc logs it and goes on)."""
+    broken_lists: set[str] = field(default_factory=set)
+    """Folders that the API answers Maruvan about with an error, and ydiskarc not."""
+    hidden: dict[str, int] = field(default_factory=dict)
+    """Folder to a number of items that the API counts there and does not list."""
+    revision: int = 1714557600000000
 
 
 @dataclass
@@ -106,6 +111,10 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if parts.path == "/v1/disk/public/resources":
             assert resource is not None and node is not None
+            tool = "urllib" in (self.headers.get("User-Agent") or "")
+            if path in resource.broken_lists and not tool:
+                self.json(500, {"error": "InternalServerError", "description": "Try later."})
+                return
             limit = int(query.get("limit") or 20)
             offset = int(query.get("offset") or 0)
             self.json(200, self.describe(link, resource, path, node, limit, offset))
@@ -138,7 +147,7 @@ class _Handler(BaseHTTPRequestHandler):
             "created": CREATED,
             "modified": MODIFIED,
             "resource_id": _resource_id(link, path),
-            "revision": 1714557600000000,
+            "revision": resource.revision,
         }
         if path == "/":
             data["public_key"] = link
@@ -175,7 +184,7 @@ class _Handler(BaseHTTPRequestHandler):
             "items": items,
             "limit": limit,
             "offset": offset,
-            "total": len(names),
+            "total": len(names) + resource.hidden.get(path, 0),
             "path": path,
             "public_key": link,
             "sort": "",

@@ -57,6 +57,10 @@ class Listing:
     entries: list[Entry] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
     """Folders that could not be listed: path and reason."""
+    partial: list[str] | None = field(default_factory=list)
+    """Folders that changed between two pages of their listing, or that have fewer items there
+    than the API counted: a page is a number of items from the start, so one may have slipped
+    through. ``None`` in a listing that an earlier version saved: it did not look."""
 
     def save(self, path: Path) -> None:
         data = {
@@ -64,6 +68,7 @@ class Listing:
             "start": self.start,
             "entries": [asdict(e) for e in self.entries],
             "failed": self.failed,
+            "partial": self.partial,
         }
         tmp = path.with_suffix(".part")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -79,6 +84,7 @@ class Listing:
             str(data["start"]),
             [Entry(**e) for e in data["entries"]],
             [(str(p), str(r)) for p, r in data.get("failed", [])],
+            data.get("partial"),
         )
 
     @property
