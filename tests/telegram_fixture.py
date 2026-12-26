@@ -6,6 +6,7 @@ Text is made up for the tests; media are tiny files served by the same server.
 
 from __future__ import annotations
 
+import gzip
 import html
 
 CHANNEL = "archivetest"
@@ -17,7 +18,11 @@ PNG = bytes.fromhex(
     "1f15c4890000000d49444154789c63f8cfc0f00f0004850180848a8c210000000049454e44ae426082"
 )
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
+WEBP = b"RIFF\x0c\x00\x00\x00WEBPVP8L\x00\x00\x00\x00"
+TGS = gzip.compress(b'{"tgs":1,"layers":[]}', mtime=0)
 SECRET_TEXT = "Секретный текст канала"
+EMOJI, STICKER, ANIMATED, UNSUPPORTED = 26, 27, 28, 32
+"""A text with custom emoji, two stickers and a kind of message that the preview does not show."""
 
 
 def _date(n: int) -> str:
@@ -25,7 +30,48 @@ def _date(n: int) -> str:
     return f"2026-03-{day:02d}T{8 + n % 10:02d}:15:00+00:00"
 
 
+def _not_supported(n: int, label: str, more: str = "") -> str:
+    return (
+        f"<div class='message_media_not_supported_wrap{more}'>"
+        "<div class='message_media_not_supported'>"
+        f"<div class='message_media_not_supported_label'>{label}</div>"
+        f"<a href='https://t.me/{CHANNEL}/{n}' class='message_media_view_in_telegram'>"
+        "VIEW IN TELEGRAM</a></div></div>"
+    )
+
+
+def _sticker(n: int, picture: str) -> str:
+    """A sticker, with the block that a style of Telegram hides."""
+    return (
+        _not_supported(
+            n, "This media is not supported in your browser", " media_not_supported_cont"
+        )
+        + f"<div class='tgme_widget_message_sticker_wrap media_supported_cont'>{picture}</div>"
+    )
+
+
 def _media(n: int) -> str:
+    if n == STICKER:
+        return _sticker(
+            n,
+            "<i class='tgme_widget_message_sticker js-sticker_image' style=\"background-image:"
+            "url('data:image/svg+xml;base64,PHN2Zy8+');width:256px;\" "
+            f"data-webp='/tgmedia/sticker-{n}.webp?token=x'>"
+            "<div style='padding-top:100%'></div></i>",
+        )
+    if n == ANIMATED:
+        return _sticker(
+            n,
+            "<div class='tgme_widget_message_tgsticker_wrap'>"
+            "<picture class='tgme_widget_message_tgsticker js-tgsticker_image' "
+            "style='width:256px;'><div style='padding-top:100%'></div>"
+            "<source type='application/x-tgsticker' "
+            f"srcset='/tgmedia/sticker-{n}.tgs?token=x'>"
+            "<source type='image/svg+xml' srcset='data:image/svg+xml;base64,PHN2Zy8+'>"
+            "<img src='data:image/svg+xml;base64,PHN2Zy8+'></picture></div>",
+        )
+    if n == UNSUPPORTED:  # not in media_not_supported_cont: a reader sees it
+        return _not_supported(n, "This media is not supported in the widget")
     if n == 3:
         return _photo(n, 1)
     if n == 7:  # an album
@@ -119,7 +165,17 @@ def message(n: int) -> str:
         )
     if n == 1:
         text = "Channel created"
-    if n != 33:
+    if n == EMOJI:  # every post with custom emoji has the block, hidden by a style of Telegram
+        parts.append(
+            "<div class='media_supported_cont'>"
+            "<div class='tgme_widget_message_text js-message_text' dir='auto'>Сила "
+            "<tg-emoji emoji-id='5388755604976186348'><i class='emoji' "
+            "style=\"background-image:url('/tgmedia/emoji.png')\"><b>💪</b></i></tg-emoji>"
+            "</div></div><div class='media_not_supported_cont'>"
+            + _not_supported(n, "Please open Telegram to view this post")
+            + "</div>"
+        )
+    elif n not in (33, STICKER, ANIMATED, UNSUPPORTED):
         parts.append(
             f"<div class='tgme_widget_message_text js-message_text' dir='auto'>{text}</div>"
         )

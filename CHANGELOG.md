@@ -38,6 +38,14 @@ with one version.
   secret, such as `?token=<masked>`: the feed of a channel left it out (FR-VIEW-06). The list of WARC
   records shows such an address as it is in the file, not as `?token=masked` (FR-VIEW-61). Captures that
   are already saved need no change.
+- **A Telegram channel with custom emoji is no longer reported as incomplete**
+  (`telegram.channel.preview`). Telegram puts a hidden "not supported" block into every post with
+  custom emoji or a sticker, and Maruvan counted such posts as messages with unavailable media, so a
+  capture that lacked nothing was partial (exit code 3). A post that the web preview really does not show
+  still counts. Captures made before keep their status and their marks: save the channel again.
+- Animated and video stickers of a Telegram channel are saved as files of their messages
+  (`telegram.channel.preview`). They were only in the web copy, and the message was marked as one with
+  unavailable media.
 
 ## [0.4.1] - 2026-12-25
 

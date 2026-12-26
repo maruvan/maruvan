@@ -188,7 +188,7 @@ def test_fr_exp_05_html_view_of_a_telegram_channel(telegram: Path, tmp_path: Pat
     marker = json.loads((out / VIEW_MARKER).read_text(encoding="utf-8"))
     capture_id = json.loads((telegram / "maruvan.json").read_text(encoding="utf-8"))["capture_id"]
     assert marker["capture_id"] == capture_id
-    assert marker["entities"] == len(read_entities(telegram)) and marker["files"] == 4
+    assert marker["entities"] == len(read_entities(telegram)) and marker["files"] == 6
 
 
 def test_html_view_to_a_relative_folder(

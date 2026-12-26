@@ -20,6 +20,11 @@ _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
 _RESERVED = frozenset({"s", "c", "joinchat", "share", "addstickers", "proxy", "socks", "iv"})
 _COUNT = re.compile(r"^([0-9]+(?:[.,][0-9]+)?)\s*([KMB]?)$", re.IGNORECASE)
 _MULTIPLIER = {"": 1, "K": 1_000, "M": 1_000_000, "B": 1_000_000_000}
+STICKERS = (
+    "tgme_widget_message_sticker",
+    "tgme_widget_message_tgsticker",
+    "tgme_widget_message_videosticker",
+)
 
 
 @dataclass
@@ -287,12 +292,13 @@ def _media(own: Any, page_url: str) -> tuple[list[dict[str, Any]], list[dict[str
     for audio in own("audio", "tgme_widget_message_voice"):
         if audio.get("src"):
             media.append({"type": "voice", "url": urljoin(page_url, audio.get("src") or "")})
-    for sticker in own(cls="tgme_widget_message_sticker"):
-        source = (
-            sticker.get("data-webp") or sticker.get("src") or next(iter(sticker.css_urls()), "")
-        )
-        if source:
-            media.append({"type": "sticker", "url": urljoin(page_url, source)})
+    for sticker_class in STICKERS:
+        for sticker in own(cls=sticker_class):
+            source = _sticker_source(sticker)
+            if source:
+                media.append({"type": "sticker", "url": urljoin(page_url, source)})
+            else:
+                unavailable.append({"type": "sticker"})
     for document in own(cls="tgme_widget_message_document"):
         unavailable.append(
             {
@@ -304,6 +310,8 @@ def _media(own: Any, page_url: str) -> tuple[list[dict[str, Any]], list[dict[str
     covered = {id(player) for player in own(cls="tgme_widget_message_video_player")}
     covered |= {id(player) for player in own(cls="tgme_widget_message_roundvideo_player")}
     for label in own(cls="message_media_not_supported"):
+        if _is_hidden(label):
+            continue
         parent = label.parent
         inside_player = False
         while parent is not None:
@@ -317,6 +325,39 @@ def _media(own: Any, page_url: str) -> tuple[list[dict[str, Any]], list[dict[str
                 {"type": "unsupported", "label": text.text() if text is not None else None}
             )
     return media, unavailable
+
+
+def _sticker_source(sticker: Node) -> str | None:
+    """The file of a sticker: WebP, an animated one (``.tgs``) or a video. The preview also has
+    its outline as a ``data:`` address, which is not the sticker."""
+    video = sticker.find("video")
+    sources = [
+        sticker.get("data-webp"),
+        *(
+            one.get("srcset")
+            for one in sticker.find_all("source")
+            if one.get("type") == "application/x-tgsticker"
+        ),
+        video.get("src") if video is not None else None,
+        sticker.get("src"),
+        *sticker.css_urls(),
+    ]
+    return next((one for one in sources if one and not one.startswith("data:")), None)
+
+
+def _is_hidden(block: Node) -> bool:
+    """Whether a "not supported" block says nothing about its message. Telegram puts one into
+    every post with custom emoji or a sticker, in ``media_not_supported_cont``, which its style
+    hides. Its script shows the block, with the class ``media_not_supported`` on an element
+    around it, when a browser cannot draw them."""
+    hidden = False
+    node: Node | None = block
+    while node is not None:
+        if node.has_class("media_not_supported"):
+            return False
+        hidden = hidden or node.has_class("media_not_supported_cont")
+        node = node.parent
+    return hidden
 
 
 def _text_of(node: Node, cls: str) -> str | None:
