@@ -16,7 +16,7 @@ import sqlite3
 import time
 import zlib
 from collections import Counter
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +35,7 @@ from maruvan_core.events import utc_now
 from maruvan_core.history import HistoryUnavailable
 from maruvan_core.http import (
     DEFAULT_TIMEOUTS,
+    REDIRECT_STATUSES,
     REFUSALS,
     Captured,
     HttpSession,
@@ -121,13 +122,14 @@ TRAP_NOTES = 20  # paths the log names when the guard starts to skip their queri
 ROBOTS = "robots "  # frontier state: how the site answered for the robots.txt of an origin
 STARTED = "started"  # frontier state: whether all start URLs and sitemaps are queued
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
-LINK_RULES = 2
+LINK_RULES = 3
 """Version of the rules that find links in a saved response (FR-CRW-14).
 
 A capture keeps the version its pages were read with. When a capture that other rules
 started is resumed, its saved pages are read again, so the links that only the rules of
 this version find are queued too. Raise it when the rules find more links.
 2: event handlers, ``javascript:`` links and the ``background`` attribute.
+3: links to the host of the site with or without ``www.`` (:meth:`Crawl.home`).
 """
 MAX_SITEMAPS = 10
 HTML_TYPES = ("text/html", "application/xhtml+xml")
@@ -1030,6 +1032,22 @@ class Frontier:
             (url, via, reason, utc_now()),
         )
 
+    def take_offsite(
+        self, reason: str, wanted: Callable[[str], bool]
+    ) -> Iterator[tuple[str, str | None, int]]:
+        """Take links back that were left out for ``reason``: URL, where it was found, depth."""
+        last = 0
+        while rows := self.db.execute(
+            "SELECT offsite.rowid, offsite.url, offsite.via, COALESCE(urls.depth, 0) + 1"
+            " FROM offsite LEFT JOIN urls ON urls.url = offsite.via"
+            " WHERE offsite.rowid > ? AND offsite.reason = ? ORDER BY offsite.rowid LIMIT 500",
+            (last, reason),
+        ).fetchall():
+            for last, url, via, depth in rows:  # the next rows start after this one
+                if wanted(str(url)):
+                    self.db.execute("DELETE FROM offsite WHERE rowid = ?", (last,))
+                    yield str(url), via, int(depth)
+
     def take(self, now: float) -> Item | None:
         # retried URLs (more attempts) go after the others (FR-CRW-09), then the order of
         # priority (FR-CRW-18), then the order they were found in
@@ -1351,6 +1369,10 @@ class Crawl:
         """The crawl rules after expansion, shown by ``--dry-run`` (FR-CRW-12)."""
         opts = self.opts
         area: dict[str, Any] = {"hosts": sorted(self.scope_netlocs)}
+        if self.scope in ("host", "prefix"):
+            area["same_site"] = sorted(
+                set(map(_other_form, self.scope_netlocs)) - self.scope_netlocs
+            )
         if self.scope == "prefix":
             area["prefixes"] = sorted(f"{n}{p}" for n, p in self.prefixes)
         elif self.scope == "domain":
@@ -1419,8 +1441,26 @@ class Crawl:
                 message=f"start URL redirects to {mask_url(url)}: host added to scope",
             )
 
+    def home(self, url: str) -> str:
+        """The address of a page at the host of the project, when the link has the same host
+        with ``www.`` or without it (FR-CRW-20).
+
+        Sites write both in their links and sitemaps. The host of the project is known to
+        answer, the other one may not exist, and one address for both saves a page once. A
+        host that the project or a redirect of a start URL names is taken as it is written.
+        """
+        netloc = urlsplit(url).netloc
+        if netloc in self.scope_netlocs or self.scope not in ("host", "prefix"):
+            return url
+        own = _other_form(netloc)
+        if own not in self.scope_netlocs:
+            return url
+        scheme, separator, rest = url.partition("://")
+        return f"{scheme}{separator}{own}{rest[len(netloc) :]}"
+
     def in_area(self, url: str) -> bool:
         """The URL is inside the scope before include and exclude rules."""
+        url = self.home(url)
         parts = urlsplit(url)
         if self.scope == "page":
             return self.frontier.is_seed(url)
@@ -1604,34 +1644,46 @@ class Crawl:
         """The pages of the sitemaps of the site, up to ``max_pages``, one sitemap at a time."""
         parts = urlsplit(seed)
         origin = f"{parts.scheme}://{parts.netloc}"
-        listed = robots_sitemaps(self._robots_texts.get(origin, ""))
+        listed = map(self.home, robots_sitemaps(self._robots_texts.get(origin, "")))
         candidates = list(dict.fromkeys([*listed, origin + "/sitemap.xml"]))
         left = self.opts.max_pages
         visited = 0
+        seen: set[str] = set()
         while candidates and visited < MAX_SITEMAPS and left > 0:
             sitemap = candidates.pop(0)
+            if sitemap in seen:
+                continue  # another one has led to it
             visited += 1
-            data = await self._fetch_bytes(sitemap)
+            data = await self._fetch_bytes(sitemap, seen)
             if not data:
                 continue
             pages, nested = parse_sitemap(data)
-            candidates.extend(nested)
+            candidates.extend(map(self.home, nested))
             if pages:
                 yield pages[:left]
                 left -= len(pages)
 
-    async def _fetch_bytes(self, url: str) -> bytes | None:
+    async def _fetch_bytes(self, url: str, seen: set[str]) -> bytes | None:
+        """The sitemap at ``url`` or where its redirects lead; ``seen`` gets the addresses."""
         try:
             if self.dry_run:
                 fetched = await self.ctx.http.fetch(url, max_bytes=20_000_000)
+                seen |= {url, fetched.url}
                 return fetched.body if fetched.status == 200 else None
-            result = await self._capture_and_record(url)
-            if result is None:
-                return None
-            captured = result[0]
-            data = captured.body_path.read_bytes() if captured.status == 200 else None
-            captured.body_path.unlink(missing_ok=True)
-            return data
+            for _ in range(self.opts.max_redirects + 1):
+                seen.add(url)
+                result = await self._capture_and_record(url)
+                if result is None:
+                    return None
+                captured = result[0]
+                data = captured.body_path.read_bytes() if captured.status == 200 else None
+                captured.body_path.unlink(missing_ok=True)
+                if captured.status not in REDIRECT_STATUSES:
+                    return data
+                if not captured.location or captured.location in seen:
+                    return None
+                url = captured.location
+            return None
         except Exception:
             return None
 
@@ -2580,6 +2632,8 @@ class Crawl:
         )
         frontier.begin()
         try:
+            for url, via, depth in frontier.take_offsite("out_of_scope", self.in_area):
+                self._enqueue(frontier, url, "page", depth, via)  # a sitemap may name it only
             for number in range(first, len(names)):
                 path = archive / names[number]
                 for saved in saved_responses(path, package.tmp, start=start, bodies=self._linking):
@@ -2663,16 +2717,19 @@ class Crawl:
             if frontier.meta(ROBOTS + origin) is None:
                 frontier.set_meta(ROBOTS + origin, captured.status)
             return
-        if not self.opts.use_sitemaps or self.scope == "page" or captured.status != 200:
+        moved = captured.location if captured.status in REDIRECT_STATUSES else None
+        if not self.opts.use_sitemaps or self.scope == "page":
+            return
+        if captured.status != 200 and not moved:
             return
         seed = urlsplit(self.first_seed)
         site = f"{seed.scheme}://{seed.netloc}"
-        known = {
-            *robots_sitemaps(self._robots_texts.get(site, "")),
-            site + "/sitemap.xml",
-            *self._saved_nested,
-        }
-        if captured.url not in known or self._saved_sitemaps >= MAX_SITEMAPS:
+        listed = robots_sitemaps(self._robots_texts.get(site, ""))
+        known = {self.home(url) for url in (*listed, site + "/sitemap.xml", *self._saved_nested)}
+        if self.home(captured.url) not in known or self._saved_sitemaps >= MAX_SITEMAPS:
+            return
+        if moved:
+            self._saved_nested.add(moved)
             return
         self._saved_sitemaps += 1
         pages, nested = parse_sitemap(captured.body_path.read_bytes())
@@ -2960,8 +3017,13 @@ class Crawl:
         url = self.canonical(raw, sessions=sessions)
         if url is None:
             return
-        cls = url_class(url, kind, hint)
+        # the rules of the project may name the address as the page has it
         excluded = bool(self.exclude) and any(p.search(url) for p in self.exclude)
+        # an address that an earlier capture had is asked about as it is (FR-VER-04)
+        if kind == "page" and not redirect and not excluded and via != absent.EARLIER:
+            url = self.home(url)
+            excluded = bool(self.exclude) and any(p.search(url) for p in self.exclude)
+        cls = url_class(url, kind, hint)
         if kind == "page":
             # the target of a redirect is fetched even outside the scope (FR-CRW-01);
             # with external_links: depth1, so is a page another site links to (FR-CRW-06)
@@ -2978,7 +3040,7 @@ class Crawl:
                 frontier.skip(url, kind, depth, via, "max_depth")
                 return
         else:
-            external = urlsplit(url).netloc.lower() not in self.scope_netlocs
+            external = urlsplit(self.home(url)).netloc.lower() not in self.scope_netlocs
             if (external and not self.opts.external_requisites) or excluded:
                 frontier.offsite(url, via, "exclude" if excluded else "external_requisites")
                 return
@@ -3032,6 +3094,11 @@ class Crawl:
         if isinstance(order, list) and len(order) > 3:
             shown += ", ..."
         return f", goal {self.opts.goal}, queue {shown}"
+
+
+def _other_form(netloc: str) -> str:
+    """The host with ``www.`` for one without it, and the other way round."""
+    return netloc[4:] if netloc.startswith("www.") else f"www.{netloc}"
 
 
 def robots_refusal(http: HttpSession, origin: str, status: int) -> MaruvanError:
