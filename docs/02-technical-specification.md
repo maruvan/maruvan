@@ -540,22 +540,26 @@ flowchart LR
 | `code.git.mirror` | Репозиторий GitHub или GitLab | git + API | Опционально токен | позже |
 | `import.messenger.*` | Экспорты WhatsApp, Discord, Slack и др. | Встроенная | — | C |
 | `cms.drupal.jsonapi`, `cms.ghost.content_api`, `blog.blogger.feed`, `blog.substack.api`, `forum.discourse.api` | CMS, блоги и форумы с публичным JSON API | API-профили apibackuper | Нет (ключ Ghost берётся со страницы) | позже |
+| `cms.plone.restapi`, `cms.squarespace.json`, `cms.wordpress.feed` | Plone; Squarespace; WordPress с закрытым REST API | API-профиль; встроенная по `?format=json`; встроенная по RSS с пагинацией | Нет | позже |
+| `tracker.jira.api`, `tracker.bugzilla.api`, `tracker.redmine.api` | Публичные трекеры задач | API-профили apibackuper | Нет | позже |
 | `blog.livejournal.own`, `blog.livejournal.public` | LiveJournal, Dreamwidth | ljdump (свой журнал); WARC-профиль, затем `ljarc` ([ТЗ](tools/ljarc.md)) | Свой журнал — вход | позже |
 | `blog.tumblr.backup` | Tumblr | tumblr-utils | Ключ API | позже |
 | `blog.telegraph.page` | Статьи Telegra.ph | Встроенная | Нет | позже |
 | `wiki.dokuwiki.dumper` | DokuWiki, запасной вариант к `wiki.dokuwiki.api` | dokuwiki-dumper | Опционально | позже |
 | `list.mailman` | Архивы рассылок Mailman 2 и 3 | Встроенная | Нет | позже |
 | `data.ckan.ckanapi` | Порталы данных на CKAN | ckanapi | Нет | позже |
+| `data.pxweb`, `data.sdmx` | Статистические порталы на PxWeb и SDMX | Встроенная; sdmx1 | Нет | позже |
 | `geo.arcgis.rest` | Геосервисы ArcGIS REST | pyesridump | Нет | позже |
 | `repository.oaipmh` | Репозитории и журналы с OAI-PMH (DSpace, EPrints, OJS) | Новый инструмент `oaiarc` ([ТЗ](tools/oaiarc.md)) | Нет | позже |
 | `web.recover.wayback` | Исчезнувший ресурс с копиями в Wayback Machine | Встроенная, затем `waybackarc` ([ТЗ](tools/waybackarc.md)) | Нет | позже |
 | `storage.ftp`: FTPS, учётные записи, SFTP | Каталог на FTPS, FTP со входом, SFTP | `ftplib` с TLS, rclone для SFTP | Логин и пароль или ключ | позже |
+| `storage.azure.public` | Открытый контейнер Azure Blob Storage | Встроенная по образцу `storage.s3.public` | Нет | позже |
 | `mail.imap` | Свой почтовый ящик | Встроенная на `imaplib` | Пароль приложения или OAuth | позже |
 | `import.social.meta`, `import.social.vk` | Официальные экспорты аккаунтов | Встроенная | — | позже |
 | `video.live.record` | Прямая трансляция | streamlink, yt-dlp | Опционально cookies | позже |
 | `app.android.apk` | Android-приложение | apkeep | Google Play — аккаунт | позже |
 | `feed.ical`, `import.folder` | Календарь iCalendar, локальная папка | Встроенная, определение форматов — Siegfried | — | C |
-| Остальные платформы каталога: BookStack, Outline, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit, SPARQL, NextGIS Web, STAC, тайлы OGC, Google My Maps, uMap, OPDS, IPFS, Matrix, публичные каналы Max, интернет-радио, Gitea и Forgejo, образы OCI, PyPI и npm, Moodle | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
+| Остальные платформы каталога: BookStack, Outline, Socrata, OpenDataSoft, OGC WFS, Zenodo, OSF, Hugging Face, IIIF, Omeka S, Internet Archive, ReadTheDocs, дампы Викимедиа, Shopify, Habr, Reddit, SPARQL, NextGIS Web, STAC, тайлы OGC, Google My Maps, uMap, OPDS, IPFS, Matrix, публичные каналы Max, интернет-радио, Gitea и Forgejo, образы OCI, PyPI и npm, Moodle, Prismic, Sanity, Storyblok, Liferay, Umbraco, UMI.CMS, Magento, Forem, WriteFreely, Flarum, NodeBB, Vanilla, Lemmy, PeerTube, Stack Exchange, public-inbox, InvenioRDM, DSpace REST, uData, ERDDAP, OData, GeoNetwork, Common Crawl, Gerrit, Trac, импорт WXR, архива Mastodon, Notion, Evernote, MHTML, HAR, SingleFile и ZIM | См. [каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы) | Обёртки, API-профили, встроенные | По платформе | C |
 
 ### 7.5. Веб-обход
 
