@@ -138,8 +138,8 @@ Since 0.5 (manifest version 1.2) a capture can say what it checked at the source
 it saved. Without that, "not checked" cannot be told from "deleted". The strategies that list
 folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public` and `cloud.gdrive.public`), those for wikis (`wiki.*`),
-`cms.wordpress.api` and those for Telegram (`telegram.*`); the others: **Planned (0.5)**. There are two
-parts:
+`cms.wordpress.api`, those for Telegram (`telegram.*`) and `web.site.http`; `wiki.xwiki.api` does not
+prove deletions yet: **Planned (0.5)**. There are two parts:
 
 - `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
   answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did
@@ -156,7 +156,8 @@ parts:
   lists of WordPress leave out records without a word: it asks the site about each missing record
   instead, and the answers are lines of `checked.jsonl.gz`. Without the field the capture could not ask
   about all of them. `telegram.*` asks about each missing message in the same way: the list is empty when
-  all have an answer, else it has an area `by: part`.
+  all have an answer, else it has an area `by: part`. `web.site.http` asks about each known page that no
+  link led to; its list is empty when every one is saved or has a line, else the field is missing.
 
 ```json
 "checked": [

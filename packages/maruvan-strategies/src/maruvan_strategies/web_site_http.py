@@ -32,6 +32,7 @@ from maruvan_core.diskspace import disk_space, gigabytes
 from maruvan_core.encoding import css_encoding, decode, encode_url, html_encoding, normalize
 from maruvan_core.errors import Blocked, ConnectionLost, MaruvanError, Unavailable, UsageError
 from maruvan_core.events import utc_now
+from maruvan_core.history import HistoryUnavailable
 from maruvan_core.http import (
     DEFAULT_TIMEOUTS,
     REFUSALS,
@@ -67,6 +68,7 @@ from maruvan_core.warcread import Saved, saved_at, saved_responses
 from maruvan_core.web import WebIndex, index_entry, page_entry
 
 from . import seeds as seed_lists
+from . import site_absent as absent
 from .dupes import fingerprint
 from .filetypes import URL_CLASSES, TypeFilter, check_rule, url_class
 from .formats import extra_schema
@@ -577,6 +579,7 @@ class Frontier:
         # the trap guard: how many URLs of a path with a query were queued (FR-JOB-17)
         "CREATE TABLE IF NOT EXISTS variants (host TEXT, path TEXT, taken INTEGER,"
         " PRIMARY KEY (host, path)) WITHOUT ROWID",
+        *absent.SCHEMA,
     )
     # columns added after the first release: a frontier of an earlier version gets them
     COLUMNS: ClassVar[dict[str, dict[str, str]]] = {
@@ -1104,6 +1107,14 @@ class Frontier:
             (state, reason, utc_now(), url),
         )
 
+    def ask_again(self, url: str) -> None:
+        """Queue a URL that was answered in a run before this one."""
+        self.db.execute(
+            "UPDATE urls SET state = 'queued', reason = NULL, ts = NULL, not_before = NULL,"
+            " attempts = 0 WHERE url = ? AND state = 'done'",
+            (url,),
+        )
+
     def queued(self) -> int:
         return int(
             self.db.execute("SELECT COUNT(*) FROM urls WHERE state = 'queued'").fetchone()[0]
@@ -1275,6 +1286,8 @@ class Crawl:
         self._saved_nested: set[str] = set()
         self._saved_sitemaps = 0
         self._saved_sitemap_pages = 0
+        self._answered_before = 0
+        """The last answer that the queue had before this run (:mod:`.site_absent`)."""
         self.stats = Stats()
 
     # --- start URLs ----------------------------------------------------------------------
@@ -1763,7 +1776,13 @@ class Crawl:
         )
 
     async def _refused(self, url: str) -> bool:
-        """Ask once more for a page that opened; only the status counts, it is not saved."""
+        """Whether a page that opened is refused now. Silence is not a refusal: the rules of an
+        outage judge it."""
+        return await self._status_now(url) in REFUSALS
+
+    async def _status_now(self, url: str) -> int:
+        """Ask once more for a page that opened; only the status counts, it is not saved.
+        0 without an answer."""
         host = urlsplit(url).netloc.lower()
         async with self.limiter.semaphore(host):
             await self.limiter.wait_turn(host)
@@ -1772,9 +1791,9 @@ class Crawl:
                     url, max_bytes=int(self.opts.max_file_bytes), retries=AUX_RETRIES
                 )
             except Exception:
-                return False  # silence is not a refusal: the rules of an outage judge it
+                return 0
         captured.body_path.unlink(missing_ok=True)
-        return captured.status in REFUSALS
+        return captured.status
 
     def _refused_at_once(self, error: MaruvanError) -> MaruvanError:
         """The error of a site that refused the first requests; the next run starts over."""
@@ -2104,6 +2123,7 @@ class Crawl:
                 pages_before = self.stats.pages
             if rereading:
                 await self._reread(frontier, package, links)
+            self._answered_before = absent.last_answer(frontier.db)
             if replaying or rereading:
                 # reading saved responses is not crawling: max_duration counts from here
                 limits.deadline = time.monotonic() + parse_duration(self.opts.max_duration)
@@ -2146,11 +2166,10 @@ class Crawl:
                     self._note(f"sitemaps: {from_sitemaps} page URLs found")
             if not self.blocked_hosts:
                 frontier.set_meta(STARTED, True)
-            workers = [
-                asyncio.create_task(self._worker(frontier, limits))
-                for _ in range(self.opts.concurrency)
-            ]
-            await asyncio.gather(*workers)
+            await self._work(frontier, limits)
+            learned = not self.blocked_hosts and await self._learn(package)
+            if learned and limits.stop_reason is None and self._ask_about_known(frontier):
+                await self._work(frontier, limits)
             if limits.stop_reason is None:
                 await self._check_end()
             queued_left = frontier.queued()
@@ -2180,6 +2199,7 @@ class Crawl:
                     "left; run the same command later, when it answers again, to continue: "
                     + self._failures(lost)
                 )
+            whole = learned and await self._settle_known(frontier)
             entities = frontier.entity_counts()
             # logs are written first: the datapackage of the WACZ lists them (FR-CRW-10),
             # with the closed WARC files
@@ -2207,6 +2227,9 @@ class Crawl:
             "skipped": [
                 {"reason": reason, "count": count} for reason, count in sorted(skipped.items())
             ],
+            # a crawl proves nothing about what it did not find, so it claims no area: it asks
+            # about each page that was known (FR-VER-04)
+            "checked": [] if whole else None,
         }
         if self.opts.goal != "replay" or self.opts.priority is not None:
             coverage["goal"] = self.opts.goal  # FR-CRW-19: not a capture made for replay
@@ -2228,6 +2251,7 @@ class Crawl:
                 package.register(f"web/archive/{name}", "warc", "application/warc")
         output = RunOutput(
             entities=saved_entities(package.tmp / "frontier.sqlite"),
+            checked=absent.saved_lines(package.tmp / "frontier.sqlite") if learned else None,
             stats={
                 "entities": entities,
                 "pages": totals.pages,
@@ -2264,6 +2288,58 @@ class Crawl:
         if messages:
             output.message = "; ".join(messages)
         return output
+
+    # --- the pages that earlier captures had (FR-VER-04, ADR-0049) -------------------------
+
+    async def _learn(self, package: PackageWriter) -> bool:
+        """Read from the history of the project what the captures before had."""
+        path = package.tmp / "frontier.sqlite"
+        try:
+            await asyncio.to_thread(absent.learn, path, self.ctx.previous)
+        except HistoryUnavailable as exc:
+            self.ctx.events.warning(f"it is not known whether the missing pages are deleted: {exc}")
+            return False
+        return True
+
+    def _ask_about_known(self, frontier: Frontier) -> bool:
+        """Queue the known addresses that no link led to, under the rules of the project, and
+        those that another run got a 404 for. Whether there are any."""
+        depth = self.opts.max_depth or 1  # how far they are from a start URL is not known
+        queued = frontier.queued()
+        for url, answered in absent.unanswered(frontier.db, self._answered_before):
+            if answered:
+                frontier.ask_again(url)
+            elif self._still_wanted(url) and not absent.opens_elsewhere(frontier.db, url):
+                self._enqueue(frontier, url, "page", depth, absent.EARLIER)
+        asked = frontier.queued() - queued
+        if asked:
+            self._note(
+                f"{asked} addresses of earlier captures were not found by links: "
+                "asking the site about them"
+            )
+        return asked > 0
+
+    def _still_wanted(self, url: str) -> bool:
+        """Whether a known address is one that this project could find: the options may have
+        changed since. The queue takes care of the other rules."""
+        if "_escaped_fragment_=" in url and not self.opts.escaped_fragment:
+            return False
+        return self.in_scope(url) and self.canonical(url) == url
+
+    async def _settle_known(self, frontier: Frontier) -> bool:
+        """Judge the answers about the known addresses: whether all of them say something."""
+        trusted = {}
+        for host in absent.doubted_hosts(frontier.db, self._answered_before):
+            opened = [] if host in self.dead_hosts else frontier.opened(host)
+            trusted[host] = bool(opened) and 200 <= await self._status_now(opened[-1]) < 300
+            if not trusted[host]:
+                self.ctx.events.warning(
+                    f"{host} answers that known pages do not exist, but "
+                    + ("the page that opened last does not open now" if opened else "none opens")
+                    + ": this does not count as a deletion, the next capture asks again"
+                )
+        with frontier.batch():
+            return absent.settle(frontier.db, self._answered_before, trusted)
 
     # --- continuing a capture that stopped early (FR-JOB-08) -----------------------------
 
@@ -2606,6 +2682,14 @@ class Crawl:
                 break
             self._saved_sitemap_pages += 1
             self._enqueue(frontier, page, "page", 1, "sitemap")
+
+    async def _work(self, frontier: Frontier, limits: Limits) -> None:
+        """Crawl until the queue is empty or a limit is reached."""
+        workers = [
+            asyncio.create_task(self._worker(frontier, limits))
+            for _ in range(self.opts.concurrency)
+        ]
+        await asyncio.gather(*workers)
 
     async def _worker(self, frontier: Frontier, limits: Limits) -> None:
         idle_rounds = 0
