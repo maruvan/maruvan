@@ -418,7 +418,7 @@ flowchart LR
 | FR-DET-11 | Пакетное распознавание списка ссылок: параллельно, с ограничением на хост, с отчётом | M | 0.1 |
 | FR-DET-12 | Распознаватели — плагины с приоритетом. Кандидаты от нескольких распознавателей собираются в один список | M | 0.1 |
 | FR-DET-13 | Обнаружение SPA (мало текста в HTML, крупные JS-бандлы, пустой корневой контейнер) с рекомендацией браузерного режима | S | 0.6 |
-| FR-DET-14 | Определение CMS и движков для профилей обхода: WordPress, 1С-Битрикс, Drupal, Joomla, MediaWiki, DokuWiki, Ghost, Discourse, Tilda, Wix, uCoz, форумные движки (phpBB, vBulletin, XenForo, Invision, SMF, MyBB) | S | 0.6 |
+| FR-DET-14 | Определение CMS и движков для профилей обхода: WordPress, 1С-Битрикс, Drupal, Joomla, MediaWiki, DokuWiki, Ghost, Discourse, Tilda, Wix, uCoz, NetCat (в том числе Госвеб), DataLife Engine, форумные движки (phpBB, vBulletin, XenForo, Invision, SMF, MyBB) | S | 0.6 |
 | FR-DET-15 | Оценка объёма сайта по картам сайта (`robots.txt` → `Sitemap:`, `/sitemap.xml`) | S | 0.1 |
 | FR-DET-16 | Признаки распознавания специализированных платформ ([каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы)) хранятся данными (YAML) рядом со стратегией и проверяются на эталонных ссылках ([ADR-0013](adr/0013-specialized-platforms.md)) | S | 0.6 |
 | FR-DET-17 | При зондировании действуют те же прокси, User-Agent и правила вежливости, что и при архивации. `maruvan detect --proxy` повторяет распознавание через прокси | M | 0.2 |
@@ -541,6 +541,7 @@ flowchart LR
 | `import.messenger.*` | Экспорты WhatsApp, Discord, Slack и др. | Встроенная | — | C |
 | `cms.drupal.jsonapi`, `cms.ghost.content_api`, `blog.blogger.feed`, `blog.substack.api`, `forum.discourse.api` | CMS, блоги и форумы с публичным JSON API | API-профили apibackuper | Нет (ключ Ghost берётся со страницы) | позже |
 | `cms.plone.restapi`, `cms.squarespace.json`, `cms.wordpress.feed` | Plone; Squarespace; WordPress с закрытым REST API | API-профиль; встроенная по `?format=json`; встроенная по RSS с пагинацией | Нет | позже |
+| `cms.tilda.feeds`, `shop.tilda.catalog`, `shop.insales.catalog` | Потоки и магазины Tilda, магазины InSales | Встроенная по JSON витрины; API-профиль для InSales | Нет | позже |
 | `tracker.jira.api`, `tracker.bugzilla.api`, `tracker.redmine.api` | Публичные трекеры задач | API-профили apibackuper | Нет | позже |
 | `blog.livejournal.own`, `blog.livejournal.public` | LiveJournal, Dreamwidth | ljdump (свой журнал); WARC-профиль, затем `ljarc` ([ТЗ](tools/ljarc.md)) | Свой журнал — вход | позже |
 | `blog.tumblr.backup` | Tumblr | tumblr-utils | Ключ API | позже |

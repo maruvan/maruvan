@@ -1756,8 +1756,12 @@ Thunderbird с `.sbd` и `.msf`, папка EML, Apple Mail `.emlx`, mbox в gzi
 | Drupal | `/sitemap.xml` | `/user/`, `/admin/`, `?destination=`, `/node/*/edit` | `destination` |
 | Joomla | `/index.php?option=com_xmap…` (если есть) | `?tmpl=component`, `?print=1`, `/component/users/` | `tmpl` |
 | MediaWiki | `Special:AllPages` | `action=edit`, `action=history` (по параметру), `Special:` кроме AllPages, `oldid=` (по параметру) | — |
-| Tilda | `/sitemap.xml` | `/tilda/` служебные пути | — |
+| Tilda | `/sitemap.xml`, `/sitemap-feeds.xml` — записи потоков | `/tilda/` служебные пути | — |
 | uCoz | `/sitemap.xml`, если есть | Служебные пути `/panel/`, вход, регистрация, поиск | — |
+| NetCat, Госвеб | `/sitemap.xml`: указатель карт по 1000 адресов, `?start=N` | `/netcat/`, `/install/`, `add_reply`, `add_topic`, `?action=` | — |
+| DataLife Engine (DLE) | `/sitemap.xml` с картами новостей и страниц | `/print:`, `/user/`, `/newposts/`, `/statistics.html`, `do=` входа, регистрации и сообщений (`register`, `lostpassword`, `pm`, `feedback`, `addnews`), `subaction=userinfo`, `subaction=newposts` | — |
+| HostCMS | `/sitemap.xml` или карта из `robots.txt` | `/admin`, `/api`, `/captcha.php`, `/search`, `/users` | — |
+| InstantCMS | `/sitemap.xml` | `/go/url`, `/redirect`, `/comments/track`, `/comments/refresh`, `/subscriptions` | — |
 | Wix, Squarespace | `/sitemap.xml` | Нужен браузерный режим. Служебные пути входа и корзины | — |
 | LiveJournal, Dreamwidth | Календарь `/ГГГГ/`, `/ГГГГ/ММ/ДД/`, `/tag/` | `?mode=reply`, `?replyto=`, `/friends`, дубли оформления `?style=` | `style` |
 | phpBB | Индекс форума, карта сайта (если есть расширение) | `posting.php`, `ucp.php`, `memberlist.php`, `search.php`, `viewtopic.php?p=` (дубли тем), `view=print`, `view=next`, `view=previous` | `sid`, `hilit` |
@@ -1873,6 +1877,8 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 | Mastodon | Заголовок `Link` | Нет |
 | Socrata, OpenDataSoft | Каталог постранично | Выгрузка набора |
 | Shopify | `page`, `limit` | Нет |
+| InSales | `page`, `page_size`; за последней страницей список пуст | Нет |
+| Tilda, потоки и магазин | `slice`, `size`, поле `nextslice` | Запись потока по `postuid` |
 | Plone | `b_start`, `b_size`, ссылка `batching.next` | Нет, полные объекты через `fullobjects=1` |
 | Prismic | `page`, `pageSize`, ссылка `next_page` | Нет |
 | Flarum | `page[offset]`, `page[limit]`, ссылка `links.next` | Сообщения — отдельный список |
@@ -1901,7 +1907,7 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 | Squarespace | `generator` Squarespace | `?format=json` к адресу страницы или коллекции: содержимое и `pagination.nextPageUrl` (проверено). Адреса — из `/sitemap.xml`. Формат описан в документации, но официально нестабилен и отдаёт не все блоки | — | Встроенная: JSON и веб-копия с профилем `squarespace` | `cms.squarespace.json`; профиль `squarespace` | позже; профиль — 0.6 |
 | Liferay | Ответ на `/o/headless-delivery/v1.0/openapi.json` | Headless Delivery API: страницы, статьи, документы. Схема открыта (проверено), содержимое — по правам гостя: на проверенном сайте список пуст | — | Встроенная, иначе WARC-профиль | `cms.liferay.headless` | C |
 | Umbraco 12+ | Ответ на `/umbraco/delivery/api/v2/content` | Content Delivery API: выключен, пока его не включит администратор; `PublicAccess` решает, нужен ли ключ | — | API-профиль, иначе WARC-профиль | `cms.umbraco.delivery` | C |
-| UMI.CMS | Ответ XML на `/udata/content/menu` | `/udata/<модуль>/<метод>.json`, `/upage/<id>.json` со свойствами страницы (проверено). Полный перечень страниц — исследовать | — | Исследовать, до этого WARC-профиль | `cms.umi.udata` | C |
+| UMI.CMS | Ответ XML на `/udata/content/menu` | Адреса из `/sitemap.xml`; `/<путь>/.json` даёт модуль, тип и `pageId`, `/upage/<id>.json` — свойства и текст страницы (проверено: ответили 9 из 10 страниц выборки). `/udata/content/sitemap.json` не перечень: на проверенном сайте 228 страниц из 8160. Владелец может закрыть доступ в `config.ini` | — | Встроенная: JSON и веб-копия | `cms.umi.udata` | C |
 | Prismic (headless) | Адрес `<репозиторий>.cdn.prismic.io` в HTML или скриптах сайта | `/api/v2` даёт `ref`, `/api/v2/documents/search?ref=` — все опубликованные документы (проверено). По умолчанию открыто, владелец может закрыть | — | API-профиль и веб-копия сайта: в API нет оформления | `cms.prismic.api` | C |
 | Sanity (headless) | Адрес `<проект>.api.sanity.io` или `<проект>.apicdn.sanity.io` в HTML или скриптах | GROQ-запрос к публичному датасету без токена (проверено). Черновики и документы с точкой в `_id` не видны | — | Встроенная и веб-копия сайта | `cms.sanity.groq` | C |
 | Storyblok (headless) | Адрес `api.storyblok.com` и публичный токен в скриптах сайта | Content Delivery API. Публичный токен предназначен для фронтенда и даёт только опубликованное. Токен `preview` не использовать | — | API-профиль, токен берётся со страницы, как у Ghost | `cms.storyblok.cdn` | C |
@@ -1919,10 +1925,18 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 | Medium | `medium.com`, `generator` Medium | RSS даёт только последние записи, страницы на JS | — | WARC-профиль в браузерном режиме | `web.site.browser` | C |
 | Дзен | `dzen.ru` | Страницы на JS, открытого API нет | — | Браузерная запись | `web.site.browser`, `web.page.browser` | C |
 | 1С-Битрикс, Tilda | См. раздел 4 | — | — | WARC-профиль | профили `bitrix`, `tilda` | 0.6 |
-| Tilda, каталог магазина | Скрипт `tilda-catalog-*.js`, `store.tildaapi.com` | Недокументированный `store.tildaapi.com/api/getproductslist/`: адрес взят из скрипта Tilda, ответ не проверен | — | Исследовать, до этого WARC-профиль | `shop.tilda.catalog` (экспериментальная) | C |
+| Tilda, потоки (новости, блог, события) | `/sitemap-feeds.xml` с картами `sitemap-feed-<feeduid>.xml`, `feeduid` в скрипте блока на странице | Недокументированный `feeds.tildaapi.com/api/getfeed/?feeduid=&size=&slice=` — список с `total` и `nextslice`, полный текст — `getpost/?postuid=`, поле `text` (проверено на трёх сайтах) | — | Встроенная: JSON и веб-копия с профилем `tilda` | `cms.tilda.feeds` | позже |
+| Tilda, каталог магазина | `storepartuid` в скрипте блока на странице | Недокументированный `store.tildaapi.com/api/getproductslist/?storepartuid=&recid=&size=&slice=` — товары с `total` и `nextslice` (проверено) | — | Встроенная, вместе с `cms.tilda.feeds` | `shop.tilda.catalog` | позже |
 | uCoz | Ресурсы на доменах `ucoz`, метка uCoz в HTML | — | — | WARC-профиль | профиль `ucoz` | 0.6 |
+| Госвеб (типовые сайты госорганов, школ, больниц) | `*.gosweb.gosuslugi.ru`, `# Gosweb` в `robots.txt`, файлы в `/netcat_files/` | Больше 50 тысяч сайтов. Судя по путям файлов, работает на NetCat. API и RSS на проверенном сайте не найдены; карта сайта — 1840 адресов, текст — в HTML без JS | — | WARC-профиль | профиль `netcat` | 0.6 |
+| NetCat | Файлы в `/netcat_files/` | Открытый API не найден | — | WARC-профиль | профиль `netcat` | 0.6 |
+| DataLife Engine (DLE) | `generator` DataLife Engine | RSS `/rss.xml` — только последние записи, без пагинации. Свой API есть, условия доступа — исследовать | — | WARC-профиль | профиль `dle` | 0.6 |
+| HostCMS | Файлы в `/hostcmsfiles/` | REST API только с токеном сотрудника | — | WARC-профиль | профиль `hostcms` | C |
+| InstantCMS | `generator` InstantCMS | API `/api/method/…` без ключа отвечает ошибкой | — | WARC-профиль | профиль `instantcms` | C |
+| Nethouse, Creatium, Craftum, Vigbo, Flexbe, Мегагрупп, Moguta.CMS, Advantshop, Webasyst, CS-Cart | Признаки — исследовать | Открытый API — исследовать | — | Исследовать, до этого WARC-профиль | — | C |
 | Wix | Ресурсы `static.wixstatic.com` | Страницы на JS, затравка из `/sitemap.xml`. Открытого API нет, у блога есть RSS `/blog-feed.xml` | — | WARC-профиль в браузерном режиме | профиль `wix` | 0.6 |
 | Shopify | Ресурсы `cdn.shopify.com` | Каталог `/products.json?limit=&page=` | apibackuper | API-профиль | `shop.shopify.catalog` | C |
+| InSales | Ресурсы `cdn.insales-shop.ru` | `/collection/all.json?page=&page_size=` — весь каталог, `/products_by_id/<id>.json` — товар (проверено: счётчик API и карта сайта совпали в двух магазинах, 17 и 255 товаров). Второй магазин не отдал следующие страницы на два запроса сразу: читать по одному. Страниц и блога в JSON нет | — | API-профиль и веб-копия | `shop.insales.catalog` | позже |
 | Magento, Adobe Commerce | Ответ на `/graphql?query={storeConfig{store_name}}` | GraphQL для гостя (проверен только `storeConfig`), запрос `products` сверить. REST каталога по умолчанию закрыт. В облачной версии (SaaS) — Catalog Service | — | Встроенная | `shop.magento.graphql` | C |
 | WooCommerce | Маршруты `/wp-json/wc/store/` | Store API — маршруты WordPress | wparc (`analyze` находит маршруты) | Входит в `cms.wordpress.api` | — | 0.1 |
 
