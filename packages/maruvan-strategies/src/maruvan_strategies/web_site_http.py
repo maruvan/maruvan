@@ -3019,7 +3019,8 @@ class Crawl:
             return
         # the rules of the project may name the address as the page has it
         excluded = bool(self.exclude) and any(p.search(url) for p in self.exclude)
-        if kind == "page" and not redirect and not excluded:
+        # an address that an earlier capture had is asked about as it is (FR-VER-04)
+        if kind == "page" and not redirect and not excluded and via != absent.EARLIER:
             url = self.home(url)
             excluded = bool(self.exclude) and any(p.search(url) for p in self.exclude)
         cls = url_class(url, kind, hint)

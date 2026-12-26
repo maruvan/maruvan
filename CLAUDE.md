@@ -301,7 +301,8 @@ frontier): a resumed crawl that other rules started reads its saved pages again 
 only (`Crawl._reread`, FR-CRW-14), and takes back what they left out of the scope
 (`Frontier.take_offsite`). Raise `LINK_RULES` when the rules find more links. `Crawl.home`
 (FR-CRW-20) gives a page link or a sitemap at the host with `www.` or without it the host of the project, before
-every rule of the queue; targets of redirects and files of pages keep their address. Tests in
+every rule of the queue; targets of redirects, files of pages and the addresses of earlier
+captures (`site_absent.py`) stay as they are. Tests in
 `tests/test_www_host.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
 captures of the version before `.abandoned`. The exception is `adjustable_options` of a

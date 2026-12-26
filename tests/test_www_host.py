@@ -3,6 +3,7 @@ the other form are crawled at the host of the project, and a sitemap that has mo
 
 from __future__ import annotations
 
+import gzip
 import json
 import sqlite3
 import threading
@@ -283,3 +284,26 @@ def test_fr_crw_20_continued_capture_knows_a_moved_sitemap(tmp_path: Path, port:
     pages = saved(capture)
     assert {pages[f"{here}/{name}"] for name in names} == {"200"}
     assert {Site.hits[BARE, f"/{name}"] for name in names} == {1}
+
+
+def test_fr_crw_20_page_of_the_other_host_that_was_deleted(tmp_path: Path, port: int) -> None:
+    """An address of an earlier capture is asked about as it is (FR-VER-04)."""
+    here, there = f"http://{BARE}:{port}", f"http://{WWW}:{port}"
+    Site.pages |= {
+        (BARE, "/"): page("home", "/kept", "/moved"),
+        (WWW, "/kept"): page("kept"),
+        (WWW, "/moved"): page("moved"),
+        **{(BARE, path): (301, f"{there}{path}") for path in ("/kept", "/moved")},
+    }
+    assert saved(crawl(tmp_path, f"{here}/"))[f"{there}/moved"] == "200"
+
+    del Site.pages[BARE, "/moved"], Site.pages[WWW, "/moved"]
+    Site.pages[BARE, "/"] = page("home", "/kept")
+    capture = crawl(tmp_path, f"{here}/")
+    with gzip.open(capture / "data/normalized/checked.jsonl.gz", "rt", encoding="utf-8") as file:
+        lines = [json.loads(line) for line in file]
+    assert [(line["native_id"], line["state"], line["reason"]) for line in lines] == [
+        (f"{there}/moved", "gone", "status:404")
+    ]
+    manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
+    assert manifest["coverage"]["checked"] == []  # every known page has an answer
