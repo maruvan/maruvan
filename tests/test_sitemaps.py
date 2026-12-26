@@ -232,8 +232,11 @@ def test_packed_sitemap(monkeypatch: pytest.MonkeyPatch) -> None:
     urls = [f"https://example.org/{n}" for n in range(50)]
     packed = gzip.compress(sitemap(*urls))
     assert parse_sitemap(packed) == (urls, [])
-    assert parse_sitemap(packed[:-20]) == ([], [])  # cut short
-    assert parse_sitemap(b"\x1f\x8b no gzip") == ([], [])
+    pages, _ = parse_sitemap(packed[:-20])  # cut short: what is whole counts
+    assert pages and pages == urls[: len(pages)]
+    with pytest.raises(ValueError):
+        parse_sitemap(b"\x1f\x8b no gzip")
     # a small file that unpacks into a very large one is not unpacked to its end
     monkeypatch.setattr(htmlparse, "MAX_SITEMAP_BYTES", 1000)
-    assert parse_sitemap(packed) == ([], [])
+    pages, _ = parse_sitemap(packed)
+    assert 0 < len(pages) < 25 and pages == urls[: len(pages)]

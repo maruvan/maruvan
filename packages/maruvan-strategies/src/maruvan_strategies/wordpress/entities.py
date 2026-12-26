@@ -82,7 +82,7 @@ class WordPressNormalizer:
     """``cms.wordpress.api``: the REST API records in the native output of wparc."""
 
     id: ClassVar[str] = "wordpress"
-    version: ClassVar[str] = "1.0"
+    version: ClassVar[str] = "1.1"
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
     handles: ClassVar[frozenset[str]] = frozenset({"cms.wordpress.api"})
 

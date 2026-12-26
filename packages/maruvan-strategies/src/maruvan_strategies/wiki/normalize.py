@@ -29,7 +29,7 @@ class WikiNormalizer:
     """Pages and files of a wiki from ``data/wiki/``, one layout for all engines."""
 
     id: ClassVar[str] = "wiki"
-    version: ClassVar[str] = "1.0"
+    version: ClassVar[str] = "1.1"
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
     handles: ClassVar[frozenset[str]] = frozenset(ENGINES)
 

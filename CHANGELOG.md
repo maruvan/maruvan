@@ -54,6 +54,25 @@ with one version.
 - Animated and video stickers of a Telegram channel are saved as files of their messages
   (`telegram.channel.preview`). They were only in the web copy, and the message was marked as one with
   unavailable media.
+- **A website crawl no longer loses pages without a word** (`web.site.http`). These captures looked
+  complete; save the site again, or resume an interrupted capture, which reads its saved pages again:
+  - a site with an international name, such as `пример.рф`: its links in letters and in punycode were
+    those of two sites (FR-CRW-01). `network.host_overrides` takes both spellings too;
+  - a gallery or an archive whose pages differ only in the numbers of their links: they were taken for
+    copies of the first one (FR-CRW-13);
+  - the links that came after an address with a mistake, such as `http://[::1/x`, and the text after it,
+    also in wiki pages and HTML letters;
+  - links with `&section=`, `&copy=`, `&region=` and the like, which Python 3.12 read as `§ion=`, also in
+    WordPress records and HTML letters;
+  - pictures of `srcset` with a comma in the address, also in WordPress records;
+  - sitemaps with an empty line at the start or with another mistake in the XML. A warning names those that
+    a crawl cannot read.
+- The rules of a `robots.txt` that comes compressed or starts with a byte order mark apply (FR-NET-06).
+  Maruvan saved the pages it closes (`web.site.http`, `web.page.browser`).
+- A public site cannot make a crawl save an answer of your computer or of a device in your network: a
+  link to such an address is skipped with the reason `internal_address` (`web.site.http`, FR-CRW-02).
+- A pattern of your own ignore set may refer to its groups (`\1`) and have flags (`(?i)`): the first never
+  matched, the second stopped the run (FR-CRW-04).
 
 - **A site with `www.` and without it is one site** (`web.site.http`, FR-CRW-20). Links and sitemaps
   that named `www.example.org` in a project for `example.org`, or the other way round, were left out as

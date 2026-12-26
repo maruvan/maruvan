@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-import gzip
-import io
 import re
 import xml.etree.ElementTree as ET
 import zlib
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Literal
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
+from xml.sax.saxutils import unescape
 
-from maruvan_core.encoding import encode_url
+from maruvan_core.encoding import decode, encode_url
+
+from .attributes import attributes
 
 LinkKind = Literal["page", "requisite"]
 
@@ -145,6 +146,11 @@ _BACKGROUND_TAGS = frozenset({"body", "table", "tr", "td", "th"})
 # attributes that may hold a javascript: URL
 _JS_URL_ATTRS = ("href", "src", "action")
 MAX_TEXT = 200_000
+_LOC = re.compile(r"<(?:[\w.-]+:)?loc\s*>([^<]*(?:<!\[CDATA\[.*?\]\]>[^<]*)?)</", re.DOTALL)
+_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
+_SITEMAP_INDEX = re.compile(r"<(?:[\w.-]+:)?sitemapindex\b")
+_SRCSET_URL = re.compile(r"[^\s,]\S*")
+_SRCSET_DESCRIPTORS = re.compile(r"[^,(]*(?:\([^)]*\)?[^,(]*)*")
 
 
 @dataclass
@@ -196,7 +202,10 @@ class _Extractor(HTMLParser):
         # "#!state" is a page of an AJAX site, not an anchor (FR-CRW-16)
         if not value or (value.lower().startswith(_SKIP_SCHEMES) and not value.startswith("#!")):
             return
-        url = encode_url(urljoin(self.base, value), encoding or self.encoding)
+        joined = join(self.base, value)
+        if joined is None:
+            return
+        url = encode_url(joined, encoding or self.encoding)
         self.page.links.append((url, kind))
         if hint:
             self.page.hints.setdefault(url, hint)
@@ -209,11 +218,12 @@ class _Extractor(HTMLParser):
     def _add_handler(self, code: str) -> None:
         """Code that runs in the page: a file it names is relative to the page."""
         for value, kind in js_urls(code, relative=True):
-            url = encode_url(urljoin(self.base, value), self.encoding)
-            self.page.handler_links.append((url, kind))
+            url = join(self.base, value)
+            if url is not None:
+                self.page.handler_links.append((encode_url(url, self.encoding), kind))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        a = {k.lower(): (v or "") for k, v in attrs}
+        a = {k.lower(): (v or "") for k, v in attributes(self, attrs)}
         if tag in _TEXT_SKIP:
             self._skip_depth += 1
         if tag == "style":
@@ -225,7 +235,7 @@ class _Extractor(HTMLParser):
         if tag == "html" and a.get("lang"):
             self.page.lang = a["lang"].split("-")[0].lower()[:8] or None
         if tag == "base" and a.get("href"):
-            self.base = urljoin(self.base, a["href"])
+            self.base = join(self.base, a["href"]) or self.base
         if tag in ("a", "area"):
             self._add(a.get("href"), "page")
         elif tag == "link":
@@ -352,6 +362,19 @@ def parse_html(text: str, base_url: str, encoding: str = "utf-8") -> ParsedPage:
     return extractor.finish()
 
 
+def join(base: str, link: str) -> str | None:
+    """The address of a link; ``None`` for one that is not an address: ``http://[::1/x``.
+
+    One such link must not cost the other links of its page.
+    """
+    try:
+        url = urljoin(base, link)
+        urlsplit(url)
+    except ValueError:
+        return None
+    return url
+
+
 def css_links(text: str) -> list[str]:
     found = [m.group(2).strip() for m in _CSS_URL.finditer(text)]
     found += [m.group(1).strip() for m in _CSS_IMPORT.finditer(text)]
@@ -359,7 +382,8 @@ def css_links(text: str) -> list[str]:
 
 
 def parse_css(text: str, base_url: str) -> list[str]:
-    return [urljoin(base_url, u) for u in css_links(text)]
+    joined = (join(base_url, link) for link in css_links(text))
+    return [url for url in joined if url is not None]
 
 
 def js_urls(text: str, *, relative: bool = False) -> list[tuple[str, LinkKind]]:
@@ -392,26 +416,43 @@ def js_urls(text: str, *, relative: bool = False) -> list[tuple[str, LinkKind]]:
 
 
 def parse_srcset(value: str) -> list[str]:
+    """The addresses of ``srcset``, split as in the HTML Living Standard.
+
+    An address goes up to a space, so it may have commas: ``w_300,h_200/a.png 2x``. A comma
+    ends it only when it comes last; after a space come the descriptors up to a comma.
+    """
     urls = []
-    for part in value.split(","):
-        candidate = part.strip().split(" ", 1)[0]
-        if candidate:
-            urls.append(candidate)
+    at = 0
+    while match := _SRCSET_URL.search(value, at):
+        url, at = match.group(), match.end()
+        if url.endswith(","):
+            url = url.rstrip(",")
+        elif descriptors := _SRCSET_DESCRIPTORS.match(value, at):
+            at = descriptors.end()
+        urls.append(url)
     return urls
 
 
 def parse_sitemap(data: bytes) -> tuple[list[str], list[str]]:
-    """``(page_urls, nested_sitemaps)`` from a sitemap or sitemap index.
+    """``(page_urls, nested_sitemaps)`` from a sitemap or sitemap index, maybe in gzip.
 
-    Sites also give them as ``sitemap.xml.gz``, a file that HTTP does not unpack.
+    Of XML with an error, such as a bare ``&`` or a file cut short, every address that is
+    whole counts. ``ValueError``: this is not a sitemap.
     """
+    if data.startswith(b"\x1f\x8b"):
+        try:
+            data = zlib.decompressobj(wbits=31).decompress(data, MAX_SITEMAP_BYTES)
+        except zlib.error as exc:
+            raise ValueError(f"damaged gzip: {exc}") from None
+    data = data[:MAX_SITEMAP_BYTES].lstrip()
     try:
-        if data.startswith(b"\x1f\x8b"):
-            with gzip.open(io.BytesIO(data)) as packed:
-                data = packed.read(MAX_SITEMAP_BYTES)
-        root = ET.fromstring(data[:MAX_SITEMAP_BYTES])
-    except (ET.ParseError, OSError, EOFError, zlib.error):
-        return [], []
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        text = decode(data, "utf-8")
+        found = [unescape(_CDATA.sub(r"\1", loc)).strip() for loc in _LOC.findall(text)]
+        if not found:
+            raise ValueError(f"not a sitemap: {exc}") from None
+        return ([], found) if _SITEMAP_INDEX.search(text) else (found, [])
     pages: list[str] = []
     sitemaps: list[str] = []
     for element in root.iter():
@@ -419,6 +460,8 @@ def parse_sitemap(data: bytes) -> tuple[list[str], list[str]]:
             continue
         parent_is_index = root.tag.endswith("sitemapindex")
         (sitemaps if parent_is_index else pages).append(element.text.strip())
+    if not (pages or sitemaps or root.tag.endswith(("urlset", "sitemapindex"))):
+        raise ValueError(f"not a sitemap: <{root.tag}>")
     return pages, sitemaps
 
 

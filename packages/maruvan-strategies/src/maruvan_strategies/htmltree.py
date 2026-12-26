@@ -13,6 +13,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
+from .attributes import attributes
+
 VOID = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track"}
     | {"wbr"}
@@ -148,7 +150,8 @@ class _Builder(HTMLParser):
         self._stack = [self.root]
 
     def _element(self, tag: str, attrs: list[tuple[str, str | None]]) -> Node:
-        node = Node(tag, {name: value or "" for name, value in attrs}, parent=self._stack[-1])
+        found = {name: value or "" for name, value in attributes(self, attrs)}
+        node = Node(tag, found, parent=self._stack[-1])
         self._stack[-1].children.append(node)
         return node
 

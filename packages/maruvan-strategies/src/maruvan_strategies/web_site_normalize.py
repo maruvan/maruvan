@@ -35,7 +35,7 @@ REVISIT = "warc/revisit"
 
 class WebSiteNormalizer:
     id: ClassVar[str] = "web.site"
-    version: ClassVar[str] = "1.1"
+    version: ClassVar[str] = "1.2"
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
     handles: ClassVar[frozenset[str]] = frozenset({"web.site.http"})
 
