@@ -542,6 +542,7 @@ flowchart LR
 | `cms.drupal.jsonapi`, `cms.ghost.content_api`, `blog.blogger.feed`, `blog.substack.api`, `forum.discourse.api` | CMS, блоги и форумы с публичным JSON API | API-профили apibackuper | Нет (ключ Ghost берётся со страницы) | позже |
 | `cms.plone.restapi`, `cms.squarespace.json`, `cms.wordpress.feed` | Plone; Squarespace; WordPress с закрытым REST API | API-профиль; встроенная по `?format=json`; встроенная по RSS с пагинацией | Нет | позже |
 | `cms.tilda.feeds`, `shop.tilda.catalog`, `shop.insales.catalog` | Потоки и магазины Tilda, магазины InSales | Встроенная по JSON витрины; API-профиль для InSales | Нет | позже |
+| `cms.bitrix.rest` | Свой сайт на 1С-Битрикс | API-профиль: REST инфоблоков, который включает владелец; текст записей — из веб-копии | Доступ владельца | позже |
 | `tracker.jira.api`, `tracker.bugzilla.api`, `tracker.redmine.api` | Публичные трекеры задач | API-профили apibackuper | Нет | позже |
 | `blog.livejournal.own`, `blog.livejournal.public` | LiveJournal, Dreamwidth | ljdump (свой журнал); WARC-профиль, затем `ljarc` ([ТЗ](tools/ljarc.md)) | Свой журнал — вход | позже |
 | `blog.tumblr.backup` | Tumblr | tumblr-utils | Ключ API | позже |

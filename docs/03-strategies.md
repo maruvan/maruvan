@@ -1771,7 +1771,7 @@ Thunderbird с `.sbd` и `.msf`, папка EML, Apple Mail `.emlx`, mbox в gzi
 | CMS | Дополнительная затравка | Исключения | Удаляемые параметры |
 |---|---|---|---|
 | WordPress | `/wp-sitemap.xml`, `/sitemap_index.xml` | `?replytocom=`, `/feed/` (кроме корневого), `/wp-json/`, `/wp-admin/`, `?s=`, `/page/N/` в архивах меток и дат (по параметру) | `replytocom`, `share` |
-| 1С-Битрикс | `/sitemap.xml` | `/bitrix/admin/`, `?print=Y`, `?bxajaxid=`, `?clear_cache=`, сортировки `?sort=`/`?order=`, `?login=yes`, `?register=yes` | `bxajaxid`, `clear_cache`, `sphrase_id` |
+| 1С-Битрикс ([4.2](#42-профиль-bitrix)) | `/sitemap.xml` или карта из `robots.txt`: указатель карт по инфоблокам `sitemap-iblock-N.xml` | `/bitrix/admin/`, `/auth/`, `/personal/`, `/search/`, `?print=`, сортировки `?sort=`/`?order=`/`?order_by=`, фильтры `set_filter=` и `arrFilter*`, `login=`, `logout=`, `register=`, `auth=`, `forgot_password=`, `change_password=`, `back_url=`, `backurl=`, `action=` корзины, покупки и сравнения (`ADD2BASKET`, `BUY`, `ADD_TO_COMPARE_LIST`, `DELETE_FROM_COMPARE_LIST`) | `bxajaxid`, `clear_cache`, `clear_cache_session`, `sphrase_id` |
 | Drupal | `/sitemap.xml` | `/user/`, `/admin/`, `?destination=`, `/node/*/edit` | `destination` |
 | Joomla | `/index.php?option=com_xmap…` (если есть) | `?tmpl=component`, `?print=1`, `/component/users/` | `tmpl` |
 | MediaWiki | `Special:AllPages` | `action=edit`, `action=history` (по параметру), `Special:` кроме AllPages, `oldid=` (по параметру) | — |
@@ -1829,6 +1829,43 @@ grab-site (`forums`, `mediawiki` и др., лицензия MIT) с указан
 Наборы 0.1 и 0.2 переносятся из grab-site (`src/libgrabsite/ignore_sets/`, лицензия MIT)
 с указанием источника в поле `source`. Перед включением шаблоны проверяются
 на ложные срабатывания в канареечных тестах.
+
+### 4.2. Профиль `bitrix`
+
+1С-Битрикс — одна из самых частых CMS в зоне `.ru`, открытого API для чтения сайта у неё
+нет, поэтому сайт сохраняет обход. Ниже — что показала проверка 2026-12-26 на 11 крупных
+сайтах: одиночные запросы и пробный обход одного раздела, который остановили до конца.
+Интернет-магазины в выборку не попали.
+
+**Признаки.** Заголовок `X-Powered-CMS: Bitrix Site Manager` (у 6 из 11, владелец может его
+заменить), cookies `BITRIX_SM_*`, ресурсы в `/bitrix/` и `/local/templates/`, файлы
+в `/upload/iblock/`, карты `sitemap-iblock-N.xml`.
+
+**Откуда брать адреса:**
+
+| Источник | Что даёт |
+|---|---|
+| Карта сайта | Лучший источник. У 6 из 11 сайтов — указатель с картой на каждый инфоблок: `sitemap-files.xml`, `sitemap-iblock-N.xml` или `sitemap_iblock_N.xml`; в прочитанных картах инфоблоков — до 3008 адресов. У одного сайта карты нет |
+| `?SHOWALL_N=1` | Весь список одной страницей, `N` — номер списка на странице, тот же, что в `PAGEN_N`. На сайте вуза — 2097 новостей вместо 20. Рассчитывать на неё можно, если на странице есть ссылка «Все»: в компоненте `bitrix:news` она [по умолчанию выключена](https://dev.1c-bitrix.ru/user_help/components/content/articles_and_news/news.php), на двух сайтах без неё параметр ничего не изменил |
+| `?PAGEN_N=` | Страницы списка. Минимум у 4 из 8 прочитанных `robots.txt` они закрыты, и при политике `pages` ([ADR-0006](adr/0006-robots-policy.md)) остаётся карта сайта |
+| RSS | Не годится: [компонент](https://dev.1c-bitrix.ru/user_help/components/content/rss/rss_out.php) ограничивает число записей и дней, страниц у ленты нет |
+
+**Что нужно профилю, кроме строки таблицы:**
+
+- Повышенный `max_query_variants`. Если ЧПУ выключены, все записи раздела лежат на одном пути
+  (`/news/?eid=N`), и со значением по умолчанию (100) обход пропускает остальные как
+  `trap:query_variants`. Лишние варианты отсекают исключения фильтров и сортировок. Значение
+  подобрать в канареечных тестах.
+- Ссылка `SHOWALL_N=1` загружается раньше ссылок `PAGEN_N` того же списка.
+- Хост с `www` и без него — один сайт. Карта сайта без `www` может перечислять адреса с `www`
+  или на другом домене, а обход сравнивает хост точно и пропускает их как `out_of_scope`
+  (проверено на локальном сервере). Если карта ведёт на другой домен, обход предупреждает
+  и предлагает добавить его в затравку.
+- `/bitrix/` не исключается целиком, хотя его закрывают все 8 прочитанных `robots.txt`: там
+  стили, скрипты и шрифты страниц.
+
+**Не проверено:** каталоги магазинов и выгрузки YML, модули открытых данных, импорт
+из резервной копии сайта и из выгрузок инфоблоков.
 
 ## 5. Специализированные платформы
 
@@ -1907,6 +1944,7 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 | Jira | `startAt`, `maxResults` | Нет, история через `expand=changelog`; вложения по ссылкам |
 | Redmine | `offset`, `limit` | Задача по `id` с `include=journals,attachments` |
 | Bugzilla | `offset`, `limit` | Комментарии и вложения по `id` |
+| 1С-Битрикс, REST инфоблоков | Параметр `pageNavigation`, поле `total` | Нет, элемент по `ID` даёт те же поля; список инфоблоков задаёт владелец |
 | InvenioRDM | `page`, `size`, ссылка `links.next` | Файлы записи с MD5 |
 | uData | `page`, `page_size`, ссылка `next_page` | Файлы ресурсов |
 
@@ -1943,7 +1981,9 @@ API-профиль — файл `packages/maruvan-strategies/api_profiles/<пл�
 | vc.ru, DTF | `vc.ru`, `dtf.ru` | Публичный API — исследовать | — | Исследовать, до этого браузерная запись | — | C |
 | Medium | `medium.com`, `generator` Medium | RSS даёт только последние записи, страницы на JS | — | WARC-профиль в браузерном режиме | `web.site.browser` | C |
 | Дзен | `dzen.ru` | Страницы на JS, открытого API нет | — | Браузерная запись | `web.site.browser`, `web.page.browser` | C |
-| 1С-Битрикс, Tilda | См. раздел 4 | — | — | WARC-профиль | профили `bitrix`, `tilda` | 0.6 |
+| 1С-Битрикс | `X-Powered-CMS: Bitrix Site Manager`, cookies `BITRIX_SM_*`, `/bitrix/`, `/upload/iblock/` | Открытого API нет. Затравка — карты инфоблоков и `SHOWALL_N=1` ([4.2](#42-профиль-bitrix)) | — | WARC-профиль | профиль `bitrix` | 0.6 |
+| 1С-Битрикс, свой сайт | Как выше, доступ даёт владелец | REST инфоблоков [с версии 20.5.0](https://dev.1c-bitrix.ru/api_d7/bitrix/iblock/rest/concept.php), только чтение: `iblock.element.list`, `iblock.element.get`. По умолчанию выключен, владелец включает его для каждого инфоблока. Оба метода [отдают](https://dev.1c-bitrix.ru/api_d7/bitrix/iblock/rest/iblockelementlist.php) только `ID`, `NAME`, `IBLOCK_SECTION_ID` и свойства, без текста записи: для остальных полей нужен свой контроллер на сайте. Анонимный запрос на пяти сайтах данных не дал. Авторизацию в коробочной версии проверить | — | API-профиль и веб-копия с профилем `bitrix` | `cms.bitrix.rest` | позже |
+| Tilda | См. раздел 4 | — | — | WARC-профиль | профиль `tilda` | 0.6 |
 | Tilda, потоки (новости, блог, события) | `/sitemap-feeds.xml` с картами `sitemap-feed-<feeduid>.xml`, `feeduid` в скрипте блока на странице | Недокументированный `feeds.tildaapi.com/api/getfeed/?feeduid=&size=&slice=` — список с `total` и `nextslice`, полный текст — `getpost/?postuid=`, поле `text` (проверено на трёх сайтах) | — | Встроенная: JSON и веб-копия с профилем `tilda` | `cms.tilda.feeds` | позже |
 | Tilda, каталог магазина | `storepartuid` в скрипте блока на странице | Недокументированный `store.tildaapi.com/api/getproductslist/?storepartuid=&recid=&size=&slice=` — товары с `total` и `nextslice` (проверено) | — | Встроенная, вместе с `cms.tilda.feeds` | `shop.tilda.catalog` | позже |
 | uCoz | Ресурсы на доменах `ucoz`, метка uCoz в HTML | — | — | WARC-профиль | профиль `ucoz` | 0.6 |
