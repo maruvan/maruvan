@@ -77,11 +77,26 @@ def _keep_away(patch: pytest.MonkeyPatch, folder: Path) -> None:
     patch.setenv(RESERVE_ENV, "0")
 
 
+def _check_captures(patch: pytest.MonkeyPatch) -> None:
+    """Every capture that is finalized is checked against what its strategy declares:
+    entity kinds, platform, the schema of ``extra``, raw formats (FR-ENT-08, FR-ENT-09)."""
+    original = PackageWriter.finalize
+
+    def finalize(self: PackageWriter, **kwargs: Any) -> Path:
+        final = original(self, **kwargs)
+        check_capture(final)
+        return final
+
+    patch.setattr(PackageWriter, "finalize", finalize)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _session_guards(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
-    """For the fixtures of modules, which run before those of a test."""
+    """For the fixtures of modules, which run before those of a test. The contract of captures
+    is set only here, once for all tests, so no capture is checked twice."""
     with pytest.MonkeyPatch.context() as patch:
         _keep_away(patch, tmp_path_factory.mktemp("session"))
+        _check_captures(patch)
         yield
 
 
@@ -92,20 +107,6 @@ def _guards(tmp_path_factory: pytest.TempPathFactory) -> Iterator[pytest.MonkeyP
     with pytest.MonkeyPatch.context() as patch:
         _keep_away(patch, tmp_path_factory.mktemp("user"))
         yield patch
-
-
-@pytest.fixture(autouse=True)
-def _capture_contract(_guards: pytest.MonkeyPatch) -> None:
-    """Every capture a test finalizes is checked against what its strategy declares:
-    entity kinds, platform, the schema of ``extra``, raw formats (FR-ENT-08, FR-ENT-09)."""
-    original = PackageWriter.finalize
-
-    def finalize(self: PackageWriter, **kwargs: Any) -> Path:
-        final = original(self, **kwargs)
-        check_capture(final)
-        return final
-
-    _guards.setattr(PackageWriter, "finalize", finalize)
 
 
 @pytest.fixture(autouse=True)
