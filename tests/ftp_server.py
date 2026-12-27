@@ -14,6 +14,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 
 MODIFY = "20240501100000"
@@ -53,6 +54,8 @@ class FtpConfig:
     """Folders that cannot be read, which the server says only in words, as vsftpd does."""
     odd: dict[str, str] = field(default_factory=dict)
     """Folder to a line of its listing that is like no other."""
+    dates: dict[str, datetime] = field(default_factory=dict)
+    """Path of a file to the time of its last change."""
     commands: list[str] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -267,6 +270,7 @@ class _Handler(socketserver.StreamRequestHandler):
     def mlsd_lines(self, path: str, folder: Tree) -> Iterator[str]:
         yield f"type=cdir;modify={MODIFY};unique={id(folder):x}; ."
         for name, node in folder.items():
+            date = self.config.dates.get(posixpath.join(path, name))
             if isinstance(node, Link):
                 target = self.lookup(node.target)
                 if self.config.links_as_dirs and isinstance(target, dict):
@@ -276,7 +280,8 @@ class _Handler(socketserver.StreamRequestHandler):
             elif isinstance(node, dict):
                 yield f"type=dir;modify={MODIFY};unique={id(node):x};UNIX.mode=0755; {name}"
             else:
-                yield f"type=file;size={len(node)};modify={MODIFY};UNIX.mode=0644; {name}"
+                modify = f"{date:%Y%m%d%H%M%S}" if date else MODIFY
+                yield f"type=file;size={len(node)};modify={modify};UNIX.mode=0644; {name}"
 
     def list_lines(self, path: str, folder: Tree) -> Iterator[str]:
         if self.config.list_format == "dos":
@@ -294,7 +299,9 @@ class _Handler(socketserver.StreamRequestHandler):
             elif isinstance(node, dict):
                 yield f"drwxr-xr-x   2 ftp      ftp          4096 May  1  2024 {name}"
             else:
-                yield f"-rw-r--r--   1 ftp      ftp      {len(node):>8} May  1 10:00 {name}"
+                date = self.config.dates.get(posixpath.join(path, name))
+                when = f"{date:%b} {date.day:>2} {date:%H:%M}" if date else "May  1 10:00"
+                yield f"-rw-r--r--   1 ftp      ftp      {len(node):>8} {when} {name}"
 
 
 @contextmanager

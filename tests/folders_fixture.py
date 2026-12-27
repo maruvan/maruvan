@@ -12,8 +12,9 @@ import json
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 import pytest
@@ -22,7 +23,7 @@ from ftp_server import FtpConfig, serve_ftp
 from gdrive_server import API_KEY, DriveConfig, Node, drive_endpoints, serve_drive
 from maruvan_core.checked import CHECKED, read_checked
 from maruvan_core.credentials import CredentialStore
-from maruvan_core.events import Emitter
+from maruvan_core.events import Emitter, Sink
 from maruvan_core.history import open_history
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.storage import Storage
@@ -41,6 +42,8 @@ from yandex_disk_server import (
 
 Tree = dict[str, Any]
 LINK = "https://disk.yandex.ru/d/Folder0001"
+HOUR = timedelta(hours=1)
+Mode = Literal["full", "incremental"]
 
 
 def paths_of(tree: Tree, above: str = "") -> dict[str, bytes | None]:
@@ -67,19 +70,30 @@ class Source:
         self.names: dict[tuple[str, str], str] = {}
         """The path of every item there ever was, by its kind and ``native_id``."""
         self.denied: set[str] = set()
+        self.tree: Tree = {}
+        self.turn = -1
         self.options: dict[str, Any] = {}
         self.credentials: list[str] = []
         self.capture_dir = directory
+        self.dates: dict[str, datetime] = {}
+        """When each file was changed: every content that is put there has a time of its own."""
+        self.mode: Mode | None = None
+        self.sink: Sink | None = None
+        self.fresh = False
 
     @contextmanager
     def serve(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         raise NotImplementedError
 
     def set(self, tree: Tree) -> None:
+        before, now = paths_of(self.tree), paths_of(tree)
         self.tree = tree
-        for path in paths_of(tree):
+        self.turn += 1
+        for path, content in now.items():
             kind = "file" if path and not path.endswith("/") else "folder"
             self.names[kind, self.native_id(path)] = path
+            if content is not None and before.get(path) != content:
+                self.dates[path] = datetime(2024, 5, 1, 10, tzinfo=UTC) + self.turn * HOUR
         self.show()
 
     def show(self) -> None:
@@ -105,7 +119,12 @@ class Source:
         )
         result = run_project(
             RunRequest(
-                path=self.file, storage_root=self.storage, events=Emitter(None), http_backoff=0.0
+                path=self.file,
+                storage_root=self.storage,
+                events=Emitter(self.sink),
+                http_backoff=0.0,
+                mode=self.mode,
+                fresh=self.fresh,
             )
         )
         if result.capture_dir is not None:
@@ -150,8 +169,8 @@ class Source:
         if not path.exists():
             return {}
         return {
-            self.names.get((kind, native_id), native_id): state
-            for kind, native_id, state, _ in read_checked(path)
+            self.names.get((line.kind, line.native_id), line.native_id): line.state
+            for line in read_checked(path)
         }
 
     def events(self) -> dict[str, set[str]]:
@@ -186,6 +205,7 @@ class Ftp(Source):
     def show(self) -> None:
         self.config.tree["pub"] = self.tree
         self.config.denied = {f"/pub/{path}" for path in self.denied}
+        self.config.dates = {f"/pub/{path}": date for path, date in self.dates.items()}
 
     def native_id(self, path: str) -> str:
         return self.url + quote(path)
@@ -213,7 +233,9 @@ class S3(Source):
     def show(self) -> None:
         found = paths_of(self.tree).items()
         self.config.buckets["public"] = {
-            path: S3Object(content) for path, content in found if content is not None
+            path: S3Object(content, modified=f"{self.dates[path]:%Y-%m-%dT%H:%M:%S.000Z}")
+            for path, content in found
+            if content is not None
         }
         self.config.denied = set(self.denied)
 
@@ -235,6 +257,7 @@ class Nextcloud(Source):
     def show(self) -> None:
         self.share.root = self.tree
         self.share.denied = {f"/{path}" for path in self.denied}
+        self.share.dates = {f"/{path}": date for path, date in self.dates.items()}
 
     def native_id(self, path: str) -> str:
         return f"{self.origin}#fileid={file_id('/' + path.rstrip('/'))}"
@@ -259,6 +282,7 @@ class Yandex(Source):
     def show(self) -> None:
         self.resource.root = self.tree
         self.resource.broken_downloads = {f"/{path}" for path in self.denied}
+        self.resource.dates = {f"/{path}": date for path, date in self.dates.items()}
 
     def native_id(self, path: str) -> str:
         return f"{LINK}#resource_id={_resource_id(LINK, '/' + path.rstrip('/'))}"
@@ -294,7 +318,13 @@ class Drive(Source):
                 for one, node in content.items()
             ]
             return Node(node_id, name, "folder", children=inside)
-        return Node(node_id, name, body=content, no_download=path in self.denied)
+        modified = f"{self.dates[path]:%Y-%m-%dT%H:%M:%S.000Z}"
+        return Node(
+            *(node_id, name),
+            body=content,
+            no_download=path in self.denied,
+            modified=modified,
+        )
 
     def show(self) -> None:
         self.config.root = self._node("", self.tree)

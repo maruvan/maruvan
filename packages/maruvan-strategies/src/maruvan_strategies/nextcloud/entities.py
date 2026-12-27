@@ -104,4 +104,29 @@ def file_entity(
     )
 
 
-__all__ = ["PLATFORM", "VERIFIED", "checksum_match", "file_entity", "folder_entity", "native_id"]
+def listed_mark(entry: DavEntry) -> list[Any] | None:
+    """What the server says of the version of a file. The path is in it, because the address of
+    a file is its number, which it keeps when it is moved."""
+    version = entry.etag or entry.modified
+    return [entry.path, version, entry.size] if version and entry.size is not None else None
+
+
+def saved_mark(entity: dict[str, Any]) -> list[Any] | None:
+    """The same of a saved file; ``None`` when it changed after the listing or is damaged."""
+    extra, file = entity.get("extra") or {}, entity.get("file") or {}
+    version, size = extra.get("etag") or entity.get("created_at"), extra.get("listed_size")
+    if not version or size is None or file.get("size", size) != size:
+        return None
+    return None if file.get("checksum_match") is False else [extra.get("path"), version, size]
+
+
+__all__ = [
+    "PLATFORM",
+    "VERIFIED",
+    "checksum_match",
+    "file_entity",
+    "folder_entity",
+    "listed_mark",
+    "native_id",
+    "saved_mark",
+]

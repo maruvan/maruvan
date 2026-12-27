@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from maruvan_core.checked import LISTING, PRESENT
+from maruvan_core.checked import LISTING, PRESENT, SAME
 
 KINDS = ("file", "folder")
 PARTLY_READ = "partly_read"
@@ -39,6 +39,28 @@ def present(kind: str, native_id: str, reason: str, folder: str | None = None) -
     return {**line, "parent": {"kind": "folder", "native_id": folder}}
 
 
+def same(
+    kind: str,
+    native_id: str,
+    capture: str,
+    parent: tuple[str, str] | None,
+    **about: Any,
+) -> dict[str, Any]:
+    """A line about an item that did not change since the ``capture`` that has its content
+    (FR-VER-02). ``parent`` is the kind and the ``native_id`` of what it belongs to; ``about``
+    is what the source says of it now: ``title``, ``url``, ``created_at``, ``edited_at``, as in
+    its entity, and ``size``."""
+    line: dict[str, Any] = {
+        "kind": kind,
+        "native_id": native_id,
+        "state": SAME,
+        "capture": capture,
+    }
+    if parent is not None:
+        line["parent"] = {"kind": parent[0], "native_id": parent[1]}
+    return {**line, **{name: value for name, value in about.items() if value is not None}}
+
+
 def area(root: str, unread: Iterable[str]) -> list[dict[str, Any]]:
     """``coverage.checked`` of a list that began at the folder ``root``, without the branches
     ``unread``. All by ``native_id``."""
@@ -49,4 +71,4 @@ def area(root: str, unread: Iterable[str]) -> list[dict[str, Any]]:
     return [{**listed, "except": branches} if branches else listed]
 
 
-__all__ = ["KINDS", "MOST_BRANCHES", "NOTES_UNREAD", "PARTLY_READ", "area", "present"]
+__all__ = ["KINDS", "MOST_BRANCHES", "NOTES_UNREAD", "PARTLY_READ", "area", "present", "same"]

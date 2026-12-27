@@ -89,6 +89,15 @@ ODT, ODS and ODP. Google Forms and Sites have no file to export: they are listed
   start file or folder itself could not be saved. Nothing was kept; report the message. For an
   untrusted certificate the message names the project option to set.
 
+## Update a saved folder
+
+`maruvan run NAME --incremental` reads the lists again and downloads only files that are new or changed.
+FTP tells it by size and date, so a file changed under the same size and date is found only by a full
+capture. Google Drive needs an API key for it; without one everything is downloaded again.
+`unchanged` in the `stats` of the manifest counts what did not change; the other counts are of this
+capture only.
+Do not report the unchanged files as missing.
+
 ## Access
 
 - Only anonymous FTP, unsigned S3 listing and public shares are supported. A bucket that

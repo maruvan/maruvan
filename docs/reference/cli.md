@@ -328,6 +328,7 @@ maruvan run example-org
 | `--yes` | Run a folder above the confirmation thresholds without asking (see below) |
 | `--force` | Replace the stored copy of the project even if it was changed since the last run |
 | `--fresh` | Start a new capture instead of resuming an interrupted one |
+| `--incremental`, `--full` | Save only what is new or changed since the last capture, or everything (the default). New in 0.5, see [below](#only-what-changed) |
 | `--progress text\|json\|none` | Events on stderr: `text` (the default; `none` with `--json`), `json` lines or nothing |
 | `--policy recommended` | When the project has no `strategy.id` and several strategies apply, take the recommended one |
 | `--queue` | Download nothing: check and register the project, then add it to the queue that [`maruvan worker`](#maruvan-worker) runs. Not with `--dry-run`, `--no-register` or `--output` |
@@ -393,6 +394,30 @@ estimate, then run again with `--yes`. `--yes` also skips the dry runs. Projects
 size estimate, such as most websites, do not count towards the bytes.
 
 `--dry-run` on a folder prints one plan per project in `runs` and never asks.
+
+### Only what changed
+
+New in 0.5 (FR-VER-02). `--incremental` does not download again what an earlier capture of the project
+has:
+
+```bash
+maruvan run example-files --incremental
+```
+
+- Strategies with the capability `incremental` do this: `storage.ftp`, `storage.s3.public`,
+  `cloud.nextcloud.public`, `cloud.yandex_disk.public` and `cloud.gdrive.public`. How each tells that a
+  file did not change is in the [guide](../guides/files-and-storage.md#only-what-changed).
+  `telegram.channel.mtproto` has its own option `incremental` in the project instead.
+- The run makes a full capture when there is nothing whole to go on from, and warns why: another
+  strategy, login or address in the last capture, a capture that is damaged or not here, or a strategy
+  that saves everything every time. The first capture is always full.
+- An interrupted capture is continued in the mode it was started in.
+- `mode` and `parent_capture_id` in the manifest say what a capture is, and `stats.unchanged` how many
+  objects did not change. `--dry-run` gives `mode`, `parent_capture_id` and `mode_note`; its estimate
+  counts everything.
+
+Such a capture needs the ones before it, back to the last full one: see
+[incremental captures](../concepts/capture-package.md#incremental-captures).
 
 ## maruvan jobs list
 
@@ -835,6 +860,7 @@ maruvan captures delete ~/maruvan/storage/collections/default/projects/example-o
 | Argument or option | Meaning |
 |---|---|
 | `CAPTURE...` | Capture ids (`cap_...`) or capture folders, finished or interrupted. A project name is refused: `maruvan project delete` moves a whole project |
+| `--with-dependents` | Delete also the incremental captures that stand on these (since 0.5) |
 | `--storage DIR`, `--collection NAME` | Where to look |
 | `--json` | `trashed`: each item as in `trash list` |
 
@@ -844,6 +870,10 @@ deleted for good until you run [`maruvan trash empty`](#maruvan-trash-empty). A 
 project that runs now is refused with exit code 6. The catalog follows the move, and
 searches stop finding the capture. The other captures of the project are compared again (since
 0.5): this may take a while for a large project, and Ctrl+C is safe then.
+
+An [incremental capture](#only-what-changed) cannot be read whole without the captures it stands on.
+The command names such captures and stops with exit code 6 until you name them too or add
+`--with-dependents` (FR-VER-08).
 
 ## maruvan project rename
 
@@ -1178,6 +1208,10 @@ file of a package that somebody else gave you before you run it.
 Secrets in the addresses of a project are `<masked>` in its packages, so a project made from
 one may need them back; the command warns then. Running your own project file does it: it is
 the same project.
+
+An [incremental capture](#only-what-changed) is imported alone too. The command names the capture that
+it needs and that is not here: until you import that one, what did not change is listed without its
+content.
 
 Each package is imported or refused on its own. The exit code is 0 when all are in the
 storage, the common one when all failures share it, otherwise 1: 5 for a damaged package or

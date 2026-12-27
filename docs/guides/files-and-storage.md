@@ -358,6 +358,42 @@ is empty or has more than 100 entries: Google does not say whether such a page i
 [API key](#a-google-drive-folder-file-or-document-cloudgdrivepublic) to be sure. See the
 [history of a project](../reference/storage-and-environment.md#history-of-a-project) for the rules.
 
+### Only what changed
+
+Since 0.5 a run can leave out the files that did not change (all strategies of this page but
+`file.http`):
+
+```bash
+maruvan run NAME --incremental
+```
+
+It reads all lists again, compares each file with what an earlier capture has, and downloads only
+those that are new or changed. In the interface it is the button **Save only what changed**. The
+viewers still show every file, and say which capture has it.
+
+| Source | A file is the same when these are |
+|---|---|
+| FTP | Size and date. A server without `MLSD` gives the date to the minute, or only the day of old files |
+| S3 | ETag and size |
+| Nextcloud, ownCloud | Path, ETag (the date without one) and size |
+| Yandex Disk | Path, SHA-256 (MD5 without one) and size |
+| Google Drive with an [API key](#a-google-drive-folder-file-or-document-cloudgdrivepublic) | Path, checksums and size; for a Google document the time of the last change and the formats of the project |
+
+- A file that was moved or renamed is downloaded again. The exception is a Nextcloud share of one
+  file: the server gives no path for it, so a new name alone is not noticed.
+- FTP has no checksums: a file that changed but kept its size and date is not noticed. A full
+  capture finds it.
+- Google Drive without an API key gives no checksums and no exact time, so everything is downloaded again.
+- What an earlier capture could not save, or saved damaged, is downloaded again.
+
+The run makes a full capture, and warns why, when there is nothing to go on from: the last capture was
+made by another strategy, with another login or from another address, a capture that it needs is
+damaged or not here, or the strategy saves everything every time. An interrupted run is continued in the
+mode it was started in; `--fresh` starts anew.
+
+An incremental capture needs the captures before it, back to the last full one. `maruvan captures delete`
+does not delete those without it. See [incremental captures](../concepts/capture-package.md#incremental-captures).
+
 ## Limits
 
 - No logins: only public files, anonymous FTP, unsigned S3 requests, shares without a

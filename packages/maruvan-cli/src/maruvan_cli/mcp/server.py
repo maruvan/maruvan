@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 
 from maruvan_core import __version__
 from maruvan_core.batch import PROJECT_SUFFIXES, thresholds
+from maruvan_core.chain import INCREMENTAL
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.describe import describe as build_describe
 from maruvan_core.detect import detect, detect_many
@@ -45,11 +46,11 @@ from maruvan_core.export import (
     check_format,
     default_output,
     export_capture,
+    export_warnings,
     find_capture,
     find_project,
     list_captures,
     output_size,
-    personal_data_warnings,
 )
 from maruvan_core.ids import new_ulid
 from maruvan_core.integrity import add_integrity, check_now
@@ -763,6 +764,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         dry_run: bool,
         plan_id: str | None,
         fresh: bool,
+        incremental: bool,
         collection: str | None,
         ctx: Ctx,
     ) -> Elicit[Confirmation] | Gate:
@@ -780,9 +782,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         too_big = size is None or size > max_bytes
         starts_over = fresh and _interrupted(storage, plan)
         if _can_elicit(ctx):
-            question = _question(plan, storage.root, too_big, starts_over=starts_over)
+            question = _question(
+                plan, storage.root, too_big, starts_over=starts_over, incremental=incremental
+            )
             return Elicit(question, Confirmation)
         terminal = f"maruvan run {path}{' --fresh' if fresh else ''}"
+        terminal += " --incremental" if incremental else ""
         if config.require_elicitation:
             return Gate(
                 "refused",
@@ -819,6 +824,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         dry_run: bool = False,
         plan_id: str | None = None,
         fresh: bool = False,
+        incremental: bool = False,
         policy: Literal["recommended"] | None = None,
         collection: str | None = None,
     ) -> CallToolResult:
@@ -831,7 +837,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         its `job_id` at once; follow it with job_status. While the captures of the storage
         fill the limit of the server, the job waits as `queued` and starts by itself. A
         project changed after its dry run needs a new one. `fresh` starts over instead of
-        resuming an interrupted capture."""
+        resuming an interrupted capture. `incremental` saves only what is new or changed since
+        the last capture, for strategies with that capability; such a capture needs the ones
+        before it, so keep them."""
 
         async def body() -> dict[str, Any]:
             outcome = confirmation
@@ -843,7 +851,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             answer = outcome.data
             if isinstance(answer, Gate):
                 if answer.mode == "dry_run":
-                    return await _dry_run(project, collection, policy)
+                    return await _dry_run(project, collection, policy, incremental)
                 if answer.mode == "refused":
                     raise _Refusal(answer.exit_code, answer.message)
                 assert answer.plan is not None
@@ -855,7 +863,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                     )
                 path = _project_file(storage, roots, project, collection)
                 plan, confirmed_by = plans.check(plan_id, path), "user"
-            job_id = await _queue(plan, fresh, policy)
+            job_id = await _queue(plan, fresh, policy, incremental)
             job = await jobs.start(
                 job_id,
                 plan.path,
@@ -864,6 +872,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 collection=plan.collection,
                 fresh=fresh,
                 policy=policy,
+                incremental=incremental,
             )
             document = await jobs.status(job.job_id, 0)
             follow = "follow the capture with job_status(job_id, since=next, wait_seconds=60)"
@@ -881,7 +890,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
         return await stored(body)
 
-    async def _queue(plan: Plan, fresh: bool, policy: str | None) -> str:
+    async def _queue(plan: Plan, fresh: bool, policy: str | None, incremental: bool) -> str:
         """Check, register and queue the project as a job that this server runs (ADR-0032):
         the checks of `maruvan run --queue`, so a broken project fails here, not later."""
         options: dict[str, Any] = {"target": str(plan.path), "plan_id": plan.plan_id}
@@ -889,6 +898,8 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             options["fresh"] = True
         if policy:
             options["policy"] = policy
+        if incremental:
+            options["mode"] = INCREMENTAL
         result = await anyio.to_thread.run_sync(
             lambda: run_project(
                 RunRequest(
@@ -907,7 +918,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             )
         return result.job_id
 
-    async def _dry_run(project: str, collection: str | None, policy: str | None) -> dict[str, Any]:
+    async def _dry_run(
+        project: str, collection: str | None, policy: str | None, incremental: bool
+    ) -> dict[str, Any]:
         path = _project_file(storage, roots, project, collection)
         digest = _sha256(path)
         result = await anyio.to_thread.run_sync(
@@ -916,6 +929,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                     path=path,
                     storage_root=storage.root,
                     dry_run=True,
+                    mode=INCREMENTAL if incremental else None,
                     policy="recommended" if policy else None,
                     events=Emitter(),
                 )
@@ -965,7 +979,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
             check_format(format)
             exports = storage.root / "exports"
             exports.mkdir(parents=True, exist_ok=True)
-            warnings = personal_data_warnings(path)
+            warnings = export_warnings(path, format)
             output = default_output(path, format, exports)
             written = export_capture(path, format, output, files=files)
             return {
@@ -1335,7 +1349,14 @@ def _can_elicit(ctx: Ctx) -> bool:
     return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
 
 
-def _question(plan: Plan, storage_root: Path, too_big: bool, *, starts_over: bool = False) -> str:
+def _question(
+    plan: Plan,
+    storage_root: Path,
+    too_big: bool,
+    *,
+    starts_over: bool = False,
+    incremental: bool = False,
+) -> str:
     """The text of the confirmation; the same for the same plan (it is matched by digest)."""
     document = plan.plan
     estimate = document.get("estimate") or {}
@@ -1377,6 +1398,11 @@ def _question(plan: Plan, storage_root: Path, too_big: bool, *, starts_over: boo
     if starts_over:
         lines.append(
             "Starts over: the interrupted capture is kept as .abandoned and not continued."
+        )
+    if incremental:
+        lines.append(
+            "Only what is new or changed: what earlier captures of the project have is not "
+            "downloaded again, where the strategy can tell. The new capture needs them."
         )
     if too_big:
         if _expected_bytes(document)[0] is None:

@@ -12,12 +12,14 @@ import re
 import sqlite3
 import tempfile
 import threading
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from .chain import chain_of, parent_folder, unchanged_kinds
 from .errors import UsageError
 from .export import MANIFEST
 from .history import storable
@@ -86,6 +88,8 @@ class OpenedCapture(Tables):
         self.manifest: Document = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
         self.stamp = self.stamp_of(capture)
         """Of what it was made from."""
+        self.chain = chain_of(capture)
+        self._stamps = [self.stamp_of(one.folder) for one in self.chain.members[1:]]
         self._tmp = tempfile.TemporaryDirectory(prefix="maruvan-view-")
         self.workdir = Path(self._tmp.name)
         super().__init__(self.workdir / "entities.sqlite")
@@ -95,6 +99,17 @@ class OpenedCapture(Tables):
         """Tells one version of what the viewer shows from another: ``maruvan normalize`` may
         replace the entities."""
         return entities_stamp(capture)
+
+    def is_current(self) -> bool:
+        """It shows what the capture says now. One that an incremental capture stands on may
+        have been moved to the trash meanwhile, or may have come back."""
+        if self.stamp != self.stamp_of(self.capture):
+            return False
+        before = self.chain.members[1:]
+        if [self.stamp_of(one.folder) for one in before] != self._stamps:
+            return False
+        missing = self.chain.missing
+        return missing is None or parent_folder(self.capture.parent, missing) is None
 
     def close(self) -> None:
         super().close()
@@ -151,19 +166,25 @@ def object_of(entity: Document) -> list[Document]:
 
 
 def kinds_of(capture: Path) -> dict[str, int]:
-    """How many entities of each kind a finished capture has: what a viewer is chosen by
-    (FR-VIEW-06). ``maruvan normalize`` may add a kind that its manifest does not know."""
+    """How many entities of each kind a finished capture has, with those that earlier captures
+    have for it: what a viewer is chosen by (FR-VIEW-06). ``maruvan normalize`` may add a kind
+    that its manifest does not know."""
+    manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
     counts = (rebuilt_info(capture) or {}).get("kinds")
     if counts is None:
-        manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
         counts = manifest.get("stats", {}).get("entities", {})
-    return {str(kind): count for kind, count in counts.items() if count}
+    found = Counter({str(kind): count for kind, count in counts.items() if count})
+    return dict(found + Counter(unchanged_kinds(manifest)))
 
 
 def entities_stamp(capture: Path) -> tuple[str, int]:
-    """What tells one version of the entities of a capture from another."""
+    """What tells one version of the entities of a capture from another. An incremental capture
+    has none when nothing changed at all, and a capture that is gone has none either."""
     source = entities_path(capture)
-    return str(source), source.stat().st_mtime_ns
+    try:
+        return str(source), source.stat().st_mtime_ns
+    except FileNotFoundError:
+        return str(source), 0
 
 
 def moment_of(value: Any) -> datetime | None:

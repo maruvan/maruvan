@@ -35,15 +35,15 @@ Requirements:
 
 | Strategy | What it saves | Resource types | Capabilities | Requires |
 |---|---|---|---|---|
-| [`cloud.gdrive.public`](#cloudgdrivepublic) | Public Google Drive file or folder | `cloud.gdrive` | `resumable`, `warc_output` | — |
-| [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `resumable`, `warc_output` | — |
-| [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Public file or folder of Yandex Disk | `cloud.yandex_disk` | `resumable`, `warc_output` | `tool:ydiskarc` |
+| [`cloud.gdrive.public`](#cloudgdrivepublic) | Public Google Drive file or folder | `cloud.gdrive` | `incremental`, `resumable`, `warc_output` | — |
+| [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `incremental`, `resumable`, `warc_output` | — |
+| [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Public file or folder of Yandex Disk | `cloud.yandex_disk` | `incremental`, `resumable`, `warc_output` | `tool:ydiskarc` |
 | [`cms.wordpress.api`](#cmswordpressapi) | WordPress through the REST API | `website.wordpress` | `resumable` | `tool:wparc` |
 | [`file.http`](#filehttp) | File by URL | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
-| [`storage.ftp`](#storageftp) | FTP: folder or file | `ftp` | `resumable`, `warc_output` | — |
-| [`storage.s3.public`](#storages3public) | Public S3 bucket | `storage.s3` | `resumable`, `warc_output` | — |
+| [`storage.ftp`](#storageftp) | FTP: folder or file | `ftp` | `incremental`, `resumable`, `warc_output` | — |
+| [`storage.s3.public`](#storages3public) | Public S3 bucket | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram with an account (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram channel without an account (web preview) | `telegram.channel` | `resumable`, `warc_output` | — |
 | [`web.page.browser`](#webpagebrowser) | Web page (browser recording) | `web.page` | `needs_browser`, `warc_output` | `browser` |
@@ -71,7 +71,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `cloud.gdrive`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:api_key`, `credentials:client_cert`, `network`
 - Entities: `file`, `folder`; platform `google_drive`
 - Schema of `extra`: `urn:maruvan:schema:extra:cloud.gdrive.public:1.0`
@@ -112,7 +112,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `cloud.nextcloud`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `folder`; platform `nextcloud`
 - Schema of `extra`: `urn:maruvan:schema:extra:cloud.nextcloud.public:1.0`
@@ -147,7 +147,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `cloud.yandex_disk`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Requires: `tool:ydiskarc`
 - Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `folder`; platform `yandex_disk`
@@ -294,7 +294,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `ftp`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `network`
 - Entities: `file`, `folder`; platform `ftp`
 - Schema of `extra`: `urn:maruvan:schema:extra:storage.ftp:1.0`
@@ -329,7 +329,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `storage.s3`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `network`
 - Entities: `file`, `folder`; platform `s3`
 - Schema of `extra`: `urn:maruvan:schema:extra:storage.s3.public:1.0`

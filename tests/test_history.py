@@ -682,3 +682,70 @@ def test_fr_ver_05_no_false_deletion_in_a_random_history(past: Past, seed: int) 
             assert there - unsaved == now - unsaved, (seed, how)
     whole = dump(past)
     assert whole == dump(past, fresh=True)
+
+
+# --- incremental captures (FR-VER-02, FR-VER-08) -----------------------------------------
+
+
+def same(native_id: str, capture: str) -> dict[str, Any]:
+    return line("page", native_id, "same", capture=capture)
+
+
+def test_fr_ver_08_what_did_not_change_is_there_and_has_no_event(past: Past) -> None:
+    every = [listing("page")]
+    first = past.capture([page("a", "one"), page("b", "one"), page("c")], areas=every)
+    second = past.capture([page("b", "two")], [same("a", first), same("c", first)], every)
+    third = past.capture([], [same("a", first), same("b", second)], every)
+    assert past.changes(second) == {"changed": 1}
+    assert past.changes(third) == {"gone": 1}
+    assert past.there(third) == {"a", "b"}
+    assert past.events("page", "a") == ["new"]
+    assert past.events("page", "b") == ["new", "changed"]
+    with past.history() as history:
+        assert not history.changed(third, limit=10)[1:]
+        found = history.entity("page", "a")
+        assert found is not None and found["events"][0]["entity_id"]
+
+
+def test_fr_ver_08_a_capture_that_is_not_here_is_named(past: Past) -> None:
+    every = [listing("page")]
+    first = past.capture([page("a", "one"), page("b", "one")], areas=every)
+    second = past.capture([page("b", "two")], [same("a", first)], every)
+    third = past.capture([], [same("a", first), same("b", second)], every)
+    whole = dump(past)
+    kept = past.folder(first)
+    away = kept.rename(past.storage / kept.name)
+    assert past.there(third) == past.there(second) == {"a", "b"}
+    assert past.changes(third) == {}
+    with past.history() as history:
+        found = history.entity("page", "a")
+    assert found is not None
+    [event] = found["events"]
+    assert (event["entity_id"], event["held_by"], event["away"]) == (None, None, first)
+    away.rename(kept)
+    assert dump(past) == whole
+
+
+def test_a_line_may_name_another_version_than_the_last_one(past: Past) -> None:
+    """A capture between the two was imported later: the object went back to what it was."""
+    every = [listing("page")]
+    first = past.capture([page("a", "one")], areas=every, hour=1)
+    third = past.capture([], [same("a", first)], every, hour=3)
+    assert past.events("page", "a") == ["new"]
+    second = past.capture([page("a", "two")], areas=every, hour=2)
+    assert past.events("page", "a") == ["new", "changed", "changed"]
+    assert past.changes(second) == past.changes(third) == {"changed": 1}
+    with past.history() as history:
+        found = history.entity("page", "a")
+    assert found is not None
+    assert found["events"][-1]["held_by"] == past.folder(first).name
+
+
+def test_a_line_that_names_nothing_true_proves_only_that_it_was_there(past: Past) -> None:
+    every = [listing("page")]
+    first = past.capture([page("a", "one")], areas=every)
+    second = past.capture([], [same("a", first), same("never", first)], every)
+    assert past.there(second) == {"a", "never"}
+    with past.history() as history:
+        found = history.entity("page", "never")
+    assert found is not None and found["events"][0]["entity_id"] is None

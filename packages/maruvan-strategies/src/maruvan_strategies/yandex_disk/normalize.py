@@ -9,6 +9,8 @@ from collections.abc import Iterator
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
+from maruvan_core.chain import is_incremental
+from maruvan_core.checked import SAME
 from maruvan_core.errors import MaruvanError
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
@@ -18,7 +20,7 @@ from ..saved_files import SavedFiles
 from .api import item_url, public_link
 from .entities import checksum_match, entities, native_id
 from .listing import Entry, Listing, root_entry
-from .storage import CloudYandexDiskPublicOptions
+from .storage import INVENTORY, CloudYandexDiskPublicOptions
 
 API_PATH = "/public/resources"
 
@@ -39,12 +41,21 @@ class YandexDiskNormalizer:
             if opts.metadata_only:
                 saved = {e.path: {"state": "metadata_only"} for e in listing.files}
             else:
-                files = SavedFiles(capture)
+                files, held = SavedFiles(capture), _unchanged(capture)
                 saved = {
-                    e.path: _outcome(link, e, index, files, verify=opts.verify_checksums)
+                    e.path: {"state": SAME}
+                    if e.path in held
+                    else _outcome(link, e, index, files, verify=opts.verify_checksums)
                     for e in listing.files
                 }
             yield from entities(capture, capture.data, listing, saved)
+
+
+def _unchanged(capture: CaptureReader) -> set[str]:
+    """The files that an earlier capture has."""
+    if not is_incremental(capture.manifest):
+        return set()
+    return {str(row["path"]) for _, row in capture.rows(INVENTORY) if row.get("state") == SAME}
 
 
 class _Answers:

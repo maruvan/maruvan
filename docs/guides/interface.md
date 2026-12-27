@@ -85,7 +85,9 @@ personal data of other people.
 New in 0.5.
 
 Save a project again, and the tab **Changes** shows what is new, changed and gone since the capture
-before. In **Captures**, the counts in the column **Changes** lead to the same list for every capture.
+before. For folders of FTP, S3, Nextcloud, Yandex Disk and Google Drive, **Save only what changed** does not
+download again what an [earlier capture has](files-and-storage.md#only-what-changed); such a capture needs
+the ones before it, so keep them. In **Captures**, the counts in the column **Changes** lead to the same list for every capture.
 
 - **Compare … with …** takes any two captures of the project, the earlier one first.
 - The buttons under them leave only what is new, changed, gone or back, and **Kind** only pages,
@@ -174,6 +176,9 @@ choose **Files** in **Show as** above the capture. They are in the folders that 
   page says why. What was skipped on an FTP server, in a bucket or in Nextcloud is in **Details**.
 - A document of Google Drive that was saved in several formats is one file, with
   **Other formats** under it.
+- A capture of [only what changed](files-and-storage.md#only-what-changed) (since 0.5) shows all files. Those
+  that did not change open from the earlier capture that has them, and their page names it. When that
+  capture is not in the library, the file has a mark and cannot be opened.
 
 Saved files are never opened by themselves. A page or a program is only downloaded, and a file that
 can run on your computer carries a warning. A PDF is shown by the viewer of your browser: it

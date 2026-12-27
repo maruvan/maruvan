@@ -226,9 +226,45 @@ def file_entity(
     )
 
 
+def listed_mark(item: Child, rel: str, formats: Sequence[str]) -> list[Any] | None:
+    """What a listing says of the version of a file: its checksums, or the time of the last
+    change of a Google document, which is saved in ``formats``. The path is in it, because the
+    address of a file is its id, which it keeps when it is moved.
+
+    Only the API says this. A list of the web has no more than a day, or nothing."""
+    if item.gkind == "file":
+        return [rel, item.checksums, item.size] if item.checksums else None
+    return [rel, item.modified, list(formats)] if item.modified and formats else None
+
+
+def saved_mark(entity: dict[str, Any]) -> list[Any] | None:
+    """The same of a saved file; ``None`` when it is not what Drive listed, or when a format of
+    the document could not be saved."""
+    extra, file = entity.get("extra") or {}, entity.get("file")
+    if not file or "path" not in extra or extra.get("mode") != "api_key":
+        return None
+    if "exports" in extra:
+        formats = [export["format"] for export in extra["exports"]]
+        modified = entity.get("edited_at")
+        return [extra["path"], modified, formats] if "export_errors" not in extra else None
+    checksums, size = extra.get("drive_checksums"), extra.get("listed_size")
+    if not checksums or file.get("checksum_match") is False:
+        return None
+    return [extra["path"], checksums, size]
+
+
 def export_id(item: Item, fmt: str) -> str:
     """``native_id`` of the export of a document that is an entity of its own."""
     return f"{item.drive_id}#export={fmt}"
+
+
+def export_url(item: Item, fmt: str) -> str:
+    return links.CANONICAL.export(
+        item.gkind,  # type: ignore[arg-type]
+        item.drive_id,
+        fmt,
+        item.resource_key,
+    )
 
 
 def document_entities(
@@ -274,12 +310,7 @@ def document_entities(
             **_entity(owner, item, "file", e.body.warc_file, e.body.record_id),
             "id": i,
             "native_id": export_id(item, e.format),
-            "url": links.CANONICAL.export(
-                item.gkind,  # type: ignore[arg-type]
-                item.drive_id,
-                e.format,
-                item.resource_key,
-            ),
+            "url": export_url(item, e.format),
             "parent_id": item.entity_id,
             "title": f"{item.name or item.drive_id}.{e.format}",
             "file": e.body.file_info(),
@@ -393,9 +424,12 @@ __all__ = [
     "disposition_name",
     "document_entities",
     "export_id",
+    "export_url",
     "file_entity",
     "folder_entity",
     "join_errors",
+    "listed_mark",
+    "saved_mark",
     "split_errors",
     "unsaved_entity",
 ]

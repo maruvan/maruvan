@@ -21,6 +21,10 @@ export interface Capture {
   integrity: Integrity | null;
   /** How many objects are not as the captures before had them; all are new in the first capture. None: not compared yet, or damaged. */
   changes: DiffCounts | null;
+  /** incremental: it has only what is new or changed, and needs the captures before it for the rest (FR-VER-02). None: the capture does not say. */
+  mode: "full" | "incremental" | null;
+  /** Of an incremental capture: the one it goes on from. */
+  parent_capture_id: string | null;
 }
 
 export interface CaptureDetail {
@@ -39,6 +43,10 @@ export interface CaptureDetail {
   integrity: Integrity | null;
   /** How many objects are not as the captures before had them; all are new in the first capture. None: not compared yet, or damaged. */
   changes: DiffCounts | null;
+  /** incremental: it has only what is new or changed, and needs the captures before it for the rest (FR-VER-02). None: the capture does not say. */
+  mode: "full" | "incremental" | null;
+  /** Of an incremental capture: the one it goes on from. */
+  parent_capture_id: string | null;
   project: string;
   project_title: string;
   collection: string;
@@ -182,9 +190,12 @@ export interface DiffText {
 
 export interface DiffVersion {
   capture_id: string;
-  entity_id: string;
+  /** None: the capture that has it is not here. */
+  entity_id: string | null;
   title: string | null;
   file: DiffFile | null;
+  /** The capture that has it is in the storage. */
+  available: boolean;
 }
 
 export interface Draft {
@@ -417,8 +428,10 @@ export interface FileDetail {
   folders: number | null;
   /** Of a folder: the files in it, at any depth. */
   files: number | null;
-  /** lost: the file is gone from the capture; record: its content is in a WARC file and is taken from there; missing: it was not saved; extra: the package has it and its manifest does not. None for a folder, unless it was not read. */
-  state: "saved" | "lost" | "record" | "missing" | "extra" | null;
+  /** lost: the file is gone from the capture; record: its content is in a WARC file and is taken from there; missing: it was not saved; extra: the package has it and its manifest does not; away: it did not change since the capture that has it, and that one is not in the storage. None for a folder, unless it was not read. */
+  state: "saved" | "lost" | "record" | "missing" | "extra" | "away" | null;
+  /** The earlier capture that has the content of a file that did not change since; None: it is in this one. */
+  held_by: string | null;
   reason: string | null;
   /** The checksum is not the one that the source gave. */
   differs: boolean;
@@ -483,8 +496,10 @@ export interface FileEntry {
   folders: number | null;
   /** Of a folder: the files in it, at any depth. */
   files: number | null;
-  /** lost: the file is gone from the capture; record: its content is in a WARC file and is taken from there; missing: it was not saved; extra: the package has it and its manifest does not. None for a folder, unless it was not read. */
-  state: "saved" | "lost" | "record" | "missing" | "extra" | null;
+  /** lost: the file is gone from the capture; record: its content is in a WARC file and is taken from there; missing: it was not saved; extra: the package has it and its manifest does not; away: it did not change since the capture that has it, and that one is not in the storage. None for a folder, unless it was not read. */
+  state: "saved" | "lost" | "record" | "missing" | "extra" | "away" | null;
+  /** The earlier capture that has the content of a file that did not change since; None: it is in this one. */
+  held_by: string | null;
   reason: string | null;
   /** The checksum is not the one that the source gave. */
   differs: boolean;
@@ -556,8 +571,17 @@ export interface FilesAbout {
   bytes: number;
   /** Files whose checksum is not the one of the source. */
   differ: number;
+  /** Files that an earlier capture has, because they did not change. */
+  unchanged: number;
+  /** How many of them are in captures that are not in the storage. */
+  away: FilesAway[];
   /** How many files of each type there are. */
   types: Record<string, number>;
+}
+
+export interface FilesAway {
+  capture_id: string;
+  files: number;
 }
 
 export interface Integrity {
@@ -585,6 +609,8 @@ export interface Job {
   error: Record<string, unknown> | null;
   progress: JobProgress | null;
   capture_id: string | null;
+  /** Only what is new or changed was asked for. */
+  incremental: boolean;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -720,6 +746,10 @@ export interface PackageAbout {
   bytes: number;
   /** Files whose checksum is not the one of the source. */
   differ: number;
+  /** Files that an earlier capture has, because they did not change. */
+  unchanged: number;
+  /** How many of them are in captures that are not in the storage. */
+  away: FilesAway[];
   /** How many files of each type there are. */
   types: Record<string, number>;
   /** The manifest, the project file and the job log. */
@@ -1055,6 +1085,8 @@ export interface ResumeRequest {
 export interface RunRequest {
   /** Start again instead of going on with an interrupted capture. */
   fresh?: boolean;
+  /** Save only what is new or changed since the last capture, for a strategy with the capability incremental. Such a capture needs the ones before it (FR-VER-02). */
+  incremental?: boolean;
 }
 
 export interface SearchFacets {

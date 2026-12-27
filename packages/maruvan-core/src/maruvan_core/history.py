@@ -26,6 +26,10 @@ the capture told something new about it:
 ``seen``
     no change: a missing object turned out to be there, or the content of one that was only
     known is saved for the first time.
+
+An incremental capture has only a line for what did not change, and the line names the capture
+that has the content. The version is the one of that capture, whatever others say; when it is
+not in the storage, nobody knows which version that was, and the event says where it would be.
 """
 
 from __future__ import annotations
@@ -60,7 +64,7 @@ from .storage import read_id
 from .wal import use_wal
 
 HISTORY_DIR = "history"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 """Format of the file and of the rules: a file of another version is built again."""
 BUSY_TIMEOUT = 60.0
 """Seconds to wait for another process that adds captures to the same history."""
@@ -112,7 +116,8 @@ SCHEMA = (
         UNIQUE (strategy, access, source)
     )""",
     # first, seen, saved: captures; visible, content, listed, hash: see Revision; chosen: what
-    # the project chose of the address when it was seen last, NULL when no capture told
+    # the project chose of the address when it was seen last, NULL when no capture told; away:
+    # the capture that has the version it has now, when that one is not here
     """CREATE TABLE objects (
         id INTEGER PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -128,9 +133,12 @@ SCHEMA = (
         content BLOB,
         listed BLOB,
         hash BLOB,
+        away TEXT,
         UNIQUE (kind, native_id)
     )""",
-    # edited: another version than the one before, also of an object that returned
+    # edited: another version than the one before, also of an object that returned; held: the
+    # capture that has the entity, when it is an earlier one; away: the id of the capture that
+    # has the version, when that one is not here
     """CREATE TABLE events (
         object INTEGER NOT NULL,
         capture INTEGER NOT NULL,
@@ -138,6 +146,8 @@ SCHEMA = (
         edited INTEGER NOT NULL DEFAULT 0,
         revision BLOB,
         entity_id TEXT,
+        held INTEGER,
+        away TEXT,
         PRIMARY KEY (object, capture)
     ) WITHOUT ROWID""",
     "CREATE INDEX events_capture ON events (capture, object, what)",
@@ -156,7 +166,7 @@ WORK = (
     )""",
     "CREATE TEMP TABLE IF NOT EXISTS links (entity_id TEXT, target TEXT)",
     """CREATE TEMP TABLE IF NOT EXISTS lines (
-        kind TEXT, native_id TEXT, gone INTEGER, of_kind TEXT, of_id TEXT,
+        kind TEXT, native_id TEXT, gone INTEGER, of_kind TEXT, of_id TEXT, holder TEXT,
         PRIMARY KEY (kind, native_id)
     ) WITHOUT ROWID""",
     "CREATE TEMP TABLE IF NOT EXISTS ids (entity_id TEXT PRIMARY KEY, object INTEGER)"
@@ -164,14 +174,17 @@ WORK = (
     # what this capture says of the objects it has seen
     """CREATE TEMP TABLE IF NOT EXISTS now (
         object INTEGER PRIMARY KEY, saved INTEGER, entity_id TEXT, parent INTEGER,
-        visible BLOB, content BLOB, listed BLOB, hash BLOB, revision BLOB
+        visible BLOB, content BLOB, listed BLOB, hash BLOB, revision BLOB,
+        held INTEGER, away TEXT
     )""",
+    # what did not change: the id of the capture that has it, and its number when it is here
+    "CREATE TEMP TABLE IF NOT EXISTS same (object INTEGER PRIMARY KEY, holder TEXT, held INTEGER)",
     """CREATE TEMP TABLE IF NOT EXISTS pairs (
         object INTEGER, target INTEGER, PRIMARY KEY (object, target)
     ) WITHOUT ROWID""",
     "CREATE TEMP TABLE IF NOT EXISTS lost (object INTEGER PRIMARY KEY)",
 )
-WORK_TABLES = ("rows", "links", "lines", "ids", "now", "pairs", "lost")
+WORK_TABLES = ("rows", "links", "lines", "ids", "now", "same", "pairs", "lost")
 
 Progress = Callable[[dict[str, Any]], None]
 
@@ -463,16 +476,23 @@ class History:
             raise ValueError(f"the package has no {PACKAGE_ENTITIES}")
         if (capture / "data" / CHECKED).exists():
             self.db.executemany(
-                "INSERT INTO lines (kind, native_id, gone, of_kind, of_id) VALUES (?, ?, ?, ?, ?) "
+                "INSERT INTO lines (kind, native_id, gone, of_kind, of_id, holder) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT DO UPDATE SET gone = min(gone, excluded.gone),"
                 " of_kind = coalesce(of_kind, excluded.of_kind),"
-                " of_id = coalesce(of_id, excluded.of_id)",
+                " of_id = coalesce(of_id, excluded.of_id),"
+                " holder = coalesce(holder, excluded.holder)",
                 (
                     (
-                        *(kind, storable(native_id), state == GONE),
-                        *((parent[0], storable(parent[1])) if parent else (None, None)),
+                        *(line.kind, storable(line.native_id), line.state == GONE),
+                        *(
+                            (line.parent[0], storable(line.parent[1]))
+                            if line.parent
+                            else (None, None)
+                        ),
+                        line.capture,
                     )
-                    for kind, native_id, state, parent in read_checked(capture / "data" / CHECKED)
+                    for line in read_checked(capture / "data" / CHECKED)
                 ),
             )
         elif f"data/{CHECKED}" in seen.artifacts:
@@ -556,6 +576,7 @@ class History:
             "JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id "
             "LEFT JOIN objects p ON p.kind = l.of_kind AND p.native_id = l.of_id WHERE NOT l.gone"
         )
+        self._take_same(seq)
         # whether a capture before this one could have named what this one only names
         told = db.execute(
             "SELECT count(*) = 0 OR max(reports) FROM captures WHERE seq < ? AND error IS NULL",
@@ -566,25 +587,29 @@ class History:
         # line: other bytes of the source, or the name of a file or folder, which they do not
         # hold; another Maruvan may read another name or text out of the same bytes
         db.execute(
-            f"""INSERT INTO events (object, capture, what, edited, revision, entity_id)
-            SELECT id, ?1, what, edited, revision, entity_id FROM (
-                SELECT id, revision, entity_id, edited, CASE
+            f"""INSERT INTO events (object, capture, what, edited, revision, entity_id, held, away)
+            SELECT id, ?1, what, edited, revision, entity_id, held, away_now FROM (
+                SELECT id, revision, entity_id, edited, held, away_now, CASE
                     WHEN first = ?1 THEN CASE WHEN by_entity OR ?3 THEN {_NEW} ELSE {_SEEN} END
                     WHEN state = {AWAY} THEN {_RETURNED}
                     WHEN edited THEN {_CHANGED}
                     WHEN state = {LOST} OR (by_entity AND saved IS NULL)
-                        OR (content IS NULL AND content_now IS NOT NULL) THEN {_SEEN}
+                        OR (content IS NULL AND content_now IS NOT NULL)
+                        OR (by_entity AND away IS NOT NULL) OR held IS NOT NULL
+                        OR (away_now IS NOT NULL AND away IS NOT away_now) THEN {_SEEN}
                 END AS what
                 FROM (
-                    SELECT o.id, o.first, o.state, o.saved, o.content, w.revision, w.entity_id,
-                        w.saved AS by_entity, w.content AS content_now, coalesce(
-                            o.visible != w.visible
-                                AND (o.hash != w.hash OR (o.kind IN ({named}) AND c.maker = ?2)),
+                    SELECT o.id, o.first, o.state, o.saved, o.content, o.away, w.revision,
+                        w.entity_id, w.held, w.away AS away_now, w.saved AS by_entity,
+                        w.content AS content_now, coalesce(
+                            o.visible != w.visible AND (o.hash != w.hash
+                                OR (o.kind IN ({named}) AND c.maker = coalesce(h.maker, ?2))),
                             0
                         ) OR coalesce(o.content != w.content, 0)
                         OR coalesce(w.content IS NULL AND o.listed != w.listed, 0) AS edited
                     FROM now w JOIN objects o ON o.id = w.object
                     LEFT JOIN captures c ON c.seq = o.saved
+                    LEFT JOIN captures h ON h.seq = w.held
                 )
             ) WHERE what IS NOT NULL""",
             (seq, seen.maker, told),
@@ -592,7 +617,8 @@ class History:
         self._compare_attachments(seq, seen)
         db.execute(
             f"""UPDATE objects SET state = {THERE}, seen = ?1, view = ?2,
-                saved = CASE WHEN w.saved THEN ?1 ELSE objects.saved END,
+                saved = CASE WHEN w.saved THEN ?1 ELSE coalesce(w.held, objects.saved) END,
+                away = CASE WHEN w.entity_id IS NULL THEN coalesce(w.away, objects.away) END,
                 parent = coalesce(w.parent, objects.parent),
                 visible = coalesce(w.visible, objects.visible),
                 content = coalesce(w.content, objects.content),
@@ -607,6 +633,65 @@ class History:
                 "AND id IN (SELECT object FROM now)",
                 (chosen, kind),
             )
+
+    def _take_same(self, seq: int) -> None:
+        """What a line calls the same has the version of the capture that the line names. That
+        is the last version that the history knows, unless other captures came in between, by an
+        import, or the one named was taken away."""
+        db = self.db
+        db.execute(
+            "INSERT OR IGNORE INTO same SELECT w.object, l.holder, (SELECT max(c.seq) "
+            "FROM captures c WHERE c.capture_id = l.holder AND c.seq < ? AND c.error IS NULL) "
+            "FROM lines l JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id "
+            "JOIN now w ON w.object = o.id WHERE l.holder IS NOT NULL AND NOT l.gone "
+            "AND NOT w.saved",
+            (seq,),
+        )
+        version = (
+            "(SELECT e.capture FROM events e WHERE e.object = s.object AND {} "
+            "ORDER BY e.capture DESC LIMIT 1)"
+        )
+        last = version.format("(e.entity_id IS NOT NULL OR e.away IS NOT NULL)")
+        then = version.format("e.entity_id IS NOT NULL AND e.capture <= s.held")
+        others = db.execute(
+            "SELECT s.object, s.held, e.revision, o.kind, o.native_id FROM ("
+            f"SELECT s.object, s.held, {last} AS last, {then} AS made FROM same s "
+            "WHERE s.held IS NOT NULL) s JOIN objects o ON o.id = s.object "
+            "JOIN events e ON e.object = s.object AND e.capture = s.made "
+            "WHERE s.last != s.made AND NOT EXISTS (SELECT 1 FROM events l "
+            "WHERE l.object = s.object AND l.capture = s.last AND l.revision = e.revision)"
+        ).fetchall()
+        for held in {row[1] for row in others}:
+            wanted = {row[3:]: row for row in others if row[1] == held}
+            for entity in self._entities_of(held):
+                key = (str(entity.get("kind")), storable(str(entity.get("native_id"))))
+                if (row := wanted.pop(key, None)) is not None:
+                    of = revision_of(entity)
+                    db.execute(
+                        "UPDATE now SET held = ?, revision = ?, entity_id = ?, visible = ?, "
+                        "content = ?, listed = ?, hash = ? WHERE object = ?",
+                        (
+                            *(*row[1:3], entity.get("id")),
+                            *(of.visible, of.content, of.listed, of.hash, row[0]),
+                        ),
+                    )
+                if not wanted:
+                    break
+            for row in wanted.values():
+                db.execute("UPDATE same SET held = NULL WHERE object = ?", (row[0],))
+        db.execute(
+            "UPDATE now SET away = s.holder FROM same s "
+            "WHERE s.object = now.object AND s.held IS NULL"
+        )
+
+    def _entities_of(self, seq: int) -> Iterator[dict[str, Any]]:
+        """The entities of an earlier capture, as far as they can be read now."""
+        (folder,) = self.db.execute("SELECT folder FROM captures WHERE seq = ?", (seq,)).fetchone()
+        try:
+            yield from iter_entities(self.project_dir / "captures" / folder)
+        except (*DAMAGED, OSError) as exc:
+            if isinstance(exc, OSError) and exc.errno is not None:
+                raise
 
     def _merge(self) -> None:
         """Entities with one ``native_id``, such as copies of a message, are compared as a set."""
@@ -664,7 +749,7 @@ class History:
         of_events = db.execute(
             "SELECT e.object, e.revision, t.kind, t.native_id FROM events e "
             "JOIN attached a ON a.object = e.object JOIN objects t ON t.id = a.target "
-            "WHERE e.capture = ? AND e.revision IS NOT NULL "
+            "WHERE e.capture = ? AND e.revision IS NOT NULL AND e.held IS NULL "
             "ORDER BY e.object, t.kind, t.native_id",
             (seq,),
         )
@@ -819,21 +904,25 @@ class History:
         start, end = seqs[first], seqs[last]
         folders = {seq: folder for folder, seq in seqs.items()}
         rows = self.db.execute(
-            "SELECT o.id, o.kind, o.native_id, e.capture, e.what, e.edited, e.revision, e.entity_id"
+            "SELECT o.id, o.kind, o.native_id, coalesce(e.held, e.capture), e.what, e.edited,"
+            " e.revision, e.entity_id, e.away, e.capture"
             " FROM events e JOIN objects o ON o.id = e.object WHERE e.capture <= ?2 AND e.object IN"
             " (SELECT object FROM events WHERE capture > ?1 AND capture <= ?2)"
             " ORDER BY e.object, e.capture",
             (start, end),
         )
         for (number, kind, native_id), events in groupby(rows, key=lambda row: row[:3]):
-            what, before, after = _difference([_Event(*row[3:]) for row in events], start)
+            what, *moments = _difference([_Event(*row[3:]) for row in events], start)
             if what is not None:
+                before, after = (
+                    (folders[one.entity[0]], one.entity[1])
+                    if one is not None and one.entity is not None and one.away is None
+                    else None
+                    for one in moments
+                )
                 yield Difference(
-                    *(number, kind, native_id, what),
-                    *(
-                        (folders[one[0]], one[1]) if one is not None else None
-                        for one in (before, after)
-                    ),
+                    *(number, kind, native_id, what, before, after),
+                    *(one.away if one is not None else None for one in moments),
                 )
 
     def changed(self, capture_id: str, *, after: int = 0, limit: int = 100) -> list[dict[str, Any]]:
@@ -858,7 +947,8 @@ class History:
 
     def entity(self, kind: str, native_id: str) -> dict[str, Any] | None:
         """All that is known of an object: whether the source has it, when it was seen first and
-        last, since when it is gone, and its events with the entity of each version."""
+        last, since when it is gone, and its events with the entity of each version: ``held_by``
+        is the folder that has the entity, ``away`` the id of a capture that is not here."""
         row = self.db.execute(
             "SELECT o.id, o.state, f.capture_id, s.capture_id FROM objects o "
             "JOIN captures f ON f.seq = o.first JOIN captures s ON s.seq = o.seen "
@@ -877,10 +967,23 @@ class History:
                 "started_at": started,
                 "revision": revision.hex() if revision is not None else None,
                 "entity_id": entity_id,
+                "held_by": held if entity_id is not None else None,
+                "away": away,
             }
-            for what, edited, folder, capture_id, started, revision, entity_id in self.db.execute(
+            for (
+                what,
+                edited,
+                folder,
+                capture_id,
+                started,
+                revision,
+                entity_id,
+                held,
+                away,
+            ) in self.db.execute(
                 "SELECT e.what, e.edited, c.folder, c.capture_id, c.started_at, e.revision, "
-                "e.entity_id FROM events e JOIN captures c ON c.seq = e.capture "
+                "e.entity_id, coalesce(h.folder, c.folder), e.away FROM events e "
+                "JOIN captures c ON c.seq = e.capture LEFT JOIN captures h ON h.seq = e.held "
                 "WHERE e.object = ? ORDER BY e.capture",
                 (number,),
             )
@@ -936,21 +1039,27 @@ class History:
         seq, found = self._seq_of(folder), {}
         for some in batched(numbers, BATCH):
             rows = self.db.execute(
-                "SELECT e.object, e.what, e.edited, e.entity_id, c.folder, c.started_at "
-                "FROM events e JOIN captures c ON c.seq = e.capture "
+                "SELECT e.object, e.what, e.edited, e.entity_id, coalesce(h.folder, c.folder), "
+                "c.started_at, e.away FROM events e JOIN captures c ON c.seq = e.capture "
+                "LEFT JOIN captures h ON h.seq = e.held "
                 f"WHERE e.object IN ({_list(some)}) AND e.capture <= ? "
                 "ORDER BY e.object, e.capture",
                 (seq,),
             )
             for number, events in groupby(rows, key=lambda row: int(row[0])):
                 known = list(events)
-                edits = [started for _, _, edited, _, _, started in known if edited]
-                saved = [(made, entity) for _, _, _, entity, made, _ in known if entity is not None]
+                edits = [row[5] for row in known if row[2]]
+                version, away = None, None
+                for _, _, _, entity_id, made, _, elsewhere in known:
+                    if entity_id is not None or elsewhere is not None:
+                        version = (made, entity_id) if entity_id is not None else None
+                        away = elsewhere
                 found[number] = Told(
                     first_seen_at=known[0][5],
                     changed_at=edits[-1] if edits else None,
                     deleted_detected_at=_detected([(EVENTS[row[1] - 1], row[5]) for row in known]),
-                    version=saved[-1] if saved else None,
+                    version=version,
+                    away=away,
                     turns=sum(row[1] != _SEEN for row in known[1:]),
                 )
         return found
@@ -1034,6 +1143,9 @@ class Difference:
     moment; ``None`` when there was none, or when no capture saved it."""
     after: tuple[str, str] | None
     """The same of the second moment."""
+    before_away: str | None = None
+    """The id of the capture that has the version of the first moment, when it is not here."""
+    after_away: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1047,6 +1159,8 @@ class Told:
     version: tuple[str, str] | None
     """The capture, by its folder, and the id of the entity that has the version of that moment;
     ``None`` when no capture had saved one."""
+    away: str | None
+    """The id of the capture that has the version, when that one is not here."""
     turns: int
     """How often a capture found it changed, gone, back or missing."""
 
@@ -1061,11 +1175,14 @@ def _detected(events: Sequence[tuple[str, str | None]]) -> str | None:
 
 
 class _Event(NamedTuple):
-    capture: int
+    saved: int
+    """The capture that has the entity."""
     what: int
     edited: int
     revision: bytes | None
     entity_id: str | None
+    away: str | None
+    capture: int
 
 
 @dataclass(frozen=True)
@@ -1076,16 +1193,21 @@ class _Moment:
     """``None``: nobody knew it."""
     revision: bytes | None = None
     entity: tuple[int, str] | None = None
+    away: str | None = None
+    """The capture that has the version, when it is not here."""
 
     def then(self, event: _Event) -> _Moment:
         state = {_GONE: AWAY, _MISSING: LOST}.get(event.what, THERE)
-        entity = (event.capture, event.entity_id) if event.entity_id is not None else self.entity
-        return _Moment(state, event.revision or self.revision, entity)
+        if event.away is not None:
+            return _Moment(state, away=event.away)
+        if event.entity_id is not None:
+            return _Moment(state, event.revision, (event.saved, event.entity_id))
+        return _Moment(state, self.revision, self.entity, self.away)
 
 
 def _difference(
     events: list[_Event], start: int
-) -> tuple[str | None, tuple[int, str] | None, tuple[int, str] | None]:
+) -> tuple[str | None, _Moment | None, _Moment | None]:
     """What differs of an object with these events after the capture ``start``, and the versions
     of both moments."""
     before = _Moment()
@@ -1099,7 +1221,9 @@ def _difference(
         # nobody had saved it then, so the first version that was saved stands for that one
         for event in later:
             if event.entity_id is not None:
-                before = _Moment(before.state, event.revision, (event.capture, event.entity_id))
+                before = _Moment(
+                    before.state, event.revision, (event.saved, event.entity_id), before.away
+                )
                 break
     after = before
     for event in later:
@@ -1107,17 +1231,17 @@ def _difference(
     what = None
     if after.state == THERE:
         if before.state is None:
-            return "new", None, after.entity
+            return "new", None, after
         if before.state == AWAY:
             what = "returned"
         elif any(event.edited for event in later) and before.revision != after.revision:
             what = "changed"
     elif before.state is not None and before.state != AWAY:
         if after.state == AWAY:
-            return "gone", before.entity, None
+            return "gone", before, None
         if before.state == THERE:
-            return "missing", before.entity, None
-    return what, before.entity, after.entity
+            return "missing", before, None
+    return what, before, after
 
 
 @dataclass(frozen=True)
@@ -1174,6 +1298,13 @@ class _Capture:
             tuple(areas),
             frozenset(str(one.get("path")) for one in manifest.get("artifacts") or []),
         )
+
+
+def view_of(capture: Path) -> tuple[str, str, str]:
+    """Who looked at the source for a finished capture and how: the strategy, the credentials
+    and the address. ``ValueError`` when its manifest is damaged."""
+    seen = _Capture.read(capture)
+    return seen.strategy, seen.access, seen.source
 
 
 class _Ancestors:
@@ -1336,4 +1467,5 @@ __all__ = [
     "open_history",
     "revision_of",
     "storable",
+    "view_of",
 ]

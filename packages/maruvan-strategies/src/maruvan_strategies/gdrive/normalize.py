@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
+from maruvan_core.checked import SAME
 from maruvan_core.errors import MaruvanError
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
@@ -155,8 +156,8 @@ class _Drive:
         for line, row in self.capture.rows(INVENTORY):
             item = self._item(line, row)
             state = str(row["state"])
-            if state == "queued":
-                continue  # a limit stopped the capture before its turn
+            if state in ("queued", SAME):
+                continue  # a limit stopped the capture before its turn, or an earlier one has it
             if state != "done":
                 yield unsaved_entity(self.capture, item, self.mode, state, row["reason"])
             elif item.kind == "folder":

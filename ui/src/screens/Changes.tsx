@@ -4,8 +4,9 @@ import type { Capture, CaptureDiff, DiffCounts, DiffItem } from "../api/schema.t
 import { Badge, Button, Loading, Problem } from "../components/basic.tsx";
 import { LOOKS, Places, What } from "../components/differences.tsx";
 import { Field } from "../components/filter.tsx";
+import { ToVersion } from "../components/versions.tsx";
 import { useText } from "../i18n.ts";
-import { Link, navigate, onlyQuery, useAddress, withQuery } from "../router.tsx";
+import { Link, navigate, useAddress, withQuery } from "../router.tsx";
 
 /** In the order of the list. */
 export const CHANGES = ["new", "changed", "gone", "returned", "missing"] as const;
@@ -219,12 +220,9 @@ function Item({
   const title = item.title ?? item.snippet ?? kind;
   const where = item.url ?? item.native_id;
   const version = (side: NonNullable<typeof before>, children: ReactNode, label?: string) => (
-    <Link
-      href={onlyQuery({ capture: side.capture_id, item: side.entity_id })}
-      aria-label={label && `${label}: ${title}`}
-    >
+    <ToVersion version={side} label={label && `${label}: ${title}`}>
       {children}
-    </Link>
+    </ToVersion>
   );
   const labelOf = (name: "before" | "after", side: NonNullable<typeof before>) => {
     // the version may be from a capture before the compared one, which did not save it again

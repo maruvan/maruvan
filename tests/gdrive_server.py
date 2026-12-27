@@ -71,6 +71,7 @@ class Node:
     """``files.export`` answers ``exportSizeLimitExceeded``."""
     target: str | None = None
     """The id a shortcut points to."""
+    modified: str = MODIFIED
     checksum: str | None = None
     """An MD5 the API reports instead of the real one."""
     cut: bool = False
@@ -343,7 +344,7 @@ class _Handler(BaseHTTPRequestHandler):
             "name": node.name,
             "mimeType": GOOGLE_MIME.get(node.kind, node.mime),
             "createdTime": "2024-04-01T09:00:00.000Z",
-            "modifiedTime": MODIFIED,
+            "modifiedTime": node.modified,
             "owners": [{"displayName": "Archive Team"}],
             "capabilities": {"canDownload": not node.no_download},
         }

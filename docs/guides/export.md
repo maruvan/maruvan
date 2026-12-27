@@ -66,6 +66,11 @@ The target is one of:
 `--collection` picks the collection when the project name is not unique, `--storage`
 points at another storage. Interrupted captures cannot be exported until they finish.
 
+An [incremental capture](../concepts/capture-package.md#incremental-captures) (since 0.5) has only what
+changed. As WACZ, BagIt, JSONL or CSV it is exported as it is, with a warning that names the captures that
+have the rest. The HTML view is whole: it takes the files that did not change from those captures, and
+warns only when one of them is not in the storage.
+
 ## Choose the file
 
 Without `-o`, the file goes to the current folder as `<project name>-<capture time>.zip`,
@@ -140,7 +145,8 @@ and puts the capture into the project with the same id, or makes that project
 maruvan import example-news.zip
 ```
 
-See [`maruvan import`](../reference/cli.md#maruvan-import).
+See [`maruvan import`](../reference/cli.md#maruvan-import). Move an incremental capture together with the
+captures that the export names, in any order.
 
 ## JSON Lines
 

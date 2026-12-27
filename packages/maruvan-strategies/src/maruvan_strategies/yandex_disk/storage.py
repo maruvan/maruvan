@@ -22,11 +22,13 @@ import hashlib
 import json
 import mimetypes
 from collections import Counter, deque
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
+from maruvan_core.checked import SAME
 from maruvan_core.context import JobContext
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.ids import new_id
@@ -47,7 +49,8 @@ from maruvan_core.tools import ToolResult
 
 from ..file_http import safe_filename
 from ..formats import YANDEX_DISK_FORMATS, extra_schema
-from ..listed import area
+from ..listed import area, same
+from ..unchanged import Unchanged
 from .api import (
     WARC_PREFIX,
     ApiResponse,
@@ -56,7 +59,14 @@ from .api import (
     public_link,
     raise_for,
 )
-from .entities import RAW_TOOL_DIR, checksum_match, entities, native_id
+from .entities import (
+    RAW_TOOL_DIR,
+    checksum_match,
+    entities,
+    listed_mark,
+    native_id,
+    saved_mark,
+)
 from .listing import Entry, Listing, embedded, root_entry
 from .ydiskarc import METADATA_FILE, TOOL_LIST_LIMIT, Ydiskarc, finished
 
@@ -143,7 +153,9 @@ class CloudYandexDiskPublic:
         ),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"cloud.yandex_disk"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"incremental", "resumable", "warc_output"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("tool:ydiskarc",)
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
@@ -236,8 +248,9 @@ class CloudYandexDiskPublic:
         tool = Ydiskarc.require()
         package = ctx.require_package()
         ctx.start_warc("api", prefix=WARC_PREFIX)
-        capture = YandexDiskCapture(ctx, opts, link, tool, package)
-        return await capture.run()
+        with Unchanged(ctx, saved_mark) as unchanged:
+            capture = YandexDiskCapture(ctx, opts, link, tool, package, unchanged)
+            return await capture.run()
 
 
 class YandexDiskCapture:
@@ -248,8 +261,12 @@ class YandexDiskCapture:
         link: str,
         tool: Ydiskarc,
         package: PackageWriter,
+        unchanged: Unchanged,
     ) -> None:
         self.ctx = ctx
+        self.unchanged = unchanged
+        self.held: dict[str, str] = {}
+        """The files that did not change, by path, and the captures that have them."""
         self.opts = opts
         self.link = link
         self.tool = tool
@@ -260,6 +277,11 @@ class YandexDiskCapture:
 
     async def run(self) -> RunOutput:
         listing = await self._listing()
+        if not self.opts.metadata_only:
+            for entry in listing.files:
+                native = native_id(self.link, entry)
+                if held := self.unchanged.capture_of(native, listed_mark(entry)):
+                    self.held[entry.path] = held
         tool_result = await self._download(listing)
         saved = self._check(listing, tool_result)
         return self._output(listing, saved, tool_result)
@@ -347,8 +369,13 @@ class YandexDiskCapture:
             return None
         if listing.start == "file" and self.opts.metadata_only:
             return None  # the API answer is the metadata; there is nothing to download
+        nothing_new = self.held and len(self.held) == len(listing.files)
+        if listing.start == "file" and nothing_new:
+            return None
         if self.ctx.resume:
             self._drop_cut_files(listing)
+        if not nothing_new:
+            self._hold_places(listing)
         if listing.start == "file":
             root = listing.entries[0]
             args = self.tool.full_args(self.link, self.raw, _raw_name(root.name))
@@ -361,8 +388,8 @@ class YandexDiskCapture:
             args = self.tool.sync_args(
                 self.link,
                 self.raw,
-                update=self.ctx.resume,
-                nofiles=self.opts.metadata_only,
+                update=self.ctx.resume or bool(self.held),
+                nofiles=self.opts.metadata_only or bool(nothing_new),
                 parallel=self.opts.parallel,
             )
         return await self.tool.run(self.ctx, args, self.raw)
@@ -378,6 +405,15 @@ class YandexDiskCapture:
             size = entry.item.get("size")
             if path.is_file() and isinstance(size, int) and path.stat().st_size != size:
                 path.unlink()
+
+    def _hold_places(self, listing: Listing) -> None:
+        """Put empty files where ydiskarc would write those that did not change: with
+        ``--update`` it leaves a file that exists alone. :meth:`_check_file` removes them."""
+        for entry in listing.files:
+            if entry.path in self.held:
+                path = self._raw_path(listing, entry)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
 
     # --- 3. check --------------------------------------------------------------------------
 
@@ -420,6 +456,9 @@ class YandexDiskCapture:
             return {"state": "metadata_only"}
         assert entry.local is not None
         raw = self._raw_path(listing, entry)
+        if entry.path in self.held:
+            raw.unlink(missing_ok=True)
+            return {"state": SAME, "capture": self.held[entry.path]}
         target = self.package.data / entry.local
         source = raw if raw.is_file() and not raw.is_symlink() else None
         if source is None and target.is_file():
@@ -505,7 +544,7 @@ class YandexDiskCapture:
         mismatches = sum(1 for o in saved.values() if o.get("checksum_match") is False)
         files_saved = states["saved"]
         error = result.error() if result is not None else None
-        if error is not None and not files_saved and not self.opts.metadata_only:
+        if error is not None and not files_saved + states[SAME] and not self.opts.metadata_only:
             raise error  # ydiskarc saved nothing: the capture failed
         skipped: list[dict[str, Any]] = []
         if not_saved:
@@ -543,7 +582,9 @@ class YandexDiskCapture:
             },
             coverage=coverage,
             status="complete" if complete else "partial",
-            checked=(),
+            checked=self._unchanged(listing),
+            parent_capture_id=self.ctx.previous.parent,
+            mode=self.ctx.previous.mode,
         )
         problems = []
         if error is not None:
@@ -567,12 +608,28 @@ class YandexDiskCapture:
         return output
 
     def _checked(self, listing: Listing) -> list[dict[str, Any]]:
-        """The area that was listed (FR-VER-04). Everything in it has an entity."""
+        """The area that was listed (FR-VER-04). Everything in it has an entity, here or in the
+        capture that a line of :meth:`_unchanged` names."""
         if listing.start == "file" or listing.partial is None:
             return []
         unread = {path for path, _ in listing.failed} | set(listing.partial)
         branches = [native_id(self.link, e) for e in listing.folders if e.path in unread]
         return area(native_id(self.link, listing.entries[0]), branches)
+
+    def _unchanged(self, listing: Listing) -> Iterator[dict[str, Any]]:
+        folders = {entry.path: native_id(self.link, entry) for entry in listing.folders}
+        for entry in listing.files:
+            if entry.path in self.held:
+                parent = folders.get(entry.parent) if entry.parent else None
+                yield same(
+                    *("file", native_id(self.link, entry), self.held[entry.path]),
+                    ("folder", parent) if parent else None,
+                    title=entry.name,
+                    url=item_url(self.link, entry.path),
+                    size=entry.item.get("size"),
+                    created_at=entry.item.get("created"),
+                    edited_at=entry.item.get("modified"),
+                )
 
     def _register_native(self) -> None:
         for path in sorted(self.raw.rglob(METADATA_FILE)):
@@ -604,6 +661,8 @@ class YandexDiskCapture:
                             "state": outcome.get("state"),
                         }
                     )
+                    if "capture" in outcome:
+                        row["capture"] = outcome["capture"]
                 else:
                     row["items_total"] = entry.total
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")

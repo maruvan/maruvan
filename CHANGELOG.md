@@ -33,6 +33,15 @@ with one version.
   with the words that differ. A list next to the choice of the capture has what was gone by then.
 - **The same page in another capture** (FR-VIEW-13): choose another capture, and the message, file, post or
   page of the website that was open opens in it.
+- **Captures of only what changed** (FR-VER-02, FR-VER-08): `maruvan run NAME --incremental` does not download
+  again what an earlier capture has, for FTP, S3, Nextcloud, Yandex Disk and Google Drive (with an API key).
+  The new capture names the one before it, and the viewers, the history, the comparison and the HTML view
+  show all files, from the capture that has them. The run makes a full capture, and says why, when there is
+  nothing whole to go on from. In the interface it is the button **Save only what changed**, in the MCP server
+  `incremental` of `run_project`.
+- `maruvan captures delete` does not leave an incremental capture without the ones it needs: it names them and
+  stops, unless `--with-dependents` deletes them too. `maruvan export` and `maruvan import` name the captures
+  that an incremental one needs; the HTML view takes the files from them.
 - A WordPress capture is partial, and says so, when the site shows records of an earlier capture that
   its lists did not have (`cms.wordpress.api`, FR-VER-04). wparc stops at an empty page in the middle of a
   list and does not report it, so such captures looked complete.
@@ -42,7 +51,8 @@ with one version.
   (FR-VER-04): it asks the site about them after the last link, under the rules and limits of the project.
 - `wiki.xwiki.api` saves the pages of earlier captures that the list of the wiki leaves out (FR-VER-04):
   XWiki drops closed pages from it without a word, and many of them in a row look like its end.
-- Strategies get the objects that earlier captures of the project saw from `ctx.previous` (plugin API 0.3).
+- Strategies get the objects that earlier captures of the project saw from `ctx.previous` (plugin API 0.3),
+  and the versions that those captures have, for incremental captures.
 
 ### Fixed
 

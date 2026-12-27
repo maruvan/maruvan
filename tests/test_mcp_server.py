@@ -38,6 +38,7 @@ from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult
 from typer.testing import CliRunner
 
 from documents_fixture import pdf, with_documents
+from folders_fixture import Ftp
 from http_server import FILE_BODY, Handler, RangeRule, serve
 from maruvan_cli.app import app
 from maruvan_cli.console import human_bytes
@@ -494,6 +495,35 @@ def test_fr_agt_08_unknown_size_is_bounded_by_a_limit_or_needs_the_user(
     limits = {"max_bytes": 9, "max_total_bytes": 7, "max_file_bytes": 1}
     assert server_module._expected_bytes({"limits": limits}) == (7, "the max_total_bytes limit")
     assert server_module._expected_bytes({"limits": {"max_pages": 5}}) == (None, "")
+
+
+def test_fr_ver_02_an_agent_saves_only_changes(tmp_path: Path) -> None:
+    asked: list[str] = []
+
+    async def scenario(source: Any) -> None:
+        settings = config(tmp_path)
+        server = build_server(settings)
+        async with Client(server, elicitation_callback=answer("accept", asked=asked)) as c:
+            run = {"project": "folders", "incremental": True}
+            plan = await call(c, "run_project", **run, dry_run=True)
+            assert plan["plan"]["mode"] == "incremental"
+            started = await call(c, "run_project", **run, plan_id=plan["plan_id"])
+            status = await wait_job(c, started["job_id"])
+            assert status["state"] == "completed", status
+            manifest = await call(c, "get_capture_manifest", capture="folders")
+            assert manifest["manifest"]["mode"] == "incremental"
+            assert manifest["manifest"]["parent_capture_id"] == source.capture_id
+            assert manifest["manifest"]["stats"]["unchanged"] == {"file": 1}
+            exported = await call(c, "export_capture", capture="folders", format="bagit")
+            assert any(source.capture_id in one for one in exported["warnings"])
+
+    source = Ftp(tmp_path)
+    with source.serve(None):  # type: ignore[arg-type]
+        source.set({"a.txt": b"one", "b.txt": b"two"})
+        assert source.run().exit_code == 0
+        source.set({"a.txt": b"one", "b.txt": b"other"})
+        anyio.run(scenario, source)
+    assert "Only what is new or changed" in asked[0]
 
 
 def test_fr_agt_23_question_says_fresh_starts_over(tmp_path: Path, base_url: str) -> None:

@@ -189,6 +189,7 @@ class Job(Document):
     error: dict[str, Any] | None = Field(description="class, for the pages to name, and message.")
     progress: JobProgress | None
     capture_id: str | None
+    incremental: bool = Field(description="Only what is new or changed was asked for.")
     created_at: str
     started_at: str | None
     finished_at: str | None
@@ -284,6 +285,9 @@ class Integrity(Document):
     first_problems: list[dict[str, Any]] = []
 
 
+CaptureMode = Literal["full", "incremental"]
+
+
 class Capture(Document):
     capture_id: str
     project_id: str
@@ -299,6 +303,13 @@ class Capture(Document):
     changes: DiffCounts | None = Field(
         description="How many objects are not as the captures before had them; all are new in the "
         "first capture. None: not compared yet, or damaged."
+    )
+    mode: CaptureMode | None = Field(
+        description="incremental: it has only what is new or changed, and needs the captures "
+        "before it for the rest (FR-VER-02). None: the capture does not say."
+    )
+    parent_capture_id: str | None = Field(
+        description="Of an incremental capture: the one it goes on from."
     )
 
 
@@ -379,9 +390,10 @@ class DiffVersion(Document):
     compared one."""
 
     capture_id: str
-    entity_id: str
+    entity_id: str | None = Field(description="None: the capture that has it is not here.")
     title: str | None
     file: DiffFile | None
+    available: bool = Field(description="The capture that has it is in the storage.")
 
 
 class DiffAttachment(Document):
@@ -821,10 +833,16 @@ class FileEntry(Document):
     date: str | None = Field(description="The last change, or the only date the source gives.")
     folders: int | None = Field(description="Of a folder: the folders right in it.")
     files: int | None = Field(description="Of a folder: the files in it, at any depth.")
-    state: Literal["saved", "lost", "record", "missing", "extra"] | None = Field(
+    state: Literal["saved", "lost", "record", "missing", "extra", "away"] | None = Field(
         description="lost: the file is gone from the capture; record: its content is in a WARC "
         "file and is taken from there; missing: it was not saved; extra: the package has it and "
-        "its manifest does not. None for a folder, unless it was not read."
+        "its manifest does not; away: it did not change since the capture that has it, and that "
+        "one is not in the storage. None for a folder, unless it was not read."
+    )
+    held_by: str | None = Field(
+        default=None,
+        description="The earlier capture that has the content of a file that did not change since; "
+        "None: it is in this one.",
     )
     reason: str | None
     differs: bool = Field(description="The checksum is not the one that the source gave.")
@@ -937,6 +955,11 @@ class FileContent(Document):
     rows: list[list[str]]
 
 
+class FilesAway(Document):
+    capture_id: str
+    files: int
+
+
 class FilesAbout(Document):
     start: str | None = Field(description="The only folder or file at the top, if there is one.")
     folders: int
@@ -944,6 +967,12 @@ class FilesAbout(Document):
     saved: int
     bytes: int
     differ: int = Field(description="Files whose checksum is not the one of the source.")
+    unchanged: int = Field(
+        default=0, description="Files that an earlier capture has, because they did not change."
+    )
+    away: list[FilesAway] = Field(
+        default=[], description="How many of them are in captures that are not in the storage."
+    )
     types: dict[FileType, int] = Field(description="How many files of each type there are.")
 
 
@@ -1362,6 +1391,11 @@ class ProjectCreated(Document):
 class RunRequest(Body):
     fresh: bool = Field(
         default=False, description="Start again instead of going on with an interrupted capture."
+    )
+    incremental: bool = Field(
+        default=False,
+        description="Save only what is new or changed since the last capture, for a strategy with "
+        "the capability incremental. Such a capture needs the ones before it (FR-VER-02).",
     )
 
 

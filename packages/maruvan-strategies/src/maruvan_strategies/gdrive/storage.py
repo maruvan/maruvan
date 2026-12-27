@@ -31,7 +31,7 @@ import posixpath
 import re
 import sqlite3
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -39,6 +39,7 @@ from urllib.parse import urlencode, urlsplit
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator, model_validator
 
+from maruvan_core.checked import SAME
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import API_KEY, parse_ref
 from maruvan_core.errors import AccessDenied, QuotaExceeded, Unavailable, UsageError
@@ -62,8 +63,9 @@ from maruvan_core.warc import mask_headers, mask_url
 from ..file_http import filename_from, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import GDRIVE_FORMATS, extra_schema
-from ..listed import NOTES_UNREAD, area, present
+from ..listed import NOTES_UNREAD, area, present, same
 from ..saved_files import SavedBody
+from ..unchanged import Unchanged
 from . import links
 from .entities import (
     Child,
@@ -76,9 +78,13 @@ from .entities import (
     children_of_page,
     disposition_name,
     document_entities,
+    export_id,
+    export_url,
     file_entity,
     folder_entity,
     join_errors,
+    listed_mark,
+    saved_mark,
     unsaved_entity,
 )
 from .links import (
@@ -123,6 +129,10 @@ RETRYABLE = ("quota_exceeded",)
 WEB_LISTING_NOTE = (
     "the folder list comes from a web page of Google Drive, not from an API; it has no sizes "
     "or checksums and Google may change it. An API key (mode api_key) gives complete listings"
+)
+WEB_VERSIONS_NOTE = (
+    "a folder list of the web does not tell whether a file changed: every file is downloaded "
+    "again. With an API key (mode api_key) an incremental capture leaves out what is the same"
 )
 WEB_LISTING_WHOLE = 100
 """Entries of a web list that may be all of them. Google says nothing of a limit, and lists of
@@ -511,7 +521,9 @@ class CloudGdrivePublic:
         ),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"cloud.gdrive"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"incremental", "resumable", "warc_output"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
@@ -618,8 +630,9 @@ class CloudGdrivePublic:
         ctx.start_warc("api", prefix="gdrive")
         state = DriveState(package.tmp / "gdrive.sqlite")
         try:
-            crawl = DriveCrawl(ctx, opts, link, state, package, key)
-            return await crawl.run()
+            with Unchanged(ctx, saved_mark) as unchanged:
+                crawl = DriveCrawl(ctx, opts, link, state, package, key, unchanged)
+                return await crawl.run()
         finally:
             state.close()
 
@@ -957,8 +970,10 @@ class DriveCrawl:
         state: DriveState,
         package: PackageWriter,
         key: str | None,
+        unchanged: Unchanged,
     ) -> None:
         self.ctx = ctx
+        self.unchanged = unchanged
         self.opts = opts
         self.link = link
         self.state = state
@@ -982,7 +997,9 @@ class DriveCrawl:
             self.state.set_meta("start", start.gkind)
             self.state.set_meta(NOTES_UNREAD, "1")
             name = safe_filename(start.name.replace("/", "_")) if start.name else ""
-            self.state.add(start, "" if start.kind == "folder" else name, 0, None)
+            rel = "" if start.kind == "folder" else name
+            held = self._held(start, rel)
+            self.state.add(start, rel, 0, None, state=SAME if held else "queued", reason=held)
             self.tally = self.state.counts()
             self.ctx.events.emit(
                 "log",
@@ -991,6 +1008,8 @@ class DriveCrawl:
             )
             if self.mode == "web":
                 self.ctx.events.emit("log", level="info", message=WEB_LISTING_NOTE)
+                if self.ctx.previous.incremental:
+                    self.ctx.events.emit("log", level="info", message=WEB_VERSIONS_NOTE)
         else:
             if saved_mode != self.mode:
                 raise UsageError(
@@ -1109,7 +1128,7 @@ class DriveCrawl:
             return 0
         name = safe_filename((child.name or child.drive_id).replace("/", "_"))
         rel = posixpath.join(folder.rel, name) if folder.rel else name
-        reason = None
+        reason, held = None, None
         if child.kind == "folder":
             if self._excluded(rel):
                 reason = "exclude"
@@ -1117,14 +1136,24 @@ class DriveCrawl:
                 reason = "max_depth"
         else:
             reason = self._file_reason(child, rel)
-        state = "skipped" if reason else "queued"
+            held = self._held(child, rel) if reason is None else None
+        state = SAME if held else "skipped" if reason else "queued"
         self.state.pass_shortcut(child)
         if not self.state.add(
-            child, rel, folder.depth + 1, folder.entity_id, listing, state=state, reason=reason
+            *(child, rel, folder.depth + 1, folder.entity_id, listing),
+            state=state,
+            reason=held or reason,
         ):
             return 0  # seen already: a second parent or a shortcut to a known item
         self.tally[(child.kind, state)] += 1
-        return 0 if reason else 1
+        return 1 if state == "queued" else 0
+
+    def _held(self, child: Child, rel: str) -> str | None:
+        """The earlier capture that has this very version of a file."""
+        if child.kind != "file" or self.opts.metadata_only:
+            return None
+        mark = listed_mark(child, rel, self.opts.formats_for(child.gkind))
+        return self.unchanged.capture_of(child.drive_id, mark)
 
     def _excluded(self, rel: str) -> bool:
         return any(fnmatch.fnmatchcase(rel, pattern) for pattern in self.opts.exclude)
@@ -1515,6 +1544,9 @@ class DriveCrawl:
             if state == "queued":
                 folder = folders.get(item.parent_entity)
                 lines.append(present(item.kind, item.drive_id, reason or stop or state, folder))
+            if state == SAME:
+                parent = folders.get(item.parent_entity)
+                lines += self._unchanged(item, str(reason), ("folder", parent) if parent else None)
             if item.kind == "folder":
                 folders[item.entity_id] = item.drive_id
                 entries = saved[0]["extra"]["entries"] if saved else 0
@@ -1529,6 +1561,18 @@ class DriveCrawl:
             and not self.tally[("folder", "queued")]
         )
         return lines, area(self.state.start()[0].drive_id, unread) if listed else []
+
+    def _unchanged(
+        self, item: Item, capture: str, parent: tuple[str, str] | None
+    ) -> Iterator[dict[str, Any]]:
+        """The lines about a file that did not change; a document has one for each format."""
+        dates: dict[str, Any] = {"created_at": item.created, "edited_at": item.modified}
+        name = item.name or item.drive_id
+        about = {"title": name, "url": item.url, "size": item.size, **dates}
+        yield same("file", item.drive_id, capture, parent, **about)
+        for fmt in self.opts.formats_for(item.gkind)[1:]:
+            about = {"title": f"{name}.{fmt}", "url": export_url(item, fmt), **dates}
+            yield same("file", export_id(item, fmt), capture, ("file", item.drive_id), **about)
 
     def _output(self, stop: str | None) -> RunOutput:
         counts = self.state.counts()
@@ -1592,6 +1636,8 @@ class DriveCrawl:
             coverage=coverage,
             status="partial" if stop or retryable else "complete",
             checked=checked,
+            parent_capture_id=self.ctx.previous.parent,
+            mode=self.ctx.previous.mode,
         )
         if stop:
             output.message = (

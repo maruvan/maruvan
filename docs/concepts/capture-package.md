@@ -50,7 +50,7 @@ records:
   external tools that ran, with their versions;
 - `started_at`, `finished_at` and `status`;
 - `mode` (since 0.5): `full`, or `incremental` when what did not change since
-  `parent_capture_id` is not in the capture;
+  `parent_capture_id` is not in the capture (see [incremental captures](#incremental-captures));
 - `stats` (requests, bytes, entities) and `coverage` (what was saved completely, why a
   capture stopped early and, since 0.5, [what was checked](#what-a-capture-checked));
 - the environment: OS, whether a proxy was used, User-Agent, `robots.txt` policy (`n/a`
@@ -142,8 +142,8 @@ folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 
 - `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
   answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did
-  not change, `present`: it is there but was not saved, `gone`: the source says it does not
-  exist), `reason` and, where the `native_id` does not tell it, the `parent` of the object: its
+  not change since the earlier `capture` that has its content, `present`: it is there but was not
+  saved, `gone`: the source says it does not exist), `reason` and, where the `native_id` does not tell it, the `parent` of the object: its
   folder, or the page of an attachment; see the
   [`checked` schema](../../schemas/src/maruvan_schemas/json/checked-1.0.schema.json);
 - `coverage.checked` in `maruvan.json` has the areas that were looked through as a whole: a
@@ -169,6 +169,30 @@ folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 These are observations. The package does not say that an object is new, changed or deleted:
 Maruvan finds it by comparing the captures of a project and keeps it in the
 [history of the project](../reference/storage-and-environment.md#history-of-a-project).
+
+### Incremental captures
+
+Since 0.5 a capture can leave out what did not change (`maruvan run --incremental`, FR-VER-02). It is a
+package of its own with its own checksums, and it has:
+
+- `mode: incremental` and `parent_capture_id`, the capture before it, in `maruvan.json`; the parent
+  may be incremental too, and the captures back to the nearest full one are its *chain*;
+- the files and entities that are new or changed, and the answers of the source of this run;
+- a line `same` in `checked.jsonl.gz` for everything that did not change, with `capture`, the id of the
+  capture that has the content, and the `title`, `url`, `size` and dates;
+- `unchanged` in `stats` of the manifest: how many there are, by kind.
+
+```json
+{"kind": "file", "native_id": "ftp://ftp.example.org/pub/a.txt", "state": "same", "capture": "cap_01JDX0A1B2C3D4E5F6G7H8J9KM", "title": "a.txt", "size": 5}
+```
+
+Maruvan reads the chain together: the viewers show everything that the source had, and say which files
+an earlier capture has. When a capture of the chain is not here, its files are listed without their
+content, and the rest works. No package is changed for this: when the capture comes back, its files are
+there again.
+
+A full capture never needs another one. Export the whole chain, not only its last capture, when you give
+an incremental capture to somebody: `maruvan export` names the others.
 
 ## Schemas of the data
 

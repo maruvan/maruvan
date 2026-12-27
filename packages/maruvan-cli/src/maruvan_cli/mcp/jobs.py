@@ -92,6 +92,7 @@ class Job:
     collection: str = DEFAULT_COLLECTION
     fresh: bool = False
     policy: str | None = None
+    incremental: bool = False
     state: str = "queued"
     """``queued`` and ``running`` while this server handles it, then the state that the
     catalog gives the job at its end."""
@@ -209,10 +210,11 @@ class JobManager:
         collection: str = DEFAULT_COLLECTION,
         fresh: bool = False,
         policy: str | None = None,
+        incremental: bool = False,
     ) -> Job:
         """Take over the job ``job_id`` that this server queued (``RunRequest.queue_for``)
         and start it now if the shared limit allows, or as soon as it does."""
-        job = Job(job_id, project, path, plan_id, collection, fresh, policy)
+        job = Job(job_id, project, path, plan_id, collection, fresh, policy, incremental)
         self.jobs[job_id] = job
         await self._try_start(job)
         if self._supervisor is None or self._supervisor.done():
@@ -263,6 +265,8 @@ class JobManager:
             args.append("--fresh")
         if job.policy:
             args += ["--policy", job.policy]
+        if job.incremental:
+            args.append("--incremental")
         try:
             job.process = await _spawn(args, job.job_id, self.holder)
         except OSError as exc:

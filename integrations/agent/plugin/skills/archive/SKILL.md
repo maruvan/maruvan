@@ -53,7 +53,10 @@ Follow them in order. Do not skip the dry run, even when the user is in a hurry.
    or file count, `max_bytes`, a period. Exit code 6 means the project exists: ask before
    passing `replace=true`.
 4. **Dry run.** Call `run_project` with `project` and `dry_run=true`. Show the plan in plain
-   words: what will be saved, the estimate, the `limits`, where it goes, every warning.
+   words: what will be saved, the estimate, the `limits`, where it goes, every warning. For a
+   folder that is saved already and that the user wants to update, add `incremental=true` here
+   and in the next step: only what is new or changed is downloaded. The strategy needs the
+   capability `incremental` (see `describe`).
 5. **Start.** Call `run_project` with the same `project` and the `plan_id`. The server asks
    the user itself whether to start; that answer is theirs, not yours. If they decline
    (exit code 2), nothing was downloaded: ask what to change. When the client cannot show

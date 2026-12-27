@@ -89,4 +89,19 @@ def file_entity(
     )
 
 
-__all__ = ["PLATFORM", "file_entity", "folder_entity", "printable"]
+def listed_mark(listed: Entry) -> list[Any] | None:
+    """What a listing says of the version of a file; ``None`` when it cannot tell."""
+    when = listed.modified or listed.listed_date
+    return [listed.size, when] if listed.size is not None and when else None
+
+
+def saved_mark(entity: dict[str, Any]) -> list[Any] | None:
+    """The same of a saved file. One that had another size than the listing said was changed
+    while it was downloaded."""
+    extra = entity.get("extra") or {}
+    size, when = extra.get("listed_size"), entity.get("created_at") or extra.get("listed_date")
+    saved = (entity.get("file") or {}).get("size", size)
+    return [size, when] if size is not None and when and saved == size else None
+
+
+__all__ = ["PLATFORM", "file_entity", "folder_entity", "listed_mark", "printable", "saved_mark"]

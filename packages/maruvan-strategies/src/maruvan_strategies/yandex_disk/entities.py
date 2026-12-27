@@ -7,6 +7,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from maruvan_core.checked import SAME
+
 from ..saved_files import Owner, SavedBody, entity
 from .api import item_url
 from .listing import Entry, Listing
@@ -35,6 +37,26 @@ def checksum_match(
     return expected, all(digests[a] == v for a, v in expected.items())
 
 
+def listed_mark(entry: Entry) -> list[Any] | None:
+    """What the API says of the version of a file. The path is in it, because the address of a
+    file is its number, which it keeps when it is moved."""
+    digest, size = entry.item.get("sha256") or entry.item.get("md5"), entry.item.get("size")
+    return [entry.path, str(digest).lower(), size] if digest and size is not None else None
+
+
+def saved_mark(entity: dict[str, Any]) -> list[Any] | None:
+    """The same of a saved file; ``None`` when it is not what the API listed."""
+    extra, file = entity.get("extra") or {}, entity.get("file")
+    digest, size = extra.get("api_sha256") or extra.get("api_md5"), extra.get("api_size")
+    if not file or not digest or size is None or file.get("checksum_match") is False:
+        return None
+    if file.get("size") != size or file.get("sha256") != (
+        str(extra.get("api_sha256") or file.get("sha256")).lower()
+    ):
+        return None
+    return [extra.get("path"), str(digest).lower(), size]
+
+
 def metadata_file(data: Path, listing: Listing, folder_path: str | None) -> str | None:
     """``data/raw/ydiskarc/<folder>/_metadata.json`` that describes a folder, if written."""
     path = data / RAW_TOOL_DIR
@@ -47,10 +69,13 @@ def metadata_file(data: Path, listing: Listing, folder_path: str | None) -> str 
 def entities(
     owner: Owner, data: Path, listing: Listing, saved: dict[str, dict[str, Any]]
 ) -> Iterator[dict[str, Any]]:
-    """Everything the API listed; ``saved`` has the outcome of the download by path, and
-    ``data`` is the payload folder of the package."""
+    """Everything the API listed, without the files that an earlier capture has (``same``);
+    ``saved`` has the outcome of the download by path, and ``data`` is the payload folder of
+    the package."""
     ids = {entry.path: entry.entity_id for entry in listing.entries}
     for entry in listing.entries:
+        if saved.get(entry.path, {}).get("state") == SAME:
+            continue
         native = native_id(listing.link, entry)
         version = hashlib.sha256(f"{native} {entry.item.get('modified') or ''}".encode())
         extra: dict[str, Any] = {"path": entry.path}
@@ -112,6 +137,8 @@ __all__ = [
     "RAW_TOOL_DIR",
     "checksum_match",
     "entities",
+    "listed_mark",
     "metadata_file",
     "native_id",
+    "saved_mark",
 ]

@@ -51,10 +51,11 @@ from maruvan_core.warc import WarcRecorder
 from ..file_http import safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
-from ..listed import NOTES_UNREAD, PARTLY_READ, area, present
+from ..listed import NOTES_UNREAD, PARTLY_READ, area, present, same
 from ..saved_files import SavedBody, numbered_names
+from ..unchanged import Unchanged
 from .client import FtpTarget, RecordingFtp, reply_code
-from .entities import file_entity, folder_entity, printable
+from .entities import file_entity, folder_entity, listed_mark, printable, saved_mark
 from .listing import Entry, mlsd_folder_unique, parse_listing
 
 DEFAULT_RPS = 2.0
@@ -354,9 +355,17 @@ class FtpState:
         """``(path, kind, state, reason)`` of everything that a listing named and that was not
         saved, also what is still in the queue."""
         rows = self.db.execute(
-            "SELECT path, kind, state, reason FROM items WHERE state != 'done' ORDER BY id"
+            "SELECT path, kind, state, reason FROM items WHERE state NOT IN ('done', 'same') "
+            "ORDER BY id"
         )
         return [(self._text(path), kind, state, reason) for path, kind, state, reason in rows]
+
+    def unchanged(self) -> list[tuple[str, int, str | None, str]]:
+        """``(path, size, modified, capture)`` of the files that an earlier capture has."""
+        rows = self.db.execute(
+            "SELECT path, size, modified, reason FROM items WHERE state = 'same' ORDER BY id"
+        )
+        return [(self._text(path), *found) for path, *found in rows]
 
     def partly_read(self) -> list[str]:
         """Folders whose listing did not show all that they have."""
@@ -401,7 +410,9 @@ class StorageFtp:
         "en": ("Anonymous login only: FTP accounts are not supported",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"ftp"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"incremental", "resumable", "warc_output"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
@@ -493,8 +504,9 @@ class StorageFtp:
         state = FtpState(package.tmp / "ftp.sqlite", opts.encoding)
         session = FtpSession(ctx, opts, target)
         try:
-            crawl = FtpCrawl(ctx, opts, session, state, package, recorder)
-            return await crawl.run()
+            with Unchanged(ctx, saved_mark) as unchanged:
+                crawl = FtpCrawl(ctx, opts, session, state, package, recorder, unchanged)
+                return await crawl.run()
         finally:
             await session.close()
             state.close()
@@ -658,8 +670,10 @@ class FtpCrawl:
         state: FtpState,
         package: PackageWriter,
         recorder: WarcRecorder,
+        unchanged: Unchanged,
     ) -> None:
         self.ctx = ctx
+        self.unchanged = unchanged
         self.opts = opts
         self.session = session
         self.target = session.target
@@ -825,7 +839,7 @@ class FtpCrawl:
         rel = posixpath.join(folder.rel, entry.name) if folder.rel else entry.name
         depth = folder.depth + 1
         parent = folder.entity_id
-        reason = None
+        reason, held = None, None
         if entry.kind == "dir":
             if self._excluded(rel):
                 reason = "exclude"
@@ -835,16 +849,20 @@ class FtpCrawl:
                 reason = "loop"
         elif entry.kind == "file":
             reason = self._file_reason(rel, entry.size)
+            if reason is None:
+                held = self.unchanged.capture_of(self.target.url(path), listed_mark(entry))
         elif entry.kind == "link":
             reason = "symlink"
         else:
             reason = "not_a_file"
         kind = "dir" if entry.kind == "dir" else "file"
-        state = "skipped" if reason else "queued"
-        if not self.state.add(path, rel, kind, depth, parent, entry, state=state, reason=reason):
+        state = "same" if held else "skipped" if reason else "queued"
+        if not self.state.add(
+            path, rel, kind, depth, parent, entry, state=state, reason=held or reason
+        ):
             return 0
         self.tally[(kind, state)] += 1
-        return 0 if reason else 1
+        return 1 if state == "queued" else 0
 
     def _excluded(self, rel: str) -> bool:
         return any(fnmatch.fnmatchcase(rel, pattern) for pattern in self.opts.exclude)
@@ -1013,6 +1031,18 @@ class FtpCrawl:
                 lines.append(present("file", self.target.url(path), why))
             if kind == "dir" or reason in ("symlink", "not_a_file"):  # these may be folders too
                 unread.append(self._folder_url(path))
+        for path, size, modified, capture in self.state.unchanged():
+            url = self.target.url(path)
+            folder = self._folder_url(posixpath.dirname(path))
+            lines.append(
+                same(
+                    *("file", url, capture, ("folder", folder)),
+                    title=printable(posixpath.basename(path), self.opts.encoding),
+                    url=url,
+                    size=size,
+                    created_at=modified,
+                )
+            )
         listed = (
             self.state.meta("start") == "folder"
             and self.state.meta(NOTES_UNREAD) is not None
@@ -1061,6 +1091,8 @@ class FtpCrawl:
             coverage=coverage,
             status="partial" if partial else "complete",
             checked=checked,
+            parent_capture_id=self.ctx.previous.parent,
+            mode=self.ctx.previous.mode,
         )
         messages = []
         if stop:

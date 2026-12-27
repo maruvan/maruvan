@@ -484,6 +484,10 @@ thead th {
 tbody th {
   font-weight: 500;
 }
+td .under {
+  display: block;
+  margin-top: 0.25rem;
+}
 tbody th .muted {
   font-size: 0.85rem;
   font-weight: 400;

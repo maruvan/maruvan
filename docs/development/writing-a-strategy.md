@@ -90,7 +90,7 @@ class FileHttp:
 | `title`, `description` | Human texts in Russian (`ru`) and English (`en`). The English ones go into the [strategy reference](../reference/strategies.md), the Russian ones into [its translation](../ru/reference/strategies.md) |
 | `pros`, `cons` | Optional: what always speaks for and against the strategy, as lists by language: `{"ru": ("…",), "en": ("…",)}`, with the same texts in the same order (FR-STR-15). The choice card, `detect`, `describe` and the strategy reference show them. Built-in strategies need both languages (`tests/test_strategy_ranking.py`) |
 | `resource_types` | Resource types the strategy can save. A type also covers its subtypes: `website` applies to `website.wordpress` |
-| `capabilities` | A subset of `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Declare only what the strategy really does: `resumable` changes how the runner treats an interrupted capture |
+| `capabilities` | A subset of `Capability`: `resumable`, `incremental`, `warc_output`, `evidence_mode`, `needs_auth`, `needs_browser`, `needs_docker`. Declare only what the strategy really does: `resumable` changes how the runner treats an interrupted capture, and `incremental` promises that a run with `ctx.previous.incremental` saves nothing again that did not change, see [below](#an-incremental-capture) |
 | `experimental` | `True` when options or output may still change |
 | `requires` | Hard dependencies: `browser` (Playwright and a browser, as in `web.page.browser`) or `tool:NAME` (an external tool). Without a required tool the strategy is shown as unavailable in `describe` and `maruvan run` refuses it with exit code 4 |
 | `optional_requires` | Optional, not part of the `Strategy` protocol: tools used when they are installed, such as `("tool:readpst",)` of `import.mail` |
@@ -227,7 +227,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `network` | The project's `network` section, for settings such as `per_host_rps` and `robots_policy` |
 | `pace(url, interval)` | Wait for the turn of the host of `url` before a request: at most one request every `interval` seconds (`1 / per_host_rps`, or a `Crawl-delay`) to that host from all of Maruvan on the computer, shared with other captures and processes through `pacer` (FR-NET-15) |
 | `disk_guard` | Pauses the job while the disk of the package is below its reserve (FR-JOB-09). Requests of `http` and external tools wait on it already; a strategy that writes much without them, such as an import, can `await ctx.disk_guard.wait()` between files |
-| `previous` | What the captures before this one saw: `previous.known()` gives `(kind, native_id)` of what may still be there; see [below](#what-a-strategy-checked). Empty in a dry run and for a capture outside a storage |
+| `previous` | What the captures before this one saw: `previous.known()` gives `(kind, native_id)` of what may still be there, see [below](#what-a-strategy-checked); `previous.incremental` and `previous.saved(kinds)` are for an [incremental capture](#an-incremental-capture). Empty in a dry run and for a capture outside a storage |
 | `project_dir` | Folder of the project file: resolve relative paths in options against it |
 | `project_id`, `capture_id` | Ids for entities and `raw_ref` |
 
@@ -286,8 +286,8 @@ return RunOutput(
 ```
 
 - Give a line of `checked` for every object that the source named and you did not save:
-  `present` when it is there, `same` when the source confirmed that it did not change, `gone`
-  when the source answered that it does not exist (`404`, `410`). An answer that proves nothing,
+  `present` when it is there, `same` when the source confirmed that it did not change since an earlier
+  capture (named in `capture`), `gone` when the source answered that it does not exist (`404`, `410`). An answer that proves nothing,
   such as `403`, `500` or a timeout, gets no line.
 - Name an area in `coverage["checked"]` only when you read it to its end. A known object of
   these kinds that is neither among the entities nor in `checked` counts as deleted. List the
@@ -311,6 +311,43 @@ return RunOutput(
   known and was not saved. Set it to `None` when some of that has no line; the lines still count.
 - `checked` may be a generator. When a line or an area is wrong, the run warns and the capture
   shows no deletions.
+
+### An incremental capture
+
+With `maruvan run --incremental` a strategy that declares the capability `incremental` does not save again
+what earlier captures have (FR-VER-02, FR-VER-08). The runner finds those captures and checks that they are
+whole; when they are not, `ctx.previous.incremental` is `False` and the capture is full.
+
+```python
+earlier = {}
+for capture_id, entity, whole in ctx.previous.saved(("file",)):  # the newest version first
+    earlier.setdefault(entity["native_id"], (capture_id, entity, whole))
+...
+if whole and entity["extra"]["etag"] == listed.etag:
+    checked.append(
+        {"kind": "file", "native_id": native_id, "state": "same", "capture": capture_id,
+         "title": listed.name, "size": listed.size}
+    )
+...
+return RunOutput(
+    entities=entities,
+    checked=checked,
+    parent_capture_id=ctx.previous.parent,
+    mode=ctx.previous.mode,
+)
+```
+
+- Compare only with the newest version of an object, and only when its content is `whole`: what is
+  missing, damaged or cut short has to be saved again.
+- Compare what proves the version: a checksum, an ETag, or the size with the time of the change. What the
+  source does not say is not the same. Put the path in when the `native_id` stays after a move.
+- A line `same` needs `capture`. `title`, `url`, `size`, `created_at` and `edited_at` say what the source
+  gives now; they let people read the capture when the earlier one is not here.
+- Folders and other objects without content are saved in every capture.
+- Keep the versions on the disk when there may be many: the file strategies share `Unchanged` of
+  `maruvan_strategies/unchanged.py`, which does this and survives a resume.
+- A strategy with an option `incremental` of its own, as `telegram.channel.mtproto`, decides by that option;
+  the runner does not ask it for an incremental capture.
 
 ## A normalizer
 

@@ -9,6 +9,9 @@ for good: Maruvan never empties the trash by itself. Items kept longer than
 
 A move holds the lock of the project, so a capture that runs is not deleted under it, and
 the catalog follows each move; the search index drops and finds captures by itself.
+
+Incremental captures have the content of what did not change only in the captures before them.
+Such a one goes into the trash together with those that need it, or not at all (FR-VER-08).
 """
 
 from __future__ import annotations
@@ -18,10 +21,12 @@ import datetime as dt
 import json
 import os
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .chain import dependents_of, named
 from .errors import ConflictError, MaruvanError, UsageError
 from .export import MANIFEST
 from .ids import CAPTURE_ID
@@ -84,25 +89,62 @@ class TrashItem:
         }
 
 
+class CaptureNeeded(ConflictError):
+    """Other captures have a part of their content in the one to delete (FR-VER-08)."""
+
+    def __init__(self, given: Sequence[Path], dependents: Sequence[Path]) -> None:
+        self.dependents = list(dependents)
+        many = len(dependents) > 1
+        super().__init__(
+            f"{len(dependents)} incremental capture{'s' if many else ''} cannot be read as a whole "
+            f"without {named(given)}: {named(dependents)}. Nothing was deleted; delete "
+            f"{'them' if many else 'it'} too, or keep all of them"
+        )
+
+
 def trash_capture(storage: Storage, capture_dir: Path, *, locked: bool = False) -> TrashItem:
     """Move a capture of the storage, finished or interrupted, into the trash; ``locked``
     when the caller holds the lock of the project already (a run that discards)."""
-    capture_dir = capture_dir.resolve()
-    project_dir = _project_of(storage, capture_dir)
+    return trash_captures(storage, [capture_dir], locked=locked)[0]
+
+
+def trash_captures(
+    storage: Storage,
+    captures: Sequence[Path],
+    *,
+    with_dependents: bool = False,
+    locked: bool = False,
+) -> list[TrashItem]:
+    """Move captures of one project into the trash, all or none of them.
+
+    :class:`CaptureNeeded` when incremental captures that are not among them stand on them;
+    ``with_dependents`` moves those too. What stands on others goes first, so that a move that
+    fails in the middle leaves only captures that can be read."""
+    captures = [capture.resolve() for capture in captures]
+    project_dir = _project_of(storage, captures[0])
+    if any(_project_of(storage, capture) != project_dir for capture in captures):
+        raise UsageError("the captures belong to different projects")
     with contextlib.nullcontext() if locked else Storage.lock(project_dir):
-        if not capture_dir.is_dir():
-            raise UsageError(f"{capture_dir} is not there any more")
+        for capture in captures:
+            if not capture.is_dir():
+                raise UsageError(f"{capture} is not there any more")
+        dependents = dependents_of(project_dir / "captures", captures)
+        if dependents and not with_dependents:
+            raise CaptureNeeded(captures, dependents)
         project_id, project_name, collection = _project_info(project_dir)
-        return _move(
-            storage,
-            capture_dir,
-            kind="capture",
-            item_id=_capture_id(capture_dir),
-            project_id=project_id,
-            project_name=project_name,
-            collection=collection,
-            capture_id=_capture_id(capture_dir),
-        )
+        return [
+            _move(
+                storage,
+                capture,
+                kind="capture",
+                item_id=_capture_id(capture),
+                project_id=project_id,
+                project_name=project_name,
+                collection=collection,
+                capture_id=_capture_id(capture),
+            )
+            for capture in sorted({*captures, *dependents}, reverse=True)
+        ]
 
 
 def partial_captures(project_dir: Path) -> list[Path]:

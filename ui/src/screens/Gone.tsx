@@ -2,6 +2,7 @@ import { useObjects, useReadAgain, useStateCounts } from "../api/queries.ts";
 import type { StateItem } from "../api/schema.ts";
 import { Badge, Button, Loading, Problem } from "../components/basic.tsx";
 import { LOOKS } from "../components/differences.tsx";
+import { ToVersion } from "../components/versions.tsx";
 import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, onlyQuery, useAddress, withQuery } from "../router.tsx";
@@ -100,13 +101,7 @@ function Item({ item }: { item: StateItem }) {
             ? t("versions.gone", { date: day(localDay(gone)) })
             : named("change", state === "there" ? "seen" : state)}
         </Badge>{" "}
-        {version ? (
-          <Link href={onlyQuery({ capture: version.capture_id, item: version.entity_id })}>
-            {title}
-          </Link>
-        ) : (
-          title
-        )}
+        {version ? <ToVersion version={version}>{title}</ToVersion> : title}
       </h3>
       <p className="muted facts">
         {title !== kind && <span>{kind}</span>}
@@ -117,6 +112,9 @@ function Item({ item }: { item: StateItem }) {
         )}
         {where !== title && <span className="address">{where}</span>}
         {!version && <span>{t("gone.unsaved")}</span>}
+        {version && !version.available && (
+          <span>{t("versions.away", { capture: version.capture_id })}</span>
+        )}
       </p>
     </li>
   );

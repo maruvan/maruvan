@@ -51,6 +51,7 @@ from typing import Any, Literal, NamedTuple, get_args
 
 import platformdirs
 
+from .chain import absent_id, chain_of, held_by, parent_folder
 from .doctext import (
     READER,
     DocumentText,
@@ -1113,6 +1114,15 @@ class SearchIndex:
         ).fetchone()
         return None if row is None else str(row[0])
 
+    def key_of(self, entity_id: str) -> tuple[str, str] | None:
+        """``kind`` and ``native_id`` of an entity of any capture."""
+        row = self.db.execute(
+            "SELECT d.kind, d.native_id FROM occurrences o JOIN docs d ON d.id = o.doc "
+            "WHERE o.entity_id = ? LIMIT 1",
+            (entity_id,),
+        ).fetchone()
+        return None if row is None else (str(row[0]), str(row[1]))
+
     def state(self, scope: str = "collections/") -> str:
         """A short token that changes whenever a capture of ``scope`` (see :meth:`scope`) is
         added to the index or dropped, and when the index is rebuilt: the tables made again
@@ -1826,7 +1836,10 @@ def matching_entities(storage: Storage, capture: Path, query: Query) -> list[str
                 "the search index is taking in other captures, and this one is not in it yet; "
                 "search again in a moment"
             )
-        return index.entities_of(rel, query)
+        found = index.entities_of(rel, query)
+        for one in chain_of(capture).members[1:]:  # which have what did not change
+            found += index.entities_of(one.folder.relative_to(storage.root).as_posix(), query)
+        return found
 
     return _using_index(storage, work)
 
@@ -1848,12 +1861,33 @@ def entity_summary(storage: Storage, capture: Path, entity_id: str) -> dict[str,
     return None
 
 
-def entity_twin(storage: Storage, capture: Path, entity_id: str) -> str | None:
+def entity_twin(
+    storage: Storage, capture: Path, entity_id: str
+) -> tuple[str, dict[str, Any]] | None:
     """The entity of a finished capture that is the same page, message or file as this entity of
-    another capture of the project. None when the capture has none, or when the index does not
-    have both captures yet."""
-    rel = capture.relative_to(storage.root).as_posix()
-    return _using_index(storage, lambda index: index.twin(rel, entity_id))
+    another capture of the project, and its ``kind`` and ``url``. None when the capture has none,
+    or when the index does not have both captures yet.
+
+    An incremental capture shows what did not change as the entity of the capture that has it."""
+
+    def there(folder: Path) -> tuple[str, dict[str, Any]] | None:
+        rel = folder.relative_to(storage.root).as_posix()
+
+        def work(index: SearchIndex) -> tuple[str, dict[str, Any]] | None:
+            found = index.twin(rel, entity_id)
+            return None if found is None else (found, index.summary(rel, found) or {})
+
+        return _using_index(storage, work)
+
+    if (found := there(capture)) is not None:
+        return found
+    key = _using_index(storage, lambda index: index.key_of(entity_id))
+    if key is None or (holder := held_by(capture, *key)) is None:
+        return None
+    folder = parent_folder(capture.parent, holder)
+    if folder is None:
+        return absent_id(capture, *key), {"kind": key[0], "url": None}
+    return there(folder)
 
 
 def reindex(storage: Storage, *, progress: Progress | None = None) -> dict[str, Any]:

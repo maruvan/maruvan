@@ -18,6 +18,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,8 @@ class PublicResource:
     """Folders that the API answers Maruvan about with an error, and ydiskarc not."""
     hidden: dict[str, int] = field(default_factory=dict)
     """Folder to a number of items that the API counts there and does not list."""
+    dates: dict[str, datetime] = field(default_factory=dict)
+    """Path of a file to the time of its last change."""
     revision: int = 1714557600000000
 
 
@@ -145,7 +148,7 @@ class _Handler(BaseHTTPRequestHandler):
             "name": name,
             "path": path,
             "created": CREATED,
-            "modified": MODIFIED,
+            "modified": resource.dates[path].isoformat() if path in resource.dates else MODIFIED,
             "resource_id": _resource_id(link, path),
             "revision": resource.revision,
         }

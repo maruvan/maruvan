@@ -99,4 +99,28 @@ def file_entity(
     )
 
 
-__all__ = ["PLATFORM", "checksum_match", "file_entity", "folder_entity", "folder_url"]
+def listed_mark(listed: ObjectInfo) -> list[Any] | None:
+    """What the listing says of the version of an object. Without an ETag it cannot tell."""
+    return [listed.etag, listed.size] if listed.etag and listed.size is not None else None
+
+
+def saved_mark(entity: dict[str, Any]) -> list[Any] | None:
+    """The same of a saved object; ``None`` when it changed after the listing or is damaged."""
+    extra, file = entity.get("extra") or {}, entity.get("file") or {}
+    etag, size = extra.get("etag"), extra.get("listed_size")
+    if not etag or size is None or extra.get("changed_since_listing"):
+        return None
+    if file.get("checksum_match") is False or file.get("size", size) != size:
+        return None
+    return [etag, size]
+
+
+__all__ = [
+    "PLATFORM",
+    "checksum_match",
+    "file_entity",
+    "folder_entity",
+    "folder_url",
+    "listed_mark",
+    "saved_mark",
+]

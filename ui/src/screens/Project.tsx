@@ -113,7 +113,7 @@ export function Project({ id }: { id: string }) {
             content: capture ? (
               <>
                 <ChooseCapture captures={captures} capture={capture} />
-                <Details key={capture.capture_id} id={capture.capture_id} />
+                <Details key={capture.capture_id} id={capture.capture_id} captures={captures} />
               </>
             ) : (
               empty
@@ -138,27 +138,40 @@ function Head({ project }: { project: ProjectDetail }) {
     size > 0 && bytes(size),
   ].filter(Boolean);
   const { job } = project;
+  const about = useId();
+  // an interrupted capture goes on as it was begun
+  const changesOnly =
+    job === null &&
+    project.unfinished === null &&
+    project.captures.length > 0 &&
+    strategy?.capabilities.includes("incremental");
+  const save = (incremental: boolean) =>
+    action.mutate(() =>
+      call("run_project", {
+        path: { project_id: project.project_id },
+        body: { fresh: false, incremental },
+      }),
+    );
   return (
     <header className="project">
       <div className="head">
         <Title tab={project.title}>{project.title}</Title>
         {job === null && (
-          <Button
-            kind="main"
-            disabled={action.isPending}
-            onClick={() =>
-              action.mutate(() =>
-                call("run_project", {
-                  path: { project_id: project.project_id },
-                  body: { fresh: false },
-                }),
-              )
-            }
-          >
+          <Button kind="main" disabled={action.isPending} onClick={() => save(false)}>
             {t("project.again")}
           </Button>
         )}
+        {changesOnly && (
+          <Button disabled={action.isPending} aria-describedby={about} onClick={() => save(true)}>
+            {t("project.again_changes")}
+          </Button>
+        )}
       </div>
+      {changesOnly && (
+        <p id={about} className="muted">
+          {t("project.again_changes_text")}
+        </p>
+      )}
       {project.description && <p>{project.description}</p>}
       <p className="muted">
         {project.url && (
@@ -323,6 +336,13 @@ function contentOf(stats: Record<string, unknown>, counted: (k: string, n: numbe
     .join(", ");
 }
 
+/** How much an incremental capture found as an earlier one has it, so it did not save it. */
+function unchangedIn({ mode, stats }: Capture, t: ReturnType<typeof useText>["t"]) {
+  if (mode !== "incremental") return null;
+  const unchanged = Object.values((stats.unchanged ?? {}) as Record<string, number>);
+  return t("project.unchanged", { count: unchanged.reduce((sum, one) => sum + one, 0) });
+}
+
 function Captures({ captures }: { captures: Capture[] }) {
   const { t, date, bytes, counted } = useText();
   return (
@@ -350,8 +370,15 @@ function Captures({ captures }: { captures: Capture[] }) {
               <th scope="row">{when}</th>
               <td>
                 <CaptureStatus status={capture.status} />
+                {capture.mode === "incremental" && (
+                  <span className="muted under">{t("project.only_changes")}</span>
+                )}
               </td>
-              <td>{contentOf(capture.stats, counted)}</td>
+              <td>
+                {[contentOf(capture.stats, counted), unchangedIn(capture, t)]
+                  .filter(Boolean)
+                  .join(", ")}
+              </td>
               <td data-label={t("project.column_changes")}>
                 <ChangesOf capture={capture} captures={captures} when={when} />
               </td>
@@ -411,7 +438,7 @@ function ChangesOf({
   );
 }
 
-function Details({ id }: { id: string }) {
+function Details({ id, captures }: { id: string; captures: Capture[] }) {
   const { t, date, bytes, duration, counted, language } = useText();
   const capture = useCapture(id);
   const strategies = useStrategies().data?.strategies;
@@ -421,6 +448,7 @@ function Details({ id }: { id: string }) {
   const strategy = about.manifest.strategy as { id: string; version: string };
   const title = strategies?.find((one) => one.id === strategy.id)?.title[language];
   const check = about.integrity;
+  const parent = captures.find((one) => one.capture_id === about.parent_capture_id);
   return (
     <div className="details">
       {about.personal_data.map((reason) => (
@@ -428,6 +456,9 @@ function Details({ id }: { id: string }) {
           {t(`capture.personal_${reason}`)}
         </p>
       ))}
+      {about.mode === "incremental" && !parent && about.parent_capture_id && (
+        <p className="note bad">{t("capture.parent_away", { capture: about.parent_capture_id })}</p>
+      )}
       <section>
         <h2>{t("capture.origin")}</h2>
         <Facts
@@ -442,7 +473,27 @@ function Details({ id }: { id: string }) {
                 about.finished_at &&
                 duration(secondsBetween(about.started_at, about.finished_at)),
             ],
-            [t("capture.content"), contentOf(about.stats, counted)],
+            [
+              t("capture.mode"),
+              about.mode === "incremental" ? (
+                <>
+                  {t("capture.mode_incremental")}{" "}
+                  {parent ? (
+                    <Link href={withQuery({ capture: parent.capture_id })}>
+                      {parent.finished_at ? date(parent.finished_at) : parent.capture_id}
+                    </Link>
+                  ) : (
+                    <code>{about.parent_capture_id}</code>
+                  )}
+                </>
+              ) : (
+                about.mode && t("capture.mode_full")
+              ),
+            ],
+            [
+              t("capture.content"),
+              [contentOf(about.stats, counted), unchangedIn(about, t)].filter(Boolean).join(", "),
+            ],
             [
               t("capture.size"),
               `${bytes(about.bytes)}, ${t("count.files", { count: about.files })}`,
