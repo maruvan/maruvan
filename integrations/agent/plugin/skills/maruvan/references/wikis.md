@@ -31,6 +31,14 @@ strategy; set them with `--set` or under `strategy.options`.
 Full history of a large wiki is big. When the estimate is large or unknown, write latest
 revisions only, or a namespace filter, into the project and name it in the plan.
 
+## Update a saved wiki
+
+`maruvan run NAME --incremental` asks every page for its version and saves only new and changed pages, each
+with its whole history, and files that are new or changed. `unchanged` in the `stats` of the manifest counts
+the rest; do not report them as missing. The capture needs the ones before it. Offer a full capture when the
+user wants to import the XML dump, which has only the pages of its own capture, or to find old versions that
+an administrator removed.
+
 ## Access
 
 These strategies read what an anonymous reader may read. If the API needs a login or the

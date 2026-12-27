@@ -246,12 +246,13 @@ def parse_revisions(html: str) -> list[dict[str, Any]]:
     """Revisions listed by ``do=revisions``: timestamp, summary, user.
 
     The current revision is marked ``current``: its checkbox has the value ``current``
-    (before 2022) or its link has no ``rev=`` (since "Igor"); the first is skipped.
+    (before 2022) or its link has no ``rev=`` (since "Igor"); the first is skipped. The menus of
+    some templates have links with the ``rev=`` of the current one too, so only the form counts.
     """
     form = html
     start = html.find("page__revisions")
     if start >= 0:
-        form = html[start:]
+        form = html[start:].partition("</form>")[0]
     revisions: dict[int, dict[str, Any]] = {}
     for attrs, item in _ITEM.findall(form):
         values = _REV_VALUE.findall(item) or _REV_LINK.findall(item)
@@ -290,6 +291,7 @@ def iso(stamp: int | None) -> str | None:
 class DokuWikiCapture(WikiCapture):
     platform: ClassVar[str] = "dokuwiki"
     text_format: ClassVar[str] = "dokuwiki"
+    page_options: ClassVar[tuple[str, ...]] = ("history", "max_revisions", "files")
 
     def __init__(
         self, ctx: JobContext, candidate: ResourceCandidate, opts: DokuWikiOptions
@@ -386,17 +388,32 @@ class DokuWikiCapture(WikiCapture):
         return [await self._page(item) for item in items]
 
     async def _page(self, item: PageItem) -> PageResult:
+        row = {
+            "key": item.key,
+            "title": item.info.get("label") or item.key.rsplit(":", 1)[-1],
+            "namespace": item.key.rsplit(":", 1)[0] if ":" in item.key else "",
+            "url": self.page_url(item.key),
+            "status": "ok",
+        }
+        old: list[dict[str, Any]] = []
+        if self.opts.history:
+            # before the text: an edit between the two makes the text newer than the time that is
+            # saved with it, and the next capture reads the page again
+            newest = await self._revision_list(item.key)
+            if same := self._dated_as_before(row, newest):
+                return same
+            old = await self._old_revisions(item.key, newest)
         current = await self.api.request(self.doku, {"id": item.key, "do": "export_raw"})
         if current.status == 404 or (current.status == 200 and not current.body):
-            row: dict[str, Any] = {"key": item.key, "title": item.title, "status": "missing"}
+            row = {"key": item.key, "title": item.title, "status": "missing"}
             return PageResult(item.key, row, state="missing", reason="no source")
         raise_for_status(current)
-        old = await self._old_revisions(item.key) if self.opts.history else []
         current_meta = next((r for r in old if r.get("current")), None)
         old = [r for r in old if not r.get("current")]
         if self.opts.max_revisions:
             old = old[: max(0, self.opts.max_revisions - 1)]
         revisions: list[dict[str, Any]] = []
+        unread = False
         for meta in reversed(old):
             try:
                 raw = await self.get(
@@ -404,6 +421,7 @@ class DokuWikiCapture(WikiCapture):
                 )
             except MaruvanError as exc:
                 self.ctx.events.warning(f"{item.key} rev {meta['timestamp']}: {exc}")
+                unread = True
                 continue
             revisions.append(self._revision(item.key, meta, raw.text))
         latest = {
@@ -419,29 +437,48 @@ class DokuWikiCapture(WikiCapture):
         history = "latest"
         if self.opts.history:
             truncated = self.opts.max_revisions and len(revisions) >= self.opts.max_revisions
-            history = "truncated" if truncated else "full"
-        row = {
-            "key": item.key,
-            "title": item.info.get("label") or item.key.rsplit(":", 1)[-1],
-            "namespace": item.key.rsplit(":", 1)[0] if ":" in item.key else "",
-            "url": self.page_url(item.key),
-            "revisions": len(revisions),
-            "history": history,
-            "created_at": stamps[0] if history == "full" and stamps else None,
-            "edited_at": iso(latest.get("timestamp")),
-            "media": [key for key, _ in files],
-            "status": "ok",
-        }
+            history = "truncated" if truncated or unread else "full"
+        row.update(
+            revisions=len(revisions),
+            history=history,
+            created_at=stamps[0] if history == "full" and stamps else None,
+            edited_at=iso(latest.get("timestamp")),
+            media=[key for key, _ in files],
+        )
+        if old and current_meta is None:
+            # DokuWiki before 2022 does not tell when the current text was written: a text that
+            # was changed and changed back is known by the version before it
+            row["previous_revision"] = iso(old[0]["timestamp"])
         return PageResult(item.key, row, revisions, files)
 
-    async def _old_revisions(self, page: str) -> list[dict[str, Any]]:
+    def _dated_as_before(self, row: dict[str, Any], newest: str) -> PageResult | None:
+        """The answer about a page whose current text has the time that it had in an earlier
+        capture. Its text names the same media then."""
+        dates = [r["timestamp"] for r in parse_revisions(newest) if r["current"]]
+        earlier = self.earlier.page(str(row["key"]))
+        if not dates or earlier is None:
+            return None
+        media = (earlier.fields.get("extra") or {}).get("media") or []
+        return self.unchanged(
+            {**row, "edited_at": iso(dates[0])},
+            unknown=("revisions", "history", "created_at", "media"),
+            files=[(one, {**self._media_info(one), "only_linked": True}) for one in media],
+        )
+
+    async def _revision_list(self, page: str, first: int | None = None) -> str:
+        """A part of the list of revisions; without ``first``, which DokuWiki counts as -1, the
+        newest ones."""
+        params: dict[str, Any] = {"id": page, "do": "revisions"}
+        if first is not None:
+            params["first"] = first
+        return (await self.get(self.doku, params)).text
+
+    async def _old_revisions(self, page: str, newest: str) -> list[dict[str, Any]]:
+        """All that the list has; ``newest`` is its first part."""
         found: dict[int, dict[str, Any]] = {}
-        first: int | None = None  # the first page: DokuWiki counts it as first=-1
+        first: int | None = None
         for _ in range(MAX_REVISION_PAGES):
-            params: dict[str, Any] = {"id": page, "do": "revisions"}
-            if first is not None:
-                params["first"] = first
-            html = (await self.get(self.doku, params)).text
+            html = newest if first is None else await self._revision_list(page, first)
             # a too large offset silently shows the first page again
             fresh = [r for r in parse_revisions(html) if r["timestamp"] not in found]
             if not fresh:
@@ -593,7 +630,9 @@ class DokuWikiApi:
         ),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.dokuwiki"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"warc_output", "resumable", "incremental"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION

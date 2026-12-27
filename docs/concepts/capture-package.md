@@ -199,6 +199,13 @@ pictures and styles, which have no line `same`, are found too:
 `records` are lines of the index of that capture. There are two when the record of the address only repeats
 another one there; the second has the content.
 
+A page of a wiki is saved with all its versions or not at all, so `wiki/pages.jsonl` and
+`wiki/revisions.jsonl.gz` have only the pages that changed. A new attachment of a page that did not change
+names the page all the same: its line in `wiki/files.jsonl` has `page_capture`, the capture with the page,
+and `parent_id` of its entity is the id that the page would have in this capture. When a wiki sent a file
+again and it was the same, the WARC record has the headers and `payload-stored-in`, the capture with the
+content.
+
 Maruvan reads the chain together: the viewers show everything that the source had, and say which files
 an earlier capture has. When a capture of the chain is not here, its files are listed without their
 content, and the rest works. No package is changed for this: when the capture comes back, its files are

@@ -179,6 +179,47 @@ What the engines cannot tell:
 See the [history of a project](../reference/storage-and-environment.md#history-of-a-project) for
 the rules.
 
+### Only what changed
+
+Since 0.5 a run can leave out the pages and files that did not change:
+
+```bash
+maruvan run NAME --incremental
+```
+
+In the interface it is the button **Save only what changed**. The run reads the lists of the wiki again
+and asks about every page, but only for what tells its version. For a page that did not change it does not
+ask for the old versions, and its files are not downloaded:
+
+| Engine | A page is the same when these are | Requests for such a page |
+|---|---|---|
+| MediaWiki | Title and number of the last revision | One for 50 pages |
+| DokuWiki | Time of the current text. A DokuWiki before 2022 does not tell it: the text and the time of the version before it | One, or two |
+| Confluence | Version, text, labels and comments | One for the page, more for comments and attachments |
+| XWiki | Version, text and objects, tags and comments among them | One, in an old XWiki one more for the attachments |
+| Wiki.js | Time of the last change, title, description, tags and comments | One, if the project saves comments |
+
+A page that changed is saved with its whole history, as in a full capture: `pages.jsonl` and
+`revisions.jsonl.gz` have only these pages, and so does the XML dump of MediaWiki. The viewers show the
+whole wiki, and say which capture has a file.
+
+Files are compared by the date, size and checksum that the wiki lists. DokuWiki lists none, and neither does
+Wiki.js when guests may not list the assets: such a file is asked for with the version that the earlier
+capture has (`ETag` or `Last-Modified`). If the wiki sends it again, this costs the traffic, but the same
+content is not saved twice.
+
+- An old version that an administrator removed or hid is not noticed while the page itself stays as it
+  was. A full capture finds it, so make one from time to time.
+- With other `history` or `max_revisions` the pages are saved again, because the earlier captures have
+  other versions of them. The same goes for `files` of DokuWiki and `rendered` of Wiki.js.
+- `max_pages` counts the pages that did not change too.
+- To load a wiki into another one from an XML dump, make a full capture.
+
+An incremental capture needs the captures before it, back to the last full one. `maruvan captures delete`
+does not delete those without it. See
+[incremental captures](../concepts/capture-package.md#incremental-captures) and
+[when a run makes a full capture](../reference/cli.md#only-what-changed).
+
 ## Limits
 
 - Anonymous access, unless the project lists

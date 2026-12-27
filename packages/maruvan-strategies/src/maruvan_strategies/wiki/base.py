@@ -11,23 +11,28 @@ each page and the uploaded files. Every API exchange is recorded in
 
 The state of a capture is kept in ``.tmp/wiki.sqlite``: an interrupted capture continues
 with the pages and files that are not saved yet (FR-JOB-06).
+
+An incremental capture has only the pages and files that are new or changed (FR-VER-02): the
+engine asks what tells the version of a page before it asks for its history, and
+:meth:`WikiCapture.unchanged` finds the capture that has it (:mod:`.unchanged`).
 """
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import hashlib
 import json
 import sqlite3
 import time
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Final, Literal
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
-from pydantic import BaseModel, ByteSize, ConfigDict, Field
+from pydantic import BaseModel, ByteSize, ConfigDict, Field, ValidationError
 
 from maruvan_core.checked import GONE, LISTING, PART
 from maruvan_core.context import JobContext
@@ -42,8 +47,10 @@ from maruvan_core.warc import mask_url, response_header_fields
 
 from ..file_http import safe_filename, store_body
 from ..htmlparse import parse_html
-from ..listed import MOST_BRANCHES, PARTLY_READ, present
+from ..listed import MOST_BRANCHES, PARTLY_READ, present, same
+from ..site_unchanged import NOT_MODIFIED, condition_of
 from .entities import wiki_entities
+from .unchanged import LOADED, Earlier, EarlierWiki, is_same_page, load, tells_version
 
 PayloadPolicy = Literal["auto", "files-only", "warc-only", "both"]
 MAX_RESPONSE_BYTES = 256_000_000
@@ -57,6 +64,10 @@ NOT_FOUND = "not_found"
 """HTTP 404 for a page that the list of the same wiki names: it may be closed, or deleted."""
 NOT_THERE = ("failed:http_404", "failed:http_410")
 """Status of a file."""
+SAME: Final = "same"
+"""State of a page or a file that an earlier capture has."""
+READ = ("done", SAME)
+"""States of what this capture has, by itself or through an earlier one."""
 
 
 class WikiOptions(BaseModel):
@@ -276,11 +287,16 @@ class WikiApi:
         max_bytes: int,
         policy: PayloadPolicy,
         threshold: int,
+        earlier: Earlier | None = None,
     ) -> dict[str, Any]:
-        """Save a file into ``data/<relpath>``; the WARC follows the payload policy (FR-REC-04)."""
+        """Save a file into ``data/<relpath>``; the WARC follows the payload policy (FR-REC-04).
+
+        ``earlier`` is the version that an earlier capture has. When it is still the one of the
+        wiki, the status is ``same``, and nothing is saved but the exchange."""
         target = url
+        condition = earlier.fields["validators"] if earlier is not None else None
         for _ in range(MAX_REDIRECTS + 1):
-            captured = await self._capture(target, max_bytes=max_bytes)
+            captured = await self._capture(target, headers=condition or None, max_bytes=max_bytes)
             location = captured.location
             if captured.status in REDIRECT_STATUSES and location:
                 try:
@@ -295,6 +311,8 @@ class WikiApi:
         try:
             if captured.status != 200:
                 self.record(captured)
+                if condition and captured.status == NOT_MODIFIED:
+                    return {"status": SAME}
                 return {"status": f"failed:http_{captured.status}"}
             if captured.truncated:
                 return {"status": "skipped:too_large"}  # only a part was read: not recorded
@@ -310,33 +328,48 @@ class WikiApi:
                 "sha256": captured.sha256,
                 "sha1": captured.sha1,
                 "payload_policy": chosen,
+                "validators": condition_of(captured, captured),
             }
+            path, sha256, size = None, captured.sha256, captured.size
             if chosen in ("both", "files-only"):
                 path = package.path(relpath)
                 sha256, size = store_body(captured, path)
+            if earlier is not None and earlier.has_content(sha256, mime):
+                if path is not None:
+                    path.unlink()
+                self._record_without_body(captured, "payload-stored-in", earlier.capture)
+                return {"status": SAME, "validators": result["validators"]}
+            if path is not None:
                 if sha256 != captured.sha256:  # the body came with a content coding
                     result["sha1"] = _sha1_file(path)
                 result.update(path=f"data/{relpath}", sha256=sha256, size=size)
                 package.register(relpath, "file", mime)
             if chosen in ("both", "warc-only"):
                 self.record(captured)
-            elif (recorder := self.ctx.recorder) is not None:
-                recorder.write_request_and_metadata(
-                    method="GET",
-                    url=captured.url,
-                    request_headers=captured.request_headers,
-                    fields=[
-                        ("response-status", f"{captured.status} {captured.reason}"),
-                        *response_header_fields(captured.response_headers, recorder.masked_headers),
-                        ("payload-sha256", captured.sha256),
-                        *([("server-ip-address", captured.ip)] if captured.ip else []),
-                        ("payload-length", captured.size),
-                        ("payload-stored-at", f"data/{relpath}"),
-                    ],
-                )
+            else:
+                self._record_without_body(captured, "payload-stored-at", f"data/{relpath}")
             return result
         finally:
             captured.body_path.unlink(missing_ok=True)
+
+    def _record_without_body(self, captured: Captured, where: str, place: str) -> None:
+        """The exchange of a file whose content is not in the WARC (FR-REC-04)."""
+        recorder = self.ctx.recorder
+        if recorder is None:
+            return
+        recorder.write_request_and_metadata(
+            method="GET",
+            url=captured.url,
+            request_headers=captured.request_headers,
+            fields=[
+                ("response-status", f"{captured.status} {captured.reason}"),
+                *response_header_fields(captured.response_headers, recorder.masked_headers),
+                ("payload-sha256", captured.sha256),
+                *([("server-ip-address", captured.ip)] if captured.ip else []),
+                ("payload-length", captured.size),
+                (where, place),
+            ],
+        )
 
 
 def _sha1_file(path: Path) -> str:
@@ -376,6 +409,13 @@ CREATE TABLE IF NOT EXISTS files (
     data TEXT
 );
 CREATE TABLE IF NOT EXISTS paths (lower TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS same (
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    capture TEXT NOT NULL,
+    about TEXT NOT NULL,
+    PRIMARY KEY (kind, key)
+) WITHOUT ROWID;
 """
 
 
@@ -403,10 +443,12 @@ class PageResult:
     revisions: list[dict[str, Any]] = field(default_factory=list)
     files: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     """Attachments found with the page: ``(key, info)``; ``info`` has at least ``url``."""
-    state: Literal["done", "missing", "failed"] = "done"
+    state: Literal["done", "same", "missing", "failed"] = "done"
     reason: str | None = None
     """Why there is no page; of a saved one ``PARTLY_READ`` when its list of files was not
     read as a whole."""
+    earlier: Earlier | None = None
+    """Of a page that is the ``same``: the version that an earlier capture has."""
 
 
 @dataclass
@@ -455,6 +497,16 @@ class WikiState:
     def commit(self) -> None:
         self.db.commit()
 
+    def comparable_pages(self, after: int, limit: int) -> list[tuple[int, PageItem]]:
+        """Queued pages that an earlier capture has, with their place in the queue."""
+        rows = self.db.execute(
+            "SELECT p.seq, p.key, p.title, p.info FROM pages p JOIN earlier e "
+            "ON e.kind = 'page' AND e.key = p.key AND e.fields IS NOT NULL "
+            "WHERE p.state = 'queued' AND p.seq > ? ORDER BY p.seq LIMIT ?",
+            (after, limit),
+        ).fetchall()
+        return [(int(n), PageItem(k, t, json.loads(i))) for n, k, t, i in rows]
+
     def pending_pages(self, limit: int) -> list[PageItem]:
         rows = self.db.execute(
             "SELECT key, title, info FROM pages WHERE state = 'queued' ORDER BY seq LIMIT ?",
@@ -464,6 +516,21 @@ class WikiState:
 
     def finish_page(self, result: PageResult) -> None:
         with self.db:
+            self._finish_page(result)
+
+    def finish_pages(self, results: list[PageResult]) -> None:
+        with self.db:
+            for result in results:
+                self._finish_page(result)
+
+    def _finish_page(self, result: PageResult) -> None:
+        if result.earlier is not None:
+            self._keep("page", result.key, result.earlier)
+            self.db.execute(
+                "UPDATE pages SET state = ?, reason = ? WHERE key = ?",
+                (SAME, result.reason, result.key),
+            )
+        else:
             self.db.execute("DELETE FROM revisions WHERE page = ?", (result.key,))
             self.db.executemany(
                 "INSERT INTO revisions (page, ord, data) VALUES (?, ?, ?)",
@@ -481,11 +548,17 @@ class WikiState:
                     result.key,
                 ),
             )
-            for key, info in result.files:
-                self.db.execute(
-                    "INSERT OR IGNORE INTO files (key, page, info) VALUES (?, ?, ?)",
-                    (key, result.key, json.dumps(info, ensure_ascii=False)),
-                )
+        for key, info in result.files:
+            self.db.execute(
+                "INSERT OR IGNORE INTO files (key, page, info) VALUES (?, ?, ?)",
+                (key, result.key, json.dumps(info, ensure_ascii=False)),
+            )
+
+    def _keep(self, kind: str, key: str, earlier: Earlier) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO same (kind, key, capture, about) VALUES (?, ?, ?, ?)",
+            (kind, key, earlier.capture, json.dumps(earlier.about, ensure_ascii=False)),
+        )
 
     def fail_page(self, key: str, reason: str) -> None:
         with self.db:
@@ -499,6 +572,10 @@ class WikiState:
         else:
             row = self.db.execute("SELECT COUNT(*) FROM pages WHERE state = ?", (state,)).fetchone()
         return int(row[0])
+
+    def count_read_pages(self) -> int:
+        """The pages that this capture has, by itself or through an earlier one."""
+        return sum(self.count_pages(state) for state in READ)
 
     def page_states(self) -> Counter[str]:
         return Counter(
@@ -550,7 +627,7 @@ class WikiState:
         """Files without an entity: ``(key, page, only_linked, status)``, no status for one
         that was not asked for."""
         for key, page, info, data in self.db.execute(
-            "SELECT key, page, info, data FROM files WHERE state != 'done' ORDER BY seq"
+            f"SELECT key, page, info, data FROM files WHERE state NOT IN {READ} ORDER BY seq"
         ):
             status = str(json.loads(data)["status"]) if data else None
             yield str(key), page, bool(json.loads(info).get("only_linked")), status
@@ -558,8 +635,25 @@ class WikiState:
     def pages_left(self) -> Iterator[tuple[str, str, str | None]]:
         """Pages without an entity: ``(key, state, reason)``."""
         yield from self.db.execute(
-            "SELECT key, state, reason FROM pages WHERE state != 'done' ORDER BY seq"
+            f"SELECT key, state, reason FROM pages WHERE state NOT IN {READ} ORDER BY seq"
         )
+
+    def unchanged(self) -> Iterator[tuple[str, str, str, str | None, dict[str, Any]]]:
+        """What an earlier capture has: ``(kind, key, capture, page of a file, about)``."""
+        for kind, table, page in (("page", "pages", "NULL"), ("file", "files", "o.page")):
+            for key, capture, of, about in self.db.execute(
+                f"SELECT o.key, s.capture, {page}, s.about FROM {table} o "
+                "JOIN same s ON s.kind = ? AND s.key = o.key ORDER BY o.seq",
+                (kind,),
+            ):
+                yield kind, str(key), str(capture), of, json.loads(about)
+
+    def holder_of(self, page: str) -> str | None:
+        """The capture that has a page which did not change."""
+        row = self.db.execute(
+            "SELECT capture FROM same WHERE kind = 'page' AND key = ?", (page,)
+        ).fetchone()
+        return str(row[0]) if row is not None else None
 
     def page_ends(self) -> dict[str, tuple[str, str | None]]:
         """The state and the reason of every page."""
@@ -567,9 +661,9 @@ class WikiState:
         return {str(key): (str(state), reason) for key, state, reason in rows}
 
     def last_pages(self, limit: int) -> list[str]:
-        """The pages that were saved last."""
+        """The pages that were read last."""
         rows = self.db.execute(
-            "SELECT key FROM pages WHERE state = 'done' ORDER BY seq DESC LIMIT ?", (limit,)
+            f"SELECT key FROM pages WHERE state IN {READ} ORDER BY seq DESC LIMIT ?", (limit,)
         )
         return [str(key) for (key,) in rows]
 
@@ -586,16 +680,28 @@ class WikiState:
         return [
             str(key)
             for (key,) in self.db.execute(
-                "SELECT key FROM pages WHERE state != 'done' OR reason = ?", (PARTLY_READ,)
+                f"SELECT key FROM pages WHERE state NOT IN {READ} OR reason = ?", (PARTLY_READ,)
             )
         ]
 
     def pending_files(self, limit: int) -> list[FileItem]:
+        return [item for _, item in self.queued_files(0, limit)]
+
+    def queued_files(self, after: int, limit: int) -> list[tuple[int, FileItem]]:
+        """Files that were not asked for, with their place in the queue."""
         rows = self.db.execute(
-            "SELECT key, page, info, path FROM files WHERE state = 'queued' ORDER BY seq LIMIT ?",
-            (limit,),
+            "SELECT seq, key, page, info, path FROM files WHERE state = 'queued' AND seq > ? "
+            "ORDER BY seq LIMIT ?",
+            (after, limit),
         ).fetchall()
-        return [FileItem(k, p, json.loads(i), path) for k, p, i, path in rows]
+        return [(int(n), FileItem(k, p, json.loads(i), path)) for n, k, p, i, path in rows]
+
+    def keep_files(self, found: list[tuple[str, Earlier]]) -> None:
+        """These files are in earlier captures."""
+        with self.db:
+            for key, earlier in found:
+                self._keep("file", key, earlier)
+                self.db.execute("UPDATE files SET state = ? WHERE key = ?", (SAME, key))
 
     def allocate_path(self, key: str, relpath: str) -> str:
         """A unique path for a file; the same on a resumed capture, unique ignoring case."""
@@ -661,6 +767,11 @@ class WikiCapture:
     """How the source of a revision is written: ``wikitext``, ``markdown``, ``html``…"""
     attachments: ClassVar[bool] = False
     """Files belong to pages, and each page has a list of its own."""
+    check_batch: ClassVar[int] = 0
+    """Pages handed to :meth:`find_unchanged` at once; 0: the engine compares each page itself."""
+    page_options: ClassVar[tuple[str, ...]] = ("history", "max_revisions")
+    """The options that change what is saved of a page and cannot be seen in its entity: a capture
+    with others has nothing that an incremental one may refer to."""
 
     def __init__(self, ctx: JobContext, candidate: ResourceCandidate, opts: WikiOptions) -> None:
         self.ctx = ctx
@@ -676,6 +787,7 @@ class WikiCapture:
         self.truncated = False
         """The listing stopped at ``max_pages``: the wiki has more pages."""
         self.deadline = time.monotonic() + parse_duration(opts.max_duration)
+        self.earlier = EarlierWiki()
 
     # --- hooks of an engine -----------------------------------------------------------------
 
@@ -724,6 +836,30 @@ class WikiCapture:
 
     async def capture_pages(self, items: list[PageItem]) -> list[PageResult]:
         raise NotImplementedError
+
+    async def find_unchanged(self, items: list[PageItem]) -> list[PageResult]:
+        """Those of these pages that did not change, found with one request for all of them
+        (``check_batch``). The others are read one by one."""
+        return []
+
+    def unchanged(
+        self,
+        row: dict[str, Any],
+        latest: dict[str, Any] | None = None,
+        *,
+        unknown: Collection[str] = (),
+        files: list[tuple[str, dict[str, Any]]] | None = None,
+        reason: str | None = None,
+    ) -> PageResult | None:
+        """The answer about a page that an earlier capture has, or ``None``. ``row`` is its line
+        without what is ``unknown`` yet, ``latest`` its current revision: without it the row tells
+        the version (:func:`.unchanged.is_same_page`)."""
+        key = str(row["key"])
+        earlier = self.earlier.page(key)
+        lang = row.get("lang") or self.site.get("lang")
+        if earlier is None or not is_same_page(earlier, row, latest, lang, unknown):
+            return None
+        return PageResult(key, {}, files=files or [], state=SAME, reason=reason, earlier=earlier)
 
     async def list_files(self, state: WikiState) -> bool:
         """Queue files that are not attached to pages (MediaWiki uploads, DokuWiki media). The
@@ -798,7 +934,7 @@ class WikiCapture:
     def _limit(self, state: WikiState, *, pages: bool = True) -> str | None:
         if (
             pages
-            and state.count_pages("done") >= self.opts.max_pages
+            and state.count_read_pages() >= self.opts.max_pages
             and (self.truncated or state.count_pages("queued") > 0)
         ):
             return "max_pages"
@@ -821,7 +957,7 @@ class WikiCapture:
             else:
                 self.restore(site)
                 self._log(
-                    f"resuming wiki capture: {state.count_pages('done')} pages saved, "
+                    f"resuming wiki capture: {state.count_read_pages()} pages saved, "
                     f"{state.count_pages('queued')} left"
                 )
             self.site = site
@@ -833,6 +969,8 @@ class WikiCapture:
                 state.put("pages_whole", whole and not self.truncated)
                 state.put("pages_listed", True)
                 self._log(f"pages listed: {state.count_pages()}")
+            await self._read_earlier(state, package.tmp / "wiki.sqlite")
+            await self._check_pages(state)
             stop = await self._pages(state)
             if stop is None:
                 stop = await self.ask_about_known(state)
@@ -859,6 +997,62 @@ class WikiCapture:
             state.close()
         return output
 
+    async def _read_earlier(self, state: WikiState, path: Path) -> None:
+        """What an incremental capture compares with."""
+        if not self.ctx.previous.incremental:
+            return
+        if not state.get(LOADED):
+            limited = self.opts.max_revisions > 0
+            count = await asyncio.to_thread(load, path, self.ctx, self._saves_the_same, limited)
+            self._log(f"{count} pages and files in the captures before", level="debug")
+        self.earlier = EarlierWiki(state.db)
+
+    def _saves_the_same(self, options: dict[str, Any]) -> bool:
+        """Whether a capture with these options has of a page what this one would save."""
+        try:
+            others = type(self.opts).model_validate(options)
+        except ValidationError:
+            return False
+        return all(getattr(others, name) == getattr(self.opts, name) for name in self.page_options)
+
+    async def _check_pages(self, state: WikiState) -> None:
+        """Find the pages that did not change, many with one request."""
+        if not self.earlier.known or not self.check_batch:
+            return
+        total, last = state.count_pages(), 0
+        while self.over_limit() is None:
+            batch = state.comparable_pages(last, self.check_batch)
+            if not batch:
+                return
+            last = batch[-1][0]
+            items = [item for _, item in batch]
+            try:
+                state.finish_pages(await self.find_unchanged(items))
+            except Blocked:
+                raise
+            except MaruvanError as exc:
+                self.ctx.events.warning(
+                    f"it is not known which pages did not change: {describe_error(exc)}; "
+                    "the rest of them is read again"
+                )
+                return
+            done = total - state.count_pages("queued")
+            self.ctx.events.progress("pages", done=done, total=total, current=items[-1].title)
+
+    def finish_page(self, state: WikiState, result: PageResult) -> None:
+        """Keep a page that was read. One that is as an earlier capture has it is not saved again,
+        although all of it was asked for."""
+        if result.state == "done":
+            latest = result.revisions[-1] if result.revisions else {}
+            found = self.unchanged(
+                *(result.row, latest),
+                unknown=("touched",) if "touched" in result.row else (),
+                files=result.files,
+                reason=result.reason,
+            )
+            result = found or result
+        state.finish_page(result)
+
     async def _pages(self, state: WikiState) -> str | None:
         total = state.count_pages()
         failures = 0
@@ -866,7 +1060,7 @@ class WikiCapture:
             stop = self._limit(state)
             if stop is not None:
                 return stop
-            room = self.opts.max_pages - state.count_pages("done")
+            room = self.opts.max_pages - state.count_read_pages()
             items = state.pending_pages(max(1, min(self.page_batch, room)))
             if not items:
                 return None
@@ -888,11 +1082,21 @@ class WikiCapture:
                 continue
             failures = 0
             for result in results:
-                state.finish_page(result)
+                self.finish_page(state, result)
             done = total - state.count_pages("queued")
             self.ctx.events.progress("pages", done=done, total=total, current=items[-1].title)
 
+    def _keep_unchanged_files(self, state: WikiState) -> None:
+        """The files whose version the lists tell, and which an earlier capture has."""
+        last = 0
+        while self.earlier.known and (batch := state.queued_files(last, 1000)):
+            last = batch[-1][0]
+            rows = [row for _, item in batch if tells_version(row := self._file_row(item))]
+            found = [(str(row["key"]), self.earlier.file(row)) for row in rows]
+            state.keep_files([(key, earlier) for key, earlier in found if earlier is not None])
+
     async def _files(self, state: WikiState, package: PackageWriter) -> str | None:
+        self._keep_unchanged_files(state)
         total = state.count_files()
         failures = 0
         while True:
@@ -907,23 +1111,29 @@ class WikiCapture:
             row = self._file_row(item)
             url = item.info.get("url")
             size = item.info.get("size")
+            earlier: Earlier | None = None
             if not url:
                 row["status"] = "skipped:no_url"
             elif isinstance(size, int) and size > self.opts.max_file_bytes:
                 row["status"] = "skipped:too_large"
             else:
                 relpath = state.allocate_path(item.key, self.file_target(item))
+                dated = tells_version(row)
+                earlier = None if dated else self.earlier.file(row)
                 try:
-                    row.update(
-                        await self.api.download(
-                            str(url),
-                            package,
-                            relpath,
-                            max_bytes=int(self.opts.max_file_bytes),
-                            policy=self.opts.payload_policy,
-                            threshold=int(self.opts.payload_threshold),
-                        )
+                    fetched = await self.api.download(
+                        str(url),
+                        package,
+                        relpath,
+                        max_bytes=int(self.opts.max_file_bytes),
+                        policy=self.opts.payload_policy,
+                        threshold=int(self.opts.payload_threshold),
+                        earlier=earlier,
                     )
+                    validators = fetched.pop("validators", None)
+                    row.update(fetched)
+                    if validators and not dated:  # the next capture asks by them
+                        row["validators"] = validators
                     failures = 0
                 except MaruvanError as exc:
                     failures += 1
@@ -931,17 +1141,26 @@ class WikiCapture:
                     self.ctx.events.warning(f"{url}: {describe_error(exc)}")
                 if str(row["status"]).startswith("failed"):
                     self.errors += 1
-            expected = item.info.get("sha1")
-            if expected and row.get("sha1"):
-                row["checksum_match"] = str(expected).lower() == row["sha1"]
-                if not row["checksum_match"]:
-                    self.ctx.events.warning(f"{item.key}: sha1 differs from the one the wiki lists")
-            status = str(row["status"]).split(":", 1)[0]
-            state.finish_file(item.key, row, {"saved": "done"}.get(status, status))
+            if row["status"] == SAME and earlier is not None:
+                state.keep_files([(item.key, earlier)])
+                if row.get("validators") not in (None, earlier.fields["validators"]):
+                    # the same content with another date: the next capture asks by the new one
+                    state.finish_file(item.key, {**row, "capture": earlier.capture}, SAME)
+            else:
+                self._finish_file(state, item, row)
             done = total - state.count_files("queued")
             self.ctx.events.progress("files", done=done, total=total, current=str(item.key))
             if failures >= MAX_FAILURES:
                 return "errors"
+
+    def _finish_file(self, state: WikiState, item: FileItem, row: dict[str, Any]) -> None:
+        expected = item.info.get("sha1")
+        if expected and row.get("sha1"):
+            row["checksum_match"] = str(expected).lower() == row["sha1"]
+            if not row["checksum_match"]:
+                self.ctx.events.warning(f"{item.key}: sha1 differs from the one the wiki lists")
+        status = str(row["status"]).split(":", 1)[0]
+        state.finish_file(item.key, row, {"saved": "done"}.get(status, status))
 
     def _file_row(self, item: FileItem) -> dict[str, Any]:
         info = item.info
@@ -981,7 +1200,9 @@ class WikiCapture:
         package.register("wiki/revisions.jsonl.gz", "raw", "application/gzip")
         files_path = package.path("wiki/files.jsonl")
         with files_path.open("w", encoding="utf-8") as files:
-            for _key, _page, row in state.file_rows():
+            for _key, page, row in state.file_rows():
+                if page is not None and (holder := state.holder_of(page)) is not None:
+                    row["page_capture"] = holder  # it is not in pages.jsonl
                 files.write(json.dumps(row, ensure_ascii=False) + "\n")
         package.register("wiki/files.jsonl", "raw", "application/jsonl")
         self.write_native(package, state)
@@ -1012,6 +1233,9 @@ class WikiCapture:
             if page is not None:
                 line["parent"] = {"kind": "page", "native_id": page}
             lines.append(line)
+        for kind, key, capture, page, about in state.unchanged():
+            parent = ("page", page) if page is not None else None
+            lines.append(same(kind, key, capture, parent, **about))
         pages = bool(state.get("pages_whole"))
         areas = [self._area("page", pages)]
         if self.opts.files and self.attachments:
@@ -1076,8 +1300,11 @@ class WikiCapture:
             },
             coverage=coverage,
             status="partial" if partial else "complete",
+            parent_capture_id=self.ctx.previous.parent,
+            mode=self.ctx.previous.mode,
         )
-        if failed_count and not pages.get("done") and self.denied >= failed_count:
+        read = sum(pages.get(name, 0) for name in READ)
+        if failed_count and not read and self.denied >= failed_count:
             # every page answered 401 or 403: a login is missing, not a part of the wiki
             output.exit_code = int(ExitCode.NEEDS_ACCESS)
             output.message = (
@@ -1091,7 +1318,7 @@ class WikiCapture:
             )
         elif stop == "max_pages" and self.truncated and not coverage["pages_left"]:
             output.message = (
-                f"stopped: max_pages; {pages.get('done', 0)} pages saved, the wiki has more; "
+                f"stopped: max_pages; {read} pages saved, the wiki has more; "
                 "raise max_pages in the strategy options to save more"
             )
         elif stop is None and failed_count:
@@ -1111,6 +1338,7 @@ class WikiCapture:
 __all__ = [
     "DELETED",
     "NOT_FOUND",
+    "READ",
     "FileItem",
     "Listing",
     "PageItem",

@@ -156,6 +156,7 @@ def _denied(error: Any) -> bool:
 class WikiJsCapture(WikiCapture):
     platform: ClassVar[str] = "wikijs"
     text_format: ClassVar[str] = "markdown"
+    page_options: ClassVar[tuple[str, ...]] = ("history", "max_revisions", "rendered")
 
     def __init__(self, ctx: JobContext, candidate: ResourceCandidate, opts: WikiJsOptions) -> None:
         super().__init__(ctx, candidate, opts)
@@ -258,15 +259,49 @@ class WikiJsCapture(WikiCapture):
         self.site["rights"] = dict(self.rights)
         return results
 
+    def _dated_as_before(self, item: PageItem, row: dict[str, Any]) -> PageResult | None:
+        """The answer about a page that the list of pages describes as before, with the time of its
+        last change. What a guest may read of a page is not in the list: the first page that is
+        read tells whether that is as it was."""
+        source, history = self.rights["source"], self.rights["history"]
+        earlier = self.earlier.page(item.key)
+        if earlier is None or source is None or (self.opts.history and history is None):
+            return None
+        if not row["edited_at"]:
+            return None
+        extra = earlier.fields.get("extra") or {}
+        if (extra.get("history") != "latest") != (self.opts.history and history):
+            return None
+        row = {**row, "source": "source" if source else "rendered"}
+        return self.unchanged(row, unknown=("revisions", "history"))
+
     async def _page(self, item: PageItem) -> PageResult:
         info = item.info
+        row: dict[str, Any] = {
+            "key": item.key,
+            "id": int(item.key) if item.key.isdigit() else item.key,
+            "title": info.get("title") or item.title,
+            "path": info.get("path"),
+            "url": self.page_url(info),
+            "lang": info.get("locale"),
+            "description": info.get("description"),
+            "tags": info.get("tags") or [],
+            "content_type": info.get("contentType"),
+            "published": info.get("isPublished"),
+            "created_at": info.get("createdAt"),
+            "edited_at": info.get("updatedAt"),
+            "comments": await self._comments(info) if self.wj.comments else [],
+            "status": "ok",
+        }
+        if same := self._dated_as_before(item, row):
+            return same
         source = await self._source(item) if self.rights["source"] is not False else None
         rendered: str | None = None
         attrs: dict[str, str] = {}
         if source is None or self.wj.rendered:
             response = await self.api.request(self.page_url(info))
             if response.status == 404:
-                row: dict[str, Any] = {"key": item.key, "title": item.title, "status": "missing"}
+                row = {"key": item.key, "title": item.title, "status": "missing"}
                 return PageResult(item.key, row, state="missing", reason=NOT_FOUND)
             raise_for_status(response)
             rendered, attrs = rendered_from_html(response.text)
@@ -299,26 +334,11 @@ class WikiJsCapture(WikiCapture):
             if older is not None:
                 revisions = older + revisions
                 history = "full" if complete else "truncated"
-        comments = await self._comments(info) if self.wj.comments else []
-        row = {
-            "key": item.key,
-            "id": int(item.key) if item.key.isdigit() else item.key,
-            "title": info.get("title") or item.title,
-            "path": info.get("path"),
-            "url": self.page_url(info),
-            "lang": info.get("locale"),
-            "description": info.get("description"),
-            "tags": info.get("tags") or [],
-            "content_type": info.get("contentType"),
-            "published": info.get("isPublished"),
-            "source": "source" if source is not None else "rendered",
-            "revisions": len(revisions),
-            "history": history,
-            "created_at": info.get("createdAt"),
-            "edited_at": info.get("updatedAt"),
-            "comments": comments,
-            "status": "ok",
-        }
+        row.update(
+            source="source" if source is not None else "rendered",
+            revisions=len(revisions),
+            history=history,
+        )
         return PageResult(item.key, row, revisions)
 
     async def _source(self, item: PageItem) -> str | None:
@@ -531,7 +551,9 @@ class WikiJsGraphql:
         ),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.wikijs"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"warc_output", "resumable", "incremental"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION

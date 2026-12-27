@@ -8,6 +8,7 @@ import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
@@ -40,8 +41,12 @@ class _Handler(BaseHTTPRequestHandler):
         server: Any = self.server
         server.log.append((self.command, self.path, body))
         status, headers, payload = server.app(self.command, parts.path, query, body)
+        pairs = list(headers.items() if isinstance(headers, dict) else headers)
+        known = self.headers.get("If-None-Match")
+        if status == 200 and known is not None and ("ETag", known) in pairs:
+            status, payload = 304, b""
         self.send_response(status)
-        for name, value in headers.items() if isinstance(headers, dict) else headers:
+        for name, value in pairs:
             self.send_header(name, value)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -181,6 +186,8 @@ class FakeMediaWiki:
         self.pages = MW_PAGES
         self.files: dict[str, bytes | int] = {"Logo.png": LOGO, "Huge.bin": 10**12}
         """Uploaded files: the content, or the size of one that nobody downloads."""
+        self.uploaded: dict[str, str] = {}
+        """When a file was uploaded, if not on 2 January 2020."""
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path in ("/", "/wiki/Main_Page"):
@@ -208,7 +215,7 @@ class FakeMediaWiki:
             return json_reply(self._siteinfo())
         if query.get("list") == "allpages":
             return self._allpages(query)
-        if query.get("prop") == "info|revisions":
+        if query.get("prop") in ("info|revisions", "info"):
             return self._revisions(query)
         if query.get("list") == "allimages":
             images = [self._image(name, content) for name, content in self.files.items()]
@@ -233,7 +240,7 @@ class FakeMediaWiki:
             "size": len(content),
             "sha1": hashlib.sha1(content).hexdigest(),
             "mime": "image/png",
-            "timestamp": "2020-01-02T00:00:00Z",
+            "timestamp": self.uploaded.get(name, "2020-01-02T00:00:00Z"),
             "user": "Admin",
         }
 
@@ -317,7 +324,8 @@ class FakeMediaWiki:
                 revisions = revisions[start : start + 2]
             else:
                 revisions = revisions[-1:]
-            item["revisions"] = revisions
+            if "revisions" in query["prop"]:
+                item["revisions"] = revisions
             result.append(item)
         for missing in set(ids) - {p["pageid"] for p in self.pages}:
             result.append({"pageid": missing, "missing": True})
@@ -383,6 +391,9 @@ class FakeConfluence:
             "101": {"att9": ("spec.pdf", SPEC_PDF)}
         }
         """Files of a page by their id: the name and the content."""
+        self.uploads: dict[str, int] = {}
+        """How many versions a file has, if not one."""
+        self.comments = {"101": ["Nice"]}
 
     @property
     def root(self) -> str:
@@ -429,27 +440,32 @@ class FakeConfluence:
                     "id": one,
                     "title": name,
                     "extensions": {"fileSize": len(content), "mediaType": "application/pdf"},
-                    "version": {"number": 1, "when": "2023-01-01T00:00:00.000Z"},
+                    "version": {"number": self._uploads(one), "when": self._time(one)},
                     "_links": {"download": f"/download/attachments/{key}/{name}?api=v2"},
                 }
                 for one, (name, content) in self.attachments.get(key, {}).items()
             ]
             return self._paged(atts, query, f"/rest/api/content/{key}/child/attachment")
         if parts[2:] == ["child", "comment"]:
-            comments = []
-            if key == "101":
-                comments.append(
-                    {
-                        "id": "c1",
-                        "body": {"storage": {"value": "<p>Nice</p>"}},
-                        "history": {
-                            "createdBy": {"displayName": "Bob", "username": "bob"},
-                            "createdDate": "2023-02-01T00:00:00.000Z",
-                        },
-                    }
-                )
+            comments = [
+                {
+                    "id": f"c{number}",
+                    "body": {"storage": {"value": f"<p>{text}</p>"}},
+                    "history": {
+                        "createdBy": {"displayName": "Bob", "username": "bob"},
+                        "createdDate": "2023-02-01T00:00:00.000Z",
+                    },
+                }
+                for number, text in enumerate(self.comments.get(key, ()), 1)
+            ]
             return self._paged(comments, query, f"/rest/api/content/{key}/child/comment")
         return json_reply({"statusCode": 404}, 404)
+
+    def _uploads(self, file: str) -> int:
+        return self.uploads.get(file, 1)
+
+    def _time(self, file: str) -> str:
+        return f"2023-01-{self._uploads(file):02}T00:00:00.000Z"
 
     def _download(self, path: str) -> Reply:
         _, _, page, name = path.split("/")
@@ -482,14 +498,14 @@ class FakeConfluence:
             "space": {"key": page["space"]},
             "version": {
                 "number": number,
-                "when": f"2023-0{number}-01T00:00:00.000Z",
+                "when": f"2023-{number:02}-01T00:00:00.000Z",
                 "by": {"displayName": "Alice", "username": "alice", "userKey": "k1"},
                 "message": f"edit {number}",
                 "minorEdit": number == 2,
             },
             "history": {
                 "createdBy": {"displayName": "Alice", "username": "alice"},
-                "createdDate": "2023-01-01T00:00:00.000Z",
+                "createdDate": page.get("created", "2023-01-01T00:00:00.000Z"),
             },
             "ancestors": [{"id": a} for a in page.get("ancestors", [])],
             "metadata": {"labels": {"results": [{"name": "howto"}]}},
@@ -535,10 +551,10 @@ class FakeConfluence:
                     "title": page["title"],
                     "parentId": (page.get("ancestors") or [None])[-1],
                     "authorId": "acc-1",
-                    "createdAt": "2023-01-01T00:00:00.000Z",
+                    "createdAt": page.get("created", "2023-01-01T00:00:00.000Z"),
                     "version": {
                         "number": number,
-                        "createdAt": f"2023-0{number}-01T00:00:00.000Z",
+                        "createdAt": f"2023-{number:02}-01T00:00:00.000Z",
                         "authorId": "acc-1",
                         "message": f"edit {number}",
                         "minorEdit": number == 2,
@@ -556,22 +572,21 @@ class FakeConfluence:
                         "title": name,
                         "mediaType": "application/pdf",
                         "fileSize": len(content),
-                        "version": {"number": 1, "createdAt": "2023-01-01T00:00:00Z"},
+                        "version": {"number": self._uploads(one), "createdAt": self._time(one)},
                         "downloadLink": f"/download/attachments/{key}/{name}?version=1&api=v2",
                     }
                     for one, (name, content) in self.attachments.get(key, {}).items()
                 ]
                 return self._cursor(items, query, path, root)
             if parts[2] == "footer-comments":
-                items = []
-                if key == "101":
-                    items.append(
-                        {
-                            "id": "c1",
-                            "version": {"createdAt": "2023-02-01T00:00:00Z", "authorId": "acc-2"},
-                            "body": {"storage": {"value": "<p>Nice</p>"}},
-                        }
-                    )
+                items = [
+                    {
+                        "id": f"c{number}",
+                        "version": {"createdAt": "2023-02-01T00:00:00Z", "authorId": "acc-2"},
+                        "body": {"storage": {"value": f"<p>{text}</p>"}},
+                    }
+                    for number, text in enumerate(self.comments.get(key, ()), 1)
+                ]
                 return self._cursor(items, query, path, root)
         return json_reply({"errors": [{"status": 404}]}, 404)
 
@@ -617,6 +632,13 @@ class FakeDokuWiki:
                 (1600000000, "first", "created", "admin", False),
             ],
         }
+        self.edited: dict[str, int] = {}
+        """When the current text of a page was written, if not at the time of ``start``."""
+        self.tells_time = True
+        """The list of revisions has that time, as since 2022."""
+        self.saved: dict[str, int] = {}
+        """When a media file was saved: ``fetch.php`` tells it, and answers a request for a newer
+        version than that."""
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path == "/dokuwiki/lib/exe/fetch.php":
@@ -625,7 +647,12 @@ class FakeDokuWiki:
                 return self.fail[media]
             if media in self.media:
                 kind = "image/png" if media.endswith(".png") else "application/octet-stream"
-                return 200, {"Content-Type": kind}, self.media[media]
+                headers = {"Content-Type": kind}
+                if media in self.saved:
+                    when = formatdate(self.saved[media], usegmt=True)
+                    headers["Last-Modified"] = when
+                    headers["ETag"] = f'"{hashlib.md5(when.encode()).hexdigest()}"'
+                return 200, headers, self.media[media]
             return 404, {"Content-Type": "text/plain"}, b"Not Found"
         if path == "/dokuwiki/lib/exe/ajax.php" and method == "POST":
             form = {k: v[-1] for k, v in parse_qs(body.decode(), keep_blank_values=True).items()}
@@ -672,19 +699,22 @@ class FakeDokuWiki:
                 f'<span class="user"><bdi>{user}</bdi></span></div></li>'
                 for ts, _text, summary, user, minor in items
             )
+            written = self.edited.get(page, 1672567200) if self.tells_time else "current"
             current = (
                 '<li class=""><div class="li">'
-                '<input type="checkbox" name="rev2[]" value="1672567200" /> '
+                f'<input type="checkbox" name="rev2[]" value="{written}" /> '
                 '<span class="date">2023/01/01 10:00</span> '
                 f'<a href="/dokuwiki/doku.php?id={page}" class="wikilink1">{page}</a> '
                 '<span class="sum"> – current text</span> '
                 '<span class="user"><bdi>bob</bdi></span></div></li>'
-                if first == -1 and page in self.old
+                if first == -1 and (page in self.old or page in self.edited)
                 else ""
             )
+            # the template "vector" has such links to the current version in its menus
+            menu = f'<ul><li><a href="/dokuwiki/{page}?rev={written}">Permanent link</a></li></ul>'
             return html_reply(
                 '<form id="page__revisions" class="changes"><div class="no"><ul>'
-                f"{current}{rows}</ul></div></form>{nav}"
+                f"{current}{rows}</ul></div></form>{nav}{menu if self.tells_time else ''}"
             )
         return html_reply(
             "<html><head><title>start [Test DokuWiki]</title>"
@@ -820,6 +850,10 @@ class FakeXWiki:
         self.attachments: dict[str, dict[str, bytes]] = {
             "xwiki:Main.WebHome": {"logo.png": XW_LOGO}
         }
+        self.uploads: dict[str, int] = {}
+        """How many versions an attachment has, by its id, if not one."""
+        self.objects = {"xwiki:Blog.Post": {"title": "Release notes", "content": "We **shipped**."}}
+        """The texts of the object of a page."""
         self.closed = {SECRET}
         """Pages that a guest may not view, whether they exist or not."""
         self.closed_rows = 1
@@ -929,11 +963,12 @@ class FakeXWiki:
                 "longSize": len(content),
                 "mimeType": "image/png",
                 "authorName": "Admin",
-                "date": 1700000000000,
-                "version": "1.1",
-                "xwikiAbsoluteUrl": f"{folder}/{quote(name)}?rev=1.1",
+                "date": 1700000000000 + (number - 1) * 1000,
+                "version": f"{number}.1",
+                "xwikiAbsoluteUrl": f"{folder}/{quote(name)}?rev={number}.1",
             }
             for name, content in self.attachments.get(key, {}).items()
+            for number in [self.uploads.get(f"{key}@{self.file_reference(name)}", 1)]
         ]
 
     def _summary(self, key: str, page: dict[str, Any]) -> dict[str, Any]:
@@ -967,7 +1002,7 @@ class FakeXWiki:
             "hidden": page.get("hidden", False),
             "attachments": None,
             "created": 1690000000000,
-            "modified": 1700000000000 + major * 10 + minor,
+            "modified": 1700000000000 + major * 10_000 + minor * 1000,
             "creator": "XWiki.Admin",
             "creatorName": "Admin",
             "modifier": "XWiki.Admin",
@@ -978,15 +1013,16 @@ class FakeXWiki:
         }
 
     def _objects(self, key: str) -> dict[str, Any] | None:
-        if key != "xwiki:Blog.Post":
+        if key not in self.objects:
             return None
         attrs = [{"name": "prettyName", "value": "x"}] * 3  # class data REST repeats
+        texts = self.objects[key]
         props = [
-            {"name": "title", "type": "String", "value": "Release notes", "attributes": attrs},
+            {"name": "title", "type": "String", "value": texts["title"], "attributes": attrs},
             {
                 "name": "content",
                 "type": "TextArea",
-                "value": "We **shipped**.",
+                "value": texts["content"],
                 "attributes": attrs,
             },
             {"name": "published", "type": "Boolean", "value": "1", "attributes": attrs},
@@ -1019,6 +1055,9 @@ class FakeWikiJs:
             7: (3, "notes.md", b"abc"),
         }
         """Assets by id: the folder, the name and the content."""
+        self.updated: dict[int, str] = {}
+        """When an asset was saved; the list has no time for the others."""
+        self.comments = {"home": ["Nice"]}
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
         if path == "/graphql" and method == "POST":
@@ -1055,6 +1094,10 @@ class FakeWikiJs:
         above, slug = self.folders[folder]
         return f"{self._folder(above)}/{slug}"
 
+    @staticmethod
+    def _version_date(number: int) -> str:
+        return f"{2024 + (number - 10) // 12}-{(number - 10) % 12 + 1:02}-01T00:00:00.000Z"
+
     def _graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         forbidden = {"errors": [{"message": "You are not authorized to view the history."}]}
         if "list(limit: 1)" in query:
@@ -1072,7 +1115,7 @@ class FakeWikiJs:
                     "isPrivate": False,
                     "privateNS": None,
                     "createdAt": "2024-01-01T00:00:00.000Z",
-                    "updatedAt": "2024-03-01T00:00:00.000Z",
+                    "updatedAt": p.get("updated", "2024-03-01T00:00:00.000Z"),
                     "tags": ["start"] if k == 1 else [],
                 }
                 for k, p in self.pages.items()
@@ -1087,7 +1130,7 @@ class FakeWikiJs:
                     "authorId": 1,
                     "authorName": "Ann",
                     "actionType": action,
-                    "versionDate": f"2024-0{v - 9}-01T00:00:00.000Z",
+                    "versionDate": self._version_date(v),
                 }
                 for v, action, _ in reversed(self.versions.get(variables["id"], []))
             ]
@@ -1103,21 +1146,20 @@ class FakeWikiJs:
                 "contentType": "markdown",
                 "authorId": 1,
                 "authorName": "Ann",
-                "versionDate": f"2024-0{found[0] - 9}-01T00:00:00.000Z",
+                "versionDate": self._version_date(found[0]),
                 "title": "Home",
             }
             return {"data": {"pages": {"version": version}}}
         if "comments" in query:
-            comments = []
-            if variables.get("path") == "home":
-                comments.append(
-                    {
-                        "id": 7,
-                        "render": "<p>Nice</p>",
-                        "authorName": "Cid",
-                        "createdAt": "2024-04-01",
-                    }
-                )
+            comments = [
+                {
+                    "id": number,
+                    "render": f"<p>{text}</p>",
+                    "authorName": "Cid",
+                    "createdAt": "2024-04-01",
+                }
+                for number, text in enumerate(self.comments.get(variables["path"], ()), 7)
+            ]
             return {"data": {"comments": {"list": comments}}}
         if "folders(" in query:
             folders = [
@@ -1134,6 +1176,7 @@ class FakeWikiJs:
                     "filename": name,
                     "mime": mimes[name.rsplit(".", 1)[-1]],
                     "fileSize": len(content),
+                    **({"updatedAt": self.updated[one]} if one in self.updated else {}),
                 }
                 for one, (folder, name, content) in self.assets.items()
                 if folder == variables["folder"]

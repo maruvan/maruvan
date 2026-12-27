@@ -349,6 +349,11 @@ return RunOutput(
 - A source without a list can be asked for each object with the version that is known: `web.site.http` sends
   `If-None-Match` and `If-Modified-Since` and takes a 304 for the content of the earlier capture
   (`maruvan_strategies/site_unchanged.py`). When that content cannot be read, ask again without them.
+- An object with a history is saved whole when it changed, so nobody has to put its versions together from
+  several captures. The `wiki.*` strategies compare everything that the entity says of a page before they ask
+  for its old versions (`maruvan_strategies/wiki/unchanged.py`).
+- A new object inside one that did not change, such as an attachment of a page, gets as `parent_id` the id
+  that the other would have in this capture: `capture.ids.of(kind, native_id)`. The core finds it.
 - A strategy with an option `incremental` of its own, as `telegram.channel.mtproto`, decides by that option;
   the runner does not ask it for an incremental capture.
 

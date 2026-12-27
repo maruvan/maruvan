@@ -235,6 +235,7 @@ def count_requests(
 class MediaWikiCapture(WikiCapture):
     platform: ClassVar[str] = "mediawiki"
     text_format: ClassVar[str] = "wikitext"
+    check_batch: ClassVar[int] = MULTI_PAGE_BATCH
 
     def __init__(
         self, ctx: JobContext, candidate: ResourceCandidate, opts: MediaWikiOptions
@@ -420,6 +421,25 @@ class MediaWikiCapture(WikiCapture):
             return [await self._history(item) for item in items]
         return await self._current(items)
 
+    async def find_unchanged(self, items: list[PageItem]) -> list[PageResult]:
+        """By the number of the last revision: ``prop=info`` has it for many pages at once."""
+        params = {
+            "prop": "info",
+            "inprop": "url",
+            "pageids": "|".join(item.key for item in items),
+        }
+        info: dict[str, dict[str, Any]] = {}
+        async for data in self.query_all(params):
+            for page in query_pages(data):
+                info.setdefault(str(page.get("pageid", "")), {}).update(page)
+        found = []
+        for item in items:
+            result = self._result(item, info.get(item.key), [], "")
+            if result.state == "done" and result.row["latest_revision"]:
+                unknown = ("touched", "revisions", "history", "created_at", "edited_at")
+                found.append(self.unchanged(result.row, unknown=unknown))
+        return [one for one in found if one is not None]
+
     async def _current(self, items: list[PageItem]) -> list[PageResult]:
         params = {
             "prop": "info|revisions",
@@ -485,6 +505,8 @@ class MediaWikiCapture(WikiCapture):
             return PageResult(item.key, row, state="missing", reason=reason)
         title = str(page.get("title") or item.title)
         timestamps = [r["timestamp"] for r in revisions if r.get("timestamp")]
+        # the page may be edited while its revisions are read: the row tells what was saved
+        latest = revisions[-1]["revision"] if revisions else page.get("lastrevid")
         row = {
             "key": item.key,
             "id": page.get("pageid"),
@@ -496,7 +518,7 @@ class MediaWikiCapture(WikiCapture):
             "lang": page.get("pagelanguage"),
             "length": page.get("length"),
             "touched": page.get("touched"),
-            "latest_revision": str(page["lastrevid"]) if page.get("lastrevid") else None,
+            "latest_revision": str(latest) if latest else None,
             "revisions": len(revisions),
             "history": history,
             "created_at": timestamps[0] if history == "full" and timestamps else None,
@@ -733,7 +755,9 @@ class MediaWikiApi:
         "en": ("The look of the pages is not saved: web.site.http does that",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.mediawiki"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"warc_output", "resumable", "incremental"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION

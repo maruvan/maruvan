@@ -53,6 +53,9 @@ class Wiki(Source):
         self.odd: dict[str, Callable[[Reply], Reply]] = {}
         self.numbers: dict[str, int] = {}
         self.noise = 0
+        self.trail: dict[str, list[tuple[int, Any]]] = {}
+        """The versions of every page and file since it was made: the number of the :meth:`put`
+        that made each one, which tells its time, and the content."""
 
     def app(self) -> Any:
         """The server, made anew."""
@@ -90,7 +93,20 @@ class Wiki(Source):
         for name in self.files:
             self.names["file", self.file_id(name)] = name
         self.noise += 1  # what changes with every request and no reader sees
+        now = {**self.pages, **self.files}
+        self.trail = {name: self.trail.get(name, []) for name in now}
+        for name, content in now.items():
+            if not self.trail[name] or self.trail[name][-1][1] != content:
+                self.trail[name].append((self.noise, content))
         self.show()
+
+    def older(self, name: str) -> list[tuple[int, Any]]:
+        """The versions of a page before the current one, the oldest first."""
+        return self.trail[name][:-1]
+
+    def since(self, name: str) -> int:
+        """When the current version was made."""
+        return self.trail[name][-1][0]
 
     def number(self, name: str) -> int:
         return self.numbers.setdefault(name, len(self.numbers) + 1)
@@ -164,19 +180,23 @@ class MediaWiki(Wiki):
                 "touched": f"2024-01-01T00:00:{self.noise:02}Z",
                 "revisions": [
                     {
-                        "revid": self.number(f"{name} {text}"),
+                        "revid": self.number(f"{name} {turn}"),
                         "parentid": 0,
                         "user": "Admin",
-                        "timestamp": "2020-01-01T00:00:00Z",
+                        "timestamp": f"2020-01-01T00:{turn:02}:00Z",
                         "size": len(text),
                         "sha1": hashlib.sha1(text.encode()).hexdigest(),
                         "content": text,
                     }
+                    for turn, text in self.trail[name]
                 ],
             }
-            for name, text in self.pages.items()
+            for name in self.pages
         ]
         self.fake.files = {self.file_id(name): content for name, content in self.files.items()}
+        self.fake.uploaded = {
+            self.file_id(name): f"2020-01-02T00:{self.since(name):02}:00Z" for name in self.files
+        }
 
     def asked(self, path: str, query: dict[str, str], body: bytes) -> str | None:
         if path.startswith("/images/"):
@@ -219,7 +239,18 @@ class DokuWiki(Wiki):
     file_id = page_id
 
     def show(self) -> None:
-        self.fake.old = {}
+        start = 1_600_000_000
+        self.fake.old = {
+            self.page_id(name): [
+                (start + turn * 60, text, "edit", "ann", False)
+                for turn, text in reversed(self.older(name))
+            ]
+            for name in self.pages
+        }
+        self.fake.edited = {
+            self.page_id(name): start + self.since(name) * 60 for name in self.pages
+        }
+        self.fake.saved = {self.file_id(name): start + self.since(name) * 60 for name in self.files}
         self.fake.sources = {self.page_id(name): text for name, text in self.pages.items()}
         self.fake.media = {self.file_id(name): content for name, content in self.files.items()}
 
@@ -228,9 +259,10 @@ class DokuWiki(Wiki):
             return FILES
         if path.endswith("/fetch.php"):
             return self.named(query["media"])
-        return {"index": PAGES, "export_raw": self.named(query.get("id", ""))}.get(
-            query.get("do", "")
-        )
+        action = query.get("do", "")
+        if action in ("export_raw", "revisions"):
+            return self.named(query["id"])
+        return PAGES if action == "index" else None
 
     def choice(self, *spaces: str) -> dict[str, Any]:
         return {"namespaces": list(spaces)}
@@ -272,10 +304,12 @@ class Confluence(Wiki):
                 "title": name,
                 "type": "blogpost" if "/blog" in name else "page",
                 "space": name.split("/")[0],
-                "versions": [text],
+                "versions": [text for _, text in self.trail[name]],
+                "created": f"2022-01-{self.trail[name][0][0]:02}T00:00:00.000Z",
             }
-            for name, text in self.pages.items()
+            for name in self.pages
         }
+        self.fake.uploads = {self.file_id(name): self.since(name) for name in self.files}
         self.fake.attachments = {}
         for name, content in self.files.items():
             page, _, title = name.rpartition("/")
@@ -361,10 +395,11 @@ class XWiki(Wiki):
                 "name": "WebHome",
                 "path": "/".join(f"spaces/{quote(one, safe='')}" for one in name.split("/"))
                 + "/pages/WebHome",
-                "versions": [("1.1", text)],
+                "versions": [(f"{turn}.1", text) for turn, text in self.trail[name]],
             }
-            for name, text in sorted(self.pages.items())
+            for name in sorted(self.pages)
         }
+        self.fake.uploads = {self.file_id(name): self.since(name) for name in self.files}
         self.fake.attachments = {}
         for name, content in self.files.items():
             page, _, title = name.rpartition("/")
@@ -416,7 +451,7 @@ class WikiJs(Wiki):
     strategy = "wiki.wikijs.graphql"
 
     def app(self) -> FakeWikiJs:
-        return FakeWikiJs(source=True)
+        return FakeWikiJs(source=True, history=True)
 
     def address(self, base: str) -> str:
         return f"{base}/en/home"
@@ -426,8 +461,20 @@ class WikiJs(Wiki):
 
     def show(self) -> None:
         self.fake.pages = {
-            self.number(name): {"path": name, "title": name, "body": text}
+            self.number(name): {
+                "path": name,
+                "title": name,
+                "body": text,
+                "updated": f"2024-03-01T00:{self.since(name):02}:00.000Z",
+            }
             for name, text in self.pages.items()
+        }
+        self.fake.versions = {
+            self.number(name): [(10 + turn, "edit", text) for turn, text in self.older(name)]
+            for name in self.pages
+        }
+        self.fake.updated = {
+            self.number(name): f"2024-03-01T00:{self.since(name):02}:00.000Z" for name in self.files
         }
         self.fake.folders, self.fake.assets = {}, {}
         for name, content in self.files.items():

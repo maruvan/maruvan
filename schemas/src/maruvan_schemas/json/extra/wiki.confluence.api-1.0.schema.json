@@ -119,6 +119,21 @@
             }
           },
           "additionalProperties": false
+        },
+        "validators": {
+          "type": "object",
+          "description": "Of a file that the wiki lists without a date and a checksum: the headers that ask whether it changed since (RFC 9110, 13.1).",
+          "properties": {
+            "If-None-Match": {
+              "type": "string",
+              "description": "ETag of the saved version."
+            },
+            "If-Modified-Since": {
+              "type": "string",
+              "description": "Last-Modified of the saved version."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

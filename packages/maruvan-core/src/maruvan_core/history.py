@@ -56,7 +56,7 @@ import platformdirs
 from .checked import CHECKED, GONE, LISTING, RANGE, Area, masked_id, read_area, read_checked
 from .errors import MaruvanError, UsageError
 from .export import MANIFEST, capture_dirs, iter_entities, stored_project
-from .ids import CAPTURE_ID
+from .ids import CAPTURE_ID, entity_id
 from .query import entity_kinds
 from .rebuilt import PACKAGE_ENTITIES, entities_path, rebuilt_info, rebuilt_times
 from .recorded import place_of
@@ -64,7 +64,7 @@ from .storage import read_id
 from .wal import use_wal
 
 HISTORY_DIR = "history"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 """Format of the file and of the rules: a file of another version is built again."""
 BUSY_TIMEOUT = 60.0
 """Seconds to wait for another process that adds captures to the same history."""
@@ -561,6 +561,7 @@ class History:
             "INSERT OR IGNORE INTO ids SELECT r.entity_id, o.id FROM rows r "
             "JOIN objects o ON o.kind = r.kind AND o.native_id = r.native_id"
         )
+        self._name_unchanged_parents(seen.capture_id)
         # of entities with the same native_id the first; _merge puts the others in
         db.execute(
             "INSERT INTO now (object, saved, entity_id, parent, visible, content, listed, hash,"
@@ -633,6 +634,29 @@ class History:
                 "AND id IN (SELECT object FROM now)",
                 (chosen, kind),
             )
+
+    def _name_unchanged_parents(self, capture_id: str) -> None:
+        """A file that is new belongs to a page that did not change. The page has only a line then,
+        and the file names it by the id that the page would have in this capture."""
+        named = {
+            parent
+            for (parent,) in self.db.execute(
+                "SELECT DISTINCT parent FROM rows WHERE parent IS NOT NULL "
+                "AND parent NOT IN (SELECT entity_id FROM ids)"
+            )
+        }
+        if not named:
+            return
+        unchanged = self.db.execute(
+            "SELECT o.kind, o.native_id, o.id FROM lines l JOIN objects o ON o.kind = l.kind "
+            "AND o.native_id = l.native_id WHERE l.holder IS NOT NULL AND l.kind != 'file'"
+        )
+        found = [
+            (stand, number)
+            for kind, native_id, number in unchanged
+            if (stand := entity_id(capture_id, kind, native_id)) in named
+        ]
+        self.db.executemany("INSERT OR IGNORE INTO ids VALUES (?, ?)", found)
 
     def _take_same(self, seq: int) -> None:
         """What a line calls the same has the version of the capture that the line names. That
@@ -1060,9 +1084,9 @@ class History:
                 known = list(events)
                 edits = [row[5] for row in known if row[2]]
                 version, away = None, None
-                for _, _, _, entity_id, made, _, elsewhere in known:
-                    if entity_id is not None or elsewhere is not None:
-                        version = (made, entity_id) if entity_id is not None else None
+                for _, _, _, saved, made, _, elsewhere in known:
+                    if saved is not None or elsewhere is not None:
+                        version = (made, saved) if saved is not None else None
                         away = elsewhere
                 found[number] = Told(
                     first_seen_at=known[0][5],
