@@ -260,7 +260,8 @@ def test_fr_view_13_what_was_open_opens_in_another_capture(past: Past, open_stor
         found = view(second, item=wrong)
         assert found["item"] is None and found["missing"] is True
     assert view(second)["item"] is None and view(second)["missing"] is False
-    assert entity_twin(storage, past.folder(second), here) == there
+    twin = entity_twin(storage, past.folder(second), here)
+    assert twin is not None and twin[0] == there
 
 
 def test_fr_view_13_a_site_opens_at_an_address(tmp_path: Path, website: str) -> None:

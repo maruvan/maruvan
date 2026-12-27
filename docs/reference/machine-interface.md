@@ -31,7 +31,7 @@ Every command accepts `--json`. The main documents:
 | `maruvan project new URL --json` | `path`, `text` (the YAML), `strategy`, `candidate`, `problems` |
 | `maruvan project new --from-file FILE -o DIR --json` | `exit_code`, `created`, `ambiguous` (with the candidates to choose from), `failed` |
 | `maruvan project validate PATH --json` | Problems per file: message, field path, line, column, severity |
-| `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `changes` (since 0.5): how many objects are `new`, `changed`, `gone`, `returned` and `missing` against the [earlier captures](storage-and-environment.md#history-of-a-project), `null` for the first capture and when they could not be compared; `plan` (with `--dry-run`), `problems` |
+| `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `changes` (since 0.5): how many objects are `new`, `changed`, `gone`, `returned` and `missing` against the [earlier captures](storage-and-environment.md#history-of-a-project), `null` for the first capture and when they could not be compared; `plan` (with `--dry-run`; with `--incremental` also `mode`, `parent_capture_id` and `mode_note`), `problems` |
 | `maruvan run DIR --json` | `exit_code` and `runs`: one result of `run FILE` per project, with its `path`. Above the confirmation thresholds without `--yes`: exit code 2 with `message`, `projects`, `estimate`, `plans` |
 | `maruvan captures show CAPTURE --json` | The capture manifest, schema `manifest` |
 | `maruvan captures diff PROJECT [FROM] [TO] --json` | Since 0.5: `project`, `from`, `to`, `counts`, `kinds`, `total`, `items` (`change`, `kind`, `native_id`, `title`, `before`, `after` and more), `next_cursor`, `errors`; see [captures diff](cli.md#maruvan-captures-diff) |
@@ -184,7 +184,7 @@ adds optional fields.
 | `project` | `urn:maruvan:schema:project:1.0` | Project file `project.yaml` — see [Project file](project-file.md) |
 | `manifest` | `urn:maruvan:schema:manifest:1.0` | Capture manifest `maruvan.json` — see [The capture package](../concepts/capture-package.md) |
 | `entity` | `urn:maruvan:schema:entity:1.0` | A normalized entity in `entities.jsonl.gz` |
-| `checked` | `urn:maruvan:schema:checked:1.0` | An object that a capture checked and did not save, in `checked.jsonl.gz` (since 0.5) |
+| `checked` | `urn:maruvan:schema:checked:1.0` | An object that a capture checked and did not save, in `checked.jsonl.gz` (since 0.5); with the state `same`, `capture` names the one that has its content |
 | `detection` | `urn:maruvan:schema:detection:1.0` | Detection result with candidates and strategy assessments |
 | `event` | `urn:maruvan:schema:event:1.0` | One event of `--progress json` |
 | `describe` | `urn:maruvan:schema:describe:1.0` | Output of `maruvan describe --json` |

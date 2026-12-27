@@ -307,6 +307,7 @@ def capture_row(root: Path, capture_dir: Path, project_id: str) -> dict[str, Any
             "strategy_version": strategy.get("version"),
             "tool_versions_json": manifest.get("software"),
             "parent_capture_id": manifest.get("parent_capture_id"),
+            "mode": manifest.get("mode"),
             "started_at": _time(manifest.get("started_at")),
             "finished_at": _time(manifest.get("finished_at")),
             "stats_json": manifest.get("stats"),

@@ -10,6 +10,9 @@ as data.
 The parents of the entities may be wrong: a capture can be made by somebody else (FR-IMP-06).
 A file without a folder that exists is shown at the top, and so are folders that are inside
 each other.
+
+An incremental capture is shown as a whole (FR-VER-02): what did not change is opened from the
+capture that has it. When that one is not here, the file is in the list and says where it is.
 """
 
 from __future__ import annotations
@@ -24,9 +27,10 @@ import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import IO, Any, Literal
+from typing import IO, Any, Literal, NamedTuple
 from urllib.parse import unquote, unquote_to_bytes, urlsplit
 
+from .chain import HELD, whole_entities
 from .document import MediumKind, Node, from_markdown
 from .encoding import decode, text_encoding
 from .errors import MaruvanError, UsageError
@@ -40,6 +44,7 @@ from .file_types import (
     name_of,
     type_of,
 )
+from .history import DAMAGED
 from .opened import (
     CaptureClosed,
     Document,
@@ -51,7 +56,6 @@ from .opened import (
     web_address,
 )
 from .recorded import WARC_NAMES, Contents, Place, ReadingStopped, is_there, place_of
-from .search import readable_entities
 from .storage import Storage
 from .view import file_mime, is_program
 
@@ -75,8 +79,18 @@ Preview = Literal[
     "image", "video", "audio", "pdf", "markdown", "table", "text", "records", "log", "none"
 ]
 """``records`` and ``log``: only of the files of a package (:mod:`.package_files`)."""
-Source = Path | Place
-"""A file of the package, or the place of a content in one of its WARC files."""
+
+
+class Recorded(NamedTuple):
+    """A content that is only in a WARC file."""
+
+    root: Path
+    """The resolved folder of the capture that has it."""
+    place: Place
+
+
+Source = Path | Recorded
+"""A file of a package, or a content in one of its WARC files."""
 Sort = Literal["name", "size", "date", "type"]
 SORTS: tuple[Sort, ...] = ("name", "size", "date", "type")
 
@@ -129,7 +143,8 @@ class Files(OpenedCapture):
         db.execute(
             "CREATE TABLE entries (seq INTEGER PRIMARY KEY, id TEXT UNIQUE, rank INTEGER, "
             "parent TEXT, name TEXT, fold TEXT, s_name TEXT, s_size INTEGER, s_date REAL, "
-            "s_type TEXT, saved INTEGER, differs INTEGER, inner INTEGER DEFAULT 0, data TEXT, "
+            "s_type TEXT, saved INTEGER, differs INTEGER, holder TEXT, away INTEGER, "
+            "inner INTEGER DEFAULT 0, data TEXT, "
             "depth INTEGER, folders INTEGER DEFAULT 0, files INTEGER DEFAULT 0, "
             "bytes INTEGER DEFAULT 0, type TEXT)"
         )
@@ -137,8 +152,8 @@ class Files(OpenedCapture):
         db.execute("CREATE TABLE owners (id TEXT PRIMARY KEY, kind TEXT, name TEXT) WITHOUT ROWID")
         db.executemany(
             "INSERT OR IGNORE INTO entries (id, rank, parent, name, fold, s_name, s_size, "
-            "s_date, s_type, type, saved, differs, data) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "s_date, s_type, type, saved, differs, holder, away, data) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             self._rows(),
         )
         self._put_in_place()
@@ -152,14 +167,22 @@ class Files(OpenedCapture):
 
     def _entities(self) -> Iterator[Document]:
         """What the tree is made of."""
-        return readable_entities(self.capture)
+        try:
+            yield from whole_entities(self.capture)
+        except (OSError, *DAMAGED) as exc:
+            raise MaruvanError(f"cannot read the entities of {self.capture.name}: {exc}") from None
 
     def _source(self, entity: Document) -> Source | None:
         """The saved file of an entity, or the place of its content in a WARC file."""
-        place = place_of(entity)
-        if place is None or not is_there(self.root, place):
+        place, held = place_of(entity), entity.get(HELD)
+        root = self.root
+        if held is not None:
+            if held["folder"] is None:
+                return None
+            root = Path(held["folder"]).resolve()
+        if place is None or not is_there(root, place):
             return None
-        return self.root / place.path if place.record is None else place
+        return root / place.path if place.record is None else Recorded(root, place)
 
     @contextmanager
     def _open(self, source: Source) -> Iterator[IO[bytes]]:
@@ -169,7 +192,7 @@ class Files(OpenedCapture):
                 yield stream
             return
         try:
-            with self._contents.open(self.root, source) as stream:
+            with self._contents.open(*source) as stream:
                 yield stream
         except ReadingStopped:
             raise CaptureClosed from None
@@ -214,6 +237,7 @@ class Files(OpenedCapture):
         file = entity.get("file") or {}
         size = _size(entity)
         moment = moment_of(entity.get("edited_at")) or moment_of(entity.get("created_at"))
+        held = entity.get(HELD) or {}
         return (
             str(entity.get("id")),
             0 if folder else 1,
@@ -227,6 +251,8 @@ class Files(OpenedCapture):
             type_,
             int(place_of(entity) is not None),
             int(file.get("checksum_match") is False),
+            held.get("capture_id"),
+            int(bool(held) and held["folder"] is None),
             json.dumps(entity, ensure_ascii=False, separators=(",", ":")),
         )
 
@@ -294,12 +320,16 @@ class Files(OpenedCapture):
             top = self.db.execute(
                 "SELECT id, rank FROM entries WHERE parent = '' LIMIT 2"
             ).fetchall()
-            folders, files, saved, size, differs = self.db.execute(
+            folders, files, saved, size, differs, unchanged = self.db.execute(
                 "SELECT sum(rank = 0), sum(rank = 1 AND NOT inner), "
                 "sum(rank = 1 AND NOT inner AND saved), "
-                "sum(CASE WHEN saved AND NOT inner THEN max(s_size, 0) END), sum(differs) "
-                "FROM entries"
+                "sum(CASE WHEN saved AND NOT inner THEN max(s_size, 0) END), sum(differs), "
+                "sum(rank = 1 AND NOT inner AND holder IS NOT NULL) FROM entries"
             ).fetchone()
+            away = self.db.execute(
+                "SELECT holder, count(*) FROM entries WHERE away AND rank = 1 AND NOT inner "
+                "GROUP BY holder ORDER BY holder"
+            ).fetchall()
             types = self.db.execute(
                 "SELECT type, count(*) FROM entries WHERE rank = 1 AND NOT inner GROUP BY type"
             ).fetchall()
@@ -310,6 +340,8 @@ class Files(OpenedCapture):
                 "saved": saved or 0,
                 "bytes": size or 0,
                 "differ": differs or 0,
+                "unchanged": unchanged or 0,
+                "away": [{"capture_id": holder, "files": count} for holder, count in away],
                 "types": {kind: count for kind, count in types},
             }
 
@@ -402,7 +434,7 @@ class Files(OpenedCapture):
                 "place": None,
                 "previous": None,
                 "next": None,
-                "entity": entity,
+                "entity": {name: value for name, value in entity.items() if name != HELD},
             }
             if rank == 1 and not inner:
                 about["others"] = [
@@ -431,7 +463,7 @@ class Files(OpenedCapture):
         if isinstance(source, Path):
             return source, file_mime(entity.get("file") or {}), file_name(entity)
         try:
-            copy = self._contents.file(self.root, source)
+            copy = self._contents.file(*source)
         except ReadingStopped:
             raise CaptureClosed from None
         return copy, mime_of(entity) or "", file_name(entity)
@@ -539,7 +571,10 @@ class Files(OpenedCapture):
         folder = entity.get("kind") == "folder"
         file = entity.get("file") or {}
         state, reason = _state(entity)
-        if state in ("saved", "record") and self._source(entity) is None:
+        held = entity.get(HELD)
+        if held is not None and held["folder"] is None:
+            state = "away"
+        elif state in ("saved", "record") and self._source(entity) is None:
             state = "lost"
         kind = type_of(entity)
         mime = mime_of(entity)
@@ -562,6 +597,7 @@ class Files(OpenedCapture):
             "picture": state in ("saved", "record") and mime in SHOWN_IMAGES,
             "path": [],
             "role": None,
+            "held_by": held["capture_id"] if held is not None else None,
         }
 
     def _details(self, entity: Document, entry: Document) -> Document:

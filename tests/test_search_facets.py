@@ -383,6 +383,11 @@ def test_entity_summary(storage: Storage) -> None:
     assert entity_summary(storage, path, "ent_none") is None
 
 
+def twin(storage: Storage, path: Path, entity_id: str) -> str | None:
+    found = entity_twin(storage, path, entity_id)
+    return found[0] if found is not None else None
+
+
 def test_fr_view_13_the_same_object_in_another_capture(storage: Storage) -> None:
     first = capture(storage.root, "c", [entity("1", "маяк"), entity("2", "остров")])
     second = capture(storage.root, "c", [entity("1", "маяк и буря", kind="page")])
@@ -392,8 +397,8 @@ def test_fr_view_13_the_same_object_in_another_capture(storage: Storage) -> None
     assert entity_twin(storage, third, ids[first]["1"]) is None  # not in the index yet
     update(storage)
     for name in ("1", "2"):  # with another text and with the same
-        assert entity_twin(storage, third, ids[first][name]) == ids[third][name]
-        assert entity_twin(storage, first, ids[third][name]) == ids[first][name]
+        assert twin(storage, third, ids[first][name]) == ids[third][name]
+        assert twin(storage, first, ids[third][name]) == ids[first][name]
     # another kind is another object, and so is one of another project
     assert entity_twin(storage, second, ids[first]["1"]) is None
     assert entity_twin(storage, other, ids[first]["1"]) is None

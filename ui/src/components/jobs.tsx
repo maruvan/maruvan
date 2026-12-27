@@ -304,7 +304,7 @@ export function JobCard({ job }: { job: Job }) {
               action.mutate(() =>
                 call("run_project", {
                   path: { project_id: job.project_id as string },
-                  body: { fresh: false },
+                  body: { fresh: false, incremental: job.incremental },
                 }),
               )
             }

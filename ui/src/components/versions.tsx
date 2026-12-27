@@ -1,7 +1,7 @@
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
-import { createContext, useContext, useId, useState } from "react";
+import { createContext, type ReactNode, useContext, useId, useState } from "react";
 import { markQuery, useHistory } from "../api/queries.ts";
-import type { Capture, Mark, ObjectName } from "../api/schema.ts";
+import type { Capture, DiffVersion, Mark, ObjectName } from "../api/schema.ts";
 import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, onlyQuery } from "../router.tsx";
@@ -15,6 +15,25 @@ export const Opened = createContext<{ project: string; captures: Capture[]; capt
   captures: [],
   capture: "",
 });
+
+/** A link to a version in the capture that has it, or the words alone when that one is not here. */
+export function ToVersion({
+  version,
+  label,
+  children,
+}: {
+  version: DiffVersion;
+  label?: string | undefined;
+  children: ReactNode;
+}) {
+  const { capture_id: capture, entity_id: item } = version;
+  if (item === null) return children;
+  return (
+    <Link href={onlyQuery({ capture, item })} aria-label={label}>
+      {children}
+    </Link>
+  );
+}
 
 /** What the captures say of several objects that are one for the reader, such as the messages of
  * an album. It is gone when all of them are; without some of them it has changed. */
@@ -173,15 +192,15 @@ function History({ object, part }: { object: ObjectName; part: number | null }) 
                 <Badge kind={LOOKS[event.event]}>{named("change", event.event)}</Badge>
                 <span>{when}</span>
                 {event === shown && <span className="muted">{t("versions.open")}</span>}
-                {version && event !== shown && (
-                  <Link
-                    href={onlyQuery({ capture: version.capture_id, item: version.entity_id })}
-                    aria-label={`${t("versions.show")}: ${when}`}
-                  >
+                {version?.available && event !== shown && (
+                  <ToVersion version={version} label={`${t("versions.show")}: ${when}`}>
                     {t("versions.show")}
-                  </Link>
+                  </ToVersion>
                 )}
               </p>
+              {version && !version.available && (
+                <p className="muted">{t("versions.away", { capture: version.capture_id })}</p>
+              )}
               <What
                 before={events.slice(place + 1).find((one) => one.version)?.version ?? null}
                 after={version}

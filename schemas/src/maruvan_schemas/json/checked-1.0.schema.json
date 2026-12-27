@@ -13,6 +13,12 @@
       "enum": ["same", "present", "gone"],
       "description": "same: the source confirmed that the object did not change, its content is in an earlier capture. present: it is there and was not saved, reason says why. gone: the source answered that there is no such object (404, 410, an empty message of Telegram)."
     },
+    "capture": { "type": "string", "pattern": "^cap_[0-9A-HJKMNP-TV-Z]{26}$", "description": "Of an object that is the same: the earlier capture that has its content." },
+    "title": { "type": ["string", "null"], "description": "Of an object that is the same: its name, so that the capture can be read without the earlier one." },
+    "url": { "type": ["string", "null"], "description": "Of an object that is the same: its address." },
+    "size": { "type": ["integer", "null"], "minimum": 0, "description": "Of a file that is the same: its size in bytes." },
+    "created_at": { "type": ["string", "null"], "description": "Of an object that is the same: what the source says now. The date of a file can be another one although its content did not change." },
+    "edited_at": { "type": ["string", "null"], "description": "As created_at." },
     "reason": { "type": "string", "description": "Why a present object was not saved, such as max_file_bytes, or what the source answered." },
     "parent": {
       "type": "object",
@@ -25,5 +31,7 @@
       "description": "What it belongs to, such as the folder that holds it or the page it is attached to, for a source whose native_id does not tell. Without it a later listing does not know when this branch could not be read."
     }
   },
+  "if": { "properties": { "state": { "const": "same" } } },
+  "then": { "required": ["capture"] },
   "additionalProperties": true
 }

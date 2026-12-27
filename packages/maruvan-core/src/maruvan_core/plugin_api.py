@@ -186,7 +186,8 @@ class RunOutput:
     environment: dict[str, Any] = field(default_factory=dict)
     """Additions to ``environment`` of the manifest, such as the browser's User-Agent."""
     parent_capture_id: str | None = None
-    """The capture an incremental capture continues; ``parent_capture_id`` of the manifest."""
+    """The capture an incremental capture continues (``ctx.previous.parent``);
+    ``parent_capture_id`` of the manifest."""
     mode: Literal["full", "incremental"] | None = None
     """``mode`` of the manifest (ADR-0049): ``incremental`` when what did not change since
     ``parent_capture_id`` is not in the capture. A capture without a parent is full; one with
@@ -264,6 +265,13 @@ def points_of(strategy: type, name: Literal["pros", "cons"]) -> dict[str, list[s
     """``pros`` or ``cons`` of a strategy by language; empty without them (FR-STR-15)."""
     declared: Mapping[str, Iterable[str]] = getattr(strategy, name, None) or {}
     return {language: [str(text) for text in texts] for language, texts in declared.items()}
+
+
+def saves_changes_only(cls: type[Strategy]) -> bool:
+    """Whether a strategy makes incremental captures (FR-VER-02): in a run with
+    ``ctx.previous.incremental`` it saves nothing again that did not change. A strategy that has
+    an option ``incremental`` decides by that option and not by the run."""
+    return "incremental" in cls.capabilities and "incremental" not in cls.Options.model_fields
 
 
 def adjustable_options_of(cls: object) -> frozenset[str]:

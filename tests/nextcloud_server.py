@@ -16,6 +16,8 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
+from email.utils import format_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
@@ -37,6 +39,8 @@ class ShareConfig:
     """Path to the ``oc:checksums`` value, such as ``SHA1:…``."""
     denied: set[str] = field(default_factory=set)
     """Paths whose download is forbidden."""
+    dates: dict[str, datetime] = field(default_factory=dict)
+    """Path of a file to the time of its last change, which its ETag is made of too."""
     odd: set[str] = field(default_factory=set)
     """Paths that a listing names without any of their properties."""
     silent: set[str] = field(default_factory=set)
@@ -173,9 +177,12 @@ class _Handler(BaseHTTPRequestHandler):
                 f"<d:response><d:href>{escape(href)}</d:href><d:propstat><d:prop><d:getetag/>"
                 "</d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat></d:response>"
             )
+        date = share.dates.get(path)
+        modified = format_datetime(date, usegmt=True) if date else LAST_MODIFIED
+        version = hashlib.sha1((path + (modified if date else "")).encode()).hexdigest()[:13]
         props = [
-            f"<d:getlastmodified>{LAST_MODIFIED}</d:getlastmodified>",
-            f'<d:getetag>"{hashlib.sha1(path.encode()).hexdigest()[:13]}"</d:getetag>',
+            f"<d:getlastmodified>{modified}</d:getlastmodified>",
+            f'<d:getetag>"{version}"</d:getetag>',
             f"<oc:fileid>{file_id(path)}</oc:fileid>",
             "<oc:permissions>SR</oc:permissions>",
         ]

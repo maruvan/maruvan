@@ -32,7 +32,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `maruvan project new URL --json` | `path`, `text` (YAML), `strategy`, `candidate`, `problems` |
 | `maruvan project new --from-file FILE -o DIR --json` | `exit_code`, `created`, `ambiguous` (с кандидатами для выбора), `failed` |
 | `maruvan project validate PATH --json` | Проблемы по каждому файлу: сообщение, путь к полю, строка, столбец, серьёзность |
-| `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (схема `manifest`), `changes` (с версии 0.5): сколько объектов `new`, `changed`, `gone`, `returned` и `missing` по сравнению с [предыдущими снимками](storage-and-environment.md#история-проекта), `null` у первого снимка и если сравнить не удалось; `plan` (с `--dry-run`), `problems` |
+| `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (схема `manifest`), `changes` (с версии 0.5): сколько объектов `new`, `changed`, `gone`, `returned` и `missing` по сравнению с [предыдущими снимками](storage-and-environment.md#история-проекта), `null` у первого снимка и если сравнить не удалось; `plan` (с `--dry-run`; с `--incremental` ещё `mode`, `parent_capture_id` и `mode_note`), `problems` |
 | `maruvan run DIR --json` | `exit_code` и `runs`: по одному результату `run FILE` на проект, с его `path`. Выше порогов подтверждения без `--yes`: код выхода 2 с `message`, `projects`, `estimate`, `plans` |
 | `maruvan captures show CAPTURE --json` | Манифест снимка, схема `manifest` |
 | `maruvan captures diff PROJECT [FROM] [TO] --json` | С версии 0.5: `project`, `from`, `to`, `counts`, `kinds`, `total`, `items` (`change`, `kind`, `native_id`, `title`, `before`, `after` и другие), `next_cursor`, `errors`; см. [captures diff](cli.md#maruvan-captures-diff) |
@@ -186,7 +186,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `project` | `urn:maruvan:schema:project:1.0` | Файл проекта `project.yaml` — см. [Файл проекта](project-file.md) |
 | `manifest` | `urn:maruvan:schema:manifest:1.0` | Манифест снимка `maruvan.json` — см. [Пакет снимка](../concepts/capture-package.md) |
 | `entity` | `urn:maruvan:schema:entity:1.0` | Нормализованная сущность в `entities.jsonl.gz` |
-| `checked` | `urn:maruvan:schema:checked:1.0` | Объект, который снимок проверил и не сохранил, в `checked.jsonl.gz` (с версии 0.5) |
+| `checked` | `urn:maruvan:schema:checked:1.0` | Объект, который снимок проверил и не сохранил, в `checked.jsonl.gz` (с версии 0.5); у состояния `same` поле `capture` называет снимок, где лежит его содержимое |
 | `detection` | `urn:maruvan:schema:detection:1.0` | Результат распознавания с кандидатами и оценками стратегий |
 | `event` | `urn:maruvan:schema:event:1.0` | Одно событие `--progress json` |
 | `describe` | `urn:maruvan:schema:describe:1.0` | Вывод `maruvan describe --json` |

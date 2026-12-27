@@ -36,13 +36,13 @@ from typing import Any, Protocol
 from urllib.parse import quote
 
 from . import __version__
+from .checked import CHECKED
 from .errors import UsageError
 from .events import utc_now
 from .export import (
     MANIFEST,
     _atomic,
     has_entities,
-    iter_entities,
     personal_data_reasons,
     personal_data_warnings,
     stored_project,
@@ -67,6 +67,9 @@ WARNINGS = {
     "other people (FR-EXP-08); check before sharing",
 }
 """Those of ``personal_data_warnings`` without the name of the strategy, for a live view."""
+PART_OF_CHAIN = "incremental: what did not change is in the captures before"
+UNCHANGED = "not changed since the capture"
+AWAY = "not changed since a capture that is not here:"
 HEADER_KINDS = ("channel", "account")
 SECTIONS = {
     "post": "Posts",
@@ -320,6 +323,8 @@ class _View:
         self.kinds: dict[str, int] = {}
         self.entities = 0
         self.linked: set[str] = set()
+        self.holders: dict[str, Path] = {}
+        """The folders of the captures that have what did not change, by their ids."""
         self.pages = 0
 
     def __enter__(self) -> _View:
@@ -340,10 +345,12 @@ class _View:
             "CREATE TABLE entities (seq INTEGER PRIMARY KEY, id TEXT, kind TEXT, section TEXT, "
             "sort_key TEXT, path TEXT, page INTEGER, data TEXT)"
         )
-        if has_entities(self.capture):
+        from .chain import whole_entities  # which needs this module
+
+        if has_entities(self.capture) or (self.capture / "data" / CHECKED).exists():
             rows: list[tuple[Any, ...]] = []
-            for entity in iter_entities(self.capture):
-                rows.append(self._row(entity))
+            for entity in whole_entities(self.capture):
+                rows.append(self._row(self._held(entity)))
                 if len(rows) >= 1000:
                     db.executemany(
                         "INSERT INTO entities (id, kind, section, sort_key, path, data) "
@@ -377,6 +384,20 @@ class _View:
             for (path,) in db.execute("SELECT DISTINCT path FROM entities WHERE path IS NOT NULL"):
                 if self.source(path) is not None:
                     self.linked.add(path)
+
+    def _held(self, entity: dict[str, Any]) -> dict[str, Any]:
+        """An entity that did not change and that another capture has (FR-VER-02). Its files
+        are in the view in a folder with the id of that capture."""
+        held = entity.pop("_held", None)
+        if held is None:
+            return entity
+        name, folder = str(held["capture_id"]), held["folder"]
+        entity["held_by"] = {"capture_id": name, "available": folder is not None}
+        file = entity.get("file")
+        if folder is not None and isinstance(file, dict) and file.get("path"):
+            self.holders[name] = Path(folder).resolve()
+            entity["file"] = {**file, "path": f"{name}/{file['path']}"}
+        return entity
 
     def _row(self, entity: dict[str, Any]) -> tuple[Any, ...]:
         kind = str(entity.get("kind"))
@@ -415,6 +436,9 @@ class _View:
         )
 
     def source(self, path: str) -> Path | None:
+        name, _, rest = path.partition("/")
+        if name in self.holders:
+            return packaged_file(self.holders[name], rest)
         return packaged_file(self.root, path)
 
     # -- writing -----------------------------------------------------------------------------
@@ -539,6 +563,8 @@ class _View:
         coverage = manifest.get("coverage") or {}
         if coverage.get("complete") is False:
             about.append(("Coverage", self.t("incomplete: some items were not captured")))
+        if manifest.get("mode") == "incremental":
+            about.append(("Mode", self.t(PART_OF_CHAIN)))
         if manifest.get("operator"):
             about.append(("Operator", _e(manifest["operator"].get("label"))))
         kinds = ", ".join(f"{self.t(kind)} {count}" for kind, count in self.kinds.items())
@@ -755,7 +781,8 @@ class _View:
             file = entity.get("file") if isinstance(entity.get("file"), dict) else None
             if file and file.get("path"):
                 name = self._file_link(file, entity.get("title"), note=False)
-                path = f'<br><span class="muted">{_e(str(file["path"])[5:])}</span>'
+                shown = str(file["path"])
+                path = f'<br><span class="muted">{_e(shown[shown.find("data/") + 5 :])}</span>'
                 size = self._size(file["size"]) if isinstance(file.get("size"), int) else ""
                 sha = str(file.get("sha256") or "")
                 check = {True: " ✓", False: f" ✗ {self.t('mismatch')}"}.get(
@@ -768,6 +795,12 @@ class _View:
                 note = "in the WARC files" if place_of(entity) else "not downloaded"
                 path = f'<br><span class="muted">{self.t(note)}</span>'
                 size = digest = mime = ""
+            if held := entity.get("held_by"):
+                note = UNCHANGED if held["available"] else AWAY
+                name_of = f"<code>{_e(held['capture_id'])}</code>"
+                if not held["available"]:
+                    path = ""
+                path += f'<br><span class="muted">{self.t(note)} {name_of}</span>'
             original = (
                 _link(mask_url(str(entity["url"])), self.t("original")) if entity.get("url") else ""
             )

@@ -67,6 +67,16 @@ class Version:
     entity: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class Elsewhere:
+    """A version whose capture is not in the storage: an incremental capture says that the
+    object did not change since that one (FR-VER-02)."""
+
+    capture_id: str
+    line: Mapping[str, Any]
+    """What the incremental capture itself says of the object; empty when it is not known."""
+
+
 # --- the history and its captures -------------------------------------------------------
 
 
@@ -285,18 +295,42 @@ class Versions:
             return set()
         try:
             return {
-                (kind, storable(native_id))
-                for kind, native_id, state, _ in read_checked(path)
-                if state != GONE and (kind, storable(native_id)) in keys
+                (line.kind, storable(line.native_id))
+                for line in read_checked(path)
+                if line.state != GONE and (line.kind, storable(line.native_id)) in keys
             }
         except (*DAMAGED, OSError) as exc:
             self._tell(folder, exc)
             return set()
 
-    def about(self, version: Version | None) -> dict[str, Any] | None:
+    def elsewhere(self, folder: str, away: Mapping[int, tuple[Key, str]]) -> dict[int, Elsewhere]:
+        """The versions of captures that are not here, by the number of the object: ``away`` has
+        the ids of those captures. ``folder`` is a capture that may say what the objects are."""
+        wanted = {key: number for number, (key, _) in away.items()}
+        lines: dict[int, Mapping[str, Any]] = {}
+        path = self.captures / folder / "data" / CHECKED
+        if wanted and path.exists():
+            try:
+                for line in read_checked(path):
+                    number = wanted.get((line.kind, storable(line.native_id)))
+                    if number is not None and line.capture is not None:
+                        lines[number] = line.about
+            except (*DAMAGED, OSError) as exc:
+                self._tell(folder, exc)
+        return {number: Elsewhere(one, lines.get(number, {})) for number, (_, one) in away.items()}
+
+    def about(self, version: Version | Elsewhere | None) -> dict[str, Any] | None:
         """Where a version is, and what tells it from the others."""
         if version is None:
             return None
+        if isinstance(version, Elsewhere):
+            return {
+                "capture_id": version.capture_id,
+                "entity_id": None,
+                "title": line_of(version.line.get("title")),
+                "file": None,
+                "available": False,
+            }
         entity = version.entity
         file, place = entity.get("file") or {}, place_of(entity)
         size = file.get("size", (entity.get("extra") or {}).get("size"))
@@ -307,12 +341,15 @@ class Versions:
             "file": {"size": size if isinstance(size, int) else None, "sha256": place.sha256}
             if place is not None and place.sha256
             else None,
+            "available": True,
         }
 
 
-def about_object(kind: str, native_id: str, version: Version | None) -> dict[str, Any]:
+def about_object(kind: str, native_id: str, version: Version | Elsewhere | None) -> dict[str, Any]:
     """What an object is and how it is called in this version."""
-    entity = version.entity if version is not None else {}
+    entity: Mapping[str, Any] = {}
+    if version is not None:
+        entity = version.entity if isinstance(version, Version) else version.line
     title, text = line_of(entity.get("title")), line_of(entity.get("text"))
     return {
         "kind": kind,
@@ -368,6 +405,7 @@ __all__ = [
     "DEFAULT_LIMIT",
     "CaptureDamaged",
     "CapturesChanged",
+    "Elsewhere",
     "Key",
     "Place",
     "Version",

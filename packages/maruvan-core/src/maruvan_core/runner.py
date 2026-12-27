@@ -16,21 +16,31 @@ import json
 import math
 import os
 import platform
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field, fields
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 
 import maruvan_schemas
 
 from . import USER_AGENT, __version__
-from .catalog import Catalog, JobRecorder, enqueue, record_changes, record_run
+from .catalog import Catalog, JobRecorder, enqueue, last_checks, record_changes, record_run
 from .catalog.jobs import CANCELLED_EXIT
+from .chain import (
+    FULL,
+    INCREMENTAL,
+    Base,
+    Linked,
+    base_of,
+    parent_folder,
+    whole_chain,
+)
 from .checked import CHECKED, read_area, write_checked
 from .context import JobContext
 from .credentials import KINDS, REF_RE, Credentials, CredentialStore, parse_ref
@@ -65,6 +75,7 @@ from .plugin_api import (
     adjustable_options_of,
     credential_kinds,
     produces_of,
+    saves_changes_only,
 )
 from .previous import Previous
 from .project import (
@@ -100,6 +111,10 @@ class RunRequest:
     policy: Policy = None
     fresh: bool = False
     """Start a new capture even if an interrupted one can be resumed."""
+    mode: Literal["full", "incremental"] | None = None
+    """``incremental``: save only what is new or changed since the last capture (FR-VER-02);
+    the first capture, and one that has nothing whole to go on from, is full. ``None`` goes on
+    with an interrupted capture as it was begun, and is ``full`` for a new one."""
     http_retries: int = 3
     http_backoff: float = 1.0
     credentials_root: Path | None = None
@@ -594,6 +609,11 @@ async def _run(
             backoff=request.http_backoff,
         )
 
+    view = (
+        cls.id,
+        access_of(project.data),
+        address_of(mask_url(candidate.canonical_url)),
+    )
     if request.dry_run:
         async with session() as http:
             ctx = JobContext(
@@ -627,6 +647,7 @@ async def _run(
             plan={
                 "project": project.data["name"],
                 "strategy": strategy_id,
+                **_planned_mode(request, cls, _stored_captures(request, project.data), view),
                 **_with_limits(_with_time_estimate(plan, network), options),
             },
         )
@@ -658,9 +679,11 @@ async def _run(
         if request.register:
             require_storage(storage.root)  # a move may have started before the lock
         masked_options = mask_urls(options.model_dump(mode="json"))
-        package, capture_id, started_iso, resume = _open_capture(
-            captures_dir, cls, masked_options, request, project_id
+        damaged = _damaged(job.catalog) if job.catalog is not None else set[str]()
+        opened = _open_capture(
+            captures_dir, cls, masked_options, request, project_id, view, damaged
         )
+        package, capture_id, started_iso = opened.package, opened.capture_id, opened.started_at
         if not request.register:
             # each run makes a new id: the entities saved before the interruption have the first
             project_id = str(package.read_resume_state().get("project_id") or project_id)
@@ -672,6 +695,13 @@ async def _run(
             level="info",
             message=f"strategy {cls.id} {cls.version}: {mask_url(candidate.canonical_url)}",
         )
+        if opened.chain:
+            request.events.emit(
+                "log",
+                level="info",
+                message="incremental capture: what did not change since "
+                f"{opened.chain[0].capture_id} is not saved again",
+            )
         request.events.state("running")
         for cert in client_certs:
             cert.update_info(last_used_at=utc_now())
@@ -754,7 +784,7 @@ async def _run(
                         else {}
                     ),
                 },
-                resume=resume,
+                resume=opened.resume,
                 masked_headers=masked_headers,
                 project_dir=source_dir,
                 credentials=credentials,
@@ -763,9 +793,8 @@ async def _run(
                     Previous(
                         storage.root,
                         registered.directory,
-                        strategy=cls.id,
-                        access=access_of(project.data),
-                        source=address_of(mask_url(candidate.canonical_url)),
+                        *view,
+                        chain=opened.chain,
                     )
                     if request.register
                     else Previous()
@@ -986,13 +1015,87 @@ def _stored_captures(request: RunRequest, data: Mapping[str, Any]) -> Path | Non
     return folder if folder.is_dir() else None
 
 
+def _damaged(catalog: Catalog) -> set[str]:
+    """The captures that an integrity check found to be damaged, by their ids."""
+    try:
+        return {name for name, check in last_checks(catalog).items() if not check["valid"]}
+    except (MaruvanError, SQLAlchemyError):
+        return set()  # a catalog never stops a capture (ADR-0032, item 5)
+
+
+def _base(
+    request: RunRequest,
+    cls: type[Strategy],
+    captures_dir: Path | None,
+    view: tuple[str, str, str],
+    damaged: Collection[str],
+) -> Base:
+    """What a new incremental capture goes on from, or why it has to be full."""
+    if not request.register:
+        return Base(reason="only a project in the storage has captures to go on from")
+    if not saves_changes_only(cls):
+        own = "incremental" in cls.capabilities
+        return Base(
+            reason=f"{cls.id} decides by its own option `incremental`"
+            if own
+            else f"{cls.id} saves everything in every capture"
+        )
+    if captures_dir is None:
+        return Base(first=True)
+    return base_of(captures_dir, view, damaged)
+
+
+def _planned_mode(
+    request: RunRequest,
+    cls: type[Strategy],
+    captures_dir: Path | None,
+    view: tuple[str, str, str],
+) -> dict[str, Any]:
+    """What a dry run says of a run that was asked to be incremental."""
+    if request.mode != INCREMENTAL:
+        return {}
+    damaged: set[str] = set()
+    try:
+        catalog = Catalog.open_existing(request.storage_root or default_storage_root())
+        if catalog is not None:
+            with catalog:
+                damaged = _damaged(catalog)
+    except MaruvanError:
+        pass
+    base = _base(request, cls, captures_dir, view, damaged)
+    if not base.chain:
+        reason = base.reason or "the project has no capture yet"
+        return {"mode": FULL, "parent_capture_id": None, "mode_note": reason}
+    parent = base.chain[0].capture_id
+    return {
+        "mode": INCREMENTAL,
+        "parent_capture_id": parent,
+        "mode_note": f"the estimate counts everything; what did not change since {parent} is "
+        "not downloaded again",
+    }
+
+
+@dataclass(frozen=True)
+class _Opened:
+    """The package of a run."""
+
+    package: PackageWriter
+    capture_id: str
+    started_at: str
+    resume: bool
+    chain: tuple[Linked, ...]
+    """Of an incremental capture: those that it goes on from."""
+
+
 def _open_capture(
     captures_dir: Path,
     cls: type[Strategy],
     options: dict[str, Any],
     request: RunRequest,
     project_id: str,
-) -> tuple[PackageWriter, str, str, bool]:
+    view: tuple[str, str, str],
+    damaged: Collection[str],
+) -> _Opened:
     """Resume the latest interrupted capture of this strategy, or start a new one.
 
     A capture that has everything and only was not closed is finished whatever the strategy
@@ -1011,6 +1114,16 @@ def _open_capture(
             and "options" in state
             and _fixed(stored, adjustable) == _fixed(options, adjustable)
         )
+        begun = Base()
+        if state.get("mode") == INCREMENTAL and OUTPUT not in state:
+            # it goes on in its own mode, for what it left out is in the captures before
+            parent = parent_folder(captures_dir, str(state.get("parent_capture_id")))
+            begun = (
+                whole_chain(parent, damaged)
+                if parent is not None
+                else Base(reason=f"the capture {state.get('parent_capture_id')} is not here")
+            )
+            resumable = resumable and bool(begun.chain) and request.mode != FULL
         if resumable and not request.fresh:
             request.events.emit(
                 "log", level="info", message=f"resuming interrupted capture {state['capture_id']}"
@@ -1031,10 +1144,22 @@ def _open_capture(
                 # that stopped at its limit goes on under a higher one
                 state.pop(OUTPUT, None)
                 package.write_resume_state({**state, "options": options})
-            return package, state["capture_id"], state["started_at"], True
+            return _Opened(package, state["capture_id"], state["started_at"], True, begun.chain)
         abandoned = partial.with_name(partial.name.removesuffix(".partial") + ".abandoned")
         partial.rename(abandoned)
-        request.events.warning(f"interrupted capture kept as {abandoned.name}; starting a new one")
+        why = f" ({begun.reason})" if begun.reason and not request.fresh else ""
+        request.events.warning(
+            f"interrupted capture kept as {abandoned.name}{why}; starting a new one"
+        )
+    base = Base()
+    if request.mode == INCREMENTAL:
+        base = _base(request, cls, captures_dir, view, damaged)
+        if base.reason is not None:
+            request.events.warning(f"a full capture instead of an incremental one: {base.reason}")
+        elif base.first:
+            request.events.emit(
+                "log", level="info", message="the first capture of a project is a full one"
+            )
     capture_id = new_id("cap")
     started = dt.datetime.now(dt.UTC)
     started_iso = utc_now()
@@ -1047,9 +1172,11 @@ def _open_capture(
             "strategy": cls.id,
             "strategy_version": cls.version,
             "options": options,
+            "mode": INCREMENTAL if base.chain else FULL,
+            "parent_capture_id": base.chain[0].capture_id if base.chain else None,
         }
     )
-    return package, capture_id, started_iso, False
+    return _Opened(package, capture_id, started_iso, False, base.chain)
 
 
 OUTPUT = "output"
@@ -1110,7 +1237,9 @@ def _write_checked(package: PackageWriter, output: RunOutput, events: Emitter) -
         return
     names_all = output.coverage.get("checked", ()) is not None
     target = package.path(CHECKED)
-    count, problem = write_checked(target, output.checked or ())
+    count, same, problem = write_checked(target, output.checked or ())
+    if same:
+        output.stats = {**output.stats, "unchanged": same}
     if count:
         schema = maruvan_schemas.load("checked")["$id"]
         package.register(CHECKED, "normalized", "application/gzip", schema=schema)

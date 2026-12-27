@@ -44,9 +44,17 @@ from maruvan_core.warc import mask_headers
 from ..file_http import filename_from, mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
-from ..listed import NOTES_UNREAD, PARTLY_READ, area, present
+from ..listed import NOTES_UNREAD, PARTLY_READ, area, present, same
 from ..saved_files import SavedBody, numbered_names
-from .entities import checksum_match, file_entity, folder_entity, native_id
+from ..unchanged import Unchanged
+from .entities import (
+    checksum_match,
+    file_entity,
+    folder_entity,
+    listed_mark,
+    native_id,
+    saved_mark,
+)
 from .share import (
     MAX_MULTISTATUS_BYTES,
     PROPFIND_BODY,
@@ -248,8 +256,23 @@ class NextcloudState:
             item = self._item(row[:-2])
             if item.kind == "folder":
                 items[item.entity_id] = item
-            if row[-2] != "done" and item.parent_entity is not None:
+            if row[-2] not in ("done", "same") and item.parent_entity is not None:
                 found.append((item, str(row[-2]), row[-1], items[item.parent_entity]))
+        return found
+
+    def unchanged(self) -> list[tuple[Item, str, Item | None]]:
+        """``(file, capture, its folder)`` of the files that an earlier capture has."""
+        items = {}
+        found = []
+        for row in self.db.execute(
+            f"SELECT {self.COLUMNS}, state, reason FROM items "
+            "WHERE state = 'same' OR kind = 'folder' ORDER BY id"
+        ):
+            item = self._item(row[:-2])
+            if item.kind == "folder":
+                items[item.entity_id] = item
+            else:
+                found.append((item, str(row[-1]), items.get(item.parent_entity or "")))
         return found
 
     def partly_read(self) -> list[Item]:
@@ -342,7 +365,9 @@ class CloudNextcloudPublic:
         "en": ("Shares with a password are not supported yet",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"cloud.nextcloud"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"incremental", "resumable", "warc_output"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
@@ -416,8 +441,9 @@ class CloudNextcloudPublic:
         ctx.start_warc("api", prefix="nextcloud")
         state = NextcloudState(package.tmp / "nextcloud.sqlite")
         try:
-            crawl = ShareCrawl(ctx, opts, share, state, package)
-            return await crawl.run()
+            with Unchanged(ctx, saved_mark) as unchanged:
+                crawl = ShareCrawl(ctx, opts, share, state, package, unchanged)
+                return await crawl.run()
         finally:
             state.close()
 
@@ -589,8 +615,10 @@ class ShareCrawl:
         share: Share,
         state: NextcloudState,
         package: PackageWriter,
+        unchanged: Unchanged,
     ) -> None:
         self.ctx = ctx
+        self.unchanged = unchanged
         self.opts = opts
         self.share = share
         self.state = state
@@ -612,7 +640,8 @@ class ShareCrawl:
             self.state.set_meta(NOTES_UNREAD, "1")
             # a shared file keeps its own name; at the share root it comes with the download
             rel = "" if start.kind == "folder" else posixpath.basename(start.path)
-            self.state.add(start, rel, 0, None)
+            held = self._held(start)
+            self.state.add(start, rel, 0, None, state="same" if held else "queued", reason=held)
             self.tally = self.state.counts()
             self.ctx.events.emit(
                 "log",
@@ -641,6 +670,12 @@ class ShareCrawl:
         if written:
             self.package.register(written, "log", "text/tab-separated-values")
         return self._output(stop)
+
+    def _held(self, entry: DavEntry) -> str | None:
+        """The earlier capture that has this very version of a file."""
+        if entry.kind != "file":
+            return None
+        return self.unchanged.capture_of(native_id(self.share, entry), listed_mark(entry))
 
     def _limit_reached(self) -> str | None:
         if not (self.tally[("file", "queued")] or self.tally[("folder", "queued")]):
@@ -697,7 +732,7 @@ class ShareCrawl:
         if not name:
             return 0
         rel = posixpath.join(folder.rel, name) if folder.rel else name
-        reason = None
+        reason, held = None, None
         if entry.kind == "folder":
             if self._excluded(rel):
                 reason = "exclude"
@@ -705,13 +740,14 @@ class ShareCrawl:
                 reason = "max_depth"
         else:
             reason = self._file_reason(rel, entry.size)
-        state = "skipped" if reason else "queued"
+            held = self._held(entry) if reason is None else None
+        state = "same" if held else "skipped" if reason else "queued"
         if not self.state.add(
-            entry, rel, folder.depth + 1, folder.entity_id, state=state, reason=reason
+            entry, rel, folder.depth + 1, folder.entity_id, state=state, reason=held or reason
         ):
             return 0
         self.tally[(entry.kind, state)] += 1
-        return 0 if reason else 1
+        return 1 if state == "queued" else 0
 
     def _excluded(self, rel: str) -> bool:
         return any(fnmatch.fnmatchcase(rel, pattern) for pattern in self.opts.exclude)
@@ -855,6 +891,17 @@ class ShareCrawl:
             lines.append(present(item.kind, native, why, native_id(self.share, folder.listed)))
             if item.kind == "folder":
                 unread.append(native)
+        for item, capture, parent in self.state.unchanged():
+            lines.append(
+                same(
+                    *("file", native_id(self.share, item.listed), capture),
+                    ("folder", native_id(self.share, parent.listed)) if parent else None,
+                    title=posixpath.basename(item.path) or None,
+                    url=self.endpoint.url(item.path),
+                    size=item.size,
+                    created_at=item.modified,
+                )
+            )
         listed = (
             self.state.meta("start") == "folder"
             and self.state.meta(NOTES_UNREAD) is not None
@@ -909,6 +956,8 @@ class ShareCrawl:
             coverage=coverage,
             status="partial" if partial else "complete",
             checked=checked,
+            parent_capture_id=self.ctx.previous.parent,
+            mode=self.ctx.previous.mode,
         )
         messages = []
         if stop:

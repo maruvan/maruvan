@@ -22,6 +22,7 @@ from typing import Any
 
 from maruvan_core.catalog import Catalog, changes_since, compared_captures, file_state
 from maruvan_core.catalog.jobs import WAITING
+from maruvan_core.chain import INCREMENTAL
 from maruvan_core.diskspace import configured_reserve, disk_space
 from maruvan_core.errors import MaruvanError
 from maruvan_core.location import StorageWatch
@@ -256,6 +257,7 @@ def job_document(row: dict[str, Any]) -> Job:
         {
             **row,
             "stopping": stopping,
+            "incremental": (row.get("options") or {}).get("mode") == INCREMENTAL,
             "project_title": row.get("project_title") or row.get("project"),
             "progress": JobProgress.model_validate(progress) if progress else None,
         }

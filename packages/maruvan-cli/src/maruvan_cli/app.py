@@ -24,7 +24,7 @@ from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 import typer
 
@@ -60,6 +60,7 @@ from maruvan_core.catalog import (
     request_resume,
     sync_project,
 )
+from maruvan_core.chain import INCREMENTAL, chain_of, chain_warning
 from maruvan_core.cite import (
     CITE_FORMATS,
     as_bibtex,
@@ -120,11 +121,11 @@ from maruvan_core.export import (
     check_format,
     default_output,
     export_capture,
+    export_warnings,
     find_capture,
     find_project,
     list_captures,
     output_size,
-    personal_data_warnings,
 )
 from maruvan_core.history import CHANGES as HISTORY_CHANGES
 from maruvan_core.history import forget_history
@@ -188,6 +189,7 @@ from maruvan_core.trash import (
     purge,
     restore,
     trash_capture,
+    trash_captures,
     trash_project,
 )
 from maruvan_core.verify import VerifyReport, capture_targets
@@ -421,6 +423,14 @@ def run(
         bool,
         typer.Option("--fresh", help="Start a new capture instead of resuming an interrupted one."),
     ] = False,
+    incremental: Annotated[
+        bool | None,
+        typer.Option(
+            "--incremental/--full",
+            help="Save only what is new or changed since the last capture, or everything "
+            "(default).",
+        ),
+    ] = None,
     progress: Annotated[
         str | None,
         typer.Option(
@@ -458,6 +468,10 @@ def run(
     printed to stderr; -v shows every saved URL, --debug also HTTP requests and
     tracebacks, -q only errors. With --queue nothing is downloaded: the project is
     checked, registered and queued, and `maruvan worker` runs it.
+
+    With --incremental the strategies with the capability `incremental` do not download
+    again what an earlier capture has (FR-VER-02). Such a capture needs the ones before it.
+    The first capture is always full, and so is one that has nothing whole to go on from.
     """
     stop_when_stdin_closes()  # only under the MCP server (ADR-0028)
     job_id = job_id_from_environment()
@@ -492,6 +506,9 @@ def run(
         events = Emitter(json_lines_sink())
     else:
         events = Emitter(console if progress == "text" else None)
+    mode: Literal["full", "incremental"] | None = None
+    if incremental is not None:
+        mode = "incremental" if incremental else "full"
     base = RunRequest(
         path=targets.files[0],
         storage_root=storage,
@@ -502,6 +519,7 @@ def run(
         events=events,
         policy="recommended" if policy else None,
         fresh=fresh,
+        mode=mode,
         # one job id for one run: a folder of projects gets a new job for each
         job_id=None if targets.batch else job_id,
         claimed_by=None if targets.batch else claimed_by,
@@ -514,7 +532,7 @@ def run(
             _confirm_batch(targets.files, base, level=level, json_output=json_output)
         for path in targets.files:
             started = time.monotonic()
-            options = queue_options(path, fresh=fresh, force=force, policy=policy)
+            options = queue_options(path, fresh=fresh, force=force, policy=policy, mode=mode)
             result = run_project(replace(base, path=path, queue=options if queue else None))
             runs.append((path, result))
             if not json_output:
@@ -623,6 +641,8 @@ def _summary(manifest: dict[str, Any], seconds: float) -> str:
             parts.append(f"{count} {kind}{'' if count == 1 else 's'}")
     if stats.get("bytes") is not None:
         parts.append(human_bytes(stats["bytes"]))
+    if manifest.get("mode") == INCREMENTAL and stats.get("unchanged") is not None:
+        parts.append(f"{sum(stats['unchanged'].values())} unchanged")
     if stats.get("errors"):
         parts.append(f"{stats['errors']} errors")
     detail = ", ".join(parts)
@@ -1365,6 +1385,13 @@ def captures_delete(
         list[str],
         typer.Argument(help="Capture ids (cap_...) or capture folders, finished or interrupted."),
     ],
+    with_dependents: Annotated[
+        bool,
+        typer.Option(
+            "--with-dependents",
+            help="Delete also the incremental captures that cannot be read without these.",
+        ),
+    ] = False,
     storage: StorageOption = None,
     collection: CollectionOption = None,
     json_output: JsonOption = False,
@@ -1373,11 +1400,13 @@ def captures_delete(
 
     The package moves as it is to <storage>/trash/, with a record of where it was; `maruvan
     trash restore` brings it back, and only `maruvan trash empty` deletes it for good. A
-    capture of a project that runs now is refused (exit code 6).
+    capture of a project that runs now is refused (exit code 6), and so is one that
+    incremental captures need: name them too, or add --with-dependents (FR-VER-08).
     """
     root = Storage(_root(storage, json_output))
     trashed: list[TrashItem] = []
     changed: dict[Path, None] = {}
+    chosen: dict[Path, list[Path]] = {}
     try:
         for ref in captures:
             as_path = Path(ref)
@@ -1390,9 +1419,10 @@ def captures_delete(
                     f"{ref!r}: give a capture id (cap_...) or the folder of a capture; "
                     "`maruvan project delete` moves a whole project"
                 )
-            item = trash_capture(root, capture_dir)
-            trashed.append(item)
-            project_dir = Path(capture_dir).resolve().parent.parent
+            capture_dir = capture_dir.resolve()
+            chosen.setdefault(capture_dir.parent.parent, []).append(capture_dir)
+        for project_dir, folders in chosen.items():
+            trashed += trash_captures(root, folders, with_dependents=with_dependents)
             _sync_catalog(root.root, project_dir=project_dir)
             changed[project_dir] = None
     except MaruvanError as exc:
@@ -2666,7 +2696,7 @@ def export_command(
         capture = find_capture(Storage(_root(storage, json_output)), target, collection)
         check_format(fmt)
         destination = output or default_output(capture, fmt, Path.cwd())
-        warnings = personal_data_warnings(capture)
+        warnings = export_warnings(capture, fmt)
         for warning in warnings:
             typer.echo(f"warning: {warning}", err=True)
         path = export_capture(capture, fmt, destination, files=files)
@@ -3065,6 +3095,7 @@ def import_command(
             sources += find_packages(path)
         except MaruvanError as exc:
             failed(path, exc)
+    imported: list[tuple[Path, list[str]]] = []
     for source in newest_first(sources):
         try:
             done = import_package(root, source, strategies, say=None if json_output else say)
@@ -3072,6 +3103,7 @@ def import_command(
             failed(source, exc)
             continue
         items.append({**done.to_dict(), "exit_code": 0})
+        imported.append((done.directory, items[-1]["warnings"]))
         if not done.present:
             _sync_catalog(root.root, project_dir=done.directory.parent.parent)
             changed[done.directory.parent.parent] = None
@@ -3085,6 +3117,12 @@ def import_command(
             typer.echo(f"imported into {where}{new}: {done.capture_id}, {human_bytes(done.bytes)}")
         for warning in done.warnings:
             typer.echo(f"warning: {warning}", err=True)
+    for directory, warnings in imported:  # the captures before it may have come with it
+        needed = chain_warning(directory) if chain_of(directory).missing else None
+        if needed is not None:
+            warnings.append(needed)
+            if not json_output:
+                typer.echo(f"warning: {directory.name}: {needed}", err=True)
     _compare(root.root, changed, json_output)
     code = combine(item["exit_code"] for item in items)
     if json_output:

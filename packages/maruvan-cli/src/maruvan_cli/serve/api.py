@@ -31,6 +31,7 @@ from maruvan_core.catalog import (
     sync_project,
 )
 from maruvan_core.catalog.jobs import ACTIVE, STATES, WAITING
+from maruvan_core.chain import INCREMENTAL
 from maruvan_core.cite import as_bibtex, as_csl, as_text, citation
 from maruvan_core.describe import describe
 from maruvan_core.detect import PROBE_DEADLINE_S
@@ -403,7 +404,8 @@ class Api:
     def run_project(self, project_id: str, body: RunRequest) -> Started:
         """Queue a new capture of a project."""
         _, folder = self._project(project_id)
-        return Started(job=self._queue(project_id, folder, fresh=body.fresh))
+        mode = INCREMENTAL if body.incremental else None
+        return Started(job=self._queue(project_id, folder, fresh=body.fresh, mode=mode))
 
     # --- captures ----------------------------------------------------------------------
 
@@ -442,7 +444,7 @@ class Api:
         if item is not None:
             entity = entity_summary(self.storage, folder, item)
             if entity is None and (twin := entity_twin(self.storage, folder, item)) is not None:
-                item, entity = twin, entity_summary(self.storage, folder, twin)
+                item, entity = twin
         return self.views.open(
             capture_id,
             folder,
@@ -706,7 +708,7 @@ class Api:
     def _capture(self, capture_id: str) -> tuple[dict[str, Any], Path]:
         return _find_capture(self.catalog, self.root, capture_id)
 
-    def _queue(self, project_id: str, folder: Path, *, fresh: bool) -> Job:
+    def _queue(self, project_id: str, folder: Path, *, fresh: bool, mode: str | None = None) -> Job:
         """Queue a capture as ``maruvan run NAME --queue`` does."""
         open_job = open_job_of(self.catalog, project_id)
         if open_job is not None:
@@ -719,7 +721,7 @@ class Api:
         path = folder / "project.yaml"
         result = run_project(
             CaptureRequest(
-                path=path, storage_root=self.root, queue=queue_options(path, fresh=fresh)
+                path=path, storage_root=self.root, queue=queue_options(path, fresh=fresh, mode=mode)
             )
         )
         if result.job_id is None or result.exit_code != 0:

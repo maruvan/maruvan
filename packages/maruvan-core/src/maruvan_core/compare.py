@@ -204,18 +204,30 @@ def _items(
             (last, "after", set[int]()),
         )
     )
+    old_away, new_away = (
+        versions.elsewhere(
+            side.folder,
+            {
+                one.number: ((one.kind, one.native_id), away)
+                for one in page
+                if (away := getattr(one, name)) is not None
+            },
+        )
+        for side, name in ((first, "before_away"), (last, "after_away"))
+    )
     attached = versions.attached(
         {number: (before[number], after[number]) for number in before.keys() & after.keys()}
     )
     items = []
     for one in page:
         old, new = before.get(one.number), after.get(one.number)
+        was, now = old_away.get(one.number) or old, new_away.get(one.number) or new
         items.append(
             {
                 "change": one.what,
-                **about_object(one.kind, one.native_id, new or old),
-                "before": versions.about(old),
-                "after": versions.about(new),
+                **about_object(one.kind, one.native_id, now or was),
+                "before": versions.about(was),
+                "after": versions.about(now),
                 **(
                     differences(old, new, attached.get(one.number), texts)
                     if old is not None and new is not None

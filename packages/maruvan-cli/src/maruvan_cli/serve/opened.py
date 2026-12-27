@@ -83,7 +83,7 @@ class Opened[T: OpenedCapture]:
         with opening:  # a page asks for several things at once, and one of them opens it
             with self._lock:
                 known = self._open.get(capture_id)
-                if known and known.capture == folder and known.stamp == self.kind.stamp_of(folder):
+                if known and known.capture == folder and known.is_current():
                     self._open.move_to_end(capture_id)
                     return known
             if not self.fits(folder):

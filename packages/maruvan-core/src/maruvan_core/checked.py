@@ -11,14 +11,16 @@ from __future__ import annotations
 
 import gzip
 import json
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import maruvan_schemas
 
+from .ids import is_capture_id
 from .warc import mask_url
 
 CHECKED = "normalized/checked.jsonl.gz"
@@ -49,6 +51,20 @@ class Area:
     """The numbers of a range: an object N has the ``native_id`` ``OF/N``."""
 
 
+class Line(NamedTuple):
+    """A line of :data:`CHECKED`."""
+
+    kind: str
+    native_id: str
+    state: str
+    parent: tuple[str, str] | None = None
+    """What it belongs to, by its kind and ``native_id``."""
+    capture: str | None = None
+    """Of an object that is the ``same``: the capture that has its content."""
+    about: Mapping[str, Any] = {}
+    """The line as it is, with what the source says of the object now."""
+
+
 @cache
 def _kinds() -> frozenset[str]:
     return frozenset(maruvan_schemas.load("entity")["properties"]["kind"]["enum"])
@@ -72,6 +88,8 @@ def line_problem(line: Any) -> str | None:
         return f"a checked object of kind {line['kind']} has no native_id"
     if line.get("state") not in STATES:
         return f"{line['native_id']}: the state {line.get('state')!r} is not in {STATES}"
+    if line["state"] == SAME and not is_capture_id(line.get("capture")):
+        return f"{line['native_id']}: no capture is said to have its content"
     if "parent" in line and _parent(line) is None:
         return f"{line['native_id']}: it belongs to {line['parent']!r}"
     return None
@@ -120,10 +138,18 @@ def read_area(entry: Any) -> Area:
     return Area(frozenset(kinds), by, of, frozenset(excluded), chosen)
 
 
-def write_checked(path: Path, lines: Iterable[Mapping[str, Any]]) -> tuple[int, str | None]:
-    """Write the lines of a strategy: how many, and the first problem when some were wrong.
-    Those are left out, so the areas of the capture prove nothing any more."""
-    count, problem = 0, None
+class Written(NamedTuple):
+    lines: int
+    same: dict[str, int]
+    """How many objects of each kind did not change."""
+    problem: str | None
+    """The first one, when some lines were wrong. Those are left out, so the areas of the
+    capture prove nothing any more."""
+
+
+def write_checked(path: Path, lines: Iterable[Mapping[str, Any]]) -> Written:
+    """Write the lines of a strategy."""
+    count, same, problem = 0, Counter[str](), None
     with gzip.open(path, "wt", encoding="utf-8") as fh:
         for line in lines:  # may be a generator, like the entities
             wrong = line_problem(line)
@@ -135,13 +161,15 @@ def write_checked(path: Path, lines: Iterable[Mapping[str, Any]]) -> tuple[int, 
                 line["parent"] = {"kind": parent[0], "native_id": masked_id(parent[1])}
             fh.write(json.dumps(line, ensure_ascii=False) + "\n")
             count += 1
-    return count, problem
+            if line["state"] == SAME:
+                same[line["kind"]] += 1
+    return Written(count, dict(same), problem)
 
 
-def read_checked(path: Path) -> Iterator[tuple[str, str, str, tuple[str, str] | None]]:
-    """``(kind, native_id, state, parent)`` of every line, the parent by its kind and
-    ``native_id``. A state that this Maruvan does not know counts as present: the source named
-    the object, so it is not gone."""
+def read_checked(path: Path) -> Iterator[Line]:
+    """Every line. A state that this Maruvan does not know counts as present: the source named
+    the object, so it is not gone. So does ``same`` when it is not said which capture has the
+    content."""
     with gzip.open(path, "rt", encoding="utf-8") as fh:
         for text in fh:
             if not text.strip():
@@ -152,8 +180,15 @@ def read_checked(path: Path) -> Iterator[tuple[str, str, str, tuple[str, str] | 
             kind, native_id = line.get("kind"), line.get("native_id")
             if not isinstance(kind, str) or not isinstance(native_id, str):
                 raise ValueError(f"{path.name}: a line names no object")
-            state = line.get("state")
-            yield kind, native_id, state if state in STATES else PRESENT, _parent(line)
+            state, capture = line.get("state"), line.get("capture")
+            if state != SAME:
+                capture = None
+            elif not is_capture_id(capture):
+                state, capture = PRESENT, None
+            yield Line(
+                *(kind, native_id, state if state in STATES else PRESENT),
+                *(_parent(line), capture, line),
+            )
 
 
 __all__ = [
@@ -166,6 +201,8 @@ __all__ = [
     "SAME",
     "STATES",
     "Area",
+    "Line",
+    "Written",
     "line_problem",
     "masked_id",
     "read_area",

@@ -113,6 +113,16 @@ not build one of a later release, and do not start GUI work, unless asked.
   `tests/test_listed_xwiki.py` (the wikis, with `tests/wikis_fixture.py`), and `tests/test_listed_wordpress.py` (with `tests/blog_fixture.py`), and
   `tests/test_listed_telegram.py` (both strategies, with `tests/chats_fixture.py`), and
   `tests/test_listed_websites.py` (with `tests/pages_fixture.py`).
+  `chain.py` (FR-VER-02, FR-VER-08): an incremental capture and those it stands on. `base_of` finds the chain
+  that a run may go on from, or why it has to be full; `whole_entities` reads a capture together with its
+  chain (`HELD` marks an entity that another capture has), and everything that shows a capture whole uses it;
+  `dependents_of` is what `captures delete` asks. A line `same` names the capture with the content, and the
+  history takes that one (`_take_same`); a holder that is not here is `away`, never `gone`. The runner sets
+  `ctx.previous.chain` for a strategy with the capability `incremental` and no option of that name
+  (`saves_changes_only`); a resumed capture keeps its mode. The five folder strategies compare the *mark* of a
+  file (`listed_mark` and `saved_mark` of their `entities.py`) through `unchanged.py`; no mark, no line. The
+  catalog has the mode in `captures.mode` (migration 0007). Tests in `tests/test_incremental.py` (AC-25: a
+  chain against full captures of the same random history) and `tests/test_ui_incremental.py`.
   `compare.py` is `maruvan captures diff` (FR-DIFF-01…03, AC-27), for the interface too: which objects
   differ says `History.between` (the states at two captures, never the entities of two packages;
   `_difference` has the rules), their versions are read from the packages. The `revision` of an event has the

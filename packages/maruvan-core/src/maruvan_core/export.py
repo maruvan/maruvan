@@ -105,9 +105,17 @@ def capture_summary(path: Path) -> dict[str, Any]:
             "strategy": info.get("strategy"),
             "started_at": info.get("started_at"),
         }
+    from .chain import is_incremental, unchanged_kinds  # which needs this module
+
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     stats = manifest.get("stats", {})
     rebuilt = rebuilt_info(path)
+    linked = {}
+    if is_incremental(manifest):
+        linked = {
+            "parent_capture_id": manifest["parent_capture_id"],
+            "unchanged": unchanged_kinds(manifest),
+        }
     return {
         "capture_id": manifest["capture_id"],
         "path": str(path),
@@ -115,6 +123,8 @@ def capture_summary(path: Path) -> dict[str, Any]:
         "strategy": manifest["strategy"]["id"],
         "started_at": manifest["started_at"],
         "finished_at": manifest.get("finished_at"),
+        "mode": manifest.get("mode") or "full",
+        **linked,
         "bytes": sum(a["bytes"] for a in manifest.get("artifacts", [])),
         "entities": stats.get("entities", {}),
         "has_web": (path / "data" / "web" / "datapackage.json").exists(),
@@ -362,6 +372,17 @@ def credentials_used(capture: Path) -> bool:
     Such a capture may hold private data of other people.
     """
     return bool(stored_project(capture).get("credentials"))
+
+
+def export_warnings(capture: Path, fmt: str) -> list[str]:
+    """What to say before an export: personal data in it (FR-EXP-08), and what is not in it
+    because earlier captures have it (FR-VER-08). The HTML view takes that from them."""
+    from .chain import chain_of, chain_warning  # which needs this module
+
+    warnings = personal_data_warnings(capture)
+    if (fmt != "html" or chain_of(capture).missing) and (chain := chain_warning(capture)):
+        warnings.append(chain)
+    return warnings
 
 
 def personal_data_warnings(capture: Path) -> list[str]:

@@ -65,9 +65,12 @@ def line(
     reason: str | None = None,
     parent: str | None = None,
     parent_kind: str = "folder",
+    capture: str | None = None,
 ) -> dict[str, Any]:
+    """``capture`` goes with the state ``same``: the one that has the content."""
     return (
         {"kind": kind, "native_id": native_id, "state": state}
+        | ({"capture": capture} if capture else {})
         | ({"reason": reason} if reason else {})
         | ({"parent": {"kind": parent_kind, "native_id": parent}} if parent else {})
     )

@@ -197,6 +197,18 @@ export its capture with `--format jsonl` and find the line with its `entity_id`.
 search updates the index by itself; only when results look wrong after captures were
 changed by hand, rebuild it with `maruvan reindex --json`.
 
+**Save again.** Run the same project. For folders and files of FTP, S3, Nextcloud, Yandex Disk and Google
+Drive (strategies with the capability `incremental` in `describe`), `--incremental` downloads only what is
+new or changed; offer it when the user updates a large folder. That capture needs the ones before it:
+
+```bash
+maruvan run NAME --incremental --json --progress json
+```
+
+`manifest.mode` says what was made: it is `full` when there was nothing whole to go on from, with a
+warning why. Without the option every capture is full. A Telegram project has its own option, see
+`references/telegram.md`.
+
 **What changed since an earlier capture.** Each run says how many objects are new, changed and
 gone (`changes` of its result). To list them, compare two captures; without ids, the last two:
 

@@ -37,6 +37,7 @@ from typing import IO, Any
 
 from maruvan_core.catalog import Catalog, claim, file_state, hold, settle
 from maruvan_core.catalog.jobs import HEARTBEAT, Beats, owner
+from maruvan_core.chain import MODES
 from maruvan_core.errors import MaruvanError
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.location import StorageWatch
@@ -62,7 +63,12 @@ integrity check, ``resumed`` when the storage is back, or ``warning`` and a mess
 
 
 def queue_options(
-    path: Path, *, fresh: bool = False, force: bool = False, policy: str | None = None
+    path: Path,
+    *,
+    fresh: bool = False,
+    force: bool = False,
+    policy: str | None = None,
+    mode: str | None = None,
 ) -> dict[str, Any]:
     """What `maruvan worker` passes to `maruvan run` for a queued project: the same file
     (or the stored copy of a project given by name), as an absolute path."""
@@ -73,6 +79,8 @@ def queue_options(
         options["force"] = True
     if policy:
         options["policy"] = policy
+    if mode:
+        options["mode"] = mode
     return options
 
 
@@ -226,6 +234,8 @@ class Worker:
             args.append("--force")
         if options.get("policy"):
             args += ["--policy", str(options["policy"])]
+        if options.get("mode") in MODES:
+            args.append(f"--{options['mode']}")
         env = {
             **os.environ,
             "PYTHONIOENCODING": "utf-8",

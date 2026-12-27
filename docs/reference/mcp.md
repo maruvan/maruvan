@@ -150,7 +150,7 @@ Tools that write or reach the network:
 |---|---|---|
 | `detect` | Recognize up to 20 links: candidates and strategies, with the recommended one. A few requests to the source, nothing saved | `detect` |
 | `create_project` | Draft a project from `url` (with `strategy`, `scope`, `options`, `policy`) or store YAML `text`, in the storage. An existing project stays unless `replace=true` | `project new` |
-| `run_project` | `dry_run=true`: the plan and estimate, with a `plan_id`. `dry_run=false` with the `plan_id`: start the capture as a job | `run --dry-run`, `run` |
+| `run_project` | `dry_run=true`: the plan and estimate, with a `plan_id`. `dry_run=false` with the `plan_id`: start the capture as a job. `incremental=true` (since 0.5) saves [only what changed](cli.md#only-what-changed) | `run --dry-run`, `run` |
 | `cancel_job` | Stop a capture like Ctrl+C | — |
 | `export_capture` | Export to the `exports/` folder of the storage: `wacz`, `bagit`, `jsonl`, `csv` or `html` | `export` |
 
@@ -181,7 +181,8 @@ decides when it may start:
 3. When the client supports elicitation (Claude Code does), the server asks the user
    directly: a question with the source, the estimate, the limits and a "Start the
    capture" field. With `fresh=true` and an interrupted capture, the question says that
-   the run starts over and the interrupted capture is not continued. The answer goes from the user to the server, past the model. Anything
+   the run starts over and the interrupted capture is not continued; with `incremental=true`, that
+   what earlier captures have is not downloaded again. The answer goes from the user to the server, past the model. Anything
    but a yes runs nothing (exit code 2). The question waits 24 hours for the answer; a
    later one fails with `Invalid or expired requestState` and runs nothing: call
    `run_project` again with the same `plan_id`. A headless client, such as `claude -p`, cannot

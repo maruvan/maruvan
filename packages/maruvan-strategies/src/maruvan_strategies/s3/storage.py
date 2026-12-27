@@ -44,8 +44,9 @@ from maruvan_core.warc import mask_headers
 from ..file_http import mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
-from ..listed import NOTES_UNREAD, area, present
+from ..listed import NOTES_UNREAD, area, present, same
 from ..saved_files import SavedBody, numbered_names
+from ..unchanged import Unchanged
 from .bucket import (
     MAX_LISTING_BYTES,
     BucketRef,
@@ -58,7 +59,14 @@ from .bucket import (
     parse_listing,
     resolve,
 )
-from .entities import checksum_match, file_entity, folder_entity, folder_url
+from .entities import (
+    checksum_match,
+    file_entity,
+    folder_entity,
+    folder_url,
+    listed_mark,
+    saved_mark,
+)
 
 DEFAULT_RPS = 2.0
 MAX_REDIRECTS = 5
@@ -277,7 +285,15 @@ class S3State:
         """``(key, rel, state, reason)`` of every listed key that was not saved, also of those
         that are still in the queue."""
         return self.db.execute(
-            "SELECT key, rel, state, reason FROM objects WHERE state != 'done' ORDER BY id"
+            "SELECT key, rel, state, reason FROM objects WHERE state NOT IN ('done', 'same') "
+            "ORDER BY id"
+        ).fetchall()
+
+    def unchanged(self) -> list[tuple[str, str, int, str | None, str]]:
+        """``(key, rel, size, last_modified, capture)`` of what an earlier capture has."""
+        return self.db.execute(
+            "SELECT key, rel, size, last_modified, reason FROM objects WHERE state = 'same' "
+            "ORDER BY id"
         ).fetchall()
 
     def not_saved(self) -> list[tuple[str, str]]:
@@ -322,7 +338,9 @@ class StorageS3Public:
         "en": ("Only buckets that allow public listing",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"storage.s3"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"incremental", "resumable", "warc_output"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
@@ -414,8 +432,9 @@ class StorageS3Public:
         ctx.start_warc("api", prefix="s3")
         state = S3State(package.tmp / "s3.sqlite")
         try:
-            crawl = S3Crawl(ctx, opts, state, package)
-            return await crawl.run(candidate.canonical_url)
+            with Unchanged(ctx, saved_mark) as unchanged:
+                crawl = S3Crawl(ctx, opts, state, package, unchanged)
+                return await crawl.run(candidate.canonical_url)
         finally:
             state.close()
 
@@ -567,8 +586,10 @@ class S3Crawl:
         opts: StorageS3PublicOptions,
         state: S3State,
         package: PackageWriter,
+        unchanged: Unchanged,
     ) -> None:
         self.ctx = ctx
+        self.unchanged = unchanged
         self.opts = opts
         self.state = state
         self.package = package
@@ -702,11 +723,14 @@ class S3Crawl:
         reason = skip_reason(info, rel, self.opts, self.types)
         # skipped keys get no folders: a folder of nothing saved would only be noise
         parent = None if reason else self._folder_for(rel, root, record, warc_file)
-        state = "skipped" if reason else "queued"
-        if not self.state.add(info, rel, parent, state=state, reason=reason):
+        held = None
+        if reason is None:
+            held = self.unchanged.capture_of(self.ref.object_url(info.key), listed_mark(info))
+        state = "same" if held else "skipped" if reason else "queued"
+        if not self.state.add(info, rel, parent, state=state, reason=held or reason):
             return 0
         self.tally[state] += 1
-        return 0 if reason else 1
+        return 1 if state == "queued" else 0
 
     def _move(self, to: str) -> None:
         self.tally["queued"] -= 1
@@ -838,6 +862,18 @@ class S3Crawl:
                 if prefix not in folders and self.state.folder(prefix) is None:
                     lines.append(present("folder", folder_url(self.ref, prefix), "nothing_saved"))
                 folders.add(prefix)
+        for key, rel, size, modified, capture in self.state.unchanged():
+            url = self.ref.object_url(key)
+            folder = [self.ref.prefix, *folders_of(rel, self.ref.prefix)][-1]
+            lines.append(
+                same(
+                    *("file", url, capture, ("folder", folder_url(self.ref, folder))),
+                    title=posixpath.basename(key),
+                    url=url,
+                    size=size,
+                    created_at=modified,
+                )
+            )
         listed = (
             self.state.meta(NOTES_UNREAD) is not None
             and self.state.meta("listing_done") is not None
@@ -890,6 +926,8 @@ class S3Crawl:
             coverage=coverage,
             status="partial" if partial else "complete",
             checked=checked,
+            parent_capture_id=self.ctx.previous.parent,
+            mode=self.ctx.previous.mode,
         )
         messages = []
         if stop:

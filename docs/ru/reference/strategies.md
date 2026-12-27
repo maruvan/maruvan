@@ -38,15 +38,15 @@
 
 | Стратегия | Что сохраняет | Типы ресурсов | Возможности | Требует |
 |---|---|---|---|---|
-| [`cloud.gdrive.public`](#cloudgdrivepublic) | Публичный файл или папка Google Drive | `cloud.gdrive` | `resumable`, `warc_output` | — |
-| [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Публичная ссылка Nextcloud или ownCloud | `cloud.nextcloud` | `resumable`, `warc_output` | — |
-| [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Публичный файл или папка Яндекс.Диска | `cloud.yandex_disk` | `resumable`, `warc_output` | `tool:ydiskarc` |
+| [`cloud.gdrive.public`](#cloudgdrivepublic) | Публичный файл или папка Google Drive | `cloud.gdrive` | `incremental`, `resumable`, `warc_output` | — |
+| [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Публичная ссылка Nextcloud или ownCloud | `cloud.nextcloud` | `incremental`, `resumable`, `warc_output` | — |
+| [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Публичный файл или папка Яндекс.Диска | `cloud.yandex_disk` | `incremental`, `resumable`, `warc_output` | `tool:ydiskarc` |
 | [`cms.wordpress.api`](#cmswordpressapi) | WordPress через REST API | `website.wordpress` | `resumable` | `tool:wparc` |
 | [`file.http`](#filehttp) | Файл по ссылке | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Импорт Google Takeout | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Импорт почты | `export.mail` | `resumable` | `tool:readpst` (необязательно) |
-| [`storage.ftp`](#storageftp) | FTP: каталог или файл | `ftp` | `resumable`, `warc_output` | — |
-| [`storage.s3.public`](#storages3public) | Открытый бакет S3 | `storage.s3` | `resumable`, `warc_output` | — |
+| [`storage.ftp`](#storageftp) | FTP: каталог или файл | `ftp` | `incremental`, `resumable`, `warc_output` | — |
+| [`storage.s3.public`](#storages3public) | Открытый бакет S3 | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram с аккаунтом (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram-канал без аккаунта (веб-превью) | `telegram.channel` | `resumable`, `warc_output` | — |
 | [`web.page.browser`](#webpagebrowser) | Веб-страница (браузерная запись) | `web.page` | `needs_browser`, `warc_output` | `browser` |
@@ -74,7 +74,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `cloud.gdrive`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:api_key`, `credentials:client_cert`, `network`
 - Сущности: `file`, `folder`; платформа `google_drive`
 - Схема `extra`: `urn:maruvan:schema:extra:cloud.gdrive.public:1.0`
@@ -115,7 +115,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `cloud.nextcloud`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `folder`; платформа `nextcloud`
 - Схема `extra`: `urn:maruvan:schema:extra:cloud.nextcloud.public:1.0`
@@ -150,7 +150,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `cloud.yandex_disk`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Требует: `tool:ydiskarc`
 - Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `folder`; платформа `yandex_disk`
@@ -297,7 +297,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `ftp`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `network`
 - Сущности: `file`, `folder`; платформа `ftp`
 - Схема `extra`: `urn:maruvan:schema:extra:storage.ftp:1.0`
@@ -332,7 +332,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `storage.s3`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `network`
 - Сущности: `file`, `folder`; платформа `s3`
 - Схема `extra`: `urn:maruvan:schema:extra:storage.s3.public:1.0`

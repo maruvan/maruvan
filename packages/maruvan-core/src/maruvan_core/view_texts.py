@@ -58,6 +58,11 @@ RU = {
     "not in this capture": "нет в этом снимке",
     "not downloaded": "не загружен",
     "in the WARC files": "в файлах WARC",
+    "not changed since the capture": "не изменился со снимка",
+    "not changed since a capture that is not here:": "не изменился со снимка, которого здесь нет:",
+    "Mode": "Режим",
+    "incremental: what did not change is in the captures before": "инкрементальный: неизменное — "
+    "в прежних снимках",
     "mismatch": "не совпадает",
     "Name": "Имя",
     "Size": "Размер",

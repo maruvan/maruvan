@@ -225,6 +225,8 @@ def _captures(catalog: Catalog, condition: Any) -> list[dict[str, Any]]:
             "stats": row.stats_json or {},
             "coverage": row.coverage_json or {},
             "changes": row.changes_json,
+            "mode": row.mode,
+            "parent_capture_id": row.parent_capture_id,
             "path": row.package_path,
             "manifest_sha256": row.manifest_sha256,
             "integrity": None

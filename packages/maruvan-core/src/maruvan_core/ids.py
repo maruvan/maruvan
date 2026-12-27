@@ -15,6 +15,10 @@ CAPTURE_ID = re.compile(r"-(cap_[0-9A-HJKMNP-TV-Z]{26})$")
 """The capture id at the end of the folder name of a finished capture."""
 
 
+def is_capture_id(value: object) -> bool:
+    return isinstance(value, str) and CAPTURE_ID.fullmatch(f"-{value}") is not None
+
+
 def new_ulid(timestamp_ms: int | None = None) -> str:
     """Return a 26-character ULID: 48-bit millisecond time and 80 random bits."""
     ts = int(time.time() * 1000) if timestamp_ms is None else timestamp_ms

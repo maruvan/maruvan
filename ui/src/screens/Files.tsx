@@ -22,7 +22,7 @@ import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic
 import { Field, WordsField } from "../components/filter.tsx";
 import { Content, Preview } from "../components/preview.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
-import { useChangeMarks, Versions } from "../components/versions.tsx";
+import { Opened as OpenedProject, useChangeMarks, Versions } from "../components/versions.tsx";
 import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, onlyQuery, openRow, useAddress, withQuery } from "../router.tsx";
@@ -208,6 +208,12 @@ function Manager({ about }: { about: FilesAbout }) {
     <div className={about.folders > 0 ? "files" : undefined}>
       {about.folders > 0 && <Tree about={about} here={words ? [] : folders} />}
       <div className="opened">
+        {!file &&
+          about.away.map((one) => (
+            <p key={one.capture_id} className="note">
+              {t("files.away_all", { count: one.files, capture: one.capture_id })}
+            </p>
+          ))}
         {about.folders + about.files > 1 && (
           <>
             {!words && !listed && (
@@ -594,6 +600,7 @@ function Marks({ entry, label }: { entry: FileEntry; label: string }) {
   if (entry.state === "missing") marks.push(["warn", t("files.missing")]);
   if (entry.state === "lost") marks.push(["bad", t("files.lost")]);
   if (entry.state === "extra") marks.push(["warn", t("package.extra")]);
+  if (entry.state === "away") marks.push(["warn", t("files.away")]);
   if (entry.differs) marks.push(["bad", t("files.differs")]);
   if (entry.program) marks.push(["warn", t("files.program")]);
   marks.push(...changes);
@@ -678,6 +685,9 @@ function OneFile({ file }: { file: FileDetail }) {
       )}
       {file.state === "extra" && <p className="note">{t("package.extra_text")}</p>}
       {file.state === "lost" && <p className="note bad">{t("files.lost_text")}</p>}
+      {file.state === "away" && (
+        <p className="note">{t("files.away_text", { capture: file.held_by })}</p>
+      )}
       {file.file_url &&
         (shelf.Inside && (file.preview === "records" || file.preview === "log") ? (
           <shelf.Inside capture={shelf.capture} file={file} />
@@ -722,6 +732,10 @@ function Known({ file }: { file: FileDetail }) {
   const { t, date, bytes, number, named } = useText();
   const postAddress = useContext(PostAddress);
   const { capture, packaged } = useContext(Shelf);
+  const { captures } = useContext(OpenedProject);
+  // the package that has the content: of an incremental capture it may be one before it
+  const holder = file.held_by ?? capture;
+  const held = captures.find((one) => one.capture_id === file.held_by);
   const exact = (size: number) =>
     `${bytes(size)} (${t("files.bytes", { count: size, shown: number(size) })})`;
   const type = named("file_type", file.type);
@@ -775,18 +789,28 @@ function Known({ file }: { file: FileDetail }) {
         )),
     ],
     [
+      t("files.held_by"),
+      held ? (
+        <Link key="held" href={onlyQuery({ capture: held.capture_id, item: file.id })}>
+          {held.finished_at ? date(held.finished_at) : held.capture_id}
+        </Link>
+      ) : (
+        file.held_by
+      ),
+    ],
+    [
       t("files.saved_as"),
       file.saved_as &&
         (packaged || file.state !== "saved" ? (
           file.saved_as
         ) : (
-          <Link href={inPackage(capture, file.saved_as)}>{file.saved_as}</Link>
+          <Link href={inPackage(holder, file.saved_as)}>{file.saved_as}</Link>
         )),
     ],
     [
       t("files.record_of"),
       file.record && (
-        <Link href={inPackage(capture, file.record.file, file.record.record)}>
+        <Link href={inPackage(holder, file.record.file, file.record.record)}>
           {t("files.to_record")}
         </Link>
       ),

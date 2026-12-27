@@ -27,7 +27,9 @@ from .query import day_of, end_of, entity_kinds
 from .storage import Storage
 from .versions import (
     DEFAULT_LIMIT,
+    Elsewhere,
     Key,
+    Version,
     Versions,
     about_capture,
     about_object,
@@ -95,11 +97,17 @@ def project_state(
         page = page[:limit]
         told = history.told(capture.folder, [number for number, *_ in page])
     versions = Versions(project_dir, known)
-    found = versions.at(
-        capture.folder,
-        {number: (key, place) for number, key, _ in page if (place := told[number].version)},
-        {number for number, _, now in page if now != _THERE},
-    )
+    found: dict[int, Version | Elsewhere] = {
+        **versions.at(
+            capture.folder,
+            {number: (key, place) for number, key, _ in page if (place := told[number].version)},
+            {number for number, _, now in page if now != _THERE},
+        ),
+        **versions.elsewhere(
+            capture.folder,
+            {number: (key, away) for number, key, _ in page if (away := told[number].away)},
+        ),
+    }
     return {
         "project": about_project(history, project_dir),
         "at": about_capture(project_dir, capture),
@@ -220,13 +228,20 @@ def object_history(
     started = {one.capture_id: one.started_at for one in known}
     saved = versions.of(
         {
-            number: (event["folder"], event["entity_id"])
+            number: (event["held_by"], event["entity_id"])
             for number, event in enumerate(found["events"])
             if event["entity_id"] is not None
         }
     )
+    away = {
+        number: one
+        for number, event in enumerate(found["events"])
+        if event["away"] is not None
+        for one in versions.elsewhere(event["folder"], {number: (key, event["away"])}).values()
+    }
     order = sorted(saved)
     before = dict(zip(order[1:], order, strict=False))
+    last = max((*saved, *away), default=-1)
     attached = versions.attached(
         {number: (saved[earlier], saved[number]) for number, earlier in before.items()}
     )
@@ -235,7 +250,7 @@ def object_history(
         "project": about_project(history, project_dir),
         "object": {
             "state": found["state"],
-            **about_object(*key, saved[order[-1]] if order else None),
+            **about_object(*key, away.get(last) or saved.get(last)),
             "first_seen_at": started[found["first_seen_capture_id"]],
             "last_seen_at": started[found["last_seen_capture_id"]],
             "changed_at": edits[-1] if edits else None,
@@ -246,7 +261,7 @@ def object_history(
                 "event": event["event"],
                 "capture_id": event["capture_id"],
                 "started_at": event["started_at"],
-                "version": versions.about(saved.get(number)),
+                "version": versions.about(away.get(number) or saved.get(number)),
                 **(
                     differences(saved[before[number]], saved[number], attached.get(number), texts)
                     if number in before
