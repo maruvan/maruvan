@@ -296,10 +296,10 @@ erDiagram
 | `projects` | id, collection_id, name, title, description, tags, language, operator, rights, input_url, canonical_url, resource_type, scope, platform, descriptor_json, strategy_id, options_json, credential_refs, llm_policy, file_path, file_sha256, synced_from_sha256, status, created_at, updated_at, last_capture_at |
 | `captures` | id, project_id, job_id, status (`complete`, `partial`, `failed`), strategy_id, strategy_version, tool_versions_json, parent_capture_id, started_at, finished_at, stats_json, coverage_json, changes_json, package_path, manifest_sha256 |
 | `artifacts` | id, capture_id, role (`warc`, `cdxj`, `pages`, `raw`, `file`, `normalized`, `screenshot`, `pdf`, `log`), path, bytes, sha256, mime, meta_json |
-| `jobs` | id, kind (`detect`, `capture`, `normalize`, `export`, `import`, `verify`, `reindex`), project_id, state, priority, progress_json, checkpoint_ref, attempts, error_json, lease_owner, lease_expires_at, created_at, started_at, finished_at |
+| `jobs` | id, kind (`detect`, `capture`, `normalize`, `export`, `import`, `verify`, `reindex`), project_id, state, priority, progress_json, checkpoint_ref, attempts, error_json, lease_owner, lease_expires_at, not_before, not_after, created_at, started_at, finished_at |
 | `job_events` | id, job_id, ts, level, type, payload_json |
 | `integrity_checks` | capture_id, package_path, checked_at, valid, files, bytes, problems, problems_json: последняя проверка снимка (FR-STO-16) |
-| `schedules` | id, project_id, rule (интервал или cron), mode (`full`, `incremental`), next_run_at, enabled, catch_up |
+| `schedules` | project_id, timing (интервал или cron), since, next_due, last_due, last_job_id, note: только ход расписания (0.5), само расписание — в `project.yaml` ([ADR-0050](adr/0050-schedules.md)) |
 | `credentials` | id, kind, provider, label, secret_ref, scope_json, created_at, last_used_at, status |
 | `rules` | id, scope (`global`, `collection`), match_json, strategy_id, options_json, priority |
 | `annotations` | id, target_kind (`project`, `capture` или `entity`), target_id, project_id, capture_id, title, url, native_id (копия на момент записи), text, tags_json, author, created_at, updated_at (FR-STO-15) |
@@ -634,7 +634,7 @@ stateDiagram-v2
 | FR-JOB-04 | Приоритеты заданий и ручное изменение порядка | S | 0.1 |
 | FR-JOB-05 | Отмена: Ctrl+C или SIGTERM останавливает задание. Стратегия с возможностью `resumable` сохраняет состояние, и повтор той же команды продолжает снимок (FR-JOB-06) | M | 0.1 |
 | FR-JOB-06 | Контрольные точки — не реже раза в 60 с или раза в 500 элементов. Прерванное задание продолжается с контрольной точки | M | 0.1 |
-| FR-JOB-07 | Классификация ошибок: временная (сеть, 5xx), авторизация (нужен пользователь), блокировка, фатальная. Временные ошибки повторяются автоматически, до 3 раз на уровне задания, с экспоненциальной задержкой. Блокировка временна: частичный снимок стратегии с возможностью `resumable` сохраняется, и следующий запуск продолжает его (код выхода 7) | M | 0.1 |
+| FR-JOB-07 | Классификация ошибок: временная (сеть, 5xx), авторизация (нужен пользователь), блокировка, фатальная. Временные ошибки повторяются автоматически, до 3 раз на уровне задания, с растущей задержкой: сетевые ошибки заданий по расписанию — через 1 и 10 минут (0.5, [ADR-0050](adr/0050-schedules.md)); задание, которое поставил пользователь, сразу сообщает об ошибке. Блокировка временна: частичный снимок стратегии с возможностью `resumable` сохраняется, и следующий запуск продолжает его (код выхода 7) | M | 0.1 |
 | FR-JOB-08 | Лимиты задания по объёму, числу элементов и длительности задаются параметрами стратегий (`max_pages`, `max_bytes`, `max_duration` и подобными). При достижении лимита снимок завершается частичным с причиной остановки. Обход `web.site.http`, остановленный лимитом, продолжается новым снимком по параметру `continue_partial`: сохранённые ответы берутся из файлов WARC прежнего снимка и не загружаются повторно | M | 0.1 |
 | FR-JOB-09 | Контроль места на диске: перед стартом оценка сравнивается со свободным местом. Во время работы задание приостанавливается, если свободно меньше max(5 ГБ, 5%). В 0.1 свободное место проверяют отдельные стратегии, которым объём известен заранее | M | 0.2 |
 | FR-JOB-10 | Структурированный журнал задания (JSON Lines) доступен в интерфейсе и включается в пакет с маскированием секретов. В 0.1 журнал задания — поток событий `--json` (FR-CLI-01), журналы внешних инструментов пишутся в `data/logs/` | M | 0.2 |
@@ -650,9 +650,9 @@ stateDiagram-v2
 
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
-| FR-SCH-01 | Расписание проекта: интервал (час, день, неделя, месяц) или cron, временное окно | S | 0.5 |
-| FR-SCH-02 | Режим повтора — полный или инкрементальный, если стратегия поддерживает `incremental` | S | 0.5 |
-| FR-SCH-03 | Пропущенные запуски (компьютер был выключен) выполняются один раз после старта | S | 0.5 |
+| FR-SCH-01 | Расписание проекта: интервал (минута, час, день, неделя, месяц) или cron, временное окно, в которое запуск может начаться. Хранится в разделе `schedule` файла `project.yaml`, время местное. Запускают `maruvan worker`, `maruvan serve` и `maruvan schedule tick`. Расписание проекта из чужого пакета ждёт решения пользователя, MCP-сервер называет новое расписание в вопросе перед запуском ([ADR-0050](adr/0050-schedules.md)) | S | 0.5 |
+| FR-SCH-02 | Режим повтора — полный или инкрементальный, если стратегия поддерживает `incremental`. После `full_after` инкрементальных снимков подряд (по умолчанию 30) делается полный | S | 0.5 |
+| FR-SCH-03 | Пропущенные запуски (компьютер был выключен) выполняются один раз после старта; с `catch_up: false` ждут следующего срока | S | 0.5 |
 | FR-SCH-04 | Правила уведомлений: новые элементы, удалённые, изменённые, изменение текста страницы больше порога | S | 0.5 |
 | FR-SCH-05 | Работа в фоне (трей) и автозапуск при входе в систему, по выбору пользователя | S | 0.7 |
 | FR-SCH-06 | Политика хранения снимков: все, последние N, прореживание (ежедневные за месяц, затем еженедельные) | C | 0.5 |
@@ -943,7 +943,7 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | FR-NET-05 | Ограничение частоты на хост (token bucket) в пределах задания. По умолчанию 2 запроса в секунду и 2 соединения на хост. Автоматическое замедление при 429 и 503, соблюдение `Retry-After` до 10 минут | M | 0.1 |
 | FR-NET-06 | Политика `robots.txt` — параметр проекта `robots_policy`, видимый в карточке выбора: `pages` (по умолчанию: правила для HTML-страниц, ресурсы разрешённых страниц загружаются всегда), `all`, `ignore`. `Crawl-delay` соблюдается при `pages` и `all` ([ADR-0006](adr/0006-robots-policy.md)) | M | 0.1 |
 | FR-NET-07 | Глобальное ограничение полосы пропускания | S | 0.5 |
-| FR-NET-08 | Без сети просмотр работает полностью. Задания ждут подключения — с 0.5, вместе с расписанием | M | 0.1 |
+| FR-NET-08 | Без сети просмотр работает полностью. Задания ждут подключения, а попытка без сети не засчитывается (0.5); задания, которым сеть не нужна, идут | M | 0.1 |
 | FR-NET-09 | Таймауты `network.timeouts`: `connect` (по умолчанию 10 с), `read` — пауза между байтами (30 с), `response` — весь ответ при обходе (30 мин). Значения по умолчанию показывает `maruvan describe` | S | 0.1 |
 | FR-NET-10 | Дополнительные заголовки запросов `network.headers`, например `Accept-Language` для выбора языковой версии сайта. Заголовки с секретами (`Authorization`, `Cookie`, `Proxy-Authorization`, `X-Api-Key`) запрещены: они задаются только через учётные данные. Заголовки фиксируются в `warcinfo` | S | 0.1 |
 | FR-NET-11 | Cookie jar задания принимает cookie сервера (проверка «включите cookies», выбор языка, подтверждение возраста) и отправляет их в следующих запросах. Он хранится в `.tmp/` снимка, переживает возобновление и не попадает в файл проекта и в архивный пакет | S | 0.1 |
@@ -1047,6 +1047,7 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | `GET /api/v1/captures/{id}/package/record`, `…/record/content` | Одна запись: заголовки, связанные записи, соседи; начало её содержимого |
 | `GET /api/v1/search` | Поиск по всему хранилищу: `q`, фильтры `collection`, `project`, `kind`, `platform`, `type`, `author`, `since`, `until`, порядок `sort`, `cursor`. На первой странице — фасеты; `pending` — сколько снимков ещё не в индексе, `unread_documents` — сколько документов находится пока только по имени (0.4, [ADR-0045](adr/0045-search-everywhere.md), [ADR-0046](adr/0046-text-of-documents.md)) |
 | `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/{pause,resume,cancel}` | Задания, журнал задания, управление. `resume` с `{limit}` поднимает предел, на котором задание остановилось (FR-JOB-16) |
+| `GET /api/v1/schedules`, `GET/PUT/DELETE /api/v1/schedules/{project_id}`, `POST …/{pause,resume}` | Расписания: все, одного проекта; записать раздел `schedule` в проект, убрать его, приостановить и продолжить (0.5, FR-SCH-01) |
 | `GET /api/v1/events` | Поток событий SSE |
 
 **Пути следующих релизов** появляются вместе со своими функциями:
@@ -1063,7 +1064,7 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | `GET /api/v1/entities/{id}`, `…/versions` | Сущность и её версии |
 | `POST /api/v1/collections`, `…/{id}` | Создать и изменить коллекцию |
 | `GET/POST/DELETE /api/v1/credentials`, `POST /api/v1/credentials/{id}/login` | Учётные данные (без выдачи секретов) |
-| `GET/PUT /api/v1/rules`, `GET/PUT /api/v1/schedules` | Правила и расписания |
+| `GET/PUT /api/v1/rules` | Правила |
 | `POST /api/v1/exports`, `GET /api/v1/exports/{id}/download` | Экспорт |
 | `POST /api/v1/imports` | Импорт (multipart или путь на сервере) |
 | `GET /api/v1/tools`, `POST /api/v1/tools/{id}/{install,update}` | Внешние инструменты |
@@ -1076,7 +1077,7 @@ HTML-просмотра. Причины: в сохранённой копии `p
 
 В 0.3: `ready`, `detect.finished`, `job.state`, `job.progress`, `job.log`,
 `job.awaiting_input`, `capture.finished`, `project.updated`, `storage.warning`.
-В 0.5: `capture.compared` — у нового снимка посчитаны изменения.
+В 0.5: `capture.compared` — у нового снимка посчитаны изменения; `schedule.updated` — изменено расписание проекта.
 Позже: `detect.progress`, `changes.detected`, `tool.status`, `llm.usage`.
 
 `job.log` несёт записи журнала задания (FR-JOB-10) с типами событий из схемы `event`, теми же,
@@ -1117,8 +1118,11 @@ maruvan run FILE|NAME|DIR [--full|--incremental] [--dry-run] [--yes] [--force]
                           [--output DIR --no-register]
 maruvan detect URL...
 maruvan describe [--json]                  # самоописание: версия, стратегии, схемы, коды (FR-AGT-01)
-maruvan schedule list
-maruvan schedule tick                      # выполнить наступившие запуски (для cron, systemd)
+maruvan schedule list                      # 0.5 (FR-SCH-01)
+maruvan schedule set NAME --every 1d|--cron "0 3 * * *" [--incremental|--full] [--full-after N]
+                          [--window 22:00-06:00|any] [--catch-up|--no-catch-up]
+maruvan schedule remove|pause|resume NAME
+maruvan schedule tick [--workers N]        # выполнить наступившие запуски (для cron, systemd)
 
 # Задания, снимки, экспорт
 maruvan jobs list|watch|pause|resume|cancel [JOB_ID]   # 0.2: очередь заданий (FR-JOB-01)
@@ -1953,7 +1957,7 @@ x-campaign: blogs-2026            # поля расширений начинаю
 
 | Поле | Обязательно | Описание |
 |---|---|---|
-| `maruvan` | да | Версия формата файла: `1.0`, `1.1` (добавлен `target.path`) или `1.2` (добавлен `network.mask_headers`) |
+| `maruvan` | да | Версия формата файла: `1.0`, `1.1` (добавлен `target.path`), `1.2` (добавлен `network.mask_headers`) или `1.3` (добавлены `schedule.full_after` и месяцы в `schedule.every`) |
 | `kind` | да | Всегда `project` |
 | `id` | нет | Постоянный идентификатор. Присваивается при регистрации и хранится в копии файла в хранилище. Внешний файл без `id` сопоставляется по паре `collection` и `name` |
 | `name` | да | Машинное имя: строчные латинские буквы, цифры, дефис |
@@ -1965,7 +1969,7 @@ x-campaign: blogs-2026            # поля расширений начинаю
 | `network` | нет | `robots_policy`, лимиты частоты, прокси, User-Agent, проверка TLS, таймауты `timeouts`, дополнительные заголовки `headers`, подмена адресов `host_overrides`, локальный адрес `bind_address` и семейство `ip_family`, разброс интервала `jitter`, маскирование cookie `mask_cookies` (`auto` или `always`, [ADR-0016](adr/0016-cookie-masking.md)), дополнительные маскируемые заголовки `mask_headers` (FR-REC-05) |
 | `credentials` | нет | Ссылки на учётные данные по имени. Секреты в файле запрещены |
 | `limits` | нет | `max_bytes`, `max_items`, `max_duration` |
-| `schedule` | нет | `every` или `cron`, `mode`, временное окно |
+| `schedule` | нет | `every` (`30m`, `6h`, `1d`, `2w`, `1mo`) или `cron`, `mode`, `full_after`, временное окно `window`, `catch_up`; действует с 0.5 ([ADR-0050](adr/0050-schedules.md)) |
 | `export` | нет | Экспорт после каждого снимка: формат, профиль, папка |
 | `llm` | нет | Политика LLM для проекта и разрешённые задачи |
 | `x-*` | нет | Поля расширений. Maruvan их сохраняет и не проверяет |

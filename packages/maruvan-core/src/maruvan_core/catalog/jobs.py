@@ -21,6 +21,10 @@ The MCP server queues its captures as jobs of origin ``mcp`` that it runs itself
 holds them from the start, waiting ones included, and takes each by its id
 (``claim(..., job_id=)``) under the limit it shares with the workers. A worker never takes
 them; one whose server is gone ends ``interrupted`` when its lease runs out.
+
+The schedule of a project queues jobs of origin ``schedule`` (:mod:`.schedules`), which the
+workers take like those of the queue. ``not_before`` and ``not_after`` say when a queued job
+may start: in the window of its schedule, and some time after a network error (ADR-0050).
 """
 
 from __future__ import annotations
@@ -80,11 +84,17 @@ ACTIVE = ("queued", "running")
 KINDS = ("capture", "verify")
 """``capture`` a run of a project; ``verify`` an integrity check of the storage, which has no
 project and runs once at a time (FR-STO-16)."""
-ORIGINS = ("run", "queue", "mcp")
+ORIGINS = ("run", "queue", "mcp", "schedule")
 """``run`` a direct run, ``queue`` a job for ``maruvan worker``, ``mcp`` a capture that an
-MCP server queued for itself."""
-RUN_BY_LIMIT = ("queue", "mcp")
+MCP server queued for itself, ``schedule`` one that the schedule of its project queued."""
+FOR_WORKERS = ("queue", "schedule")
+"""Origins of the jobs that ``maruvan worker`` runs."""
+RUN_BY_LIMIT = (*FOR_WORKERS, "mcp")
 """Origins under the limit that workers and MCP servers share (FR-JOB-03)."""
+TEMPORARY = ("network", "unreachable")
+"""Error classes that go away by themselves (FR-JOB-07)."""
+RETRY_AFTER = (60.0, 600.0)
+"""Seconds before the second and the third try of a scheduled job after such an error."""
 MAX_ATTEMPTS = 3
 """Starts of a queued job in all, counting those that ended with an expired lease."""
 JOB_ID = re.compile(r"^job_[0-9A-HJKMNP-TV-Z]{26}$")
@@ -168,14 +178,14 @@ def reap(conn: Connection, now: dt.datetime | None = None) -> int:
                 "finished_at": now,
                 "message": "the MCP server that queued it ended before it started (lease expired)",
             }
-        elif row.origin == "queue" and row.attempts < MAX_ATTEMPTS:
+        elif row.origin in FOR_WORKERS and row.attempts < MAX_ATTEMPTS:
             values = {
                 "state": "queued",
                 "options_json": _resumed(row.options_json),
                 "message": f"{gone}; back in the queue after {row.attempts} of "
                 f"{MAX_ATTEMPTS} attempts",
             }
-        elif row.origin == "queue":
+        elif row.origin in FOR_WORKERS:
             values = {
                 "state": "failed",
                 "finished_at": now,
@@ -216,6 +226,7 @@ def enqueue(
     A project waits in the queue once: a second job while one is queued is a conflict.
     With ``holder``, the job is a capture of that MCP server (origin ``mcp``), held by it
     from now on; its project must not run either, as a direct run would refuse (FR-PRJ-14).
+    A run of the schedule that is still in the queue makes room for it: it would save the same.
     """
     now = utc_now()
     job_id = new_id("job")
@@ -223,11 +234,13 @@ def enqueue(
         reap(conn, now)
         active = ACTIVE if holder else ("queued",)
         waiting = conn.execute(
-            select(jobs.c.id, jobs.c.state).where(
-                jobs.c.project_id == project_id, jobs.c.state.in_(active)
-            )
+            select(jobs.c.id, jobs.c.state, jobs.c.origin)
+            .where(jobs.c.project_id == project_id, jobs.c.state.in_(active))
+            .order_by(jobs.c.state.desc())  # a running one first
         ).first()
-        if waiting is not None:
+        if waiting is not None and (waiting.state, waiting.origin) == ("queued", "schedule"):
+            withdraw(conn, waiting.id, f"replaced by job {job_id}", now)
+        elif waiting is not None:
             where = "in the queue" if waiting.state == "queued" else "running"
             raise ConflictError(
                 f"project {project_name} is already {where} as job {waiting.id}; wait for "
@@ -267,6 +280,9 @@ def claim(
     limit: int,
     lease: float | None = None,
     job_id: str | None = None,
+    origins: Sequence[str] = FOR_WORKERS,
+    at: dt.datetime | None = None,
+    only: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> dict[str, Any] | None:
     """Take the next queued job for the worker ``holder``, or None.
 
@@ -274,6 +290,9 @@ def claim(
     the queue and of MCP servers already run, whoever runs them (FR-JOB-03), and a job
     waits while its project runs. One ``BEGIN IMMEDIATE`` transaction: two workers never
     take one job. With ``job_id``, only that job, which the MCP server ``holder`` queued.
+
+    A job is not taken before its ``not_before`` or after its ``not_after``, by the clock
+    ``at``, nor when ``only`` refuses its options.
     """
     now = utc_now()
     with catalog.write() as conn:
@@ -289,20 +308,24 @@ def claim(
             jobs.c.state == "running", jobs.c.project_id.is_not(None)
         )
         which = (
-            [jobs.c.origin == "queue"]
+            [jobs.c.origin.in_(origins)]
             if job_id is None
             else [jobs.c.id == job_id, jobs.c.origin == "mcp", jobs.c.lease_owner == holder]
         )
-        row = conn.execute(
-            select(jobs.c.id)
+        at = at or now
+        ready = conn.execute(
+            select(jobs.c.id, jobs.c.options_json)
             .where(
                 jobs.c.state == "queued",
                 *which,
                 or_(jobs.c.project_id.is_(None), jobs.c.project_id.not_in(busy)),
+                or_(jobs.c.not_before.is_(None), jobs.c.not_before <= at),
+                or_(jobs.c.not_after.is_(None), jobs.c.not_after > at),
             )
             .order_by(desc(jobs.c.priority), jobs.c.created_at, jobs.c.id)
-            .limit(1)
-        ).first()
+            .limit(1 if only is None else None)
+        ).all()
+        row = next((r for r in ready if only is None or only(r.options_json or {})), None)
         if row is None:
             return None
         conn.execute(
@@ -320,6 +343,16 @@ def claim(
         _event(conn, row.id, "state", None, {"state": "running", "worker": holder}, now)
         claimed = conn.execute(select(jobs).where(jobs.c.id == row.id)).one()
     return job_dict(claimed)
+
+
+def withdraw(conn: Connection, job_id: str, why: str, now: dt.datetime) -> None:
+    """End a queued job that will not run."""
+    conn.execute(
+        update(jobs)
+        .where(jobs.c.id == job_id, jobs.c.state == "queued")
+        .values(state="cancelled", finished_at=now, message=why)
+    )
+    _event(conn, job_id, "state", None, {"state": "cancelled"}, now)
 
 
 def hold(catalog: Catalog, holder: str, *, lease: float | None = None) -> int:
@@ -346,6 +379,9 @@ def settle(
     signalled: bool = False,
     cancelled: bool = False,
     stopped_why: str = "the worker stopped before the end",
+    error_class: str | None = None,
+    offline: bool = False,
+    at: dt.datetime | None = None,
 ) -> dict[str, Any] | None:
     """The end of the run that the worker ``holder`` started for a queued job.
 
@@ -357,6 +393,11 @@ def settle(
     its exit code, ``cancelled`` when the server stopped it on a cancel (the server signals
     the run itself instead of marking the job, so the run is never stopped twice). Returns
     the job, or None when it is gone.
+
+    A run that failed because of the network is no end for a job that waits for one: with
+    ``offline``, when this computer has no connection, it goes back to the queue and the
+    attempt does not count (FR-NET-08). A scheduled job, which nobody watches, is tried again
+    after :data:`RETRY_AFTER` by the clock ``at`` (FR-JOB-07).
     """
     now = utc_now()
     with catalog.write() as conn:
@@ -367,7 +408,9 @@ def settle(
         unfinished = row.state == "running" and row.lease_owner == holder
         cancelled = cancelled or row.cancel_requested_at is not None
         paused = row.stop_mode == "pause"
-        requeue = row.origin == "queue" and not paused
+        requeue = row.origin in FOR_WORKERS and not paused
+        again = requeue and not cancelled and (unfinished or row.state == "failed")
+        again = again and (error_class or (row.error_json or {}).get("class")) in TEMPORARY
         if requeue and stopped and not cancelled and (unfinished or row.state == "cancelled"):
             values = {
                 "state": "queued",
@@ -378,6 +421,20 @@ def settle(
             values = {
                 "state": "queued",
                 "message": f"{message or 'the run was killed'}; back in the queue after "
+                f"{row.attempts} of {MAX_ATTEMPTS} attempts",
+            }
+        elif again and offline:
+            values = {
+                "state": "queued",
+                "attempts": max(0, row.attempts - 1),
+                "message": "no network connection; back in the queue until there is one",
+            }
+        elif again and row.origin == "schedule" and row.attempts < MAX_ATTEMPTS:
+            wait = RETRY_AFTER[min(row.attempts, len(RETRY_AFTER)) - 1]
+            values = {
+                "state": "queued",
+                "not_before": (at or now) + dt.timedelta(seconds=wait),
+                "message": f"{message or 'network error'}; tried again after "
                 f"{row.attempts} of {MAX_ATTEMPTS} attempts",
             }
         elif unfinished:
@@ -393,6 +450,7 @@ def settle(
                     exit_code=None,
                     finished_at=None,
                     capture_id=None,
+                    error_json=None,
                     options_json=_resumed(row.options_json),
                 )
             conn.execute(
@@ -714,7 +772,7 @@ def request_resume(
                 f"job {job_id} is {row.state}: only a paused or awaiting_input job is resumed"
             )
         options: dict[str, Any] | None
-        if row.origin == "queue" and row.options_json and not from_storage:
+        if row.origin in FOR_WORKERS and row.options_json and not from_storage:
             options = _resumed(row.options_json)
         else:
             stored = (
@@ -742,6 +800,8 @@ def request_resume(
                 capture_id=None,
                 lease_owner=None,
                 lease_expires_at=None,
+                not_before=None,
+                not_after=None,
                 message="resumed; `maruvan worker` runs it",
             )
         )
@@ -775,6 +835,8 @@ def job_dict(row: Row[Any]) -> dict[str, Any]:
         "created_at": _iso(data["created_at"]),
         "started_at": _iso(data["started_at"]),
         "finished_at": _iso(data["finished_at"]),
+        "not_before": _iso(data["not_before"]),
+        "not_after": _iso(data["not_after"]),
     }
 
 

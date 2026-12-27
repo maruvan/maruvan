@@ -442,7 +442,7 @@ maruvan jobs list --state running --json
 | `--project NAME` | Only jobs of this project, by name or `prj_` id |
 | `--limit N` | At most N jobs (default 50) |
 | `--storage DIR` | Storage root |
-| `--json` | `catalog` (the path of `maruvan.db`) and `jobs`: `job_id`, `kind`, `origin` (`run` for a direct run, `queue` for a queued one, `mcp` for a capture of an MCP server), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `error` (its `class` and `message`), `capture_id`, `options` (what the worker passes to `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `created_at`, `started_at`, `finished_at` and more |
+| `--json` | `catalog` (the path of `maruvan.db`) and `jobs`: `job_id`, `kind`, `origin` (`run` for a direct run, `queue` for a queued one, `schedule` for one of a [schedule](#maruvan-schedule-list), `mcp` for a capture of an MCP server), `state`, `project`, `project_id`, `collection`, `priority`, `attempts`, `exit_code`, `message`, `error` (its `class` and `message`), `capture_id`, `options` (what the worker passes to `maruvan run`), `progress`, `lease_owner`, `lease_expires_at`, `cancel_requested_at`, `not_before` and `not_after` (when a queued job may start), `created_at`, `started_at`, `finished_at` and more |
 
 A running job holds a lease that its process renews every 10 seconds. When the process
 ends without finishing the job (it was killed, the computer was turned off), the lease
@@ -541,9 +541,101 @@ maruvan jobs watch job_01JDW8Z3K4Q9M2V7N5T6R1Y0XB
 The exit code is that of the job: 0 when it completed, its own exit code otherwise (1 when
 it has none, 130 when it was cancelled before it ran). Ctrl+C stops watching, not the job.
 
+## maruvan schedule list
+
+The projects that run by themselves, the next one first. New in 0.5 (FR-SCH-01).
+
+```bash
+maruvan schedule list
+```
+
+```text
+2027-01-14 03:00  default/example-org  every 1d, incremental, 22:00-06:00
+paused            press/example-news   cron 0 */6 * * *
+```
+
+| Option | Meaning |
+|---|---|
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `storage` and `schedules`: `project_id`, `project`, `collection`, `title`, `schedule` (the section of the project), `paused`, `problem` (why it cannot run), `next_run_at`, `last_run_at` (when the last run was due), `last_job_id`, `note` (why a run was skipped). Times are in UTC |
+
+A project that cannot run, because its file has a mistake, is listed with the reason.
+
+## maruvan schedule set
+
+Give a project of the storage a schedule, or change it. New in 0.5 (FR-SCH-01, FR-SCH-02).
+
+```bash
+maruvan schedule set example-org --every 1d --incremental --window 22:00-06:00
+maruvan schedule set example-news --cron "0 */6 * * *"
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | Project name |
+| `--every INTERVAL` | `30m`, `6h`, `1d`, `2w` or `1mo`; the shortest is `1m` |
+| `--cron "M H D M W"` | Five fields of crontab, in local time; not with `--every` |
+| `--incremental` / `--full` | Save only what is new or changed, or everything (the default) |
+| `--full-after N` | With `--incremental`: a full capture after N incremental ones (default 30) |
+| `--window HH:MM-HH:MM` | Start only in these hours; `any` takes the window away |
+| `--catch-up` / `--no-catch-up` | Make up for missed runs by one run (the default), or wait for the next |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `exit_code` and the entry of `schedule list` |
+
+The command writes the [`schedule`](project-file.md#schedule) section of the project file in the storage and
+keeps its comments; what no option names stays as it is. If you keep the project file elsewhere,
+write the section there too: until then `maruvan run FILE` stops with exit code 6, because the two files
+differ. A paused schedule goes on. Exit code 2 when a project without a schedule gets neither `--every` nor `--cron`,
+5 when the schedule is not valid or never comes, such as 31 February.
+
+## maruvan schedule remove
+
+Take the schedule out of the project file of the storage. New in 0.5.
+
+```bash
+maruvan schedule remove example-org
+```
+
+The project and its captures stay. Options as in `schedule list`; `--json` gives `project` and
+`removed`.
+
+## maruvan schedule pause
+
+Stop the schedule of a project for a time, and let it go on. New in 0.5.
+
+```bash
+maruvan schedule pause example-org
+maruvan schedule resume example-org
+```
+
+The project file does not change. A run that is already in the queue stays there. After `resume` an
+interval counts from the last capture, so the project may run at once; what was due during the pause is not
+made up for. The schedule of a project that came with a package of somebody else
+([`maruvan import`](#maruvan-import)) is paused until you resume it. Options as in `schedule list`.
+
+## maruvan schedule tick
+
+Run the projects that are due now, then end. New in 0.5 (FR-SCH-01, FR-SCH-03). For cron, a systemd timer
+or the Task Scheduler, on a computer where [`maruvan worker`](#maruvan-worker) does not run all the time:
+
+```bash
+*/10 * * * * /usr/local/bin/maruvan schedule tick --storage /srv/maruvan/storage
+```
+
+| Option | Meaning |
+|---|---|
+| `--workers N` | Projects run at the same time, from 1 to 64 (default 2), over all workers of the storage |
+| `--storage DIR` | Storage root |
+| `--json` | `exit_code`, `catalog` and `jobs`, the jobs that ended, as in `jobs list` |
+
+Call it as often as a run may be late. A call while another one still works does no harm. The jobs of
+`maruvan run --queue` stay in the queue. Exit code 0 when every run passed or nothing was due, that of
+the failed runs when they share one, otherwise 1; 130 when it was stopped.
+
 ## maruvan worker
 
-Run the queued jobs of the storage. New in 0.2.
+Run the queued jobs of the storage (new in 0.2) and the projects whose
+[schedule](#maruvan-schedule-list) is due (since 0.5).
 
 ```bash
 maruvan worker
@@ -566,6 +658,13 @@ job of its project runs. The jobs of an MCP server are its own: a worker never t
 environment of the worker: set the variables of `${VAR}` in the project files there.
 Their progress goes to the catalog; follow it with `maruvan jobs watch` or `maruvan jobs
 list`. On stderr the worker prints a line when a job starts and when it ends.
+
+A project whose schedule is due becomes a job of the queue with a low priority, so what you queue goes
+first. Runs that were missed while the computer was off are made up for by one run. A project that
+is still running, waits in the queue or is paused skips the run. When the network fails, a scheduled job is
+tried again after one minute and after ten more; the jobs that you queue end at once with the error.
+Without any network connection, jobs wait until there is one (FR-NET-08); imports and sites of this
+computer go on.
 
 A job whose run ends without recording it, because the project became invalid or a tool
 is missing, gets the exit code of the run. When the worker is killed, its runs go on and
@@ -607,7 +706,7 @@ maruvan serve --port 8730 --no-open
 | `--storage DIR` | Storage root. A folder that is missing or empty becomes a storage |
 | `--json` | One line when the server is ready: `url`, `storage`, `opened`, `pid`, and `log`, the path of the log file (`null` when it cannot be written) |
 
-The command runs until Ctrl+C. It also runs the queued jobs, as
+The command runs until Ctrl+C. It also runs the queued jobs and the projects whose schedule is due, as
 [`maruvan worker`](#maruvan-worker) does, each as a process of its own, so a capture that
 fails does not touch the server. Captures that you start in a terminal show up in the
 interface too.
@@ -1206,7 +1305,8 @@ is in the storage already is `present` and is not copied again.
 Every file is checked against the checksums of the package before the capture appears in the
 storage; a package that is damaged, or that has links or paths leading out of it, is refused
 and leaves nothing behind. Checksums show damage, not who made the package: read the project
-file of a package that somebody else gave you before you run it.
+file of a package that somebody else gave you before you run it. If such a project has a schedule, it
+is paused until [`maruvan schedule resume`](#maruvan-schedule-pause) (since 0.5).
 
 Secrets in the addresses of a project are `<masked>` in its packages, so a project made from
 one may need them back; the command warns then. Running your own project file does it: it is
@@ -1783,6 +1883,4 @@ maruvan auth logout browser_profile:work
 ## Planned commands
 
 The [technical specification](../02-technical-specification.md) (section 15.3, in Russian)
-describes more commands. They are not built yet; see the [roadmap](../roadmap.md):
-
-- **Planned (0.5):** the scheduler.
+describes more commands. They are not built yet; see the [roadmap](../roadmap.md).

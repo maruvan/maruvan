@@ -88,6 +88,9 @@ from .models import (
     RecordQuery,
     ResumeRequest,
     RunRequest,
+    Schedule,
+    ScheduleRequest,
+    Schedules,
     SearchPage,
     SearchQuery,
     Session,
@@ -270,6 +273,12 @@ ROUTES = (
     Route("POST", "/jobs/{job_id}/pause", Api.pause_job, Started),
     Route("POST", "/jobs/{job_id}/resume", Api.resume_job, Started, ResumeRequest),
     Route("POST", "/jobs/{job_id}/cancel", Api.cancel_job, Started, CancelRequest),
+    Route("GET", "/schedules", Api.schedules, Schedules),
+    Route("GET", "/schedules/{project_id}", Api.schedule, Schedule),
+    Route("PUT", "/schedules/{project_id}", Api.set_schedule, Schedule, ScheduleRequest),
+    Route("DELETE", "/schedules/{project_id}", Api.remove_schedule, Schedule),
+    Route("POST", "/schedules/{project_id}/pause", Api.pause_schedule, Schedule),
+    Route("POST", "/schedules/{project_id}/resume", Api.resume_schedule, Schedule),
 )
 
 

@@ -86,6 +86,8 @@ from .project import (
     validate_project,
 )
 from .registry import discover_strategies
+from .schedule import Schedule
+from .scheduler import is_paused
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .tools import ToolMissing, ToolSpec, unusable_tools
 from .trash import trash_capture
@@ -667,6 +669,13 @@ async def _run(
         request.events.emit(
             "log", level="info", message=f"project {project.data['name']}: {registered.directory}"
         )
+        if "schedule" in project.data:
+            # it goes on without a word from now on, so say it once more here (ADR-0050)
+            timing = Schedule.read(project.data["schedule"]).timing
+            paused = " is paused; `maruvan schedule resume` lets it go on"
+            runs = "; `maruvan worker` and `maruvan serve` run it while they are running"
+            what = paused if is_paused(registered.directory) else runs
+            request.events.emit("log", level="info", message=f"schedule {timing}{what}")
     else:
         assert request.output_dir is not None
         project_id = str(project.data.get("id") or new_id("prj"))

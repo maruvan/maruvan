@@ -81,7 +81,7 @@ also accept a plain number of bytes for sizes.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is. A newer minor version than the installed Maruvan reads gives a warning |
+| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is, `"1.3"` when `schedule.full_after` or a `schedule.every` in months is. A newer minor version than the installed Maruvan reads gives a warning |
 | `kind` | yes | Always `project` |
 | `id` | no | Permanent identifier `prj_…`, assigned on registration. Files kept outside the storage may omit it |
 | `name` | yes | Machine name: lowercase Latin letters, digits and hyphens, up to 100 characters. Unique within the collection; it names the project folder in the storage. Change it with [`maruvan project rename`](cli.md#maruvan-project-rename): a name changed only in the file makes a new project |
@@ -98,7 +98,8 @@ also accept a plain number of bytes for sizes.
 | [`network`](#network) | no | Network settings |
 | [`credentials`](#credentials) | no | References to credentials |
 | [`limits`](#limits) | no | Size limits for every strategy |
-| [`schedule`, `export`, `llm`](#schedule-export-llm) | no | Reserved for later releases |
+| [`schedule`](#schedule) | no | When the project runs by itself (since 0.5) |
+| [`export`, `llm`](#export-llm) | no | Reserved for later releases |
 
 ## target
 
@@ -218,7 +219,36 @@ the project and run the same command again, or `maruvan jobs resume JOB_ID` for
 `maruvan worker`: a strategy that can continue a crawl stopped by a limit (`web.site.http`)
 continues it, others start a new capture.
 
-## schedule, export, llm
+## schedule
+
+When the project runs by itself, since 0.5 (FR-SCH-01…03):
+
+```yaml
+schedule:
+  every: 1d
+  mode: incremental
+  window:
+    start: "22:00"
+    end: "06:00"
+```
+
+| Field | Meaning |
+|---|---|
+| `every` | An interval: minutes, hours, days, weeks or months, such as `30m`, `6h`, `1d`, `2w`, `1mo`. The first run comes at once when the project has no capture, else that long after the last one. A daily run keeps its hour when the clocks change. Months need format `"1.3"` |
+| `cron` | Instead of `every`: the five fields of crontab (minute, hour, day, month, day of the week), such as `"0 3 * * *"` for 03:00 |
+| `mode` | `full`, or `incremental` to save [only what changed](cli.md#only-what-changed). Without it, as `maruvan run` |
+| `full_after` | With `mode: incremental`: a full capture after this many incremental ones (default 30). Needs format `"1.3"` |
+| `window` | A run may start only from `start` to `end`; it may end later. `22:00` to `06:00` goes over midnight |
+| `catch_up` | Runs missed while the computer was off are made up for by one run (default `true`); `false` waits for the next |
+
+All times are those of the computer that runs the project. Projects run by their schedule while
+[`maruvan worker`](cli.md#maruvan-worker) or [`maruvan serve`](cli.md#maruvan-serve) is running, or when
+cron calls [`maruvan schedule tick`](cli.md#maruvan-schedule-tick). The schedule in the storage counts:
+register the file with `maruvan run` or `maruvan project import`, or write the section with
+[`maruvan schedule set`](cli.md#maruvan-schedule-set). See
+[Run on a schedule](../guides/automation-and-agents.md#run-on-a-schedule).
+
+## export, llm
 
 These sections are part of the format so that project files written today stay valid
 later. The current version validates them but does not act on them; `project validate`,
@@ -226,7 +256,6 @@ later. The current version validates them but does not act on them; `project val
 
 | Section | Purpose | Status |
 |---|---|---|
-| `schedule` | `every` or `cron`, `mode` (`full`, `incremental`), `window`, `catch_up` | **Planned (0.5)** with the scheduler |
 | `export` | Exports after each run: `format` (`wacz`, `bagit`, `jsonl`, `csv`, `html`), `profile`, `to` | **Planned.** Use `maruvan export` today |
 | `llm` | `policy` (`off`, `local_only`, `allowed`) and `tasks` | **Planned (0.8)**, see [ADR-0012](../adr/0012-llm-byok.md) |
 

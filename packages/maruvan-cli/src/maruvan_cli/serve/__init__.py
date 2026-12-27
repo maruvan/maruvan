@@ -46,6 +46,7 @@ REPORTS = {
     "finished": "a job ended",
     "checked": "an integrity check ended",
     "resumed": "the storage is back",
+    "online": "the network is back",
 }
 """What the log says about a report of the worker."""
 REPORTED = ("job_id", "project", "collection", "state", "exit_code", "message", "captures")
@@ -125,6 +126,7 @@ class Interface:
             workers=workers,
             worker_running=self._worker_running,
             exchange=self.server.exchange,
+            reschedule=self.worker.scheduler.hurry,
         )
         self._working = False
         self._closed = False

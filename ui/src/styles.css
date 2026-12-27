@@ -286,6 +286,7 @@ dialog > * + * {
   font-weight: 600;
 }
 .settings {
+  flex-wrap: wrap; /* long names of the themes on a narrow screen */
   display: flex;
   gap: 0.5rem;
 }
@@ -588,6 +589,11 @@ form.link label {
 }
 .field.check .muted {
   flex-basis: 100%;
+}
+label.check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.6rem;
 }
 .wide.fields {
   grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));

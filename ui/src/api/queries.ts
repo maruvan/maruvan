@@ -24,6 +24,7 @@ import type {
   ObjectName,
   Operations,
   ProjectRequest,
+  Schedule,
   StateItem,
   View,
 } from "./schema.ts";
@@ -75,6 +76,7 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       again("job", jobId);
       again("projects");
       if (job.project_id) again("project", job.project_id);
+      again("schedules"); // a run by a schedule was queued
       break;
     }
     case "job.log": {
@@ -91,6 +93,9 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       again("collections");
       again("project", ...(data.project_id ? [String(data.project_id)] : []));
       for (const told of ["diff", "marks", "history", "state"]) again(told);
+      break;
+    case "schedule.updated":
+      again("schedules");
       break;
     case "capture.compared":
       again("project", String(data.project_id));
@@ -366,6 +371,24 @@ export function useCreateProject() {
 }
 
 /** What the user does with a job or a project; the lists follow through events. */
+/** The projects that are saved by themselves, the next one first. */
+export const useSchedules = () =>
+  useQuery({ queryKey: ["schedules"], queryFn: () => call("schedules") });
+
+export const useSchedule = (project: string) =>
+  useQuery({
+    queryKey: ["schedules", project],
+    queryFn: () => call("schedule", { path: { project_id: project } }),
+  });
+
+export function useScheduleChange() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: () => Promise<Schedule>) => change(),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["schedules"] }),
+  });
+}
+
 export function useJobAction() {
   const client = useQueryClient();
   return useMutation({

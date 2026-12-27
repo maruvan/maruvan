@@ -96,6 +96,7 @@ packages and exports, and `maruvan verify` does not count them.
             └── <project-name>/
                 ├── project.yaml           stored copy of the project file, with its id
                 ├── .maruvan-sync.json     checksum of the external file at the last run
+                ├── .maruvan-schedule.json present while the schedule is paused
                 ├── .lock                  present while a run is active
                 └── captures/
                     ├── 20261203T073108Z-cap_01M8XD0VM8EYA7FJSX008WZ8Q4/            finished
@@ -149,11 +150,12 @@ each process paces its requests by itself.
 with `maruvan.db-wal` and `maruvan.db-shm` beside it while it is open. It lists the
 projects and captures, made from the folders, and keeps the jobs: every registered
 `maruvan run`, with its state and events (see [`maruvan jobs`](cli.md#maruvan-jobs-list)),
-the last [integrity check](cli.md#maruvan-verify) of each capture, and the
+the last [integrity check](cli.md#maruvan-verify) of each capture, when each
+[schedule](cli.md#maruvan-schedule-list) runs next (since 0.5), and the
 [annotations](cli.md#maruvan-annotations-add).
 The projects and captures are built again by [`maruvan reindex`](cli.md#maruvan-reindex);
 the jobs, checks and annotations are not in the folders, so deleting the file loses
-them, and nothing else. When the storage cannot be written, the catalog lives in the user cache, as the search
+them, and nothing else. The schedules are in the project files and count from the last capture then. When the storage cannot be written, the catalog lives in the user cache, as the search
 index does: `catalog/<key>/maruvan.db` under the cache folder of Maruvan. A catalog made
 by a newer Maruvan is not opened: commands that need it exit with code 8, and a run warns
 and captures without recording its job.

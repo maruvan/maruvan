@@ -63,6 +63,7 @@ from maruvan_core.project import (
 )
 from maruvan_core.registry import discover_strategies
 from maruvan_core.runner import STOP_LIMITS, RunRequest, run_project
+from maruvan_core.schedule import Schedule, ScheduleError
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import Sort as SearchSort
 from maruvan_core.search import document_text, find_entity
@@ -513,7 +514,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         by another MCP server, and runs started in a terminal or by `maruvan worker`. Each
         has job_id, kind (`capture`, or `verify` for an integrity check of the storage, which
         has no project; a failed one with exit code 5 found damaged captures), project,
-        origin (`mcp`, `run` or `queue`), state, the latest progress
+        origin (`mcp`, `run`, `queue` or `schedule`), state, the latest progress
         and, once ended, the capture path; `total` and `running` count all jobs. Follow one
         with job_status. A page neither repeats nor skips a job while others start or end."""
 
@@ -783,7 +784,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         starts_over = fresh and _interrupted(storage, plan)
         if _can_elicit(ctx):
             question = _question(
-                plan, storage.root, too_big, starts_over=starts_over, incremental=incremental
+                plan,
+                storage.root,
+                too_big,
+                starts_over=starts_over,
+                incremental=incremental,
+                schedule=_new_schedule(storage, plan),
             )
             return Elicit(question, Confirmation)
         terminal = f"maruvan run {path}{' --fresh' if fresh else ''}"
@@ -797,8 +803,14 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                     f"elicitation); nothing was run. The user can run it in a terminal: {terminal}"
                 ),
             )
-        if too_big:
-            if size is None:
+        schedule = _new_schedule(storage, plan)
+        if too_big or schedule is not None:
+            if schedule is not None:
+                reason = (
+                    f"the project has a schedule ({schedule}), so it would run again by itself, "
+                    "and that needs the user's confirmation"
+                )
+            elif size is None:
                 reason = (
                     "the size of this capture is not known in advance and no max_bytes or "
                     "max_total_bytes limit caps it, so it needs the user's confirmation"
@@ -1356,6 +1368,7 @@ def _question(
     *,
     starts_over: bool = False,
     incremental: bool = False,
+    schedule: str | None = None,
 ) -> str:
     """The text of the confirmation; the same for the same plan (it is matched by digest)."""
     document = plan.plan
@@ -1404,6 +1417,11 @@ def _question(
             "Only what is new or changed: what earlier captures of the project have is not "
             "downloaded again, where the strategy can tell. The new capture needs them."
         )
+    if schedule is not None:
+        lines.append(
+            f"The project has a schedule: after this capture it runs again by itself, {schedule}, "
+            "while `maruvan worker` or `maruvan serve` is running."
+        )
     if too_big:
         if _expected_bytes(document)[0] is None:
             lines.append(
@@ -1417,6 +1435,23 @@ def _question(
     lines.append(f"Project file: {plan.path}")
     lines.append(f"The capture is saved in {storage_root}.")
     return "\n".join(lines)
+
+
+def _new_schedule(storage: Storage, plan: Plan) -> str | None:
+    """The schedule that the run of a plan would start, if the stored project does not have it
+    already: a yes to one capture must not be a yes to all that follow without a word of it
+    (ADR-0050)."""
+    try:
+        section = load_project(plan.path).data.get("schedule")
+        if not isinstance(section, dict):
+            return None
+        folder = storage.project_dir(plan.collection, plan.project)
+        stored = folder / "project.yaml"
+        if stored.is_file() and load_project(stored).data.get("schedule") == section:
+            return None
+        return Schedule.read(section).timing
+    except (ProjectFileError, ScheduleError):
+        return None  # the run refuses such a file
 
 
 def _limit_text(key: str, value: Any) -> str:

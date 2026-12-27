@@ -40,12 +40,13 @@ def test_example_is_valid_with_strategy(fixtures: Path) -> None:
     project = load_project(fixtures / "project-example.yaml")
     problems = validate_project(project, {DummyStrategy.id: DummyStrategy})  # type: ignore[dict-item]
     # the sections of later releases are valid and kept, with a warning each; the limits
-    # this strategy has no option for are not applied (FR-JOB-16)
+    # this strategy has no option for are not applied (FR-JOB-16), and it saves everything
+    # each time (FR-VER-02)
     assert all(p.severity == "warning" for p in problems)
     assert [p.path for p in problems] == [
         "limits.max_bytes",
         "limits.max_duration",
-        "schedule",
+        "schedule.mode",
         "export",
         "llm",
     ]

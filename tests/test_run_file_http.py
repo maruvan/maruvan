@@ -182,19 +182,22 @@ def test_fr_cli_04_dry_run_estimates_time_from_the_rate(tmp_path: Path, base_url
 
 
 def test_fr_net_03_warnings_reach_the_plan_and_the_events(tmp_path: Path, base_url: str) -> None:
-    extra = "network:\n  tls_verify: false\nschedule:\n  every: 7d\n"
+    extra = "network:\n  tls_verify: false\nexport:\n  - format: wacz\nschedule:\n  every: 7d\n"
     project = write_project(tmp_path, f"{base_url}/file.bin", extra=extra)
     plan = run(project, tmp_path / "storage", dry_run=True).plan
     assert plan is not None
     assert any("TLS certificate checks are off" in w for w in plan["warnings"])
-    assert any(w.startswith("schedule is not applied") for w in plan["warnings"])
+    assert any(w.startswith("export is not applied") for w in plan["warnings"])
+    assert not any("schedule" in w for w in plan["warnings"])  # it is (FR-SCH-01)
 
     events: list[dict[str, Any]] = []
     result = run(project, tmp_path / "storage", events)
     assert result.exit_code == 0, result.message
     warnings = [e["message"] for e in events if e["event"] == "warning"]
     assert any("TLS certificate checks are off" in w for w in warnings)
-    assert any(w.startswith("schedule is not applied") for w in warnings)
+    assert any(w.startswith("export is not applied") for w in warnings)
+    [said] = [e["message"] for e in events if e["event"] == "log" and "schedule" in e["message"]]
+    assert said.startswith("schedule every 7d; `maruvan worker` and `maruvan serve` run it")
     assert result.manifest is not None
     assert result.manifest["environment"]["tls_verify"] is False
 

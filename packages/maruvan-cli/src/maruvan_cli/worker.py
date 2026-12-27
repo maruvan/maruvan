@@ -14,6 +14,10 @@ While the storage is away (its disk was disconnected, FR-STO-14) the worker stop
 takes nothing and waits; when the storage is back, their jobs return to the queue without a
 counted attempt and go on.
 
+It also queues the projects whose schedule is due (:mod:`maruvan_core.scheduler`, FR-SCH-01).
+Without a network connection it takes only what needs none, and a job that failed for want of
+one goes back to the queue (FR-NET-08).
+
 On start and every :data:`CHECK_EVERY` seconds the worker also starts ``maruvan verify
 --due`` (FR-STO-16), one process at a low priority that does not take the place of a job,
 and reports the damage it finds.
@@ -22,6 +26,7 @@ and reports the damage it finds.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import json
 import os
 import shutil
@@ -30,17 +35,20 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
 from maruvan_core.catalog import Catalog, claim, file_state, hold, settle
-from maruvan_core.catalog.jobs import HEARTBEAT, Beats, owner
+from maruvan_core.catalog.db import utc_now
+from maruvan_core.catalog.jobs import FOR_WORKERS, HEARTBEAT, Beats, owner
 from maruvan_core.chain import MODES
+from maruvan_core.connection import needs_network, online
 from maruvan_core.errors import MaruvanError
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.location import StorageWatch
+from maruvan_core.scheduler import SETTLED, Scheduler
 from maruvan_core.warc import mask_urls_in_text
 
 from .parent import JOB_ID, JOB_OWNER
@@ -49,6 +57,8 @@ POLL = 1.0
 """Seconds between looks at the queue and at the runs."""
 STOP_GRACE = 60.0
 """Seconds the runs get to stop cleanly after the worker stops, before they are killed."""
+LINK_EVERY = 5.0
+"""Seconds between looks for a network connection."""
 CHECK_EVERY = 86400.0
 """Seconds between looks for captures whose integrity check is due."""
 TAIL = 2000
@@ -59,7 +69,8 @@ AWAY = "the storage was away for a while"
 
 Report = Callable[[str, dict[str, Any]], None]
 """Called with ``started`` or ``finished`` and the job, ``checked`` and the outcome of an
-integrity check, ``resumed`` when the storage is back, or ``warning`` and a message."""
+integrity check, ``resumed`` when the storage is back, ``online`` when the network is, or
+``warning`` and a message."""
 
 
 def queue_options(
@@ -106,6 +117,9 @@ class Worker:
         workers: int,
         exit_when_idle: bool = False,
         verify_every: int = 0,
+        scheduler: Scheduler | None = None,
+        origins: Sequence[str] = FOR_WORKERS,
+        clock: Callable[[], dt.datetime] = utc_now,
         report: Report | None = None,
     ) -> None:
         self.root = root
@@ -113,6 +127,13 @@ class Worker:
         self.exit_when_idle = exit_when_idle
         self.verify_every = verify_every
         """Days between two checks of a capture; 0 checks nothing."""
+        self.scheduler = scheduler or Scheduler(root, settled=SETTLED)
+        self.origins = tuple(origins)
+        self.clock = clock
+        """The time that schedules and the windows of jobs go by."""
+        self._problems: dict[str, str] = {}
+        self._online = True
+        self._link_at = 0.0
         self.report: Report = report or (lambda kind, item: None)
         self.holder = owner()
         self.runs: dict[str, _Run] = {}
@@ -165,6 +186,7 @@ class Worker:
             if self.stopping:
                 self._stop_runs()
             else:
+                self._queue_due(catalog)
                 idle = self._take(catalog)
                 self._start_check()
             self._collect(catalog)
@@ -195,12 +217,47 @@ class Worker:
     def _processes(self) -> list[_Run]:
         return [*self.runs.values(), *([self.check] if self.check else [])]
 
+    def _queue_due(self, catalog: Catalog) -> None:
+        """Queue the projects whose schedule is due, and tell once what cannot run."""
+        scheduler, now = self.scheduler, self.clock()
+        if not scheduler.due(now):
+            return
+        self._quietly(lambda: scheduler.tick(catalog, now))
+        for name, problem in scheduler.problems.items():
+            if self._problems.get(name) != problem:
+                message = f"{name} does not run by its schedule: {problem}"
+                self.report("warning", {"message": message})
+        self._problems = dict(scheduler.problems)
+
+    def _has_link(self) -> bool:
+        """Whether there is a network connection; says so when it goes and comes."""
+        if time.monotonic() >= self._link_at:
+            self._link_at = time.monotonic() + LINK_EVERY
+            before, self._online = self._online, online()
+            if before and not self._online:
+                message = "no network connection: the jobs that need one wait"
+                self.report("warning", {"message": message})
+            elif self._online and not before:
+                self._nothing = None  # what waited may start
+                self.report("online", {})
+        return self._online
+
     def _take(self, catalog: Catalog) -> bool:
         """Start runs for free places; True when there was a free place and nothing to take."""
+        link = self._has_link()
         while len(self.runs) < self.workers:
             if self._nothing == file_state(catalog.path) and time.monotonic() < self._look_at:
                 return True
-            job = self._quietly(lambda: claim(catalog, self.holder, limit=self.workers))
+            job = self._quietly(
+                lambda: claim(
+                    catalog,
+                    self.holder,
+                    limit=self.workers,
+                    origins=self.origins,
+                    at=self.clock(),
+                    only=None if link else (lambda options: not needs_network(options)),
+                )
+            )
             if job is None:
                 # opening the catalog makes and deletes files beside it: an idle worker does it
                 # when the catalog changed, and now and then, as a lease runs out silently
@@ -277,6 +334,9 @@ class Worker:
                     stopped=run.stopped_at is not None,
                     signalled=code < 0 and run.stopped_at is None,
                     stopped_why=AWAY if run.paused else STOPPED,
+                    error_class=document.get("error_class"),
+                    offline=exit_code not in (None, 0) and not online(),
+                    at=self.clock(),
                 )
             except MaruvanError as exc:
                 self.report("warning", {"message": str(exc)})

@@ -523,7 +523,7 @@ def test_nfr_a11y_01_the_keyboard_is_enough(page: Any, interface: Interface, sit
     save(interface, site.url)
     page.reload()
     expect(page.get_by_role("heading", level=1)).to_be_focused()
-    for _ in range(8):  # over the theme, the language, "Add or find" and four sections
+    for _ in range(9):  # over the theme, the language, "Add or find" and five sections
         page.keyboard.press("Shift+Tab")
     skip = page.get_by_role("link", name="Skip to the content")
     expect(skip).to_be_focused()

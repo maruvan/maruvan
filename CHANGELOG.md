@@ -43,6 +43,20 @@ with one version.
   has it. The run makes a full capture, and says why, when there is
   nothing whole to go on from. In the interface it is the button **Save only what changed**, in the MCP server
   `incremental` of `run_project`.
+- **Schedules** (FR-SCH-01, FR-SCH-02, FR-SCH-03, ADR-0050): a project is saved again by itself, by an interval
+  (`every: 1d`) or by cron, only in the hours you allow, whole or only what changed. The section `schedule` of
+  the project file says when; `maruvan schedule set|remove|pause|resume|list` changes and shows it.
+  `maruvan worker` and `maruvan serve` run what is due, and `maruvan schedule tick` does it once, for cron and
+  systemd. Runs missed while the computer was off are made up for by one. A project does not run twice
+  at the same time. A project from a package of somebody else (`maruvan import`) waits until you resume its
+  schedule, and the MCP server names a new schedule in its question before a capture.
+- **Monitoring in the interface** (FR-SCH-01): the projects with a schedule, their next and last runs, pause and
+  continue. The page of a project has the form of its schedule.
+- **A scheduled run survives a bad network** (FR-JOB-07, FR-NET-08): it is tried again after one minute and
+  after ten more. Without any connection, `maruvan worker` and `maruvan serve` keep all jobs that need the
+  network in the queue until there is one.
+- The project format is 1.3: `schedule.every` takes months (`1mo`), and `schedule.full_after` says after how many
+  incremental captures a full one is made.
 - `maruvan captures delete` does not leave an incremental capture without the ones it needs: it names them and
   stops, unless `--with-dependents` deletes them too. `maruvan export` and `maruvan import` name the captures
   that an incremental one needs; the HTML view and the WACZ take what they need from them.
@@ -58,10 +72,17 @@ with one version.
 - Strategies get the objects that earlier captures of the project saw from `ctx.previous` (plugin API 0.3),
   and the versions that those captures have, for incremental captures.
 
+### Changed
+
+- **Projects that have a `schedule` section already start to run by it.** Earlier versions accepted the section
+  and did nothing. Look at `maruvan schedule list` after the update, before you start `maruvan worker` or
+  `maruvan serve`, and stop what you do not want with `maruvan schedule pause` or `remove`. If cron runs the same
+  project, keep one of the two.
+
 ### Fixed
 
 - The pages of the interface no longer get wider than a phone when the list of captures has a long line
-  (FR-UI-08).
+  (FR-UI-08), or when the interface is in Armenian.
 - The search of the interface no longer stops at a page when a new capture comes in while **Show more** is
   pressed twice (FR-SRCH-02).
 - **The current version of a DokuWiki page keeps its author, time and comment** in wikis whose template links

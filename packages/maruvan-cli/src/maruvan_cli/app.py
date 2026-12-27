@@ -23,6 +23,7 @@ import webbrowser
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
@@ -51,6 +52,7 @@ from maruvan_core.catalog import (
     get_job,
     list_annotations,
     list_jobs,
+    move_targets,
     rebuild,
     rebuild_changes,
     record_changes,
@@ -60,6 +62,7 @@ from maruvan_core.catalog import (
     request_resume,
     sync_project,
 )
+from maruvan_core.catalog.schedules import progress_of
 from maruvan_core.chain import INCREMENTAL, chain_of, chain_warning
 from maruvan_core.cite import (
     CITE_FORMATS,
@@ -163,6 +166,17 @@ from maruvan_core.registry import discover_normalizers, discover_strategies, plu
 from maruvan_core.relocate import move_storage, plan_move
 from maruvan_core.rename import rename_project
 from maruvan_core.runner import RunRequest, RunResult, run_project
+from maruvan_core.schedule import FULL_AFTER
+from maruvan_core.scheduler import (
+    Scheduler,
+    about,
+    change_schedule,
+    go_on,
+    overview,
+    read_schedule,
+    resume,
+    switch,
+)
 from maruvan_core.search import DEFAULT_LIMIT as SEARCH_LIMIT
 from maruvan_core.search import MAX_LIMIT as SEARCH_MAX_LIMIT
 from maruvan_core.search import SORTS as SEARCH_SORTS
@@ -180,7 +194,7 @@ from maruvan_core.toolinstall import (
     plan_install,
 )
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
-from maruvan_core.transfer import export_project, import_project
+from maruvan_core.transfer import InvalidProject, export_project, import_project
 from maruvan_core.trash import (
     TrashItem,
     find_items,
@@ -257,6 +271,11 @@ jobs_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(jobs_app, name="jobs")
+schedule_app = typer.Typer(
+    help="Schedules: projects that run by themselves, at their time (FR-SCH-01).",
+    no_args_is_help=True,
+)
+app.add_typer(schedule_app, name="schedule")
 storage_app = typer.Typer(
     help="The storage: the folder that keeps projects and captures (FR-STO-14).",
     no_args_is_help=True,
@@ -1462,6 +1481,8 @@ def project_rename(
         with Catalog.open(root.root) as catalog:
             _tell_recovery(catalog)
             sync_project(catalog, root.root, done.directory)
+            here = done.directory.resolve()
+            move_targets(catalog, here.with_name(done.old), here)  # queued runs of it
             if done.project_id:
                 rename_project_jobs(catalog, done.project_id, done.new)
     except Exception as exc:  # the catalog never blocks a rename (ADR-0032)
@@ -2391,7 +2412,8 @@ def worker_command(
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Run the queued jobs of the storage (FR-JOB-01, FR-JOB-03).
+    """Run the queued jobs of the storage and the projects with a schedule (FR-JOB-01,
+    FR-SCH-01).
 
     Jobs added by `maruvan run --queue` are taken by priority, then in order, each run as
     a `maruvan run` process with the environment of the worker (for ${VAR} in project
@@ -2402,12 +2424,46 @@ def worker_command(
 
     When the disk of the storage goes away, the jobs pause: the worker stops their runs,
     looks for the storage every second and runs them again once it is back. With
-    --exit-when-idle it ends with exit code 8 instead (FR-STO-14).
+    --exit-when-idle it ends with exit code 8 instead (FR-STO-14). Without a network
+    connection the jobs that need one wait for it (FR-NET-08).
+
+    A project whose schedule is due is queued behind the jobs that you queue (`maruvan
+    schedule list`). A new or changed schedule works after a minute.
 
     On start and once a day it also runs `maruvan verify --due` beside the jobs, at a low
     priority, and warns about damaged captures (FR-STO-16).
     """
     root = _root(storage, json_output)
+    with _catalog(storage, json_output) as catalog:
+        worker = Worker(
+            root,
+            workers=workers,
+            exit_when_idle=exit_when_idle,
+            verify_every=verify_every,
+            report=_worker_report(root, json_output),
+        )
+        if not json_output:
+            typer.echo(
+                f"worker {worker.holder}: up to {workers} jobs at a time ({catalog.path})",
+                err=True,
+            )
+        _work(worker, catalog, json_output)
+        path = catalog.path
+    code = 130 if worker.stopping else int(ExitCode.OK)
+    if json_output:
+        _print_json(
+            {
+                "exit_code": code,
+                "catalog": str(path),
+                "jobs": worker.finished,
+                "integrity_checks": worker.checks,
+            }
+        )
+    raise typer.Exit(code)
+
+
+def _worker_report(root: Path, json_output: bool) -> Callable[[str, dict[str, Any]], None]:
+    """What a worker tells on stderr."""
 
     def report(kind: str, item: dict[str, Any]) -> None:
         if json_output and kind != "warning":
@@ -2427,49 +2483,321 @@ def worker_command(
             )
         elif kind == "resumed":
             typer.echo(f"the storage {root} is back: the jobs go on", err=True)
+        elif kind == "online":
+            typer.echo("the network is back: the jobs go on", err=True)
         else:
             typer.echo(f"warning: {item['message']}", err=True)
 
+    return report
+
+
+def _work(worker: Worker, catalog: Catalog, json_output: bool) -> None:
+    """Run a worker until it ends; Ctrl+C and SIGTERM stop it."""
+
+    def on_signal(signum: int, frame: object) -> None:
+        if worker.stops == 0 and not json_output:
+            typer.echo("stopping: the runs go back to the queue", err=True)
+        worker.stop()
+
+    handled = [signal.SIGINT, signal.SIGTERM]
+    if sys.platform == "win32":
+        handled.append(signal.SIGBREAK)
+    previous = {signum: signal.signal(signum, on_signal) for signum in handled}
+    try:
+        worker.run(catalog)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+@schedule_app.command("list")
+def schedule_list(
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List the projects that run by a schedule, the next one first (FR-SCH-01).
+
+    The times are local, in --json they are in UTC. They run while `maruvan worker` or
+    `maruvan serve` is running, or when `maruvan schedule tick` looks.
+    """
+    root = _root(storage, json_output)
+    try:
+        with _existing(root) as catalog:
+            items = overview(catalog, root)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    items = [item for item in items if collection in (None, item["collection"])]
+    if json_output:
+        _print_json({"storage": str(root), "schedules": items})
+        return
+    if not items:
+        typer.echo("no project has a schedule yet; `maruvan schedule set NAME --every 1d` adds one")
+    for item in items:
+        _print_schedule(item)
+
+
+@schedule_app.command("set")
+def schedule_set(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    every: Annotated[
+        str | None,
+        typer.Option("--every", help="An interval: 30m, 6h, 1d, 2w or 1mo."),
+    ] = None,
+    cron: Annotated[
+        str | None,
+        typer.Option(
+            "--cron", help='Five fields of crontab in local time, as "0 3 * * *" for 03:00.'
+        ),
+    ] = None,
+    incremental: Annotated[
+        bool | None,
+        typer.Option(
+            "--incremental/--full",
+            help="Save only what is new or changed since the last capture, or everything "
+            "(default).",
+        ),
+    ] = None,
+    full_after: Annotated[
+        int | None,
+        typer.Option(
+            "--full-after",
+            min=1,
+            metavar="N",
+            help="With --incremental: a full capture after N incremental ones "
+            f"(default {FULL_AFTER}).",
+        ),
+    ] = None,
+    window: Annotated[
+        str | None,
+        typer.Option("--window", help="Start only in these local hours: 22:00-06:00; any: always."),
+    ] = None,
+    catch_up: Annotated[
+        bool | None,
+        typer.Option(
+            "--catch-up/--no-catch-up",
+            help="Make up for runs missed while the computer was off, by one run (default), or "
+            "wait for the next.",
+        ),
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Give a project a schedule, or change it (FR-SCH-01, FR-SCH-02).
+
+    The `schedule` section goes into the project file of the storage; what no option names
+    stays as it is, and a paused schedule goes on. If you keep the project file elsewhere, write
+    the section there too: `maruvan run FILE` stops with a conflict (exit code 6) while the two
+    differ.
+    """
+    root = Storage(_root(storage, json_output))
+    try:
+        if every is not None and cron is not None:
+            raise UsageError("give --every or --cron, not both")
+        folder = find_project(root, name, collection)
+        section = dict(_section_of(folder))
+        if every is not None or cron is not None:
+            section.pop("every", None)
+            section.pop("cron", None)
+        given = {"every": every, "cron": cron, "full_after": full_after, "catch_up": catch_up}
+        section.update({key: value for key, value in given.items() if value is not None})
+        if incremental is not None:
+            section["mode"] = "incremental" if incremental else "full"
+        if window == "any":
+            section.pop("window", None)
+        elif window is not None:
+            start, dash, end = window.partition("-")
+            if not dash:
+                raise UsageError(f"not a window: {window!r} (use 22:00-06:00)")
+            section["window"] = {"start": start.strip(), "end": end.strip()}
+        if "every" not in section and "cron" not in section:
+            raise UsageError("give --every or --cron: the project has no schedule yet")
+        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        warnings = change_schedule(folder, section, strategies)
+        with _existing(root.root) as catalog:
+            go_on(catalog, folder)
+    except InvalidProject as exc:
+        for problem in exc.problems:
+            if problem.severity == "error":
+                typer.echo(_format_problem(name, problem.to_dict()), err=True)
+        raise _fail(exc, json_output) from None
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    for problem in warnings:
+        typer.echo(_format_problem(name, problem.to_dict()), err=True)
+    _tell_schedule(root.root, folder, json_output)
+
+
+@schedule_app.command("remove")
+def schedule_remove(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Take the schedule out of the project file of the storage; the project stays."""
+    root = Storage(_root(storage, json_output))
+    try:
+        folder = find_project(root, name, collection)
+        had = bool(_section_of(folder))
+        if had:
+            change_schedule(folder, None)
+        resume(folder)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json({"exit_code": 0, "project": folder.name, "removed": had})
+    else:
+        typer.echo(f"{folder.name} {'runs only on request now' if had else 'has no schedule'}")
+
+
+@schedule_app.command("pause")
+def schedule_pause(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Stop the schedule of a project for a time; `maruvan schedule resume` goes on.
+
+    A run that is in the queue already stays there: `maruvan jobs cancel` ends it.
+    """
+    _switch_schedule(name, True, storage, collection, json_output)
+
+
+@schedule_app.command("resume")
+def schedule_resume(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Let a paused schedule go on, as if it was new: an interval counts from the last capture,
+    so the project may run at once.
+
+    The schedule of a project that came with a package (`maruvan import`) is paused until
+    this command.
+    """
+    _switch_schedule(name, False, storage, collection, json_output)
+
+
+@schedule_app.command("tick")
+def schedule_tick(
+    workers: Annotated[
+        int,
+        typer.Option("--workers", min=1, max=64, help="Projects run at the same time (default 2)."),
+    ] = 2,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Run the projects whose schedule is due, then end (FR-SCH-01, FR-SCH-03).
+
+    For cron, a systemd timer or the Task Scheduler, where `maruvan worker` does not run all
+    the time: call it as often as a run may be late, for example every 10 minutes. A call
+    while another one still runs a project does no harm. Jobs of `maruvan run --queue` stay
+    in the queue.
+
+    Exit code 0 when every run passed or nothing was due, else that of the failed runs, 1 when
+    they differ, 130 when stopped. A run that failed because of the network is tried again by
+    the next calls, two more times.
+    """
+    root = _root(storage, json_output)
     with _catalog(storage, json_output) as catalog:
         worker = Worker(
             root,
             workers=workers,
-            exit_when_idle=exit_when_idle,
-            verify_every=verify_every,
-            report=report,
+            exit_when_idle=True,
+            origins=("schedule",),
+            scheduler=Scheduler(root),
+            report=_worker_report(root, json_output),
         )
-
-        def on_signal(signum: int, frame: object) -> None:
-            if worker.stops == 0 and not json_output:
-                typer.echo("stopping: the runs go back to the queue", err=True)
-            worker.stop()
-
-        handled = [signal.SIGINT, signal.SIGTERM]
-        if sys.platform == "win32":
-            handled.append(signal.SIGBREAK)
-        previous = {signum: signal.signal(signum, on_signal) for signum in handled}
-        try:
-            if not json_output:
-                typer.echo(
-                    f"worker {worker.holder}: up to {workers} jobs at a time ({catalog.path})",
-                    err=True,
-                )
-            worker.run(catalog)
-        finally:
-            for signum, handler in previous.items():
-                signal.signal(signum, handler)
+        _work(worker, catalog, json_output)
         path = catalog.path
-    code = 130 if worker.stopping else int(ExitCode.OK)
+    codes = [job["exit_code"] for job in worker.finished if job["exit_code"] is not None]
+    code = 130 if worker.stopping else combine(codes)
     if json_output:
-        _print_json(
-            {
-                "exit_code": code,
-                "catalog": str(path),
-                "jobs": worker.finished,
-                "integrity_checks": worker.checks,
-            }
-        )
+        _print_json({"exit_code": code, "catalog": str(path), "jobs": worker.finished})
+    elif not worker.finished:
+        typer.echo("nothing was due", err=True)
     raise typer.Exit(code)
+
+
+def _switch_schedule(
+    name: str,
+    paused: bool,
+    storage: Path | None,
+    collection: str | None,
+    json_output: bool,
+) -> None:
+    root = Storage(_root(storage, json_output))
+    try:
+        folder = find_project(root, name, collection)
+        if not _section_of(folder):
+            raise UsageError(f"project {folder.name} has no schedule: `maruvan schedule set`")
+        with _existing(root.root) as catalog:
+            switch(catalog, folder, paused=paused)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    _tell_schedule(root.root, folder, json_output)
+
+
+def _section_of(folder: Path) -> dict[str, Any]:
+    """The ``schedule`` of a stored project; empty when it has none."""
+    try:
+        section = load_project(folder / "project.yaml").data.get("schedule")
+    except ProjectFileError as exc:
+        raise InvalidProject(exc.problems) from None
+    return section if isinstance(section, dict) else {}
+
+
+@contextlib.contextmanager
+def _existing(root: Path) -> Iterator[Catalog | None]:
+    """The catalog of the storage, None when there is none yet."""
+    catalog = Catalog.open_existing(root)
+    try:
+        yield catalog
+    finally:
+        if catalog is not None:
+            catalog.close()
+
+
+def _tell_schedule(root: Path, folder: Path, json_output: bool) -> None:
+    """The schedule of one project after a change of it."""
+    scheduled = read_schedule(folder / "project.yaml")
+    assert scheduled is not None
+    with _existing(root) as catalog:
+        progress = {} if catalog is None else progress_of(catalog)
+    item = about(scheduled, progress.get(scheduled.project_id))
+    if json_output:
+        _print_json({"exit_code": 0, **item})
+        return
+    _print_schedule(item)
+    if not item["paused"]:
+        typer.echo(
+            "it runs while `maruvan worker` or `maruvan serve` is running, or by "
+            "`maruvan schedule tick` from cron",
+            err=True,
+        )
+
+
+def _print_schedule(item: dict[str, Any]) -> None:
+    section = item["schedule"]
+    if item["problem"] is not None:
+        when = "cannot run"
+    elif item["paused"]:
+        when = "paused"
+    else:
+        moment = datetime.fromisoformat(item["next_run_at"]).astimezone()
+        when = moment.strftime("%Y-%m-%d %H:%M")
+    words = [f"every {section['every']}" if section.get("every") else f"cron {section.get('cron')}"]
+    words += [section["mode"]] if section.get("mode") else []
+    if section.get("window"):
+        words.append(f"{section['window'].get('start')}-{section['window'].get('end')}")
+    typer.echo(f"{when:<16}  {item['collection']}/{item['project']}  {', '.join(words)}")
+    for note in (item["problem"], item["note"]):
+        if note:
+            typer.echo(f"{'':<16}  {note}")
 
 
 @app.command("search")

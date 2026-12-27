@@ -14,16 +14,14 @@ the new limit into the text of a project file.
 
 from __future__ import annotations
 
-import io
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
-from ruamel.yaml import YAML
 
 from .errors import UsageError
+from .project_edit import rewrite
 from .units import parse_duration
 
 LIMIT_OPTIONS: dict[str, tuple[str, ...]] = {
@@ -122,35 +120,28 @@ def raise_limit(text: str, options_model: type[BaseModel], option: str, value: i
     kind = kind_of(option)
     if kind is None or option not in options_model.model_fields:
         raise UsageError(f"{option} is not a limit of this strategy")
-    as_json = text.lstrip().startswith("{")
-    yaml = YAML(typ="rt")
-    yaml.width = 4096
-    yaml.preserve_quotes = True
-    yaml.indent(mapping=2, sequence=4, offset=2)
-    data = json.loads(text) if as_json else yaml.load(text)
-    options = data["strategy"].get("options")
-    if options is None:
-        options = data["strategy"]["options"] = {}
-    try:
-        current = limit_value(options_model, data, option)
-        wanted = getattr(options_model.model_validate({**options, option: value}), option)
-    except ValidationError as exc:
-        message = exc.errors()[0].get("msg", "invalid value")
-        raise UsageError(f"{option} cannot be {value!r}: {message}") from None
-    if wanted is None or (current is not None and _measure(wanted) <= _measure(current)):
-        raise UsageError(f"{option} is {current} now: the new limit must be higher")
-    options[option] = value
-    section = data.get("limits") or {}
-    for key in LIMIT_OPTIONS:
-        if section.get(key) is not None and option_for(options_model, key) == option:
-            section[key] = f"{wanted}B" if kind == "bytes" else value
-    if "continue_partial" in options_model.model_fields:
-        options["continue_partial"] = True
-    if as_json:
-        return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-    buffer = io.StringIO()
-    yaml.dump(data, buffer)
-    return buffer.getvalue()
+
+    def change(data: Any) -> None:
+        options = data["strategy"].get("options")
+        if options is None:
+            options = data["strategy"]["options"] = {}
+        try:
+            current = limit_value(options_model, data, option)
+            wanted = getattr(options_model.model_validate({**options, option: value}), option)
+        except ValidationError as exc:
+            message = exc.errors()[0].get("msg", "invalid value")
+            raise UsageError(f"{option} cannot be {value!r}: {message}") from None
+        if wanted is None or (current is not None and _measure(wanted) <= _measure(current)):
+            raise UsageError(f"{option} is {current} now: the new limit must be higher")
+        options[option] = value
+        section = data.get("limits") or {}
+        for key in LIMIT_OPTIONS:
+            if section.get(key) is not None and option_for(options_model, key) == option:
+                section[key] = f"{wanted}B" if kind == "bytes" else value
+        if "continue_partial" in options_model.model_fields:
+            options["continue_partial"] = True
+
+    return rewrite(text, change)
 
 
 def _weeks_to_days(value: Any) -> Any:

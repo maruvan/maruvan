@@ -20,6 +20,7 @@ import {
 } from "../components/basic.tsx";
 import { JobActions, JobState, Progress, Waiting } from "../components/jobs.tsx";
 import { CaptureStatus } from "../components/projects.tsx";
+import { ProjectSchedule } from "../components/schedule.tsx";
 import { Opened, Versions } from "../components/versions.tsx";
 import { secondsBetween } from "../format.ts";
 import { useText } from "../i18n.ts";
@@ -139,12 +140,10 @@ function Head({ project }: { project: ProjectDetail }) {
   ].filter(Boolean);
   const { job } = project;
   const about = useId();
+  const incremental = strategy?.capabilities.includes("incremental") ?? false;
   // an interrupted capture goes on as it was begun
   const changesOnly =
-    job === null &&
-    project.unfinished === null &&
-    project.captures.length > 0 &&
-    strategy?.capabilities.includes("incremental");
+    job === null && project.unfinished === null && project.captures.length > 0 && incremental;
   const save = (incremental: boolean) =>
     action.mutate(() =>
       call("run_project", {
@@ -181,6 +180,7 @@ function Head({ project }: { project: ProjectDetail }) {
         )}{" "}
         {facts.join(" · ")}
       </p>
+      <ProjectSchedule key={project.project_id} id={project.project_id} changes={incremental} />
       {action.isError && <Problem error={action.error} />}
       {job && (
         <section className="card" aria-label={t("jobs.progress")}>

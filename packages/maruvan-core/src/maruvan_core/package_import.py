@@ -48,6 +48,7 @@ from .package import (
 from .plugin_api import Strategy
 from .project import ProjectFileError, parse_project_text, validate_project
 from .rename import NAME_RE, renamed_to
+from .scheduler import pause, resume
 from .storage import DEFAULT_COLLECTION, Storage, read_id
 from .verify import payload_paths, verify_capture
 from .warc import MASK
@@ -186,7 +187,20 @@ def import_package(
             warnings = []
             if project_dir is None:
                 assert data is not None
-                registered = storage.register(data, text)
+                collection = str(data.get("collection") or DEFAULT_COLLECTION)
+                if data.get("schedule"):
+                    # ADR-0050: a package from elsewhere starts nothing by itself. The pause
+                    # comes first: a worker may be looking
+                    pause(storage.project_dir(collection, str(data["name"])), "import")
+                    warnings.append(
+                        f"the schedule of the project is paused: `maruvan schedule resume "
+                        f"{data['name']}` lets it run"
+                    )
+                try:
+                    registered = storage.register(data, text)
+                except BaseException:
+                    resume(storage.project_dir(collection, str(data["name"])))
+                    raise
                 project_dir = registered.directory
                 if MASK in text:
                     warnings.append(

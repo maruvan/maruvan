@@ -98,6 +98,7 @@ theme: dark
             └── <project-name>/
                 ├── project.yaml           stored copy of the project file, with its id
                 ├── .maruvan-sync.json     checksum of the external file at the last run
+                ├── .maruvan-schedule.json present while the schedule is paused
                 ├── .lock                  present while a run is active
                 └── captures/
                     ├── 20261203T073108Z-cap_01M8XD0VM8EYA7FJSX008WZ8Q4/            finished
@@ -154,11 +155,12 @@ Maruvan узнаёт об этом по ошибкам самой SQLite, а н�
 пока она открыта, лежат `maruvan.db-wal` и `maruvan.db-shm`. Она перечисляет проекты
 и снимки, составленные по папкам, и хранит задания: каждый зарегистрированный
 `maruvan run` с его состоянием и событиями (см. [`maruvan jobs`](cli.md#maruvan-jobs-list)),
-последнюю [проверку целостности](cli.md#maruvan-verify) каждого снимка
+последнюю [проверку целостности](cli.md#maruvan-verify) каждого снимка,
+ближайший срок каждого [расписания](cli.md#maruvan-schedule-list) (с версии 0.5)
 и [аннотации](cli.md#maruvan-annotations-add).
 Проекты и снимки строятся заново командой [`maruvan reindex`](cli.md#maruvan-reindex);
 заданий, проверок и аннотаций в папках нет, поэтому удаление файла теряет их и ничего
-больше.
+больше. Расписания записаны в файлах проектов и тогда считаются от последнего снимка.
 Если в хранилище нельзя писать, каталог живёт в кэше пользователя, как и поисковый индекс:
 `catalog/<key>/maruvan.db` в папке кэша Maruvan. Каталог, созданный более новой версией
 Maruvan, не открывается: команды, которым он нужен, завершаются с кодом 8, а запуск
