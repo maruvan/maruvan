@@ -211,7 +211,8 @@ messages need about 250 MB.
   one kind, disappeared at once. A broken source looks like this, so the next capture confirms
   them or brings them back.
 
-The counts of each capture are in the catalog too. When a capture is deleted, restored or
+[`maruvan captures diff`](cli.md#maruvan-captures-diff) lists what differs between two captures. The
+counts of each capture are in the catalog too. When a capture is deleted, restored or
 imported, or its entities are built again, the project is compared once more. When the storage
 cannot be written, the history lives in the user cache: `history/<key>/` under the cache folder
 of Maruvan.

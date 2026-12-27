@@ -342,6 +342,9 @@ says what changed at the source (since 0.5, all strategies of this page but `fil
 since the last capture: 12 new, 3 changed, 2 gone
 ```
 
+[`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff) lists them, with the size and the
+SHA-256 of both versions of a file in `--json`.
+
 A file is *gone* only when the capture read the list of its folder to the end and the file was not
 in it. These do not count as deleted:
 

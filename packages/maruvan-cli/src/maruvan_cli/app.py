@@ -69,6 +69,8 @@ from maruvan_core.cite import (
     cite_collection,
     render,
 )
+from maruvan_core.compare import DEFAULT_LIMIT as DIFF_LIMIT
+from maruvan_core.compare import compare_captures
 from maruvan_core.crawlstate import find_crawl, read_queue
 from maruvan_core.credentials import (
     APP_PASSWORD,
@@ -124,6 +126,7 @@ from maruvan_core.export import (
     output_size,
     personal_data_warnings,
 )
+from maruvan_core.history import CHANGES as HISTORY_CHANGES
 from maruvan_core.history import forget_history
 from maruvan_core.integrity import (
     MAX_AGE_DAYS,
@@ -154,7 +157,7 @@ from maruvan_core.project import (
     parse_project_text,
     validate_project,
 )
-from maruvan_core.query import entity_kinds
+from maruvan_core.query import clean, entity_kinds
 from maruvan_core.registry import discover_normalizers, discover_strategies, plugin_report
 from maruvan_core.relocate import move_storage, plan_move
 from maruvan_core.rename import rename_project
@@ -1041,6 +1044,142 @@ def captures_show(
         typer.echo(f"{key}: {value}")
     for item in _capture_annotations(storage, summary.get("capture_id")):
         typer.echo(_annotation_lines(item))
+
+
+@captures_app.command("diff")
+def captures_diff(
+    project: Annotated[str, typer.Argument(help="Project name.")],
+    first: Annotated[
+        str | None,
+        typer.Argument(
+            metavar="FROM",
+            help="Capture id (cap_...) or folder; without it the last two are compared.",
+        ),
+    ] = None,
+    last: Annotated[
+        str | None, typer.Argument(metavar="TO", help="Another one; the last by default.")
+    ] = None,
+    change: Annotated[
+        str | None, typer.Option(help=f"List only what is {', '.join(HISTORY_CHANGES)}.")
+    ] = None,
+    kind: Annotated[
+        str | None, typer.Option(help=f"List only this kind: {', '.join(entity_kinds())}.")
+    ] = None,
+    text: Annotated[
+        bool, typer.Option("--text", help="Show where the texts of changed objects differ.")
+    ] = False,
+    limit: Annotated[int, typer.Option(min=1, help="Objects per page.")] = DIFF_LIMIT,
+    cursor: Annotated[
+        str | None, typer.Option(help="next_cursor of the previous page: the next page.")
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Compare two captures of a project: what is new, changed and gone (FR-DIFF-02, FR-DIFF-03).
+
+    It compares the source at the time of the two captures, by all captures up to the later
+    one. An object is gone only when a capture found that the source does not have it, not
+    when a capture missed it. "missing" waits for the next capture, because too much
+    disappeared at once. --text shows the words that are different, as [-removed-] and
+    {+added+} (FR-DIFF-01).
+    """
+    root = Storage(_root(storage, json_output))
+    console = Console(verbosity=QUIET if json_output else OUTPUT.level())
+    try:
+        document = compare_captures(
+            root,
+            find_project(root, project, collection),
+            [ref for ref in (first, last) if ref is not None],
+            change=change,
+            kind=kind,
+            texts=text,
+            limit=limit,
+            cursor=cursor,
+            progress=console,
+        )
+    except MaruvanError as exc:
+        console.close()
+        raise _fail(exc, json_output) from None
+    finally:
+        console.close()
+    if json_output:
+        _print_json(document)
+        return
+    _print_differences(document)
+
+
+def _print_differences(document: dict[str, Any]) -> None:
+    sides = (document["from"], document["to"])
+    for word, side in zip(("from", "to"), sides, strict=True):
+        typer.echo(
+            f"{word + ':':<6}{side['capture_id']}  {side['started_at'] or '':<20}  "
+            f"{side['strategy']}, {side['status']}"
+        )
+    counts = [f"{count} {name}" for name, count in document["counts"].items() if count]
+    typer.echo(", ".join(counts) or "no differences")
+    for item in document["items"]:
+        typer.echo(_difference_line(item))
+        for number, place in enumerate(item.get("places", ())):
+            typer.echo("    …\n" if number else "", nl=False)
+            typer.echo("\n".join(f"    {line}" for line in _marked(place).splitlines()))
+    if document["next_cursor"]:
+        typer.echo(
+            f"more: add {sides[0]['capture_id']} {sides[1]['capture_id']} "
+            f"--cursor {document['next_cursor']}"
+        )
+    if not OUTPUT.quiet:
+        if sides[1]["status"] == "partial":
+            typer.echo(
+                f"note: {sides[1]['capture_id']} is partial; what it did not look at is not "
+                "listed as gone",
+                err=True,
+            )
+        elif not sides[1]["checked"]:
+            typer.echo(
+                f"note: {sides[1]['capture_id']} does not say all that it checked; not "
+                "everything that is gone may be listed",
+                err=True,
+            )
+    for error in document["errors"]:
+        typer.echo(f"warning: not compared: {error['capture']}: {error['error']}", err=True)
+
+
+def _difference_line(item: dict[str, Any]) -> str:
+    """An object of a comparison: how it differs, what it is, where, what it is called."""
+    name = clean(item["native_id"])
+    called = item["title"] or (f"“{item['snippet'][:80]}”" if item["snippet"] else "")
+    before, after = item["before"], item["after"]
+    details = list(item.get("fields", ()))
+    if "title" in details:
+        was = f"“{before['title']}”" if before["title"] else "empty"
+        details[details.index("title")] = f"title, was {was}"
+    if "content" in details:
+        sizes = [
+            human_bytes(side["file"]["size"])
+            for side in (after, before)
+            if side["file"] is not None and side["file"]["size"] is not None
+        ]
+        if len(set(sizes)) == 2:
+            details[details.index("content")] = f"content, {sizes[0]}, was {sizes[1]}"
+    for word, sign in (("added", "+"), ("removed", "-")):
+        for one in item.get("attachments", {}).get(word, ()):
+            details.append(f"{sign}{one['title'] or clean(one['native_id'])}")
+    line = f"{item['change']:<9} {item['kind']:<8} {name}"
+    if called and called not in (name, name.rsplit("/", 1)[-1]):
+        line += f"  {called}"
+    return f"{line}  ({'; '.join(details)})" if details else line
+
+
+def _marked(place: list[dict[str, str]]) -> str:
+    """Words that differ, marked as `git diff --word-diff` does."""
+    marks = {"same": ("", ""), "removed": ("[-", "-]"), "added": ("{+", "+}")}
+    text = ""
+    for run in place:
+        start, end = marks[run["op"]]
+        words = run["text"].rstrip()
+        text += f"{start}{words}{end}{run['text'][len(words) :]}"
+    return text
 
 
 def _capture_annotations(storage: Path | None, capture_id: str | None) -> list[dict[str, Any]]:

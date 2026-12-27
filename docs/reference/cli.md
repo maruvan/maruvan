@@ -351,7 +351,8 @@ What `run` does:
    a warning; the capture goes on without it. Dry runs and runs with `--no-register` are not
    jobs.
 7. Compares the capture with the earlier ones of the project (since 0.5) and prints, for example,
-   `since the last capture: 12 new, 3 changed`; with `--json` it is `changes`. What counts as a
+   `since the last capture: 12 new, 3 changed`; with `--json` it is `changes`.
+   [`maruvan captures diff`](#maruvan-captures-diff) lists these objects. What counts as a
    change is in the [history of a project](storage-and-environment.md#history-of-a-project). The
    capture and its job are finished by then: a comparison that fails or is stopped with Ctrl+C is
    only a warning, and the next run does the work.
@@ -639,6 +640,74 @@ maruvan captures show example-org
 | `--storage DIR` | Storage root |
 | `--collection NAME` | Collection |
 | `--json` | The manifest as JSON |
+
+## maruvan captures diff
+
+Compare two captures of a project: what is new, changed and gone at the source. New in 0.5
+(FR-DIFF-01, FR-DIFF-02, FR-DIFF-03).
+
+```bash
+maruvan captures diff example-org
+maruvan captures diff example-org cap_01JDX0A1B2C3D4E5F6G7H8J9KM --change gone
+maruvan captures diff example-org --kind page --text
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PROJECT` | Project name |
+| `FROM` | Capture id (`cap_...`) or capture folder. Without it the last two captures are compared |
+| `TO` | The other capture; the last one of the project by default. The order does not matter: the earlier capture is always `from` |
+| `--change CHANGE` | List only what is `new`, `changed`, `gone`, `returned` or `missing` |
+| `--kind KIND` | List only this kind, such as `page`, `post`, `message`, `file` |
+| `--text` | Show where the texts of changed objects differ |
+| `--limit N` | Objects per page (default 100) |
+| `--cursor CURSOR` | The next page: `next_cursor` of the page before |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | Machine-readable output |
+
+```text
+from: cap_01JDX0A1B2C3D4E5F6G7H8J9KM  2026-11-27T10:00:05Z  web.site.http, complete
+to:   cap_01JE2Q7B3C4D5E6F7G8H9J0KMN  2026-12-04T10:00:03Z  web.site.http, complete
+1 new, 1 changed, 1 gone
+new       page     https://example.org/news/12  Winter hours
+changed   page     https://example.org/visit  Visit us  (text)
+    The museum is open every day from [-9 to 18-] {+10 to 17+} except Monday
+gone      page     https://example.org/news/3  Autumn hours
+```
+
+The command compares the source at two moments, not two folders, by the rules of the
+[history of a project](storage-and-environment.md#history-of-a-project). So a page that a capture
+missed is not listed as gone, and *missing* waits for the next capture. What was changed and
+changed back between the two captures, or came and went, is not listed; compare the captures in
+between to see it. When the later capture is partial, or does not say what it checked, a note says
+that not everything that is gone may be listed.
+
+With `--text`, words that only the earlier text has are in `[-…-]`, words that only the later one has
+in `{+…+}`, with a little of the text around them; `…` stands between the places. White space and line
+breaks are not a difference. Files are compared by their SHA-256; `--text` does not look into documents.
+
+In JSON:
+
+| Field | Meaning |
+|---|---|
+| `project` | `id`, `name`, `collection` |
+| `from`, `to` | Each capture: `capture_id`, `path`, `started_at`, `status`, `strategy`, and `checked`: whether it says what it checked |
+| `counts` | How many objects are `new`, `changed`, `gone`, `returned`, `missing`, whatever is chosen with `--change` and `--kind` |
+| `kinds` | The same for every kind |
+| `total` | How many objects fit `--change` and `--kind` |
+| `items` | The page: `change`, `kind`, `native_id`, `url`, `title`, `snippet` (the beginning of the text, when there is no title), `created_at`, `before` and `after` |
+| `next_cursor` | For `--cursor`, together with the ids of the two captures; `null` on the last page |
+| `errors` | Damaged captures, which take no part: `capture`, `error` |
+
+`before` and `after` lead to the two versions: `capture_id` and `entity_id`, `title`, and `file` with
+`size` and `sha256` for a saved file. The capture may be an earlier one, when the compared capture did
+not save the object again. They are `null` when there was no such version or nobody saved it. An object with
+both has `fields`: which of `title`, `text`, `content` (of a file) and `attachments` differ, and
+`attachments` with `added` and `removed`. With `--text` it has `places`: each is a list of runs with
+`op` (`same`, `removed`, `added`) and `text`.
+
+The exit code is 0 with and without differences, 2 when there are no two captures to compare, a
+capture belongs to another project or the cursor to another comparison, 5 when a named capture is damaged.
 
 ## maruvan captures queue
 

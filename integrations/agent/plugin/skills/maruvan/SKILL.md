@@ -197,6 +197,20 @@ export its capture with `--format jsonl` and find the line with its `entity_id`.
 search updates the index by itself; only when results look wrong after captures were
 changed by hand, rebuild it with `maruvan reindex --json`.
 
+**What changed since an earlier capture.** Each run says how many objects are new, changed and
+gone (`changes` of its result). To list them, compare two captures; without ids, the last two:
+
+```bash
+maruvan captures diff NAME --json
+```
+
+Name one capture id to compare it with the last capture, or two. `counts` has the numbers, `items`
+the objects with `change`, `title`, `url` and the versions `before` and `after`. `--change gone` or
+`--kind page` narrows the list, `--text` adds the words that differ (`places`), `next_cursor` goes
+back with `--cursor` and both capture ids. `gone` means that the source does not have the object any more;
+`missing` that too much disappeared at once to be sure before the next capture. When `to` is
+`partial`, say that not everything that is gone may be listed.
+
 **Remarks about a capture.** When the user wants to write something down about a project, a
 capture or an entity of a search result, never edit the files of a capture (they are
 read-only, and a change breaks the checksums). Write an annotation in the user's words:

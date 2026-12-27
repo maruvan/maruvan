@@ -113,6 +113,12 @@ not build one of a later release, and do not start GUI work, unless asked.
   `tests/test_listed_xwiki.py` (the wikis, with `tests/wikis_fixture.py`), and `tests/test_listed_wordpress.py` (with `tests/blog_fixture.py`), and
   `tests/test_listed_telegram.py` (both strategies, with `tests/chats_fixture.py`), and
   `tests/test_listed_websites.py` (with `tests/pages_fixture.py`).
+  `compare.py` is `maruvan captures diff` (FR-DIFF-01…03, AC-27), for the interface too: which objects
+  differ says `History.between` (the states at two captures, never the entities of two packages;
+  `_difference` has the rules), their versions are read from the packages. The `revision` of an event has the
+  attachments in it, `edited` says that it is another version. `textdiff.py` finds the words that differ, with a
+  limit of work. Tests in `tests/test_compare.py` (random histories against the source),
+  `tests/test_compare_sources.py` (real runs) and `tests/test_textdiff.py`.
   `languages.py` (ADR-0048): the five languages of the interface and that of a locale. A text of the
   core or a strategy is written in en and ru where it is used; hy, fr and de are in
   `locales/<language>.json` by the English text, a text with a value as a template. A changed or new

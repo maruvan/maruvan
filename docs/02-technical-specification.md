@@ -1117,7 +1117,9 @@ maruvan schedule tick                      # выполнить наступив
 
 # Задания, снимки, экспорт
 maruvan jobs list|watch|pause|resume|cancel [JOB_ID]   # 0.2: очередь заданий (FR-JOB-01)
-maruvan captures list|show|diff PROJECT [CAPTURE_ID...]
+maruvan captures list|show PROJECT
+maruvan captures diff PROJECT [FROM] [TO] [--change C] [--kind K] [--text]   # 0.5 (FR-DIFF-01…03)
+                      [--limit N] [--cursor C]
 maruvan captures queue PROJECT|CAPTURE [--status S] [--host H] [--group-by host|prefix]
 maruvan export PROJECT|CAPTURE_ID --format wacz|bagit|jsonl|csv|html [--no-files]
                                   [--profile ruarxive] -o PATH
