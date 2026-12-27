@@ -22,6 +22,9 @@ with one version.
   what is new, changed, gone, back and missing, says what changed in each object, and with `--text` shows
   the words that differ. Without capture ids it compares the last two. A page that a capture only missed is
   not listed as gone.
+- **`maruvan captures state`** shows what a project had at the time of a capture or on a day, also what that
+  capture missed or only named, and what was gone by then. **`maruvan captures history`** shows when one page,
+  message or file came, changed and went, and with `--text` the words that differ (FR-VER-06).
 - **The tab Changes in the interface** (FR-DIFF-01, FR-DIFF-02, FR-DIFF-03) shows the same for any two captures:
   the words that differ are marked, and every object opens with its earlier version. The list of
   captures says how many things changed in each.

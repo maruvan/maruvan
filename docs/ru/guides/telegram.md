@@ -242,7 +242,8 @@ since the last capture: 12 new, 3 changed, 2 gone
 ```
 
 Перечислит их [`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff), а с `--text`
-покажет, какие слова изменились.
+покажет, какие слова изменились. Все версии одного сообщения покажет
+[`maruvan captures history NAME URL`](../reference/cli.md#maruvan-captures-history).
 
 Если номера нет, это не значит, что сообщение удалили: веб-превью, например, показывает альбом под одним
 номером. Поэтому Maruvan спрашивает Telegram о каждом сообщении, которое было в прежнем снимке и которого

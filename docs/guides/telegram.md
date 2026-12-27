@@ -233,7 +233,8 @@ since the last capture: 12 new, 3 changed, 2 gone
 ```
 
 [`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff) lists them, and with `--text`
-shows the words that changed.
+shows the words that changed. [`maruvan captures history NAME URL`](../reference/cli.md#maruvan-captures-history)
+shows all versions of one message.
 
 That a number is missing does not mean that the message was deleted: the web preview, for example, shows
 an album under one number. So Maruvan asks Telegram about every message that an earlier capture had and

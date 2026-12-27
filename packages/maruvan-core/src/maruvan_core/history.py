@@ -38,10 +38,10 @@ import re
 import sqlite3
 import tempfile
 import zlib
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from itertools import groupby
+from itertools import batched, groupby
 from pathlib import Path
 from types import TracebackType
 from typing import Any, NamedTuple
@@ -53,6 +53,7 @@ from .checked import CHECKED, GONE, LISTING, RANGE, Area, masked_id, read_area, 
 from .errors import MaruvanError, UsageError
 from .export import MANIFEST, capture_dirs, iter_entities, stored_project
 from .ids import CAPTURE_ID
+from .query import entity_kinds
 from .rebuilt import PACKAGE_ENTITIES, entities_path, rebuilt_info, rebuilt_times
 from .recorded import place_of
 from .storage import read_id
@@ -870,22 +871,21 @@ class History:
         events = [
             {
                 "event": EVENTS[what - 1],
+                "edited": bool(edited),
+                "folder": folder,
                 "capture_id": capture_id,
-                "started_at": started_at,
+                "started_at": started,
                 "revision": revision.hex() if revision is not None else None,
                 "entity_id": entity_id,
             }
-            for what, capture_id, started_at, revision, entity_id in self.db.execute(
-                "SELECT e.what, c.capture_id, c.started_at, e.revision, e.entity_id FROM events e "
-                "JOIN captures c ON c.seq = e.capture WHERE e.object = ? ORDER BY e.capture",
+            for what, edited, folder, capture_id, started, revision, entity_id in self.db.execute(
+                "SELECT e.what, e.edited, c.folder, c.capture_id, c.started_at, e.revision, "
+                "e.entity_id FROM events e JOIN captures c ON c.seq = e.capture "
+                "WHERE e.object = ? ORDER BY e.capture",
                 (number,),
             )
         ]
-        detected = None
-        if state == AWAY:
-            # since the first capture that did not find it, also when a later one confirmed it
-            missed = len(events) > 1 and events[-2]["event"] == "missing"
-            detected = events[-2 if missed else -1]["started_at"]
+        detected = _detected([(one["event"], one["started_at"]) for one in events])
         return {
             "kind": kind,
             "native_id": native_id,
@@ -898,15 +898,67 @@ class History:
 
     def at(self, capture_id: str) -> Iterator[tuple[str, str, str]]:
         """``(kind, native_id, state)`` of everything known at the time of a capture."""
+        for _, *found in self._standing(self._seq(capture_id)):
+            yield found[0], found[1], found[2]
+
+    def standing(self, folder: str) -> Iterator[tuple[int, str, str, str]]:
+        """``(number, kind, native_id, state)`` of everything known at the time of a capture, by
+        the name of its folder, in the order in which the project saw it."""
+        return self._standing(self._seq_of(folder))
+
+    def _standing(self, seq: int) -> Iterator[tuple[int, str, str, str]]:
         rows = self.db.execute(
-            "SELECT kind, native_id, what FROM (SELECT o.kind, o.native_id, (SELECT e.what "
-            "FROM events e WHERE e.object = o.id AND e.capture <= ?1 ORDER BY e.capture DESC "
-            "LIMIT 1) AS what FROM objects o WHERE o.first <= ?1 ORDER BY o.id)",
-            (self._seq(capture_id),),
+            "SELECT id, kind, native_id, what FROM (SELECT o.id, o.kind, o.native_id, (SELECT "
+            "e.what FROM events e WHERE e.object = o.id AND e.capture <= ?1 "
+            "ORDER BY e.capture DESC LIMIT 1) AS what FROM objects o WHERE o.first <= ?1 "
+            "ORDER BY o.id)",
+            (seq,),
         )
         states = {_GONE: STATES[AWAY], _MISSING: STATES[LOST]}
-        for kind, native_id, what in rows:
-            yield kind, native_id, states.get(what, STATES[THERE])
+        for number, kind, native_id, what in rows:
+            yield number, kind, native_id, states.get(what, STATES[THERE])
+
+    def told(self, folder: str, numbers: Iterable[int]) -> dict[int, Told]:
+        """What the captures up to this one say of these objects, by their numbers."""
+        seq, found = self._seq_of(folder), {}
+        for some in batched(numbers, BATCH):
+            rows = self.db.execute(
+                "SELECT e.object, e.what, e.edited, e.entity_id, c.folder, c.started_at "
+                "FROM events e JOIN captures c ON c.seq = e.capture "
+                f"WHERE e.object IN ({_list(some)}) AND e.capture <= ? "
+                "ORDER BY e.object, e.capture",
+                (seq,),
+            )
+            for number, events in groupby(rows, key=lambda row: int(row[0])):
+                known = list(events)
+                edits = [started for _, _, edited, _, _, started in known if edited]
+                saved = [(made, entity) for _, _, _, entity, made, _ in known if entity is not None]
+                found[number] = Told(
+                    first_seen_at=known[0][5],
+                    changed_at=edits[-1] if edits else None,
+                    deleted_detected_at=_detected([(EVENTS[row[1] - 1], row[5]) for row in known]),
+                    version=saved[-1] if saved else None,
+                )
+        return found
+
+    def kinds_of(self, native_id: str) -> list[str]:
+        """The kinds of the objects with this ``native_id``."""
+        name = storable(native_id)
+        return [
+            kind
+            for kind in entity_kinds()
+            if self.db.execute(
+                "SELECT 1 FROM objects WHERE kind = ? AND native_id = ?", (kind, name)
+            ).fetchone()
+        ]
+
+    def last_saved(self) -> list[str]:
+        """The captures, by their folders, that have the last version of some object, the newest
+        first: together they have every object that was ever saved."""
+        rows = self.db.execute(
+            "SELECT folder FROM captures WHERE seq IN (SELECT saved FROM objects) ORDER BY seq DESC"
+        )
+        return [folder for (folder,) in rows]
 
     def known(self, strategy: str, access: str, source: str) -> Iterator[tuple[str, str]]:
         """``(kind, native_id)`` of what was there, or is missing without a confirmation, when
@@ -925,6 +977,12 @@ class History:
             f"SELECT kind, native_id FROM objects WHERE state != {AWAY} "
             f"AND view IN ({_list(views)}) ORDER BY id"
         )
+
+    def _seq_of(self, folder: str) -> int:
+        row = self.db.execute("SELECT seq FROM captures WHERE folder = ?", (folder,)).fetchone()
+        if row is None:
+            raise UsageError(f"the history of {self.project_dir.name} has no capture {folder}")
+        return int(row[0])
 
     def _seq(self, capture_id: str) -> int:
         row = self.db.execute(
@@ -962,6 +1020,28 @@ class Difference:
     moment; ``None`` when there was none, or when no capture saved it."""
     after: tuple[str, str] | None
     """The same of the second moment."""
+
+
+@dataclass(frozen=True)
+class Told:
+    """What the captures up to a moment say of an object (FR-VER-06)."""
+
+    first_seen_at: str | None
+    changed_at: str | None
+    """When its version was found; ``None`` for the first one."""
+    deleted_detected_at: str | None
+    version: tuple[str, str] | None
+    """The capture, by its folder, and the id of the entity that has the version of that moment;
+    ``None`` when no capture had saved one."""
+
+
+def _detected(events: Sequence[tuple[str, str | None]]) -> str | None:
+    """Since when an object with these events is gone: since the first capture that did not find
+    it, also when a later one confirmed it."""
+    if not events or events[-1][0] != "gone":
+        return None
+    missed = len(events) > 1 and events[-2][0] == "missing"
+    return events[-2 if missed else -1][1]
 
 
 class _Event(NamedTuple):
@@ -1230,6 +1310,7 @@ __all__ = [
     "HistoryUnavailable",
     "Revision",
     "SyncStats",
+    "Told",
     "access_of",
     "address_of",
     "edited_fields",

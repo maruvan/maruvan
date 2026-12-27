@@ -74,6 +74,8 @@ flowchart TB
 | `recorded.py` | Содержимое сохранённого файла, где бы оно ни лежало в пакете: файлом или только записью WARC (`place_of`, `Contents`), для поиска и просмотрщика файлов ([ADR-0047](../../adr/0047-documents-of-websites.md)) |
 | `checked.py`, `history.py`, `previous.py` | Что снимок проверил, кроме того, что сохранил (`checked.jsonl.gz`, `coverage.checked`), и история проекта: что нового, что изменилось и что удалено, найдено сравнением его снимков ([ADR-0049](../../adr/0049-versions-and-deletions.md)); `ctx.previous` отдаёт стратегии то, что видели прежние снимки |
 | `compare.py`, `textdiff.py` | Два снимка рядом для `maruvan captures diff`: какие объекты различаются, знает история, обе их версии берутся из пакетов; `textdiff.py` находит слова, которыми различаются два текста |
+| `timeline.py` | Проект на момент снимка и история одного объекта, для `maruvan captures state` и `maruvan captures history` |
+| `versions.py` | Что есть в пакетах о версиях, которые назвала история: заголовок, адрес, файл, вложения; для `compare.py` и `timeline.py` |
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |
 | `crawlstate.py` | Чтение очереди обхода идущего или прерванного снимка (`maruvan captures queue`) |

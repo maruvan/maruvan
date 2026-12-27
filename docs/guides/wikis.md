@@ -148,7 +148,8 @@ since the last capture: 12 new, 3 changed, 2 gone
 ```
 
 [`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff) lists them, and with `--text`
-shows the words that changed.
+shows the words that changed. [`maruvan captures history NAME URL`](../reference/cli.md#maruvan-captures-history)
+shows all versions of one page.
 
 A page or a file is *gone* only when the capture read the whole list of the wiki and it was not in
 it, or, for XWiki, when the wiki was asked about it and does not have it. These do not count as

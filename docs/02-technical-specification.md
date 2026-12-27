@@ -1122,6 +1122,9 @@ maruvan jobs list|watch|pause|resume|cancel [JOB_ID]   # 0.2: очередь з�
 maruvan captures list|show PROJECT
 maruvan captures diff PROJECT [FROM] [TO] [--change C] [--kind K] [--text]   # 0.5 (FR-DIFF-01…03)
                       [--limit N] [--cursor C]
+maruvan captures state PROJECT [CAPTURE|DAY] [--state S] [--kind K]          # 0.5 (FR-VER-06)
+                       [--limit N] [--cursor C]
+maruvan captures history PROJECT OBJECT [--kind K] [--text]                  # 0.5 (FR-VER-06)
 maruvan captures queue PROJECT|CAPTURE [--status S] [--host H] [--group-by host|prefix]
 maruvan export PROJECT|CAPTURE_ID --format wacz|bagit|jsonl|csv|html [--no-files]
                                   [--profile ruarxive] -o PATH

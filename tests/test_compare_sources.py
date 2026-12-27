@@ -1,5 +1,6 @@
 """``maruvan captures diff`` over captures of sources that change (AC-27): a website, a folder
-with files, the records of a CMS and a feed. The lists are what was done to the source."""
+with files, the records of a CMS and a feed. The lists are what was done to the source, and
+``maruvan captures state`` says what the source had each time (FR-VER-06)."""
 
 from __future__ import annotations
 
@@ -135,12 +136,16 @@ def compared(
         yield request.param.__name__, source, captures
 
 
-def diff(source: Source, *args: str) -> Any:
+def ask(source: Source, command: str, *args: str) -> Any:
     result = CliRunner().invoke(
-        app, ["captures", "diff", "folders", *args, "--json", "--storage", str(source.storage)]
+        app, ["captures", command, "folders", *args, "--json", "--storage", str(source.storage)]
     )
     assert result.exit_code == 0, result.output
     return json.loads(result.stdout)
+
+
+def diff(source: Source, *args: str) -> Any:
+    return ask(source, "diff", *args)
 
 
 def lists(source: Source, document: Any) -> Lists:
@@ -170,3 +175,43 @@ def test_ac_27_the_lists_are_what_the_source_did(
         if item["kind"] == "file":
             assert all(item[side]["file"]["sha256"] for side in versions)
     assert third == source.capture_id
+
+
+# what the source had at first; what it had later follows from EXPECTED
+START = {
+    "website": {"/", "/a", "/b", "/c", "/files/one.txt"},
+    "files": {"a.txt", "b.txt", "docs", "docs/c.txt"},
+    "cms": {"posts/1", "posts/2", "posts/3", "pages/11", "categories/5"},
+    "feed": {str(number) for number in range(1, 13)},
+}
+ROOTS = {"website": set(), "files": {"/"}, "cms": set(), "feed": {"None"}}
+
+
+def test_fr_ver_06_the_state_is_what_the_source_had(
+    compared: tuple[str, Source, list[str]],
+) -> None:
+    name, source, captures = compared
+    had = set(START[name])
+    for capture, changes in zip(captures, [{}, *EXPECTED[name][:2]], strict=True):
+        had |= changes.get("new", set()) | changes.get("returned", set())
+        had -= changes.get("gone", set())
+        found = ask(source, "state", capture)
+        listed = {source.names.get((one["kind"], one["native_id"])) for one in found["items"]}
+        # the channel, the folder itself and the photos have no name of their own here
+        assert {str(one).rstrip("/") or "/" for one in listed} - ROOTS[name] == had
+        assert found["counts"]["there"] == found["total"] and not found["counts"]["missing"]
+        assert all(one["version"] is not None for one in found["items"])
+    # when each object came, changed and went
+    for item in ask(source, "state", "--limit", "1000")["items"]:
+        place = source.names.get((item["kind"], item["native_id"]))
+        told = ask(source, "history", item["native_id"], "--kind", item["kind"])
+        if place in had:
+            assert {(one["event"], one["capture_id"]) for one in told["events"]} == {
+                ("new", captures[0]),
+                *(
+                    (change, capture)
+                    for capture, changes in zip(captures[1:], EXPECTED[name], strict=False)
+                    for change, places in changes.items()
+                    if place in places
+                ),
+            }
