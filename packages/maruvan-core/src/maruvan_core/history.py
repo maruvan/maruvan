@@ -64,7 +64,7 @@ from .storage import read_id
 from .wal import use_wal
 
 HISTORY_DIR = "history"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 """Format of the file and of the rules: a file of another version is built again."""
 BUSY_TIMEOUT = 60.0
 """Seconds to wait for another process that adds captures to the same history."""
@@ -117,7 +117,8 @@ SCHEMA = (
     )""",
     # first, seen, saved: captures; visible, content, listed, hash: see Revision; chosen: what
     # the project chose of the address when it was seen last, NULL when no capture told; away:
-    # the capture that has the version it has now, when that one is not here
+    # the capture that has the version it has now, when that one is not here; sure: the last
+    # capture that saved it or found it to be the same
     """CREATE TABLE objects (
         id INTEGER PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -134,6 +135,7 @@ SCHEMA = (
         listed BLOB,
         hash BLOB,
         away TEXT,
+        sure INTEGER,
         UNIQUE (kind, native_id)
     )""",
     # edited: another version than the one before, also of an object that returned; held: the
@@ -561,7 +563,7 @@ class History:
             "INSERT OR IGNORE INTO ids SELECT r.entity_id, o.id FROM rows r "
             "JOIN objects o ON o.kind = r.kind AND o.native_id = r.native_id"
         )
-        self._name_unchanged_parents(seen.capture_id)
+        self._name_unchanged(seen.capture_id)
         # of entities with the same native_id the first; _merge puts the others in
         db.execute(
             "INSERT INTO now (object, saved, entity_id, parent, visible, content, listed, hash,"
@@ -619,6 +621,8 @@ class History:
         db.execute(
             f"""UPDATE objects SET state = {THERE}, seen = ?1, view = ?2,
                 saved = CASE WHEN w.saved THEN ?1 ELSE coalesce(w.held, objects.saved) END,
+                sure = CASE WHEN w.saved OR EXISTS (SELECT 1 FROM same s
+                    WHERE s.object = w.object) THEN ?1 ELSE objects.sure END,
                 away = CASE WHEN w.entity_id IS NULL THEN coalesce(w.away, objects.away) END,
                 parent = coalesce(w.parent, objects.parent),
                 visible = coalesce(w.visible, objects.visible),
@@ -635,14 +639,16 @@ class History:
                 (chosen, kind),
             )
 
-    def _name_unchanged_parents(self, capture_id: str) -> None:
-        """A file that is new belongs to a page that did not change. The page has only a line then,
-        and the file names it by the id that the page would have in this capture."""
+    def _name_unchanged(self, capture_id: str) -> None:
+        """A file that is new belongs to a page that did not change, and a post that changed has a
+        picture that did not. These have only a line then, and are named by the id that they would
+        have in this capture."""
         named = {
-            parent
-            for (parent,) in self.db.execute(
-                "SELECT DISTINCT parent FROM rows WHERE parent IS NOT NULL "
-                "AND parent NOT IN (SELECT entity_id FROM ids)"
+            one
+            for (one,) in self.db.execute(
+                "SELECT parent FROM rows WHERE parent IS NOT NULL "
+                "AND parent NOT IN (SELECT entity_id FROM ids) UNION "
+                "SELECT target FROM links WHERE target NOT IN (SELECT entity_id FROM ids)"
             )
         }
         if not named:
@@ -752,31 +758,37 @@ class History:
         """Another photo in a message is another version of it. An attachment that is not there
         may only not have been saved: this is told apart in captures that name what they did
         not save, so others are not compared. One that the capture of the last version did not
-        see was not there then, whether it is new or put back."""
+        see was not there then, whether it is new or put back; neither was one that it has and
+        that the message did not name."""
         db = self.db
         db.execute(
             "INSERT OR IGNORE INTO pairs SELECT o.object, t.object FROM links l "
             "JOIN ids o ON o.entity_id = l.entity_id JOIN ids t ON t.entity_id = l.target"
         )
+        # it is not named any more, and not because it is there and was not saved
+        left = (
+            "NOT EXISTS (SELECT 1 FROM pairs p WHERE p.object = a.object AND p.target = a.target) "
+            "AND NOT EXISTS (SELECT 1 FROM now n WHERE n.object = a.target AND NOT n.saved "
+            "AND NOT EXISTS (SELECT 1 FROM same s WHERE s.object = n.object))"
+        )
         if seen.reports:
             db.execute(
                 f"""INSERT INTO events (object, capture, what, edited, revision, entity_id)
                 SELECT w.object, ?1, {_CHANGED}, 1, w.revision, w.entity_id
-                FROM now w JOIN objects o ON o.id = w.object JOIN captures c ON c.seq = o.saved
+                FROM now w JOIN objects o ON o.id = w.object JOIN captures c ON c.seq = o.sure
                 WHERE w.saved AND c.reports AND o.first < ?1 AND (
                     EXISTS (SELECT 1 FROM pairs p JOIN objects t ON t.id = p.target
-                        WHERE p.object = w.object AND t.seen < o.saved)
-                    OR EXISTS (SELECT 1 FROM attached a WHERE a.object = w.object
-                        AND NOT EXISTS (SELECT 1 FROM now n WHERE n.object = a.target)))
+                        WHERE p.object = w.object AND (t.seen < o.sure OR t.sure = o.sure)
+                        AND NOT EXISTS (SELECT 1 FROM attached a
+                            WHERE a.object = p.object AND a.target = p.target))
+                    OR EXISTS (SELECT 1 FROM attached a WHERE a.object = w.object AND {left}))
                 ON CONFLICT (object, capture) DO UPDATE SET edited = 1,
                     what = CASE what WHEN {_SEEN} THEN {_CHANGED} ELSE what END""",
                 (seq,),
             )
             db.execute(
-                "DELETE FROM attached WHERE object IN (SELECT object FROM now WHERE saved) "
-                "AND NOT EXISTS (SELECT 1 FROM pairs p "
-                "WHERE p.object = attached.object AND p.target = attached.target) "
-                "AND NOT EXISTS (SELECT 1 FROM now n WHERE n.object = attached.target)"
+                "DELETE FROM attached AS a WHERE object IN (SELECT object FROM now WHERE saved) "
+                f"AND {left}"
             )
         db.execute("INSERT OR IGNORE INTO attached SELECT object, target FROM pairs")
         # they are a part of the version: it is the same one again when a photo is put back

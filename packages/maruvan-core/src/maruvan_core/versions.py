@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .checked import CHECKED, GONE, read_checked
+from .checked import CHECKED, PRESENT, read_checked
 from .errors import MaruvanError, UsageError
 from .exitcodes import ExitCode
 from .export import MANIFEST, find_capture, has_entities, iter_entities
@@ -33,7 +33,7 @@ from .history import (
     open_history,
     storable,
 )
-from .ids import CAPTURE_ID
+from .ids import CAPTURE_ID, entity_id
 from .query import clean, entity_kinds
 from .recorded import place_of
 from .storage import Storage
@@ -197,28 +197,51 @@ class Versions:
         self, folder: str, kept: Mapping[int, tuple[Key, Place]], away: Container[int] = ()
     ) -> dict[int, Version]:
         """The versions of one moment, by the number of the object: from the capture that was
-        made then, or from the one that ``kept`` names, when it is not there. Those that are
-        ``away`` at that moment are not looked for in its capture."""
+        made then, or from the one that has what did not change by it, or else from the one that
+        ``kept`` names. Those that are ``away`` at that moment are not looked for in its
+        capture."""
         wanted = {key: number for number, (key, _) in kept.items() if number not in away}
         found = {
             wanted[key]: Version(folder, entity)
             for key, entity in self.find(folder, set(wanted), key_of).items()
         }
+        left = {key for key, number in wanted.items() if number not in found}
+        for holder, keys in self._holders(folder, left).items():
+            for key, entity in self.find(holder, keys, key_of).items():
+                found[wanted[key]] = Version(holder, entity)
         return found | self.of(
             {number: place for number, (_, place) in kept.items() if number not in found}
         )
+
+    def _holders(self, folder: str, keys: set[Key]) -> dict[str, set[Key]]:
+        """The folders of the captures that have what did not change by an incremental one."""
+        found: dict[str, set[Key]] = {}
+        path = self.captures / folder / "data" / CHECKED
+        if not keys or not path.exists():
+            return found
+        folders: dict[str | None, str] = {}
+        for one, capture_id in self.ids.items():
+            folders.setdefault(capture_id, one)  # an imported copy has the id of its original
+        try:
+            for line in read_checked(path):
+                key = line.kind, storable(line.native_id)
+                if key in keys and line.capture in folders:
+                    found.setdefault(folders[line.capture], set()).add(key)
+        except (*DAMAGED, OSError) as exc:
+            self._tell(folder, exc)
+        return found
 
     def of(self, places: Mapping[int, Place]) -> dict[int, Version]:
         """The versions that the history names. One entity may be the version of two moments: an
         object that was gone returned as it was."""
         folders: dict[str, dict[str, list[int]]] = {}
-        for number, (folder, entity_id) in places.items():
-            folders.setdefault(folder, {}).setdefault(entity_id, []).append(number)
+        for number, (folder, name) in places.items():
+            folders.setdefault(folder, {}).setdefault(name, []).append(number)
         return {
             number: Version(folder, entity)
             for folder, ids in folders.items()
-            for entity_id, entity in self.find(folder, set(ids), _id).items()
-            for number in ids[entity_id]
+            for name, entity in self.find(folder, set(ids), _id).items()
+            for number in ids[name]
         }
 
     def find[T](
@@ -259,7 +282,7 @@ class Versions:
         ids: dict[str, set[str]] = {}
         for version in (one for both in versions.values() for one in both):
             ids.setdefault(version.folder, set()).update(_attachments(version.entity))
-        names = {folder: self.find(folder, wanted, _id) for folder, wanted in ids.items()}
+        names = {folder: self._entities_named(folder, wanted) for folder, wanted in ids.items()}
         only: dict[int, tuple[dict[Key, Any], dict[Key, Any]]] = {}
         for number, both in versions.items():
             old, new = (
@@ -290,8 +313,28 @@ class Versions:
                 found[number] = {"added": added, "removed": removed}
         return found
 
+    def _entities_named(self, folder: str, ids: set[str]) -> dict[str, dict[str, Any]]:
+        """What a capture names by these ids. What did not change by an incremental one has only a
+        line there, and is named by the id that it would have."""
+        found = self.find(folder, ids, _id)
+        path = self.captures / folder / "data" / CHECKED
+        wanted = ids - set(found)
+        if not wanted or not path.exists():
+            return found
+        try:
+            for line in read_checked(path):
+                if line.capture is None:
+                    continue
+                stand = entity_id(self.ids[folder], line.kind, line.native_id)
+                if stand in wanted:
+                    found[stand] = dict(line.about)
+        except (*DAMAGED, OSError) as exc:
+            self._tell(folder, exc)
+        return found
+
     def _named(self, folder: str, keys: set[Key]) -> set[Key]:
-        """Those of these objects that a capture saw and did not save."""
+        """Those of these objects that a capture saw and did not save. What did not change by an
+        incremental one is as good as saved."""
         path = self.captures / folder / "data" / CHECKED
         if not keys or not path.exists():
             return set()
@@ -299,7 +342,7 @@ class Versions:
             return {
                 (line.kind, storable(line.native_id))
                 for line in read_checked(path)
-                if line.state != GONE and (line.kind, storable(line.native_id)) in keys
+                if line.state == PRESENT and (line.kind, storable(line.native_id)) in keys
             }
         except (*DAMAGED, OSError) as exc:
             self._tell(folder, exc)

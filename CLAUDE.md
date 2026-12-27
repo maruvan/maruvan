@@ -133,11 +133,17 @@ not build one of a later release, and do not start GUI work, unless asked.
   would be with the entity of the earlier capture (`is_same_page` of `wiki/unchanged.py`), before the old versions
   are asked for; a page that changed is saved with all its history. `page_options` of an engine are the options that
   change what is saved of a page. A new file of a page that did not change has as `parent_id` the id that the page
-  would have in this capture (`page_capture` in its row): `_unchanged_parents` of `chain.py` and
-  `_name_unchanged_parents` of `history.py` find the page. Tests in
+  would have in this capture (`page_capture` in its row): `_find_named` of `chain.py` and
+  `_name_unchanged` of `history.py` find the page, and in the same way what `attachments`, `author`, `thread_id`
+  and `reply_to_id` name. `cms.wordpress.api` reads all lists in every capture (wparc is not changed) and leaves
+  out what `EarlierRecords` of `wordpress/unchanged.py` knows: `mark_of` compares the whole entity, but of a
+  medium only what tells its file, because plugins change the records of all files. `NotedRecords` does the same
+  for the normalizer from the lines `same`; `author` in a line is the author of a held medium who is called
+  otherwise now. Tests in
   `tests/test_incremental.py` (AC-25: a chain against full captures of the same random history),
   `tests/test_incremental_websites.py` (the same for a site, with what a player finds, and a real browser),
-  `tests/test_incremental_wikis.py` (the same for eight wikis of `tests/wikis_fixture.py`), all
+  `tests/test_incremental_wikis.py` (the same for eight wikis of `tests/wikis_fixture.py`),
+  `tests/test_incremental_wordpress.py` (the same for a blog of `tests/blog_fixture.py`), all
   with `tests/chain_fixture.py`, and `tests/test_ui_incremental.py`.
   `compare.py` is `maruvan captures diff` (FR-DIFF-01…03, AC-27), for the interface too: which objects
   differ says `History.between` (the states at two captures, never the entities of two packages;

@@ -85,7 +85,8 @@ personal data of other people.
 New in 0.5.
 
 Save a project again, and the tab **Changes** shows what is new, changed and gone since the capture
-before. For [websites](websites.md#only-what-changed), [wikis](wikis.md#only-what-changed) and
+before. For [websites](websites.md#only-what-changed),
+[WordPress](websites.md#save-only-what-changed-on-the-blog), [wikis](wikis.md#only-what-changed) and
 [folders](files-and-storage.md#only-what-changed) of FTP, S3, Nextcloud, Yandex Disk and Google Drive,
 **Save only what changed** does not download again what an earlier capture has; such a capture needs the ones
 before it, so keep them. In **Captures**, the counts in the column **Changes** lead to the same list for every capture.

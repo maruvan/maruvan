@@ -353,7 +353,11 @@ return RunOutput(
   several captures. The `wiki.*` strategies compare everything that the entity says of a page before they ask
   for its old versions (`maruvan_strategies/wiki/unchanged.py`).
 - A new object inside one that did not change, such as an attachment of a page, gets as `parent_id` the id
-  that the other would have in this capture: `capture.ids.of(kind, native_id)`. The core finds it.
+  that the other would have in this capture: `capture.ids.of(kind, native_id)`. The core finds it. The same
+  goes for `thread_id`, `reply_to_id`, `author.entity_id` and `attachments`.
+- When a source gives everything in one list, compare the entities: `cms.wordpress.api` makes them all and
+  leaves out those that a reader could not tell from the earlier ones
+  (`maruvan_strategies/wordpress/unchanged.py`). Leave out of the comparison what changes by itself.
 - A strategy with an option `incremental` of its own, as `telegram.channel.mtproto`, decides by that option;
   the runner does not ask it for an incremental capture.
 

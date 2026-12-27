@@ -780,6 +780,8 @@ export interface PostComment {
   /** Who wrote the comment that it answers. */
   answers: string | null;
   nodes: FileNode[];
+  /** The capture that has the text, when it is not here. */
+  away: string | null;
 }
 
 export interface PostComments {
@@ -814,6 +816,8 @@ export interface PostDetail {
   nodes: FileNode[];
   /** Only the beginning of the text is here. */
   cut: boolean;
+  /** The capture that has the text, when it is not here. */
+  away: string | null;
   /** The pages right inside this one. */
   inside: PostTitle[];
   /** In the list that the filter leaves. */

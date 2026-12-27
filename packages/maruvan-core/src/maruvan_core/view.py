@@ -33,7 +33,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from . import __version__
 from .checked import CHECKED
@@ -91,6 +91,8 @@ SLUGS = {
 }
 MAX_HEADER_CARDS = 20
 EXTERNAL_LINK = re.compile(r'<a (?=[^<>]*href="(?:https?:|mailto:|//))', re.IGNORECASE)
+LOCAL_LINK = re.compile(r'((?:src|href|poster)=")(data/[^"<>]*)"')
+"""An address of ``content_html`` that leads into the package."""
 GENERIC_MIME = ("", "application/octet-stream", "binary/octet-stream")
 COMPRESSED_SUFFIXES = frozenset(
     {
@@ -703,7 +705,7 @@ class _View:
             parts.append(f"<h3>{_e(entity['title'])}</h3>")
         if entity.get("content_html"):
             # sanitized when the entity was built (FR-ENT-04); the CSP blocks the rest
-            parts.append(f'<div class="content">{entity["content_html"]}</div>')
+            parts.append(f'<div class="content">{self._content(entity["content_html"])}</div>')
         elif entity.get("text"):
             parts.append(f'<div class="content text">{_e(entity["text"])}</div>')
         attachments = [a for a in entity.get("attachments") or [] if isinstance(a, dict)]
@@ -725,12 +727,34 @@ class _View:
         file = entity.get("file")
         if isinstance(file, dict) and file.get("path"):
             footer.append(f"<span>{self.t('source file')} {self._file_link(file)}</span>")
+        if held := entity.get("held_by"):
+            footer.append(f"<span>{self._held_note(held)}</span>")
         footer = [item for item in footer if item]
         if footer:
             parts.append(f'<div class="meta">{"".join(footer)}</div>')
         parts.append(self._details(entity))
         parts.append("</article>")
         return "".join(parts)
+
+    def _content(self, text: str) -> str:
+        """A text with the links to files that did not change led to the captures that have
+        them."""
+        if not self.holders:
+            return text
+
+        def lead(link: re.Match[str]) -> str:
+            path = unquote(html.unescape(link[2]))
+            for name in () if path in self.linked else self.holders:
+                if f"{name}/{path}" in self.linked:
+                    return f'{link[1]}{_e(quote(f"{name}/{path}"))}"'
+            return link[0]
+
+        return LOCAL_LINK.sub(lead, text)
+
+    def _held_note(self, held: dict[str, Any]) -> str:
+        """Which capture has what did not change."""
+        note = self.t(UNCHANGED if held["available"] else AWAY)
+        return f"{note} <code>{_e(held['capture_id'])}</code>"
 
     def _attachment(self, ref: dict[str, Any]) -> str:
         role = _e(self.t(str(ref.get("role") or "attachment")))
@@ -796,11 +820,9 @@ class _View:
                 path = f'<br><span class="muted">{self.t(note)}</span>'
                 size = digest = mime = ""
             if held := entity.get("held_by"):
-                note = UNCHANGED if held["available"] else AWAY
-                name_of = f"<code>{_e(held['capture_id'])}</code>"
                 if not held["available"]:
                     path = ""
-                path += f'<br><span class="muted">{self.t(note)} {name_of}</span>'
+                path += f'<br><span class="muted">{self._held_note(held)}</span>'
             original = (
                 _link(mask_url(str(entity["url"])), self.t("original")) if entity.get("url") else ""
             )

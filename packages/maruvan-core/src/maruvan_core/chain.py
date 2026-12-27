@@ -287,8 +287,9 @@ def whole_entities(capture: Path) -> Iterator[dict[str, Any]]:
     did not change the entity of the capture that has it, marked with :data:`HELD`. When that
     capture is not there, an entity without a file stands for it, made from the line.
 
-    The dates are those that the source gave now, and ``parent_id`` leads to the folder or page
-    as this capture shows it, whichever capture has that one."""
+    The dates are those that the source gave now, and so is the author where the line names one.
+    What an entity names by an id, such as its folder, its author or its picture, is the entity
+    that this capture shows, whichever capture has that one."""
     path = capture / "data" / CHECKED
     manifest = _manifest(capture)
     if not is_incremental(manifest) or not path.exists():
@@ -301,8 +302,9 @@ def whole_entities(capture: Path) -> Iterator[dict[str, Any]]:
             "CREATE TABLE same (kind TEXT, native_id TEXT, holder TEXT, line TEXT, found INTEGER "
             "DEFAULT 0, PRIMARY KEY (kind, native_id)) WITHOUT ROWID"
         )
+        # the ids of what others name: everything but files, and the files that lines name
         db.execute(
-            "CREATE TABLE above (kind TEXT, native_id TEXT, id TEXT, PRIMARY KEY (kind, native_id))"
+            "CREATE TABLE shown (kind TEXT, native_id TEXT, id TEXT, PRIMARY KEY (kind, native_id))"
             " WITHOUT ROWID"
         )
         for line in read_checked(path):
@@ -315,20 +317,17 @@ def whole_entities(capture: Path) -> Iterator[dict[str, Any]]:
             if line.parent is not None:
                 kind, native_id = line.parent
                 db.execute(
-                    "INSERT OR IGNORE INTO above (kind, native_id) VALUES (?, ?)",
+                    "INSERT OR IGNORE INTO shown (kind, native_id) VALUES (?, ?)",
                     (kind, _key(native_id)),
                 )
         folders = _by_id(capture.parent)
-        shown = _unchanged_parents(db, capture, str(manifest.get("capture_id")), folders)
+        capture_id = str(manifest.get("capture_id"))
+        named = _find_named(db, capture, capture_id, folders)
         for entity in _own(capture):
-            db.execute(
-                "UPDATE above SET id = ? WHERE kind = ? AND native_id = ? AND id IS NULL",
-                (entity.get("id"), entity.get("kind"), _key(entity.get("native_id"))),
-            )
-            parent = shown.get(str(entity.get("parent_id")))
-            yield {**entity, "parent_id": parent} if parent else entity
-        yield from _held(db, folders)
-        yield from _absent(db, str(manifest.get("capture_id")))
+            _show(db, entity)
+            yield _renamed(entity, named)
+        yield from _held(db, folders, named)
+        yield from _absent(db, capture_id)
     finally:
         db.close()
 
@@ -339,47 +338,137 @@ def _own(capture: Path) -> Iterator[dict[str, Any]]:
         yield entity
 
 
-def _unchanged_parents(
+def _show(db: sqlite3.Connection, entity: Mapping[str, Any]) -> None:
+    """Note the id of an entity, the first one that shows an object. A file is noted only when a
+    line named it: nothing else names files, and there may be a million of them."""
+    row = entity.get("id"), entity.get("kind"), _key(entity.get("native_id"))
+    if row[1] != "file":
+        db.execute(
+            "INSERT INTO shown (id, kind, native_id) VALUES (?, ?, ?) "
+            "ON CONFLICT DO UPDATE SET id = excluded.id WHERE id IS NULL",
+            row,
+        )
+    else:
+        db.execute(
+            "UPDATE shown SET id = ? WHERE kind = ? AND native_id = ? AND id IS NULL",
+            row,
+        )
+
+
+def _find_named(
     db: sqlite3.Connection, capture: Path, capture_id: str, folders: Mapping[str, Path]
 ) -> dict[str, str]:
-    """Finds the pages that did not change and have files, and notes their ids for the lines about
-    those files. A file that is new or changed is an entity of this capture, and names its page by
-    the id that the page would have here: the answer gives the real id for each such one."""
-    pages = "SELECT kind, native_id FROM same WHERE kind != 'file'"
-    if db.execute(f"{pages} LIMIT 1").fetchone() is None:
-        return {}  # nothing that holds others is unchanged
-    named = {entity.get("parent_id") for entity in _own(capture)} - {None}
-    stands: dict[str, tuple[str, str]] = {}
-    for kind, native_id in db.execute(pages) if named else ():
-        if (stand := entity_id(capture_id, kind, native_id)) in named:
-            stands[stand] = kind, native_id
-    db.executemany(
-        "INSERT OR IGNORE INTO above (kind, native_id) VALUES (?, ?)", list(stands.values())
+    """The ids by which entities name others that are shown under another id here, with that one.
+
+    An entity of this capture names what did not change by the id that it would have here. An
+    entity of an earlier capture names what that one had, or would have had, and it may have
+    changed since."""
+    others = "SELECT kind, native_id, holder FROM same WHERE kind != 'file'"
+    if db.execute(f"{others} LIMIT 1").fetchone() is None:
+        return {}  # nothing that others name is unchanged
+    db.execute("CREATE TABLE named (id TEXT PRIMARY KEY, capture TEXT) WITHOUT ROWID")
+    db.execute(
+        "CREATE TABLE replaced (id TEXT PRIMARY KEY, kind TEXT, native_id TEXT) WITHOUT ROWID"
     )
-    wanted = "FROM above a JOIN same s ON s.kind = a.kind AND s.native_id = a.native_id"
-    for (holder,) in db.execute(f"SELECT DISTINCT s.holder {wanted}").fetchall():
+
+    def note(entity: Mapping[str, Any], holder: str) -> None:
+        _show(db, entity)
+        db.executemany(
+            "INSERT OR IGNORE INTO named VALUES (?, ?)",
+            ((one, holder) for one in _references(entity)),
+        )
+
+    for entity in _own(capture):
+        note(entity, capture_id)
+    holders = [row[0] for row in db.execute(f"SELECT DISTINCT holder FROM ({others})").fetchall()]
+    for holder in holders:
         try:
             for entity in _own(folders[holder]) if holder in folders else ():
                 key = entity.get("kind"), _key(entity.get("native_id"))
-                db.execute(
-                    "UPDATE above SET id = ? WHERE kind = ? AND native_id = ? AND id IS NULL "
-                    "AND EXISTS (SELECT 1 FROM same WHERE kind = ? AND native_id = ? "
-                    "AND holder = ?)",
-                    (entity.get("id"), *key, *key, holder),
-                )
+                row = db.execute(
+                    "SELECT holder FROM same WHERE kind = ? AND native_id = ?", key
+                ).fetchone()
+                if row == (holder,):
+                    note(entity, holder)
+                elif key[0] != "file":
+                    db.execute(
+                        "INSERT OR IGNORE INTO replaced VALUES (?, ?, ?)", (entity.get("id"), *key)
+                    )
         except (*DAMAGED, OSError):
             continue  # what could not be read is named as absent
-    missing = f"SELECT a.kind, a.native_id {wanted} WHERE a.id IS NULL"
+    missing = (
+        "SELECT kind, native_id FROM same s WHERE kind != 'file' AND NOT EXISTS (SELECT 1 "
+        "FROM shown w WHERE w.kind = s.kind AND w.native_id = s.native_id AND w.id IS NOT NULL)"
+    )
     for kind, native_id in db.execute(missing).fetchall():
+        stand = entity_id(capture_id, kind, native_id)
+        _show(db, {"id": stand, "kind": kind, "native_id": native_id})
+    db.execute("CREATE INDEX shown_id ON shown (id)")
+    db.execute("DELETE FROM named WHERE EXISTS (SELECT 1 FROM shown s WHERE s.id = named.id)")
+    found: dict[str, str] = dict(
         db.execute(
-            "UPDATE above SET id = ? WHERE kind = ? AND native_id = ?",
-            (entity_id(capture_id, kind, native_id), kind, native_id),
+            "SELECT n.id, s.id FROM named n JOIN replaced r ON r.id = n.id "
+            "JOIN shown s ON s.kind = r.kind AND s.native_id = r.native_id WHERE s.id IS NOT NULL"
         )
-    found = "SELECT id FROM above WHERE kind = ? AND native_id = ?"
-    return {stand: str(db.execute(found, page).fetchone()[0]) for stand, page in stands.items()}
+    )
+    db.execute("DELETE FROM named WHERE id IN (SELECT id FROM replaced)")
+    # the others have no entity in the capture that names them: they did not change by that one
+    for holder in [row[0] for row in db.execute("SELECT DISTINCT capture FROM named").fetchall()]:
+        folder = capture if holder == capture_id else folders[holder]
+        if not is_incremental(_manifest(folder)):
+            continue
+        wanted = {row[0] for row in db.execute("SELECT id FROM named WHERE capture = ?", (holder,))}
+        for kind, native_id, shown in db.execute(
+            "SELECT kind, native_id, id FROM shown WHERE kind != 'file' AND id IS NOT NULL"
+        ):
+            if (stand := entity_id(holder, kind, native_id)) in wanted:
+                found[stand] = shown
+                wanted.remove(stand)
+                if not wanted:
+                    break
+    return found
 
 
-def _held(db: sqlite3.Connection, folders: Mapping[str, Path]) -> Iterator[dict[str, Any]]:
+_LINKS = ("parent_id", "thread_id", "reply_to_id")
+"""The fields of an entity that name another one by its id, besides the author and the
+attachments."""
+
+
+def _references(entity: Mapping[str, Any]) -> Iterator[str]:
+    """The ids of the entities that an entity names."""
+    named = [entity.get(name) for name in _LINKS]
+    named += [one.get("entity_id") for one in _mappings(entity.get("author"))]
+    named += [one.get("entity_id") for one in _mappings(entity.get("attachments"))]
+    yield from (one for one in named if isinstance(one, str))
+
+
+def _mappings(value: Any) -> list[Mapping[str, Any]]:
+    values = value if isinstance(value, list) else [value]
+    return [one for one in values if isinstance(one, Mapping)]
+
+
+def _renamed(entity: dict[str, Any], named: Mapping[str, str]) -> dict[str, Any]:
+    """An entity with the ids by which this capture shows what it names."""
+    if not any(one in named for one in _references(entity)):
+        return entity
+
+    def rename(one: Any) -> Any:
+        if not isinstance(one, Mapping) or one.get("entity_id") not in named:
+            return one
+        return {**one, "entity_id": named[str(one["entity_id"])]}
+
+    links = {name: named[entity[name]] for name in _LINKS if entity.get(name) in named}
+    made = {**entity, **links}
+    if isinstance(entity.get("author"), Mapping):
+        made["author"] = rename(entity["author"])
+    if isinstance(entity.get("attachments"), list):
+        made["attachments"] = [rename(one) for one in entity["attachments"]]
+    return made
+
+
+def _held(
+    db: sqlite3.Connection, folders: Mapping[str, Path], named: Mapping[str, str]
+) -> Iterator[dict[str, Any]]:
     holders = [holder for (holder,) in db.execute("SELECT DISTINCT holder FROM same").fetchall()]
     for holder in holders:
         folder = folders.get(holder)
@@ -398,9 +487,10 @@ def _held(db: sqlite3.Connection, folders: Mapping[str, Path]) -> Iterator[dict[
                 db.execute("UPDATE same SET found = 1 WHERE kind = ? AND native_id = ?", key[:2])
                 line = json.loads(row[0])
                 yield {
-                    **entity,
-                    "parent_id": _parent_id(db, line),
+                    **_renamed(entity, named),
+                    "parent_id": _shown_id(db, line.get("parent")),
                     **{name: line[name] for name in ("created_at", "edited_at") if line.get(name)},
+                    **_author(db, line),
                     HELD: {"capture_id": holder, "folder": str(folder)},
                 }
         except (*DAMAGED, OSError):
@@ -412,7 +502,7 @@ def _absent(db: sqlite3.Connection, capture_id: str) -> Iterator[dict[str, Any]]
         "SELECT kind, native_id, holder, line FROM same WHERE NOT found"
     ):
         line = json.loads(text)
-        size, parent = line.get("size"), _parent_id(db, line)
+        size, parent = line.get("size"), _shown_id(db, line.get("parent"))
         if parent is None and isinstance(of := line.get("parent"), dict):
             # another form of a document that is not here either
             key = str(of.get("kind")), _key(of.get("native_id"))
@@ -425,6 +515,7 @@ def _absent(db: sqlite3.Connection, capture_id: str) -> Iterator[dict[str, Any]]
             "url": line.get("url"),
             "title": line.get("title"),
             "parent_id": parent,
+            **_author(db, line),
             "created_at": line.get("created_at"),
             "edited_at": line.get("edited_at"),
             "file": None,
@@ -433,13 +524,25 @@ def _absent(db: sqlite3.Connection, capture_id: str) -> Iterator[dict[str, Any]]
         }
 
 
-def _parent_id(db: sqlite3.Connection, line: Mapping[str, Any]) -> str | None:
-    parent = line.get("parent")
-    if not isinstance(parent, dict):
+def _author(db: sqlite3.Connection, line: Mapping[str, Any]) -> dict[str, Any]:
+    """The author that a line names: somebody who is called otherwise now, or is not there."""
+    author = line.get("author")
+    if not isinstance(author, Mapping):
+        return {}
+    native_id = author.get("native_id")
+    found = _shown_id(db, {"kind": "account", "native_id": native_id})
+    return {
+        "author": {"native_id": native_id, "name": author.get("name"), "entity_id": found},
+    }
+
+
+def _shown_id(db: sqlite3.Connection, named: Any) -> str | None:
+    """The id under which this capture shows an object that a line names."""
+    if not isinstance(named, Mapping):
         return None
     row = db.execute(
-        "SELECT id FROM above WHERE kind = ? AND native_id = ?",
-        (parent.get("kind"), _key(parent.get("native_id"))),
+        "SELECT id FROM shown WHERE kind = ? AND native_id = ?",
+        (named.get("kind"), _key(named.get("native_id"))),
     ).fetchone()
     return row[0] if row is not None else None
 

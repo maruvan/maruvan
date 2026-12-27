@@ -653,6 +653,7 @@
     "neighbors": "Zu einem anderen Beitrag gehen",
     "picture": "Das Bild des Beitrags",
     "empty": "Der Beitrag hat keinen Text.",
+    "away": "Der Text hat sich seit dem Snapshot {{capture}} nicht geändert. Er enthält ihn, ist aber nicht hier. Stellen Sie den Snapshot wieder her oder importieren Sie ihn, um den Text zu lesen.",
     "cut": "Der Beitrag ist sehr lang: Nur sein Anfang wird angezeigt. Der Snapshot enthält ihn ganz.",
     "inside": "Seiten unter dieser",
     "earlier_one": "Die Kommentare davor anzeigen: {{count, number}}",

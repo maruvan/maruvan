@@ -128,6 +128,38 @@ def test_fr_ver_03_a_photo_that_an_earlier_version_did_not_save_is_no_change(pas
     assert past.changes(second) == {"new": 1}
 
 
+def post(*pictures: str) -> list[dict[str, Any]]:
+    return [page("p/1", kind="post", attachments=pictures)]
+
+
+PICTURES = [file(name, name, kind="media") for name in ("one", "two")]
+"""Of a site: they are there whether a post shows them or not."""
+
+
+def test_fr_ver_03_another_picture_of_those_that_were_there(past: Past) -> None:
+    past.capture([*post("one"), *PICTURES], areas=[])
+    second = past.capture([*post("two"), *PICTURES], areas=[])
+    third = past.capture([*post("two"), PICTURES[1]], [line("media", "one", "gone", "404")], [])
+    fourth = past.capture([*post(), PICTURES[1]], areas=[])
+    fifth = past.capture([*post("two"), PICTURES[1]], areas=[])
+    assert past.changes(second) == {"changed": 1}
+    assert past.changes(third) == {"gone": 1}  # the post does not show it any more
+    assert past.changes(fourth) == {"changed": 1} and past.changes(fifth) == {"changed": 1}
+
+
+def test_fr_ver_03_pictures_that_did_not_change(past: Past) -> None:
+    """In an incremental capture a post or a picture may have only a line."""
+    whole = past.capture([*post("one"), *PICTURES], areas=[])
+    kept = [same(name, whole, "media") for name in ("one", "two")]
+    second = past.capture([], [same("p/1", whole, "post"), *kept], [])
+    assert past.changes(second) == {}
+    third = past.capture(post(), kept, [])  # shows none of them
+    assert past.changes(third) == {"changed": 1}
+    fourth = past.capture([], [same("p/1", third, "post"), kept[0]], [])
+    fifth = past.capture([*post("two"), PICTURES[1]], kept[:1], [])
+    assert past.changes(fourth) == {} and past.changes(fifth) == {"changed": 1}
+
+
 # --- deletions --------------------------------------------------------------------------
 
 
@@ -687,8 +719,8 @@ def test_fr_ver_05_no_false_deletion_in_a_random_history(past: Past, seed: int) 
 # --- incremental captures (FR-VER-02, FR-VER-08) -----------------------------------------
 
 
-def same(native_id: str, capture: str) -> dict[str, Any]:
-    return line("page", native_id, "same", capture=capture)
+def same(native_id: str, capture: str, kind: str = "page") -> dict[str, Any]:
+    return line(kind, native_id, "same", capture=capture)
 
 
 def test_fr_ver_02_an_object_that_returned_as_it_was(past: Past) -> None:

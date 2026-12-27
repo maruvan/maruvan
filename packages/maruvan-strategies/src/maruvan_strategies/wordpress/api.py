@@ -7,7 +7,8 @@ wparc runs as a separate process through the tool adapter (FR-STR-11, ADR-0009):
    ``data/raw/wparc/DOMAIN/data/`` (the native output, kept as it is).
 3. The site is asked about the records that the captures before had and this one does not
    have (:mod:`.absent`), because a list of wparc does not prove that something was deleted.
-4. ``wparc getfiles DOMAIN`` downloads the media files. It gets a copy of the media list in
+4. ``wparc getfiles DOMAIN`` downloads the media files, in an incremental capture only those
+   that no capture before has (:mod:`.unchanged`). It gets a copy of the media list in
    ``.tmp/`` with only the files that are wanted (``media_types``) and whose URL path is
    safe, so a hostile URL cannot make wparc write outside the capture; the files then move
    to ``data/files/`` in the structure of their URL paths.
@@ -26,7 +27,7 @@ import json
 import mimetypes
 import os
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -56,7 +57,8 @@ from maruvan_core.tools import ToolMissing, ToolResult
 from ..formats import WPARC_FORMATS, extra_schema
 from .absent import NOT_LISTED, AbsentRecords
 from .content import media_path
-from .entities import WordPressEntities
+from .entities import KINDS, WordPressEntities
+from .unchanged import EarlierRecords
 from .wparc import (
     USER_AGENT,
     RouteLog,
@@ -126,10 +128,22 @@ class MediaSelection:
     items: list[tuple[str, str]] = field(default_factory=list)
     """``(source_url, files/… path)`` of the files to download."""
     skipped: Counter[str] = field(default_factory=Counter)
+    unchanged: int = 0
+    """Media whose files an earlier capture has."""
 
 
-def select_media(media_jsonl: Path, types: list[str]) -> MediaSelection:
-    """The media files to give ``getfiles``: wanted types, safe URLs, each path once."""
+def is_wanted(item: Mapping[str, Any], types: Sequence[str]) -> bool:
+    """Whether the project wants the file of a medium by its type."""
+    mime = item.get("mime_type") if isinstance(item.get("mime_type"), str) else None
+    mime = mime or mimetypes.guess_type(urlsplit(str(item.get("source_url"))).path)[0] or ""
+    return not types or any(fnmatch.fnmatchcase(mime, pattern) for pattern in types)
+
+
+def select_media(
+    media_jsonl: Path, types: Sequence[str], unchanged: Collection[int] = ()
+) -> MediaSelection:
+    """The media files to give ``getfiles``: wanted types, safe URLs, each path once, and not
+    the ``unchanged`` media by their numbers."""
     selection = MediaSelection()
     if not media_jsonl.is_file():
         return selection
@@ -143,14 +157,16 @@ def select_media(media_jsonl: Path, types: list[str]) -> MediaSelection:
             if not isinstance(item, dict) or not isinstance(item.get("source_url"), str):
                 continue
             url = item["source_url"]
-            mime = item.get("mime_type") if isinstance(item.get("mime_type"), str) else None
-            mime = mime or mimetypes.guess_type(urlsplit(url).path)[0] or ""
-            if types and not any(fnmatch.fnmatchcase(mime, pattern) for pattern in types):
+            if not is_wanted(item, types):
                 selection.skipped["media_types"] += 1
                 continue
             rel = media_path(url)
             if rel is None:
                 selection.skipped["unsafe_url"] += 1
+                continue
+            number = item.get("id")
+            if isinstance(number, int) and number in unchanged:
+                selection.unchanged += 1
                 continue
             if rel in paths:
                 continue  # sizes of one image or a copy listed twice: one file
@@ -228,7 +244,7 @@ class CmsWordpressApi:
         "en": ("The look of the pages is not saved: a web copy (web.site.http) does that",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.wordpress"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({"resumable", "incremental"})
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("tool:wparc",)
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
@@ -358,7 +374,11 @@ class CmsWordpressApi:
         package = ctx.require_package()
         with netrc_file(login, site.host) as netrc:
             capture = WordpressCapture(ctx, package, wparc, site, opts, login, netrc)
-            return await capture.run()
+            try:
+                return await capture.run()
+            except BaseException:
+                capture.close()
+                raise
 
 
 async def _count(ctx: JobContext, site: Site) -> tuple[dict[str, int] | None, str | None]:
@@ -416,6 +436,13 @@ class WordpressCapture:
         self.raw = wparc.tool.raw_dir(ctx)
         self.data_dir = self.raw / site.host / "data"
         self.state = StepState(package.tmp / STATE_FILE, ctx.resume)
+        self.earlier: EarlierRecords | None = None
+        """What an incremental capture compares with."""
+        self.records = WordPressEntities(CaptureReader.running(ctx, site.url), site)
+
+    def close(self) -> None:
+        if self.earlier is not None:
+            self.earlier.close()
 
     async def run(self) -> RunOutput:
         network = self.ctx.network
@@ -434,12 +461,18 @@ class WordpressCapture:
         if not self.state.done("absent"):
             answers = await AbsentRecords(self.ctx, self.site, self.data_dir, self.login).ask()
             self.state.finish("absent", absent={"lines": answers.lines, "whole": answers.whole})
+        if self.ctx.previous.incremental:
+            self.earlier = EarlierRecords(self.ctx, KINDS, self._wants)
+            self.records.unchanged = self.earlier
         media: dict[str, int] = {}
         if self.opts.download_media:
             media = self.state.data.get("media") or {}
             if not self.state.done("files"):
                 media = await self._files()
         return self._output(media)
+
+    def _wants(self, item: dict[str, Any]) -> bool:
+        return self.opts.download_media and is_wanted(item, self.opts.media_types)
 
     def _failure(self, result: ToolResult, step: str) -> MaruvanError:
         proxied = self.ctx.http.proxied(self.site.origin)
@@ -509,7 +542,17 @@ class WordpressCapture:
         return result
 
     async def _files(self) -> dict[str, int]:
-        selection = select_media(self.data_dir / "wp_v2_media.jsonl", self.opts.media_types)
+        """Download the media files that no earlier capture has."""
+        listed = self.data_dir / "wp_v2_media.jsonl"
+        unchanged = self.records.unchanged_files()
+        selection = select_media(listed, self.opts.media_types, unchanged)
+        if selection.unchanged:
+            self.ctx.events.emit(
+                "log",
+                level="info",
+                message=f"{selection.unchanged} media files did not change since the captures "
+                f"before and are not downloaded; {len(selection.items)} are new or changed",
+            )
         work = self.package.tmp / WORK_DIR
         files = work / self.site.host / "files"
         workers = self.wparc.getfiles_workers(self.ctx.network)
@@ -555,11 +598,12 @@ class WordpressCapture:
             else:
                 missing += 1
         media = {
-            "listed": len(selection.items) + sum(selection.skipped.values()),
-            "selected": len(selection.items),
+            "listed": len(selection.items) + selection.unchanged + sum(selection.skipped.values()),
+            "selected": len(selection.items) + selection.unchanged,
             "saved": saved,
             "missing": missing,
             "bytes": size,
+            **({"unchanged": selection.unchanged} if self.earlier is not None else {}),
             **{f"skipped_{reason}": count for reason, count in selection.skipped.items()},
         }
         if selection.skipped["unsafe_url"]:
@@ -598,8 +642,7 @@ class WordpressCapture:
             if media.get(key):
                 skipped.append({"reason": key.removeprefix("skipped_"), "count": media[key]})
         complete = not (failed or cut_short or missing or not_listed)
-        records = WordPressEntities(CaptureReader.running(self.ctx, self.site.url), self.site)
-        counts: dict[str, int] = records.counts  # filled while the runner writes entities
+        counts: dict[str, int] = self.records.counts  # filled while the runner writes entities
         stats: dict[str, Any] = {
             "entities": counts,
             "routes": routes.get("dumped", 0),
@@ -627,15 +670,24 @@ class WordpressCapture:
         # no list is known to be whole; each record that was known has been asked about, or not
         coverage["checked"] = [] if absent.get("whole") else None
         return RunOutput(
-            entities=records.entities(),
-            checked=lines,
+            entities=self.records.entities(),
+            checked=lines if self.earlier is None else self._lines(lines, self.earlier),
             stats=stats,
             coverage=coverage,
             status="complete" if complete else "partial",
             message=message,
             robots_policy=None,
             environment=environment,
+            parent_capture_id=self.ctx.previous.parent,
+            mode=self.ctx.previous.mode,
         )
+
+    @staticmethod
+    def _lines(answers: list[dict[str, str]], earlier: EarlierRecords) -> Iterable[dict[str, Any]]:
+        """Read after the entities were made: those that did not change are lines then."""
+        yield from answers
+        yield from earlier.lines()
+        earlier.close()
 
 
 def _pages(cut_short: Mapping[str, Sequence[int]]) -> str:

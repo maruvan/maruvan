@@ -40,6 +40,10 @@ class Blog(Source):
         self.hidden: set[str] = set()
         self.featured: dict[str, int] = {}
         """The image of a post, by the name of the post."""
+        self.changes: dict[str, dict[str, Any]] = {}
+        """Fields of a record that are not as :meth:`_record` makes them, by its name."""
+        self._served: dict[str, tuple[bytes, str]] = {}
+        self.uploads = 0
         self.odd: dict[str, Callable[[dict[str, str], Answer], Answer]] = {}
         """Changes the answer to a question of Maruvan, by the word of the route."""
         self.before: Callable[[str, dict[str, str]], None] = lambda word, query: None
@@ -58,6 +62,8 @@ class Blog(Source):
         monkeypatch.setattr(wp.Handler, "answer", self._answer)
         monkeypatch.setattr(wp.Handler, "users_need_login", False)
         monkeypatch.setattr(wp.Handler, "languages", None)
+        monkeypatch.setattr(wp.Handler, "requests", [])
+        monkeypatch.setattr(wp, "FILES", self._served)
         capture = HttpSession.capture
 
         async def local(session: HttpSession, url: str, **kwargs: Any) -> Any:
@@ -86,6 +92,24 @@ class Blog(Source):
         self.records |= {name.replace("_", "/"): title for name, title in titles.items()}
         for name in self.records:
             self.names[self.of(name)] = name
+
+    def change(self, name: str, **fields: Any) -> None:
+        self.changes.setdefault(name, {}).update(fields)
+
+    def upload(self, name: str, content: bytes, **fields: Any) -> None:
+        """Another file for a medium, as the library of WordPress puts it there."""
+        self._served[_upload(name)] = content, "image/png"
+        self.uploads += 1
+        date = f"2024-06-01T00:00:{self.uploads:02}"
+        details = {"filesize": len(content), "file": f"2024/05/{name.split('/')[1]}.png"}
+        self.change(name, modified_gmt=date, media_details=details, **fields)
+
+    def downloads(self) -> list[str]:
+        """The media that were asked for since the last call."""
+        paths = {_upload(name): name for name in self.records if name.startswith("media/")}
+        found = [paths.get(path, path) for path, _ in wp.Handler.requests if "/uploads/" in path]
+        wp.Handler.requests.clear()
+        return found
 
     def drop(self, *names: str) -> None:
         for name in names:
@@ -156,4 +180,9 @@ class Blog(Source):
         if word == "media":
             changed |= {"source_url": f"{wp.UPLOADS}/{number}.png", "post": 0, "guid": {}}
             changed["media_details"] = {}
-        return {**record, **changed}
+        return {**record, **changed, **self.changes.get(name, {})}
+
+
+def _upload(name: str) -> str:
+    """The path of the file of a medium."""
+    return f"{wp.UPLOADS.removeprefix(wp.PUBLIC)}/{name.split('/')[1]}.png"

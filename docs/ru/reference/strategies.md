@@ -41,7 +41,7 @@
 | [`cloud.gdrive.public`](#cloudgdrivepublic) | Публичный файл или папка Google Drive | `cloud.gdrive` | `incremental`, `resumable`, `warc_output` | — |
 | [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Публичная ссылка Nextcloud или ownCloud | `cloud.nextcloud` | `incremental`, `resumable`, `warc_output` | — |
 | [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Публичный файл или папка Яндекс.Диска | `cloud.yandex_disk` | `incremental`, `resumable`, `warc_output` | `tool:ydiskarc` |
-| [`cms.wordpress.api`](#cmswordpressapi) | WordPress через REST API | `website.wordpress` | `resumable` | `tool:wparc` |
+| [`cms.wordpress.api`](#cmswordpressapi) | WordPress через REST API | `website.wordpress` | `incremental`, `resumable` | `tool:wparc` |
 | [`file.http`](#filehttp) | Файл по ссылке | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Импорт Google Takeout | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Импорт почты | `export.mail` | `resumable` | `tool:readpst` (необязательно) |
@@ -180,7 +180,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `website.wordpress`
-- Возможности: `resumable`
+- Возможности: `incremental`, `resumable`
 - Требует: `tool:wparc`
 - Разрешения: `credentials:app_password`, `credentials:client_cert`, `network`
 - Сущности: `account`, `comment`, `media`, `page`, `post`, `taxonomy`; платформа `wordpress`
