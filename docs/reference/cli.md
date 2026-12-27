@@ -404,9 +404,10 @@ has:
 maruvan run example-files --incremental
 ```
 
-- Strategies with the capability `incremental` do this: `storage.ftp`, `storage.s3.public`,
-  `cloud.nextcloud.public`, `cloud.yandex_disk.public` and `cloud.gdrive.public`. How each tells that a
-  file did not change is in the [guide](../guides/files-and-storage.md#only-what-changed).
+- Strategies with the capability `incremental` do this: `web.site.http`
+  ([how it works](../guides/websites.md#only-what-changed)), and `storage.ftp`, `storage.s3.public`,
+  `cloud.nextcloud.public`, `cloud.yandex_disk.public` and `cloud.gdrive.public`
+  ([how each tells that a file did not change](../guides/files-and-storage.md#only-what-changed)).
   `telegram.channel.mtproto` has its own option `incremental` in the project instead.
 - The run makes a full capture when there is nothing whole to go on from, and warns why: another
   strategy, login or address in the last capture, a capture that is damaged or not here, or a strategy
@@ -1168,7 +1169,7 @@ maruvan view example-org
 | `--open` / `--no-open` | Open the address in the default browser (the default), or only print it |
 | `--replay` / `--static` | Show the web copy, or the entities as in `maruvan export --format html`. By default a website is replayed, and everything else is shown as entities |
 | `--storage DIR`, `--collection NAME` | Where to look |
-| `--json` | One line when the view is ready: `url`, `capture`, `mode` (`replay` or `static`), `opened`, `pid` |
+| `--json` | One line when the view is ready: `url`, `capture`, `mode` (`replay` or `static`), `opened`, `pid`, `warnings` (since 0.5) |
 
 The command serves the capture on `127.0.0.1` until Ctrl+C and only reads it. The address has
 a secret that is new in every run: whoever has the address can see the capture while the

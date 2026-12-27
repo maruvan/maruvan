@@ -346,6 +346,9 @@ return RunOutput(
 - Folders and other objects without content are saved in every capture.
 - Keep the versions on the disk when there may be many: the file strategies share `Unchanged` of
   `maruvan_strategies/unchanged.py`, which does this and survives a resume.
+- A source without a list can be asked for each object with the version that is known: `web.site.http` sends
+  `If-None-Match` and `If-Modified-Since` and takes a 304 for the content of the earlier capture
+  (`maruvan_strategies/site_unchanged.py`). When that content cannot be read, ask again without them.
 - A strategy with an option `incremental` of its own, as `telegram.channel.mtproto`, decides by that option;
   the runner does not ask it for an incremental capture.
 

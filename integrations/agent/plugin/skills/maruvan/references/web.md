@@ -215,7 +215,9 @@ offer to look at them. Exit code 3 (`partial`) means a cap stopped the crawl or 
 given up: say which, from the message and `coverage`. That capture is finished. Offer to
 go on from it: a higher cap and `continue_partial: true` in the project, then a dry run
 and a new run, which copies what is saved and downloads only the rest (it needs disk space
-for the copy). Without the option a new run crawls again from the first page. A crawl
+for the copy). Without the option a new run crawls again from the first page. To update a saved site, offer
+`maruvan run NAME --incremental`: pages that the site says did not change are not downloaded
+again, and the capture needs the ones before it. A crawl
 interrupted with Ctrl+C or a signal (exit code 130) keeps its queue: the same command
 resumes it. Exit code 1 with "the site
 stopped answering" keeps the partial capture and its queue: offer to run the same command

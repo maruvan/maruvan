@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import fnmatch
 import gzip
 import json
@@ -28,6 +27,7 @@ from urllib.robotparser import RobotFileParser
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.addresses import is_internal, names_internal
+from maruvan_core.chain import is_incremental
 from maruvan_core.context import JobContext
 from maruvan_core.cookies import ends_session
 from maruvan_core.diskspace import disk_space, gigabytes
@@ -77,9 +77,11 @@ from maruvan_core.units import parse_duration
 from maruvan_core.warc import mask_url
 from maruvan_core.warcread import Saved, saved_at, saved_responses
 from maruvan_core.web import WebIndex, index_entry, page_entry
+from maruvan_core.webchain import earlier_line
 
 from . import seeds as seed_lists
 from . import site_absent as absent
+from . import site_unchanged as unchanged
 from .dupes import fingerprint
 from .filetypes import URL_CLASSES, TypeFilter, check_rule, url_class
 from .formats import extra_schema
@@ -400,7 +402,9 @@ class WebSiteHttp:
         "en": ("Does not run JavaScript: what a script builds is not saved",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website", "web.page"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"warc_output", "resumable", "incremental"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
@@ -520,7 +524,8 @@ class WebSiteHttp:
             "rules": crawl.rules(),
             "warnings": warnings,
         }
-        earlier = crawl.earlier_capture() if opts.continue_partial else None
+        continued = opts.continue_partial and not ctx.previous.incremental
+        earlier = crawl.earlier_capture() if continued else None
         if earlier is not None:
             # FR-JOB-08: the run takes what this capture saved instead of downloading it
             plan["continues"] = crawl.continued_plan(earlier[1], warnings)
@@ -620,6 +625,7 @@ class Frontier:
         "CREATE TABLE IF NOT EXISTS variants (host TEXT, path TEXT, taken INTEGER,"
         " PRIMARY KEY (host, path)) WITHOUT ROWID",
         *absent.SCHEMA,
+        *unchanged.SCHEMA,
     )
     # columns added after the first release: a frontier of an earlier version gets them
     COLUMNS: ClassVar[dict[str, dict[str, str]]] = {
@@ -698,7 +704,7 @@ class Frontier:
 
     def opened(self, host: str | None = None) -> list[str]:
         """The first and the last page that opened, of a host or of the whole crawl."""
-        where = "kind = 'page' AND status BETWEEN 200 AND 299"
+        where = f"kind = 'page' AND {unchanged.OPENED}"
         params: tuple[str, ...] = ()
         if host is not None:
             where, params = where + " AND url_host(url) = ?", (host,)
@@ -807,7 +813,7 @@ class Frontier:
         ).fetchone()
         return (str(row[0]), int(row[1])) if row else None
 
-    def add_cdx(self, entry: tuple[str, str, dict[str, str]]) -> None:
+    def add_cdx(self, entry: tuple[str, str, dict[str, Any]]) -> None:
         key, ts, data = entry
         self.db.execute(
             "INSERT INTO cdx (surt, ts, data) VALUES (?, ?, ?)", (key, ts, json.dumps(data))
@@ -868,7 +874,7 @@ class Frontier:
             (url, kind, status, size, record_type, ts, mime, ip, truncated),
         )
 
-    def cdx_rows(self) -> Iterator[tuple[str, str, dict[str, str]]]:
+    def cdx_rows(self) -> Iterator[tuple[str, str, dict[str, Any]]]:
         rows = self.db.execute("SELECT surt, ts, data FROM cdx ORDER BY surt, ts, id")
         return ((key, ts, json.loads(data)) for key, ts, data in rows)
 
@@ -879,7 +885,11 @@ class Frontier:
     def entity_counts(self) -> dict[str, int]:
         """How many entities of each kind there are."""
         (entities,) = self.db.execute("SELECT COUNT(*) FROM entities").fetchone()
-        (documents,) = self.db.execute("SELECT COUNT(*) FROM documents").fetchone()
+        (documents,) = self.db.execute(
+            # those that did not change have none
+            "SELECT (SELECT COUNT(*) FROM documents)"
+            " - (SELECT COUNT(*) FROM same WHERE kind = 'file')"
+        ).fetchone()
         counts = {"page": int(entities) - int(documents)}
         return {**counts, "file": int(documents)} if documents else counts
 
@@ -1353,6 +1363,8 @@ class Crawl:
         """The site has sitemaps that were not read, because of the time or their number."""
         self._answered_before = 0
         """The last answer that the queue had before this run (:mod:`.site_absent`)."""
+        self.earlier: unchanged.EarlierSite | None = None
+        """Of an incremental capture: what the captures before it have (FR-VER-02)."""
         self.stats = Stats()
 
     # --- start URLs ----------------------------------------------------------------------
@@ -1838,7 +1850,39 @@ class Crawl:
 
     # --- capture --------------------------------------------------------------------------
 
-    async def _ask(self, url: str, **options: Any) -> Captured:
+    async def _ask(
+        self,
+        url: str,
+        kind: str,
+        *,
+        check: Callable[[Captured], str | None] = lambda _: None,
+        **options: Any,
+    ) -> Captured:
+        """One request; for a content that an earlier capture has the answer is an
+        :class:`~.site_unchanged.Unchanged` (FR-VER-02). ``check`` may refuse an answer."""
+        earlier = self.earlier.find(url, kind == "page") if self.earlier is not None else None
+        if self.earlier is None or earlier is None:
+            return await self._ask_whole(url, check=check, **options)
+        condition = earlier.condition
+
+        def judge(answer: Captured) -> str | None:
+            not_modified = condition and answer.status == unchanged.NOT_MODIFIED
+            return None if not_modified else check(answer)
+
+        captured = await self._ask_whole(url, check=judge, headers=condition, **options)
+        if not condition or captured.status != unchanged.NOT_MODIFIED:
+            if unchanged.same_content(earlier, captured):
+                return unchanged.Unchanged.of(captured, earlier)
+            return captured
+        restored = self.earlier.restore(earlier, captured, int(self.opts.max_file_bytes))
+        if restored is not None:
+            restored.rejected = check(restored)  # the rules of the project may be new
+            return restored
+        captured.body_path.unlink(missing_ok=True)
+        await self.limiter.wait_turn(urlsplit(url).netloc.lower())
+        return await self._ask_whole(url, check=check, **options)
+
+    async def _ask_whole(self, url: str, **options: Any) -> Captured:
         """One request. :class:`InternalAddress` when a public site leads to the network of
         the user: a page of it could have the answer of a router saved and published."""
         if self._leads_inside(url):
@@ -1867,7 +1911,7 @@ class Crawl:
             await self.limiter.wait_turn(host)
             try:
                 captured = await self._ask(
-                    url, max_bytes=int(self.opts.max_file_bytes), retries=AUX_RETRIES
+                    url, kind, max_bytes=int(self.opts.max_file_bytes), retries=AUX_RETRIES
                 )
             except InternalAddress as exc:
                 self.ctx.events.warning(f"{mask_url(url)}: {exc}; not saved")
@@ -2081,6 +2125,7 @@ class Crawl:
             try:
                 captured = await self._ask(
                     url,
+                    item.kind,
                     max_bytes=int(self.opts.max_file_bytes),
                     retries=0,
                     check=lambda response: self._check_response(item, response),
@@ -2163,7 +2208,9 @@ class Crawl:
     def _record(self, captured: Captured, kind: str) -> dict[str, str]:
         recorder = self.ctx.recorder
         assert recorder is not None
-        digest = "sha1:" + base64.b32encode(bytes.fromhex(captured.sha1)).decode()
+        if isinstance(captured, unchanged.Unchanged):
+            return self._record_unchanged(captured, kind)
+        digest = unchanged.digest_of(captured)
         previous = self.frontier.digest(digest)
         if (
             previous is not None
@@ -2204,32 +2251,62 @@ class Crawl:
         self._index(captured, kind, ids, digest, record_type)
         return ids
 
+    def _record_unchanged(self, captured: unchanged.Unchanged, kind: str) -> dict[str, str]:
+        """Record that the content is that of an earlier capture (FR-VER-02)."""
+        recorder, earlier = self.ctx.recorder, captured.earlier
+        assert recorder is not None and earlier is not None
+        answer = unchanged.came(captured)
+        ids = recorder.write_revisit(
+            method="GET",
+            url=captured.url,
+            request_headers=captured.request_headers,
+            status=answer.status,
+            reason=answer.reason,
+            http_version=answer.http_version,
+            response_headers=answer.response_headers,
+            payload_digest=earlier.digest,
+            refers_to_url=earlier.content.captured.url,
+            refers_to_date=earlier.content.date,
+            refers_to=earlier.content.record_id,
+            not_modified=answer.status == unchanged.NOT_MODIFIED,
+            ip_address=captured.ip,
+        )
+        self._index(captured, kind, ids, earlier.digest, "revisit")
+        return ids
+
     def _index(
         self, captured: Captured, kind: str, ids: dict[str, str], digest: str, record_type: str
     ) -> None:
         """Enter a recorded response into the index, the crawl log and the totals."""
+        came = unchanged.came(captured)  # a content that the site did not send is not counted
+        earlier = captured.earlier if isinstance(captured, unchanged.Unchanged) else None
         if record_type == "response" and captured.status == 200 and captured.size > 0:
             self.frontier.add_digest(digest, captured.url, ids["date"])
-        self.stats.bytes += captured.size
+        self.stats.bytes += came.size
         self.frontier.add_cdx(
             index_entry(
                 # WARC masks secret URL parameters: so do the index, pages, entities and logs
                 url=mask_url(captured.url),
                 warc_date=ids["date"],
                 mime=captured.mime,
-                status=captured.status,
+                status=came.status,
                 digest=digest,
                 length=ids["length"],
                 offset=ids["offset"],
                 filename=ids["file"],
                 record_type=record_type,
+                earlier=(
+                    earlier_line(earlier.capture_id, earlier.records)
+                    if earlier is not None
+                    else None
+                ),
             )
         )
         self.frontier.add_result(
             captured.url,
             kind,
-            captured.status,
-            captured.size,
+            came.status,
+            came.size,
             record_type,
             ids["date"][:19] + "Z",
             captured.mime,
@@ -2244,7 +2321,11 @@ class Crawl:
         name = saved_document(captured)
         if name is None or not captured.size:
             return
-        if self.frontier.add_document(mask_url(captured.url), digest):
+        if not self.frontier.add_document(mask_url(captured.url), digest):
+            return
+        if isinstance(captured, unchanged.Unchanged):
+            unchanged.add(self.frontier.db, "file", captured, name)
+        else:
             self.frontier.add_entity(
                 document_entity(captured, name, **self._origin(new_id("ent"), ids))
             )
@@ -2274,7 +2355,8 @@ class Crawl:
         # FR-JOB-08: a capture that continues an earlier one keeps here how far it has
         # read the responses of that capture back
         continued: dict[str, Any] | None = frontier.meta(CONTINUED)
-        if continued is None and not resuming and self.opts.continue_partial:
+        incremental = self.ctx.previous.incremental  # it does not need the copies either
+        if continued is None and not resuming and self.opts.continue_partial and not incremental:
             try:
                 continued = await self._adopt(frontier, package)
             except BaseException:
@@ -2334,6 +2416,8 @@ class Crawl:
                     "log", level="debug", message=f"cookie jar restored: {restored} cookies"
                 )
         try:
+            if incremental:
+                await self._know_earlier(package)
             if self.site_internal is None:
                 self.site_internal = frontier.meta(SITE_INTERNAL)
             for url in frontier.seed_rows():  # targets of seed redirects of an earlier run
@@ -2487,7 +2571,11 @@ class Crawl:
                 package.register(f"web/archive/{name}", "warc", "application/warc")
         output = RunOutput(
             entities=saved_entities(package.tmp / "frontier.sqlite"),
-            checked=absent.saved_lines(package.tmp / "frontier.sqlite") if learned else None,
+            checked=(
+                absent.saved_lines(package.tmp / "frontier.sqlite")
+                if learned or incremental
+                else None
+            ),
             stats={
                 "entities": entities,
                 "pages": totals.pages,
@@ -2500,7 +2588,10 @@ class Crawl:
             coverage=coverage,
             status="partial" if partial else "complete",
             robots_policy=self.robots_policy,
-            parent_capture_id=continued["capture_id"] if continued is not None else None,
+            parent_capture_id=(
+                continued["capture_id"] if continued is not None else self.ctx.previous.parent
+            ),
+            mode=self.ctx.previous.mode,
         )
         messages = []
         if unreachable:
@@ -2524,6 +2615,14 @@ class Crawl:
         if messages:
             output.message = "; ".join(messages)
         return output
+
+    async def _know_earlier(self, package: PackageWriter) -> None:
+        """Learn what the captures before have, for a capture of only what changed."""
+        path = package.tmp / "frontier.sqlite"
+        count = await asyncio.to_thread(unchanged.load, path, self.ctx, self.encoding)
+        self.earlier = unchanged.EarlierSite(self.ctx.previous, self.frontier.db, package.tmp)
+        if count:
+            self._note(f"the captures before have {count} versions of pages and documents")
 
     # --- the pages that earlier captures had (FR-VER-04, ADR-0049) -------------------------
 
@@ -2604,6 +2703,8 @@ class Crawl:
             reason = "was made by another strategy"
         elif manifest.get("status") != "partial":
             reason = "is complete"
+        elif is_incremental(manifest):
+            reason = "has only what changed since the one before"
         elif (manifest.get("project") or {}).get("canonical_url") != mask_url(self.target_url):
             reason = "has another start URL"
         elif not any((path / "data" / "web" / "archive").glob("*.warc.gz")):
@@ -2767,7 +2868,7 @@ class Crawl:
         # stays in the queue, so the crawl asks for it again
         found = frontier.find(captured.url)
         kind = found[0].kind if found else "requisite"
-        digest = saved.digest or "sha1:" + base64.b32encode(bytes.fromhex(captured.sha1)).decode()
+        digest = saved.digest or unchanged.digest_of(captured)
         ids = saved.ids()
         self._index(captured, kind, ids, digest, saved.record_type)
         if found is None:
@@ -2793,6 +2894,9 @@ class Crawl:
                 captured.body_path = original.captured.body_path
                 captured.size = original.captured.size
                 captured.sha1, captured.sha256 = original.captured.sha1, original.captured.sha256
+            elif self.earlier is not None:
+                # what did not change is in an earlier capture
+                saved.captured = self.earlier.body_of(saved, self._linking) or captured
         elif captured.status == 200 and captured.size > 0 and saved.digest:
             frontier.add_payload(saved.digest, saved.file, saved.offset)
 
@@ -2831,7 +2935,7 @@ class Crawl:
                         unread += 1
                         log.debug("failed to read %s again", mask_url(captured.url), exc_info=exc)
                     finally:
-                        captured.body_path.unlink(missing_ok=True)
+                        saved.captured.body_path.unlink(missing_ok=True)
                     records += 1
                     if records % REPLAY_BATCH == 0:
                         state.update(file=number, offset=saved.end, records=records)
@@ -2864,6 +2968,8 @@ class Crawl:
         parts = urlsplit(url)
         if parts.path == "/robots.txt" and not parts.query:
             return True
+        if status == unchanged.NOT_MODIFIED and self.earlier is not None:
+            return True  # what it is, the record in the earlier capture says
         if status != 200:
             return False
         scripts = self.opts.js_link_extraction and mime in JS_TYPES
@@ -2871,9 +2977,9 @@ class Crawl:
 
     def _look_again(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
         """The links of one saved response, by the rules of this version."""
-        captured = saved.captured
-        self._locate(frontier, captured)
+        self._locate(frontier, saved.captured)
         self._saved_body(frontier, saved, archive, tmp)
+        captured = saved.captured
         parts = urlsplit(captured.url)
         if parts.path == "/robots.txt" and not parts.query:
             # the links are judged by the robots.txt the capture was made with
@@ -3038,11 +3144,12 @@ class Crawl:
                     self.stats.pages += 1
                 else:
                     self.stats.requisites += 1
+                came = unchanged.came(captured)
                 self.ctx.events.emit(
                     "log",
                     level="debug",
                     message=(
-                        f"{captured.status} {kind} {shown} ({captured.size} bytes"
+                        f"{came.status} {kind} {shown} ({came.size} bytes"
                         f"{', revisit' if ids['record_type'] == 'revisit' else ''})"
                     ),
                 )
@@ -3151,7 +3258,12 @@ class Crawl:
             if not follow and note is None:
                 page["external"] = True
             frontier.add_page(page)
-            frontier.add_entity(page_entity(captured, parsed, **self._origin(new_id("ent"), ids)))
+            if isinstance(captured, unchanged.Unchanged):
+                unchanged.add(frontier.db, "page", captured, parsed.title)
+            else:
+                frontier.add_entity(
+                    page_entity(captured, parsed, **self._origin(new_id("ent"), ids))
+                )
         for link, link_kind in parsed.links:
             hint = parsed.hints.get(link)
             if link_kind == "page":

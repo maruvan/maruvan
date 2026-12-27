@@ -85,9 +85,10 @@ personal data of other people.
 New in 0.5.
 
 Save a project again, and the tab **Changes** shows what is new, changed and gone since the capture
-before. For folders of FTP, S3, Nextcloud, Yandex Disk and Google Drive, **Save only what changed** does not
-download again what an [earlier capture has](files-and-storage.md#only-what-changed); such a capture needs
-the ones before it, so keep them. In **Captures**, the counts in the column **Changes** lead to the same list for every capture.
+before. For [websites](websites.md#only-what-changed) and for
+[folders](files-and-storage.md#only-what-changed) of FTP, S3, Nextcloud, Yandex Disk and Google Drive,
+**Save only what changed** does not download again what an earlier capture has; such a capture needs the ones
+before it, so keep them. In **Captures**, the counts in the column **Changes** lead to the same list for every capture.
 
 - **Compare … with …** takes any two captures of the project, the earlier one first.
 - The buttons under them leave only what is new, changed, gone or back, and **Kind** only pages,

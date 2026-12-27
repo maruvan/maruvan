@@ -20,6 +20,8 @@ COOKIE_HEADERS = frozenset({"cookie", "set-cookie"})
 MASKED_HEADERS = ALWAYS_MASKED | COOKIE_HEADERS
 SECRET_PARAMS = frozenset({"access_token", "key", "token", "api_key", "apikey"})
 DROPPED_RESPONSE_HEADERS = frozenset({"transfer-encoding"})
+NOT_MODIFIED = "http://netpreserve.org/warc/1.1/revisit/server-not-modified"
+"""The profile of a revisit record when the server did not send the payload again."""
 URL_HEADERS = frozenset({"referer", "location", "content-location"})
 INVITE_HOSTS = frozenset({"t.me", "telegram.me", "telegram.dog"})
 """Hosts of Telegram links: the hash of an invite link is the key to a chat."""
@@ -276,10 +278,17 @@ class WarcRecorder:
         payload_digest: str,
         refers_to_url: str,
         refers_to_date: str,
+        refers_to: str | None = None,
+        not_modified: bool = False,
         ip_address: str | None = None,
         request_body: bytes | None = None,
     ) -> dict[str, str]:
-        """Identical payload seen before: write a revisit record instead of the body."""
+        """Identical payload seen before: write a revisit record instead of the body.
+
+        ``refers_to`` is the id of the record that has it. ``not_modified``: the server did not
+        send the payload, because the request named the version that was saved before (304);
+        ``payload_digest`` is that of the saved one.
+        """
         writer = self._ensure_open()
         target = mask_url(url)
         headers = [
@@ -290,14 +299,19 @@ class WarcRecorder:
         http_headers = StatusAndHeaders(
             f"{status} {reason}".strip(), headers, protocol=_protocol(http_version)
         )
+        extra = {"WARC-IP-Address": ip_address} if ip_address else {}
+        if refers_to:
+            extra["WARC-Refers-To"] = refers_to
         record = writer.create_revisit_record(
             target,
             payload_digest,
             mask_url(refers_to_url),
             refers_to_date,
             http_headers=http_headers,
-            warc_headers_dict={"WARC-IP-Address": ip_address} if ip_address else None,
+            warc_headers_dict=extra or None,
         )
+        if not_modified:
+            record.rec_headers.replace_header("WARC-Profile", NOT_MODIFIED)
         offset, length = self._write(writer, record)
         record_id = str(record.rec_headers.get_header("WARC-Record-ID"))
         request_id = self._write_request(

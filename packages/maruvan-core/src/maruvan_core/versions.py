@@ -209,14 +209,16 @@ class Versions:
         )
 
     def of(self, places: Mapping[int, Place]) -> dict[int, Version]:
-        """The versions that the history names."""
-        folders: dict[str, dict[str, int]] = {}
+        """The versions that the history names. One entity may be the version of two moments: an
+        object that was gone returned as it was."""
+        folders: dict[str, dict[str, list[int]]] = {}
         for number, (folder, entity_id) in places.items():
-            folders.setdefault(folder, {})[entity_id] = number
+            folders.setdefault(folder, {}).setdefault(entity_id, []).append(number)
         return {
-            ids[entity_id]: Version(folder, entity)
+            number: Version(folder, entity)
             for folder, ids in folders.items()
             for entity_id, entity in self.find(folder, set(ids), _id).items()
+            for number in ids[entity_id]
         }
 
     def find[T](

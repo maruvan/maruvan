@@ -136,10 +136,13 @@ def dependents_of(captures: Path, given: Collection[Path]) -> list[Path]:
 
 def _holders(capture: Path) -> set[str]:
     """The captures that have what did not change by this one."""
+    from .webchain import holders  # which needs this module
+
     path = capture / "data" / CHECKED
     try:
         lines = read_checked(path) if path.exists() else ()
-        return {line.capture for line in lines if line.capture is not None}
+        # the pictures and styles of a site are no objects: only its index names them
+        return {line.capture for line in lines if line.capture is not None} | holders(capture)
     except (OSError, *DAMAGED):
         return set()
 

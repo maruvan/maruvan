@@ -7,6 +7,9 @@ revisit record has no body: it comes from the response record with the same dige
 A crawl stopped right after it wrote a page writes it again when it goes on, so the index
 may have more records of a page than the list has lines: the last ones belong to the list.
 
+An incremental capture has revisit records of contents that earlier captures have, which its
+index says (:mod:`maruvan_core.webchain`). Their pages and documents have no entity in it.
+
 No list has the documents (ADR-0047). The index names every saved response, and
 :mod:`.site_documents` says which of them are documents, in the crawl and here.
 """
@@ -18,12 +21,13 @@ import sqlite3
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from maruvan_core.errors import MaruvanError
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.warcread import Saved, head_at, saved_at, warc_capture_id
+from maruvan_core.webchain import earlier_of
 
 from .site_documents import document_entity, may_be_document, saved_document
 from .web_site_http import HTML_TYPES, page_entity, parse_page
@@ -31,6 +35,7 @@ from .web_site_http import HTML_TYPES, page_entity, parse_page
 PAGES = "web/pages/pages.jsonl"
 INDEX = "web/indexes/index.cdxj"
 REVISIT = "warc/revisit"
+UNCHANGED: Literal["unchanged"] = "unchanged"
 
 
 class WebSiteNormalizer:
@@ -50,6 +55,8 @@ class WebSiteNormalizer:
                 if not isinstance(url, str):
                     continue  # the header of the file
                 saved = records.take(url, page.get("ts"))
+                if saved == UNCHANGED:
+                    continue
                 if saved is None:
                     raise MaruvanError(f"data/{PAGES}, line {line}: no saved record of {url}")
                 try:
@@ -93,7 +100,7 @@ class _Records:
         self.db.execute("PRAGMA synchronous = OFF")
         self.db.execute(
             "CREATE TABLE cdx (n INTEGER PRIMARY KEY, url TEXT, ts TEXT, mime TEXT, digest TEXT, "
-            "file TEXT, offset INTEGER, taken INTEGER DEFAULT 0)"
+            "file TEXT, offset INTEGER, held INTEGER, taken INTEGER DEFAULT 0)"
         )
         self.db.execute("CREATE TABLE pages (url TEXT, ts TEXT)")
         path = capture.path(INDEX)
@@ -101,8 +108,8 @@ class _Records:
             with path.open(encoding="utf-8") as fh:
                 self.db.execute("BEGIN")
                 self.db.executemany(
-                    "INSERT INTO cdx (url, ts, mime, digest, file, offset) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO cdx (url, ts, mime, digest, file, offset, held) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     self._rows(fh),
                 )
                 self.db.executemany(
@@ -128,16 +135,18 @@ class _Records:
                 continue
             _, ts, text = line.split(" ", 2)
             data = json.loads(text)
-            if data.get("status") == "200":
+            held = earlier_of(data) is not None
+            if held or data.get("status") == "200":
                 place = (data["filename"], int(data["offset"]))
-                yield (data["url"], ts, data["mime"], data["digest"], *place)
+                yield (data["url"], ts, data["mime"], data["digest"], *place, held)
 
-    def take(self, url: str, when: Any) -> Saved | None:
-        """The next saved page of this address and time, with its body."""
+    def take(self, url: str, when: Any) -> Saved | Literal["unchanged"] | None:
+        """The next saved page of this address and time, with its body, or that an earlier
+        capture has it."""
         place = (url, _digits(when))
         kinds = ", ".join("?" * (len(HTML_TYPES) + 1))
         records = self.db.execute(
-            "SELECT n, mime, digest, file, offset, taken FROM cdx WHERE url = ? AND ts = ? "
+            "SELECT n, mime, digest, file, offset, held, taken FROM cdx WHERE url = ? AND ts = ? "
             f"AND mime IN ({kinds}) ORDER BY n",
             (*place, REVISIT, *HTML_TYPES),
         ).fetchall()
@@ -147,8 +156,10 @@ class _Records:
         row = next((record for record in records[-listed:] if not record[-1]), None)
         if row is None:
             return None
-        n, mime, digest, file, offset, _ = row
+        n, mime, digest, file, offset, held, _ = row
         self.db.execute("UPDATE cdx SET taken = 1 WHERE n = ?", (n,))
+        if held:
+            return UNCHANGED
         return self._whole(file, offset, digest if mime == REVISIT else None)
 
     def documents(self) -> Iterator[tuple[str, int, str, Saved]]:
@@ -156,7 +167,7 @@ class _Records:
         many contents of it came before, the name, and the record with its body."""
         address, contents = "", set[str]()
         for url, mime, digest, file, offset in self.db.execute(
-            "SELECT url, mime, digest, file, offset FROM cdx ORDER BY url, ts, n"
+            "SELECT url, mime, digest, file, offset FROM cdx WHERE NOT held ORDER BY url, ts, n"
         ):
             if url != address:
                 address, contents = url, set()

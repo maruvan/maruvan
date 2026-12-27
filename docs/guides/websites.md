@@ -321,6 +321,43 @@ like any other: they keep to the rate of the project and count for `max_pages`.
 See the [history of a project](../reference/storage-and-environment.md#history-of-a-project) for
 the rules.
 
+### Only what changed
+
+Since 0.5 a run can leave out what did not change:
+
+```bash
+maruvan run NAME --incremental
+```
+
+In the interface it is the button **Save only what changed**. The crawl asks for every page, document,
+picture and style as always, because only the site knows whether one changed. But each request names the
+version that an earlier capture has:
+
+- a site that tells versions (`ETag` or `Last-Modified`) answers 304 without the content when it still has
+  that one. This saves the traffic. Most sites do so for files, and many for pages;
+- a site that sends the content again costs the traffic, but the same content is not saved twice;
+- a page with a token or a counter in its HTML is another one in every answer, so it is saved again. Its
+  text is still compared, and the capture does not count it as changed.
+
+Maruvan reads the links of a page that did not change from the earlier capture, so the crawl finds the same
+pages as a full one. It makes as many requests, at the same rate.
+
+`maruvan view` and the interface show the whole site: they take what did not change from the capture that
+has it. The date next to the address of such a page is that of the capture that saved it. A
+[WACZ](export.md) has the whole site too.
+
+- Maruvan trusts the site: a server that answers 304 for a page that did change is not noticed. A full
+  capture finds it, so make one from time to time.
+- `Last-Modified` counts only to the second, and only when the answer depends on nothing else (`Vary`).
+- `continue_partial` does nothing in such a run: it goes on from the partial capture anyway, and
+  downloads only what that one does not have.
+- With another `remote_encoding` the pages are saved again, because their texts may differ.
+
+An incremental capture needs the captures before it, back to the last full one. When one of them is not in
+the storage, its pages are "not found" in the view, and `maruvan view` says so. See
+[incremental captures](../concepts/capture-package.md#incremental-captures) and
+[when a run makes a full capture](../reference/cli.md#only-what-changed).
+
 ### Limits
 
 - No JavaScript: content that scripts build is not saved. Use `web.page.browser` for such

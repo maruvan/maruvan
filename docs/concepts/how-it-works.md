@@ -198,7 +198,7 @@ See [export](../guides/export.md).
 ## What is not built yet
 
 The design goes further than the current version. Schedules are **Planned (0.5)**, and so are
-incremental captures of websites, wikis and WordPress; see the [roadmap](../roadmap.md). The
+incremental captures of wikis and WordPress; see the [roadmap](../roadmap.md). The
 top-level `schedule`, `export` and `llm` sections of the project file are accepted by the
 schema but not used yet.
 

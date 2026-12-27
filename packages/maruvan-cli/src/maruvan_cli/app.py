@@ -2751,8 +2751,11 @@ def view_command(
     root = _root(storage, json_output)
     try:
         capture = find_capture(Storage(root), target, collection)
+        needed = chain_warning(capture) if chain_of(capture).missing else None
         with Viewer(capture, replay=replay) as viewer:
             opened = open_browser and _open_in_browser(viewer.url)
+            if needed and not json_output:
+                typer.echo(f"warning: {needed}", err=True)
             if json_output:
                 document = {
                     "url": viewer.url,
@@ -2760,6 +2763,7 @@ def view_command(
                     "mode": "replay" if viewer.web else "static",
                     "opened": opened,
                     "pid": os.getpid(),
+                    "warnings": [needed] if needed else [],
                 }
                 typer.echo(json.dumps(document, ensure_ascii=False))
             else:

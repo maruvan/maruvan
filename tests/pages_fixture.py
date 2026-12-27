@@ -1,7 +1,8 @@
 """A website that the tests change between two captures, saved with ``web.site.http``.
 
 A path names a page in the tests: ``/`` is the home page, which links to every path of
-``linked``; ``/files/a.txt`` is a document. The history knows the kind and the address.
+``linked``; ``/files/a.txt`` is a document and ``/parts/a.css`` a part of the pages that name it
+in ``within``. The history knows the kind and the address.
 """
 
 from __future__ import annotations
@@ -11,8 +12,12 @@ import json
 import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime, parsedate_to_datetime
+from hashlib import sha1
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -22,10 +27,15 @@ from maruvan_core.checked import CHECKED
 
 Answer = tuple[int, dict[str, str], str]
 HTML = {"Content-Type": "text/html; charset=utf-8"}
+PARTS = {"css": "text/css", "png": "image/png", "svg": "image/svg+xml"}
 
 
 def is_document(path: str) -> bool:
     return path.startswith("/files/")
+
+
+def is_part(path: str) -> bool:
+    return path.startswith("/parts/")
 
 
 class Website(Source):
@@ -45,6 +55,13 @@ class Website(Source):
         self.before: Callable[[str], None] = lambda path: None
         """Called before every answer."""
         self.asked: list[str] = []
+        self.knows: Callable[[str], str] = lambda path: ""
+        """How the site tells the versions of an address: ``etag``, ``weak`` (a weak ETag),
+        ``date``, ``both`` or not at all."""
+        self.versions: dict[str, tuple[str, datetime]] = {}
+        """The body of every address and when it was changed."""
+        self.sent: list[tuple[str, int]] = []
+        """Every answer: the path and the status."""
         self._lock = threading.Lock()
         self.options = {"min_free_memory": 0, "max_retries": 0}
 
@@ -64,6 +81,15 @@ class Website(Source):
                     if self.path not in ("/robots.txt", "/sitemap.xml"):
                         source.asked.append(self.path)
                     status, headers, text = source.answer(self.path)
+                    if status == 200:
+                        status, headers = source.version(self.path, self.headers, headers, text)
+                    source.sent.append((self.path, status))
+                if status == 304:
+                    self.send_response(status)
+                    for name, value in headers.items():
+                        self.send_header(name, value)
+                    self.end_headers()
+                    return
                 body = text.encode()
                 self.send_response(status)
                 for name, value in headers.items():
@@ -85,6 +111,28 @@ class Website(Source):
 
     # --- the site ------------------------------------------------------------------------
 
+    def version(
+        self, path: str, asked: Any, headers: dict[str, str], text: str
+    ) -> tuple[int, dict[str, str]]:
+        """200 or 304 with the headers that tell the version, for the headers of a request."""
+        body, changed = self.versions.get(path, ("", datetime(2024, 1, 1, tzinfo=UTC)))
+        if body != text:
+            changed += timedelta(minutes=1)
+            self.versions[path] = text, changed
+        how = self.knows(path)
+        said = {}
+        if how in ("etag", "weak", "both"):
+            said["ETag"] = f'{"W/" * (how == "weak")}"{sha1(text.encode()).hexdigest()[:12]}"'
+        if how in ("date", "both"):
+            said["Last-Modified"] = format_datetime(changed, usegmt=True)
+        tag, since = asked.get("If-None-Match"), asked.get("If-Modified-Since")
+        if tag is not None:
+            fresh = tag == said.get("ETag")
+        else:
+            fresh = since is not None and "Last-Modified" in said
+            fresh = fresh and parsedate_to_datetime(since) >= changed
+        return (304, said) if fresh else (200, {**headers, **said})
+
     def answer(self, path: str) -> Answer:
         if path == "/robots.txt" and self.robots:
             return 200, {"Content-Type": "text/plain"}, self.robots
@@ -95,6 +143,8 @@ class Website(Source):
         text = self.pages[path]
         if is_document(path):
             return 200, {"Content-Type": "text/plain"}, text
+        if is_part(path):
+            return 200, {"Content-Type": PARTS[path.rpartition(".")[2]]}, text
         links = sorted(self.linked) if path == "/" else ["/"]
         # links without a text: the home page is no other version when one is lost
         shown = "".join(f'<a href="{one}"></a>' for one in links)

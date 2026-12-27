@@ -25,7 +25,7 @@ import json
 import re
 import struct
 from bisect import bisect_right
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -35,7 +35,8 @@ from .detect import TRACKING_PARAMS
 from .package import is_companion
 from .sessionids import is_session_param
 from .warcread import saved_at
-from .web import surt
+from .web import index_entries, surt
+from .webchain import whole_index
 
 INDEX = "indexes/index.cdxj"
 PAGES = "pages/pages.jsonl"
@@ -90,7 +91,7 @@ class VirtualWacz:
             for path in sorted(web.rglob("*"))
             if path.is_file() and not path.is_symlink() and not is_companion(path)
         }
-        self.names = sorted(files := _for_viewer(files, workdir))
+        self.names = sorted(files := _for_viewer(web, files, workdir))
         self._parts: list[_Part] = []
         offset = 0
         directory = b""
@@ -201,7 +202,7 @@ def saved_address(
             if other is None:
                 return None
             # the key of the index is the same for all four
-            found = {entry.get("url") for entry in _index_entries(index, surt(address))}
+            found = {entry.get("url") for entry in index_entries(index, surt(address))}
             sibling = rest[4:] if rest.startswith("www.") else f"www.{rest}"
             for place in (rest, sibling):
                 for candidate in (f"{scheme}{separator}{place}", f"{other}{separator}{place}"):
@@ -227,7 +228,7 @@ def saved_image(
         key = surt(url)
     except ValueError:  # not an address
         return None
-    for entry in _index_entries(index, key):
+    for entry in index_entries(index, key):
         name, offset = str(entry.get("filename")), str(entry.get("offset"))
         mime = str(entry.get("mime")).lower()
         if (
@@ -264,7 +265,7 @@ def original_of(web: Path, url: str, digest: str) -> tuple[Path, int] | None:
         key = surt(url)
     except ValueError:  # not an address
         return None
-    for entry in _index_entries(index, key):
+    for entry in index_entries(index, key):
         name, offset = str(entry.get("filename")), str(entry.get("offset"))
         records = web / "archive" / name
         if (
@@ -306,47 +307,28 @@ def _arguments(query: str, dropped: Sequence[str]) -> list[str]:
     return kept
 
 
-def _index_entries(index: Path, key: str) -> Iterator[dict[str, Any]]:
-    """The records of a key, found by halving the file: its lines are in order."""
-    wanted = f"{key} ".encode()
-    with index.open("rb") as file:
-
-        def line_after(position: int) -> bytes:
-            file.seek(position)
-            if position:
-                file.readline()
-            return file.readline()
-
-        low, high = 0, index.stat().st_size
-        while low < high:
-            middle = (low + high) // 2
-            line = line_after(middle)
-            if line and line < wanted:
-                low = middle + 1
-            else:
-                high = middle
-        line = line_after(low)
-        while line.startswith(wanted):
-            try:
-                entry = json.loads(line.split(b" ", 2)[2])
-            except (IndexError, ValueError):
-                entry = None
-            if isinstance(entry, dict):
-                yield entry
-            line = file.readline()
-
-
 # --- forms of a large site ------------------------------------------------------------------
 
 
-def _for_viewer(files: dict[str, Path], workdir: Path) -> dict[str, Path]:
+def _for_viewer(web: Path, files: dict[str, Path], workdir: Path) -> dict[str, Path]:
     """The files the viewer gets: those of the capture, a large index and a large list of
-    pages in the forms that are read on demand."""
+    pages in the forms that are read on demand. An incremental capture comes with the WARC files
+    that have what did not change, and with the index of all."""
     changed: dict[str, Path] = {}
     removed: set[str] = set()
     index, pages = files.get(INDEX), files.get(PAGES)
+    if (whole := whole_index(web)) is not None:
+        with whole:
+            repeats = whole.write_repeats(lambda name: (workdir / name).open("wb"))
+            added = {name: workdir / name for name in repeats} | whole.files()
+            files = files | {f"archive/{name}": path for name, path in added.items()}
+            index = workdir / "index.cdxj"
+            with index.open("w", encoding="utf-8") as out:
+                out.writelines(whole.lines())
+        changed[INDEX] = index
     if index is not None and index.stat().st_size > PLAIN_INDEX:
         removed.add(INDEX)
+        changed.pop(INDEX, None)
         blocks = workdir / "index.cdx.gz"
         changed["indexes/index.idx"] = _compress_index(index, blocks)
         changed["indexes/index.cdx.gz"] = blocks
@@ -410,6 +392,23 @@ def _describe(
     datapackage: Path, changed: dict[str, Path], removed: set[str], workdir: Path
 ) -> dict[str, Path]:
     """``datapackage.json`` for the changed files, and its digest."""
+    sums = {}
+    for name, path in changed.items():
+        with path.open("rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+        sums[name] = digest, path.stat().st_size
+    result = {}
+    for name, text in described(datapackage, sums, removed).items():
+        result[name] = workdir / name
+        result[name].write_text(text, encoding="utf-8")
+    return result
+
+
+def described(
+    datapackage: Path, changed: dict[str, tuple[str, int]], removed: Collection[str] = ()
+) -> dict[str, str]:
+    """``datapackage.json`` of a WACZ and its digest, when files are not those of the capture.
+    ``changed`` has the SHA-256 and the size of each one that is new or another one."""
     package = _json(datapackage)
     resources = [
         resource
@@ -418,26 +417,21 @@ def _describe(
         and resource.get("path") not in removed
         and resource.get("path") not in changed
     ]
-    for name, path in sorted(changed.items()):
-        with path.open("rb") as file:
-            digest = hashlib.file_digest(file, "sha256").hexdigest()
+    for name, (digest, size) in sorted(changed.items()):
         resources.append(
             {
                 "name": name.rpartition("/")[2].lower(),
                 "path": name,
                 "hash": f"sha256:{digest}",
-                "bytes": path.stat().st_size,
+                "bytes": size,
             }
         )
     text = json.dumps({**package, "resources": resources}, ensure_ascii=False, indent=2) + "\n"
-    result = {DATAPACKAGE: workdir / DATAPACKAGE, DIGEST: workdir / DIGEST}
-    result[DATAPACKAGE].write_text(text, encoding="utf-8")
     signed = {
         "path": DATAPACKAGE,
         "hash": f"sha256:{hashlib.sha256(text.encode()).hexdigest()}",
     }
-    result[DIGEST].write_text(json.dumps(signed, indent=2) + "\n", encoding="utf-8")
-    return result
+    return {DATAPACKAGE: text, DIGEST: json.dumps(signed, indent=2) + "\n"}
 
 
 # --- pages ----------------------------------------------------------------------------------

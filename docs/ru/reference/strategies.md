@@ -50,7 +50,7 @@
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram с аккаунтом (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram-канал без аккаунта (веб-превью) | `telegram.channel` | `resumable`, `warc_output` | — |
 | [`web.page.browser`](#webpagebrowser) | Веб-страница (браузерная запись) | `web.page` | `needs_browser`, `warc_output` | `browser` |
-| [`web.site.http`](#websitehttp) | Веб-копия сайта (HTTP-обход) | `web.page`, `website` | `resumable`, `warc_output` | — |
+| [`web.site.http`](#websitehttp) | Веб-копия сайта (HTTP-обход) | `web.page`, `website` | `incremental`, `resumable`, `warc_output` | — |
 | [`wiki.confluence.api`](#wikiconfluenceapi) | Confluence: публичные пространства (API) | `website.confluence` | `resumable`, `warc_output` | — |
 | [`wiki.dokuwiki.api`](#wikidokuwikiapi) | Вики на DokuWiki (экспорт исходников) | `website.dokuwiki` | `resumable`, `warc_output` | — |
 | [`wiki.mediawiki.api`](#wikimediawikiapi) | Вики на MediaWiki (API) | `website.mediawiki` | `resumable`, `warc_output` | — |
@@ -475,7 +475,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `web.page`, `website`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Параметры, которые можно изменить у прерванного снимка: `concurrency`, `max_bytes`, `max_duration`, `max_query_variants`
 - Сущности: `file`, `page`; платформа нет (открытый веб)
