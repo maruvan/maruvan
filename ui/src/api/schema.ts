@@ -696,6 +696,64 @@ export interface MarksRequest {
   objects: ObjectName[];
 }
 
+export interface Notification {
+  /** null: a capture with changes that the rules do not name. */
+  notification_id: string | null;
+  kind: "changes" | "failed" | "damaged";
+  at: string;
+  /** Of failed: when the first of these runs failed. */
+  since: string;
+  read: boolean;
+  project_id: string;
+  /** The name of the project. */
+  project: string;
+  collection: string;
+  title: string;
+  /** null too when the capture was deleted since. */
+  capture_id: string | null;
+  /** The capture that it was compared with. */
+  before: string | null;
+  changes: DiffCounts | null;
+  /** How many of the changed objects count by the share of their text; null: all. */
+  counted: number | null;
+  job_id: string | null;
+  /** Of failed: failed or awaiting_input. */
+  state: string | null;
+  /** Why it failed, or what is damaged, in English. */
+  message: string | null;
+  /** How many runs in a row failed. */
+  times: number;
+}
+
+export interface Notifications {
+  /** The newest first. */
+  notifications: Notification[];
+  /** Of the whole storage. */
+  unread: number;
+  next_cursor: string | null;
+}
+
+export interface NotifyRules {
+  new: number | null;
+  changed: number | null;
+  gone: number | null;
+  text: number | null;
+  failed: boolean;
+  /** false: it has no rules, so it tells of everything when it has a schedule, and of nothing without one. */
+  own: boolean;
+}
+
+export interface NotifyRulesRequest {
+  /** From so many new objects on. */
+  new?: number | null;
+  changed?: number | null;
+  gone?: number | null;
+  /** An object of which only the text changed counts from this share of its words on, in percent. */
+  text?: number | null;
+  /** Whether a scheduled run that fails is told. */
+  failed?: boolean;
+}
+
 export interface ObjectEvent {
   /** Where the text differs, each place with a few words around it. */
   places: DiffRun[][];
@@ -1001,6 +1059,11 @@ export interface ProjectRequest {
 export interface Projects {
   projects: ProjectItem[];
   next_cursor: string | null;
+}
+
+export interface ReadRequest {
+  /** null: all of them. */
+  ids?: string[] | null;
 }
 
 export interface RecordDetail {
@@ -1385,6 +1448,9 @@ export const OPERATIONS = {
   run_project: ["POST", "/projects/{project_id}/run"],
   marks: ["POST", "/projects/{project_id}/marks"],
   history: ["GET", "/projects/{project_id}/history"],
+  notify_rules: ["GET", "/projects/{project_id}/notify"],
+  set_notify_rules: ["PUT", "/projects/{project_id}/notify"],
+  remove_notify_rules: ["DELETE", "/projects/{project_id}/notify"],
   capture: ["GET", "/captures/{capture_id}"],
   view: ["POST", "/captures/{capture_id}/view"],
   state: ["GET", "/captures/{capture_id}/state"],
@@ -1420,6 +1486,8 @@ export const OPERATIONS = {
   pause_job: ["POST", "/jobs/{job_id}/pause"],
   resume_job: ["POST", "/jobs/{job_id}/resume"],
   cancel_job: ["POST", "/jobs/{job_id}/cancel"],
+  notifications: ["GET", "/notifications"],
+  read_notifications: ["POST", "/notifications/read"],
   schedules: ["GET", "/schedules"],
   schedule: ["GET", "/schedules/{project_id}"],
   set_schedule: ["PUT", "/schedules/{project_id}"],
@@ -1459,6 +1527,12 @@ export interface Operations {
   marks: { path: { project_id: string }; query: undefined; body: MarksRequest; answer: Marks; };
   /** When an object of a project came, changed and went, and its versions (FR-VER-06). */
   history: { path: { project_id: string }; query: { kind?: string; native_id?: string }; body: undefined; answer: ObjectHistory; };
+  /** What a project tells. */
+  notify_rules: { path: { project_id: string }; query: undefined; body: undefined; answer: NotifyRules; };
+  /** Write the rules into the project (FR-PRJ-03). */
+  set_notify_rules: { path: { project_id: string }; query: undefined; body: NotifyRulesRequest; answer: NotifyRules; };
+  /** The project tells of everything when it has a schedule, else of nothing. */
+  remove_notify_rules: { path: { project_id: string }; query: undefined; body: undefined; answer: NotifyRules; };
   /** Where a capture came from, how complete it is and how to check and cite it. */
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
   /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). When somebody goes to another capture, what was open there opens here too (FR-VIEW-13). */
@@ -1529,6 +1603,10 @@ export interface Operations {
   resume_job: { path: { job_id: string }; query: undefined; body: ResumeRequest; answer: Started; };
   /** Stop a job for good. With ``discard`` its unfinished capture goes to the trash: the run of a running job moves it, and here it is done for a job that nobody runs. */
   cancel_job: { path: { job_id: string }; query: undefined; body: CancelRequest; answer: Started; };
+  /** What happened while nobody looked (FR-SCH-04). */
+  notifications: { path: undefined; query: { unread?: boolean; every?: boolean; project_id?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: Notifications; };
+  /** Mark notifications as read; the answer has no list, only how many are not read. */
+  read_notifications: { path: undefined; query: undefined; body: ReadRequest; answer: Notifications; };
   /** The projects that run by themselves (FR-SCH-01). */
   schedules: { path: undefined; query: undefined; body: undefined; answer: Schedules; };
   /** When a project runs by itself, if it does. */

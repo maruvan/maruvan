@@ -19,6 +19,7 @@ import {
   Title,
 } from "../components/basic.tsx";
 import { JobActions, JobState, Progress, Waiting } from "../components/jobs.tsx";
+import { ProjectRules } from "../components/notices.tsx";
 import { CaptureStatus } from "../components/projects.tsx";
 import { ProjectSchedule } from "../components/schedule.tsx";
 import { Opened, Versions } from "../components/versions.tsx";
@@ -181,6 +182,7 @@ function Head({ project }: { project: ProjectDetail }) {
         {facts.join(" · ")}
       </p>
       <ProjectSchedule key={project.project_id} id={project.project_id} changes={incremental} />
+      <ProjectRules key={`${project.project_id} rules`} id={project.project_id} />
       {action.isError && <Problem error={action.error} />}
       {job && (
         <section className="card" aria-label={t("jobs.progress")}>

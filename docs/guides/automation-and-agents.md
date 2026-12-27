@@ -251,6 +251,37 @@ projects. Example crontab line, every ten minutes:
 `maruvan schedule tick` runs what is due and ends; see the
 [reference](../reference/cli.md#maruvan-schedule-tick).
 
+### Learn about changes
+
+Since 0.5 Maruvan notes what the captures of a scheduled project found, and the runs that failed:
+
+```bash
+maruvan notifications list --unread
+```
+
+The same list is on the page **Monitoring** of the [interface](interface.md#see-what-happened). What a project
+tells is up to you. This one is silent about new pages, and tells when five or more are gone or when a
+text changed by a fifth of its words:
+
+```bash
+maruvan notifications rules example-org --new 0 --gone 5 --text 20%
+```
+
+- **Without rules** a project with a schedule tells of every change; other projects tell of nothing until you give
+  them rules.
+- **What counts as gone** is decided by the [history of the project](../reference/storage-and-environment.md#history-of-a-project):
+  a page that a capture could not reach is not gone.
+- **A failure** that lasts is one notification with the number of failed runs, not one for every night.
+
+Maruvan sends nothing by itself. To get the news by mail, let cron do it: it mails what a command prints. This
+line sends the unread ones every morning and marks them as read:
+
+```bash
+0 8 * * * /usr/local/bin/maruvan notifications list --unread --limit 500 --storage /srv/maruvan/storage && /usr/local/bin/maruvan notifications read --all --storage /srv/maruvan/storage
+```
+
+A script of your own takes the same from `maruvan notifications list --unread --json`.
+
 ### Run one project from cron
 
 Each run creates a new capture; captures are never overwritten. When you want your own script around

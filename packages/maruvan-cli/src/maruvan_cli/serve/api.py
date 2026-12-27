@@ -17,14 +17,17 @@ from maruvan_core import __version__
 from maruvan_core.catalog import (
     Catalog,
     capture_row_of,
+    count_unread,
     damaged_captures,
     events_after,
     find_listed,
     list_collections,
     open_job_of,
     page_jobs,
+    page_notifications,
     page_projects,
     project_captures,
+    read_notifications,
     request_cancel,
     request_pause,
     request_resume,
@@ -43,6 +46,7 @@ from maruvan_core.export import MANIFEST, capture_summary, personal_data_reasons
 from maruvan_core.languages import LANGUAGES, Language, locale_language
 from maruvan_core.limits import kind_of, limit_value, raise_limit
 from maruvan_core.location import StorageWatch
+from maruvan_core.notify import Rules, change_rules, stored_rules
 from maruvan_core.package import UNFINISHED
 from maruvan_core.plugin_api import localized
 from maruvan_core.project import ProjectFileError, load_project
@@ -113,6 +117,10 @@ from .models import (
     LanguageQuery,
     Marks,
     MarksRequest,
+    Notifications,
+    NotificationsQuery,
+    NotifyRules,
+    NotifyRulesRequest,
     ObjectHistory,
     ObjectQuery,
     PackageAbout,
@@ -137,6 +145,7 @@ from .models import (
     ProjectRequest,
     Projects,
     ProjectsQuery,
+    ReadRequest,
     RecordContentQuery,
     RecordDetail,
     RecordList,
@@ -727,6 +736,47 @@ class Api:
         self.reschedule()
         self.hub.emit("schedule.updated", {"project_id": project_id})
         return self.schedule(project_id)
+
+    # --- notifications ----------------------------------------------------------------------
+
+    def notifications(self, query: NotificationsQuery) -> Notifications:
+        """What happened while nobody looked (FR-SCH-04)."""
+        items, after = page_notifications(
+            self.catalog,
+            unread=query.unread,
+            every=query.every,
+            project_id=query.project_id,
+            limit=query.limit,
+            cursor=query.cursor,
+        )
+        return Notifications.model_validate(
+            {"notifications": items, "unread": count_unread(self.catalog), "next_cursor": after}
+        )
+
+    def read_notifications(self, body: ReadRequest) -> Notifications:
+        """Mark notifications as read; the answer has no list, only how many are not read."""
+        read_notifications(self.catalog, body.ids)
+        self.hub.look()
+        return Notifications(notifications=[], unread=count_unread(self.catalog), next_cursor=None)
+
+    def notify_rules(self, project_id: str) -> NotifyRules:
+        """What a project tells."""
+        rules, own = stored_rules(self._project(project_id)[1])
+        return NotifyRules(**rules.to_dict(), own=own)
+
+    def set_notify_rules(self, project_id: str, body: NotifyRulesRequest) -> NotifyRules:
+        """Write the rules into the project (FR-PRJ-03)."""
+        return self._ruled(project_id, Rules(**body.model_dump()))
+
+    def remove_notify_rules(self, project_id: str) -> NotifyRules:
+        """The project tells of everything when it has a schedule, else of nothing."""
+        return self._ruled(project_id, None)
+
+    def _ruled(self, project_id: str, rules: Rules | None) -> NotifyRules:
+        _, folder = self._project(project_id)
+        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        change_rules(folder, rules, strategies)
+        return self.notify_rules(project_id)
 
     # ------------------------------------------------------------------------------------
 

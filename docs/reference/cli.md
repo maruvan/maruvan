@@ -626,11 +626,104 @@ or the Task Scheduler, on a computer where [`maruvan worker`](#maruvan-worker) d
 |---|---|
 | `--workers N` | Projects run at the same time, from 1 to 64 (default 2), over all workers of the storage |
 | `--storage DIR` | Storage root |
-| `--json` | `exit_code`, `catalog` and `jobs`, the jobs that ended, as in `jobs list` |
+| `--json` | `exit_code`, `catalog`, `jobs`, the jobs that ended, as in `jobs list`, and `notifications`, what they told, as in [`notifications list`](#maruvan-notifications-list) |
+
+What the runs have to tell is printed on stderr, one line `notification: …` each.
 
 Call it as often as a run may be late. A call while another one still works does no harm. The jobs of
 `maruvan run --queue` stay in the queue. Exit code 0 when every run passed or nothing was due, that of
 the failed runs when they share one, otherwise 1; 130 when it was stopped.
+
+## maruvan notifications list
+
+What happened while nobody looked, the newest first. New in 0.5 (FR-SCH-04).
+
+```bash
+maruvan notifications list --unread
+```
+
+```text
+* 2027-01-15 03:04  default/example-org  12 new, 3 changed, 1 gone
+                    ntf_01JHJ0V3Q8M5N7P9R2S4T6V8WX
+                    maruvan captures diff example-org cap_01JHF7... cap_01JHJ0...
+* 2027-01-15 03:01  press/example-news  the run failed, 3 times since 2027-01-13: cannot reach https://news.example.org/
+                    ntf_01JHJ0PZ4K6M8N1P3R5S7T9V2W
+                    maruvan jobs show job_01JHJ0N...
+```
+
+A star marks what you have not read. The lines below an entry have its id and the command that shows more.
+There are three kinds of notifications:
+
+- **Changes:** a new capture found something new, changed or gone, as the [rules](#maruvan-notifications-rules)
+  of its project say.
+- **A scheduled run failed**, or stopped at a limit and waits for you. While you have not read it, the next
+  failures of the same project are counted in it.
+- **A damaged capture:** the [integrity check](#maruvan-verify) found damage that the check before did not.
+
+Notifications stay on this computer: Maruvan sends nothing by itself. See
+[Learn about changes](../guides/automation-and-agents.md#learn-about-changes) for how to get them by mail.
+
+| Option | Meaning |
+|---|---|
+| `--unread` | Only those that are not read |
+| `--all` | Also the captures that found a change which no rule names; not with `--unread` |
+| `--project NAME` | Only of this project |
+| `--limit N` | How many, from 1 to 500 (default 20) |
+| `--cursor CURSOR` | The next page: `next_cursor` of the page before |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `storage`, `unread` (how many are not read in the whole storage), `notifications` and `next_cursor` |
+
+In JSON every entry has `notification_id` (`null` for a capture that only `--all` shows), `kind` (`changes`,
+`failed` or `damaged`), `at`, `read`, `project_id`, `project`, `collection` and `title`. Changes have `capture_id`,
+`before` (the capture it was compared with), `changes` (the counts of
+[`captures diff`](#maruvan-captures-diff)) and, with a rule for texts, `counted`: how many of the changed objects count
+by it. A failure has `job_id`, `state` (`failed` or `awaiting_input`), `message`, `times` and `since`
+(the first one); damage has `capture_id` and `message`. Times are in UTC.
+
+## maruvan notifications read
+
+Mark notifications as read; they stay in the list. New in 0.5.
+
+```bash
+maruvan notifications read ntf_01JHJ0V3Q8M5N7P9R2S4T6V8WX
+maruvan notifications read --all
+```
+
+`--json` gives `read`, how many were not read before. Exit code 2 when there is no such notification. A job
+that you resume with [`maruvan jobs resume`](#maruvan-jobs-resume) marks its notification by itself.
+
+## maruvan notifications rules
+
+Show what a project tells you, or change it. New in 0.5 (FR-SCH-04).
+
+```bash
+maruvan notifications rules example-org
+maruvan notifications rules example-org --new 0 --gone 5 --text 20%
+```
+
+```text
+example-org tells: changed: any, gone from 5 on, a text only if 20% of its words changed, failed runs of the schedule
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | Project name |
+| `--new N` | Tell when a capture finds N new objects or more, those that came back included; `0`: never |
+| `--changed N` | N changed objects or more; `0`: never |
+| `--gone N` | N objects or more that are gone or missing; `0`: never |
+| `--text SHARE` | An object of which only the text changed counts as changed from this share of its words on, such as `20%`; `0`: any change |
+| `--failed` / `--no-failed` | Tell when a scheduled run fails (the default), or not |
+| `--default` | Take the rules out |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `exit_code`, `project`, `collection`, `rules` (`new`, `changed`, `gone`, `text`, `failed`) and `own`: whether the project file has them |
+
+One rule that fits is enough. Without rules, a project with a [schedule](#maruvan-schedule-list) tells of every
+change and every failed run, and a project without one tells of nothing.
+
+The command writes the [`notify`](project-file.md#notify) section of the project file in the storage and keeps
+its comments; what no option names stays as it is. If you keep the project file elsewhere, write the section
+there too: until then `maruvan run FILE` stops with exit code 6, because the two files differ. The rules count from the
+next capture.
 
 ## maruvan worker
 
@@ -648,7 +741,7 @@ maruvan worker --workers 4 --exit-when-idle
 | `--exit-when-idle` | Stop once nothing is left to take and nothing runs, for scripts and cron |
 | `--verify-every DAYS` | Check captures that were not checked for this many days (default 30); `0` turns the integrity checks off |
 | `--storage DIR` | Storage root |
-| `--json` | At the end: `exit_code`, `catalog`, `jobs`, the jobs that ended or went back to the queue, as in `jobs list`, and `integrity_checks`: per check `job_id`, `captures` (how many) and `damaged`, entries as in `maruvan verify --json` |
+| `--json` | At the end: `exit_code`, `catalog`, `jobs`, the jobs that ended or went back to the queue, as in `jobs list`, and `integrity_checks`: per check `job_id`, `captures` (how many) and `damaged`, entries as in `maruvan verify --json`; `notifications`, what the jobs told, as in [`notifications list`](#maruvan-notifications-list) (since 0.5) |
 
 The worker takes the jobs added by `maruvan run --queue`, the highest `--priority` first,
 then the oldest, and runs each as a `maruvan run` process of its own. The limit is common:
@@ -657,7 +750,8 @@ storage, the captures of [MCP servers](mcp.md#jobs) included, and a job waits wh
 job of its project runs. The jobs of an MCP server are its own: a worker never takes them. The runs get the
 environment of the worker: set the variables of `${VAR}` in the project files there.
 Their progress goes to the catalog; follow it with `maruvan jobs watch` or `maruvan jobs
-list`. On stderr the worker prints a line when a job starts and when it ends.
+list`. On stderr the worker prints a line when a job starts and when it ends, and since 0.5 a line
+`notification: …` for what a run has to tell.
 
 A project whose schedule is due becomes a job of the queue with a low priority, so what you queue goes
 first. Runs that were missed while the computer was off are made up for by one run. A project that
@@ -832,7 +926,7 @@ In JSON:
 not save the object again. They are `null` when there was no such version or nobody saved it. An object with
 both has `fields`: which of `title`, `text`, `content` (of a file) and `attachments` differ, and
 `attachments` with `added` and `removed`. With `--text` it has `places`: each is a list of runs with
-`op` (`same`, `removed`, `added`) and `text`.
+`op` (`same`, `removed`, `added`) and `text`; and `text_share`, the share of the words that differ, from 0 to 1.
 
 The exit code is 0 with and without differences, 2 when there are no two captures to compare, a
 capture belongs to another project or the cursor to another comparison, 5 when a named capture is damaged.

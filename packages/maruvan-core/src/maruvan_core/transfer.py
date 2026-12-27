@@ -7,7 +7,7 @@ other storage (AC-16). Captures are not copied. Project files hold no secrets (F
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -24,7 +24,7 @@ from .project import (
     parse_project_text,
     validate_project,
 )
-from .storage import DEFAULT_COLLECTION, RegisteredProject, Storage, read_id
+from .storage import DEFAULT_COLLECTION, RegisteredProject, Storage, read_id, write_text
 
 
 class InvalidProject(MaruvanError):
@@ -90,6 +90,27 @@ class ImportResult:
                 "directory": str(self.registered.directory),
             }
         return result
+
+
+def change_stored(
+    folder: Path,
+    edit: Callable[[str], str],
+    part: str,
+    strategies: Mapping[str, type[Strategy]] | None = None,
+) -> list[Problem]:
+    """Change the section ``part`` of the stored file of a project with ``edit``; returns the
+    warnings about it. :class:`InvalidProject` when the file is wrong then, and nothing is
+    written."""
+    path = folder / "project.yaml"
+    try:
+        text = edit(path.read_text(encoding="utf-8"))
+        problems = validate_project(parse_project_text(text), strategies)
+    except ProjectFileError as exc:
+        raise InvalidProject(exc.problems) from None
+    if any(p.severity == "error" for p in problems):
+        raise InvalidProject(problems)
+    write_text(path, text)
+    return [p for p in problems if p.path.startswith(part)]
 
 
 def export_project(storage: Storage, name: str, collection: str | None = None) -> ExportedProject:

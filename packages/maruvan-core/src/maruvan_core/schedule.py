@@ -21,7 +21,7 @@ from typing import Any
 
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from .project_edit import rewrite
+from .project_edit import need_format, put_section, rewrite
 
 FULL_AFTER = 30
 """Incremental captures in a row before a full one, when the project does not say it: a chain
@@ -313,30 +313,18 @@ def set_schedule(text: str, wanted: Mapping[str, Any] | None) -> str:
 
     def change(data: Any) -> None:
         if wanted is None:
-            data.pop("schedule", None)
+            put_section(data, "schedule", None)
             return
         section = dict(wanted)
         if not text.lstrip().startswith("{") and section.get("window"):
             # YAML 1.1, which other programs read, takes 22:00 for a number
             quoted = {k: DoubleQuotedScalarString(v) for k, v in section["window"].items()}
             section["window"] = quoted
-        current = data.get("schedule")
-        if not isinstance(current, dict):
-            current = data["schedule"] = {}
-        for key in [key for key in current if key not in section and not key.startswith("x-")]:
-            del current[key]
-        for key, value in section.items():
-            if current.get(key) != value:
-                current[key] = value
-        needs = "full_after" in section or str(section.get("every") or "").endswith("mo")
-        if needs and _version(data.get("maruvan")) < _version(FORMAT):
-            data["maruvan"] = FORMAT
+        put_section(data, "schedule", section)
+        if "full_after" in section or str(section.get("every") or "").endswith("mo"):
+            need_format(data, FORMAT)
 
     return rewrite(text, change)
-
-
-def _version(text: Any) -> tuple[int, ...]:
-    return tuple(int(part) for part in str(text).split("."))
 
 
 # --- moments ------------------------------------------------------------------------------

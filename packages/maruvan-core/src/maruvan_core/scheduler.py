@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from .catalog.db import Catalog, utc_now
+from .catalog.notifications import QUIET
 from .catalog.schedules import (
     NewJob,
     Progress,
@@ -43,17 +44,17 @@ from .catalog.schedules import (
 )
 from .chain import FULL, INCREMENTAL, chain_of
 from .export import capture_dirs
+from .notify import Rules
 from .plugin_api import Strategy
 from .project import (
     Problem,
     ProjectFileError,
     load_project,
-    parse_project_text,
     validate_project,
 )
 from .schedule import Every, Schedule, set_schedule
-from .storage import read_id, write_text
-from .transfer import InvalidProject
+from .storage import read_id
+from .transfer import change_stored
 
 PROJECT_FILE = "project.yaml"
 PAUSE_FILE = ".maruvan-schedule.json"
@@ -78,6 +79,8 @@ class Scheduled:
     schedule: Schedule | None
     """None when the file has a ``problem``: it does not run then."""
     problem: str | None = None
+    tells_failures: bool = True
+    """Whether a run that fails is told (``notify.failed``, FR-SCH-04)."""
 
     @property
     def name(self) -> str:
@@ -195,6 +198,8 @@ class Scheduler:
             mode = FULL
         if mode is not None:
             options["mode"] = mode
+        if not item.tells_failures:
+            options[QUIET] = True
         closes = item.schedule.closing(now, self.zone)
         return NewJob(item.name, item.collection, options, closes)
 
@@ -304,7 +309,10 @@ def read_schedule(path: Path) -> Scheduled | None:
     if errors:
         where = f"{errors[0].path}: " if errors[0].path else ""
         return Scheduled(project_id, folder, title, section, None, where + errors[0].message)
-    return Scheduled(project_id, folder, title, section, Schedule.read(section))
+    rules = Rules.of(project.data)
+    return Scheduled(
+        *(project_id, folder, title, section, Schedule.read(section)), tells_failures=rules.failed
+    )
 
 
 def change_schedule(
@@ -317,16 +325,7 @@ def change_schedule(
 
     What the storage knows of the user's own file does not change: when that one runs again and
     differs, the run stops with a conflict, as after an edit by hand (FR-PRJ-15)."""
-    path = folder / PROJECT_FILE
-    try:
-        text = set_schedule(path.read_text(encoding="utf-8"), section)
-        problems = validate_project(parse_project_text(text), strategies)
-    except ProjectFileError as exc:
-        raise InvalidProject(exc.problems) from None
-    if any(p.severity == "error" for p in problems):
-        raise InvalidProject(problems)
-    write_text(path, text)
-    return [p for p in problems if p.path.startswith("schedule")]
+    return change_stored(folder, lambda text: set_schedule(text, section), "schedule", strategies)
 
 
 # --- pausing ------------------------------------------------------------------------------

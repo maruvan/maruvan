@@ -7,7 +7,7 @@
   "required": ["maruvan", "kind", "name", "title", "description", "target"],
   "properties": {
     "maruvan": {
-      "description": "Version of the project file format. Minor versions only add optional fields: 1.1 adds target.path, 1.2 adds network.mask_headers, 1.3 adds schedule.full_after and schedule.every in months (1mo).",
+      "description": "Version of the project file format. Minor versions only add optional fields: 1.1 adds target.path, 1.2 adds network.mask_headers, 1.3 adds notify, schedule.full_after and schedule.every in months (1mo).",
       "type": "string",
       "pattern": "^1\\.[0-9]+$"
     },
@@ -47,6 +47,7 @@
     },
     "limits": { "$ref": "#/$defs/limits" },
     "schedule": { "$ref": "#/$defs/schedule" },
+    "notify": { "$ref": "#/$defs/notify" },
     "export": {
       "type": "array",
       "items": { "$ref": "#/$defs/exportTarget" }
@@ -225,6 +226,38 @@
         { "required": ["every"], "not": { "required": ["cron"] } },
         { "required": ["cron"], "not": { "required": ["every"] } }
       ],
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "notify": {
+      "description": "1.3. What a new capture has to find for a notification. A project with a schedule and without this section tells of everything; with it, only of what it names.",
+      "type": "object",
+      "properties": {
+        "new": {
+          "description": "At least this many objects that are new, or back.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "changed": {
+          "description": "At least this many changed objects.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "gone": {
+          "description": "At least this many objects that are gone, or not found.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "description": "With changed: an object of which only the text changed counts from this share of its words on, for example 20%.",
+          "type": "string",
+          "pattern": "^(100|[1-9][0-9]?)%$"
+        },
+        "failed": {
+          "description": "Whether a run by the schedule that fails, or stops at a limit, is told. True when it is not given.",
+          "type": "boolean"
+        }
+      },
       "patternProperties": { "^x-": true },
       "additionalProperties": false
     },

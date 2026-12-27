@@ -17,7 +17,7 @@ import math
 import os
 import platform
 from collections.abc import Awaitable, Callable, Collection, Mapping
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal
@@ -32,6 +32,7 @@ import maruvan_schemas
 from . import USER_AGENT, __version__
 from .catalog import Catalog, JobRecorder, enqueue, last_checks, record_changes, record_run
 from .catalog.jobs import CANCELLED_EXIT
+from .catalog.notifications import Found
 from .chain import (
     FULL,
     INCREMENTAL,
@@ -65,6 +66,7 @@ from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
 from .limits import apply_limits
 from .location import StorageWatch, require_storage
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
+from .notify import Rules, judge
 from .pacing import HostPacer, pacing_path
 from .package import RESUME_FILE, Artifact, PackageWriter, clear_leftovers, read_resume_state
 from .plugin_api import (
@@ -257,6 +259,7 @@ class _Job:
         self.root: Path | None = None
         self.storage: StorageWatch | None = None
         self.project_dir: Path | None = None
+        self.rules = Rules()
         self._stop_listening: Callable[[], None] | None = None
         self._job_id_before = request.events.job_id
 
@@ -265,7 +268,7 @@ class _Job:
         return None if self.recorder is None else self.recorder.job_id
 
     def start(self, root: Path, project_id: str, project_dir: Path, data: dict[str, Any]) -> None:
-        self.root, self.project_dir = root, project_dir
+        self.root, self.project_dir, self.rules = root, project_dir, Rules.of(data)
         self.storage = StorageWatch(root)
         try:
             self.catalog = Catalog.open(root)
@@ -367,7 +370,9 @@ class _Job:
                 )
 
         try:
-            changes, _ = record_changes(self.catalog, self.root, self.project_dir, progress=say)
+            changes, _ = record_changes(
+                self.catalog, self.root, self.project_dir, progress=say, judge=self._judge
+            )
         except KeyboardInterrupt:
             self._not_compared("stopped")
             return None
@@ -375,6 +380,17 @@ class _Job:
             self._not_compared(str(exc))
             return None
         return changes.get(result.manifest["capture_id"]) if len(changes) > 1 else None
+
+    def _judge(self, capture: str, before: str, counts: dict[str, int]) -> Found | None:
+        """What of a capture the rules of the project tell the user (FR-SCH-04)."""
+        assert self.root is not None and self.project_dir is not None
+        found = (Storage(self.root), self.project_dir, before, capture, counts)
+        try:
+            return judge(self.rules, *found)
+        except MaruvanError as exc:
+            # the texts could not be compared; what changed is known, so all of it counts
+            self.request.events.warning(f"{exc}; every change counts for the notification")
+            return judge(replace(self.rules, text=None), *found)
 
     def _not_compared(self, reason: str) -> None:
         self.request.events.warning(

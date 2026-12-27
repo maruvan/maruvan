@@ -37,7 +37,7 @@ from .ids import CAPTURE_ID, entity_id
 from .query import clean, entity_kinds
 from .recorded import place_of
 from .storage import Storage
-from .textdiff import compare_texts
+from .textdiff import difference
 
 DEFAULT_LIMIT = 100
 TITLE_CHARS = 200
@@ -409,15 +409,17 @@ def about_object(kind: str, native_id: str, version: Version | Elsewhere | None)
 def differences(
     before: Version, after: Version, attached: dict[str, list[dict[str, Any]]] | None, texts: bool
 ) -> dict[str, Any]:
-    """What a reader sees changed between two versions; ``texts`` adds the places."""
+    """What a reader sees changed between two versions; ``texts`` adds the places in the text and
+    which share of its words is not the same."""
     found: dict[str, Any] = {"fields": edited_fields(before.entity, after.entity)}
     if attached is not None:
         found["fields"].append("attachments")
         found["attachments"] = attached
     if texts and "text" in found["fields"]:
-        found["places"] = compare_texts(
+        found["places"], share = difference(
             *(str(version.entity.get("text") or "") for version in (before, after))
         )
+        found["text_share"] = round(share, 4)
     return found
 
 

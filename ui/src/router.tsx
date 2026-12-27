@@ -70,10 +70,12 @@ export function openRow(event: MouseEvent, index: number, href: string): void {
 
 export function Link({
   href,
+  onOpen,
   ...more
-}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; onOpen?: () => void }) {
   const follow = (event: MouseEvent) => {
     if (event.defaultPrevented || event.button !== 0) return;
+    onOpen?.();
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     navigate(href);

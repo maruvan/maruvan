@@ -53,6 +53,13 @@ from .library import (
     page_projects,
     project_captures,
 )
+from .notifications import (
+    count_unread,
+    notices_state,
+    notifications_of,
+    page_notifications,
+    read_notifications,
+)
 
 __all__ = [
     "CATALOG_FILE",
@@ -69,6 +76,7 @@ __all__ = [
     "changes_since",
     "claim",
     "compared_captures",
+    "count_unread",
     "damaged_captures",
     "delete_annotations",
     "enqueue",
@@ -87,11 +95,15 @@ __all__ = [
     "list_jobs",
     "move_targets",
     "note",
+    "notices_state",
+    "notifications_of",
     "open_job_of",
     "owner",
     "page_jobs",
+    "page_notifications",
     "page_projects",
     "project_captures",
+    "read_notifications",
     "rebuild",
     "rebuild_changes",
     "record_changes",
