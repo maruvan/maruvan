@@ -239,7 +239,8 @@ esac
 exit $code
 ```
 
-For [a website](websites.md#only-what-changed), [a wiki](wikis.md#only-what-changed) and a folder of
+For [a website](websites.md#only-what-changed),
+[a WordPress site](websites.md#save-only-what-changed-on-the-blog), [a wiki](wikis.md#only-what-changed) and a folder of
 [FTP, S3, Nextcloud, Yandex Disk or Google Drive](files-and-storage.md#only-what-changed),
 `maruvan run NAME --incremental` (since 0.5) downloads only what changed. Make a full capture from time
 to time, for example once a month: it stands on no other one.

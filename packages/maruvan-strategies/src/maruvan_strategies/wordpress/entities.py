@@ -12,6 +12,8 @@ again gives the same entities (FR-ENT-03). Each entity points to its JSONL line
   (:mod:`.content`). Fields of the platform go to ``extra`` (FR-ENT-06), except the API
   links and the fields WordPress gives only to editors, such as e-mail addresses and IP
   addresses of commenters: the capture keeps what the site shows to everyone.
+- An incremental capture leaves the entities that did not change to those before it
+  (:mod:`.unchanged`).
 """
 
 from __future__ import annotations
@@ -25,12 +27,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
 
+from maruvan_core.checked import CHECKED
 from maruvan_core.errors import MaruvanError
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import sha256_file
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 
 from .content import MediaIndex, media_path, plain, render
+from .unchanged import Key, NotedRecords, UnchangedRecords
 from .wparc import Site
 
 KINDS = ("account", "taxonomy", "media", "page", "post", "comment")
@@ -70,6 +74,10 @@ def _int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _taxonomy(item: dict[str, Any]) -> str:
+    return str(item.get("taxonomy") or "term")
+
+
 @dataclass(frozen=True)
 class SavedFile:
     path: str
@@ -87,7 +95,8 @@ class WordPressNormalizer:
     handles: ClassVar[frozenset[str]] = frozenset({"cms.wordpress.api"})
 
     def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
-        records = WordPressEntities(capture, Site.from_url(capture.url))
+        noted = NotedRecords(capture.data) if (capture.data / CHECKED).exists() else None
+        records = WordPressEntities(capture, Site.from_url(capture.url), noted)
         if not records.data_dir.is_dir():
             raise MaruvanError(f"{records.artifact_dir} is not in the package")
         yield from records.entities()
@@ -99,12 +108,16 @@ class WordPressEntities:
 
     capture: CaptureReader
     site: Site
+    unchanged: UnchangedRecords | None = None
+    """What an incremental capture leaves to those before it."""
     counts: dict[str, int] = field(default_factory=dict)
     skipped_lines: int = 0
     media: MediaIndex = field(default_factory=MediaIndex)
     _users: dict[int, str] = field(default_factory=dict)
     _ids: dict[str, set[int]] = field(default_factory=dict)
     _files: dict[int, SavedFile] = field(default_factory=dict)
+    _held: dict[int, str] = field(default_factory=dict)
+    """Media files that did not change and are in an earlier capture, by their paths there."""
 
     @property
     def artifact_dir(self) -> str:
@@ -122,18 +135,35 @@ class WordPressEntities:
     # -- first pass: what other records refer to --------------------------------------------
 
     def prepare(self) -> None:
-        """Users, ids of posts and pages, and the media saved in the package."""
+        """Users, ids of posts and pages, and the media saved in the package or before it."""
         for _, _, item in self._rows("account"):
             self._users.setdefault(_int(item.get("id")), str(item.get("name") or ""))
         for kind in ("post", "page", "media"):
             self._ids[kind] = {_int(item.get("id")) for _, _, item in self._rows(kind)}
+        self._held = self.unchanged_files()
         for _, _, item in self._rows("media"):
-            self._media_file(item)
+            held = self._held.get(_int(item["id"]))
+            if held is None:
+                self._media_file(item)
+            else:
+                self._index(item, held)
+
+    def unchanged_files(self) -> dict[int, str]:
+        """The media whose files are not to be downloaded, because an earlier capture has them,
+        with the paths of the files there."""
+        if self.unchanged is None:
+            return {}
+        found: dict[int, str | None] = {}
+        for _, _, item in self._rows("media"):
+            number = _int(item["id"])
+            if number not in found:  # the first record of a number counts, as in the entities
+                found[number] = self.unchanged.file(item, self._media("media", item))
+        return {number: path for number, path in found.items() if path is not None}
 
     def _media_file(self, item: dict[str, Any]) -> None:
         url = item.get("source_url")
         rel = media_path(url) if isinstance(url, str) else None
-        if rel is None or not isinstance(url, str):
+        if rel is None:
             return
         local = self.capture.data / rel
         if not local.is_file() or local.is_symlink():
@@ -141,6 +171,11 @@ class WordPressEntities:
         media_id = _int(item.get("id"))
         if media_id not in self._files:
             self._files[media_id] = SavedFile(rel, local.stat().st_size, sha256_file(local))
+        self._index(item, rel)
+
+    def _index(self, item: dict[str, Any], rel: str) -> None:
+        """The addresses that a text may show the file by."""
+        url = str(item["source_url"])
         self.media.add(url, rel)
         guid = rendered(item.get("guid"))
         if guid:
@@ -191,6 +226,10 @@ class WordPressEntities:
                         json.dumps(item, sort_keys=True, ensure_ascii=False).encode()
                     ).hexdigest(),
                 )
+                if self.unchanged is not None and self.unchanged.leaves(
+                    entity, self._parent(kind, item)
+                ):
+                    continue
                 self.counts[kind] = self.counts.get(kind, 0) + 1
                 yield entity
 
@@ -215,12 +254,22 @@ class WordPressEntities:
     def _id(self, kind: str, native_id: str) -> str:
         return self.capture.ids.of(kind, native_id)
 
-    def _post_ref(self, post_id: int) -> str | None:
-        """The entity of a post, a page or a media file by its WordPress id."""
-        for kind in ("post", "page", "media"):
-            if post_id in self._ids.get(kind, set()):
-                return self._id(kind, str(post_id))
+    def _parent(self, kind: str, item: dict[str, Any]) -> Key | None:
+        """What a record belongs to: a page or a category that it is under, the post of a comment
+        or of a medium."""
+        number = _int(item.get("post" if kind in ("media", "comment") else "parent"))
+        if not number or kind == "account":
+            return None
+        if kind == "taxonomy":
+            return kind, f"{_taxonomy(item)}:{number}"
+        for one in ("post", "page", "media"):
+            if number in self._ids.get(one, set()):
+                return one, str(number)
         return None
+
+    def _parent_id(self, kind: str, item: dict[str, Any]) -> str | None:
+        parent = self._parent(kind, item)
+        return self._id(*parent) if parent is not None else None
 
     def _author(self, user_id: int, name: str | None = None) -> dict[str, Any] | None:
         if user_id <= 0:
@@ -268,14 +317,13 @@ class WordPressEntities:
             entity["text"] = body.text or None
         created = utc(item.get("date_gmt"))
         edited = utc(item.get("modified_gmt"))
-        parent = _int(item.get("parent"))
         featured = _int(item.get("featured_media"))
         entity.update(
             title=plain(rendered(item.get("title"))) or None,
             author=self._author(_int(item.get("author"))),
             created_at=created,
             edited_at=edited if edited != created else None,
-            parent_id=self._post_ref(parent) if parent else None,
+            parent_id=self._parent_id(kind, item),
             attachments=(
                 [{"entity_id": self._id("media", str(featured)), "role": "featured_media"}]
                 if featured in self._ids.get("media", set())
@@ -299,7 +347,7 @@ class WordPressEntities:
         url = item.get("source_url")
         if isinstance(url, str):
             entity["url"] = url
-        saved = self._files.get(_int(item["id"]))
+        saved, held = self._files.get(_int(item["id"])), self._held.get(_int(item["id"]))
         mime = item.get("mime_type") if isinstance(item.get("mime_type"), str) else None
         if saved is not None:
             entity["file"] = {
@@ -308,9 +356,10 @@ class WordPressEntities:
                 "mime": mime or mimetypes.guess_type(saved.path)[0],
                 "sha256": saved.sha256,
             }
+        elif held is not None:
+            entity["file"] = {"path": f"data/{held}"}  # it is left to the capture that has it
         caption = plain(rendered(item.get("caption")))
         alt = str(item.get("alt_text") or "")
-        parent = _int(item.get("post"))
         created = utc(item.get("date_gmt"))
         edited = utc(item.get("modified_gmt"))
         entity.update(
@@ -319,7 +368,7 @@ class WordPressEntities:
             author=self._author(_int(item.get("author"))),
             created_at=created,
             edited_at=edited if edited != created else None,
-            parent_id=self._post_ref(parent) if parent else None,
+            parent_id=self._parent_id(kind, item),
             extra=self._extra(
                 item,
                 frozenset(
@@ -337,7 +386,6 @@ class WordPressEntities:
         body = render(
             rendered(item.get("content")), base=entity["url"] or self.root, media=self.media
         )
-        post = _int(item.get("post"))
         parent = _int(item.get("parent"))
         name = item.get("author_name") if isinstance(item.get("author_name"), str) else None
         entity.update(
@@ -345,7 +393,7 @@ class WordPressEntities:
             text=body.text or None,
             author=self._author(_int(item.get("author")), name or None),
             created_at=utc(item.get("date_gmt")),
-            parent_id=self._post_ref(post) if post else None,
+            parent_id=self._parent_id(kind, item),
             reply_to_id=self._id("comment", str(parent)) if parent else None,
             extra=self._extra(
                 item, frozenset({"id", "link", "content", "date", "date_gmt", "author_name"})
@@ -365,16 +413,13 @@ class WordPressEntities:
         return entity
 
     def _taxonomy(self, kind: str, item: dict[str, Any]) -> dict[str, Any]:
-        taxonomy = str(item.get("taxonomy") or "term")
-        native = f"{taxonomy}:{_int(item['id'])}"
-        entity = self._base(kind, native, item)
-        parent = _int(item.get("parent"))
+        entity = self._base(kind, f"{_taxonomy(item)}:{_int(item['id'])}", item)
         description = item.get("description")
         count = item.get("count")
         entity.update(
             title=plain(str(item.get("name") or "")) or None,
             text=plain(description) if isinstance(description, str) and description else None,
-            parent_id=self._id(kind, f"{taxonomy}:{parent}") if parent else None,
+            parent_id=self._parent_id(kind, item),
             metrics={"count": count} if isinstance(count, int) else {},
             extra=self._extra(item, frozenset({"id", "link", "name", "description", "count"})),
         )

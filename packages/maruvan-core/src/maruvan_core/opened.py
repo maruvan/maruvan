@@ -19,10 +19,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
-from .chain import chain_of, parent_folder, unchanged_kinds
-from .errors import UsageError
+from .chain import HELD, chain_of, parent_folder, unchanged_kinds, whole_entities
+from .errors import MaruvanError, UsageError
 from .export import MANIFEST
-from .history import storable
+from .history import DAMAGED, storable
 from .query import Query, parse_query
 from .rebuilt import entities_path, rebuilt_info
 from .search import matching_entities
@@ -114,6 +114,21 @@ class OpenedCapture(Tables):
     def close(self) -> None:
         super().close()
         self._tmp.cleanup()
+
+    def _entities(self) -> Iterator[Document]:
+        """What the viewer shows: the entities of the capture, and of an incremental one also
+        those that captures before it have (:func:`.chain.whole_entities`)."""
+        try:
+            yield from whole_entities(self.capture)
+        except (OSError, *DAMAGED) as exc:
+            raise MaruvanError(f"cannot read the entities of {self.capture.name}: {exc}") from None
+
+    def _root_of(self, entity: Document) -> Path | None:
+        """The capture that has the content of an entity; ``None`` when it is not here."""
+        held = entity.get(HELD)
+        if held is None:
+            return self.root
+        return Path(held["folder"]).resolve() if held["folder"] is not None else None
 
 
 class SearchedCapture(OpenedCapture):

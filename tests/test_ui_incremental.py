@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -15,8 +16,10 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from blog_fixture import Blog
 from browser_fixture import browser_available
-from folders_fixture import Ftp
+from folders_fixture import Ftp, Source
+from http_server import PNG_PIXEL
 from maruvan_cli.app import app
 from maruvan_cli.serve import Interface
 from maruvan_core.package import delete_tree
@@ -26,7 +29,7 @@ from test_ui_browser import AXE, axe, chromium  # noqa: F401
 from test_ui_diff import Show, show  # noqa: F401
 
 
-def run(source: Ftp) -> RunResult:
+def run(source: Source) -> RunResult:
     """In a thread of its own, because Playwright has the event loop of this one."""
     with ThreadPoolExecutor(1) as pool:
         return pool.submit(source.run).result()
@@ -133,6 +136,42 @@ def test_fr_ver_08_a_missing_capture_is_named_in_the_browser(folder: Ftp, show: 
     assert axe(screen) == []
     screen.get_by_role("tab", name="Details").click()
     expect(screen.locator(".details .note", has_text=first)).to_be_visible()
+
+
+@pytest.fixture
+def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Blog]:
+    """A WordPress site with a full capture and one that has only another post 2."""
+    source = Blog(tmp_path)
+    with source.serve(monkeypatch):
+        source.mode, source.options["download_media"] = "incremental", True
+        source.put("users/1", "media/21", "posts/1", "posts/2", "comments/31")
+        source.upload("media/21", PNG_PIXEL)
+        source.change("posts/1", featured_media=21)
+        assert run(source).exit_code == 0
+        source.put(*source.records, posts_2="Another title")
+        yield source
+
+
+@pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake wparc is a script")
+def test_fr_ver_08_posts_of_a_chain_in_the_browser(site: Blog, show: Show) -> None:
+    from playwright.sync_api import expect
+
+    first, path = site.capture_id, site.capture_dir
+    assert run(site).exit_code == 0
+    screen = show(site.storage, tab="view")
+    screen.get_by_role("link", name="Record posts/1").first.click()
+    expect(screen.locator(".document").first).to_contain_text("Record posts/1")
+    picture = screen.get_by_role("img", name="The picture of the post")
+    expect(picture).to_be_visible()
+    assert picture.evaluate("one => one.decode().then(() => one.naturalWidth)") > 0
+    expect(screen.locator(".note", has_text=first)).to_have_count(0)
+
+    delete_tree(path)
+    screen.reload()
+    expect(screen.locator(".note", has_text=first).first).to_contain_text("which has it")
+    expect(screen.get_by_text("The post has no text.")).to_have_count(0)
+    assert axe(screen) == []
 
 
 def test_the_manifest_says_the_same(folder: Ftp) -> None:

@@ -1202,6 +1202,7 @@ class PostDetail(PostEntry):
     edited_at: str | None
     nodes: list[FileNode]
     cut: bool = Field(description="Only the beginning of the text is here.")
+    away: str | None = Field(description="The capture that has the text, when it is not here.")
     inside: list[PostTitle] = Field(description="The pages right inside this one.")
     place: int = Field(description="In the list that the filter leaves.")
     previous: PostTitle | None
@@ -1218,6 +1219,7 @@ class PostComment(Document):
     depth: int
     answers: str | None = Field(description="Who wrote the comment that it answers.")
     nodes: list[FileNode]
+    away: str | None = Field(description="The capture that has the text, when it is not here.")
 
 
 class PostComments(Document):

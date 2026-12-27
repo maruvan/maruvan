@@ -206,6 +206,12 @@ and `parent_id` of its entity is the id that the page would have in this capture
 again and it was the same, the WARC record has the headers and `payload-stored-in`, the capture with the
 content.
 
+A WordPress site gives its lists as a whole every time, and `raw/wparc/` has them as they came, also the
+records that did not change. The entities and the media files of those are left out. A new post may name a
+picture that did not change by the id that the picture would have in this capture, and the address of the
+picture in `content_html` is the path that it has in the capture with it. The line `same` of a file has
+`author`, the number and the name, when the author is called otherwise than in the capture with the file.
+
 Maruvan reads the chain together: the viewers show everything that the source had, and say which files
 an earlier capture has. When a capture of the chain is not here, its files are listed without their
 content, and the rest works. No package is changed for this: when the capture comes back, its files are

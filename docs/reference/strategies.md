@@ -38,7 +38,7 @@ Requirements:
 | [`cloud.gdrive.public`](#cloudgdrivepublic) | Public Google Drive file or folder | `cloud.gdrive` | `incremental`, `resumable`, `warc_output` | — |
 | [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `incremental`, `resumable`, `warc_output` | — |
 | [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Public file or folder of Yandex Disk | `cloud.yandex_disk` | `incremental`, `resumable`, `warc_output` | `tool:ydiskarc` |
-| [`cms.wordpress.api`](#cmswordpressapi) | WordPress through the REST API | `website.wordpress` | `resumable` | `tool:wparc` |
+| [`cms.wordpress.api`](#cmswordpressapi) | WordPress through the REST API | `website.wordpress` | `incremental`, `resumable` | `tool:wparc` |
 | [`file.http`](#filehttp) | File by URL | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
@@ -177,7 +177,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `website.wordpress`
-- Capabilities: `resumable`
+- Capabilities: `incremental`, `resumable`
 - Requires: `tool:wparc`
 - Permissions: `credentials:app_password`, `credentials:client_cert`, `network`
 - Entities: `account`, `comment`, `media`, `page`, `post`, `taxonomy`; platform `wordpress`

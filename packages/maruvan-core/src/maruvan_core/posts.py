@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import parse_qsl, unquote, urlsplit
 
+from .chain import HELD
 from .document import MediumKind, Node, from_html, with_found
 from .export import MANIFEST
 from .files import file_name, folded, is_shown, natural, node_data
@@ -37,7 +38,6 @@ from .query import Query, places
 from .richtext import Block, Run, from_text
 from .richtext import from_html as blocks_from_html
 from .richtext import with_found as with_found_in_blocks
-from .search import readable_entities
 from .view import file_mime, packaged_file
 
 PostKind = Literal["post", "page"]
@@ -138,7 +138,7 @@ class Posts(SearchedCapture):
         self._file()
 
     def _rows(self) -> Iterator[tuple[Any, ...]]:
-        for seq, entity in enumerate(readable_entities(self.capture)):
+        for seq, entity in enumerate(self._entities()):
             kind, entity_id = str(entity.get("kind")), str(entity.get("id"))
             if kind in ("post", "page"):
                 self._add_post(seq, kind, entity)
@@ -410,6 +410,7 @@ class Posts(SearchedCapture):
                 "edited_at": date_text(entity.get("edited_at")),
                 "nodes": [node_data(node) for node in nodes],
                 "cut": len(html) > HTML_CHARS,
+                "away": _away(entity),
                 "path": self._path(parent),
                 "inside": [
                     {"id": row[0], "title": self._title(row[0])}
@@ -422,7 +423,7 @@ class Posts(SearchedCapture):
                 "entity": {
                     name: value
                     for name, value in entity.items()
-                    if name not in ("text", "content_html")
+                    if name not in ("text", "content_html", HELD)
                 },
             }
 
@@ -452,6 +453,7 @@ class Posts(SearchedCapture):
                         "depth": depth,
                         "answers": (above.get("author") or {}).get("name") if above else None,
                         "nodes": [node_data(node) for node in self._nodes(entity)],
+                        "away": _away(entity),
                     }
                 )
             return {"total": total, "offset": max(0, offset), "comments": comments}
@@ -582,7 +584,10 @@ class Posts(SearchedCapture):
     def _source(self, entity: Document | None) -> Path | None:
         if entity is None or entity.get("kind") != "media":
             return None
-        return packaged_file(self.root, str((entity.get("file") or {}).get("path") or ""))
+        root = self._root_of(entity)
+        if root is None:
+            return None
+        return packaged_file(root, str((entity.get("file") or {}).get("path") or ""))
 
     def _featured(self, entity: Document) -> str | None:
         """The picture that stands for a post."""
@@ -642,6 +647,12 @@ def _descending(kind: str, oldest: bool) -> bool:
 def _time(entity: Document) -> float:
     moment = moment_of(entity.get("created_at"))
     return moment.timestamp() if moment else NO_DATE
+
+
+def _away(entity: Document) -> str | None:
+    """The capture that has the text of an entity, when that one is not here."""
+    held = entity.get(HELD)
+    return str(held["capture_id"]) if held is not None and held["folder"] is None else None
 
 
 def _author(entity: Document) -> Document | None:

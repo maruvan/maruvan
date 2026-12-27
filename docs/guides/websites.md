@@ -635,6 +635,37 @@ answers without it and does not count it. These do not count as deleted:
 A post that was moved to the drafts or to the trash is gone for Maruvan, because a visitor
 cannot see it. So is an author whose last public post is deleted. When it is published again, it is back.
 
+### Save only what changed on the blog
+
+Since 0.5 a run can leave out the records and media files that did not change:
+
+```bash
+maruvan run NAME --incremental
+```
+
+In the interface it is the button **Save only what changed**. The run reads all lists of the site again, as
+a full capture does, because only a whole list tells what is not there any more; they stay in
+`raw/wparc/`. Two things are saved only when they are new or changed:
+
+- **Media files.** A file is not downloaded when the list says the same of it as when it was saved:
+  address, title and texts, dates, author, type, size in bytes and in pixels. The other fields do not count, because
+  plugins such as Yoast SEO change them in the records of all files with every update.
+- **Records**: posts, pages, comments, authors, categories and tags. A post is saved again when anything
+  that you can read in it is different, also the name of its author.
+
+`unchanged` in `coverage.media` of the manifest says how many files were not downloaded. The viewers and the
+HTML view show the whole blog, with the pictures from the captures that have them.
+
+- A file that was put at the same address without a change of its record is not noticed. A full capture
+  finds it, so make one from time to time.
+- A file that the site did not give is asked for again in every capture.
+- With another login the capture is full: another reader may see other records.
+
+An incremental capture needs the captures before it, back to the last full one. `maruvan captures delete`
+does not delete those without it. See
+[incremental captures](../concepts/capture-package.md#incremental-captures) and
+[when a run makes a full capture](../reference/cli.md#only-what-changed).
+
 ## Related
 
 - [Logins and client certificates](logins-and-certificates.md)

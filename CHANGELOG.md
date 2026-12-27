@@ -34,10 +34,11 @@ with one version.
 - **The same page in another capture** (FR-VIEW-13): choose another capture, and the message, file, post or
   page of the website that was open opens in it.
 - **Captures of only what changed** (FR-VER-02, FR-VER-08): `maruvan run NAME --incremental` does not download
-  again what an earlier capture has, for websites (`web.site.http`), wikis (`wiki.*`), FTP, S3, Nextcloud,
-  Yandex Disk and Google Drive (with an API key). A website is asked for each page with the version of the
+  again what an earlier capture has, for websites (`web.site.http`), WordPress (`cms.wordpress.api`), wikis
+  (`wiki.*`), FTP, S3, Nextcloud, Yandex Disk and Google Drive (with an API key). A website is asked for each page with the version of the
   earlier capture, and a page that it answers with 304 is not sent. A wiki is asked only for the version of
-  each page; a page that changed is saved with its whole history. The new capture names the one before it, and the viewers,
+  each page; a page that changed is saved with its whole history. The lists of a WordPress site are read
+  whole, and only the media files that are new or changed are downloaded. The new capture names the one before it, and the viewers,
   the history, the comparison, the HTML view and the WACZ of a website show everything, from the capture that
   has it. The run makes a full capture, and says why, when there is
   nothing whole to go on from. In the interface it is the button **Save only what changed**, in the MCP server

@@ -106,6 +106,9 @@ Things to know:
   `coverage`. Exit code 3 means some routes failed or media files were not saved.
 - Closed data with the user's own account needs a WordPress application password: see
   [credentials.md](credentials.md).
+- To update a saved site, `maruvan run NAME --incremental` reads all lists again, but downloads only
+  media files that are new or changed. `unchanged` in `coverage.media` counts the others; do not
+  report them as missing. The capture needs the ones before it.
 
 ## Scope and size
 

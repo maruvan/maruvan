@@ -19,6 +19,15 @@
     "size": { "type": ["integer", "null"], "minimum": 0, "description": "Of a file that is the same: its size in bytes." },
     "created_at": { "type": ["string", "null"], "description": "Of an object that is the same: what the source says now. The date of a file can be another one although its content did not change." },
     "edited_at": { "type": ["string", "null"], "description": "As created_at." },
+    "author": {
+      "type": "object",
+      "description": "Of a media file that is the same: who its author is now, when the earlier capture has another name or does not have the author. All fields null: the source names none any more.",
+      "properties": {
+        "native_id": { "type": ["string", "null"] },
+        "name": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
     "reason": { "type": "string", "description": "Why a present object was not saved, such as max_file_bytes, or what the source answered." },
     "parent": {
       "type": "object",

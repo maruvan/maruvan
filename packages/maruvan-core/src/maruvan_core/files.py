@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import IO, Any, Literal, NamedTuple
 from urllib.parse import unquote, unquote_to_bytes, urlsplit
 
-from .chain import HELD, whole_entities
+from .chain import HELD
 from .document import MediumKind, Node, from_markdown
 from .encoding import decode, text_encoding
 from .errors import MaruvanError, UsageError
@@ -44,7 +44,6 @@ from .file_types import (
     name_of,
     type_of,
 )
-from .history import DAMAGED
 from .opened import (
     CaptureClosed,
     Document,
@@ -165,22 +164,10 @@ class Files(OpenedCapture):
         """Whether the address of a file says which folder it is in."""
         return has_documents(capture)
 
-    def _entities(self) -> Iterator[Document]:
-        """What the tree is made of."""
-        try:
-            yield from whole_entities(self.capture)
-        except (OSError, *DAMAGED) as exc:
-            raise MaruvanError(f"cannot read the entities of {self.capture.name}: {exc}") from None
-
     def _source(self, entity: Document) -> Source | None:
         """The saved file of an entity, or the place of its content in a WARC file."""
-        place, held = place_of(entity), entity.get(HELD)
-        root = self.root
-        if held is not None:
-            if held["folder"] is None:
-                return None
-            root = Path(held["folder"]).resolve()
-        if place is None or not is_there(root, place):
+        place, root = place_of(entity), self._root_of(entity)
+        if place is None or root is None or not is_there(root, place):
             return None
         return root / place.path if place.record is None else Recorded(root, place)
 

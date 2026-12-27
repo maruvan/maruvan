@@ -494,6 +494,7 @@ function OnePost({ post, comment }: { post: PostDetail; comment: number | null }
       <Versions key={post.id} objects={post.objects} always />
       {post.protected && <p className="note">{t("posts.protected_text")}</p>}
       {post.cut && <p className="note">{t("posts.cut")}</p>}
+      {post.away && <p className="note">{t("posts.away", { capture: post.away })}</p>}
       {post.picture && (
         <Link href={hrefOf(capture, post.picture.id)}>
           <img className="featured" src={post.picture.url} alt={t("posts.picture")} />
@@ -502,7 +503,7 @@ function OnePost({ post, comment }: { post: PostDetail; comment: number | null }
       {post.nodes.length > 0 ? (
         <SavedDocument nodes={post.nodes} link={link} under={1} />
       ) : (
-        !post.protected && <p className="muted">{t("posts.empty")}</p>
+        !post.protected && !post.away && <p className="muted">{t("posts.empty")}</p>
       )}
       {post.inside.length > 0 && (
         <section>
@@ -600,6 +601,7 @@ function OneComment({ comment, target }: { comment: PostComment; target: boolean
           <span>{t("posts.answers", { name: comment.answers ?? t("posts.nameless") })}</span>
         )}
       </p>
+      {comment.away && <p className="note">{t("posts.away", { capture: comment.away })}</p>}
       <SavedDocument nodes={comment.nodes} link={link} />
       <Versions objects={comment.objects} />
     </li>

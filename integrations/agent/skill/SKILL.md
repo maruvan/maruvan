@@ -197,7 +197,7 @@ export its capture with `--format jsonl` and find the line with its `entity_id`.
 search updates the index by itself; only when results look wrong after captures were
 changed by hand, rebuild it with `maruvan reindex --json`.
 
-**Save again.** Run the same project. For websites, wikis and folders of FTP, S3, Nextcloud, Yandex Disk and
+**Save again.** Run the same project. For websites, WordPress, wikis and folders of FTP, S3, Nextcloud, Yandex Disk and
 Google Drive (strategies with the capability `incremental` in `describe`), `--incremental` downloads only
 what is new or changed; offer it when the user updates a large site, wiki or folder. That capture needs the ones
 before it:

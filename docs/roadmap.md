@@ -235,8 +235,8 @@ Released as 0.4.0 on 2026-12-25; 0.4.1 of the same day has only fixes.
 ## 0.5 — monitoring
 
 - **Schedules**, comparison of captures, tracking of deletions.
-- **Incremental captures**: websites, wikis, files and folders are done (`maruvan run --incremental`);
-  WordPress follows.
+- **Incremental captures** of websites, WordPress, wikis, files and folders (`maruvan run --incremental`):
+  done.
 - Deduplication across captures, project templates.
 - Settings of a project in the interface: a form and the text of `project.yaml`.
 

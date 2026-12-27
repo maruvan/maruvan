@@ -682,6 +682,7 @@
     "neighbors": "Aller à un autre article",
     "picture": "L’image de l’article",
     "empty": "L’article n’a pas de texte.",
+    "away": "Le texte n’a pas changé depuis la capture {{capture}}, qui le contient et qui n’est pas ici. Restaurez ou importez cette capture pour lire le texte.",
     "cut": "L’article est très long : seul son début est affiché. La capture le contient en entier.",
     "inside": "Pages sous celle-ci",
     "earlier_one": "Afficher les commentaires précédents : {{count, number}}",
