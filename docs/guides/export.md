@@ -67,9 +67,10 @@ The target is one of:
 points at another storage. Interrupted captures cannot be exported until they finish.
 
 An [incremental capture](../concepts/capture-package.md#incremental-captures) (since 0.5) has only what
-changed. As WACZ, BagIt, JSONL or CSV it is exported as it is, with a warning that names the captures that
-have the rest. The HTML view is whole: it takes the files that did not change from those captures, and
-warns only when one of them is not in the storage.
+changed. As BagIt, JSONL or CSV it is exported as it is, with a warning that names the captures that have
+the rest. The WACZ and the HTML view are whole: they take what did not change from those captures, and warn
+only when one of them is not in the storage. A page that did not change has the date of the capture that
+saved it.
 
 ## Choose the file
 

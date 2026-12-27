@@ -25,7 +25,9 @@ from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.previous import Previous
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.web import WebIndex, index_entry
+from maruvan_core.webchain import earlier_line, whole_index
 from maruvan_strategies import site_absent as absent
+from maruvan_strategies import site_unchanged
 from maruvan_strategies.web_site_http import Crawl, Frontier, WebSiteHttpOptions
 
 SITE = "http://site.test"
@@ -164,6 +166,58 @@ def test_nfr_perf_06_the_pages_of_earlier_captures_are_on_the_disk(tmp_path: Pat
     assert frontier.queued() == count // 2 + 1
     assert sum(line["state"] == "gone" for line in absent.saved_lines(path)) == count // 2
     frontier.close()
+
+
+def test_nfr_perf_06_what_did_not_change_is_on_the_disk(tmp_path: Path) -> None:
+    """FR-VER-02, FR-VER-08: the entities of an earlier capture go into the queue without their
+    texts, and the index of a chain is joined line by line."""
+    count, ids = 4000, [f"cap_01MAVKHWPJVWHCGTQJ210A9SA{letter}" for letter in "ZY"]
+    webs = [tmp_path / f"captures/20260101T000000Z-{one}/data/web" for one in ids]
+    for web, capture in zip(webs, ids, strict=True):
+        (web / "archive").mkdir(parents=True)
+        (web / "archive/a.warc.gz").write_bytes(b"")
+        mode = "full" if web == webs[0] else "incremental"
+        parent = None if web == webs[0] else ids[0]
+        about = {"capture_id": capture, "mode": mode, "parent_capture_id": parent}
+        (web.parent.parent / "maruvan.json").write_text(json.dumps(about), encoding="utf-8")
+
+    def lines(earlier: bool) -> Iterator[tuple[str, str, dict[str, Any]]]:
+        for n in range(count):
+            key, ts, data = index_entry(
+                url=f"{SITE}/article/{n:05d}/",
+                warc_date="2026-01-01T00:00:00Z",
+                mime="text/html",
+                status=200,
+                digest="sha1:X",
+                length="9",
+                offset=str(n),
+                filename="a.warc.gz",
+            )
+            told = {"earlier": earlier_line(ids[0], [{"timestamp": ts, **data}])}
+            yield key, ts, data | (told if earlier else {})
+
+    for web, earlier in zip(webs, (False, True), strict=True):
+        WebIndex(web).write(title="", main_page=f"{SITE}/", entries=lines(earlier), pages=[])
+
+    def join() -> None:
+        whole = whole_index(webs[1])
+        assert whole is not None
+        with whole:
+            assert whole.write_repeats(lambda _: pytest.fail("nothing repeats")) == {}
+            assert sum('"2-a.warc.gz"' in line for line in whole.lines()) == count
+
+    assert peak_of(join) < MB
+
+    class Before(Previous):
+        def saved(self, kinds: Any) -> Iterator[tuple[str, dict[str, Any], Any]]:
+            for n in range(count):
+                url = f"{SITE}/article/{n:05d}/"
+                yield ids[0], {"kind": "page", "native_id": url, "text": TEXT + str(n)}, None
+
+    crawl, path = offline(tmp_path)
+    Frontier(path).close()
+    crawl.ctx.previous = Before()
+    assert peak_of(lambda: site_unchanged.load(path, crawl.ctx, None)) < MB
 
 
 def test_nfr_perf_06_a_long_list_of_start_urls_is_not_kept(tmp_path: Path) -> None:

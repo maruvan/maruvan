@@ -47,7 +47,7 @@ Requirements:
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram with an account (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram channel without an account (web preview) | `telegram.channel` | `resumable`, `warc_output` | — |
 | [`web.page.browser`](#webpagebrowser) | Web page (browser recording) | `web.page` | `needs_browser`, `warc_output` | `browser` |
-| [`web.site.http`](#websitehttp) | Website copy (HTTP crawl) | `web.page`, `website` | `resumable`, `warc_output` | — |
+| [`web.site.http`](#websitehttp) | Website copy (HTTP crawl) | `web.page`, `website` | `incremental`, `resumable`, `warc_output` | — |
 | [`wiki.confluence.api`](#wikiconfluenceapi) | Confluence public spaces (API) | `website.confluence` | `resumable`, `warc_output` | — |
 | [`wiki.dokuwiki.api`](#wikidokuwikiapi) | DokuWiki wiki (source export) | `website.dokuwiki` | `resumable`, `warc_output` | — |
 | [`wiki.mediawiki.api`](#wikimediawikiapi) | MediaWiki wiki (API) | `website.mediawiki` | `resumable`, `warc_output` | — |
@@ -472,7 +472,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `web.page`, `website`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Options an interrupted capture can be resumed with a new value of: `concurrency`, `max_bytes`, `max_duration`, `max_query_variants`
 - Entities: `file`, `page`; platform none (open web)

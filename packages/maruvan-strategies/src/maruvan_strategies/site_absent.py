@@ -29,6 +29,7 @@ from maruvan_core.previous import Previous
 from maruvan_core.warc import MASK
 
 from .filetypes import HTML_TYPES
+from .site_unchanged import NOT_MODIFIED, OPENED, lines
 
 EARLIER = "earlier_capture"
 """``via`` of an address that no page of the site links to: an earlier capture had it."""
@@ -105,7 +106,7 @@ def opens_elsewhere(db: sqlite3.Connection, url: str) -> bool:
         for name in (host, other)
     ]
     found = db.execute(
-        "SELECT 1 FROM results WHERE url IN (?, ?, ?) AND status BETWEEN 200 AND 299 LIMIT 1",
+        f"SELECT 1 FROM results WHERE url IN (?, ?, ?) AND {OPENED} LIMIT 1",
         twins[1:],
     )
     return found.fetchone() is not None
@@ -130,38 +131,43 @@ def settle(db: sqlite3.Connection, before: int, trusted: Mapping[str, bool]) -> 
     db.execute("DELETE FROM checked")
     whole, last = True, 0
     while rows := db.execute(
-        "SELECT k.id, k.kind, k.url, url_host(k.url), r.id, r.kind, r.status, r.mime,"
+        "SELECT k.id, k.kind, k.url, url_host(k.url), r.id, r.kind,"
+        # what did not change opened, although its content was not sent
+        f" CASE WHEN r.status = {NOT_MODIFIED} AND r.record_type = 'revisit' THEN 200"
+        " ELSE r.status END, r.mime,"
         " r.truncated, u.state,"
         " EXISTS (SELECT 1 FROM documents d WHERE d.url = k.url)"
         f" {_ANSWERS} WHERE k.id > ? ORDER BY k.id LIMIT ?",
         (last, BATCH),
     ).fetchall():
-        lines = []
+        found = []
         for number, kind, url, host, answer, asked_as, status, mime, cut, state, saved in rows:
             last = int(number)
             html = status == 200 and mime in HTML_TYPES
             if saved if kind == "file" else html and asked_as == "page" and state == "done":
                 continue
             if opens_elsewhere(db, url):
-                lines.append((kind, url, PRESENT, "saved_elsewhere"))
+                found.append((kind, url, PRESENT, "saved_elsewhere"))
             elif status in NOT_THERE and answer > before and trusted.get(host):
-                lines.append((kind, url, GONE, f"status:{status}"))
+                found.append((kind, url, GONE, f"status:{status}"))
             elif kind == "page" and html and asked_as == "requisite":
-                lines.append((kind, url, PRESENT, "requisite"))  # saved as a frame of a page
+                found.append((kind, url, PRESENT, "requisite"))  # saved as a frame of a page
             elif kind == "file" and status == 200 and cut:
                 why = "stream_limit" if cut == "time" else "max_file_bytes"
-                lines.append((kind, url, PRESENT, why))
+                found.append((kind, url, PRESENT, why))
             else:
                 whole = False
-        db.executemany("INSERT INTO checked (kind, url, state, reason) VALUES (?, ?, ?, ?)", lines)
+        db.executemany("INSERT INTO checked (kind, url, state, reason) VALUES (?, ?, ?, ?)", found)
     return whole
 
 
 def saved_lines(path: Path) -> Iterator[dict[str, Any]]:
-    """The lines of a finished crawl for ``checked.jsonl.gz``, one by one."""
+    """The lines of a finished crawl for ``checked.jsonl.gz``, one by one: what the site says of
+    the known addresses that the capture does not have, and what did not change."""
     with closing(sqlite3.connect(path)) as db:
         for kind, url, state, reason in db.execute("SELECT * FROM checked ORDER BY rowid"):
             yield {"kind": kind, "native_id": url, "state": state, "reason": reason}
+        yield from lines(db)
 
 
 __all__ = [

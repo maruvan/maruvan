@@ -186,13 +186,27 @@ package of its own with its own checksums, and it has:
 {"kind": "file", "native_id": "ftp://ftp.example.org/pub/a.txt", "state": "same", "capture": "cap_01JDX0A1B2C3D4E5F6G7H8J9KM", "title": "a.txt", "size": 5}
 ```
 
+A website has an answer of the site for every address, also for one that did not change. Its WARC record
+is a *revisit*: it has the headers of the answer and names the earlier record, whose content it does not
+repeat. The profile is `server-not-modified` when the site answered 304, and `identical-payload-digest`
+when it sent the same content again. The line of `web/indexes/index.cdxj` says where the content is, so
+pictures and styles, which have no line `same`, are found too:
+
+```json
+{"url": "https://example.org/logo.png", "mime": "warc/revisit", "status": "304", "earlier": {"capture_id": "cap_01JDX0A1B2C3D4E5F6G7H8J9KM", "records": [{"timestamp": "20261201090000", "url": "https://example.org/logo.png", "mime": "image/png", "status": "200", "digest": "sha1:…", "length": "4120", "offset": "81920", "filename": "….warc.gz"}]}}
+```
+
+`records` are lines of the index of that capture. There are two when the record of the address only repeats
+another one there; the second has the content.
+
 Maruvan reads the chain together: the viewers show everything that the source had, and say which files
 an earlier capture has. When a capture of the chain is not here, its files are listed without their
 content, and the rest works. No package is changed for this: when the capture comes back, its files are
 there again.
 
 A full capture never needs another one. Export the whole chain, not only its last capture, when you give
-an incremental capture to somebody: `maruvan export` names the others.
+an incremental capture to somebody: `maruvan export` names the others. The HTML view and the WACZ need no
+chain: they take what is missing from it.
 
 ## Schemas of the data
 

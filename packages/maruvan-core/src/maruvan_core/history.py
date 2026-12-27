@@ -64,7 +64,7 @@ from .storage import read_id
 from .wal import use_wal
 
 HISTORY_DIR = "history"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 """Format of the file and of the rules: a file of another version is built again."""
 BUSY_TIMEOUT = 60.0
 """Seconds to wait for another process that adds captures to the same history."""
@@ -679,6 +679,16 @@ class History:
                     break
             for row in wanted.values():
                 db.execute("UPDATE same SET held = NULL WHERE object = ?", (row[0],))
+        # an object that was gone returned with this version: the event has it, as when the
+        # capture had saved it
+        db.execute(
+            "UPDATE now SET held = coalesce(e.held, e.capture), revision = e.revision, "
+            "entity_id = e.entity_id "
+            f"FROM (SELECT s.object, {then} AS made FROM same s WHERE s.held IS NOT NULL) s "
+            "JOIN events e ON e.object = s.object AND e.capture = s.made "
+            f"JOIN objects o ON o.id = s.object AND o.state = {AWAY} "
+            "WHERE now.object = s.object AND now.entity_id IS NULL"
+        )
         db.execute(
             "UPDATE now SET away = s.holder FROM same s "
             "WHERE s.object = now.object AND s.held IS NULL"

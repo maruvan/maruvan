@@ -104,9 +104,21 @@ def saved_at(path: Path, offset: int, tmp: Path) -> Saved | None:
     return saved
 
 
-def head_at(path: Path, offset: int) -> Captured | None:
-    """The response or revisit record that starts at ``offset``, without its body: only the
-    beginning of the record is read, so the size and the digests are not set."""
+@dataclass(frozen=True)
+class Head:
+    """A response or revisit record without its body."""
+
+    captured: Captured
+    """The size and the digests are not set."""
+    record_id: str
+    date: str
+    """``WARC-Date``."""
+    refers_to: str
+    """For a revisit record, the URL of the response that has the body."""
+
+
+def read_head(path: Path, offset: int) -> Head | None:
+    """The response or revisit record that starts at ``offset``: only its beginning is read."""
     with path.open("rb") as fh:
         fh.seek(offset)
         try:
@@ -115,7 +127,19 @@ def head_at(path: Path, offset: int) -> Captured | None:
             return None
         if record is None or record.rec_type not in HTTP_RECORDS or record.http_headers is None:
             return None
-        return _captured(record, path.parent, lambda *_: False)
+        headers = record.rec_headers
+        return Head(
+            _captured(record, path.parent, lambda *_: False),
+            str(headers.get_header("WARC-Record-ID") or ""),
+            str(headers.get_header("WARC-Date") or ""),
+            header_address(headers.get_header("WARC-Refers-To-Target-URI")),
+        )
+
+
+def head_at(path: Path, offset: int) -> Captured | None:
+    """The response of :func:`read_head`."""
+    head = read_head(path, offset)
+    return head.captured if head is not None else None
 
 
 def warc_capture_id(path: Path) -> str | None:
@@ -201,4 +225,13 @@ def _is_part_of(fields: bytes) -> str | None:
     return None
 
 
-__all__ = ["BodyFilter", "Saved", "head_at", "saved_at", "saved_responses", "warc_capture_id"]
+__all__ = [
+    "BodyFilter",
+    "Head",
+    "Saved",
+    "head_at",
+    "read_head",
+    "saved_at",
+    "saved_responses",
+    "warc_capture_id",
+]

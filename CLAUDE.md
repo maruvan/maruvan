@@ -121,8 +121,17 @@ not build one of a later release, and do not start GUI work, unless asked.
   `ctx.previous.chain` for a strategy with the capability `incremental` and no option of that name
   (`saves_changes_only`); a resumed capture keeps its mode. The five folder strategies compare the *mark* of a
   file (`listed_mark` and `saved_mark` of their `entities.py`) through `unchanged.py`; no mark, no line. The
-  catalog has the mode in `captures.mode` (migration 0007). Tests in `tests/test_incremental.py` (AC-25: a
-  chain against full captures of the same random history) and `tests/test_ui_incremental.py`.
+  catalog has the mode in `captures.mode` (migration 0007). `web.site.http` has no list to compare: `Crawl._ask`
+  names the version of the earlier capture in its request (`site_unchanged.py`: `EarlierSite.find` looks it up in
+  the indexes of the chain, `restore` gives the content behind a 304 or `None`, and then the page is asked for
+  whole), and the answer is an `Unchanged`, whose `came` is what the site sent. It becomes a revisit record, a
+  line of the index with `earlier`, and for a page or a document a line `same`. `webchain.py` has the format of
+  `earlier` and `WholeIndex`, the index of a chain for a player: `VirtualWacz` and `write_wacz` use it. wabac.js
+  takes the parts of a page at the time of its record, so an address has one version there: what repeats an
+  original that changed gets a record of its own (`write_repeats`), and what is missing is left out. Tests in
+  `tests/test_incremental.py` (AC-25: a chain against full captures of the same random history),
+  `tests/test_incremental_websites.py` (the same for a site, with what a player finds, and a real browser), both
+  with `tests/chain_fixture.py`, and `tests/test_ui_incremental.py`.
   `compare.py` is `maruvan captures diff` (FR-DIFF-01…03, AC-27), for the interface too: which objects
   differ says `History.between` (the states at two captures, never the entities of two packages;
   `_difference` has the rules), their versions are read from the packages. The `revision` of an event has the

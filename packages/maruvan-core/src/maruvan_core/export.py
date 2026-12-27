@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import csv
 import gzip
+import hashlib
 import json
 import os
 import shutil
+import time
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -250,10 +252,46 @@ def has_web(capture: Path) -> bool:
 
 def write_wacz(capture: Path, file: IO[bytes]) -> None:
     """Write the WACZ to a file or to a stream that cannot seek, such as a socket. WARC files
-    and indexes are stored uncompressed."""
+    and indexes are stored uncompressed.
+
+    That of an incremental capture has everything that the site had at its time: the records of
+    what did not change are copied from the captures that have them (FR-VER-08)."""
+    from .wacz import DATAPACKAGE, DIGEST, INDEX, described  # they need the chain, as above
+    from .webchain import whole_index
+
     web = capture / "data" / "web"
     files = sorted(p for p in web.rglob("*") if p.is_file() and not is_companion(p))
+    whole = whole_index(web)
     with zipfile.ZipFile(file, "w") as archive:
+        if whole is not None:
+            files = [
+                path
+                for path in files
+                if path.relative_to(web).as_posix() not in (DATAPACKAGE, DIGEST, INDEX)
+            ]
+
+            def create(name: str) -> IO[bytes]:
+                return archive.open(
+                    zipfile.ZipInfo(name, time.localtime()[:6]), "w", force_zip64=True
+                )
+
+            with whole:
+
+                def add(name: str) -> IO[bytes]:
+                    return create(f"archive/{name}")
+
+                added = whole.write_repeats(add) | whole.copy_records(add)
+                sums = {f"archive/{name}": told for name, told in added.items()}
+                digest, size = hashlib.sha256(), 0
+                with create(INDEX) as out:
+                    for line in whole.lines():
+                        data = line.encode()
+                        out.write(data)
+                        digest.update(data)
+                        size += len(data)
+                sums[INDEX] = digest.hexdigest(), size
+            for name, text in described(web / DATAPACKAGE, sums).items():
+                archive.writestr(name, text, zipfile.ZIP_DEFLATED)
         for path in files:
             name = path.relative_to(web).as_posix()
             method = (
@@ -376,11 +414,13 @@ def credentials_used(capture: Path) -> bool:
 
 def export_warnings(capture: Path, fmt: str) -> list[str]:
     """What to say before an export: personal data in it (FR-EXP-08), and what is not in it
-    because earlier captures have it (FR-VER-08). The HTML view takes that from them."""
+    because earlier captures have it (FR-VER-08). The HTML view and the WACZ take that from
+    them."""
     from .chain import chain_of, chain_warning  # which needs this module
 
     warnings = personal_data_warnings(capture)
-    if (fmt != "html" or chain_of(capture).missing) and (chain := chain_warning(capture)):
+    whole = fmt in ("html", "wacz")
+    if (not whole or chain_of(capture).missing) and (chain := chain_warning(capture)):
         warnings.append(chain)
     return warnings
 

@@ -615,6 +615,8 @@ async def _run(
         address_of(mask_url(candidate.canonical_url)),
     )
     if request.dry_run:
+        stored = _stored_captures(request, project.data)
+        mode, chain = _planned_mode(request, cls, stored, view)
         async with session() as http:
             ctx = JobContext(
                 project.data.get("id") or "unregistered",
@@ -625,7 +627,8 @@ async def _run(
                 project_dir=source_dir,
                 credentials=credentials,
                 pacer=pacer,
-                captures_dir=_stored_captures(request, project.data),
+                captures_dir=stored,
+                previous=Previous(chain=chain),
             )
             plan = await strategy.estimate(ctx, candidate, options)
         # FR-JOB-09: the estimate against the free space of the disk the capture goes to
@@ -647,7 +650,7 @@ async def _run(
             plan={
                 "project": project.data["name"],
                 "strategy": strategy_id,
-                **_planned_mode(request, cls, _stored_captures(request, project.data), view),
+                **mode,
                 **_with_limits(_with_time_estimate(plan, network), options),
             },
         )
@@ -1050,10 +1053,11 @@ def _planned_mode(
     cls: type[Strategy],
     captures_dir: Path | None,
     view: tuple[str, str, str],
-) -> dict[str, Any]:
-    """What a dry run says of a run that was asked to be incremental."""
+) -> tuple[dict[str, Any], tuple[Linked, ...]]:
+    """What a dry run says of a run that was asked to be incremental, and the captures that it
+    would go on from."""
     if request.mode != INCREMENTAL:
-        return {}
+        return {}, ()
     damaged: set[str] = set()
     try:
         catalog = Catalog.open_existing(request.storage_root or default_storage_root())
@@ -1065,14 +1069,15 @@ def _planned_mode(
     base = _base(request, cls, captures_dir, view, damaged)
     if not base.chain:
         reason = base.reason or "the project has no capture yet"
-        return {"mode": FULL, "parent_capture_id": None, "mode_note": reason}
+        return {"mode": FULL, "parent_capture_id": None, "mode_note": reason}, ()
     parent = base.chain[0].capture_id
-    return {
+    plan = {
         "mode": INCREMENTAL,
         "parent_capture_id": parent,
         "mode_note": f"the estimate counts everything; what did not change since {parent} is "
         "not downloaded again",
     }
+    return plan, base.chain
 
 
 @dataclass(frozen=True)

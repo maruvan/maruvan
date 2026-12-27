@@ -245,8 +245,9 @@ esac
 exit $code
 ```
 
-Из папки FTP, S3, Nextcloud, Яндекс Диска или Google Drive команда `maruvan run NAME --incremental`
-(с версии 0.5) скачивает только [то, что изменилось](files-and-storage.md#только-то-что-изменилось).
+С [сайта](websites.md#только-то-что-изменилось) и из папки
+[FTP, S3, Nextcloud, Яндекс Диска или Google Drive](files-and-storage.md#только-то-что-изменилось) команда
+`maruvan run NAME --incremental` (с версии 0.5) скачивает только то, что изменилось.
 Время от времени, например раз в месяц, делайте полный снимок: он не опирается на другие.
 
 Формат принимает раздел `schedule` в `project.yaml`, но планировщик — **Planned (0.5)**, см.

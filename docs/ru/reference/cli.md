@@ -410,9 +410,10 @@ Ctrl+C. Чтобы продолжить, запустите ту же коман
 maruvan run example-files --incremental
 ```
 
-- Так умеют стратегии с возможностью `incremental`: `storage.ftp`, `storage.s3.public`,
-  `cloud.nextcloud.public`, `cloud.yandex_disk.public` и `cloud.gdrive.public`. Как каждая узнаёт, что файл
-  не изменился, сказано в [руководстве](../guides/files-and-storage.md#только-то-что-изменилось).
+- Так умеют стратегии с возможностью `incremental`: `web.site.http`
+  ([как это работает](../guides/websites.md#только-то-что-изменилось)), а также `storage.ftp`,
+  `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public` и `cloud.gdrive.public`
+  ([как каждая узнаёт, что файл не изменился](../guides/files-and-storage.md#только-то-что-изменилось)).
   У `telegram.channel.mtproto` вместо этого свой параметр `incremental` в проекте.
 - Запуск делает полный снимок и объясняет почему, если опереться не на что: у последнего снимка другая
   стратегия, вход или адрес, нужный снимок повреждён или его здесь нет, либо стратегия каждый раз
@@ -1186,7 +1187,7 @@ maruvan view example-org
 | `--open` / `--no-open` | Открыть адрес в браузере по умолчанию (так и делается без параметра) или только напечатать его |
 | `--replay` / `--static` | Показать веб-копию или сущности, как в `maruvan export --format html`. По умолчанию сайт воспроизводится, а всё остальное показывается как сущности |
 | `--storage DIR`, `--collection NAME` | Где искать |
-| `--json` | Одна строка, когда просмотр готов: `url`, `capture`, `mode` (`replay` или `static`), `opened`, `pid` |
+| `--json` | Одна строка, когда просмотр готов: `url`, `capture`, `mode` (`replay` или `static`), `opened`, `pid`, `warnings` (с версии 0.5) |
 
 Команда отдаёт снимок с адреса `127.0.0.1` до Ctrl+C и только читает его. В адресе есть
 секрет, новый при каждом запуске: пока команда работает, снимок видит любой, у кого есть этот

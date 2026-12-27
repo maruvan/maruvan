@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -136,14 +136,16 @@ def index_entry(
     method: str = "GET",
     request_type: str | None = None,
     request_body: bytes | None = None,
-) -> tuple[str, str, dict[str, str]]:
+    earlier: dict[str, Any] | None = None,
+) -> tuple[str, str, dict[str, Any]]:
     """One CDXJ entry: ``(surt, timestamp, data)``.
 
     A POST or PUT gets the key of cdxj-indexer with ``--post-append``: the URL with
     ``__wb_method`` and the request body as query arguments (:func:`request_query`).
-    A resource record has no HTTP status: ``status`` 0 leaves it out.
+    A resource record has no HTTP status: ``status`` 0 leaves it out. ``earlier`` says where the
+    content of a revisit is that another capture has (:mod:`.webchain`).
     """
-    data = {
+    data: dict[str, Any] = {
         "url": url,
         "mime": "warc/revisit" if record_type == "revisit" else (mime or "unk"),
         "status": str(status),
@@ -161,6 +163,8 @@ def index_entry(
         key_url += f"&{query}" if query else ""
         data["requestBody"] = query
         data["method"] = method.upper()
+    if earlier is not None:
+        data["earlier"] = earlier
     return surt(key_url), warc_date_to_timestamp(warc_date), data
 
 
@@ -178,12 +182,42 @@ def page_entry(*, url: str, warc_date: str, title: str | None, status: int) -> d
     return page
 
 
+def index_entries(index: Path, key: str) -> Iterator[dict[str, Any]]:
+    """The records of a key, found by halving the file: its lines are in order."""
+    wanted = f"{key} ".encode()
+    with index.open("rb") as file:
+
+        def line_after(position: int) -> bytes:
+            file.seek(position)
+            if position:
+                file.readline()
+            return file.readline()
+
+        low, high = 0, index.stat().st_size
+        while low < high:
+            middle = (low + high) // 2
+            line = line_after(middle)
+            if line and line < wanted:
+                low = middle + 1
+            else:
+                high = middle
+        line = line_after(low)
+        while line.startswith(wanted):
+            try:
+                entry = json.loads(line.split(b" ", 2)[2])
+            except (IndexError, ValueError):
+                entry = None
+            if isinstance(entry, dict):
+                yield entry
+            line = file.readline()
+
+
 @dataclass
 class WebIndex:
     """Collects index entries and pages during a crawl and writes the WACZ layout."""
 
     web_dir: Path
-    entries: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
+    entries: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
     pages: list[dict[str, Any]] = field(default_factory=list)
 
     def add_record(
@@ -221,7 +255,7 @@ class WebIndex:
         *,
         title: str,
         main_page: str | None,
-        entries: Iterable[tuple[str, str, dict[str, str]]] | None = None,
+        entries: Iterable[tuple[str, str, dict[str, Any]]] | None = None,
         pages: Iterable[dict[str, Any]] | None = None,
     ) -> list[Path]:
         """Write index, pages and datapackage. Returns the written files.

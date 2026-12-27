@@ -691,6 +691,25 @@ def same(native_id: str, capture: str) -> dict[str, Any]:
     return line("page", native_id, "same", capture=capture)
 
 
+def test_fr_ver_02_an_object_that_returned_as_it_was(past: Past) -> None:
+    """The page was gone, and now the site has the version that the first capture saved: the event
+    has it, as when it had been saved again."""
+    every = [listing("page")]
+    first = past.capture([page("a", "one"), page("b")], areas=every)
+    past.capture([], [same("b", first)], every)
+    third = past.capture([], [same("a", first), same("b", first)], every)
+    assert past.changes(third) == {"returned": 1}
+    with past.history() as history:
+        found = history.entity("page", "a")
+    assert found is not None and found["state"] == "there"
+    new, gone, returned = found["events"]
+    assert (gone["event"], gone["entity_id"]) == ("gone", None)
+    for name in ("entity_id", "revision", "held_by"):
+        assert returned[name] == new[name] is not None
+    fourth = past.capture([], [same("a", first), same("b", first)], every)
+    assert past.changes(fourth) == {}
+
+
 def test_fr_ver_08_what_did_not_change_is_there_and_has_no_event(past: Past) -> None:
     every = [listing("page")]
     first = past.capture([page("a", "one"), page("b", "one"), page("c")], areas=every)
