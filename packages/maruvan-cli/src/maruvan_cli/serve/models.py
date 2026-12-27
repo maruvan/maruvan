@@ -175,6 +175,7 @@ class JobProgress(Document):
 class Job(Document):
     job_id: str
     kind: Literal["capture", "verify"]
+    origin: str = Field(description="Who asked for it: run, queue, mcp, schedule, verify.")
     state: str
     stopping: Literal["pause", "discard", "cancel"] | None = Field(
         default=None, description="The user asked to stop a running job, and it did not stop yet."
@@ -191,6 +192,7 @@ class Job(Document):
     capture_id: str | None
     incremental: bool = Field(description="Only what is new or changed was asked for.")
     created_at: str
+    not_before: str | None = Field(description="Until when a queued job waits.")
     started_at: str | None
     finished_at: str | None
 
@@ -262,6 +264,57 @@ class CancelRequest(Body):
         default=False,
         description="Move what was saved to the trash instead of keeping it to go on later.",
     )
+
+
+# --- schedules -------------------------------------------------------------------------
+
+
+class ScheduleWindow(Body):
+    start: str = Field(description="HH:MM, in the local time of the computer that runs Maruvan.")
+    end: str
+
+
+class ScheduleRequest(Body):
+    """The whole schedule of a project: what is not given has its default. Either every or
+    cron."""
+
+    every: str | None = Field(default=None, description="30m, 6h, 1d, 2w or 1mo.")
+    cron: str | None = Field(default=None, description="Five fields of crontab, in local time.")
+    mode: Literal["full", "incremental"] | None = None
+    full_after: int | None = Field(
+        default=None, description="A full capture after this many incremental ones."
+    )
+    window: ScheduleWindow | None = Field(default=None, description="When a run may start.")
+    catch_up: bool | None = Field(
+        default=None, description="false: runs missed while the computer was off are left out."
+    )
+
+
+class ScheduleSection(Document):
+    every: str | None = None
+    cron: str | None = None
+    mode: str | None = None
+    full_after: int | None = None
+    window: dict[str, str] | None = Field(default=None, description="start and end, HH:MM.")
+    catch_up: bool | None = None
+
+
+class Schedule(Document):
+    project_id: str
+    project: str = Field(description="The name of the project.")
+    collection: str
+    title: str
+    schedule: ScheduleSection | None = Field(description="null: it runs only on request.")
+    paused: bool
+    problem: str | None = Field(description="Why it cannot run, in English.")
+    next_run_at: str | None
+    last_run_at: str | None = Field(description="When the last run by the schedule was due.")
+    last_job_id: str | None
+    note: str | None = Field(description="Why the last run that was due did not start, in English.")
+
+
+class Schedules(Document):
+    schedules: list[Schedule] = Field(description="The next to run first.")
 
 
 # --- captures --------------------------------------------------------------------------

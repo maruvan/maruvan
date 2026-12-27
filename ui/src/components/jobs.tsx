@@ -260,14 +260,19 @@ export function JobCard({ job }: { job: Job }) {
     ? t("jobs.finished_at", { date: date(job.finished_at) })
     : job.started_at
       ? t("jobs.started", { date: date(job.started_at) })
-      : t("jobs.created", { date: date(job.created_at) });
+      : job.not_before
+        ? t("jobs.starts", { date: date(job.not_before) })
+        : t("jobs.created", { date: date(job.created_at) });
   const reason = typeof job.error?.class === "string" ? error(job.error.class) : error("error");
   return (
     <li className="card" data-job={job.job_id}>
       <div className="head">
         <h3>{job.project_id ? <Link href={`/projects/${job.project_id}`}>{name}</Link> : name}</h3>
         <JobState job={job} />
-        <span className="muted">{when}</span>
+        <span className="muted">
+          {when}
+          {job.origin === "schedule" && ` · ${t("schedule.by")}`}
+        </span>
       </div>
       <Progress job={job} />
       <Waiting job={job} />

@@ -594,6 +594,8 @@ export interface Integrity {
 export interface Job {
   job_id: string;
   kind: "capture" | "verify";
+  /** Who asked for it: run, queue, mcp, schedule, verify. */
+  origin: string;
   state: string;
   /** The user asked to stop a running job, and it did not stop yet. */
   stopping: "pause" | "discard" | "cancel" | null;
@@ -612,6 +614,8 @@ export interface Job {
   /** Only what is new or changed was asked for. */
   incremental: boolean;
   created_at: string;
+  /** Until when a queued job waits. */
+  not_before: string | null;
   started_at: string | null;
   finished_at: string | null;
 }
@@ -1093,6 +1097,60 @@ export interface RunRequest {
   incremental?: boolean;
 }
 
+export interface Schedule {
+  project_id: string;
+  /** The name of the project. */
+  project: string;
+  collection: string;
+  title: string;
+  /** null: it runs only on request. */
+  schedule: ScheduleSection | null;
+  paused: boolean;
+  /** Why it cannot run, in English. */
+  problem: string | null;
+  next_run_at: string | null;
+  /** When the last run by the schedule was due. */
+  last_run_at: string | null;
+  last_job_id: string | null;
+  /** Why the last run that was due did not start, in English. */
+  note: string | null;
+}
+
+export interface ScheduleRequest {
+  /** 30m, 6h, 1d, 2w or 1mo. */
+  every?: string | null;
+  /** Five fields of crontab, in local time. */
+  cron?: string | null;
+  mode?: "full" | "incremental" | null;
+  /** A full capture after this many incremental ones. */
+  full_after?: number | null;
+  /** When a run may start. */
+  window?: ScheduleWindow | null;
+  /** false: runs missed while the computer was off are left out. */
+  catch_up?: boolean | null;
+}
+
+export interface ScheduleSection {
+  every: string | null;
+  cron: string | null;
+  mode: string | null;
+  full_after: number | null;
+  /** start and end, HH:MM. */
+  window: Record<string, string> | null;
+  catch_up: boolean | null;
+}
+
+export interface ScheduleWindow {
+  /** HH:MM, in the local time of the computer that runs Maruvan. */
+  start: string;
+  end: string;
+}
+
+export interface Schedules {
+  /** The next to run first. */
+  schedules: Schedule[];
+}
+
 export interface SearchFacets {
   collection: Facet;
   project: Facet;
@@ -1362,6 +1420,12 @@ export const OPERATIONS = {
   pause_job: ["POST", "/jobs/{job_id}/pause"],
   resume_job: ["POST", "/jobs/{job_id}/resume"],
   cancel_job: ["POST", "/jobs/{job_id}/cancel"],
+  schedules: ["GET", "/schedules"],
+  schedule: ["GET", "/schedules/{project_id}"],
+  set_schedule: ["PUT", "/schedules/{project_id}"],
+  remove_schedule: ["DELETE", "/schedules/{project_id}"],
+  pause_schedule: ["POST", "/schedules/{project_id}/pause"],
+  resume_schedule: ["POST", "/schedules/{project_id}/resume"],
 } as const;
 
 export interface Operations {
@@ -1465,4 +1529,16 @@ export interface Operations {
   resume_job: { path: { job_id: string }; query: undefined; body: ResumeRequest; answer: Started; };
   /** Stop a job for good. With ``discard`` its unfinished capture goes to the trash: the run of a running job moves it, and here it is done for a job that nobody runs. */
   cancel_job: { path: { job_id: string }; query: undefined; body: CancelRequest; answer: Started; };
+  /** The projects that run by themselves (FR-SCH-01). */
+  schedules: { path: undefined; query: undefined; body: undefined; answer: Schedules; };
+  /** When a project runs by itself, if it does. */
+  schedule: { path: { project_id: string }; query: undefined; body: undefined; answer: Schedule; };
+  /** Write the schedule into the project (FR-PRJ-03); a paused one goes on. */
+  set_schedule: { path: { project_id: string }; query: undefined; body: ScheduleRequest; answer: Schedule; };
+  /** The project runs only on request from now on. */
+  remove_schedule: { path: { project_id: string }; query: undefined; body: undefined; answer: Schedule; };
+  /** Stop the schedule for a time; a run in the queue stays there. */
+  pause_schedule: { path: { project_id: string }; query: undefined; body: undefined; answer: Schedule; };
+  /** Let a paused schedule go on, an interval after the last capture. */
+  resume_schedule: { path: { project_id: string }; query: undefined; body: undefined; answer: Schedule; };
 }

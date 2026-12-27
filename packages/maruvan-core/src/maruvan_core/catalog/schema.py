@@ -140,6 +140,25 @@ annotations_table = Table(
     Column("updated_at", UtcDateTime),
 )
 
+# when the schedule of each project is due (FR-SCH-01, ADR-0050); the schedule itself is in
+# the file of the project
+schedules = Table(
+    "schedules",
+    metadata,
+    # no foreign key: the count goes on over a rebuild of the projects
+    Column("project_id", String, primary_key=True),
+    # what the times below were counted for: `every 1d`, `cron 0 3 * * *`
+    Column("timing", Text, nullable=False),
+    # a time on the grid of `every`
+    Column("since", UtcDateTime, nullable=False),
+    # None while the schedule is paused
+    Column("next_due", UtcDateTime),
+    Column("last_due", UtcDateTime),
+    Column("last_job_id", String),
+    # why the last run that was due did not start
+    Column("note", Text),
+)
+
 jobs = Table(
     "jobs",
     metadata,
@@ -150,7 +169,8 @@ jobs = Table(
     Column("project_name", String),
     Column("collection", String),
     Column("state", String, nullable=False),
-    # run: a direct `maruvan run`; queue: `maruvan run --queue`, run by `maruvan worker`
+    # run: a direct `maruvan run`; queue: `maruvan run --queue`, run by `maruvan worker`;
+    # schedule: queued by the schedule of the project; mcp: a capture of an MCP server
     Column("origin", String, nullable=False, default="run", server_default="run"),
     # what the worker passes to `maruvan run` for a queued job (target, fresh, force, policy)
     Column("options_json", JSON),
@@ -169,6 +189,9 @@ jobs = Table(
     Column("created_at", UtcDateTime, nullable=False),
     Column("started_at", UtcDateTime),
     Column("finished_at", UtcDateTime),
+    # when a queued job may start: the window of a schedule, or a wait before a retry
+    Column("not_before", UtcDateTime),
+    Column("not_after", UtcDateTime),
     Index("ix_jobs_state_priority", "state", "priority", "created_at"),
     Index("ix_jobs_project_id", "project_id"),
     Index("ix_jobs_created_at", "created_at"),

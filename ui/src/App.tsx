@@ -10,6 +10,7 @@ import { LANGUAGES, setLanguage, showTheme, type Theme, useText } from "./i18n.t
 import { Link, useAddress } from "./router.tsx";
 import { Jobs } from "./screens/Jobs.tsx";
 import { Library } from "./screens/Library.tsx";
+import { Monitoring } from "./screens/Monitoring.tsx";
 import { Project } from "./screens/Project.tsx";
 import { Save } from "./screens/Save.tsx";
 import { Search } from "./screens/Search.tsx";
@@ -24,6 +25,7 @@ export function App() {
 function screenOf(path: string): ReactNode {
   if (path === "/jobs") return <Jobs key="jobs" />;
   if (path === "/library") return <Library key="library" />;
+  if (path === "/monitoring") return <Monitoring key="monitoring" />;
   if (path === "/search") return <Search key="search" />;
   const project = /^\/projects\/([^/]+)$/.exec(path)?.[1];
   if (project) return <Project key={project} id={decodeURIComponent(project)} />;
@@ -78,6 +80,7 @@ function Top({ path }: { path: string }) {
         {link("/", t("nav.save"))}
         {link("/jobs", t("nav.jobs"), jobs > 0 && <span className="counter">{number(jobs)}</span>)}
         {link("/library", t("nav.library"))}
+        {link("/monitoring", t("monitoring.title"))}
         {link("/search", t("nav.search"))}
       </nav>
       <div className="settings">

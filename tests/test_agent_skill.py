@@ -26,6 +26,7 @@ from maruvan_cli.app import app
 from maruvan_core import __version__
 from maruvan_core.drafts import _LABELS as KNOWN_RESOURCE_TYPES
 from maruvan_core.runner import RunResult
+from maruvan_core.scheduler import Scheduled, about
 from maruvan_core.search import search
 from maruvan_core.storage import Storage
 from maruvan_core.timeline import project_state
@@ -166,6 +167,8 @@ def known_identifiers() -> set[str]:
         past = Past(Path(tmp))
         past.capture([page("a")])
         state = project_state(Storage(past.storage), past.directory)
+        # and of `maruvan schedule list --json`
+        names.update(about(Scheduled("prj_x", Path(tmp) / "a/projects/b", "B", {}, None), None))
     names.update(document, document["index"], state, state["items"][0])
     names.update(RunResult(exit_code=0).to_dict())  # the document of `maruvan run --json`
     return names

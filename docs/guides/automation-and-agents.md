@@ -215,8 +215,46 @@ are `unreadable`, check the disk before you write to it again.
 
 ## Run on a schedule
 
-Each run creates a new capture; captures are never overwritten. Until built-in schedules
-come, use cron or a systemd timer. Example crontab line, every night at 03:00, with events
+Since 0.5 a project can run by itself. Give it a schedule, then keep the worker running:
+
+```bash
+maruvan schedule set example-org --every 1d --incremental --window 22:00-06:00
+```
+
+```bash
+maruvan worker
+```
+
+`--every` takes an interval such as `6h`, `1d`, `1w` or `1mo`, `--cron "0 3 * * *"` the fields of
+crontab. The interface has the same: [Save by a schedule](interface.md#save-by-a-schedule), and it runs the
+schedules as long as `maruvan serve` works. `maruvan schedule list` shows what runs next. You can also write
+the [`schedule`](../reference/project-file.md#schedule) section into your project file: it counts from the
+first `maruvan run`.
+
+- **The computer was off.** All missed runs are made up for by one.
+- **The window** limits only the start: a long capture may end after it.
+- **A run still works** when the next one is due: that one is skipped, never run beside it.
+- **The network fails:** the run is tried again after one minute and after ten more. Without any connection
+  it waits.
+- **Only what changed:** `--incremental` works for [websites](websites.md#only-what-changed),
+  [WordPress](websites.md#save-only-what-changed-on-the-blog), [wikis](wikis.md#only-what-changed) and folders of
+  [FTP, S3, Nextcloud, Yandex Disk and Google Drive](files-and-storage.md#only-what-changed). A full
+  capture is made after 30 incremental ones (`--full-after`), because it stands on no other one.
+
+Without a process that always runs, let cron, a systemd timer or the Task Scheduler look for due
+projects. Example crontab line, every ten minutes:
+
+```bash
+*/10 * * * * /usr/local/bin/maruvan schedule tick --storage /srv/maruvan/storage
+```
+
+`maruvan schedule tick` runs what is due and ends; see the
+[reference](../reference/cli.md#maruvan-schedule-tick).
+
+### Run one project from cron
+
+Each run creates a new capture; captures are never overwritten. When you want your own script around
+every run, call `maruvan run` yourself. Example crontab line, every night at 03:00, with events
 appended to a log:
 
 ```bash
@@ -239,14 +277,9 @@ esac
 exit $code
 ```
 
-For [a website](websites.md#only-what-changed),
-[a WordPress site](websites.md#save-only-what-changed-on-the-blog), [a wiki](wikis.md#only-what-changed) and a folder of
-[FTP, S3, Nextcloud, Yandex Disk or Google Drive](files-and-storage.md#only-what-changed),
-`maruvan run NAME --incremental` (since 0.5) downloads only what changed. Make a full capture from time
-to time, for example once a month: it stands on no other one.
-
-The `schedule` section of `project.yaml` is accepted by the format, but the scheduler is
-**Planned (0.5)**, see the [roadmap](../roadmap.md).
+Here `maruvan run NAME --incremental` (since 0.5) downloads only what changed. Make a full capture from
+time to time, for example once a month. Do not give such a project a `schedule` as well: it would run
+twice.
 
 ## AI agents
 

@@ -31,7 +31,8 @@ from ruamel.yaml.events import AliasEvent, CollectionStartEvent, ScalarEvent
 import maruvan_schemas
 
 from . import PROJECT_FORMATS
-from .plugin_api import Strategy
+from .plugin_api import Strategy, saves_changes_only
+from .schedule import Schedule, ScheduleError
 
 __all__ = [
     "Problem",
@@ -165,6 +166,8 @@ def validate_project(
     problems.extend(_check_masked_headers(project))
     problems.extend(_check_format_version(project))
     problems.extend(_check_not_applied(project))
+    if not any(problem.path.startswith("schedule") for problem in problems):
+        problems.extend(_check_schedule(project))
     if strategies is not None:
         problems.extend(_check_strategy(project, strategies))
     problems.sort(key=lambda p: (p.severity != "error", p.line or 0, p.column or 0))
@@ -385,6 +388,7 @@ def _check_masked_headers(project: ProjectFile) -> list[Problem]:
 _NEEDS_FORMAT: tuple[tuple[str, str, tuple[int, int]], ...] = (
     ("target", "path", (1, 1)),
     ("network", "mask_headers", (1, 2)),
+    ("schedule", "full_after", (1, 3)),
 )
 """Optional fields and the minor format that added them: a reader of an older format rejects
 the unknown field, so the file must say which format it uses."""
@@ -410,26 +414,48 @@ def _check_format_version(project: ProjectFile) -> list[Problem]:
             )
         ]
     problems: list[Problem] = []
-    for section, key, needed in _NEEDS_FORMAT:
+    for section, key, needed in (*_NEEDS_FORMAT, ("schedule", "every", (1, 3))):
         value = project.data.get(section)
-        if (major, minor) < needed and isinstance(value, dict) and key in value:
-            line, column = project.position((section, key))
-            format_ = f"{needed[0]}.{needed[1]}"
-            problems.append(
-                Problem(
-                    f'{section}.{key} needs format {format_}: write maruvan: "{format_}"',
-                    f"{section}.{key}",
-                    line,
-                    column,
-                )
+        if (major, minor) >= needed or not isinstance(value, dict) or key not in value:
+            continue
+        what = f"{section}.{key}"
+        if key == "every":  # only months are new
+            if not str(value[key]).endswith("mo"):
+                continue
+            what += " in months"
+        line, column = project.position((section, key))
+        format_ = f"{needed[0]}.{needed[1]}"
+        problems.append(
+            Problem(
+                f'{what} needs format {format_}: write maruvan: "{format_}"',
+                f"{section}.{key}",
+                line,
+                column,
             )
+        )
     return problems
+
+
+def _check_schedule(project: ProjectFile) -> list[Problem]:
+    """A schedule that the schema takes, but that says no time (FR-SCH-01)."""
+    section = project.data.get("schedule")
+    if not isinstance(section, dict):
+        return []
+    try:
+        schedule = Schedule.read(section)
+    except ScheduleError as exc:
+        line, column = project.position(("schedule", exc.field))
+        return [Problem(str(exc), f"schedule.{exc.field}", line, column)]
+    if "full_after" in section and schedule.mode != "incremental":
+        line, column = project.position(("schedule", "full_after"))
+        message = "full_after is for mode: incremental; every run is a full capture now"
+        return [Problem(message, "schedule.full_after", line, column, "warning")]
+    return []
 
 
 # Sections of the format that this release validates but does not act on yet: a
 # project keeps them for later releases, and a warning says so (FR-STR-05, FR-JOB-08)
 _NOT_APPLIED = {
-    "schedule": "schedule is not applied by this release: runs start only on request",
     "export": "export is not applied by this release; use `maruvan export` after the run",
     "llm": "llm is not applied by this release",
 }
@@ -478,6 +504,12 @@ def _check_strategy(
             )
         ]
     problems: list[Problem] = []
+    schedule = project.data.get("schedule")
+    asked = isinstance(schedule, dict) and schedule.get("mode") == "incremental"
+    if asked and not saves_changes_only(cls):
+        line, column = project.position(("schedule", "mode"))
+        message = f"{strategy_id} has no incremental captures: every run is a full one"
+        problems.append(Problem(message, "schedule.mode", line, column, "warning"))
     limits = project.data.get("limits")
     if isinstance(limits, dict):
         # FR-JOB-16: a limit the strategy has no option for is not applied

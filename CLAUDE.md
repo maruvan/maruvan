@@ -73,6 +73,20 @@ not build one of a later release, and do not start GUI work, unless asked.
   `._NAME` files of macOS on ExFAT, `delete_tree` deletes such trees. Tests in
   `tests/test_storage_location.py`; `MARUVAN_CONFIG` names a temporary settings file in all
   tests.
+  `schedule.py` (ADR-0050, FR-SCH-01…03) is the arithmetic of the section `schedule` (`Every`, `Cron`, `Window`,
+  in local time over a change of the clocks) and `set_schedule`, which writes it with the comments kept
+  (`project_edit.py`). `scheduler.py` reads the stored `project.yaml` files: `Scheduler.tick` puts what is due into the
+  queue as jobs of origin `schedule`, `decide` has the rules (missed runs are one, a busy project skips, a closed
+  window waits), and `overview`, `about` and `change_schedule` are for the CLI and the interface. The file says when;
+  the table `schedules` (`catalog/schedules.py`, migration 0008) has only how far it got, and `advance` writes that
+  and the job in one transaction, so two workers may look at once. `not_before` and `not_after` of a job are its
+  window. A pause is `.maruvan-schedule.json` in the project folder; `maruvan import` leaves one in a project of
+  somebody else, and `_new_schedule` of the MCP server names a new schedule in its question. The worker ticks when
+  `Scheduler.due` says so, retries scheduled jobs after a failure of the network, and takes only jobs without
+  `needs_network` while `connection.online()` is false (FR-NET-08; it asks the system for a route and sends
+  nothing). `tick`, `overview` and `about` take the time and the zone, so the tests turn the clock: tests in
+  `tests/test_schedule.py`, `tests/test_scheduler.py` (a year of random schedules), `tests/test_schedule_run.py` (AC-26, real
+  runs) and `tests/test_ui_schedules.py`.
   `history.py` (ADR-0049): what is new, changed, gone, returned and missing in every capture of a
   project, in `<storage>/history/<project_id>.sqlite` (in the user cache for a read-only storage),
   found by comparing the captures; a package has only observations. `open_history` brings it up to
@@ -259,8 +273,8 @@ not build one of a later release, and do not start GUI work, unless asked.
   the log folder of the user (`MARUVAN_LOG_DIR` in tests): never log a request, addresses of saved
   pages have a secret. Tests in `tests/test_serve.py` talk to it over HTTP.
 - `ui/` — the pages of `maruvan serve` (ADR-0040): React and TypeScript, Vite, Biome, npm packages
-  only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Five screens in
-  `src/screens/`, and the viewers `Feed.tsx` (a channel), `Files.tsx` (folders and files, and the
+  only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Six screens in
+  `src/screens/` (`Monitoring.tsx` has the schedules, with `src/components/schedule.tsx`), and the viewers `Feed.tsx` (a channel), `Files.tsx` (folders and files, and the
   media library of a site), `Posts.tsx` (a site from its CMS) and `Package.tsx` (the job log and the
   WARC records, inside `Files.tsx` over the package: the tab "Capture files") on the long list of
   `src/components/stream.tsx` with the fields of `src/components/filter.tsx` (tests in

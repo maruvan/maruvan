@@ -59,6 +59,23 @@ journal of each job.
 You can close the browser while something is being saved; the captures go on as long as the
 command runs. After Ctrl+C the unfinished jobs wait in the queue for the next `maruvan serve`.
 
+## Save by a schedule
+
+Since 0.5 a project can be saved again by itself.
+
+1. Open the project and press **Save by a schedule** under its title.
+2. Choose how often, or **by cron** for exact times. When the source allows it, choose to save only what
+   changed. **Start only in these hours** keeps the captures to the night, for example.
+3. Press **Save the schedule**. The next run is named beside it.
+
+**Monitoring** lists all projects with a schedule, the next one first. **Pause** stops a schedule for a time,
+**Continue** starts it again. A project that cannot run says why, and so does a run that was skipped.
+
+Maruvan saves by a schedule only while it is running: `maruvan serve`, or
+[`maruvan worker`](../reference/cli.md#maruvan-worker) without the interface. What was missed while the
+computer was off is saved once. More about the rules:
+[Run on a schedule](automation-and-agents.md#run-on-a-schedule).
+
 ## Open what was saved
 
 **Library** has all projects, by collection, with a search by title and address. A project has

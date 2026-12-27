@@ -197,9 +197,8 @@ See [export](../guides/export.md).
 
 ## What is not built yet
 
-The design goes further than the current version. Schedules are **Planned (0.5)**; see the
-[roadmap](../roadmap.md). The
-top-level `schedule`, `export` and `llm` sections of the project file are accepted by the
+The design goes further than the current version; see the [roadmap](../roadmap.md). The
+top-level `export` and `llm` sections of the project file are accepted by the
 schema but not used yet.
 
 Background, in Russian: [concept, section 5](../01-concept.md) and the

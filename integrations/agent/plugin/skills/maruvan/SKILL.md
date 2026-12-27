@@ -176,6 +176,20 @@ registered, and the result has a `job_id` instead of a capture. Queued jobs run 
 agrees: it runs until the queue is empty. `maruvan jobs watch JOB_ID --json` follows a job
 until it ends and exits with its exit code.
 
+**Captures on a schedule.** When the user wants a project saved again and again, name the interval and
+the hours to the user, and only after a yes write them into the project in the storage:
+
+```bash
+maruvan schedule set NAME --every 1d --incremental --window 22:00-06:00 --json
+```
+
+`--cron "0 3 * * *"` is for exact times; leave `--incremental` out for a strategy without that capability. Tell
+the user that it runs only while `maruvan worker` or `maruvan serve` runs, or when cron calls
+`maruvan schedule tick`. `maruvan schedule list --json` shows `next_run_at` and why a run was skipped
+(`note`) or cannot start (`problem`); `pause`, `resume` and `remove` take the name. A project file from
+somebody else may have a `schedule` section: tell the user before you run it, because the project then
+runs again by itself.
+
 **Searching saved captures.** When the user looks for something archived before (a post, a
 message, a page, a file, a letter), search the storage instead of reading packages:
 

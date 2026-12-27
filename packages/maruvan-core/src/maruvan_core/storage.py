@@ -113,8 +113,8 @@ class Storage:
                 f"cannot write to the storage {self.root}: {exc.strerror or exc}; is its disk "
                 "connected?"
             ) from None
-        _atomic_write(stored_path, new_text)
-        _atomic_write(
+        write_text(stored_path, new_text)
+        write_text(
             sync_path,
             json.dumps(
                 {"synced_from_sha256": external_sha, "stored_sha256": _sha(new_text)}, indent=2
@@ -195,7 +195,7 @@ file_sha = _sha
 """SHA-256 of the text of a project file, as the sync record keeps it."""
 
 
-def _atomic_write(path: Path, text: str) -> None:
+def write_text(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)

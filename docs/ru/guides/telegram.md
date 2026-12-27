@@ -269,7 +269,7 @@ since the last capture: 12 new, 3 changed, 2 gone
 
 ## См. также
 
-- [Автоматизация и ИИ-агенты](automation-and-agents.md): сохранение канала по расписанию
-  с cron уже сегодня; встроенные расписания — **Planned (0.5)**
+- [Автоматизация и ИИ-агенты](automation-and-agents.md): сохранение канала
+  [по расписанию](automation-and-agents.md#запуск-по-расписанию) (с версии 0.5)
 - [Каталог стратегий, разделы 1.5 и 1.6](../../03-strategies.md)
 - [ADR-0003: клиент Telegram](../../adr/0003-telegram-client.md)

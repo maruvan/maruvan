@@ -169,6 +169,9 @@ class _Handler(LocalHandler):
     def do_POST(self) -> None:
         self._route()
 
+    def do_PUT(self) -> None:
+        self._route()
+
     def do_DELETE(self) -> None:
         self._route()
 

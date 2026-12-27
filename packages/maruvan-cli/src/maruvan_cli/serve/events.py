@@ -51,6 +51,7 @@ EVENTS = {
     "project.updated": "project_id of a project that was added or has a new capture.",
     "capture.compared": "project_id and capture_id of a new capture whose differences from the "
     "captures before are counted now (changes of Capture).",
+    "schedule.updated": "project_id of a project whose schedule was changed here.",
     "detect.finished": "detection_id and state.",
     "search.updated": "pending: the captures that the search does not know yet; unread_documents: "
     "the files that it knows by name only. ready: it knows more than before, so ask again.",

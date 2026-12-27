@@ -31,6 +31,7 @@ from maruvan_core.catalog import (
     sync_project,
 )
 from maruvan_core.catalog.jobs import ACTIVE, STATES, WAITING
+from maruvan_core.catalog.schedules import progress_of
 from maruvan_core.chain import INCREMENTAL
 from maruvan_core.cite import as_bibtex, as_csl, as_text, citation
 from maruvan_core.describe import describe
@@ -49,6 +50,15 @@ from maruvan_core.registry import discover_strategies
 from maruvan_core.rename import renamed_to
 from maruvan_core.runner import RunRequest as CaptureRequest
 from maruvan_core.runner import run_project
+from maruvan_core.scheduler import (
+    about,
+    change_schedule,
+    go_on,
+    overview,
+    read_schedule,
+    resume,
+    switch,
+)
 from maruvan_core.search import entity_summary, entity_twin
 from maruvan_core.settings import interface_settings, set_interface_settings
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage
@@ -134,6 +144,9 @@ from .models import (
     RecordQuery,
     ResumeRequest,
     RunRequest,
+    Schedule,
+    ScheduleRequest,
+    Schedules,
     SearchPage,
     SearchQuery,
     Session,
@@ -194,6 +207,7 @@ class Api:
         workers: int,
         worker_running: Callable[[], bool],
         exchange: Callable[[str], str | None],
+        reschedule: Callable[[], None],
     ) -> None:
         self.catalog = catalog
         self.watch = watch
@@ -212,6 +226,8 @@ class Api:
         self.workers = workers
         self.worker_running = worker_running
         self.exchange = exchange
+        self.reschedule = reschedule
+        """Tells the worker that a schedule was changed."""
 
     @property
     def language(self) -> Language:
@@ -650,6 +666,67 @@ class Api:
                     trash_capture(self.storage, path)
 
         return self._change(job_id, change)
+
+    # --- schedules --------------------------------------------------------------------------
+
+    def schedules(self) -> Schedules:
+        """The projects that run by themselves (FR-SCH-01)."""
+        items = overview(self.catalog, self.root)
+        return Schedules(schedules=[Schedule.model_validate(item) for item in items])
+
+    def schedule(self, project_id: str) -> Schedule:
+        """When a project runs by itself, if it does."""
+        row, folder = self._project(project_id)
+        scheduled = read_schedule(folder / "project.yaml")
+        if scheduled is not None:
+            progress = progress_of(self.catalog).get(project_id)
+            return Schedule.model_validate(about(scheduled, progress))
+        return Schedule(
+            project_id=project_id,
+            project=row["name"],
+            collection=row["collection"],
+            title=row["title"] or row["name"],
+            schedule=None,
+            paused=False,
+            problem=None,
+            next_run_at=None,
+            last_run_at=None,
+            last_job_id=None,
+            note=None,
+        )
+
+    def set_schedule(self, project_id: str, body: ScheduleRequest) -> Schedule:
+        """Write the schedule into the project (FR-PRJ-03); a paused one goes on."""
+        _, folder = self._project(project_id)
+        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        change_schedule(folder, body.model_dump(exclude_none=True), strategies)
+        go_on(self.catalog, folder)
+        return self._rescheduled(project_id)
+
+    def remove_schedule(self, project_id: str) -> Schedule:
+        """The project runs only on request from now on."""
+        _, folder = self._project(project_id)
+        change_schedule(folder, None)
+        resume(folder)
+        return self._rescheduled(project_id)
+
+    def pause_schedule(self, project_id: str) -> Schedule:
+        """Stop the schedule for a time; a run in the queue stays there."""
+        return self._switch(project_id, paused=True)
+
+    def resume_schedule(self, project_id: str) -> Schedule:
+        """Let a paused schedule go on, an interval after the last capture."""
+        return self._switch(project_id, paused=False)
+
+    def _switch(self, project_id: str, *, paused: bool) -> Schedule:
+        _, folder = self._project(project_id)
+        switch(self.catalog, folder, paused=paused)
+        return self._rescheduled(project_id)
+
+    def _rescheduled(self, project_id: str) -> Schedule:
+        self.reschedule()
+        self.hub.emit("schedule.updated", {"project_id": project_id})
+        return self.schedule(project_id)
 
     # ------------------------------------------------------------------------------------
 

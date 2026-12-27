@@ -182,7 +182,9 @@ decides when it may start:
    directly: a question with the source, the estimate, the limits and a "Start the
    capture" field. With `fresh=true` and an interrupted capture, the question says that
    the run starts over and the interrupted capture is not continued; with `incremental=true`, that
-   what earlier captures have is not downloaded again. The answer goes from the user to the server, past the model. Anything
+   what earlier captures have is not downloaded again. When the project file brings a
+   [schedule](project-file.md#schedule) that the storage does not have yet, the question names it
+   (since 0.5). The answer goes from the user to the server, past the model. Anything
    but a yes runs nothing (exit code 2). The question waits 24 hours for the answer; a
    later one fails with `Invalid or expired requestState` and runs nothing: call
    `run_project` again with the same `plan_id`. A headless client, such as `claude -p`, cannot
@@ -194,7 +196,8 @@ decides when it may start:
    that can grow above `batch_confirm_bytes` of `describe` (50 GB) is then refused: the user
    can run it in a terminal. The size is the byte estimate of the plan; without one (a
    crawl), the `max_bytes` or `max_total_bytes` limit. A capture with neither has no known
-   size and is refused too: set a byte limit in the project and make a new dry run.
+   size and is refused too: set a byte limit in the project and make a new dry run. So is a project
+   whose file brings a new schedule, because it would run again by itself (since 0.5).
 
 A plan stays valid while its project file is unchanged. Running it again after a cancel
 asks the user again but needs no new dry run.
@@ -221,7 +224,8 @@ applies the same rate limits, `robots.txt` policy and secret masking as the comm
   exit code 5 means that it found damaged captures.
 - `job_status` returns `state` (`queued`, `running`, `completed`, `partial`, `failed`,
   `cancelled`, `paused`, `awaiting_input`, `interrupted`), `origin` (`mcp` for a capture of an MCP server, `run` for a
-  run in a terminal, `queue` for a job of `maruvan worker`), the latest `progress`, up to
+  run in a terminal, `queue` for a job of `maruvan worker`, `schedule` for a run of a
+  [schedule](cli.md#maruvan-schedule-list)), the latest `progress`, up to
   100 [events](machine-interface.md#events) after the `since` cursor, and `next`, the
   cursor for the next call (`run_project` returns the first one). The events come from
   the catalog: state changes, warnings, errors, `info` messages and progress every 5

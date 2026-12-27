@@ -260,7 +260,7 @@ the rules.
 
 ## Related
 
-- [Automation and AI agents](automation-and-agents.md): saving a channel on a schedule with
-  cron today; built-in schedules are **Planned (0.5)**
+- [Automation and AI agents](automation-and-agents.md): saving a channel
+  [on a schedule](automation-and-agents.md#run-on-a-schedule) (since 0.5)
 - [Strategy catalog, sections 1.5 and 1.6](../03-strategies.md) (in Russian)
 - [ADR-0003: Telegram client](../adr/0003-telegram-client.md) (in Russian)
