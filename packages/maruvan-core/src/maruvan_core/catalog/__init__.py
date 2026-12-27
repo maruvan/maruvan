@@ -46,6 +46,7 @@ from .jobs import (
 from .library import (
     add_missing,
     capture_row_of,
+    compared_captures,
     find_listed,
     list_collections,
     open_job_of,
@@ -67,6 +68,7 @@ __all__ = [
     "change_annotation",
     "changes_since",
     "claim",
+    "compared_captures",
     "damaged_captures",
     "delete_annotations",
     "enqueue",

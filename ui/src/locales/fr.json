@@ -111,6 +111,10 @@
     "offline": {
       "title": "Maruvan ne répond pas",
       "action": "Vérifiez que maruvan serve fonctionne toujours dans le terminal."
+    },
+    "capture_damaged": {
+      "title": "Une capture est endommagée",
+      "action": "Ses fichiers ont changé après l’enregistrement. Choisissez une autre capture ou restaurez celle-ci à partir d’une copie."
     }
   },
   "type": {
@@ -440,7 +444,43 @@
     "view": "Aperçu",
     "details": "Informations",
     "tab_package": "Fichiers de la capture",
-    "not_here": "Cette capture ne contient pas ce que désigne le lien, elle s’ouvre donc au début."
+    "not_here": "Cette capture ne contient pas ce que désigne le lien, elle s’ouvre donc au début.",
+    "tab_changes": "Changements",
+    "column_changes": "Changements",
+    "changes_first": "première capture",
+    "changes_none": "aucun changement",
+    "changes_compare": "comparer"
+  },
+  "changes": {
+    "one": "Il n’y a encore qu’une seule capture. Après la suivante, cet onglet montrera ce qui a changé.",
+    "from": "Comparer",
+    "to": "avec",
+    "comparing": "Comparaison des captures…",
+    "partial": "La capture la plus récente est incomplète. Ce qu’elle n’a pas vérifié n’est pas indiqué comme supprimé.",
+    "unchecked": "La capture la plus récente n’indique pas tout ce qu’elle a vérifié : la liste des suppressions peut être incomplète.",
+    "damaged_one": "{{count, number}} capture endommagée n’a pas été prise en compte.",
+    "damaged_many": "{{count, number}} de captures endommagées n’ont pas été prises en compte.",
+    "damaged_other": "{{count, number}} captures endommagées n’ont pas été prises en compte.",
+    "show": "Changements à afficher",
+    "all": "Tous",
+    "kind": "Type",
+    "kind_any": "Tous les types",
+    "found_one": "{{count, number}} différence",
+    "found_many": "{{count, number}} de différences",
+    "found_other": "{{count, number}} différences",
+    "none": "Ces captures ne présentent aucune différence.",
+    "none_chosen": "Aucune différence de ce type.",
+    "missing_text": "Trop d’éléments manquent à la fois pour les considérer comme supprimés. La prochaine capture en décidera.",
+    "before": "Version précédente",
+    "after": "Nouvelle version",
+    "title_was": "Ancien titre : {{title}}",
+    "title_none": "Il n’y avait pas de titre auparavant.",
+    "content": "Le contenu du fichier est différent.",
+    "content_size": "Le contenu du fichier est différent : {{before}} avant, {{after}} maintenant.",
+    "added": "Pièces jointes ajoutées : {{names}}",
+    "removed": "Pièces jointes supprimées : {{names}}",
+    "whole": "Afficher tous les changements du texte",
+    "cut": "Le texte comporte plus de changements que cette page ne peut en afficher."
   },
   "feed": {
     "about": "À propos du canal",
@@ -875,6 +915,13 @@
     "video": "Vidéo",
     "playlist": "Playlist",
     "taxonomy": "Rubrique"
+  },
+  "change": {
+    "new": "Nouveau",
+    "changed": "Modifié",
+    "gone": "Supprimé",
+    "returned": "De retour",
+    "missing": "Introuvable"
   },
   "platform": {
     "confluence": "Confluence",

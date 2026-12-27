@@ -136,6 +136,7 @@ What ends up in the package: [the capture package](../concepts/capture-package.m
 | `trees.py` | Folders and files as a file manager ([ADR-0042](../adr/0042-file-viewer.md)). The tree itself is `maruvan_core/files.py`, a Markdown document as data `maruvan_core/document.py` |
 | `blogs.py` | The posts and pages of a site from its CMS ([ADR-0043](../adr/0043-post-viewer.md)). The posts themselves are `maruvan_core/posts.py`; the media library is `trees.py` |
 | `packages.py` | The files of a package, its job log and the records of its WARC files ([ADR-0044](../adr/0044-package-inspector.md)). The files are `maruvan_core/package_files.py`, the records `maruvan_core/records.py` |
+| `differences.py` | Two captures side by side: the document of `maruvan_core/compare.py` for a page, with the beginning of a long text ([ADR-0049](../adr/0049-versions-and-deletions.md)) |
 | `searches.py` | The search over the whole storage, and the thread that keeps its index up to date and reads the documents ([ADR-0045](../adr/0045-search-everywhere.md), [ADR-0046](../adr/0046-text-of-documents.md)) |
 
 To add a path, add its models, a method of `Api` and a line of `ROUTES`. The description and
@@ -149,7 +150,7 @@ repository, in `serve/ui/`, so that nobody needs Node.js to install Maruvan.
 
 | Path in `ui/src/` | What it holds |
 |---|---|
-| `screens/` | The five screens: `Save.tsx` and `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; and the viewers: `Feed.tsx` of a channel, `Files.tsx` of folders and files, `Posts.tsx` of a site from its CMS, `Package.tsx` of the job log and the WARC records of a package |
+| `screens/` | The five screens: `Save.tsx` and `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; and the viewers: `Feed.tsx` of a channel, `Files.tsx` of folders and files, `Changes.tsx` of what differs between two captures, `Posts.tsx` of a site from its CMS, `Package.tsx` of the job log and the WARC records of a package |
 | `components/` | What several screens use: tabs, dialogs, messages, the form of options, a job; for viewers a long list (`stream.tsx`), the fields of a filter, the preview of a file, a calendar and media; the quick command (`quick.tsx`) |
 | `api/` | `schema.ts` (generated), requests, the event stream and what an event makes stale |
 | `locales/` | All texts, a file for each language: `en.json`, `ru.json`, `hy.json`, `fr.json`, `de.json` |

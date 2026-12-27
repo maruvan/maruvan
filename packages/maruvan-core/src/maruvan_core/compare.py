@@ -5,7 +5,7 @@ two moments: not the entities that one package has and the other has not, becaus
 missed a page does not say that the page is gone. This module takes one page of those objects
 and reads their versions from the packages: the title, the address, the file with its hash, the
 attachments, and the places where the text differs. ``maruvan captures diff`` prints the document
-of :func:`compare_captures`; the interface is to show the same one.
+of :func:`compare_captures`; the interface shows the same one.
 """
 
 from __future__ import annotations
@@ -59,6 +59,10 @@ class CaptureDamaged(MaruvanError):
     error_class = "invalid"
 
 
+class CapturesChanged(UsageError):
+    """A cursor of a comparison whose captures are not the same any more."""
+
+
 @dataclass(frozen=True)
 class _Version:
     """An entity and the capture, by its folder, whose package has it."""
@@ -74,6 +78,7 @@ def compare_captures(
     *,
     change: str | None = None,
     kind: str | None = None,
+    item: Key | None = None,
     texts: bool = False,
     limit: int = DEFAULT_LIMIT,
     cursor: str | None = None,
@@ -84,8 +89,8 @@ def compare_captures(
 
     ``captures`` are ids or folders, in any order: the one that was made first is the first.
     One is compared with the last capture of the project; without any, the last two are
-    compared. ``change`` and ``kind`` choose what is listed, ``texts`` adds where the texts
-    differ, ``cursor`` is the ``next_cursor`` of the page before."""
+    compared. ``change`` and ``kind`` choose what is listed, or ``item`` one object, ``texts``
+    adds where the texts differ, ``cursor`` is the ``next_cursor`` of the page before."""
     for name, value, values in (("change", change, CHANGES), ("kind", kind, entity_kinds())):
         if value is not None and value not in values:
             raise UsageError(f"unknown {name} {value!r}: choose one of {', '.join(values)}")
@@ -99,7 +104,9 @@ def compare_captures(
             first, last = _choose(project_dir.name, known, folders, captures)
             state = _state(known, first, last)
             after = _position(cursor, state)
-            counts, page, total, more = _page(history, first, last, (change, kind), limit, after)
+            counts, page, total, more = _page(
+                history, first, last, (change, kind, item), limit, after
+            )
     except sqlite3.Error as exc:
         raise HistoryUnavailable(
             f"the history of {project_dir.name} cannot be read: {exc}"
@@ -228,7 +235,7 @@ def _position(cursor: str | None, state: str) -> tuple[int, int]:
     if found is None:
         raise UsageError(f"invalid cursor {cursor!r}: pass the next_cursor of a comparison")
     if found[3] != state:
-        raise UsageError(
+        raise CapturesChanged(
             "the cursor belongs to a comparison of other captures, or the captures of the "
             "project were changed since: start again without it"
         )
@@ -239,13 +246,13 @@ def _page(
     history: History,
     first: Compared,
     last: Compared,
-    chosen: tuple[str | None, str | None],
+    chosen: tuple[str | None, str | None, Key | None],
     limit: int,
     after: tuple[int, int],
 ) -> tuple[dict[str, Counter[str]], list[Difference], int, bool]:
     """How many objects of each kind differ and how, and the page of those that are chosen:
     the new ones first, then by the order in which the project saw them."""
-    change, kind = chosen
+    change, kind, item = chosen
     counts: dict[str, Counter[str]] = {name: Counter() for name in CHANGES}
 
     def place(one: Difference) -> tuple[int, int]:
@@ -254,7 +261,12 @@ def _page(
     def listed() -> Iterator[Difference]:
         for one in history.between(first.folder, last.folder):
             counts[one.what][one.kind] += 1
-            if change in (None, one.what) and kind in (None, one.kind) and place(one) > after:
+            if (
+                change in (None, one.what)
+                and kind in (None, one.kind)
+                and item in (None, (one.kind, one.native_id))
+                and place(one) > after
+            ):
                 yield one
 
     page = heapq.nsmallest(limit + 1, listed(), key=place)
@@ -264,6 +276,8 @@ def _page(
         for one, count in of_kinds.items()
         if change in (None, name) and kind in (None, one)
     )
+    if item is not None:
+        total = len(page)
     return counts, page[:limit], total, len(page) > limit
 
 
@@ -484,4 +498,4 @@ def _line(value: Any, limit: int | None = TITLE_CHARS) -> str | None:
     return (clean(value)[:limit] or None) if isinstance(value, str) else None
 
 
-__all__ = ["DEFAULT_LIMIT", "CaptureDamaged", "compare_captures"]
+__all__ = ["DEFAULT_LIMIT", "CaptureDamaged", "CapturesChanged", "compare_captures"]

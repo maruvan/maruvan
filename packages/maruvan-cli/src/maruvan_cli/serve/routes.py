@@ -24,9 +24,13 @@ from .failures import ApiError
 from .models import (
     CancelRequest,
     CaptureDetail,
+    CaptureDiff,
     Collections,
     Detection,
     DetectRequest,
+    DiffQuery,
+    DiffText,
+    DiffTextQuery,
     ErrorDocument,
     FeedAbout,
     FeedDays,
@@ -141,6 +145,14 @@ ROUTES = (
     Route("POST", "/projects/{project_id}/run", Api.run_project, Started, RunRequest, status=202),
     Route("GET", "/captures/{capture_id}", Api.capture, CaptureDetail),
     Route("POST", "/captures/{capture_id}/view", Api.view, View, ViewRequest),
+    Route("GET", "/captures/{capture_id}/diff/{other_id}", Api.diff, CaptureDiff, query=DiffQuery),
+    Route(
+        "GET",
+        "/captures/{capture_id}/diff/{other_id}/text",
+        Api.diff_text,
+        DiffText,
+        query=DiffTextQuery,
+    ),
     Route("GET", "/captures/{capture_id}/feed", Api.feed, FeedAbout),
     Route("GET", "/captures/{capture_id}/feed/items", Api.feed_items, FeedPage, query=FeedQuery),
     Route(

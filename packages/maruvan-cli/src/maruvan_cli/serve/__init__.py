@@ -26,6 +26,7 @@ from ..worker import Worker
 from .api import Api, capture_folder
 from .blogs import Blogs
 from .detections import Detections
+from .differences import Differences
 from .events import Hub
 from .feeds import Feeds
 from .opened import FilesServer
@@ -99,6 +100,7 @@ class Interface:
         self.blogs = Blogs(Storage(root), locate, self.files)
         self.packages = Packages(Storage(root), locate, self.files)
         self.searches = Searches(Storage(root), self.catalog, watch, self.hub)
+        self.differences = Differences(Storage(root), locate)
         self.detections = Detections(self.hub.emit)
         self.worker = Worker(root, workers=workers, verify_every=verify_every, report=self._report)
         self._worker_thread = threading.Thread(target=self._work, name="maruvan-worker")
@@ -115,6 +117,7 @@ class Interface:
             self.blogs,
             self.packages,
             self.searches,
+            self.differences,
             self.detections,
             workers=workers,
             worker_running=self._worker_running,

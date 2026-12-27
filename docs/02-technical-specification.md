@@ -1022,6 +1022,8 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | `POST /api/v1/projects/{id}/run` | Поставить в очередь новый снимок проекта |
 | `GET /api/v1/captures/{id}` | Снимок: происхождение, манифест без списка файлов, проверка, строка цитирования |
 | `POST /api/v1/captures/{id}/view` | Открыть снимок: вид (`feed`, `files`, `posts`, `replay`, `static`) и адрес страницы для iframe или вкладки; у первых трёх адреса нет, их рисует сам интерфейс. С `item` — на месте этой сущности и в том виде, где она есть (0.4, [ADR-0045](adr/0045-search-everywhere.md)) |
+| `GET /api/v1/captures/{a}/diff/{b}` | Чем отличаются два снимка проекта, в любом порядке: `change`, `kind`, `cursor`; числа по видам, объекты с обеими версиями и началом изменений текста (0.5, [ADR-0049](adr/0049-versions-and-deletions.md)) |
+| `GET /api/v1/captures/{a}/diff/{b}/text` | Все изменения текста одного объекта: `kind`, `native_id` |
 | `GET /api/v1/captures/{id}/feed` | Канал снимка: шапка, период, сколько сообщений и медиа каждого вида (0.4, [ADR-0041](adr/0041-feed-viewer.md)) |
 | `GET /api/v1/captures/{id}/feed/items` | Сообщения с места `offset`: `q`, `kind`, `since`, `until`, `newest`, `thread` (комментарии к сообщению) |
 | `GET /api/v1/captures/{id}/feed/place` | Место сообщения, комментария, медиа или дня в этом списке |
@@ -1053,7 +1055,6 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | `PATCH/DELETE /api/v1/projects/{id}` | Правка и удаление проекта |
 | `GET/PUT /api/v1/projects/{id}/yaml` | Получить или заменить `project.yaml` целиком, с проверкой |
 | `POST /api/v1/projects/validate` | Проверить документ проекта без сохранения |
-| `GET /api/v1/captures/{a}/diff/{b}` | Сравнение снимков (0.5) |
 | `POST /api/v1/jobs/{id}/input` | Передать ввод заданию в `awaiting_input`: код, решение о лимите |
 | `GET /api/v1/entities` | Сущности: `project_id`, `kind`, `q`, `from`, `to`, `parent_id` |
 | `GET /api/v1/entities/{id}`, `…/versions` | Сущность и её версии |
@@ -1072,6 +1073,7 @@ HTML-просмотра. Причины: в сохранённой копии `p
 
 В 0.3: `ready`, `detect.finished`, `job.state`, `job.progress`, `job.log`,
 `job.awaiting_input`, `capture.finished`, `project.updated`, `storage.warning`.
+В 0.5: `capture.compared` — у нового снимка посчитаны изменения.
 Позже: `detect.progress`, `changes.detected`, `tool.status`, `llm.usage`.
 
 `job.log` несёт записи журнала задания (FR-JOB-10) с типами событий из схемы `event`, теми же,

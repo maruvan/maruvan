@@ -1,6 +1,7 @@
 import {
   keepPreviousData,
   QueryClient,
+  type UseInfiniteQueryResult,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -10,10 +11,11 @@ import { useEffect, useState } from "react";
 import type { Language } from "../format.ts";
 import { ended, progressed } from "../live.ts";
 import { askAgain } from "./again.ts";
-import { ApiError, call } from "./client.ts";
+import { ApiError, call, failureOf } from "./client.ts";
 import { follow } from "./events.ts";
 import type {
   Capture,
+  DiffItem,
   Job,
   JobDetail,
   JobEvent,
@@ -85,6 +87,10 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       again("projects");
       again("collections");
       again("project", ...(data.project_id ? [String(data.project_id)] : []));
+      again("diff");
+      break;
+    case "capture.compared":
+      again("project", String(data.project_id));
       break;
     case "detect.finished":
       again("detection", String(data.detection_id));
@@ -156,6 +162,28 @@ export const useSearch = (words: SearchWords) =>
     retry: false, // a search that takes long would only take longer
   });
 
+/** The pages of a list belong together. When the storage changed between two of them, the server
+ * refuses the next one with `code`: those on the screen are read again, and then the one that was
+ * asked for. Gives whether the list is in that state, which is no error for the user. */
+export function useReadAgain(
+  list: Pick<
+    UseInfiniteQueryResult,
+    "error" | "errorUpdatedAt" | "isFetchNextPageError" | "fetchNextPage"
+  >,
+  key: string,
+  code: string,
+): boolean {
+  const client = useQueryClient();
+  const { error, errorUpdatedAt, isFetchNextPageError, fetchNextPage } = list;
+  const old = isFetchNextPageError && failureOf(error).code === code;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the same error can come twice
+  useEffect(() => {
+    if (!old) return;
+    void client.invalidateQueries({ queryKey: [key] }).then(() => fetchNextPage());
+  }, [old, errorUpdatedAt, client, key, fetchNextPage]);
+  return old;
+}
+
 /** What the search does not know yet: captures, and documents that it finds by name only. */
 interface Pending {
   captures: number;
@@ -170,6 +198,41 @@ export const usePending = () =>
     initialData: null,
     enabled: false,
   }).data;
+
+export type Difference = DiffItem["change"];
+
+/** What differs between two captures of a project. */
+export const useDiff = (
+  earlier: string,
+  later: string,
+  change: Difference | null,
+  kind: string | null,
+) =>
+  useInfiniteQuery({
+    queryKey: ["diff", earlier, later, change, kind],
+    queryFn: ({ pageParam }) =>
+      call("diff", {
+        path: { capture_id: earlier, other_id: later },
+        query: { change, kind, cursor: pageParam },
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    // the filters change in place; the lists of other captures are something else
+    placeholderData: (before, query) =>
+      query?.queryKey[1] === earlier && query.queryKey[2] === later ? before : undefined,
+  });
+
+/** All places where the text of one object differs. */
+export const useDiffText = (earlier: string, later: string, item: DiffItem, enabled: boolean) =>
+  useQuery({
+    queryKey: ["diff", earlier, later, "text", item.kind, item.native_id],
+    queryFn: () =>
+      call("diff_text", {
+        path: { capture_id: earlier, other_id: later },
+        query: { kind: item.kind, native_id: item.native_id },
+      }),
+    enabled,
+  });
 
 export type Mode = "auto" | View["mode"];
 export const useView = (capture: Capture, mode: Mode, language: Language, item: string | null) =>

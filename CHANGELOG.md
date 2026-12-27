@@ -22,6 +22,9 @@ with one version.
   what is new, changed, gone, back and missing, says what changed in each object, and with `--text` shows
   the words that differ. Without capture ids it compares the last two. A page that a capture only missed is
   not listed as gone.
+- **The tab Changes in the interface** (FR-DIFF-01, FR-DIFF-02, FR-DIFF-03) shows the same for any two captures:
+  the words that differ are marked, and every object opens with its earlier version. The list of
+  captures says how many things changed in each.
 - A WordPress capture is partial, and says so, when the site shows records of an earlier capture that
   its lists did not have (`cms.wordpress.api`, FR-VER-04). wparc stops at an empty page in the middle of a
   list and does not report it, so such captures looked complete.
@@ -35,6 +38,8 @@ with one version.
 
 ### Fixed
 
+- The search of the interface no longer stops at a page when a new capture comes in while **Show more** is
+  pressed twice (FR-SRCH-02).
 - wparc 1.0.9 is no longer accepted: it ignores the login of a project and sends a wrong one, so a
   WordPress capture with `app_password` was one without it. `maruvan run` stops with exit code 4
   and says how to install 1.0.10, which `maruvan tools install wparc` gives.

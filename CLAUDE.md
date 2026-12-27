@@ -210,7 +210,10 @@ not build one of a later release, and do not start GUI work, unless asked.
   use `tests/package_fixture.py`. `searches.py` (ADR-0045) is the search over the whole storage: a thread
   brings the index up to date after every capture (`Hub.on_change`), so a request never waits for it;
   `views.py` opens a capture at an entity (`item`) in the viewer that shows its kind (`SHOWN`). Tests
-  in `tests/test_serve_search.py` and `tests/test_ui_search.py` use `tests/library_fixture.py`. `logfile.py` (NFR-MAINT-07) is its log, JSON Lines with rotation in
+  in `tests/test_serve_search.py` and `tests/test_ui_search.py` use `tests/library_fixture.py`.
+  `differences.py` gives the document of `compare.py` to the tab "Changes" (`Changes.tsx`), without paths and
+  with the beginning of a long text; `capture.compared` tells the pages that a run counted the changes of
+  its capture. Tests in `tests/test_serve_diff.py` and `tests/test_ui_diff.py` (AC-27). `logfile.py` (NFR-MAINT-07) is its log, JSON Lines with rotation in
   the log folder of the user (`MARUVAN_LOG_DIR` in tests): never log a request, addresses of saved
   pages have a secret. Tests in `tests/test_serve.py` talk to it over HTTP.
 - `ui/` — the pages of `maruvan serve` (ADR-0040): React and TypeScript, Vite, Biome, npm packages

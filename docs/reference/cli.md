@@ -679,7 +679,8 @@ The command compares the source at two moments, not two folders, by the rules of
 [history of a project](storage-and-environment.md#history-of-a-project). So a page that a capture
 missed is not listed as gone, and *missing* waits for the next capture. What was changed and
 changed back between the two captures, or came and went, is not listed; compare the captures in
-between to see it. When the later capture is partial, or does not say what it checked, a note says
+between to see it. The tab **Changes** of the [interface](../guides/interface.md#see-what-changed) has the same
+lists. When the later capture is partial, or does not say what it checked, a note says
 that not everything that is gone may be listed.
 
 With `--text`, words that only the earlier text has are in `[-…-]`, words that only the later one has

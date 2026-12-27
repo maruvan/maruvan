@@ -265,6 +265,17 @@ class CancelRequest(Body):
 # --- captures --------------------------------------------------------------------------
 
 
+Change = Literal["new", "changed", "gone", "returned", "missing"]
+
+
+class DiffCounts(Document):
+    new: int
+    changed: int
+    gone: int
+    returned: int
+    missing: int = Field(description="Not there, but the next capture decides if it is gone.")
+
+
 class Integrity(Document):
     checked_at: str
     valid: bool
@@ -284,6 +295,10 @@ class Capture(Document):
     stats: dict[str, Any] = Field(description="stats of maruvan.json: entities, errors, …")
     coverage: dict[str, Any] = Field(description="coverage of maruvan.json: complete, skipped, …")
     integrity: Integrity | None
+    changes: DiffCounts | None = Field(
+        description="How many objects are not as the captures before had them; all are new in the "
+        "first capture. None: not compared yet, or damaged."
+    )
 
 
 class UnfinishedCapture(Document):
@@ -314,6 +329,100 @@ class CaptureDetail(Capture):
         description="Why it may hold personal data of other people (FR-EXP-08): it was made "
         "with a login, or it is an import of a personal archive."
     )
+
+
+# --- two captures side by side (FR-DIFF-01…03) -----------------------------------------
+
+
+class DiffQuery(Body):
+    change: Change | None = None
+    kind: str | None = Field(default=None, description="A kind of entities, such as page.")
+    limit: int = Field(default=30, ge=1, le=100)
+    cursor: str | None = None
+
+
+class DiffTextQuery(Body):
+    kind: str
+    native_id: str
+
+
+class DiffRun(Document):
+    op: Literal["same", "removed", "added"]
+    text: str
+
+
+class DiffText(Document):
+    places: list[list[DiffRun]] = Field(
+        description="Where the text differs, each place with a few words around it."
+    )
+    cut: bool = Field(description="There is more than this.")
+
+
+class DiffSide(Document):
+    capture_id: str
+    started_at: str | None
+    status: str | None
+    strategy: str | None
+    checked: bool = Field(
+        description="It says what it checked. What is gone can be known only from such a capture."
+    )
+
+
+class DiffFile(Document):
+    size: int | None
+    sha256: str
+
+
+class DiffVersion(Document):
+    """A version of an object and the capture that has it, which may be one before the
+    compared one."""
+
+    capture_id: str
+    entity_id: str
+    title: str | None
+    file: DiffFile | None
+
+
+class DiffAttachment(Document):
+    kind: str
+    native_id: str
+    title: str | None
+
+
+class DiffAttachments(Document):
+    added: list[DiffAttachment]
+    removed: list[DiffAttachment]
+
+
+class DiffItem(DiffText):
+    change: Change
+    kind: str
+    native_id: str
+    url: str | None
+    title: str | None
+    snippet: str | None = Field(description="The beginning of the text of what has no title.")
+    created_at: str | None
+    before: DiffVersion | None = Field(description="None: there was none, or nobody saved it.")
+    after: DiffVersion | None
+    fields: list[Literal["title", "text", "content", "attachments"]] = Field(
+        default=[], description="What differs between the two versions."
+    )
+    attachments: DiffAttachments | None = None
+
+
+class CaptureDiff(Document):
+    project_id: str
+    earlier: DiffSide
+    later: DiffSide
+    counts: DiffCounts
+    kinds: dict[str, DiffCounts]
+    total: int = Field(description="How many fit the filters.")
+    items: list[DiffItem]
+    next_cursor: str | None
+    damaged: int = Field(description="Damaged captures in between, which take no part.")
+
+
+# --- an open capture --------------------------------------------------------------------
 
 
 ViewMode = Literal["feed", "files", "posts", "replay", "static"]

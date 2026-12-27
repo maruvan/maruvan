@@ -140,6 +140,7 @@ flowchart TB
 | `trees.py` | Папки и файлы в файловом менеджере ([ADR-0042](../../adr/0042-file-viewer.md)). Само дерево — в `maruvan_core/files.py`, документ Markdown данными — в `maruvan_core/document.py` |
 | `blogs.py` | Записи и страницы сайта из CMS ([ADR-0043](../../adr/0043-post-viewer.md)). Сами записи — в `maruvan_core/posts.py`, медиатека — в `trees.py` |
 | `packages.py` | Файлы пакета, журнал задания и записи файлов WARC ([ADR-0044](../../adr/0044-package-inspector.md)). Файлы — в `maruvan_core/package_files.py`, записи — в `maruvan_core/records.py` |
+| `differences.py` | Два снимка рядом: документ `maruvan_core/compare.py` для страницы, от длинного текста только начало ([ADR-0049](../../adr/0049-versions-and-deletions.md)) |
 | `searches.py` | Поиск по всему хранилищу и поток, который обновляет его индекс и читает документы ([ADR-0045](../../adr/0045-search-everywhere.md), [ADR-0046](../../adr/0046-text-of-documents.md)) |
 
 Чтобы добавить путь, добавьте его модели, метод `Api` и строку в `ROUTES`. Описание и его
@@ -154,7 +155,7 @@ flowchart TB
 
 | Путь в `ui/src/` | Что там |
 |---|---|
-| `screens/` | Пять экранов: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; и просмотрщики: `Feed.tsx` для канала, `Files.tsx` для папок и файлов, `Posts.tsx` для сайта из CMS, `Package.tsx` для журнала задания и записей WARC |
+| `screens/` | Пять экранов: `Save.tsx` и `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; и просмотрщики: `Feed.tsx` для канала, `Changes.tsx` для различий двух снимков, `Files.tsx` для папок и файлов, `Posts.tsx` для сайта из CMS, `Package.tsx` для журнала задания и записей WARC |
 | `components/` | Общее для экранов: вкладки, диалоги, сообщения, форма параметров, задание; для просмотрщиков — длинный список (`stream.tsx`), поля фильтра, предпросмотр файла, календарь и медиа; быстрая команда (`quick.tsx`) |
 | `api/` | `schema.ts` (генерируется), запросы, поток событий и то, что устаревает после события |
 | `locales/` | Все тексты, по файлу на язык: `en.json`, `ru.json`, `hy.json`, `fr.json`, `de.json` |
