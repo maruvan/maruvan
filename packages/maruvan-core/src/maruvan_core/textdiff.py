@@ -39,10 +39,19 @@ Word = tuple[str, str]
 def compare_texts(before: str, after: str) -> list[list[Run]]:
     """The places where two texts differ, each as runs of words with a little of what is around.
     ``removed`` runs are only in ``before``, ``added`` ones only in ``after``."""
+    return difference(before, after)[0]
+
+
+def difference(before: str, after: str) -> tuple[list[list[Run]], float]:
+    """The places of :func:`compare_texts`, and which share of the words of both texts together
+    only one of them has: 0 for the same text, 1 for two that have nothing in common."""
     a, b = _lines(before), _lines(after)
     if a == b or " ".join(a) == " ".join(b):
-        return []  # also when only the lines are broken in other places
-    return _places(_runs(a, b))
+        return [], 0.0  # also when only the lines are broken in other places
+    runs = _runs(a, b)
+    same = 2 * sum(len(words) for op, words in runs if op == SAME)
+    other = sum(len(words) for op, words in runs if op != SAME)
+    return _places(runs), other / (same + other)
 
 
 def _lines(text: str) -> list[str]:
@@ -196,4 +205,4 @@ def _anchors(
     return chosen[::-1]
 
 
-__all__ = ["ADDED", "REMOVED", "SAME", "Run", "compare_texts"]
+__all__ = ["ADDED", "REMOVED", "SAME", "Run", "compare_texts", "difference"]

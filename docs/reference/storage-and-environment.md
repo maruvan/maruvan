@@ -151,10 +151,11 @@ with `maruvan.db-wal` and `maruvan.db-shm` beside it while it is open. It lists 
 projects and captures, made from the folders, and keeps the jobs: every registered
 `maruvan run`, with its state and events (see [`maruvan jobs`](cli.md#maruvan-jobs-list)),
 the last [integrity check](cli.md#maruvan-verify) of each capture, when each
-[schedule](cli.md#maruvan-schedule-list) runs next (since 0.5), and the
+[schedule](cli.md#maruvan-schedule-list) runs next and the
+[notifications](cli.md#maruvan-notifications-list) (since 0.5), and the
 [annotations](cli.md#maruvan-annotations-add).
 The projects and captures are built again by [`maruvan reindex`](cli.md#maruvan-reindex);
-the jobs, checks and annotations are not in the folders, so deleting the file loses
+the jobs, checks, notifications and annotations are not in the folders, so deleting the file loses
 them, and nothing else. The schedules are in the project files and count from the last capture then. When the storage cannot be written, the catalog lives in the user cache, as the search
 index does: `catalog/<key>/maruvan.db` under the cache folder of Maruvan. A catalog made
 by a newer Maruvan is not opened: commands that need it exit with code 8, and a run warns

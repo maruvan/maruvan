@@ -44,12 +44,13 @@ RESTART = 5.0
 REPORTS = {
     "started": "a job started",
     "finished": "a job ended",
+    "notification": "the user is told",
     "checked": "an integrity check ended",
     "resumed": "the storage is back",
     "online": "the network is back",
 }
 """What the log says about a report of the worker."""
-REPORTED = ("job_id", "project", "collection", "state", "exit_code", "message", "captures")
+REPORTED = ("job_id", "kind", "project", "collection", "state", "exit_code", "message", "captures")
 """What the log keeps of it."""
 STOP_TRIES = 3
 """How often a worker that has to stop may fail before its captures are killed."""
@@ -202,7 +203,7 @@ class Interface:
             self.hub.warn("worker", str(item["message"]))
             return
         data = {name: item[name] for name in REPORTED if item.get(name) is not None}
-        log.info("%s", REPORTS[kind], extra={"data": data})
+        log.info("%s", REPORTS.get(kind, kind), extra={"data": data})
         if kind == "checked" and item["damaged"]:
             self.hub.warn(
                 "damaged",

@@ -361,6 +361,9 @@ footer {
 .row > label {
   flex: none;
 }
+.row > label.check {
+  flex: 0 1 auto;
+}
 .row > select,
 .row > input.short {
   width: auto;
@@ -691,9 +694,13 @@ label.check {
 .results > li > * + * {
   margin-top: 0.3rem;
 }
-.results h2 {
+.results h2,
+.results h3 {
   margin: 0;
   font-size: 1.1rem;
+}
+.results .badge {
+  white-space: normal;
 }
 .facts > * + *::before {
   content: " · ";

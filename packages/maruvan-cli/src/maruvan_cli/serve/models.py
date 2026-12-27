@@ -331,6 +331,85 @@ class DiffCounts(Document):
     missing: int = Field(description="Not there, but the next capture decides if it is gone.")
 
 
+class NotificationsQuery(Body):
+    unread: bool = Field(default=False, description="Only those that are not read.")
+    every: bool = Field(
+        default=False,
+        description="Also the captures that found a change which no rule of their project names.",
+    )
+    project_id: str | None = None
+    limit: int = Field(default=20, ge=1, le=MAX_PAGE)
+    cursor: str | None = None
+
+
+class Notification(Document):
+    """What happened while nobody looked (FR-SCH-04)."""
+
+    notification_id: str | None = Field(
+        description="null: a capture with changes that the rules do not name."
+    )
+    kind: Literal["changes", "failed", "damaged"]
+    at: str
+    since: str = Field(description="Of failed: when the first of these runs failed.")
+    read: bool
+    project_id: str
+    project: str = Field(description="The name of the project.")
+    collection: str
+    title: str
+    capture_id: str | None = Field(description="null too when the capture was deleted since.")
+    before: str | None = Field(description="The capture that it was compared with.")
+    changes: DiffCounts | None
+    counted: int | None = Field(
+        description="How many of the changed objects count by the share of their text; null: all."
+    )
+    job_id: str | None
+    state: str | None = Field(description="Of failed: failed or awaiting_input.")
+    message: str | None = Field(description="Why it failed, or what is damaged, in English.")
+    times: int = Field(description="How many runs in a row failed.")
+
+
+class Notifications(Document):
+    notifications: list[Notification] = Field(description="The newest first.")
+    unread: int = Field(description="Of the whole storage.")
+    next_cursor: str | None
+
+
+class ReadRequest(Body):
+    ids: list[str] | None = Field(
+        default=None, max_length=MAX_PAGE, description="null: all of them."
+    )
+
+
+class NotifyRulesRequest(Body):
+    """All rules of a project; null: never told."""
+
+    new: int | None = Field(default=None, ge=1, description="From so many new objects on.")
+    changed: int | None = Field(default=None, ge=1)
+    gone: int | None = Field(default=None, ge=1)
+    text: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description="An object of which only the text changed counts from this share of its words "
+        "on, in percent.",
+    )
+    failed: bool = Field(default=True, description="Whether a scheduled run that fails is told.")
+
+
+class NotifyRules(Document):
+    """What a project tells the user."""
+
+    new: int | None
+    changed: int | None
+    gone: int | None
+    text: int | None
+    failed: bool
+    own: bool = Field(
+        description="false: it has no rules, so it tells of everything when it has a schedule, "
+        "and of nothing without one."
+    )
+
+
 class Integrity(Document):
     checked_at: str
     valid: bool

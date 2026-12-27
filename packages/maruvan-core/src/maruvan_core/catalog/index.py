@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +23,15 @@ from ..history import Progress, SyncStats, forget_history, forget_others, open_h
 from ..storage import read_id
 from ..warc import mask_url
 from .db import Catalog, utc_now
+from .notifications import Found, tell_changes
 from .schema import captures, collections, jobs, projects
 
 MANIFEST = "maruvan.json"
 PROJECT_FILE = "project.yaml"
+
+
+Judge = Callable[[str, str, dict[str, int]], Found | None]
+"""Called with a capture, the one before it and its counts: what the project tells of it."""
 
 
 class _Skip(Exception):
@@ -105,9 +110,14 @@ def record_changes(
     *,
     fresh: bool = False,
     progress: Progress | None = None,
+    judge: Judge | None = None,
 ) -> tuple[dict[str, dict[str, int] | None], SyncStats]:
     """Compare the captures of a project with each other (ADR-0049) and keep the counts of each
-    one that the catalog lists. Returns the counts by capture id, the oldest capture first."""
+    one that the catalog lists. Returns the counts by capture id, the oldest capture first.
+
+    With ``judge``, for a run, the captures that were not compared before are judged for a
+    notification (FR-SCH-04), and what is told is written together with their counts: a run that
+    was killed in between leaves both to the next one."""
     try:
         project_id = project_row(root, project_dir, utc_now())["id"]
     except _Skip as exc:
@@ -118,7 +128,10 @@ def record_changes(
     history, stats = open_history(root, project_dir, fresh=fresh, progress=progress)
     with history:
         changes = history.changes()
+    found = [] if judge is None else _judged(catalog, project_id, changes, judge)
     with catalog.write() as conn:
+        for one in found:
+            tell_changes(conn, project_id, one)
         listed = select(captures.c.id, captures.c.changes_json)
         for capture_id, before in conn.execute(
             listed.where(captures.c.project_id == project_id)
@@ -129,6 +142,34 @@ def record_changes(
                     update(captures).where(captures.c.id == capture_id).values(changes_json=counts)
                 )
     return changes, stats
+
+
+def _judged(
+    catalog: Catalog, project_id: str, changes: Mapping[str, dict[str, int] | None], judge: Judge
+) -> list[Found]:
+    """What there is to tell of the captures at the end that have no counts yet. When none has,
+    after an update of Maruvan, only the last one is news."""
+    with catalog.read() as conn:
+        rows = conn.execute(
+            select(captures.c.id, captures.c.changes_json).where(
+                captures.c.project_id == project_id
+            )
+        ).all()
+    known = {row.id: row.changes_json for row in rows}
+    usable = [capture_id for capture_id, counts in changes.items() if counts is not None]
+    first = len(usable)
+    while first > 0 and usable[first - 1] in known and known[usable[first - 1]] is None:
+        first -= 1
+    if first == 0:
+        first = len(usable) - 1
+    found = []
+    for at in range(max(first, 1), len(usable)):  # the first capture of a project tells nothing
+        counts = changes[usable[at]]
+        if counts and any(counts.values()):
+            one = judge(usable[at], usable[at - 1], counts)
+            if one is not None:
+                found.append(one)
+    return found
 
 
 def rebuild_changes(

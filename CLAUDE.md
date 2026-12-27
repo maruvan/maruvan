@@ -87,6 +87,17 @@ not build one of a later release, and do not start GUI work, unless asked.
   nothing). `tick`, `overview` and `about` take the time and the zone, so the tests turn the clock: tests in
   `tests/test_schedule.py`, `tests/test_scheduler.py` (a year of random schedules), `tests/test_schedule_run.py` (AC-26, real
   runs) and `tests/test_ui_schedules.py`.
+  `notify.py` (ADR-0051, FR-SCH-04) has the section `notify` of a project: `Rules.of` gives what counts (without
+  the section a project with a schedule tells of everything), `judge` says for the counts of a capture whether they
+  are told, and reads both versions of the changed objects only for `text` (`text_share` of `versions.py`), for a
+  minute at most. `catalog/notifications.py` (migration 0009) has the rows, of kinds `changes`, `failed` and
+  `damaged`: `record_changes` writes the first in the transaction of the counts, `settle` the second for jobs of origin
+  `schedule` (`tell_ended` of `reap` when the worker is gone; `jobs.told`), `record_check` the third; unread failures
+  of a project are one row (`times`). `page_notifications` with `every` is the list of the page Monitoring:
+  captures with changes that nobody was told of are in it too. A capture is earlier by `started_at`, then `id`
+  (`_made_before`). `Worker.told` has what the runs told. Nothing is sent anywhere, and a project file must never
+  name an address or a command for it. Tests in `tests/test_notifications.py` (the rules),
+  `tests/test_notifications_run.py` (real runs, the commands, the API) and `tests/test_ui_notifications.py`.
   `history.py` (ADR-0049): what is new, changed, gone, returned and missing in every capture of a
   project, in `<storage>/history/<project_id>.sqlite` (in the user cache for a read-only storage),
   found by comparing the captures; a package has only observations. `open_history` brings it up to
@@ -274,7 +285,8 @@ not build one of a later release, and do not start GUI work, unless asked.
   pages have a secret. Tests in `tests/test_serve.py` talk to it over HTTP.
 - `ui/` — the pages of `maruvan serve` (ADR-0040): React and TypeScript, Vite, Biome, npm packages
   only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Six screens in
-  `src/screens/` (`Monitoring.tsx` has the schedules, with `src/components/schedule.tsx`), and the viewers `Feed.tsx` (a channel), `Files.tsx` (folders and files, and the
+  `src/screens/` (`Monitoring.tsx` has the schedules, with `src/components/schedule.tsx`, and the notifications, with
+  `src/components/notices.tsx`), and the viewers `Feed.tsx` (a channel), `Files.tsx` (folders and files, and the
   media library of a site), `Posts.tsx` (a site from its CMS) and `Package.tsx` (the job log and the
   WARC records, inside `Files.tsx` over the package: the tab "Capture files") on the long list of
   `src/components/stream.tsx` with the fields of `src/components/filter.tsx` (tests in

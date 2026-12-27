@@ -166,6 +166,7 @@ def validate_project(
     problems.extend(_check_masked_headers(project))
     problems.extend(_check_format_version(project))
     problems.extend(_check_not_applied(project))
+    problems.extend(_check_notify(project))
     if not any(problem.path.startswith("schedule") for problem in problems):
         problems.extend(_check_schedule(project))
     if strategies is not None:
@@ -385,13 +386,14 @@ def _check_masked_headers(project: ProjectFile) -> list[Problem]:
     return problems
 
 
-_NEEDS_FORMAT: tuple[tuple[str, str, tuple[int, int]], ...] = (
+_NEEDS_FORMAT: tuple[tuple[str, str | None, tuple[int, int]], ...] = (
     ("target", "path", (1, 1)),
     ("network", "mask_headers", (1, 2)),
     ("schedule", "full_after", (1, 3)),
+    ("notify", None, (1, 3)),
 )
-"""Optional fields and the minor format that added them: a reader of an older format rejects
-the unknown field, so the file must say which format it uses."""
+"""Optional fields, or whole sections, and the minor format that added them: a reader of an
+older format rejects what it does not know, so the file must say which format it uses."""
 
 
 def _check_format_version(project: ProjectFile) -> list[Problem]:
@@ -416,24 +418,39 @@ def _check_format_version(project: ProjectFile) -> list[Problem]:
     problems: list[Problem] = []
     for section, key, needed in (*_NEEDS_FORMAT, ("schedule", "every", (1, 3))):
         value = project.data.get(section)
-        if (major, minor) >= needed or not isinstance(value, dict) or key not in value:
+        if (major, minor) >= needed or not isinstance(value, dict):
             continue
-        what = f"{section}.{key}"
+        if key is not None and key not in value:
+            continue
+        path = (section,) if key is None else (section, key)
+        where = what = ".".join(path)
         if key == "every":  # only months are new
             if not str(value[key]).endswith("mo"):
                 continue
             what += " in months"
-        line, column = project.position((section, key))
+        line, column = project.position(path)
         format_ = f"{needed[0]}.{needed[1]}"
         problems.append(
             Problem(
                 f'{what} needs format {format_}: write maruvan: "{format_}"',
-                f"{section}.{key}",
+                where,
                 line,
                 column,
             )
         )
     return problems
+
+
+def _check_notify(project: ProjectFile) -> list[Problem]:
+    """Rules of notifications that the schema takes, but that cannot work (FR-SCH-04)."""
+    section = project.data.get("notify")
+    if not isinstance(section, dict):
+        return []
+    if "text" in section and "changed" not in section:
+        line, column = project.position(("notify", "text"))
+        message = "text only says which changes count for changed, and changed is not given"
+        return [Problem(message, "notify.text", line, column, "warning")]
+    return []
 
 
 def _check_schedule(project: ProjectFile) -> list[Problem]:

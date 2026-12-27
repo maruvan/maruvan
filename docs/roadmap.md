@@ -236,7 +236,9 @@ Released as 0.4.0 on 2026-12-25; 0.4.1 of the same day has only fixes.
 
 - **Schedules** ([Run on a schedule](guides/automation-and-agents.md#run-on-a-schedule)), comparison of
   captures, tracking of deletions: done.
-- Notifications about changes and failed runs, rules for how many captures to keep.
+- **Notifications** about changes and failed runs
+  ([Learn about changes](guides/automation-and-agents.md#learn-about-changes)): done.
+- Rules for how many captures to keep.
 - **Incremental captures** of websites, WordPress, wikis, files and folders (`maruvan run --incremental`):
   done.
 - Deduplication across captures, project templates.

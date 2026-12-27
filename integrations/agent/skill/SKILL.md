@@ -190,6 +190,13 @@ the user that it runs only while `maruvan worker` or `maruvan serve` runs, or wh
 somebody else may have a `schedule` section: tell the user before you run it, because the project then
 runs again by itself.
 
+**What happened since.** For "what is new?" or "did something change?", read
+`maruvan notifications list --unread --json`: captures with changes (`changes` has the counts), scheduled runs that
+failed (`message`), damaged captures. `--all` adds captures with changes that no rule names. Show details with
+`maruvan captures diff NAME FROM TO --json`, where FROM is `before` and TO is `capture_id`. Mark entries as read with
+`maruvan notifications read ID` only when the user has seen them. When the user wants to hear of less, set
+the rules after a yes, for example `maruvan notifications rules NAME --new 0 --gone 5 --text 20% --json`.
+
 **Searching saved captures.** When the user looks for something archived before (a post, a
 message, a page, a file, a letter), search the storage instead of reading packages:
 

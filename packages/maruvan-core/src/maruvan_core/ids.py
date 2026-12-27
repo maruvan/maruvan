@@ -8,7 +8,7 @@ import re
 import time
 from typing import Literal
 
-IdPrefix = Literal["prj", "cap", "ent", "job", "cnd", "ann"]
+IdPrefix = Literal["prj", "cap", "ent", "job", "cnd", "ann", "ntf"]
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 CAPTURE_ID = re.compile(r"-(cap_[0-9A-HJKMNP-TV-Z]{26})$")

@@ -81,7 +81,7 @@ also accept a plain number of bytes for sizes.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is, `"1.3"` when `schedule.full_after` or a `schedule.every` in months is. A newer minor version than the installed Maruvan reads gives a warning |
+| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is, `"1.3"` when `notify`, `schedule.full_after` or a `schedule.every` in months is. A newer minor version than the installed Maruvan reads gives a warning |
 | `kind` | yes | Always `project` |
 | `id` | no | Permanent identifier `prj_…`, assigned on registration. Files kept outside the storage may omit it |
 | `name` | yes | Machine name: lowercase Latin letters, digits and hyphens, up to 100 characters. Unique within the collection; it names the project folder in the storage. Change it with [`maruvan project rename`](cli.md#maruvan-project-rename): a name changed only in the file makes a new project |
@@ -99,6 +99,7 @@ also accept a plain number of bytes for sizes.
 | [`credentials`](#credentials) | no | References to credentials |
 | [`limits`](#limits) | no | Size limits for every strategy |
 | [`schedule`](#schedule) | no | When the project runs by itself (since 0.5) |
+| [`notify`](#notify) | no | What the project tells you about (since 0.5) |
 | [`export`, `llm`](#export-llm) | no | Reserved for later releases |
 
 ## target
@@ -247,6 +248,35 @@ cron calls [`maruvan schedule tick`](cli.md#maruvan-schedule-tick). The schedule
 register the file with `maruvan run` or `maruvan project import`, or write the section with
 [`maruvan schedule set`](cli.md#maruvan-schedule-set). See
 [Run on a schedule](../guides/automation-and-agents.md#run-on-a-schedule).
+
+## notify
+
+What a new capture of the project tells you about, since 0.5 (FR-SCH-04). Needs format `"1.3"`:
+
+```yaml
+notify:
+  new: 1
+  changed: 1
+  gone: 5
+  text: 20%
+```
+
+| Field | Meaning |
+|---|---|
+| `new` | From this many new objects on, those that came back included |
+| `changed` | From this many changed objects on |
+| `gone` | From this many objects on that are gone or missing |
+| `text` | With `changed`: an object of which only the text changed counts from this share of its words on, in whole percent |
+| `failed` | Tell when a run by the schedule fails or waits for you (default `true`) |
+
+One condition that fits is enough, and what the section does not name is not told: `notify: {gone: 1}` is only
+about what is gone. Without the section a project with a `schedule` tells of every change, and one without a
+schedule of nothing. What *new*, *changed*, *gone* and *missing* mean says the
+[history of a project](storage-and-environment.md#history-of-a-project). The first capture tells nothing.
+
+The rules in the storage count: write them with
+[`maruvan notifications rules`](cli.md#maruvan-notifications-rules) or in the interface. The notifications are in
+[`maruvan notifications list`](cli.md#maruvan-notifications-list) and on the page **Monitoring**.
 
 ## export, llm
 

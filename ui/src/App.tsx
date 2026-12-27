@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { call } from "./api/client.ts";
-import { useEvents, useJobs, useStatus } from "./api/queries.ts";
+import { useEvents, useJobs, useStatus, useUnread } from "./api/queries.ts";
 import type { Status } from "./api/schema.ts";
 import { Command, Title } from "./components/basic.tsx";
 import { Quick } from "./components/quick.tsx";
@@ -58,6 +58,8 @@ function Top({ path }: { path: string }) {
   const open = useJobs("open").data?.pages[0]?.jobs.length ?? 0;
   const waiting = useJobs("attention").data?.pages[0]?.jobs.length ?? 0;
   const jobs = open + waiting;
+  const unread = useUnread();
+  const counter = (count: number) => count > 0 && <span className="counter">{number(count)}</span>;
   const choose = useMutation({
     mutationFn: async (chosen: Theme) => {
       showTheme(chosen);
@@ -78,9 +80,9 @@ function Top({ path }: { path: string }) {
       </span>
       <nav aria-label={t("app.sections")}>
         {link("/", t("nav.save"))}
-        {link("/jobs", t("nav.jobs"), jobs > 0 && <span className="counter">{number(jobs)}</span>)}
+        {link("/jobs", t("nav.jobs"), counter(jobs))}
         {link("/library", t("nav.library"))}
-        {link("/monitoring", t("monitoring.title"))}
+        {link("/monitoring", t("monitoring.title"), counter(unread))}
         {link("/search", t("nav.search"))}
       </nav>
       <div className="settings">

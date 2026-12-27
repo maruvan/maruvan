@@ -44,6 +44,7 @@ from maruvan_core.catalog import (
     Catalog,
     add_annotation,
     change_annotation,
+    count_unread,
     damaged_captures,
     delete_annotations,
     events_after,
@@ -53,6 +54,8 @@ from maruvan_core.catalog import (
     list_annotations,
     list_jobs,
     move_targets,
+    page_notifications,
+    read_notifications,
     rebuild,
     rebuild_changes,
     record_changes,
@@ -152,6 +155,7 @@ from maruvan_core.location import (
 )
 from maruvan_core.netconfig import check_proxy
 from maruvan_core.normalize import NormalizeResult, normalize_capture
+from maruvan_core.notify import change_rules, stored_rules
 from maruvan_core.package_import import find_packages, import_package, newest_first
 from maruvan_core.plugin_api import OLDEST_PLUGIN_API, PLUGIN_API_VERSION, credential_kinds
 from maruvan_core.project import (
@@ -184,7 +188,7 @@ from maruvan_core.search import Sort as SearchSort
 from maruvan_core.search import cursor_offset
 from maruvan_core.search import reindex as reindex_storage
 from maruvan_core.search import search as search_entities
-from maruvan_core.storage import Storage, builtin_storage_root, default_storage_root
+from maruvan_core.storage import Storage, builtin_storage_root, default_storage_root, read_id
 from maruvan_core.timeline import OBJECT_STATES, object_history, project_state
 from maruvan_core.toolinstall import (
     InstallPlan,
@@ -276,6 +280,11 @@ schedule_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(schedule_app, name="schedule")
+notifications_app = typer.Typer(
+    help="Notifications: what new captures found, and scheduled runs that failed (FR-SCH-04).",
+    no_args_is_help=True,
+)
+app.add_typer(notifications_app, name="notifications")
 storage_app = typer.Typer(
     help="The storage: the folder that keeps projects and captures (FR-STO-14).",
     no_args_is_help=True,
@@ -2456,6 +2465,7 @@ def worker_command(
                 "exit_code": code,
                 "catalog": str(path),
                 "jobs": worker.finished,
+                "notifications": worker.told,
                 "integrity_checks": worker.checks,
             }
         )
@@ -2475,6 +2485,8 @@ def _worker_report(root: Path, json_output: bool) -> Callable[[str, dict[str, An
         elif kind == "finished":
             code = "" if item["exit_code"] is None else f", exit {item['exit_code']}"
             typer.echo(f"{item['state']} {item['job_id']}: {item['project']}{code}", err=True)
+        elif kind == "notification":
+            typer.echo(f"notification: {_notice(item)}", err=True)
         elif kind == "checked":
             typer.echo(
                 f"integrity check {item['job_id']}: {item['captures']} captures, "
@@ -2717,10 +2729,241 @@ def schedule_tick(
     codes = [job["exit_code"] for job in worker.finished if job["exit_code"] is not None]
     code = 130 if worker.stopping else combine(codes)
     if json_output:
-        _print_json({"exit_code": code, "catalog": str(path), "jobs": worker.finished})
+        _print_json(
+            {
+                "exit_code": code,
+                "catalog": str(path),
+                "jobs": worker.finished,
+                "notifications": worker.told,
+            }
+        )
     elif not worker.finished:
         typer.echo("nothing was due", err=True)
     raise typer.Exit(code)
+
+
+@notifications_app.command("list")
+def notifications_list(
+    unread: Annotated[bool, typer.Option("--unread", help="Only those that are not read.")] = False,
+    everything: Annotated[
+        bool,
+        typer.Option(
+            "--all", help="Also the captures that found a change which no rule of theirs names."
+        ),
+    ] = False,
+    project: Annotated[str | None, typer.Option(help="Only of this project.")] = None,
+    limit: Annotated[int, typer.Option(min=1, max=500, help="How many.")] = 20,
+    cursor: Annotated[
+        str | None, typer.Option(help="next_cursor of the previous page: the next page.")
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List what happened while nobody looked, the newest first (FR-SCH-04): captures that found
+    something new, changed or gone, scheduled runs that failed, damaged captures.
+
+    A star marks what is not read yet. `maruvan notifications rules NAME` says what a project
+    tells.
+    """
+    root = _root(storage, json_output)
+    items: list[dict[str, Any]] = []
+    after, count = None, 0
+    try:
+        if unread and everything:
+            raise UsageError("give --unread or --all, not both")
+        project_id = None
+        if project is not None:
+            project_id = _project_id(find_project(Storage(root), project, collection))
+        with _existing(root) as catalog:
+            if catalog is not None:
+                items, after = page_notifications(
+                    catalog,
+                    unread=unread,
+                    every=everything,
+                    project_id=project_id,
+                    limit=limit,
+                    cursor=cursor,
+                )
+                count = count_unread(catalog)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json(
+            {"storage": str(root), "unread": count, "notifications": items, "next_cursor": after}
+        )
+        return
+    if not items:
+        typer.echo("nothing new" if unread else "no notifications yet")
+    for item in items:
+        when = datetime.fromisoformat(item["at"]).astimezone().strftime("%Y-%m-%d %H:%M")
+        typer.echo(f"{' ' if item['read'] else '*'} {when}  {_notice(item)}")
+        for line in _notice_hints(item):
+            typer.echo(f"{'':<20}{line}")
+    if after:
+        typer.echo(f"more: add --cursor '{after}'")
+
+
+@notifications_app.command("read")
+def notifications_read(
+    ids: Annotated[
+        list[str] | None, typer.Argument(metavar="[ID]...", help="Notification ids (ntf_...).")
+    ] = None,
+    everything: Annotated[bool, typer.Option("--all", help="All of them.")] = False,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Mark notifications as read. They stay in the list."""
+    root = _root(storage, json_output)
+    count = 0
+    try:
+        if bool(ids) == everything:
+            raise UsageError("give the ids of notifications, or --all")
+        with _existing(root) as catalog:
+            if catalog is not None:
+                count = read_notifications(catalog, ids or None)
+            elif ids:
+                raise UsageError(f"no notification {ids[0]!r}")
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json({"exit_code": 0, "read": count})
+    else:
+        typer.echo(f"{count} marked as read")
+
+
+@notifications_app.command("rules")
+def notifications_rules(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    new: Annotated[
+        int | None,
+        typer.Option("--new", min=0, metavar="N", help="Tell of N new objects or more; 0: never."),
+    ] = None,
+    changed: Annotated[
+        int | None,
+        typer.Option("--changed", min=0, metavar="N", help="Of N changed ones or more; 0: never."),
+    ] = None,
+    gone: Annotated[
+        int | None,
+        typer.Option("--gone", min=0, metavar="N", help="Of N that are gone or more; 0: never."),
+    ] = None,
+    text: Annotated[
+        str | None,
+        typer.Option(
+            "--text",
+            metavar="SHARE",
+            help="Where only the text changed, count it from this share of its words on: 20%; "
+            "0: any change.",
+        ),
+    ] = None,
+    failed: Annotated[
+        bool | None,
+        typer.Option("--failed/--no-failed", help="Tell of scheduled runs that fail."),
+    ] = None,
+    default: Annotated[
+        bool,
+        typer.Option(
+            "--default",
+            help="Take the rules out: a project with a schedule tells of everything, another of "
+            "nothing.",
+        ),
+    ] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show what a project tells, or change it (FR-SCH-04).
+
+    The rules are the section `notify` of the project file in the storage; what no option names
+    stays as it is. If you keep the project file elsewhere, write the section there too:
+    `maruvan run FILE` stops with a conflict (exit code 6) while the two differ.
+    """
+    warnings: list[Problem] = []
+    try:
+        folder = find_project(Storage(_root(storage, json_output)), name, collection)
+        rules, own = stored_rules(folder)
+        given: dict[str, Any] = {
+            key: value or None
+            for key, value in (("new", new), ("changed", changed), ("gone", gone))
+            if value is not None
+        }
+        if text is not None:
+            given["text"] = _share(text)
+        if failed is not None:
+            given["failed"] = failed
+        if default and given:
+            raise UsageError("--default takes the rules out: give no other rule with it")
+        if default or given:
+            strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+            wanted = None if default else replace(rules, **given)
+            if own or not default:
+                warnings = change_rules(folder, wanted, strategies)
+            rules, own = stored_rules(folder)
+    except InvalidProject as exc:
+        for problem in exc.problems:
+            if problem.severity == "error":
+                typer.echo(_format_problem(name, problem.to_dict()), err=True)
+        raise _fail(exc, json_output) from None
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    for problem in warnings:
+        typer.echo(_format_problem(name, problem.to_dict()), err=True)
+    if json_output:
+        about_it = {"project": folder.name, "collection": folder.parents[1].name}
+        _print_json({"exit_code": 0, **about_it, "rules": rules.to_dict(), "own": own})
+        return
+    told = [
+        f"{word} from {least} on" if least > 1 else f"{word}: any"
+        for word, least in (("new", rules.new), ("changed", rules.changed), ("gone", rules.gone))
+        if least is not None
+    ]
+    if rules.text is not None and rules.changed is not None:
+        told.append(f"a text only if {rules.text}% of its words changed")
+    told.append("failed runs of the schedule" if rules.failed else "no failed runs")
+    typer.echo(f"{folder.name} tells: {', '.join(told)}{'' if own else ' (default)'}")
+
+
+def _share(text: str) -> int | None:
+    """A share of the words in percent, None for any change."""
+    number = text.strip().removesuffix("%").strip()
+    if not (number.isascii() and number.isdigit() and int(number) <= 100):
+        raise UsageError(f"not a share: {text!r} (use 20%)")
+    return int(number) or None
+
+
+def _project_id(folder: Path) -> str:
+    project_id = read_id((folder / "project.yaml").read_text(encoding="utf-8"))
+    if project_id is None:
+        raise UsageError(f"{folder} has no project id: it was not registered by maruvan run")
+    return project_id
+
+
+def _notice(item: dict[str, Any]) -> str:
+    """One line about a notification."""
+    where = f"{item['collection']}/{item['project']}"
+    if item["kind"] == "changes":
+        words = [f"{count} {name}" for name, count in item["changes"].items() if count]
+        if item["counted"] is not None:
+            words.append(f"{item['counted']} of the changes are large")
+        return f"{where}  {', '.join(words)}"
+    if item["kind"] == "damaged":
+        return f"{where}  damaged capture: {item['message']}"
+    what = "the run waits for you" if item["state"] == "awaiting_input" else "the run failed"
+    times = f", {item['times']} times since {item['since'][:10]}" if item["times"] > 1 else ""
+    return f"{where}  {what}{times}: {item['message'] or 'no message'}"
+
+
+def _notice_hints(item: dict[str, Any]) -> list[str]:
+    """What to run next, and the id for `maruvan notifications read`."""
+    hints = [] if item["notification_id"] is None else [item["notification_id"]]
+    if item["kind"] == "changes" and item["capture_id"] and item["before"]:
+        pair = f"{item['before']} {item['capture_id']}"
+        hints.append(f"maruvan captures diff {item['project']} {pair}")
+    elif item["kind"] == "damaged" and item["capture_id"]:
+        hints.append(f"maruvan verify {item['capture_id']}")
+    elif item["kind"] == "failed":
+        hints.append(f"maruvan jobs show {item['job_id']}")
+    return hints
 
 
 def _switch_schedule(

@@ -21,6 +21,7 @@ import type {
   JobEvent,
   JobProgress,
   Mark,
+  NotifyRules,
   ObjectName,
   Operations,
   ProjectRequest,
@@ -92,13 +93,17 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       again("projects");
       again("collections");
       again("project", ...(data.project_id ? [String(data.project_id)] : []));
-      for (const told of ["diff", "marks", "history", "state"]) again(told);
+      for (const told of ["diff", "marks", "history", "state", "notices"]) again(told);
       break;
     case "schedule.updated":
       again("schedules");
       break;
+    case "notifications.updated":
+      again("notices");
+      break;
     case "capture.compared":
       again("project", String(data.project_id));
+      again("notices");
       break;
     case "detect.finished":
       again("detection", String(data.detection_id));
@@ -370,7 +375,6 @@ export function useCreateProject() {
   });
 }
 
-/** What the user does with a job or a project; the lists follow through events. */
 /** The projects that are saved by themselves, the next one first. */
 export const useSchedules = () =>
   useQuery({ queryKey: ["schedules"], queryFn: () => call("schedules") });
@@ -389,6 +393,48 @@ export function useScheduleChange() {
   });
 }
 
+/** What happened while nobody looked, and the changes that no rule names. */
+export const useNotices = () =>
+  useInfiniteQuery({
+    queryKey: ["notices", "list"],
+    queryFn: ({ pageParam }) =>
+      call("notifications", { query: { every: true, limit: 10, cursor: pageParam } }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+  });
+
+/** How many notifications are not read. */
+export const useUnread = () =>
+  useQuery({
+    queryKey: ["notices", "unread"],
+    queryFn: () => call("notifications", { query: { unread: true, limit: 1 } }),
+  }).data?.unread ?? 0;
+
+/** Mark some notifications as read; null: all of them. */
+export function useRead() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[] | null) => call("read_notifications", { body: { ids } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["notices"] }),
+  });
+}
+
+/** What a project tells. The default changes with its schedule. */
+export const useNotifyRules = (project: string) =>
+  useQuery({
+    queryKey: ["schedules", project, "notify"],
+    queryFn: () => call("notify_rules", { path: { project_id: project } }),
+  });
+
+export function useRulesChange(project: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: () => Promise<NotifyRules>) => change(),
+    onSuccess: (rules) => client.setQueryData(["schedules", project, "notify"], rules),
+  });
+}
+
+/** What the user does with a job or a project; the lists follow through events. */
 export function useJobAction() {
   const client = useQueryClient();
   return useMutation({

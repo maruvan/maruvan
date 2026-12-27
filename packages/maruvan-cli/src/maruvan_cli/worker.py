@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from maruvan_core.catalog import Catalog, claim, file_state, hold, settle
+from maruvan_core.catalog import Catalog, claim, file_state, hold, notifications_of, settle
 from maruvan_core.catalog.db import utc_now
 from maruvan_core.catalog.jobs import FOR_WORKERS, HEARTBEAT, Beats, owner
 from maruvan_core.chain import MODES
@@ -138,6 +138,8 @@ class Worker:
         self.holder = owner()
         self.runs: dict[str, _Run] = {}
         self.finished: list[dict[str, Any]] = []
+        self.told: list[dict[str, Any]] = []
+        """The notifications about the jobs that ended."""
         self.check: _Run | None = None
         self.checks: list[dict[str, Any]] = []
         """The outcomes of the integrity checks that had something to check."""
@@ -347,6 +349,7 @@ class Worker:
             if job is not None:  # None: the job was removed from the catalog meanwhile
                 self.finished.append(job)
                 self.report("finished", job)
+                self._tell(catalog, job["job_id"])
 
     def _kill_if_late(self, run: _Run) -> None:
         late = run.stopped_at is not None and (
@@ -425,6 +428,13 @@ class Worker:
         if settled is not None:
             self.finished.append(settled)
             self.report("finished", settled)
+            self._tell(catalog, settled["job_id"])
+
+    def _tell(self, catalog: Catalog, job_id: str) -> None:
+        """Tell what the run of a job has for the user (FR-SCH-04)."""
+        for item in self._quietly(lambda: notifications_of(catalog, job_id)) or ():
+            self.told.append(item)
+            self.report("notification", item)
 
     def _stop_runs(self, *, paused: bool = False) -> None:
         for run in self._processes():

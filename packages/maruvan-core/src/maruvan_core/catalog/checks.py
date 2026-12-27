@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import insert, select, update
 
 from .db import Catalog, utc_now
+from .notifications import tell_damage
 from .schema import captures, integrity_checks
 
 PROBLEMS_KEPT = 20
@@ -31,7 +32,8 @@ def record_check(
     problems: Sequence[dict[str, Any]],
     now: dt.datetime | None = None,
 ) -> None:
-    """Replace the last check of a capture; ``package_path`` is relative to the storage."""
+    """Replace the last check of a capture; ``package_path`` is relative to the storage. Damage
+    that the check before did not find is told (FR-SCH-04)."""
     values = {
         "package_path": package_path,
         "checked_at": now or utc_now(),
@@ -43,6 +45,9 @@ def record_check(
     }
     table = integrity_checks
     with catalog.write() as conn:
+        valid = select(table.c.valid).where(table.c.capture_id == capture_id)
+        if problems and conn.execute(valid).scalar() is not False:
+            tell_damage(conn, capture_id, problems)
         result = conn.execute(
             update(table).where(table.c.capture_id == capture_id).values(**values)
         )

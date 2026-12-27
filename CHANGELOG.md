@@ -55,8 +55,17 @@ with one version.
 - **A scheduled run survives a bad network** (FR-JOB-07, FR-NET-08): it is tried again after one minute and
   after ten more. Without any connection, `maruvan worker` and `maruvan serve` keep all jobs that need the
   network in the queue until there is one.
-- The project format is 1.3: `schedule.every` takes months (`1mo`), and `schedule.full_after` says after how many
-  incremental captures a full one is made.
+- **Notifications** (FR-SCH-04, FR-STO-16, ADR-0051): Maruvan notes what the captures of a scheduled project found
+  new, changed and gone, the scheduled runs that failed or wait for you, and captures that an integrity check found
+  damaged. `maruvan notifications list` and `read` show them, and `maruvan worker` and `maruvan schedule tick`
+  print them. The section `notify` of the project file, or `maruvan notifications rules`, says what a
+  project tells: from how many objects on, and from which share of the words of a text on. A failure that
+  repeats is one notification. Nothing is sent anywhere.
+- **What happened, in the interface**: the page Monitoring lists the notifications and every other capture with
+  changes, the menu counts those that you have not read, and the page of a project has the form of its rules.
+- The project format is 1.3: `schedule.every` takes months (`1mo`), `schedule.full_after` says after how many
+  incremental captures a full one is made, and `notify` has the rules of the notifications.
+- `maruvan captures diff --text --json` says for a changed text which share of its words differs (`text_share`).
 - `maruvan captures delete` does not leave an incremental capture without the ones it needs: it names them and
   stops, unless `--with-dependents` deletes them too. `maruvan export` and `maruvan import` name the captures
   that an incremental one needs; the HTML view and the WACZ take what they need from them.

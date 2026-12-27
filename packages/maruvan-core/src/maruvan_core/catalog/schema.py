@@ -159,6 +159,34 @@ schedules = Table(
     Column("note", Text),
 )
 
+# what the user has to know without having asked (FR-SCH-04, ADR-0051)
+notifications = Table(
+    "notifications",
+    metadata,
+    Column("id", String, primary_key=True),
+    # changes: a new capture found what the rules of the project name; failed: a run by the
+    # schedule ended without a capture, or waits for the user; damaged: an integrity check
+    # found that a capture is not as it was
+    Column("kind", String, nullable=False),
+    # no foreign keys: what was told stays told over a rebuild, and is not shown while its
+    # project is in the trash
+    Column("project_id", String, nullable=False),
+    Column("capture_id", String),
+    Column("job_id", String),
+    # changes_json of the capture, and `counted`: the changes that the rules count
+    Column("counts_json", JSON),
+    # of failed: the state of the job and what it says; of damaged: the first problem
+    Column("state", String),
+    Column("message", Text),
+    # one failure after another is one notification: how many, and since when
+    Column("times", Integer, nullable=False, default=1, server_default="1"),
+    Column("since", UtcDateTime, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False),
+    Column("read_at", UtcDateTime),
+    Index("ix_notifications_created_at", "created_at"),
+    Index("ix_notifications_project_id", "project_id"),
+)
+
 jobs = Table(
     "jobs",
     metadata,
@@ -192,6 +220,8 @@ jobs = Table(
     # when a queued job may start: the window of a schedule, or a wait before a retry
     Column("not_before", UtcDateTime),
     Column("not_after", UtcDateTime),
+    # whether the end of a job of a schedule was looked at for a notification
+    Column("told", Boolean),
     Index("ix_jobs_state_priority", "state", "priority", "created_at"),
     Index("ix_jobs_project_id", "project_id"),
     Index("ix_jobs_created_at", "created_at"),

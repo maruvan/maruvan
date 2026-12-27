@@ -76,6 +76,24 @@ Maruvan saves by a schedule only while it is running: `maruvan serve`, or
 computer was off is saved once. More about the rules:
 [Run on a schedule](automation-and-agents.md#run-on-a-schedule).
 
+## See what happened
+
+Since 0.5 the page **Monitoring** begins with what happened while you did not look, the newest first: how
+much is new, changed and gone in a project, scheduled runs that failed or wait for you, damaged captures. The
+number in the menu says how many you have not read.
+
+- The name of the project opens what changed, the failed job or the damaged capture, and marks the entry as read.
+  **Mark as read** does it without opening.
+- What a project tells is under its title: **Change the notifications**. Choose new, changed and gone things,
+  from how many on, and leave out small changes of a text: with 20%, a corrected typo is not told, a
+  rewritten page is.
+- A project with a schedule tells of every change until you choose otherwise. For a project without a schedule press
+  **Tell me about changes**.
+
+Captures with changes that nobody asked to be told of are in the list too, without a mark. Maruvan sends no
+messages: the list is only here and in [`maruvan notifications list`](../reference/cli.md#maruvan-notifications-list).
+Notifications of the operating system are planned (0.7).
+
 ## Open what was saved
 
 **Library** has all projects, by collection, with a search by title and address. A project has

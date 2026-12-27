@@ -49,6 +49,7 @@ from ..ids import new_id
 from ..storage import pid_alive
 from ..warc import mask_urls
 from .db import Catalog, utc_now
+from .notifications import seen, tell_ended, tell_failure
 from .schema import captures, job_events, jobs, projects
 
 log = logging.getLogger(__name__)
@@ -199,6 +200,7 @@ def reap(conn: Connection, now: dt.datetime | None = None) -> int:
             .values(lease_owner=None, lease_expires_at=None, **values)
         )
         _event(conn, row.id, "state", None, {"state": values["state"]}, now)
+    tell_ended(conn, now)
     return count
 
 
@@ -460,6 +462,7 @@ def settle(
             )
             _event(conn, job_id, "state", None, {"state": values["state"]}, now)
             row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
+        tell_failure(conn, row)
     return job_dict(row)
 
 
@@ -806,6 +809,7 @@ def request_resume(
             )
         )
         _event(conn, job_id, "state", None, {"state": "queued", "resumed": True}, now)
+        seen(conn, job_id, now)
         row = conn.execute(select(jobs).where(jobs.c.id == job_id)).one()
     return job_dict(row)
 

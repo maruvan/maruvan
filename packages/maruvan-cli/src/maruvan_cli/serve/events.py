@@ -20,7 +20,14 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from maruvan_core.catalog import Catalog, changes_since, compared_captures, file_state
+from maruvan_core.catalog import (
+    Catalog,
+    changes_since,
+    compared_captures,
+    count_unread,
+    file_state,
+    notices_state,
+)
 from maruvan_core.catalog.jobs import WAITING
 from maruvan_core.chain import INCREMENTAL
 from maruvan_core.diskspace import configured_reserve, disk_space
@@ -52,6 +59,8 @@ EVENTS = {
     "capture.compared": "project_id and capture_id of a new capture whose differences from the "
     "captures before are counted now (changes of Capture).",
     "schedule.updated": "project_id of a project whose schedule was changed here.",
+    "notifications.updated": "unread: how many notifications are not read. One is new, or was "
+    "read.",
     "detect.finished": "detection_id and state.",
     "search.updated": "pending: the captures that the search does not know yet; unread_documents: "
     "the files that it knows by name only. ready: it knows more than before, so ask again.",
@@ -109,6 +118,7 @@ class Hub:
         self._progress: dict[str, Any] = {}
         self._comparing: dict[str, str] = {}
         """Finished captures that their run still compares, with their projects."""
+        self._notices: tuple[Any, ...] = ()
         self._away: str | None = None
         self._low = False
         self._next_storage = 0.0
@@ -118,6 +128,7 @@ class Hub:
 
     def start(self) -> None:
         self._after = changes_since(self.catalog, None)[0]
+        self._notices = notices_state(self.catalog)
         self._thread.start()
 
     def close(self) -> None:
@@ -211,6 +222,10 @@ class Hub:
         for capture_id in compared_captures(self.catalog, self._comparing):
             project_id = self._comparing.pop(capture_id)
             self.emit("capture.compared", {"project_id": project_id, "capture_id": capture_id})
+        notices = notices_state(self.catalog)
+        if notices != self._notices:
+            self._notices = notices
+            self.emit("notifications.updated", {"unread": count_unread(self.catalog)})
         self._files = files  # what was written since is seen at the next look
 
     def _tell(self, events: list[dict[str, Any]], jobs: list[dict[str, Any]]) -> None:
