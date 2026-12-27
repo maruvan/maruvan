@@ -4,6 +4,7 @@ import {
   type Mode,
   useCapture,
   useJobAction,
+  useKeep,
   useProject,
   useStrategies,
   useView,
@@ -19,6 +20,7 @@ import {
   Title,
 } from "../components/basic.tsx";
 import { JobActions, JobState, Progress, Waiting } from "../components/jobs.tsx";
+import { KeptMark, ProjectKeep } from "../components/keep.tsx";
 import { ProjectRules } from "../components/notices.tsx";
 import { CaptureStatus } from "../components/projects.tsx";
 import { ProjectSchedule } from "../components/schedule.tsx";
@@ -90,7 +92,12 @@ export function Project({ id }: { id: string }) {
           {
             id: "captures",
             label: t("project.tab_captures"),
-            content: captures.length > 0 ? <Captures captures={captures} /> : empty,
+            content: (
+              <>
+                <ProjectKeep key={id} id={id} />
+                {captures.length > 0 ? <Captures project={id} captures={captures} /> : empty}
+              </>
+            ),
           },
           {
             id: "changes",
@@ -345,8 +352,9 @@ function unchangedIn({ mode, stats }: Capture, t: ReturnType<typeof useText>["t"
   return t("project.unchanged", { count: unchanged.reduce((sum, one) => sum + one, 0) });
 }
 
-function Captures({ captures }: { captures: Capture[] }) {
+function Captures({ project, captures }: { project: string; captures: Capture[] }) {
   const { t, date, bytes, counted } = useText();
+  const kept = useKeep(project).data?.captures;
   return (
     <table aria-label={t("project.tab_captures")}>
       <thead>
@@ -375,6 +383,7 @@ function Captures({ captures }: { captures: Capture[] }) {
                 {capture.mode === "incremental" && (
                   <span className="muted under">{t("project.only_changes")}</span>
                 )}
+                <KeptMark kept={kept?.find((one) => one.capture_id === capture.capture_id)} />
               </td>
               <td>
                 {[contentOf(capture.stats, counted), unchangedIn(capture, t)]

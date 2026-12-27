@@ -104,13 +104,7 @@ def _by_id(captures: Path) -> dict[str, Path]:
 def dependents_of(captures: Path, given: Collection[Path]) -> list[Path]:
     """The captures that cannot be read as a whole without one of the ``given`` ones, and are
     not among them, the newest first. An interrupted one is: it goes on from its parent."""
-    linked = []
-    for folder in sorted(captures.iterdir()) if captures.is_dir() else ():
-        if folder.is_dir() and not folder.name.endswith(".abandoned"):
-            try:
-                linked.append(Linked.read(folder))
-            except (OSError, ValueError):
-                continue  # what it stands on is not known, and it cannot be read anyway
+    linked = _linked(captures)
     names = {folder.name for folder in given}
     needed = {one.capture_id for one in linked if one.folder.name in names}
     here = {one.capture_id for one in linked}
@@ -132,6 +126,42 @@ def dependents_of(captures: Path, given: Collection[Path]) -> list[Path]:
                 found[one.folder.name] = one.folder
                 grown = True
     return [found[name] for name in sorted(found, reverse=True)]
+
+
+def needed_by(captures: Path, kept: Collection[Path]) -> set[str]:
+    """The ids of the captures that the ``kept`` ones, and the interrupted ones, cannot be read as
+    a whole without: what :func:`dependents_of` asks, from the other side."""
+    linked = _linked(captures)
+    names = {folder.name for folder in kept}
+    by_id: dict[str, list[Linked]] = {}
+    for one in linked:
+        by_id.setdefault(one.capture_id, []).append(one)
+    waiting = [
+        one for one in linked if one.folder.name in names or one.folder.name.endswith(UNFINISHED)
+    ]
+    needed: set[str] = set()
+    while waiting:
+        one = waiting.pop()
+        if not one.incremental:
+            continue
+        assert one.parent is not None
+        for wanted in {one.parent} if one.parent in by_id else _holders(one.folder):
+            if wanted in by_id and wanted not in needed:
+                needed.add(wanted)
+                waiting += by_id[wanted]
+    return needed
+
+
+def _linked(captures: Path) -> list[Linked]:
+    """The captures of a folder, finished and interrupted, the oldest first."""
+    linked = []
+    for folder in sorted(captures.iterdir()) if captures.is_dir() else ():
+        if folder.is_dir() and not folder.name.endswith(".abandoned"):
+            try:
+                linked.append(Linked.read(folder))
+            except (OSError, ValueError):
+                continue  # what it stands on is not known, and it cannot be read anyway
+    return linked
 
 
 def _holders(capture: Path) -> set[str]:

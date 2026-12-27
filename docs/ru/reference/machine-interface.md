@@ -186,7 +186,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `project` | `urn:maruvan:schema:project:1.0` | Файл проекта `project.yaml` — см. [Файл проекта](project-file.md) |
 | `manifest` | `urn:maruvan:schema:manifest:1.0` | Манифест снимка `maruvan.json` — см. [Пакет снимка](../concepts/capture-package.md) |
 | `entity` | `urn:maruvan:schema:entity:1.0` | Нормализованная сущность в `entities.jsonl.gz` |
-| `checked` | `urn:maruvan:schema:checked:1.0` | Объект, который снимок проверил и не сохранил, в `checked.jsonl.gz` (с версии 0.5); у состояния `same` поле `capture` называет снимок, где лежит его содержимое |
+| `checked` | `urn:maruvan:schema:checked:1.0` | Объект, который снимок проверил и не сохранил, в `checked.jsonl.gz` (с версии 0.5); у состояния `same` поле `capture` называет снимок, где лежит его содержимое, у `gone` — снимок, который не нашёл его первым |
 | `detection` | `urn:maruvan:schema:detection:1.0` | Результат распознавания с кандидатами и оценками стратегий |
 | `event` | `urn:maruvan:schema:event:1.0` | Одно событие `--progress json` |
 | `describe` | `urn:maruvan:schema:describe:1.0` | Вывод `maruvan describe --json` |

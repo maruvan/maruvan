@@ -20,6 +20,7 @@ import type {
   JobDetail,
   JobEvent,
   JobProgress,
+  Keep,
   Mark,
   NotifyRules,
   ObjectName,
@@ -431,6 +432,21 @@ export function useRulesChange(project: string) {
   return useMutation({
     mutationFn: (change: () => Promise<NotifyRules>) => change(),
     onSuccess: (rules) => client.setQueryData(["schedules", project, "notify"], rules),
+  });
+}
+
+/** Which captures of a project stay; asked again with the project, after every capture. */
+export const useKeep = (project: string) =>
+  useQuery({
+    queryKey: ["project", project, "keep"],
+    queryFn: () => call("keep", { path: { project_id: project } }),
+  });
+
+export function useKeepChange(project: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: () => Promise<Keep>) => change(),
+    onSuccess: (keep) => client.setQueryData(["project", project, "keep"], keep),
   });
 }
 

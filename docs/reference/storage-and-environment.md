@@ -227,7 +227,8 @@ of Maruvan.
 `trash/` holds deleted captures and projects (since 0.2, FR-STO-09):
 each in a folder `<deleted>-<id>/` with `maruvan-trash.json` and the moved folder as it was.
 See [`maruvan trash list`](cli.md#maruvan-trash-list). Nothing leaves the trash until
-`maruvan trash empty` after a confirmation.
+`maruvan trash empty` after a confirmation. Captures that the
+[rules of a project](project-file.md#keep) do not keep go there too (since 0.5).
 
 While `maruvan import` runs, the package it copies and checks is in a folder `.import-…` of
 the storage root. One that stays after the computer was turned off can be deleted.

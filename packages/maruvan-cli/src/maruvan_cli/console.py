@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from typing import IO, Any
 
+from maruvan_core.units import human_bytes as human_bytes
 from maruvan_core.warc import mask_urls_in_text
 
 QUIET = -1
@@ -25,15 +26,6 @@ DEBUG = 2
 """Also Python logging (HTTP requests) and tracebacks."""
 
 CLEAR_LINE = "\r\x1b[K"
-
-
-def human_bytes(size: int | float) -> str:
-    value = float(size)
-    for unit in ("B", "KB", "MB", "GB"):
-        if abs(value) < 1000:
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1000
-    return f"{value:.1f} TB"
 
 
 def human_duration(seconds: float) -> str:

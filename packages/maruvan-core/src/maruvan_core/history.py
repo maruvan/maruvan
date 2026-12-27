@@ -64,7 +64,7 @@ from .storage import read_id
 from .wal import use_wal
 
 HISTORY_DIR = "history"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 """Format of the file and of the rules: a file of another version is built again."""
 BUSY_TIMEOUT = 60.0
 """Seconds to wait for another process that adds captures to the same history."""
@@ -118,7 +118,9 @@ SCHEMA = (
     # first, seen, saved: captures; visible, content, listed, hash: see Revision; chosen: what
     # the project chose of the address when it was seen last, NULL when no capture told; away:
     # the capture that has the version it has now, when that one is not here; sure: the last
-    # capture that saved it or found it to be the same
+    # capture that saved it or found it to be the same; whole: as saved, but for a file only a
+    # capture that has its content; proved: the last capture that took over from earlier ones
+    # that it is gone
     """CREATE TABLE objects (
         id INTEGER PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -128,6 +130,7 @@ SCHEMA = (
         first INTEGER NOT NULL,
         seen INTEGER NOT NULL,
         saved INTEGER,
+        whole INTEGER,
         view INTEGER,
         chosen TEXT,
         visible BLOB,
@@ -136,11 +139,13 @@ SCHEMA = (
         hash BLOB,
         away TEXT,
         sure INTEGER,
+        proved INTEGER,
         UNIQUE (kind, native_id)
     )""",
     # edited: another version than the one before, also of an object that returned; held: the
     # capture that has the entity, when it is an earlier one; away: the id of the capture that
-    # has the version, when that one is not here
+    # has the version, when that one is not here; found, since: of an object that is gone, the
+    # earlier capture that did not find it first, when this one only took that over
     """CREATE TABLE events (
         object INTEGER NOT NULL,
         capture INTEGER NOT NULL,
@@ -150,6 +155,8 @@ SCHEMA = (
         entity_id TEXT,
         held INTEGER,
         away TEXT,
+        found TEXT,
+        since TEXT,
         PRIMARY KEY (object, capture)
     ) WITHOUT ROWID""",
     "CREATE INDEX events_capture ON events (capture, object, what)",
@@ -169,6 +176,7 @@ WORK = (
     "CREATE TEMP TABLE IF NOT EXISTS links (entity_id TEXT, target TEXT)",
     """CREATE TEMP TABLE IF NOT EXISTS lines (
         kind TEXT, native_id TEXT, gone INTEGER, of_kind TEXT, of_id TEXT, holder TEXT,
+        found TEXT, since TEXT,
         PRIMARY KEY (kind, native_id)
     ) WITHOUT ROWID""",
     "CREATE TEMP TABLE IF NOT EXISTS ids (entity_id TEXT PRIMARY KEY, object INTEGER)"
@@ -184,7 +192,7 @@ WORK = (
     """CREATE TEMP TABLE IF NOT EXISTS pairs (
         object INTEGER, target INTEGER, PRIMARY KEY (object, target)
     ) WITHOUT ROWID""",
-    "CREATE TEMP TABLE IF NOT EXISTS lost (object INTEGER PRIMARY KEY)",
+    "CREATE TEMP TABLE IF NOT EXISTS lost (object INTEGER PRIMARY KEY, found TEXT, since TEXT)",
 )
 WORK_TABLES = ("rows", "links", "lines", "ids", "now", "same", "pairs", "lost")
 
@@ -478,12 +486,13 @@ class History:
             raise ValueError(f"the package has no {PACKAGE_ENTITIES}")
         if (capture / "data" / CHECKED).exists():
             self.db.executemany(
-                "INSERT INTO lines (kind, native_id, gone, of_kind, of_id, holder) "
-                "VALUES (?, ?, ?, ?, ?, ?) "
+                "INSERT INTO lines (kind, native_id, gone, of_kind, of_id, holder, found, since) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT DO UPDATE SET gone = min(gone, excluded.gone),"
                 " of_kind = coalesce(of_kind, excluded.of_kind),"
                 " of_id = coalesce(of_id, excluded.of_id),"
-                " holder = coalesce(holder, excluded.holder)",
+                " holder = coalesce(holder, excluded.holder),"
+                " found = coalesce(found, excluded.found), since = coalesce(since, excluded.since)",
                 (
                     (
                         *(line.kind, storable(line.native_id), line.state == GONE),
@@ -493,6 +502,7 @@ class History:
                             else (None, None)
                         ),
                         line.capture,
+                        *(line.found or (None, None)),
                     )
                     for line in read_checked(capture / "data" / CHECKED)
                 ),
@@ -618,9 +628,12 @@ class History:
             (seq, seen.maker, told),
         )
         self._compare_attachments(seq, seen)
+        files = ", ".join(f"'{kind}'" for kind in sorted(FILES))
         db.execute(
             f"""UPDATE objects SET state = {THERE}, seen = ?1, view = ?2,
                 saved = CASE WHEN w.saved THEN ?1 ELSE coalesce(w.held, objects.saved) END,
+                whole = CASE WHEN w.saved AND (w.content IS NOT NULL OR objects.kind NOT IN
+                    ({files})) THEN ?1 ELSE coalesce(w.held, objects.whole) END,
                 sure = CASE WHEN w.saved OR EXISTS (SELECT 1 FROM same s
                     WHERE s.object = w.object) THEN ?1 ELSE objects.sure END,
                 away = CASE WHEN w.entity_id IS NULL THEN coalesce(w.away, objects.away) END,
@@ -817,11 +830,16 @@ class History:
         # an answer about the object itself counts for whoever could see no more before
         own = set(seen.access.split())
         able = [one[0] for one in views if set(one[2].split()) <= own]
+        told = (
+            "FROM lines l JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id "
+            f"WHERE l.gone AND o.seen < ? AND o.view IN ({_list(able)})"
+        )
         self.db.execute(
-            "INSERT INTO lost SELECT o.id FROM lines l "
-            "JOIN objects o ON o.kind = l.kind AND o.native_id = l.native_id "
-            f"WHERE l.gone AND o.seen < ? AND o.state != {AWAY} AND o.view IN ({_list(able)})",
-            (seq,),
+            f"INSERT INTO lost SELECT o.id, l.found, l.since {told} AND o.state != {AWAY}", (seq,)
+        )
+        self.db.execute(
+            f"UPDATE objects SET proved = ? WHERE id IN (SELECT o.id {told} AND l.found NOT NULL)",
+            (seq, seq),
         )
         # an area counts for what was seen in the same way (ADR-0049, item 5)
         alike = [one[0] for one in views if one[1:3] == (seen.strategy, seen.access)]
@@ -837,7 +855,7 @@ class History:
         start = f"{area.of}/"
         for kind in sorted(area.kinds):
             self.db.execute(
-                "INSERT OR IGNORE INTO lost SELECT id FROM objects WHERE kind = ? "
+                "INSERT OR IGNORE INTO lost (object) SELECT id FROM objects WHERE kind = ? "
                 "AND native_id > ? AND native_id < ? "  # "0" is the character after "/"
                 f"AND seen < ? AND state != {AWAY} AND view IN ({_list(views)}) "
                 "AND substr(native_id, ?) NOT GLOB '*[^0-9]*' "
@@ -876,11 +894,12 @@ class History:
 
     def _judge_lost(self, seq: int, known: dict[str, int]) -> None:
         """Whether what is lost is gone, or missing until another capture confirms it
-        (FR-VER-07): of all objects, or of one kind, because a source is asked kind by kind."""
+        (FR-VER-07): of all objects, or of one kind, because a source is asked kind by kind.
+        What this capture took over from earlier ones is confirmed already."""
         lost = dict(
             self.db.execute(
                 "SELECT o.kind, count(*) FROM lost l JOIN objects o ON o.id = l.object "
-                "WHERE o.state = ? GROUP BY o.kind",
+                "WHERE o.state = ? AND l.found IS NULL GROUP BY o.kind",
                 (THERE,),
             )
         )
@@ -891,16 +910,16 @@ class History:
                 kind for kind, count in sorted(lost.items()) if _mass(count, known.get(kind, 0))
             ]
         marks = ", ".join("?" * len(doubted))
-        doubt = f"o.state = {THERE} AND o.kind IN ({marks})"
+        doubt = f"o.state = {THERE} AND l.found IS NULL AND o.kind IN ({marks})"
         self.db.execute(
-            "INSERT INTO events (object, capture, what) "
-            f"SELECT o.id, ?, CASE WHEN {doubt} THEN {_MISSING} ELSE {_GONE} END "
+            "INSERT INTO events (object, capture, what, found, since) "
+            f"SELECT o.id, ?, CASE WHEN {doubt} THEN {_MISSING} ELSE {_GONE} END, l.found, l.since "
             "FROM lost l JOIN objects o ON o.id = l.object",
             (seq, *doubted),
         )
         self.db.execute(
             f"UPDATE objects AS o SET state = CASE WHEN {doubt} THEN {LOST} ELSE {AWAY} END "
-            "WHERE o.id IN (SELECT object FROM lost)",
+            "FROM lost l WHERE l.object = o.id",
             doubted,
         )
 
@@ -1011,6 +1030,7 @@ class History:
                 "folder": folder,
                 "capture_id": capture_id,
                 "started_at": started,
+                "since": since,
                 "revision": revision.hex() if revision is not None else None,
                 "entity_id": entity_id,
                 "held_by": held if entity_id is not None else None,
@@ -1026,15 +1046,16 @@ class History:
                 entity_id,
                 held,
                 away,
+                since,
             ) in self.db.execute(
                 "SELECT e.what, e.edited, c.folder, c.capture_id, c.started_at, e.revision, "
-                "e.entity_id, coalesce(h.folder, c.folder), e.away FROM events e "
+                "e.entity_id, coalesce(h.folder, c.folder), e.away, e.since FROM events e "
                 "JOIN captures c ON c.seq = e.capture LEFT JOIN captures h ON h.seq = e.held "
                 "WHERE e.object = ? ORDER BY e.capture",
                 (number,),
             )
         ]
-        detected = _detected([(one["event"], one["started_at"]) for one in events])
+        detected = _detected([(one["event"], one["started_at"], one["since"]) for one in events])
         return {
             "kind": kind,
             "native_id": native_id,
@@ -1086,7 +1107,8 @@ class History:
         for some in batched(numbers, BATCH):
             rows = self.db.execute(
                 "SELECT e.object, e.what, e.edited, e.entity_id, coalesce(h.folder, c.folder), "
-                "c.started_at, e.away FROM events e JOIN captures c ON c.seq = e.capture "
+                "c.started_at, e.away, e.since "
+                "FROM events e JOIN captures c ON c.seq = e.capture "
                 "LEFT JOIN captures h ON h.seq = e.held "
                 f"WHERE e.object IN ({_list(some)}) AND e.capture <= ? "
                 "ORDER BY e.object, e.capture",
@@ -1096,14 +1118,16 @@ class History:
                 known = list(events)
                 edits = [row[5] for row in known if row[2]]
                 version, away = None, None
-                for _, _, _, saved, made, _, elsewhere in known:
+                for _, _, _, saved, made, _, elsewhere, _ in known:
                     if saved is not None or elsewhere is not None:
                         version = (made, saved) if saved is not None else None
                         away = elsewhere
                 found[number] = Told(
                     first_seen_at=known[0][5],
                     changed_at=edits[-1] if edits else None,
-                    deleted_detected_at=_detected([(EVENTS[row[1] - 1], row[5]) for row in known]),
+                    deleted_detected_at=_detected(
+                        [(EVENTS[row[1] - 1], row[5], row[7]) for row in known]
+                    ),
                     version=version,
                     away=away,
                     turns=sum(row[1] != _SEEN for row in known[1:]),
@@ -1128,6 +1152,47 @@ class History:
             "SELECT folder FROM captures WHERE seq IN (SELECT saved FROM objects) ORDER BY seq DESC"
         )
         return [folder for (folder,) in rows]
+
+    def last_copies(self) -> dict[str, int]:
+        """The captures, by their folders, that have the last copy of something, and of how many
+        objects: no later capture has them. A file that a later one only names, without its
+        content, counts for the capture that has it."""
+        rows = self.db.execute(
+            "SELECT c.folder, count(*) FROM objects o JOIN captures c "
+            "ON c.seq = coalesce(o.whole, o.saved) GROUP BY c.seq ORDER BY c.seq DESC"
+        )
+        return dict(rows.fetchall())
+
+    def proofs(self) -> dict[str, int]:
+        """The captures, by their folders, without which something that is gone, or was not found
+        once, would count as there again, and for how many objects. A strategy that asks about
+        single objects does not ask about them again, so no later capture says it."""
+        rows = self.db.execute(
+            "SELECT c.folder, count(*) FROM (SELECT proved AS capture FROM objects "
+            f"WHERE state != {THERE} AND proved > seen UNION ALL SELECT e.capture FROM objects o "
+            f"JOIN events e ON e.object = o.id AND e.capture > o.seen WHERE o.state != {THERE} "
+            "AND coalesce(o.proved, 0) <= o.seen) p JOIN captures c ON c.seq = p.capture "
+            "GROUP BY c.seq ORDER BY c.seq DESC"
+        )
+        return dict(rows.fetchall())
+
+    def known_gone(self, access: str) -> Iterator[tuple[str, str, str, str | None]]:
+        """``(kind, native_id, capture_id, started_at)`` of what is gone for captures with no other
+        credentials than those of ``access``: the capture that did not find it first, whether it
+        is here or not, and its time."""
+        own = set(access.split())
+        views = [
+            number
+            for number, rights in self.db.execute("SELECT id, access FROM views")
+            if set(rights.split()) <= own
+        ]
+        yield from self.db.execute(
+            "SELECT o.kind, o.native_id, coalesce(e.found, c.capture_id),"
+            " coalesce(e.since, c.started_at) FROM objects o JOIN events e ON e.object = o.id "
+            "AND e.capture = (SELECT min(f.capture) FROM events f WHERE f.object = o.id "
+            "AND f.capture > o.seen) JOIN captures c ON c.seq = e.capture "
+            f"WHERE o.state = {AWAY} AND o.view IN ({_list(views)}) ORDER BY o.id"
+        )
 
     def known(self, strategy: str, access: str, source: str) -> Iterator[tuple[str, str]]:
         """``(kind, native_id)`` of what was there, or is missing without a confirmation, when
@@ -1211,11 +1276,13 @@ class Told:
     """How often a capture found it changed, gone, back or missing."""
 
 
-def _detected(events: Sequence[tuple[str, str | None]]) -> str | None:
+def _detected(events: Sequence[tuple[str, str | None, str | None]]) -> str | None:
     """Since when an object with these events is gone: since the first capture that did not find
-    it, also when a later one confirmed it."""
+    it, also when a later one confirmed it, or took it over from one that is not here."""
     if not events or events[-1][0] != "gone":
         return None
+    if events[-1][2] is not None:
+        return events[-1][2]
     missed = len(events) > 1 and events[-2][0] == "missing"
     return events[-2 if missed else -1][1]
 

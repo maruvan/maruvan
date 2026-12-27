@@ -11,6 +11,7 @@ changed; it is no history. A page that was disconnected asks for the current sta
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import json
 import logging
 import queue
@@ -27,6 +28,7 @@ from maruvan_core.catalog import (
     count_unread,
     file_state,
     notices_state,
+    project_states,
 )
 from maruvan_core.catalog.jobs import WAITING
 from maruvan_core.chain import INCREMENTAL
@@ -55,7 +57,7 @@ EVENTS = {
     "job.log": "A line of the journal of a job (JobEvent).",
     "job.awaiting_input": "A job that waits for the user (Job).",
     "capture.finished": "job_id, project_id and capture_id of a new finished capture.",
-    "project.updated": "project_id of a project that was added or has a new capture.",
+    "project.updated": "project_id of a project that was added, was changed or has other captures.",
     "capture.compared": "project_id and capture_id of a new capture whose differences from the "
     "captures before are counted now (changes of Capture).",
     "schedule.updated": "project_id of a project whose schedule was changed here.",
@@ -113,6 +115,8 @@ class Hub:
         self._wake = threading.Event()
         self._stopped = False
         self._after: int | None = None
+        self._projects: dict[str, dt.datetime] = {}
+        """When each project of the catalog was written last."""
         self._files: tuple[Any, ...] | None = None
         self._jobs: dict[str, dict[str, Any]] = {}
         self._progress: dict[str, Any] = {}
@@ -129,6 +133,7 @@ class Hub:
     def start(self) -> None:
         self._after = changes_since(self.catalog, None)[0]
         self._notices = notices_state(self.catalog)
+        self._projects = project_states(self.catalog)
         self._thread.start()
 
     def close(self) -> None:
@@ -219,6 +224,10 @@ class Hub:
             self._tell(events, jobs)
             if len(events) < BATCH:
                 break
+        before, self._projects = self._projects, project_states(self.catalog)
+        for project_id, written in self._projects.items():
+            if written != before.get(project_id):  # captures also go to the trash, and come back
+                self.emit("project.updated", {"project_id": project_id})
         for capture_id in compared_captures(self.catalog, self._comparing):
             project_id = self._comparing.pop(capture_id)
             self.emit("capture.compared", {"project_id": project_id, "capture_id": capture_id})

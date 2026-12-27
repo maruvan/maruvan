@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import insert, select, update
 
 from history_fixture import listing
+from maruvan_core import ids
 from maruvan_core import notify as notify_module
 from maruvan_core import runner as runner_module
 from maruvan_core.catalog import (
@@ -293,6 +294,14 @@ def test_old_captures_are_no_news(site: Site) -> None:  # noqa: F811
     site.set(a="five")
     last = site.run()
     assert [item["capture_id"] for item in told(site.storage)] == [id_of(last)]
+
+
+def test_notifications_of_one_moment_keep_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run tells of the captures of stopped runs too, all of them within a millisecond, and the
+    list is sorted by the time and the id."""
+    monkeypatch.setattr(ids.time, "time", lambda: 1_800_000_000.0)
+    made = [ids.new_id("ntf") for _ in range(500)]
+    assert made == sorted(made) and len(set(made)) == 500
 
 
 # --- runs that failed ---------------------------------------------------------------------

@@ -143,7 +143,8 @@ folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 - `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
   answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did
   not change since the earlier `capture` that has its content, `present`: it is there but was not
-  saved, `gone`: the source says it does not exist), `reason` and, where the `native_id` does not tell it, the `parent` of the object: its
+  saved, `gone`: the source says it does not exist, or said so to the earlier `capture` with the time `since`,
+  in a project that [does not keep all captures](../reference/project-file.md#keep)), `reason` and, where the `native_id` does not tell it, the `parent` of the object: its
   folder, or the page of an attachment; see the
   [`checked` schema](../../schemas/src/maruvan_schemas/json/checked-1.0.schema.json);
 - `coverage.checked` in `maruvan.json` has the areas that were looked through as a whole: a

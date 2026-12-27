@@ -71,6 +71,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `doctext.py` | The text of saved documents for the search: PDF with `pypdf`, DOCX, ODT and plain text, in a process of its own with limits of time and memory ([ADR-0046](../adr/0046-text-of-documents.md), in Russian) |
 | `recorded.py` | The content of a saved file, wherever the package has it: a file, or only a WARC record (`place_of`, `Contents`), for the search and the file viewer ([ADR-0047](../adr/0047-documents-of-websites.md), in Russian) |
 | `checked.py`, `history.py`, `previous.py` | What a capture checked besides what it saved (`checked.jsonl.gz`, `coverage.checked`), and the history of a project: what is new, changed and gone, found by comparing its captures ([ADR-0049](../adr/0049-versions-and-deletions.md), in Russian); `ctx.previous` gives a strategy what the captures before saw |
+| `keep.py` | Which captures of a project stay by its rules, and why; the others go to the trash after a new capture ([ADR-0052](../adr/0052-retention.md), in Russian) |
 | `compare.py`, `textdiff.py` | Two captures side by side for `maruvan captures diff`: the objects that differ come from the history, their two versions from the packages; `textdiff.py` finds the words that differ between two texts |
 | `timeline.py` | A project at the time of a capture and the history of one object, for `maruvan captures state` and `maruvan captures history` |
 | `versions.py` | What the packages have of the versions that the history names: title, address, file, attachments; for `compare.py` and `timeline.py` |

@@ -61,6 +61,9 @@ class Line(NamedTuple):
     """What it belongs to, by its kind and ``native_id``."""
     capture: str | None = None
     """Of an object that is the ``same``: the capture that has its content."""
+    found: tuple[str, str | None] | None = None
+    """Of an object that is gone and that this capture did not ask about: the earlier capture
+    that did not find it, and the time of that one."""
     about: Mapping[str, Any] = {}
     """The line as it is, with what the source says of the object now."""
 
@@ -90,6 +93,8 @@ def line_problem(line: Any) -> str | None:
         return f"{line['native_id']}: the state {line.get('state')!r} is not in {STATES}"
     if line["state"] == SAME and not is_capture_id(line.get("capture")):
         return f"{line['native_id']}: no capture is said to have its content"
+    if line["state"] == GONE and "capture" in line and not is_capture_id(line["capture"]):
+        return f"{line['native_id']}: {line['capture']!r} is said to have found that it is gone"
     if "parent" in line and _parent(line) is None:
         return f"{line['native_id']}: it belongs to {line['parent']!r}"
     return None
@@ -181,14 +186,16 @@ def read_checked(path: Path) -> Iterator[Line]:
             if not isinstance(kind, str) or not isinstance(native_id, str):
                 raise ValueError(f"{path.name}: a line names no object")
             state, capture = line.get("state"), line.get("capture")
+            found = None
+            if state == GONE and is_capture_id(capture):
+                since = line.get("since")
+                found = (str(capture), since if isinstance(since, str) else None)
             if state != SAME:
                 capture = None
             elif not is_capture_id(capture):
                 state, capture = PRESENT, None
-            yield Line(
-                *(kind, native_id, state if state in STATES else PRESENT),
-                *(_parent(line), capture, line),
-            )
+            state = state if state in STATES else PRESENT
+            yield Line(kind, native_id, state, _parent(line), capture, found, line)
 
 
 __all__ = [

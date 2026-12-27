@@ -37,6 +37,7 @@ from .diskspace import disk_space, gigabytes
 from .errors import ConflictError, MaruvanError, UsageError
 from .exitcodes import ExitCode
 from .export import MANIFEST, find_project_by_id
+from .keep import KeepRules
 from .package import (
     TAG_MANIFEST,
     delete_tree,
@@ -195,6 +196,11 @@ def import_package(
                     warnings.append(
                         f"the schedule of the project is paused: `maruvan schedule resume "
                         f"{data['name']}` lets it run"
+                    )
+                if (keep := KeepRules.of(data)) is not None:
+                    warnings.append(
+                        f"the project keeps only {keep.words()}: after a new capture the others "
+                        f"go to the trash. `maruvan captures keep {data['name']}` changes it"
                     )
                 try:
                     registered = storage.register(data, text)

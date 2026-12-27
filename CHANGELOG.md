@@ -63,8 +63,17 @@ with one version.
   repeats is one notification. Nothing is sent anywhere.
 - **What happened, in the interface**: the page Monitoring lists the notifications and every other capture with
   changes, the menu counts those that you have not read, and the page of a project has the form of its rules.
+- **Rules for how many captures to keep** (FR-SCH-06, ADR-0052): the section `keep` of the project file, or
+  `maruvan captures keep`, says which captures stay: the last ones, and one a day, a week, a month or a year. After
+  a new capture the others go to the trash, and `maruvan captures prune` moves them at once. A capture with the last
+  copy of something, with an annotation, or that an incremental capture needs stays whatever the numbers say.
+  Only `maruvan trash empty` deletes. A project from a package of somebody else warns about such rules, and
+  the MCP server names new ones in its question. In the interface they are above the captures of a project.
+- A capture of a project with such rules takes over from the captures before it what these found gone, so the
+  history still knows it, with its date, when they are not here any more.
 - The project format is 1.3: `schedule.every` takes months (`1mo`), `schedule.full_after` says after how many
-  incremental captures a full one is made, and `notify` has the rules of the notifications.
+  incremental captures a full one is made, `notify` has the rules of the notifications, and `keep` those for the
+  captures that stay.
 - `maruvan captures diff --text --json` says for a changed text which share of its words differs (`text_share`).
 - `maruvan captures delete` does not leave an incremental capture without the ones it needs: it names them and
   stops, unless `--with-dependents` deletes them too. `maruvan export` and `maruvan import` name the captures

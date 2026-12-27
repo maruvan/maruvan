@@ -81,7 +81,7 @@ not build one of a later release, and do not start GUI work, unless asked.
   the table `schedules` (`catalog/schedules.py`, migration 0008) has only how far it got, and `advance` writes that
   and the job in one transaction, so two workers may look at once. `not_before` and `not_after` of a job are its
   window. A pause is `.maruvan-schedule.json` in the project folder; `maruvan import` leaves one in a project of
-  somebody else, and `_new_schedule` of the MCP server names a new schedule in its question. The worker ticks when
+  somebody else, and `_new_schedule` of the MCP server names a new schedule in its question (`_new_keep` new rules of `keep`). The worker ticks when
   `Scheduler.due` says so, retries scheduled jobs after a failure of the network, and takes only jobs without
   `needs_network` while `connection.online()` is false (FR-NET-08; it asks the system for a route and sends
   nothing). `tick`, `overview` and `about` take the time and the zone, so the tests turn the clock: tests in
@@ -98,6 +98,17 @@ not build one of a later release, and do not start GUI work, unless asked.
   (`_made_before`). `Worker.told` has what the runs told. Nothing is sent anywhere, and a project file must never
   name an address or a command for it. Tests in `tests/test_notifications.py` (the rules),
   `tests/test_notifications_run.py` (real runs, the commands, the API) and `tests/test_ui_notifications.py`.
+  `keep.py` (ADR-0052, FR-SCH-06) has the section `keep` of a project: `plan_captures` says for every capture why it
+  stays (a rule, `only_copies`, `annotated`, `needed`, `proof`) or that it goes, and `move_out` puts those into the
+  trash (`reason` `keep` in `maruvan-trash.json`), never further. The runner does it after the comparison
+  (`_Job.thin_out`), and a failure there only warns; `maruvan captures prune` does it at once. The rules count all
+  captures and once more only the complete ones; a damaged capture stops everything (`blocked`). `History.last_copies`
+  and `History.proofs` read `objects.whole` and `objects.proved`. Strategies ask only once about what is gone, so in
+  a project with `keep` the runner writes a line `gone` with `capture` and `since` into each new capture for all that
+  is known to be gone (`Previous.gone`, `_with_gone`), and `_judge_lost` takes such a line as confirmed: without it
+  the object would come back when the capture that found it leaves. `Storage.lock(moving=True)` marks a short lock:
+  others wait for it (`MOVE_WAIT`) instead of a conflict. Tests in `tests/test_keep.py` (the rules, random projects
+  against whole ones, real runs, the commands, the API) and `tests/test_ui_keep.py`.
   `history.py` (ADR-0049): what is new, changed, gone, returned and missing in every capture of a
   project, in `<storage>/history/<project_id>.sqlite` (in the user cache for a read-only storage),
   found by comparing the captures; a package has only observations. `open_history` brings it up to
@@ -243,7 +254,7 @@ not build one of a later release, and do not start GUI work, unless asked.
   browser gets a one-time code); `ROUTES` in `routes.py` is the only list of paths, and the
   OpenAPI document is made from it; `api.py` knows nothing of HTTP and calls the functions of
   the commands; `events.py` finds changes in the catalog, so captures of other processes are
-  seen too; `views.py` gives every open capture an origin of its own. The pages are
+  seen too (`project_states`: a project that any process wrote, such as after captures went to the trash); `views.py` gives every open capture an origin of its own. The pages are
   built from `ui/` into `serve/ui/`, which is committed. A limit that stopped a job is raised by
   `POST /jobs/{id}/resume` with `limit` (`raise_limit` of `limits.py`); the language and the
   theme are in the settings file (`settings.py`), because the port, and with it the origin of
@@ -286,7 +297,7 @@ not build one of a later release, and do not start GUI work, unless asked.
 - `ui/` — the pages of `maruvan serve` (ADR-0040): React and TypeScript, Vite, Biome, npm packages
   only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Six screens in
   `src/screens/` (`Monitoring.tsx` has the schedules, with `src/components/schedule.tsx`, and the notifications, with
-  `src/components/notices.tsx`), and the viewers `Feed.tsx` (a channel), `Files.tsx` (folders and files, and the
+  `src/components/notices.tsx`; `Project.tsx` has the rules of `keep` in `src/components/keep.tsx`), and the viewers `Feed.tsx` (a channel), `Files.tsx` (folders and files, and the
   media library of a site), `Posts.tsx` (a site from its CMS) and `Package.tsx` (the job log and the
   WARC records, inside `Files.tsx` over the package: the tab "Capture files") on the long list of
   `src/components/stream.tsx` with the fields of `src/components/filter.tsx` (tests in

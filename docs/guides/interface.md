@@ -106,7 +106,8 @@ these tabs:
   another form above it. Since 0.5 what is open stays open in the other capture, and marks say
   [what became of it](#see-earlier-versions-and-what-is-gone).
 - **Captures** lists all captures with their dates, contents, sizes and the last check, and since 0.5
-  with how many things changed since the capture before.
+  with how many things changed since the capture before. Above the list you choose
+  [which ones stay](#keep-only-some-captures).
 - **Changes** (since 0.5) lists [what is different](#see-what-changed) between two captures.
 - **Capture files** has everything that is [on the disk](#see-what-is-on-the-disk).
 - **Details** tells where a capture comes from, what was skipped, its checksum, a line for
@@ -114,6 +115,18 @@ these tabs:
 
 A capture made with a login and an import of a personal archive carry a warning: they may hold
 personal data of other people.
+
+## Keep only some captures
+
+A project that is saved every day has hundreds of captures after a year. Since 0.5 it can let some of them go.
+Open its tab **Captures** and choose **Keep only some**: the last ones, and one a day, a week, a month or a
+year. An empty number means all of them. The form suggests the last 10, one a day for 30 days and one of every
+week.
+
+After the next capture the others go to the trash. The list marks them before, and says why others stay: a
+capture with the last copy of a page that is gone, with an annotation, or one that a later capture needs. Nothing
+is deleted until you run [`maruvan trash empty`](../reference/cli.md#maruvan-trash-empty) in a terminal, and
+`maruvan trash restore` brings a capture back. **Keep all captures** takes the rules out.
 
 ## See what changed
 

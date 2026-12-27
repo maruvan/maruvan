@@ -661,6 +661,45 @@ export interface Jobs {
   next_cursor: string | null;
 }
 
+export interface Keep {
+  /** false: the project has no rules, so all captures stay. */
+  own: boolean;
+  last: number | null;
+  daily: number | "all" | null;
+  weekly: number | "all" | null;
+  monthly: number | "all" | null;
+  yearly: number | "all" | null;
+  only_copies: boolean;
+  /** Of a project with rules. */
+  captures: KeptCapture[];
+  /** The size of those that go. */
+  bytes: number;
+  /** Why none goes now, whatever the rules say. */
+  blocked: string | null;
+}
+
+export interface KeepRequest {
+  /** The last captures, this many. */
+  last?: number | null;
+  /** The last capture of a day, for so many days that have one, or all. */
+  daily?: number | "all" | null;
+  weekly?: number | "all" | null;
+  monthly?: number | "all" | null;
+  yearly?: number | "all" | null;
+  /** A capture that has the last copy of something stays too. */
+  only_copies?: boolean;
+}
+
+export interface KeptCapture {
+  capture_id: string;
+  /** It goes to the trash after the next capture. */
+  goes: boolean;
+  /** Why it stays: the names of the rules, or only_copies, annotated, proof (it alone says what is gone) or needed (an incremental capture stands on it). */
+  reasons: string[];
+  /** With only_copies and proof: of how many objects. */
+  objects: number;
+}
+
 export interface LatestCapture {
   capture_id: string;
   status: string;
@@ -1451,6 +1490,9 @@ export const OPERATIONS = {
   notify_rules: ["GET", "/projects/{project_id}/notify"],
   set_notify_rules: ["PUT", "/projects/{project_id}/notify"],
   remove_notify_rules: ["DELETE", "/projects/{project_id}/notify"],
+  keep: ["GET", "/projects/{project_id}/keep"],
+  set_keep: ["PUT", "/projects/{project_id}/keep"],
+  remove_keep: ["DELETE", "/projects/{project_id}/keep"],
   capture: ["GET", "/captures/{capture_id}"],
   view: ["POST", "/captures/{capture_id}/view"],
   state: ["GET", "/captures/{capture_id}/state"],
@@ -1533,6 +1575,12 @@ export interface Operations {
   set_notify_rules: { path: { project_id: string }; query: undefined; body: NotifyRulesRequest; answer: NotifyRules; };
   /** The project tells of everything when it has a schedule, else of nothing. */
   remove_notify_rules: { path: { project_id: string }; query: undefined; body: undefined; answer: NotifyRules; };
+  /** Which captures of a project stay, and why. */
+  keep: { path: { project_id: string }; query: undefined; body: undefined; answer: Keep; };
+  /** Write the rules into the project (FR-PRJ-03). Nothing goes before the next capture. */
+  set_keep: { path: { project_id: string }; query: undefined; body: KeepRequest; answer: Keep; };
+  /** All captures of the project stay. */
+  remove_keep: { path: { project_id: string }; query: undefined; body: undefined; answer: Keep; };
   /** Where a capture came from, how complete it is and how to check and cite it. */
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
   /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). When somebody goes to another capture, what was open there opens here too (FR-VIEW-13). */

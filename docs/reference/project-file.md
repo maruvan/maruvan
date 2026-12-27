@@ -81,7 +81,7 @@ also accept a plain number of bytes for sizes.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is, `"1.3"` when `notify`, `schedule.full_after` or a `schedule.every` in months is. A newer minor version than the installed Maruvan reads gives a warning |
+| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is, `"1.3"` when `notify`, `keep`, `schedule.full_after` or a `schedule.every` in months is. A newer minor version than the installed Maruvan reads gives a warning |
 | `kind` | yes | Always `project` |
 | `id` | no | Permanent identifier `prj_…`, assigned on registration. Files kept outside the storage may omit it |
 | `name` | yes | Machine name: lowercase Latin letters, digits and hyphens, up to 100 characters. Unique within the collection; it names the project folder in the storage. Change it with [`maruvan project rename`](cli.md#maruvan-project-rename): a name changed only in the file makes a new project |
@@ -100,6 +100,7 @@ also accept a plain number of bytes for sizes.
 | [`limits`](#limits) | no | Size limits for every strategy |
 | [`schedule`](#schedule) | no | When the project runs by itself (since 0.5) |
 | [`notify`](#notify) | no | What the project tells you about (since 0.5) |
+| [`keep`](#keep) | no | Which captures stay (since 0.5) |
 | [`export`, `llm`](#export-llm) | no | Reserved for later releases |
 
 ## target
@@ -277,6 +278,32 @@ schedule of nothing. What *new*, *changed*, *gone* and *missing* mean says the
 The rules in the storage count: write them with
 [`maruvan notifications rules`](cli.md#maruvan-notifications-rules) or in the interface. The notifications are in
 [`maruvan notifications list`](cli.md#maruvan-notifications-list) and on the page **Monitoring**.
+
+## keep
+
+Which captures of the project stay, since 0.5 (FR-SCH-06). Needs format `"1.3"`:
+
+```yaml
+keep:
+  last: 10
+  daily: 30
+  weekly: all
+```
+
+| Field | Meaning |
+|---|---|
+| `last` | The last captures, this many |
+| `daily` | The last capture of a day, for this many of the last days that have one, or `all` |
+| `weekly`, `monthly`, `yearly` | The same for weeks (from Monday), months and years |
+| `only_copies` | A capture that has the last copy of something, such as a page that is gone, stays too (default `true`) |
+
+A capture stays when one of the rules names it; the section needs at least one of the first five. After a new
+capture the others go to the trash of the storage, where `maruvan trash restore` finds them. Only
+[`maruvan trash empty`](cli.md#maruvan-trash-empty) deletes them for good. Without the section all captures stay.
+
+Days are those of the clock of your computer, and only days with captures count: a project that rested for half
+a year loses nothing by that. An annotated capture stays, and so does one that an incremental capture needs.
+[`maruvan captures keep`](cli.md#maruvan-captures-keep) writes the section and says for each capture why it stays.
 
 ## export, llm
 

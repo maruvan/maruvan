@@ -44,7 +44,7 @@ from .location import (
 )
 from .package import fsync_dir, sha256_file
 from .settings import set_storage_setting
-from .storage import configured_storage_root, pid_alive
+from .storage import configured_storage_root, lock_holder, pid_alive
 from .trash import folder_size, remove_tree
 
 PART = ".maruvan-part"
@@ -189,12 +189,14 @@ def _refuse_busy(source: Path) -> None:
     for lock in (source / "collections").glob("*/projects/*/.lock"):
         # a run that the catalog could not record
         try:
-            holder = lock.read_text(encoding="utf-8").strip()
+            pid, _ = lock_holder(lock)
         except OSError:
+            continue
+        if not lock.exists():
             continue  # it has just ended
-        if not holder.isdigit() or pid_alive(int(holder)):
+        if pid is None or pid_alive(pid):
             raise ConflictError(
-                f"a run works in {lock.parent} (pid {holder or '?'}); wait for it, or delete "
+                f"a run works in {lock.parent} (pid {pid or '?'}); wait for it, or delete "
                 f"{lock} if no run is active"
             )
 

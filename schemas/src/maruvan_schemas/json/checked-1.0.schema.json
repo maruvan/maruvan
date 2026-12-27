@@ -13,7 +13,8 @@
       "enum": ["same", "present", "gone"],
       "description": "same: the source confirmed that the object did not change, its content is in an earlier capture. present: it is there and was not saved, reason says why. gone: the source answered that there is no such object (404, 410, an empty message of Telegram)."
     },
-    "capture": { "type": "string", "pattern": "^cap_[0-9A-HJKMNP-TV-Z]{26}$", "description": "Of an object that is the same: the earlier capture that has its content." },
+    "capture": { "type": "string", "pattern": "^cap_[0-9A-HJKMNP-TV-Z]{26}$", "description": "Of an object that is the same: the earlier capture that has its content. Of one that is gone: the earlier capture that did not find it first; this capture did not ask about it again. A project that does not keep all its captures has such lines (ADR-0052)." },
+    "since": { "type": ["string", "null"], "description": "Of an object that is gone, with capture: when that capture started." },
     "title": { "type": ["string", "null"], "description": "Of an object that is the same: its name, so that the capture can be read without the earlier one." },
     "url": { "type": ["string", "null"], "description": "Of an object that is the same: its address." },
     "size": { "type": ["integer", "null"], "minimum": 0, "description": "Of a file that is the same: its size in bytes." },

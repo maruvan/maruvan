@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from .chain import Linked, saved_versions
-from .history import HistoryUnavailable, open_history
+from .checked import GONE
+from .history import History, HistoryUnavailable, open_history
 
 
 @dataclass(frozen=True)
@@ -70,12 +72,31 @@ class Previous:
         The history is brought up to date first, which takes a while after an update of Maruvan.
         :class:`~maruvan_core.history.HistoryUnavailable` when it cannot be read: the strategy
         then does not know what to ask about, and goes on."""
+        with self._history() as history:
+            if history is not None:
+                yield from history.known(self.strategy, self.access, self.source)
+
+    def gone(self) -> Iterator[dict[str, Any]]:
+        """What earlier captures found to be gone, as lines of ``checked`` that name the one that
+        did not find it first. The runner writes them into a capture of a project that does not
+        keep all captures (ADR-0052): nobody asks about these objects again, so without the
+        lines they would be there again as soon as that capture is not here."""
+        with self._history() as history:
+            if history is None:
+                return
+            for kind, native_id, capture_id, since in history.known_gone(self.access):
+                line = {"kind": kind, "native_id": native_id, "state": GONE, "capture": capture_id}
+                yield line | ({"since": since} if since else {})
+
+    @contextmanager
+    def _history(self) -> Iterator[History | None]:
         if self.root is None or self.project_dir is None:
+            yield None
             return
         history, _ = open_history(self.root, self.project_dir)
         with history:
             try:
-                yield from history.known(self.strategy, self.access, self.source)
+                yield history
             except sqlite3.Error as exc:
                 raise HistoryUnavailable(
                     f"the history of {self.project_dir.name} cannot be read: {exc}"

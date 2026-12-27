@@ -184,7 +184,7 @@ adds optional fields.
 | `project` | `urn:maruvan:schema:project:1.0` | Project file `project.yaml` — see [Project file](project-file.md) |
 | `manifest` | `urn:maruvan:schema:manifest:1.0` | Capture manifest `maruvan.json` — see [The capture package](../concepts/capture-package.md) |
 | `entity` | `urn:maruvan:schema:entity:1.0` | A normalized entity in `entities.jsonl.gz` |
-| `checked` | `urn:maruvan:schema:checked:1.0` | An object that a capture checked and did not save, in `checked.jsonl.gz` (since 0.5); with the state `same`, `capture` names the one that has its content |
+| `checked` | `urn:maruvan:schema:checked:1.0` | An object that a capture checked and did not save, in `checked.jsonl.gz` (since 0.5); with the state `same`, `capture` names the one that has its content, with `gone` the one that did not find it first |
 | `detection` | `urn:maruvan:schema:detection:1.0` | Detection result with candidates and strategy assessments |
 | `event` | `urn:maruvan:schema:event:1.0` | One event of `--progress json` |
 | `describe` | `urn:maruvan:schema:describe:1.0` | Output of `maruvan describe --json` |

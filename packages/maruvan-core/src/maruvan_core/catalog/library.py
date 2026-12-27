@@ -151,6 +151,15 @@ def project_captures(catalog: Catalog, project_id: str) -> list[dict[str, Any]]:
     return _captures(catalog, captures.c.project_id == project_id)
 
 
+def project_states(catalog: Catalog) -> dict[str, dt.datetime]:
+    """When each project was written into the catalog last, by any process: another time than
+    before means that something of it is different, such as its captures after some went to the
+    trash. Compare for equality: a write that took long has an earlier time than others."""
+    with catalog.read() as conn:
+        rows = conn.execute(select(projects.c.id, projects.c.updated_at))
+        return {str(row.id): row.updated_at for row in rows}
+
+
 def compared_captures(catalog: Catalog, capture_ids: Collection[str]) -> list[str]:
     """Those of these captures whose differences from the ones before are counted."""
     if not capture_ids:

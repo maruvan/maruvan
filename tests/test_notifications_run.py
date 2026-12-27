@@ -26,12 +26,19 @@ from test_view import _Site
 HOME = "<title>Lighthouse</title><a href='/keeper.html'>keeper</a>"
 
 
+class _Counted(_Site):
+    def do_GET(self) -> None:
+        self.server.asked.append(self.path)  # type: ignore[attr-defined]
+        super().do_GET()
+
+
 class Source:
-    """A site that the test changes."""
+    """A site that the test changes. ``asked`` has the paths of the requests."""
 
     def __init__(self) -> None:
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), _Site)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), _Counted)
         self.server.pages = self.pages = {}  # type: ignore[attr-defined]
+        self.server.asked = self.asked = []  # type: ignore[attr-defined]
         self.set("/", HOME)
         self.set("/keeper.html", "<title>Keeper</title><p>Anna keeps the light</p>")
         threading.Thread(target=self.server.serve_forever, daemon=True).start()

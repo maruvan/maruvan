@@ -1071,6 +1071,72 @@ An [incremental capture](#only-what-changed) cannot be read whole without the ca
 The command names such captures and stops with exit code 6 until you name them too or add
 `--with-dependents` (FR-VER-08).
 
+## maruvan captures keep
+
+Show which captures of a project stay, or change the rules. New in 0.5 (FR-SCH-06).
+
+```bash
+maruvan captures keep example-org
+maruvan captures keep example-org --last 10 --daily 30 --weekly all
+```
+
+```text
+example-org keeps: the last 10, one a day for 30 days, one a week, those with the last copy of something
+stays  2026-12-27 03:00  cap_01JE2M7Q8R9S0T1V2W3X4Y5Z6A  complete  last, daily, weekly
+stays  2026-11-02 03:00  cap_01JBNT5C6D7E8F9G0H1J2K3M4N  complete  the last copy of 3 objects
+goes   2026-10-29 03:00  cap_01JBC9P0Q1R2S3T4V5W6X7Y8Z9  complete
+1 capture goes to the trash after the next capture, or now with `maruvan captures prune example-org`
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | Project name |
+| `--last N` | Keep the last N captures; `0`: no such rule |
+| `--daily N` | Keep the last capture of a day, for the last N days that have one; `all`: of every day; `0`: no such rule |
+| `--weekly N`, `--monthly N`, `--yearly N` | The same for weeks (from Monday), months and years |
+| `--only-copies` / `--no-only-copies` | Keep also a capture that has the last copy of something (the default), or let it go |
+| `--all` | Take the rules out: every capture stays |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | `project`, `collection`, `rules` (null without rules), `captures` with `capture_id`, `stays`, `reasons` and `objects`, `goes`, the ids of those that go, and `blocked`: why nothing goes now |
+
+Without rules every capture stays. With rules, `maruvan run` moves the others to the
+[trash](#maruvan-trash-list) after each new capture. Changing the rules moves nothing by itself.
+
+Some captures stay whatever the numbers say, and the list names the reason:
+
+- `only_copies`: it has the last copy of something, such as a page that is gone since;
+- `annotated`: it, or something in it, has an [annotation](#maruvan-annotations-add). This is the way to keep a
+  capture for good;
+- `needed`: an [incremental capture](#only-what-changed) that stays cannot be read whole without it;
+- `proof`: it alone knows that something is gone. The next capture takes that over, then it may go.
+
+A partial capture never takes the place of a complete one: the rules count all captures, and once more only
+the complete ones. While a capture of the project is damaged, nothing goes.
+
+The command writes the [`keep`](project-file.md#keep) section of the project file in the storage and keeps its
+comments; what no option names stays as it is. If you keep the project file elsewhere, write the section there
+too: until then `maruvan run FILE` stops with exit code 6, because the two files differ.
+
+## maruvan captures prune
+
+Move the captures that the rules do not keep to the trash now, without a new capture. New in 0.5
+(FR-SCH-06).
+
+```bash
+maruvan captures prune example-org --dry-run
+maruvan captures prune example-org
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | Project name |
+| `--dry-run` | Only say which captures would go |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | As `maruvan captures keep`, and `trashed`: each item as in `trash list` |
+
+Exit code 2 when the project has no rules, 6 when it runs now. The disk gets its space back when you empty the
+trash: `maruvan trash empty --expired`.
+
 ## maruvan project rename
 
 Rename a project of the storage. New in 0.2 (FR-PRJ-12).
@@ -1127,7 +1193,7 @@ maruvan trash list
 | Option | Meaning |
 |---|---|
 | `--storage DIR` | Storage root |
-| `--json` | `items` (`id`, `kind`, `path`, `original`, `deleted_at`, `expires_at`, `expired`, `bytes`, `files`, `project_id`, `project_name`, `collection`, `capture_id`) and `bytes`, the total |
+| `--json` | `items` (`id`, `kind`, `path`, `original`, `deleted_at`, `expires_at`, `expired`, `bytes`, `files`, `project_id`, `project_name`, `collection`, `capture_id`, `reason`: `keep` when the rules of the project put it there) and `bytes`, the total |
 
 An item is `expired` once it has been in the trash for 30 days. Maruvan never deletes it by
 itself: `maruvan trash empty --expired` does, when you ask.
@@ -1148,7 +1214,9 @@ maruvan trash restore example-org
 | `--json` | `restored`: each item with its new `path` |
 
 A place that is taken again, such as a new project of the same name, is refused with exit
-code 6. A capture needs its project in the storage: restore the project first.
+code 6. A capture needs its project in the storage: restore the project first. One that the
+[rules of its project](#maruvan-captures-keep) put into the trash goes there again after the next capture:
+annotate it, or change the rules.
 
 ## maruvan trash empty
 
