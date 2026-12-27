@@ -26,6 +26,7 @@ from maruvan_core.search import (
     SearchIndexBusy,
     SearchIndexChanged,
     entity_summary,
+    entity_twin,
     find,
     matching_entities,
     search,
@@ -380,6 +381,23 @@ def test_entity_summary(storage: Storage) -> None:
     update(storage)
     assert entity_summary(storage, path, one) == wanted
     assert entity_summary(storage, path, "ent_none") is None
+
+
+def test_fr_view_13_the_same_object_in_another_capture(storage: Storage) -> None:
+    first = capture(storage.root, "c", [entity("1", "маяк"), entity("2", "остров")])
+    second = capture(storage.root, "c", [entity("1", "маяк и буря", kind="page")])
+    third = capture(storage.root, "c", [entity("1", "маяк и буря"), entity("2", "остров")])
+    other = capture(storage.root, "d", [entity("1", "маяк")])
+    ids = {path: entity_ids(path) for path in (first, second, third, other)}
+    assert entity_twin(storage, third, ids[first]["1"]) is None  # not in the index yet
+    update(storage)
+    for name in ("1", "2"):  # with another text and with the same
+        assert entity_twin(storage, third, ids[first][name]) == ids[third][name]
+        assert entity_twin(storage, first, ids[third][name]) == ids[first][name]
+    # another kind is another object, and so is one of another project
+    assert entity_twin(storage, second, ids[first]["1"]) is None
+    assert entity_twin(storage, other, ids[first]["1"]) is None
+    assert entity_twin(storage, first, "ent_none") is None
 
 
 # --- the pieces of a text (FR-SRCH-05) --------------------------------------------------------

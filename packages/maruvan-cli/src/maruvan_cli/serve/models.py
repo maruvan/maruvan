@@ -16,6 +16,7 @@ from maruvan_core.languages import Language
 Theme = Literal["system", "light", "dark"]
 MAX_PAGE = 200
 MAX_EVENTS = 1000
+MAX_MARKS = 500
 
 
 class Body(BaseModel):
@@ -394,6 +395,9 @@ class DiffAttachments(Document):
     removed: list[DiffAttachment]
 
 
+DiffField = Literal["title", "text", "content", "attachments"]
+
+
 class DiffItem(DiffText):
     change: Change
     kind: str
@@ -404,10 +408,113 @@ class DiffItem(DiffText):
     created_at: str | None
     before: DiffVersion | None = Field(description="None: there was none, or nobody saved it.")
     after: DiffVersion | None
-    fields: list[Literal["title", "text", "content", "attachments"]] = Field(
+    fields: list[DiffField] = Field(
         default=[], description="What differs between the two versions."
     )
     attachments: DiffAttachments | None = None
+
+
+class ObjectName(Document):
+    """What tells a page, a message or a file from the others of its project, in all captures."""
+
+    kind: str
+    native_id: str
+
+
+class MarksRequest(Body):
+    objects: list[ObjectName] = Field(max_length=MAX_MARKS)
+
+
+ObjectState = Literal["there", "missing", "gone"]
+
+
+class Mark(Document):
+    """What all captures of a project together say of an object (FR-VIEW-24)."""
+
+    state: ObjectState = Field(
+        description="At the time of the last capture. missing: not there, but the next capture "
+        "decides if it is gone."
+    )
+    changed_at: str | None = Field(
+        description="When the capture with its last version was made. None: it was never changed."
+    )
+    deleted_detected_at: str | None = Field(
+        description="When the first capture that did not find it was made; it may have been "
+        "deleted at any time since the one before."
+    )
+    turns: int = Field(description="How often it was found changed, gone, back or missing.")
+
+
+class Marks(Document):
+    marks: list[Mark | None] = Field(
+        description="In the order of the objects; None for one that no capture knows."
+    )
+
+
+class ObjectQuery(Body):
+    kind: str
+    native_id: str
+
+
+class ObjectEvent(DiffText):
+    """What a capture found out about an object; one that found it as it was has no event."""
+
+    event: Literal["new", "changed", "gone", "returned", "missing", "seen"] = Field(
+        description="seen: it was there, but only this capture could say so, or save it."
+    )
+    capture_id: str
+    started_at: str | None
+    version: DiffVersion | None = Field(description="None: this capture saved no other version.")
+    fields: list[DiffField] = Field(
+        default=[], description="What differs from the version before it."
+    )
+    attachments: DiffAttachments | None = None
+
+
+class ObjectSummary(ObjectName):
+    state: ObjectState
+    url: str | None
+    title: str | None
+    snippet: str | None = Field(description="The beginning of the text of what has no title.")
+    created_at: str | None
+    first_seen_at: str | None
+    changed_at: str | None
+    deleted_detected_at: str | None
+
+
+class ObjectHistory(ObjectSummary):
+    last_seen_at: str | None
+    events: list[ObjectEvent] = Field(description="The newest first.")
+    damaged: int = Field(description="Damaged captures, which take no part.")
+
+
+class StateQuery(Body):
+    state: ObjectState | None = None
+    kind: str | None = Field(default=None, description="A kind of entities, such as page.")
+    limit: int = Field(default=30, ge=0, le=100, description="0: only the counts.")
+    cursor: str | None = None
+
+
+class StateItem(ObjectSummary):
+    version: DiffVersion | None = Field(description="The last one that was saved by then.")
+
+
+class StateCounts(Document):
+    there: int
+    missing: int
+    gone: int
+
+
+class CaptureState(Document):
+    """A project at the time of a capture, as the captures up to it tell (FR-VER-06)."""
+
+    at: DiffSide
+    counts: StateCounts
+    kinds: dict[str, StateCounts]
+    total: int = Field(description="How many fit the filters.")
+    items: list[StateItem]
+    next_cursor: str | None
+    damaged: int = Field(description="Damaged captures up to this one, which take no part.")
 
 
 class CaptureDiff(Document):
@@ -437,7 +544,12 @@ class ViewRequest(Body):
     )
     language: Language | None = None
     item: str | None = Field(
-        default=None, description="An entity to open the capture at, such as a found page."
+        default=None,
+        description="An entity to open the capture at, such as a found page. One of another "
+        "capture of the project stands for the same object in this one.",
+    )
+    page: str | None = Field(
+        default=None, description="An address to open the saved site at, when there is no item."
     )
 
 
@@ -448,7 +560,8 @@ class View(Document):
         "files and for posts, which the interface shows itself."
     )
     mode: ViewMode
-    missing: bool = Field(description="The capture does not have the item.")
+    item: str | None = Field(description="The entity it opened at, always one of this capture.")
+    missing: bool = Field(description="The capture does not have the item or the page.")
     can_feed: bool = Field(description="The capture is of a channel or a chat.")
     can_files: bool = Field(
         description="The capture is of a folder, a storage or a file, or of a site with saved "
@@ -568,6 +681,7 @@ class FeedItem(Document):
     id: str
     kind: Literal["message", "comment"]
     messages: list[str] = Field(description="More than one for an album.")
+    objects: list[ObjectName] = Field(description="The same messages in all captures.")
     url: str | None
     created_at: str | None
     edited: bool
@@ -697,6 +811,9 @@ class FilePlace(Document):
 
 class FileEntry(Document):
     id: str
+    objects: list[ObjectName] = Field(
+        description="The file in all captures; empty for what the source does not name."
+    )
     name: str
     type: FileType
     mime: str | None
@@ -1023,6 +1140,7 @@ class PostPicture(Document):
 
 class PostEntry(Document):
     id: str
+    objects: list[ObjectName] = Field(description="The post in all captures.")
     kind: PostKind
     title: str | None
     title_runs: list[FeedRun] = Field(description="The title with the words that were found.")
@@ -1064,6 +1182,7 @@ class PostDetail(PostEntry):
 
 class PostComment(Document):
     id: str
+    objects: list[ObjectName] = Field(description="The comment in all captures.")
     author: str | None
     url: str | None
     created_at: str | None

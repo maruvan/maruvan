@@ -8,14 +8,15 @@ that disappeared with many others is *missing* at the time of the first capture 
 also when the next one confirmed that it is gone.
 
 ``maruvan captures state`` and ``maruvan captures history`` print the documents of
-:func:`project_state` and :func:`object_history`.
+:func:`project_state` and :func:`object_history`. The viewers of the interface put
+:func:`object_marks` next to what they show.
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -66,9 +67,10 @@ def project_state(
     ``at`` is the id or the folder of a capture, or a day on the clock of this computer, which
     stands for the last capture made by its end; without it, the last capture. What was gone by
     then is only counted, unless ``state`` asks for it; ``kind`` narrows the list too, and
-    ``cursor`` is the ``next_cursor`` of the page before."""
+    ``cursor`` is the ``next_cursor`` of the page before. With the ``limit`` 0 no package is
+    read: only the counts are asked for."""
     check_choice("state", state, OBJECT_STATES)
-    check_page(kind, limit)
+    check_page(kind, limit, least=0)
     day = at if at is not None and _DAY.fullmatch(at) else None
     folder = capture_folder(storage, project_dir, at) if at is not None and day is None else None
     if day is not None:
@@ -121,7 +123,7 @@ def project_state(
             }
             for number, key, now in page
         ],
-        "next_cursor": f"{page[-1][0]}:{stamp}" if more else None,
+        "next_cursor": f"{page[-1][0] if page else after}:{stamp}" if more else None,
         "errors": [*damaged_captures(project_dir, by_then), *versions.errors],
     }
 
@@ -165,6 +167,33 @@ def _position(cursor: str | None, stamp: str) -> int:
 
 
 # --- one object -------------------------------------------------------------------------
+
+
+def object_marks(
+    storage: Storage,
+    project_dir: Path,
+    keys: Collection[Key],
+    *,
+    progress: Progress | None = None,
+) -> dict[Key, dict[str, Any]]:
+    """What all captures of a project together say of these objects, without reading a package:
+    whether the source still has them, when they were changed last, since when they are gone,
+    and how often a capture found them changed, gone or back (``turns``). An object that no
+    capture knows is left out."""
+    with reading_history(storage, project_dir, progress) as history:
+        found = history.find(keys)
+        if not found:
+            return {}
+        told = history.told(history.captures()[-1].folder, [number for number, _ in found.values()])
+    return {
+        key: {
+            "state": state,
+            "changed_at": told[number].changed_at,
+            "deleted_detected_at": told[number].deleted_detected_at,
+            "turns": told[number].turns,
+        }
+        for key, (number, state) in found.items()
+    }
 
 
 def object_history(
@@ -265,4 +294,4 @@ def _choose(project: str, ref: str, kind: str | None, objects: list[Key]) -> Key
     )
 
 
-__all__ = ["DEFAULT_LIMIT", "OBJECT_STATES", "object_history", "project_state"]
+__all__ = ["DEFAULT_LIMIT", "OBJECT_STATES", "object_history", "object_marks", "project_state"]

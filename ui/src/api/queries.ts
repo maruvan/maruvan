@@ -20,8 +20,11 @@ import type {
   JobDetail,
   JobEvent,
   JobProgress,
+  Mark,
+  ObjectName,
   Operations,
   ProjectRequest,
+  StateItem,
   View,
 } from "./schema.ts";
 import type { ServerEvent } from "./sse.ts";
@@ -87,7 +90,7 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       again("projects");
       again("collections");
       again("project", ...(data.project_id ? [String(data.project_id)] : []));
-      again("diff");
+      for (const told of ["diff", "marks", "history", "state"]) again(told);
       break;
     case "capture.compared":
       again("project", String(data.project_id));
@@ -234,12 +237,90 @@ export const useDiffText = (earlier: string, later: string, item: DiffItem, enab
     enabled,
   });
 
+/** As many objects as one request asks about. */
+const MARKS = 100;
+interface Asking {
+  object: ObjectName;
+  done: (mark: Mark | null) => void;
+  failed: (error: unknown) => void;
+}
+const asking = new Map<string, Asking[]>();
+
+/** Every message on the screen has a mark of its own, and one request brings them all. */
+function markOf(project: string, object: ObjectName): Promise<Mark | null> {
+  return new Promise((done, failed) => {
+    const waiting = asking.get(project);
+    if (waiting) {
+      waiting.push({ object, done, failed });
+      return;
+    }
+    asking.set(project, [{ object, done, failed }]);
+    setTimeout(() => {
+      const all = asking.get(project) ?? [];
+      asking.delete(project);
+      for (let start = 0; start < all.length; start += MARKS) {
+        const some = all.slice(start, start + MARKS);
+        call("marks", {
+          path: { project_id: project },
+          body: { objects: some.map((one) => one.object) },
+        }).then(
+          ({ marks }) => {
+            for (const [place, one] of some.entries()) one.done(marks[place] ?? null);
+          },
+          (error) => {
+            for (const one of some) one.failed(error);
+          },
+        );
+      }
+    });
+  });
+}
+
+/** What the captures of a project together say of an object: changed, gone, and since when. */
+export const markQuery = (project: string, { kind, native_id }: ObjectName) => ({
+  queryKey: ["marks", project, kind, native_id],
+  queryFn: () => markOf(project, { kind, native_id }),
+});
+
+/** When an object came, changed and went, and its versions. */
+export const useHistory = (project: string, { kind, native_id }: ObjectName) =>
+  useQuery({
+    queryKey: ["history", project, kind, native_id],
+    queryFn: () => call("history", { path: { project_id: project }, query: { kind, native_id } }),
+  });
+
+/** How much a project had at the time of a capture, and how much of it was gone. */
+export const useStateCounts = (capture: string) =>
+  useQuery({
+    queryKey: ["state", capture, "counts"],
+    queryFn: () => call("state", { path: { capture_id: capture }, query: { limit: 0 } }),
+  });
+
+/** What was there, missing or gone at the time of a capture. */
+export const useObjects = (capture: string, state: StateItem["state"], kind: string | null) =>
+  useInfiniteQuery({
+    queryKey: ["state", capture, state, kind],
+    queryFn: ({ pageParam }) =>
+      call("state", {
+        path: { capture_id: capture },
+        query: { state, kind, cursor: pageParam },
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    placeholderData: (before, query) => (query?.queryKey[1] === capture ? before : undefined),
+  });
+
 export type Mode = "auto" | View["mode"];
-export const useView = (capture: Capture, mode: Mode, language: Language, item: string | null) =>
+/** Where to open a capture: at an entity, or a saved site at an address. */
+export interface Spot {
+  item: string | null;
+  page: string | null;
+}
+export const useView = (capture: Capture, mode: Mode, language: Language, spot: Spot) =>
   useQuery<View>({
-    queryKey: ["view", capture.capture_id, mode, language, item],
+    queryKey: ["view", capture.capture_id, mode, language, spot],
     queryFn: () =>
-      call("view", { path: { capture_id: capture.capture_id }, body: { mode, language, item } }),
+      call("view", { path: { capture_id: capture.capture_id }, body: { mode, language, ...spot } }),
     gcTime: 0, // the server closes captures that were not looked at for long
   });
 

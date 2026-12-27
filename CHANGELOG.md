@@ -28,6 +28,11 @@ with one version.
 - **The tab Changes in the interface** (FR-DIFF-01, FR-DIFF-02, FR-DIFF-03) shows the same for any two captures:
   the words that differ are marked, and every object opens with its earlier version. The list of
   captures says how many things changed in each.
+- **Earlier versions in the viewers of the interface** (FR-VIEW-24, FR-VER-06): messages, files, posts and
+  the pages of a website say when a capture found them changed or gone, and **History** opens every version
+  with the words that differ. A list next to the choice of the capture has what was gone by then.
+- **The same page in another capture** (FR-VIEW-13): choose another capture, and the message, file, post or
+  page of the website that was open opens in it.
 - A WordPress capture is partial, and says so, when the site shows records of an earlier capture that
   its lists did not have (`cms.wordpress.api`, FR-VER-04). wparc stops at an empty page in the middle of a
   list and does not report it, so such captures looked complete.
@@ -41,6 +46,8 @@ with one version.
 
 ### Fixed
 
+- The pages of the interface no longer get wider than a phone when the list of captures has a long line
+  (FR-UI-08).
 - The search of the interface no longer stops at a page when a new capture comes in while **Show more** is
   pressed twice (FR-SRCH-02).
 - wparc 1.0.9 is no longer accepted: it ignores the login of a project and sends a wrong one, so a

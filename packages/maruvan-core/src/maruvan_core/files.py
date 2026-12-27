@@ -47,6 +47,7 @@ from .opened import (
     date_text,
     kinds_of,
     moment_of,
+    object_of,
     web_address,
 )
 from .recorded import WARC_NAMES, Contents, Place, ReadingStopped, is_there, place_of
@@ -544,6 +545,7 @@ class Files(OpenedCapture):
         mime = mime_of(entity)
         return {
             "id": str(entity.get("id")),
+            "objects": object_of(entity),
             "parent": parent,
             "name": name_of(entity),
             "type": kind,

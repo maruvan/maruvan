@@ -24,6 +24,7 @@ import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic
 import { Runs, SavedDocument } from "../components/document.tsx";
 import { DayField, Field, PickField, WordsField } from "../components/filter.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
+import { ChangeMarks, Versions } from "../components/versions.tsx";
 import { useText } from "../i18n.ts";
 import { cameBy, Link, navigate, remember, useAddress, withQuery } from "../router.tsx";
 import { Library } from "./Files.tsx";
@@ -365,6 +366,7 @@ function Entry({ post, props, index }: { post: PostEntry; props: RowProps; index
           <p className="muted">{post.path.map((one) => one.title ?? "…").join(" / ")}</p>
         )}
         {!page && <About post={post} />}
+        <ChangeMarks objects={post.objects} />
         {post.protected && <Badge kind="warn">{t("posts.protected")}</Badge>}
         {post.summary.length > 0 && (
           <p>
@@ -489,6 +491,7 @@ function OnePost({ post, comment }: { post: PostDetail; comment: number | null }
         )}
         <CopyButton text={location.origin + hrefOf(capture, post.id)} label={t("feed.copy_link")} />
       </div>
+      <Versions key={post.id} objects={post.objects} always />
       {post.protected && <p className="note">{t("posts.protected_text")}</p>}
       {post.cut && <p className="note">{t("posts.cut")}</p>}
       {post.picture && (
@@ -598,6 +601,7 @@ function OneComment({ comment, target }: { comment: PostComment; target: boolean
         )}
       </p>
       <SavedDocument nodes={comment.nodes} link={link} />
+      <Versions objects={comment.objects} />
     </li>
   );
 }

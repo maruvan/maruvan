@@ -921,7 +921,8 @@
     "changed": "Modifié",
     "gone": "Supprimé",
     "returned": "De retour",
-    "missing": "Introuvable"
+    "missing": "Introuvable",
+    "seen": "Trouvé"
   },
   "platform": {
     "confluence": "Confluence",
@@ -939,5 +940,25 @@
     "xwiki": "XWiki",
     "mail": "Courrier",
     "yandex_disk": "Yandex Disk"
+  },
+  "versions": {
+    "changed": "Modifié (constaté le {{date}})",
+    "gone": "Supprimé (constaté le {{date}})",
+    "history": "Historique",
+    "seen": "Vu pour la dernière fois : {{date}}",
+    "show": "Ouvrir cette version",
+    "open": "cette version est ouverte",
+    "part": "Message {{number}} de l’album"
+  },
+  "gone": {
+    "link_gone": "Supprimés avant cette capture : {{shown}}",
+    "link_missing": "Introuvables dans cette capture : {{shown}}",
+    "back": "Revenir à la capture",
+    "title_gone": "Supprimés avant cette capture",
+    "title_missing": "Introuvables dans cette capture",
+    "text_gone": "La source ne contenait plus ces éléments. La date est celle de la première capture qui ne les a pas trouvés ; ils ont été supprimés entre celle-ci et la capture précédente. La dernière version enregistrée s’ouvre.",
+    "text_missing": "Trop d’éléments manquent à la fois pour les considérer comme supprimés. La prochaine capture en décidera. La dernière version enregistrée s’ouvre.",
+    "none": "Il n’y a rien ici.",
+    "unsaved": "jamais enregistré"
   }
 }

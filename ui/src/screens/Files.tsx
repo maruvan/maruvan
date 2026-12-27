@@ -22,6 +22,7 @@ import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic
 import { Field, WordsField } from "../components/filter.tsx";
 import { Content, Preview } from "../components/preview.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
+import { useChangeMarks, Versions } from "../components/versions.tsx";
 import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, onlyQuery, openRow, useAddress, withQuery } from "../router.tsx";
@@ -588,12 +589,14 @@ function Entry({
 
 function Marks({ entry, label }: { entry: FileEntry; label: string }) {
   const { t } = useText();
+  const changes = useChangeMarks(entry.objects);
   const marks: [string, string][] = [];
   if (entry.state === "missing") marks.push(["warn", t("files.missing")]);
   if (entry.state === "lost") marks.push(["bad", t("files.lost")]);
   if (entry.state === "extra") marks.push(["warn", t("package.extra")]);
   if (entry.differs) marks.push(["bad", t("files.differs")]);
   if (entry.program) marks.push(["warn", t("files.program")]);
+  marks.push(...changes);
   if (marks.length === 0) return null;
   return (
     <ul className="marks" aria-label={label}>
@@ -662,6 +665,7 @@ function OneFile({ file }: { file: FileDetail }) {
         )}
         <CopyButton text={location.origin + hrefOf(shelf, file.id)} label={t("feed.copy_link")} />
       </div>
+      <Versions key={file.id} objects={file.objects} always marked={false} />
       {file.program && <p className="note">{t("feed.program")}</p>}
       {file.match === false && (
         <p className="note bad">{t(shelf.packaged ? "package.differs" : "files.differs_text")}</p>

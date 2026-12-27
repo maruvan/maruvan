@@ -48,7 +48,7 @@ from maruvan_core.registry import discover_strategies
 from maruvan_core.rename import renamed_to
 from maruvan_core.runner import RunRequest as CaptureRequest
 from maruvan_core.runner import run_project
-from maruvan_core.search import entity_summary
+from maruvan_core.search import entity_summary, entity_twin
 from maruvan_core.settings import interface_settings, set_interface_settings
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage
 from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
@@ -62,10 +62,12 @@ from .differences import Differences
 from .events import Hub, event_document, job_document
 from .failures import ApiError, NotFound, failure_of
 from .feeds import Feeds
+from .histories import Histories
 from .models import (
     CancelRequest,
     CaptureDetail,
     CaptureDiff,
+    CaptureState,
     Citation,
     Collections,
     Detection,
@@ -98,6 +100,10 @@ from .models import (
     Jobs,
     JobsQuery,
     LanguageQuery,
+    Marks,
+    MarksRequest,
+    ObjectHistory,
+    ObjectQuery,
     PackageAbout,
     PackageLog,
     PackageLogQuery,
@@ -132,6 +138,7 @@ from .models import (
     Session,
     SessionRequest,
     Started,
+    StateQuery,
     Status,
     StorageStatus,
     Strategies,
@@ -180,6 +187,7 @@ class Api:
         packages: Packages,
         searches: Searches,
         differences: Differences,
+        histories: Histories,
         detections: Detections,
         *,
         workers: int,
@@ -198,6 +206,7 @@ class Api:
         self.packages = packages
         self.searches = searches
         self.differences = differences
+        self.histories = histories
         self.detections = detections
         self.workers = workers
         self.worker_running = worker_running
@@ -426,14 +435,37 @@ class Api:
     def view(self, capture_id: str, body: ViewRequest) -> View:
         """Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or
         a tab, or the word that the interface shows it itself, as a feed, files or posts. With
-        ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05)."""
+        ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). When somebody
+        goes to another capture, what was open there opens here too (FR-VIEW-13)."""
         _, folder = self._capture(capture_id)
-        entity = None
-        if body.item is not None:
-            entity = entity_summary(self.storage, folder, body.item) or {}
+        item, entity = body.item, None
+        if item is not None:
+            entity = entity_summary(self.storage, folder, item)
+            if entity is None and (twin := entity_twin(self.storage, folder, item)) is not None:
+                item, entity = twin, entity_summary(self.storage, folder, twin)
         return self.views.open(
-            capture_id, folder, body.mode, body.language or self.language, body.item, entity
+            capture_id,
+            folder,
+            body.mode,
+            body.language or self.language,
+            item=item,
+            entity=None if item is None else entity or {},
+            page=body.page,
         )
+
+    def marks(self, project_id: str, body: MarksRequest) -> Marks:
+        """What the captures of a project say of these objects (FR-VIEW-24): changed, gone or
+        missing, and since when."""
+        return self.histories.marks(self._project(project_id)[1], body)
+
+    def history(self, project_id: str, query: ObjectQuery) -> ObjectHistory:
+        """When an object of a project came, changed and went, and its versions (FR-VER-06)."""
+        return self.histories.history(self._project(project_id)[1], query)
+
+    def state(self, capture_id: str, query: StateQuery) -> CaptureState:
+        """What a project had at the time of a capture, and what it did not have any more
+        (FR-VER-06)."""
+        return self.histories.state(self._capture(capture_id)[1], query)
 
     def diff(self, capture_id: str, other_id: str, query: DiffQuery) -> CaptureDiff:
         """What is new, changed, gone, back or missing between two captures of a project

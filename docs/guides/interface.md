@@ -68,7 +68,8 @@ these tabs:
   [feed of messages](#read-a-channel), a shared folder or a storage as
   [folders and files](#look-through-files), the data of a WordPress site as
   [posts and pages](#read-a-blog), everything else as plain pages. Choose an older capture or
-  another form above it.
+  another form above it. Since 0.5 what is open stays open in the other capture, and marks say
+  [what became of it](#see-earlier-versions-and-what-is-gone).
 - **Captures** lists all captures with their dates, contents, sizes and the last check, and since 0.5
   with how many things changed since the capture before.
 - **Changes** (since 0.5) lists [what is different](#see-what-changed) between two captures.
@@ -101,6 +102,31 @@ does not say what it checked, a note above the list says so. What changed and ch
 between the two captures is not listed. The rules are in the
 [history of a project](../reference/storage-and-environment.md#history-of-a-project), and
 [`maruvan captures diff`](../reference/cli.md#maruvan-captures-diff) prints the same lists.
+
+## See earlier versions and what is gone
+
+New in 0.5.
+
+When a project has more than one capture, **View** says what the other captures know of the message,
+file, post or page that you see:
+
+- **Changed (found on …)** and **Gone (found on …)** have the date of the capture that found it. When it
+  happened is not known: at some time between that capture and the one before. **Missing** is what
+  disappeared together with so much else that Maruvan waits for the next capture. The marks are the same in
+  every capture, so an old one also says what happened later.
+- **History** lists when the object came, changed, went and came back, the newest first, with the words
+  that differ. **Open this version** shows it in the capture that has it. For an album the history is that
+  of each of its messages.
+- For a website, the marks and **History** above the site are those of the page that is open in it.
+- **Gone by this capture** next to the choice of the capture lists what the source did not have any more,
+  and **Missing in this capture** what it did not find. The titles open the last saved version. The
+  feed and the lists themselves show only what the capture has.
+
+Choose another capture, and the same message, file, post or page of the site opens in it. When that
+capture does not have it, a note says so.
+
+[`maruvan captures state`](../reference/cli.md#maruvan-captures-state) and
+[`maruvan captures history`](../reference/cli.md#maruvan-captures-history) print the same.
 
 ## Read a channel
 

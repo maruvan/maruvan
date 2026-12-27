@@ -884,7 +884,8 @@
     "changed": "Geändert",
     "gone": "Gelöscht",
     "returned": "Wieder da",
-    "missing": "Nicht gefunden"
+    "missing": "Nicht gefunden",
+    "seen": "Gefunden"
   },
   "platform": {
     "confluence": "Confluence",
@@ -902,5 +903,25 @@
     "xwiki": "XWiki",
     "mail": "E-Mail",
     "yandex_disk": "Yandex Disk"
+  },
+  "versions": {
+    "changed": "Geändert (festgestellt am {{date}})",
+    "gone": "Gelöscht (festgestellt am {{date}})",
+    "history": "Verlauf",
+    "seen": "Zuletzt gefunden: {{date}}",
+    "show": "Diese Version öffnen",
+    "open": "diese Version ist geöffnet",
+    "part": "Nachricht {{number}} des Albums"
+  },
+  "gone": {
+    "link_gone": "Bis zu diesem Snapshot gelöscht: {{shown}}",
+    "link_missing": "In diesem Snapshot nicht gefunden: {{shown}}",
+    "back": "Zurück zum Snapshot",
+    "title_gone": "Bis zu diesem Snapshot gelöscht",
+    "title_missing": "In diesem Snapshot nicht gefunden",
+    "text_gone": "Die Quelle hatte dies nicht mehr. Das Datum ist das des ersten Snapshots, der es nicht fand; gelöscht wurde es irgendwann zwischen diesem und dem vorherigen Snapshot. Es öffnet sich die letzte gespeicherte Version.",
+    "text_missing": "Es fehlt zu viel auf einmal, um es als gelöscht anzusehen. Der nächste Snapshot entscheidet. Es öffnet sich die letzte gespeicherte Version.",
+    "none": "Hier ist nichts.",
+    "unsaved": "nie gespeichert"
   }
 }
