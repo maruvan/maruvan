@@ -229,7 +229,7 @@ class EarlierSite:
             entity = kind, str(row[0]), row[1]
         return Earlier(
             *(capture_id, web, records, own.captured, content, entity),
-            condition=_condition(own.captured, newest.captured),
+            condition=condition_of(own.captured, newest.captured),
         )
 
     def restore(self, earlier: Earlier, answer: Captured, max_bytes: int) -> Unchanged | None:
@@ -333,7 +333,7 @@ def _kind(captured: Captured, as_page: bool) -> str | None:
     return "file" if saved_document(captured) is not None else None
 
 
-def _condition(saved: Captured, newest: Captured) -> dict[str, str]:
+def condition_of(saved: Captured, newest: Captured) -> dict[str, str]:
     """The headers that name the version (RFC 9110, 13.1). ``newest`` is the last answer about
     it, which may have a newer ``ETag`` for the same content."""
     asked = {}
@@ -391,6 +391,7 @@ __all__ = [
     "Unchanged",
     "add",
     "came",
+    "condition_of",
     "digest_of",
     "lines",
     "load",

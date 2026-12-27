@@ -361,6 +361,26 @@ class ConfluenceCapture(WikiCapture):
             return PageResult(item.key, row, state="missing", reason=NOT_FOUND)
         current = int((data.get("version") or {}).get("number") or 1)
         revisions = [self._revision(item.key, data)]
+        listing = Listing()
+        files = await self._attachments(item, listing) if self.opts.files else []
+        unread = None if listing.whole else PARTLY_READ
+        links = data.get("_links") or {}
+        webui = links.get("webui")
+        row = {
+            "key": item.key,
+            "title": data.get("title") or item.title,
+            "space": item.info.get("space"),
+            "type": item.info.get("type"),
+            "url": str(links.get("base") or self.base) + webui if isinstance(webui, str) else None,
+            **self._tree_and_labels(data),
+            "version": current,
+            "comments": await self._comments(item) if self.cf.comments else [],
+            "status": "ok",
+        }
+        # everything but the old versions, each of which is a request of its own
+        unknown = ("revisions", "history")
+        if same := self.unchanged(row, revisions[-1], unknown=unknown, files=files, reason=unread):
+            return same
         history = "latest"
         if self.opts.history and current > 1:
             oldest = 1
@@ -374,25 +394,7 @@ class ConfluenceCapture(WikiCapture):
                     continue  # a version removed by an administrator
             revisions = older + revisions
             history = "full" if oldest == 1 else "truncated"
-        listing = Listing()
-        files = await self._attachments(item, listing) if self.opts.files else []
-        comments = await self._comments(item) if self.cf.comments else []
-        links = data.get("_links") or {}
-        webui = links.get("webui")
-        row = {
-            "key": item.key,
-            "title": data.get("title") or item.title,
-            "space": item.info.get("space"),
-            "type": item.info.get("type"),
-            "url": str(links.get("base") or self.base) + webui if isinstance(webui, str) else None,
-            **self._tree_and_labels(data),
-            "version": current,
-            "revisions": len(revisions),
-            "history": history,
-            "comments": comments,
-            "status": "ok",
-        }
-        unread = None if listing.whole else PARTLY_READ
+        row.update(revisions=len(revisions), history=history)
         return PageResult(item.key, row, revisions, files, reason=unread)
 
     def _tree_and_labels(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -560,7 +562,9 @@ class ConfluenceApi:
         "en": ("The look of the pages is not saved: web.site.http does that",),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.confluence"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"warc_output", "resumable", "incremental"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION

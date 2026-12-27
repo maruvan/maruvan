@@ -411,8 +411,10 @@ maruvan run example-files --incremental
 ```
 
 - Так умеют стратегии с возможностью `incremental`: `web.site.http`
-  ([как это работает](../guides/websites.md#только-то-что-изменилось)), а также `storage.ftp`,
-  `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public` и `cloud.gdrive.public`
+  ([как это работает](../guides/websites.md#только-то-что-изменилось)), стратегии `wiki.*`
+  ([как каждая узнаёт, что страница не изменилась](../guides/wikis.md#только-то-что-изменилось)), а также
+  `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`
+  и `cloud.gdrive.public`
   ([как каждая узнаёт, что файл не изменился](../guides/files-and-storage.md#только-то-что-изменилось)).
   У `telegram.channel.mtproto` вместо этого свой параметр `incremental` в проекте.
 - Запуск делает полный снимок и объясняет почему, если опереться не на что: у последнего снимка другая

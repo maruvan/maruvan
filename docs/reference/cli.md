@@ -405,8 +405,9 @@ maruvan run example-files --incremental
 ```
 
 - Strategies with the capability `incremental` do this: `web.site.http`
-  ([how it works](../guides/websites.md#only-what-changed)), and `storage.ftp`, `storage.s3.public`,
-  `cloud.nextcloud.public`, `cloud.yandex_disk.public` and `cloud.gdrive.public`
+  ([how it works](../guides/websites.md#only-what-changed)), the `wiki.*` strategies
+  ([how each tells that a page did not change](../guides/wikis.md#only-what-changed)), and `storage.ftp`,
+  `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public` and `cloud.gdrive.public`
   ([how each tells that a file did not change](../guides/files-and-storage.md#only-what-changed)).
   `telegram.channel.mtproto` has its own option `incremental` in the project instead.
 - The run makes a full capture when there is nothing whole to go on from, and warns why: another

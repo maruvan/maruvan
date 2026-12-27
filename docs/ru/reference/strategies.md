@@ -51,11 +51,11 @@
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram-канал без аккаунта (веб-превью) | `telegram.channel` | `resumable`, `warc_output` | — |
 | [`web.page.browser`](#webpagebrowser) | Веб-страница (браузерная запись) | `web.page` | `needs_browser`, `warc_output` | `browser` |
 | [`web.site.http`](#websitehttp) | Веб-копия сайта (HTTP-обход) | `web.page`, `website` | `incremental`, `resumable`, `warc_output` | — |
-| [`wiki.confluence.api`](#wikiconfluenceapi) | Confluence: публичные пространства (API) | `website.confluence` | `resumable`, `warc_output` | — |
-| [`wiki.dokuwiki.api`](#wikidokuwikiapi) | Вики на DokuWiki (экспорт исходников) | `website.dokuwiki` | `resumable`, `warc_output` | — |
-| [`wiki.mediawiki.api`](#wikimediawikiapi) | Вики на MediaWiki (API) | `website.mediawiki` | `resumable`, `warc_output` | — |
-| [`wiki.wikijs.graphql`](#wikiwikijsgraphql) | Вики на Wiki.js (GraphQL) | `website.wikijs` | `resumable`, `warc_output` | — |
-| [`wiki.xwiki.api`](#wikixwikiapi) | Вики на XWiki (REST API) | `website.xwiki` | `resumable`, `warc_output` | — |
+| [`wiki.confluence.api`](#wikiconfluenceapi) | Confluence: публичные пространства (API) | `website.confluence` | `incremental`, `resumable`, `warc_output` | — |
+| [`wiki.dokuwiki.api`](#wikidokuwikiapi) | Вики на DokuWiki (экспорт исходников) | `website.dokuwiki` | `incremental`, `resumable`, `warc_output` | — |
+| [`wiki.mediawiki.api`](#wikimediawikiapi) | Вики на MediaWiki (API) | `website.mediawiki` | `incremental`, `resumable`, `warc_output` | — |
+| [`wiki.wikijs.graphql`](#wikiwikijsgraphql) | Вики на Wiki.js (GraphQL) | `website.wikijs` | `incremental`, `resumable`, `warc_output` | — |
+| [`wiki.xwiki.api`](#wikixwikiapi) | Вики на XWiki (REST API) | `website.xwiki` | `incremental`, `resumable`, `warc_output` | — |
 
 ## cloud.gdrive.public
 
@@ -535,7 +535,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `website.confluence`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `confluence`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.confluence.api:1.0`
@@ -574,7 +574,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `website.dokuwiki`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `dokuwiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.dokuwiki.api:1.0`
@@ -610,7 +610,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `website.mediawiki`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `mediawiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.mediawiki.api:1.0`
@@ -648,7 +648,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `website.wikijs`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `wikijs`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.wikijs.graphql:1.0`
@@ -685,7 +685,7 @@
 
 - Версия: `0.1.0`
 - Типы ресурсов: `website.xwiki`
-- Возможности: `resumable`, `warc_output`
+- Возможности: `incremental`, `resumable`, `warc_output`
 - Разрешения: `credentials:client_cert`, `credentials:cookies`, `network`
 - Сущности: `file`, `page`; платформа `xwiki`
 - Схема `extra`: `urn:maruvan:schema:extra:wiki.xwiki.api:1.0`

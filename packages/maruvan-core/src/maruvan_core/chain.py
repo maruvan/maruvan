@@ -287,8 +287,8 @@ def whole_entities(capture: Path) -> Iterator[dict[str, Any]]:
     did not change the entity of the capture that has it, marked with :data:`HELD`. When that
     capture is not there, an entity without a file stands for it, made from the line.
 
-    The dates are those that the source gave now, and ``parent_id`` leads to the folder as this
-    capture has it."""
+    The dates are those that the source gave now, and ``parent_id`` leads to the folder or page
+    as this capture shows it, whichever capture has that one."""
     path = capture / "data" / CHECKED
     manifest = _manifest(capture)
     if not is_incremental(manifest) or not path.exists():
@@ -318,13 +318,16 @@ def whole_entities(capture: Path) -> Iterator[dict[str, Any]]:
                     "INSERT OR IGNORE INTO above (kind, native_id) VALUES (?, ?)",
                     (kind, _key(native_id)),
                 )
+        folders = _by_id(capture.parent)
+        shown = _unchanged_parents(db, capture, str(manifest.get("capture_id")), folders)
         for entity in _own(capture):
             db.execute(
                 "UPDATE above SET id = ? WHERE kind = ? AND native_id = ? AND id IS NULL",
                 (entity.get("id"), entity.get("kind"), _key(entity.get("native_id"))),
             )
-            yield entity
-        yield from _held(db, _by_id(capture.parent))
+            parent = shown.get(str(entity.get("parent_id")))
+            yield {**entity, "parent_id": parent} if parent else entity
+        yield from _held(db, folders)
         yield from _absent(db, str(manifest.get("capture_id")))
     finally:
         db.close()
@@ -334,6 +337,46 @@ def _own(capture: Path) -> Iterator[dict[str, Any]]:
     for entity in iter_entities(capture) if has_entities(capture) else ():
         entity.pop(HELD, None)  # it would name a folder of this computer
         yield entity
+
+
+def _unchanged_parents(
+    db: sqlite3.Connection, capture: Path, capture_id: str, folders: Mapping[str, Path]
+) -> dict[str, str]:
+    """Finds the pages that did not change and have files, and notes their ids for the lines about
+    those files. A file that is new or changed is an entity of this capture, and names its page by
+    the id that the page would have here: the answer gives the real id for each such one."""
+    pages = "SELECT kind, native_id FROM same WHERE kind != 'file'"
+    if db.execute(f"{pages} LIMIT 1").fetchone() is None:
+        return {}  # nothing that holds others is unchanged
+    named = {entity.get("parent_id") for entity in _own(capture)} - {None}
+    stands: dict[str, tuple[str, str]] = {}
+    for kind, native_id in db.execute(pages) if named else ():
+        if (stand := entity_id(capture_id, kind, native_id)) in named:
+            stands[stand] = kind, native_id
+    db.executemany(
+        "INSERT OR IGNORE INTO above (kind, native_id) VALUES (?, ?)", list(stands.values())
+    )
+    wanted = "FROM above a JOIN same s ON s.kind = a.kind AND s.native_id = a.native_id"
+    for (holder,) in db.execute(f"SELECT DISTINCT s.holder {wanted}").fetchall():
+        try:
+            for entity in _own(folders[holder]) if holder in folders else ():
+                key = entity.get("kind"), _key(entity.get("native_id"))
+                db.execute(
+                    "UPDATE above SET id = ? WHERE kind = ? AND native_id = ? AND id IS NULL "
+                    "AND EXISTS (SELECT 1 FROM same WHERE kind = ? AND native_id = ? "
+                    "AND holder = ?)",
+                    (entity.get("id"), *key, *key, holder),
+                )
+        except (*DAMAGED, OSError):
+            continue  # what could not be read is named as absent
+    missing = f"SELECT a.kind, a.native_id {wanted} WHERE a.id IS NULL"
+    for kind, native_id in db.execute(missing).fetchall():
+        db.execute(
+            "UPDATE above SET id = ? WHERE kind = ? AND native_id = ?",
+            (entity_id(capture_id, kind, native_id), kind, native_id),
+        )
+    found = "SELECT id FROM above WHERE kind = ? AND native_id = ?"
+    return {stand: str(db.execute(found, page).fetchone()[0]) for stand, page in stands.items()}
 
 
 def _held(db: sqlite3.Connection, folders: Mapping[str, Path]) -> Iterator[dict[str, Any]]:
@@ -354,10 +397,9 @@ def _held(db: sqlite3.Connection, folders: Mapping[str, Path]) -> Iterator[dict[
                     continue
                 db.execute("UPDATE same SET found = 1 WHERE kind = ? AND native_id = ?", key[:2])
                 line = json.loads(row[0])
-                parent = _parent_id(db, line)
                 yield {
                     **entity,
-                    **({"parent_id": parent} if parent else {}),
+                    "parent_id": _parent_id(db, line),
                     **{name: line[name] for name in ("created_at", "edited_at") if line.get(name)},
                     HELD: {"capture_id": holder, "folder": str(folder)},
                 }

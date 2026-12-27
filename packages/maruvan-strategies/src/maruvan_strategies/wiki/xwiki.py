@@ -48,6 +48,7 @@ from . import xwiki_absent as absent
 from .base import (
     MAX_FAILURES,
     NOT_FOUND,
+    READ,
     FileItem,
     Listing,
     PageItem,
@@ -331,6 +332,14 @@ class XWikiCapture(WikiCapture):
         href = self.href(item)
         current = str(data.get("version") or "")
         revisions = [self._revision(item.key, data)]
+        listing = Listing()
+        files = await self._attachments(item, data, listing) if self.opts.files else []
+        unread = None if listing.whole else PARTLY_READ
+        row = self._row(item, data)
+        # everything but the history
+        unknown = ("revisions", "history")
+        if same := self.unchanged(row, revisions[-1], unknown=unknown, files=files, reason=unread):
+            return same
         history = "latest"
         if self.opts.history:
             listed = [h async for h in self.paged(f"{href}/history", "historySummaries")]
@@ -347,9 +356,12 @@ class XWikiCapture(WikiCapture):
                 saved.append(self._revision(item.key, old))
             revisions = saved + revisions
             history = "truncated" if truncated else "full"
-        listing = Listing()
-        files = await self._attachments(item, data, listing) if self.opts.files else []
-        row = {
+        row.update(revisions=len(revisions), history=history)
+        return PageResult(item.key, row, revisions, files, reason=unread)
+
+    def _row(self, item: PageItem, data: dict[str, Any]) -> dict[str, Any]:
+        """The line of ``pages.jsonl`` without what only the history tells."""
+        return {
             "key": item.key,
             "title": data.get("title") or item.info.get("title") or item.title,
             "full_name": data.get("fullName") or item.title,
@@ -359,9 +371,7 @@ class XWikiCapture(WikiCapture):
             "lang": data.get("language") or None,
             "syntax": data.get("syntax"),
             "hidden": bool(data.get("hidden")),
-            "version": current,
-            "revisions": len(revisions),
-            "history": history,
+            "version": str(data.get("version") or ""),
             "created_at": iso_time(data.get("created")),
             "edited_at": iso_time(data.get("modified")),
             "creator": {"name": data.get("creatorName"), "id": data.get("creator")}
@@ -370,8 +380,6 @@ class XWikiCapture(WikiCapture):
             **({"objects": compact_objects(data.get("objects"))} if self.xw.objects else {}),
             "status": "ok",
         }
-        unread = None if listing.whole else PARTLY_READ
-        return PageResult(item.key, row, revisions, files, reason=unread)
 
     @staticmethod
     def page_text(row: dict[str, Any], content: str | None) -> str | None:
@@ -542,13 +550,13 @@ class XWikiCapture(WikiCapture):
             return absent.NO_PAGE if await self._versions(item.info["href"]) == 0 else None
         if str(data.get("id")) != item.key:
             return None  # the answer is about another page
-        if state.count_pages("done") >= self.opts.max_pages:
+        if state.count_read_pages() >= self.opts.max_pages:
             self.truncated = True
             state.put("listing_truncated", True)
             return None
         result = await self._opened(item, data)
         state.add_page(item.key, item.title, item.info)
-        state.finish_page(result)
+        self.finish_page(state, result)
         return absent.SAVED
 
     async def _versions(self, href: str) -> int | None:
@@ -592,7 +600,7 @@ class XWikiCapture(WikiCapture):
             page, name = absent.file_of(key, named) or ("", "")
             if page in gone:
                 found.append(absent.file_line(key, page, absent.PAGE_GONE))
-            elif not self.opts.files or ends.get(page) != ("done", None):
+            elif not self.opts.files or ends.get(page) not in [(state, None) for state in READ]:
                 found.append(None)
             elif absent.is_among(name, listed.get(page, {}).values()):
                 found.append(absent.file_line(key, page, absent.ELSEWHERE))
@@ -653,7 +661,9 @@ class XWikiApi:
         ),
     }
     resource_types: ClassVar[frozenset[str]] = frozenset({"website.xwiki"})
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({"warc_output", "resumable"})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {"warc_output", "resumable", "incremental"}
+    )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ()
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION

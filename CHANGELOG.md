@@ -34,9 +34,10 @@ with one version.
 - **The same page in another capture** (FR-VIEW-13): choose another capture, and the message, file, post or
   page of the website that was open opens in it.
 - **Captures of only what changed** (FR-VER-02, FR-VER-08): `maruvan run NAME --incremental` does not download
-  again what an earlier capture has, for websites (`web.site.http`), FTP, S3, Nextcloud, Yandex Disk and
-  Google Drive (with an API key). A website is asked for each page with the version of the earlier capture,
-  and a page that it answers with 304 is not sent. The new capture names the one before it, and the viewers,
+  again what an earlier capture has, for websites (`web.site.http`), wikis (`wiki.*`), FTP, S3, Nextcloud,
+  Yandex Disk and Google Drive (with an API key). A website is asked for each page with the version of the
+  earlier capture, and a page that it answers with 304 is not sent. A wiki is asked only for the version of
+  each page; a page that changed is saved with its whole history. The new capture names the one before it, and the viewers,
   the history, the comparison, the HTML view and the WACZ of a website show everything, from the capture that
   has it. The run makes a full capture, and says why, when there is
   nothing whole to go on from. In the interface it is the button **Save only what changed**, in the MCP server
@@ -62,6 +63,9 @@ with one version.
   (FR-UI-08).
 - The search of the interface no longer stops at a page when a new capture comes in while **Show more** is
   pressed twice (FR-SRCH-02).
+- **The current version of a DokuWiki page keeps its author, time and comment** in wikis whose template links
+  to it by its number, such as "vector" (`wiki.dokuwiki.api`). They were lost, and its text was saved twice.
+  The next capture of such a wiki has them; captures that are already saved stay as they are.
 - wparc 1.0.9 is no longer accepted: it ignores the login of a project and sends a wrong one, so a
   WordPress capture with `app_password` was one without it. `maruvan run` stops with exit code 4
   and says how to install 1.0.10, which `maruvan tools install wparc` gives.

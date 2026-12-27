@@ -128,9 +128,16 @@ not build one of a later release, and do not start GUI work, unless asked.
   line of the index with `earlier`, and for a page or a document a line `same`. `webchain.py` has the format of
   `earlier` and `WholeIndex`, the index of a chain for a player: `VirtualWacz` and `write_wacz` use it. wabac.js
   takes the parts of a page at the time of its record, so an address has one version there: what repeats an
-  original that changed gets a record of its own (`write_repeats`), and what is missing is left out. Tests in
+  original that changed gets a record of its own (`write_repeats`), and what is missing is left out. `wiki.*` ask
+  every page for what tells its version (`find_unchanged`, `unchanged` of `WikiCapture`) and compare the page as it
+  would be with the entity of the earlier capture (`is_same_page` of `wiki/unchanged.py`), before the old versions
+  are asked for; a page that changed is saved with all its history. `page_options` of an engine are the options that
+  change what is saved of a page. A new file of a page that did not change has as `parent_id` the id that the page
+  would have in this capture (`page_capture` in its row): `_unchanged_parents` of `chain.py` and
+  `_name_unchanged_parents` of `history.py` find the page. Tests in
   `tests/test_incremental.py` (AC-25: a chain against full captures of the same random history),
-  `tests/test_incremental_websites.py` (the same for a site, with what a player finds, and a real browser), both
+  `tests/test_incremental_websites.py` (the same for a site, with what a player finds, and a real browser),
+  `tests/test_incremental_wikis.py` (the same for eight wikis of `tests/wikis_fixture.py`), all
   with `tests/chain_fixture.py`, and `tests/test_ui_incremental.py`.
   `compare.py` is `maruvan captures diff` (FR-DIFF-01…03, AC-27), for the interface too: which objects
   differ says `History.between` (the states at two captures, never the entities of two packages;

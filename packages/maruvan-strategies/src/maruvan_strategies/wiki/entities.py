@@ -13,6 +13,11 @@ from maruvan_core.normalize import CaptureReader
 MAX_TEXT = 1_000_000
 """Longest ``text`` of a page entity; the full source stays in ``revisions.jsonl.gz``."""
 
+FILE_EXTRA = frozenset(
+    {"status", "payload_policy", "listed_size", "listed_mime", "extra", "validators"}
+)
+"""Fields of ``files.jsonl`` that go into ``extra`` as they are."""
+
 PageText = Callable[[dict[str, Any], str | None], str | None]
 """Text of a page for search, from its row and the source of its latest revision."""
 
@@ -36,7 +41,7 @@ def wiki_entities(
         pages.add(key)
         yield {
             **_common(capture, platform, "page", key),
-            **_page(row, latest, page_text),
+            **page_fields(row, latest, page_text),
             "lang": row.get("lang") or site.get("lang"),
             "raw_ref": capture.raw_ref("wiki/pages.jsonl", f"line:{line}"),
         }
@@ -49,10 +54,12 @@ def wiki_entities(
         if row.get("status") != "saved" and not row.get("path"):
             continue
         page = str(row.get("page") or "")
+        # the page of a new file may not have changed: an earlier capture has it then
+        there = page in pages or row.get("page_capture") is not None
         yield {
             **_common(capture, platform, "file", str(row["key"])),
-            **_file(row),
-            "parent_id": capture.ids.of("page", page) if page in pages else None,
+            **file_fields(row),
+            "parent_id": capture.ids.of("page", page) if there else None,
             "raw_ref": capture.raw_ref("wiki/files.jsonl", f"line:{line}"),
         }
 
@@ -70,7 +77,9 @@ def _common(capture: CaptureReader, platform: str, kind: str, native_id: str) ->
     }
 
 
-def _page(row: dict[str, Any], latest: dict[str, Any], page_text: PageText) -> dict[str, Any]:
+def page_fields(row: dict[str, Any], latest: dict[str, Any], page_text: PageText) -> dict[str, Any]:
+    """What an entity says of a page: ``row`` is its line of ``pages.jsonl``, ``latest`` its last
+    revision."""
     content = latest.get("content")
     text = page_text(row, content if isinstance(content, str) else None)
     digest_source = content or json.dumps(row, sort_keys=True, ensure_ascii=False)
@@ -94,7 +103,8 @@ def _page(row: dict[str, Any], latest: dict[str, Any], page_text: PageText) -> d
     }
 
 
-def _file(row: dict[str, Any]) -> dict[str, Any]:
+def file_fields(row: dict[str, Any]) -> dict[str, Any]:
+    """What an entity says of a file: ``row`` is its line of ``files.jsonl``."""
     file_info = None
     if row.get("path"):
         file_info = {
@@ -116,13 +126,9 @@ def _file(row: dict[str, Any]) -> dict[str, Any]:
         "created_at": row.get("timestamp"),
         "title": row.get("name"),
         "file": file_info,
-        "extra": {
-            k: v
-            for k, v in row.items()
-            if k in ("status", "payload_policy", "listed_size", "listed_mime", "extra")
-        },
+        "extra": {k: v for k, v in row.items() if k in FILE_EXTRA},
         "content_hash": f"sha256:{digest}",
     }
 
 
-__all__ = ["MAX_TEXT", "PageText", "wiki_entities"]
+__all__ = ["MAX_TEXT", "PageText", "file_fields", "page_fields", "wiki_entities"]

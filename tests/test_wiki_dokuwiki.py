@@ -142,6 +142,15 @@ def test_parsers() -> None:
         "</li></ul></form>"
     )
     assert [r["timestamp"] for r in old_style] == [5]
+    # the menus of the template "vector" link to the current version by its number
+    with_menu = parse_revisions(
+        '<form id="page__revisions"><ul><li><input name="rev2[]" value="7"/><a href="/x">x</a>'
+        '<span class="sum"> – created</span><span class="user"><bdi>ann</bdi></span> (current)'
+        '</li></ul></form><ul><li><a href="/x?do=edit&amp;rev=7">Show pagesource</a></li></ul>'
+    )
+    assert with_menu == [
+        {"timestamp": 7, "summary": "created", "user": "ann", "minor": False, "current": True}
+    ]
     assert next_first('<a href="?do=revisions&amp;first=19">', -1) == 19
     assert next_first('<a href="?do=revisions&amp;first=19">', 19) is None
 

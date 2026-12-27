@@ -48,11 +48,11 @@ Requirements:
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram channel without an account (web preview) | `telegram.channel` | `resumable`, `warc_output` | — |
 | [`web.page.browser`](#webpagebrowser) | Web page (browser recording) | `web.page` | `needs_browser`, `warc_output` | `browser` |
 | [`web.site.http`](#websitehttp) | Website copy (HTTP crawl) | `web.page`, `website` | `incremental`, `resumable`, `warc_output` | — |
-| [`wiki.confluence.api`](#wikiconfluenceapi) | Confluence public spaces (API) | `website.confluence` | `resumable`, `warc_output` | — |
-| [`wiki.dokuwiki.api`](#wikidokuwikiapi) | DokuWiki wiki (source export) | `website.dokuwiki` | `resumable`, `warc_output` | — |
-| [`wiki.mediawiki.api`](#wikimediawikiapi) | MediaWiki wiki (API) | `website.mediawiki` | `resumable`, `warc_output` | — |
-| [`wiki.wikijs.graphql`](#wikiwikijsgraphql) | Wiki.js wiki (GraphQL) | `website.wikijs` | `resumable`, `warc_output` | — |
-| [`wiki.xwiki.api`](#wikixwikiapi) | XWiki wiki (REST API) | `website.xwiki` | `resumable`, `warc_output` | — |
+| [`wiki.confluence.api`](#wikiconfluenceapi) | Confluence public spaces (API) | `website.confluence` | `incremental`, `resumable`, `warc_output` | — |
+| [`wiki.dokuwiki.api`](#wikidokuwikiapi) | DokuWiki wiki (source export) | `website.dokuwiki` | `incremental`, `resumable`, `warc_output` | — |
+| [`wiki.mediawiki.api`](#wikimediawikiapi) | MediaWiki wiki (API) | `website.mediawiki` | `incremental`, `resumable`, `warc_output` | — |
+| [`wiki.wikijs.graphql`](#wikiwikijsgraphql) | Wiki.js wiki (GraphQL) | `website.wikijs` | `incremental`, `resumable`, `warc_output` | — |
+| [`wiki.xwiki.api`](#wikixwikiapi) | XWiki wiki (REST API) | `website.xwiki` | `incremental`, `resumable`, `warc_output` | — |
 
 ## cloud.gdrive.public
 
@@ -532,7 +532,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `website.confluence`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `confluence`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.confluence.api:1.0`
@@ -571,7 +571,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `website.dokuwiki`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `dokuwiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.dokuwiki.api:1.0`
@@ -607,7 +607,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `website.mediawiki`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `mediawiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.mediawiki.api:1.0`
@@ -645,7 +645,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `website.wikijs`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `wikijs`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.wikijs.graphql:1.0`
@@ -682,7 +682,7 @@ Cons:
 
 - Version: `0.1.0`
 - Resource types: `website.xwiki`
-- Capabilities: `resumable`, `warc_output`
+- Capabilities: `incremental`, `resumable`, `warc_output`
 - Permissions: `credentials:client_cert`, `credentials:cookies`, `network`
 - Entities: `file`, `page`; platform `xwiki`
 - Schema of `extra`: `urn:maruvan:schema:extra:wiki.xwiki.api:1.0`
