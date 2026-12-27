@@ -354,6 +354,9 @@ data/
 since the last capture: 12 new, 3 changed, 2 gone
 ```
 
+Перечислит их [`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff), а в `--json` покажет размер
+и SHA-256 обеих версий файла.
+
 Файл считается удалённым (*gone*), только если снимок прочитал список его папки до конца и файла там
 не было. Удалёнными не считаются:
 

@@ -18,6 +18,10 @@ with one version.
   source is asked about it and does not have it. What the project leaves out, a refused download, a folder
   that cannot be read, a lost link and a limit do not count. The captures say what they checked in
   `coverage.checked` of the manifest (version 1.2) and in `normalized/checked.jsonl.gz`.
+- **`maruvan captures diff`** compares two captures of a project (FR-DIFF-01, FR-DIFF-02, FR-DIFF-03): it lists
+  what is new, changed, gone, back and missing, says what changed in each object, and with `--text` shows
+  the words that differ. Without capture ids it compares the last two. A page that a capture only missed is
+  not listed as gone.
 - A WordPress capture is partial, and says so, when the site shows records of an earlier capture that
   its lists did not have (`cms.wordpress.api`, FR-VER-04). wparc stops at an empty page in the middle of a
   list and does not report it, so such captures looked complete.

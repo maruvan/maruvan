@@ -148,6 +148,9 @@ php maintenance/importDump.php dump.xml
 since the last capture: 12 new, 3 changed, 2 gone
 ```
 
+Перечислит их [`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff), а с `--text`
+покажет, какие слова изменились.
+
 Страница или файл считаются удалёнными (*gone*), только если снимок прочитал список вики целиком и их
 там не было, а у XWiki — если вики спросили о них и их нет. Удалёнными не считаются:
 

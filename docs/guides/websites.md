@@ -299,6 +299,9 @@ says what changed (since 0.5):
 since the last capture: 12 new, 3 changed, 2 gone
 ```
 
+[`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff) lists them, and with `--text`
+shows the words that changed.
+
 That the crawl does not find a page does not mean that it was deleted: the site may only have dropped the
 link to it. So after the last link Maruvan asks the site about every page and document that an earlier
 capture had and that it did not come to. What opens is saved like any other page; `crawl.log.tsv` has
@@ -575,6 +578,9 @@ says what changed (since 0.5):
 ```text
 since the last capture: 12 new, 3 changed, 2 gone
 ```
+
+[`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff) lists them, and with `--text`
+shows the words that changed.
 
 That a record is not in the lists of the site does not mean that it was deleted: WordPress leaves out
 what a visitor may not read, such as the files of a draft, and says nothing about it. So Maruvan asks the
