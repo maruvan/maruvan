@@ -679,7 +679,7 @@ The command compares the source at two moments, not two folders, by the rules of
 [history of a project](storage-and-environment.md#history-of-a-project). So a page that a capture
 missed is not listed as gone, and *missing* waits for the next capture. What was changed and
 changed back between the two captures, or came and went, is not listed; compare the captures in
-between to see it. The tab **Changes** of the [interface](../guides/interface.md#see-what-changed) has the same
+between, or ask for the [history](#maruvan-captures-history) of one object. The tab **Changes** of the [interface](../guides/interface.md#see-what-changed) has the same
 lists. When the later capture is partial, or does not say what it checked, a note says
 that not everything that is gone may be listed.
 
@@ -709,6 +709,98 @@ both has `fields`: which of `title`, `text`, `content` (of a file) and `attachme
 
 The exit code is 0 with and without differences, 2 when there are no two captures to compare, a
 capture belongs to another project or the cursor to another comparison, 5 when a named capture is damaged.
+
+## maruvan captures state
+
+Show what a project had at the time of a capture. New in 0.5 (FR-VER-06).
+
+```bash
+maruvan captures state example-org
+maruvan captures state example-org 2026-11-30
+maruvan captures state example-org cap_01JDX0A1B2C3D4E5F6G7H8J9KM --state gone --kind page
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PROJECT` | Project name |
+| `CAPTURE\|DAY` | Capture id (`cap_...`) or capture folder, or a day: the last capture made by the end of that day on the clock of this computer. Without it, the last capture |
+| `--state STATE` | List only what is `there`, `missing` or `gone`. Without it, what is there and missing |
+| `--kind KIND` | List only this kind, such as `page`, `post`, `message`, `file` |
+| `--limit N` | Objects per page (default 100) |
+| `--cursor CURSOR` | The next page: `next_cursor` of the page before |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | Machine-readable output |
+
+```text
+at:   cap_01JDX0A1B2C3D4E5F6G7H8J9KM  2026-11-27T10:00:05Z  web.site.http, complete
+3 there, 1 gone
+there     page     https://example.org/  Example museum  (changed 2026-11-20T10:00:04Z)
+there     page     https://example.org/visit  Visit us
+there     page     https://example.org/news/3  Autumn hours
+```
+
+The state is what all captures up to this one say together, by the rules of the
+[history of a project](storage-and-environment.md#history-of-a-project). So a page that this capture
+missed is listed, in the version that an earlier capture saved. What only a later capture found out is
+not told: *missing* are the objects that disappeared with many others and that the next capture had
+to confirm.
+
+In JSON:
+
+| Field | Meaning |
+|---|---|
+| `project` | `id`, `name`, `collection` |
+| `at` | The capture: `capture_id`, `path`, `started_at`, `status`, `strategy`, and `checked`: whether it says what it checked |
+| `counts`, `kinds` | How many objects were `there`, `missing` and `gone`, in all and for every kind, whatever is chosen |
+| `total` | How many objects fit `--state` and `--kind` |
+| `items` | The page: `state`, `kind`, `native_id`, `url`, `title`, `snippet` (the beginning of the text, when there is no title), `created_at`, `first_seen_at`, `changed_at`, `deleted_detected_at` and `version` |
+| `next_cursor` | For `--cursor`, together with the id of the capture; `null` on the last page |
+| `errors` | Damaged captures, which take no part: `capture`, `error` |
+
+The three times are the starts of the captures that found it: Maruvan does not know when the source was
+changed. `changed_at` is `null` for the first version. `version` leads to the entity: `capture_id`,
+`entity_id`, `title`, and `file` with `size` and `sha256` for a saved file. For what is gone it is the last
+version. It is `null` when no capture had saved the object by then.
+
+The exit code is 2 when the project has no capture made by that day, the capture belongs to another
+project or the cursor to another capture, and 5 when the named capture is damaged.
+
+## maruvan captures history
+
+Show when a page, a message or a file came, changed and went. New in 0.5 (FR-VER-06).
+
+```bash
+maruvan captures history example-org https://example.org/visit --text
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PROJECT` | Project name |
+| `OBJECT` | The address of the object, or its `native_id` as [`maruvan captures state`](#maruvan-captures-state) lists it |
+| `--kind KIND` | Its kind, when several objects have this address or `native_id` |
+| `--text` | Show where the text differs from the version before |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | Machine-readable output |
+
+```text
+there     page     https://example.org/visit  Visit us  (first seen 2026-11-13T10:00:02Z; last seen 2026-12-04T10:00:03Z)
+2026-11-13T10:00:02Z  cap_01JCK4M5N6P7Q8R9S0T1V2W3X4  new
+2026-12-04T10:00:03Z  cap_01JE2Q7B3C4D5E6F7G8H9J0KMN  changed  (text)
+    The museum is open every day from [-9 to 18-] {+10 to 17+} except Monday
+```
+
+Only captures that found something new about the object are listed. `new`, `changed`, `gone`, `returned`
+and `missing` mean the same as in [`maruvan captures diff`](#maruvan-captures-diff). `seen` is not a
+change: the object was found again after *missing*, or saved for the first time after a capture had only
+named it.
+
+In JSON, `object` has the fields of an item of `captures state` and `last_seen_at`, with the title of the last
+version and without `version`. `events` has `event`, `capture_id`, `started_at` and `version`, which is
+`null` when that capture did not save one. An event with a version has `fields`, `attachments` and, with
+`--text`, `places` as in `captures diff`, compared with the version before; the first one has none of them. `errors` names the
+damaged captures.
+
+The exit code is 2 when no capture has the object, or when `--kind` is needed.
 
 ## maruvan captures queue
 

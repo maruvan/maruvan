@@ -318,7 +318,8 @@ since the last capture: 12 new, 3 changed, 2 gone
 ```
 
 Перечислит их [`maruvan captures diff NAME`](../reference/cli.md#maruvan-captures-diff), а с `--text`
-покажет, какие слова изменились.
+покажет, какие слова изменились. Все версии одной страницы покажет
+[`maruvan captures history NAME URL`](../reference/cli.md#maruvan-captures-history).
 
 Если обход не нашёл страницу, это не значит, что её удалили: сайт мог просто убрать ссылку. Поэтому после
 последней ссылки Maruvan спрашивает сайт о каждой странице и каждом документе, которые были в прежнем снимке

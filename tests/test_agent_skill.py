@@ -21,12 +21,14 @@ from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 import maruvan_schemas
+from history_fixture import Past, page
 from maruvan_cli.app import app
 from maruvan_core import __version__
 from maruvan_core.drafts import _LABELS as KNOWN_RESOURCE_TYPES
 from maruvan_core.runner import RunResult
 from maruvan_core.search import search
 from maruvan_core.storage import Storage
+from maruvan_core.timeline import project_state
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = ROOT / "integrations" / "agent"
@@ -160,7 +162,11 @@ def known_identifiers() -> set[str]:
     # fields of the `maruvan search --json` document, which has no schema
     with tempfile.TemporaryDirectory() as tmp:
         document = search(Storage(Path(tmp)), "word")
-    names.update(document, document["index"])
+        # and of `maruvan captures state --json`
+        past = Past(Path(tmp))
+        past.capture([page("a")])
+        state = project_state(Storage(past.storage), past.directory)
+    names.update(document, document["index"], state, state["items"][0])
     names.update(RunResult(exit_code=0).to_dict())  # the document of `maruvan run --json`
     return names
 

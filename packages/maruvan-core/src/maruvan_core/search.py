@@ -44,7 +44,7 @@ import time
 import zlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Literal, NamedTuple, get_args
@@ -69,8 +69,11 @@ from .query import (
     Query,
     best_part,
     clean,
+    day_of,
+    end_of,
     entity_kinds,
     file_type_of,
+    midnight,
     parse_query,
     places,
     snippet,
@@ -306,7 +309,7 @@ class Filters:
                 raise UsageError(f"unknown {what} {value!r}: use {', '.join(known)}")
         for day in (self.since, self.until):
             if day is not None:
-                _day(day)
+                day_of(day)
 
 
 @dataclass
@@ -1385,10 +1388,9 @@ def _conditions(filters: Filters) -> Conditions:
         found["author"] = "author = (SELECT id FROM authors WHERE name = ?)", [author]
     days: list[tuple[str, int]] = []
     if filters.since:
-        days.append(("at >= ?", _midnight(_day(filters.since))))
+        days.append(("at >= ?", midnight(day_of(filters.since))))
     if filters.until:
-        last = _day(filters.until)
-        days.append(("at < ?", _midnight(last + timedelta(days=min(1, (date.max - last).days)))))
+        days.append(("at < ?", end_of(day_of(filters.until))))
     if days:
         found["period"] = " AND ".join(text for text, _ in days), [second for _, second in days]
     return found
@@ -1441,34 +1443,16 @@ def _year_of_hit() -> str:
             return str(first)
         middle = (first + last + 1) // 2
         return (
-            f"CASE WHEN at < {_midnight(date(middle, 1, 1))} THEN {among(first, middle - 1)} "
+            f"CASE WHEN at < {midnight(date(middle, 1, 1))} THEN {among(first, middle - 1)} "
             f"ELSE {among(middle, last)} END"
         )
 
     last = datetime.now().year + 1
-    begin, end = _midnight(date(FIRST_YEAR, 1, 1)), _midnight(date(last + 1, 1, 1))
+    begin, end = midnight(date(FIRST_YEAR, 1, 1)), midnight(date(last + 1, 1, 1))
     return (
         f"CASE WHEN at >= {begin} AND at < {end} THEN {among(FIRST_YEAR, last)} "
         "ELSE CAST(strftime('%Y', at, 'unixepoch', 'localtime') AS INTEGER) END"
     )
-
-
-def _day(value: str) -> date:
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-        raise UsageError(f"{value!r} is not a day such as 2026-03-01")
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        raise UsageError(f"there is no day {value}") from None
-
-
-def _midnight(day: date) -> int:
-    """When a day begins on the clock of this computer. The first and the last days of the
-    calendar are out of its reach: they are before or after everything."""
-    try:
-        return int(datetime(day.year, day.month, day.day).astimezone().timestamp())
-    except (OverflowError, OSError, ValueError):
-        return 2**62 if day.year > 1970 else -(2**62)
 
 
 def _seconds(value: Any) -> int | None:

@@ -211,6 +211,18 @@ back with `--cursor` and both capture ids. `gone` means that the source does not
 `missing` that too much disappeared at once to be sure before the next capture. When `to` is
 `partial`, say that not everything that is gone may be listed.
 
+For one page, message or file, ask when it came, changed and went, by its address or `native_id`:
+
+```bash
+maruvan captures history NAME https://example.org/visit --text --json
+```
+
+`events` has the captures that found something new, with the `version` of each and what differs from the
+one before. For what the project had on a day or at a capture, use `maruvan captures state NAME 2026-03-01
+--json`: the last capture made by then and all before it. `items` are the objects with `state`, `title`,
+`changed_at` and `version`; `--state gone` lists what was gone by then. These times are when a capture
+found it, not when the source was changed.
+
 **Remarks about a capture.** When the user wants to write something down about a project, a
 capture or an entity of a search result, never edit the files of a capture (they are
 read-only, and a change breaks the checksums). Write an annotation in the user's words:

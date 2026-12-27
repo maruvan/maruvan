@@ -18,7 +18,7 @@ from typer.testing import CliRunner
 
 from history_fixture import Past, file, folder, line, listing, page, sha256
 from maruvan_cli.app import app
-from maruvan_core import compare as compare_module
+from maruvan_core import versions as versions_module
 from maruvan_core.compare import compare_captures
 from maruvan_core.errors import UsageError
 from maruvan_core.exitcodes import ExitCode
@@ -387,7 +387,7 @@ def test_fr_diff_03_a_message_is_shown_by_its_text(past: Past) -> None:
     [item] = diff(past)["items"]
     assert item["title"] is None and item["url"] == "https://t.me/m/2"
     assert item["snippet"].startswith("first line second [31mline word")
-    assert len(item["snippet"]) == compare_module.TITLE_CHARS
+    assert len(item["snippet"]) == versions_module.TITLE_CHARS
     output = cli(past).stdout
     assert "“first line second" in output and "\x1b" not in output
 

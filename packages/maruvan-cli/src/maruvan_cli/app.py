@@ -170,6 +170,7 @@ from maruvan_core.search import cursor_offset
 from maruvan_core.search import reindex as reindex_storage
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import Storage, builtin_storage_root, default_storage_root
+from maruvan_core.timeline import OBJECT_STATES, object_history, project_state
 from maruvan_core.toolinstall import (
     InstallPlan,
     install,
@@ -1109,20 +1110,176 @@ def captures_diff(
     _print_differences(document)
 
 
+@captures_app.command("state")
+def captures_state(
+    project: Annotated[str, typer.Argument(help="Project name.")],
+    at: Annotated[
+        str | None,
+        typer.Argument(
+            metavar="CAPTURE|DAY",
+            help="Capture id (cap_...) or folder, or a day such as 2026-03-01: the last capture "
+            "made by its end. The last capture by default.",
+        ),
+    ] = None,
+    state: Annotated[
+        str | None,
+        typer.Option(
+            help=f"List only what is {', '.join(OBJECT_STATES)}; what is gone is not listed "
+            "without it."
+        ),
+    ] = None,
+    kind: Annotated[
+        str | None, typer.Option(help=f"List only this kind: {', '.join(entity_kinds())}.")
+    ] = None,
+    limit: Annotated[int, typer.Option(min=1, help="Objects per page.")] = DIFF_LIMIT,
+    cursor: Annotated[
+        str | None, typer.Option(help="next_cursor of the previous page: the next page.")
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show what a project had at the time of a capture (FR-VER-06).
+
+    It is what all captures up to this one say together, so a page that this capture missed is
+    there, in the version of an earlier one. "gone" is what the source did not have any more,
+    "missing" what disappeared with so much else that the next capture had to confirm it.
+    """
+    root = Storage(_root(storage, json_output))
+    console = Console(verbosity=QUIET if json_output else OUTPUT.level())
+    try:
+        document = project_state(
+            root,
+            find_project(root, project, collection),
+            at,
+            state=state,
+            kind=kind,
+            limit=limit,
+            cursor=cursor,
+            progress=console,
+        )
+    except MaruvanError as exc:
+        console.close()
+        raise _fail(exc, json_output) from None
+    finally:
+        console.close()
+    if json_output:
+        _print_json(document)
+        return
+    capture = document["at"]
+    typer.echo(_capture_line("at", capture))
+    counts = [f"{count} {name}" for name, count in document["counts"].items() if count]
+    typer.echo(", ".join(counts) or "nothing")
+    for item in document["items"]:
+        details = [
+            f"{word} {item[name]}"
+            for word, name in (("changed", "changed_at"), ("gone since", "deleted_detected_at"))
+            if item[name] is not None
+        ]
+        typer.echo(_object_line(item["state"], item, details))
+    if document["next_cursor"]:
+        typer.echo(f"more: add {capture['capture_id']} --cursor {document['next_cursor']}")
+    _print_left_out(document)
+
+
+@captures_app.command("history")
+def captures_history(
+    project: Annotated[str, typer.Argument(help="Project name.")],
+    item: Annotated[
+        str,
+        typer.Argument(
+            metavar="OBJECT",
+            help="Its address, or its native_id as `maruvan captures state` lists it.",
+        ),
+    ],
+    kind: Annotated[
+        str | None,
+        typer.Option(help="Its kind, when several objects have this address or native_id."),
+    ] = None,
+    text: Annotated[
+        bool, typer.Option("--text", help="Show where the text differs from the version before.")
+    ] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show when a page, message or file came, changed and went (FR-VER-06).
+
+    Each line is a capture that found something new about the object; captures that found it
+    as it was are not listed. --text shows the words that are different, as [-removed-] and
+    {+added+}.
+    """
+    root = Storage(_root(storage, json_output))
+    console = Console(verbosity=QUIET if json_output else OUTPUT.level())
+    try:
+        document = object_history(
+            root,
+            find_project(root, project, collection),
+            item,
+            kind=kind,
+            texts=text,
+            progress=console,
+        )
+    except MaruvanError as exc:
+        console.close()
+        raise _fail(exc, json_output) from None
+    finally:
+        console.close()
+    if json_output:
+        _print_json(document)
+        return
+    found = document["object"]
+    details = [
+        f"{word} {found[name]}"
+        for word, name in (
+            ("first seen", "first_seen_at"),
+            ("last seen", "last_seen_at"),
+            ("gone since", "deleted_detected_at"),
+        )
+        if found[name] is not None
+    ]
+    typer.echo(_object_line(found["state"], found, details))
+    version: dict[str, Any] | None = None
+    for event in document["events"]:
+        line = f"{event['started_at'] or '':<20}  {event['capture_id']}  {event['event']}"
+        changed = _changed_details(event, version, event["version"])
+        typer.echo(f"{line}  ({'; '.join(changed)})" if changed else line)
+        _print_places(event)
+        version = event["version"] or version
+    _print_left_out(document)
+
+
+def _capture_line(word: str, capture: dict[str, Any]) -> str:
+    return (
+        f"{word + ':':<6}{capture['capture_id']}  {capture['started_at'] or '':<20}  "
+        f"{capture['strategy']}, {capture['status']}"
+    )
+
+
+def _print_left_out(document: dict[str, Any]) -> None:
+    for error in document["errors"]:
+        typer.echo(f"warning: not compared: {error['capture']}: {error['error']}", err=True)
+
+
+def _print_places(item: dict[str, Any]) -> None:
+    for number, place in enumerate(item.get("places", ())):
+        typer.echo("    …\n" if number else "", nl=False)
+        typer.echo("\n".join(f"    {line}" for line in _marked(place).splitlines()))
+
+
 def _print_differences(document: dict[str, Any]) -> None:
     sides = (document["from"], document["to"])
     for word, side in zip(("from", "to"), sides, strict=True):
-        typer.echo(
-            f"{word + ':':<6}{side['capture_id']}  {side['started_at'] or '':<20}  "
-            f"{side['strategy']}, {side['status']}"
-        )
+        typer.echo(_capture_line(word, side))
     counts = [f"{count} {name}" for name, count in document["counts"].items() if count]
     typer.echo(", ".join(counts) or "no differences")
     for item in document["items"]:
-        typer.echo(_difference_line(item))
-        for number, place in enumerate(item.get("places", ())):
-            typer.echo("    …\n" if number else "", nl=False)
-            typer.echo("\n".join(f"    {line}" for line in _marked(place).splitlines()))
+        typer.echo(
+            _object_line(
+                item["change"], item, _changed_details(item, item["before"], item["after"])
+            )
+        )
+        _print_places(item)
     if document["next_cursor"]:
         typer.echo(
             f"more: add {sides[0]['capture_id']} {sides[1]['capture_id']} "
@@ -1141,16 +1298,26 @@ def _print_differences(document: dict[str, Any]) -> None:
                 "everything that is gone may be listed",
                 err=True,
             )
-    for error in document["errors"]:
-        typer.echo(f"warning: not compared: {error['capture']}: {error['error']}", err=True)
+    _print_left_out(document)
 
 
-def _difference_line(item: dict[str, Any]) -> str:
-    """An object of a comparison: how it differs, what it is, where, what it is called."""
+def _object_line(word: str, item: dict[str, Any], details: list[str]) -> str:
+    """An object of a list: how it is, what it is, where, what it is called."""
     name = clean(item["native_id"])
     called = item["title"] or (f"“{item['snippet'][:80]}”" if item["snippet"] else "")
-    before, after = item["before"], item["after"]
+    line = f"{word:<9} {item['kind']:<8} {name}"
+    if called and called not in (name, name.rsplit("/", 1)[-1]):
+        line += f"  {called}"
+    return f"{line}  ({'; '.join(details)})" if details else line
+
+
+def _changed_details(
+    item: dict[str, Any], before: dict[str, Any] | None, after: dict[str, Any] | None
+) -> list[str]:
+    """What differs between two versions of an object."""
     details = list(item.get("fields", ()))
+    if before is None or after is None:
+        return details
     if "title" in details:
         was = f"“{before['title']}”" if before["title"] else "empty"
         details[details.index("title")] = f"title, was {was}"
@@ -1165,10 +1332,7 @@ def _difference_line(item: dict[str, Any]) -> str:
     for word, sign in (("added", "+"), ("removed", "-")):
         for one in item.get("attachments", {}).get(word, ()):
             details.append(f"{sign}{one['title'] or clean(one['native_id'])}")
-    line = f"{item['change']:<9} {item['kind']:<8} {name}"
-    if called and called not in (name, name.rsplit("/", 1)[-1]):
-        line += f"  {called}"
-    return f"{line}  ({'; '.join(details)})" if details else line
+    return details
 
 
 def _marked(place: list[dict[str, str]]) -> str:

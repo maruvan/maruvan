@@ -14,6 +14,7 @@ import threading
 import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from functools import cache, lru_cache
 from typing import Any
 from urllib.parse import urlsplit
@@ -400,13 +401,43 @@ def _matcher(query: Query) -> tuple[re.Pattern[str], Callable[[str], bool]]:
     return candidates, matches
 
 
+# --- days ---------------------------------------------------------------------------------
+
+
+def day_of(value: str) -> date:
+    """A day that the user names."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise UsageError(f"{value!r} is not a day such as 2026-03-01")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise UsageError(f"there is no day {value}") from None
+
+
+def midnight(day: date) -> int:
+    """When a day begins on the clock of this computer. The first and the last days of the
+    calendar are out of its reach: they are before or after everything."""
+    try:
+        return int(datetime(day.year, day.month, day.day).astimezone().timestamp())
+    except (OverflowError, OSError, ValueError):
+        return 2**62 if day.year > 1970 else -(2**62)
+
+
+def end_of(day: date) -> int:
+    """When the next day begins on the clock of this computer."""
+    return midnight(day + timedelta(days=min(1, (date.max - day).days)))
+
+
 __all__ = [
     "Query",
     "best_part",
     "clean",
+    "day_of",
+    "end_of",
     "entity_kinds",
     "excerpt",
     "file_type_of",
+    "midnight",
     "parse_query",
     "places",
     "snippet",
