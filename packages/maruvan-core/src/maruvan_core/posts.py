@@ -29,6 +29,7 @@ from .opened import (
     date_text,
     kinds_of,
     moment_of,
+    object_of,
     short_text,
     web_address,
 )
@@ -444,6 +445,7 @@ class Posts(SearchedCapture):
                 comments.append(
                     {
                         "id": entity_id,
+                        "objects": object_of(entity),
                         "author": (entity.get("author") or {}).get("name"),
                         "url": web_address(entity.get("url")),
                         "created_at": date_text(entity.get("created_at")),
@@ -525,6 +527,7 @@ class Posts(SearchedCapture):
             "id": entity_id,
             "kind": kind,
             "title": title,
+            "objects": object_of(entity),
             "title_runs": _runs(str(title or ""), query),
             "url": web_address(entity.get("url")),
             "created_at": date_text(entity.get("created_at")),

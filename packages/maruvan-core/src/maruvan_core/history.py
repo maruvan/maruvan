@@ -918,6 +918,19 @@ class History:
         for number, kind, native_id, what in rows:
             yield number, kind, native_id, states.get(what, STATES[THERE])
 
+    def find(self, keys: Iterable[tuple[str, str]]) -> dict[tuple[str, str], tuple[int, str]]:
+        """The number and the state of those of these objects, by ``kind`` and ``native_id``,
+        that some capture has seen."""
+        found = {}
+        for kind, native_id in keys:
+            row = self.db.execute(
+                "SELECT id, state FROM objects WHERE kind = ? AND native_id = ?",
+                (kind, storable(native_id)),
+            ).fetchone()
+            if row is not None:
+                found[kind, native_id] = (int(row[0]), STATES[row[1]])
+        return found
+
     def told(self, folder: str, numbers: Iterable[int]) -> dict[int, Told]:
         """What the captures up to this one say of these objects, by their numbers."""
         seq, found = self._seq_of(folder), {}
@@ -938,6 +951,7 @@ class History:
                     changed_at=edits[-1] if edits else None,
                     deleted_detected_at=_detected([(EVENTS[row[1] - 1], row[5]) for row in known]),
                     version=saved[-1] if saved else None,
+                    turns=sum(row[1] != _SEEN for row in known[1:]),
                 )
         return found
 
@@ -1033,6 +1047,8 @@ class Told:
     version: tuple[str, str] | None
     """The capture, by its folder, and the id of the entity that has the version of that moment;
     ``None`` when no capture had saved one."""
+    turns: int
+    """How often a capture found it changed, gone, back or missing."""
 
 
 def _detected(events: Sequence[tuple[str, str | None]]) -> str | None:

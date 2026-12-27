@@ -8,7 +8,8 @@ object comes when somebody asks for it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -54,12 +55,12 @@ class Differences:
         found = self._compare(capture_id, other_id, item=(query.kind, query.native_id))
         if not found["items"]:
             raise NotFound(f"{query.kind} {query.native_id!r} does not differ")
-        places, cut = _shorten(found["items"][0].get("places", []), TEXT_CHARS)
+        places, cut = shorten(found["items"][0].get("places", []), TEXT_CHARS)
         return DiffText.model_validate({"places": places, "cut": cut})
 
     def _compare(self, capture_id: str, other_id: str, **options: Any) -> dict[str, Any]:
         folders = [self.locate(one) for one in (capture_id, other_id)]
-        try:
+        with refusals():
             return compare_captures(
                 self.storage,
                 folders[0].parent.parent,
@@ -67,14 +68,21 @@ class Differences:
                 texts=True,
                 **options,
             )
-        except CaptureDamaged as exc:
-            raise ApiError(422, "capture_damaged", str(exc)) from None
-        except CapturesChanged as exc:
-            raise ApiError(409, "captures_changed", str(exc)) from None
+
+
+@contextmanager
+def refusals() -> Iterator[None]:
+    """Say why captures cannot be compared in words that the pages know."""
+    try:
+        yield
+    except CaptureDamaged as exc:
+        raise ApiError(422, "capture_damaged", str(exc)) from None
+    except CapturesChanged as exc:
+        raise ApiError(409, "captures_changed", str(exc)) from None
 
 
 def _item(item: dict[str, Any]) -> dict[str, Any]:
-    places, cut = _shorten(item.get("places", []), LISTED_CHARS)
+    places, cut = shorten(item.get("places", []), LISTED_CHARS)
     return {
         **item,
         "url": web_address(item["url"]),
@@ -84,7 +92,7 @@ def _item(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _shorten(
+def shorten(
     places: list[list[dict[str, str]]], limit: int
 ) -> tuple[list[list[dict[str, str]]], bool]:
     """The places up to so many characters, and whether something was left out."""

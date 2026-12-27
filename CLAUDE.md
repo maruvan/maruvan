@@ -216,7 +216,14 @@ not build one of a later release, and do not start GUI work, unless asked.
   in `tests/test_serve_search.py` and `tests/test_ui_search.py` use `tests/library_fixture.py`.
   `differences.py` gives the document of `compare.py` to the tab "Changes" (`Changes.tsx`), without paths and
   with the beginning of a long text; `capture.compared` tells the pages that a run counted the changes of
-  its capture. Tests in `tests/test_serve_diff.py` and `tests/test_ui_diff.py` (AC-27). `logfile.py` (NFR-MAINT-07) is its log, JSON Lines with rotation in
+  its capture. Tests in `tests/test_serve_diff.py` and `tests/test_ui_diff.py` (AC-27). `histories.py`
+  (FR-VIEW-24, FR-VER-06) is `timeline.py` for the viewers: every item of a viewer has `objects` (`kind` and
+  `native_id`, the same in every capture; `object_of` of `opened.py`), the pages ask for their marks in one
+  batch (`versions.tsx`), which reads only the history, and for a history when it is opened; `Gone.tsx` lists
+  what was gone by a capture, the viewers themselves show only what the capture has. FR-VIEW-13: `Views.open`
+  finds the `item` of another capture through `entity_twin` of `search.py`, and `page` opens a site at an
+  address, which `shell.js` tells the interface (`postMessage`); a saved page can forge it, so it is only
+  looked up. Tests in `tests/test_serve_versions.py` and `tests/test_ui_versions.py`. `logfile.py` (NFR-MAINT-07) is its log, JSON Lines with rotation in
   the log folder of the user (`MARUVAN_LOG_DIR` in tests): never log a request, addresses of saved
   pages have a secret. Tests in `tests/test_serve.py` talk to it over HTTP.
 - `ui/` — the pages of `maruvan serve` (ADR-0040): React and TypeScript, Vite, Biome, npm packages

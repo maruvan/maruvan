@@ -1,6 +1,6 @@
 "use strict";
-// The list of pages next to a replayed site (FR-VIEW-12). Everything saved is put in as text,
-// and nothing is taken from the frame: its messages have no listener here.
+// The list of pages next to a replayed site (FR-VIEW-12). Everything saved is put in as text.
+// Of the frame only the address of the open page is taken, for the interface around this page.
 (() => {
   const byId = (id) => document.getElementById(id);
   const side = byId("side");
@@ -57,6 +57,17 @@
     more.hidden = !found.more;
     status.textContent = list.childElementCount ? "" : status.dataset.none;
   }
+
+  // Saved pages share the origin of the player and can say the same: whoever gets the address
+  // looks for it in the captures and trusts it with nothing else (FR-VIEW-13).
+  addEventListener("message", ({ data, origin, source }) => {
+    if (parent === window || source !== frame.contentWindow) return;
+    if (origin !== new URL(frame.src).origin || data?.type !== "urlchange") return;
+    if (typeof data.url !== "string" || !/^https?:/i.test(data.url) || data.url.length > 4000) {
+      return;
+    }
+    parent.postMessage({ page: data.url }, location.origin);
+  });
 
   toggle.addEventListener("click", () => {
     side.hidden = !side.hidden;

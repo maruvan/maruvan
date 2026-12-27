@@ -24,7 +24,7 @@ from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import iter_entities
 from maruvan_core.history import History, HistoryUnavailable
 from maruvan_core.storage import Storage
-from maruvan_core.timeline import object_history, project_state
+from maruvan_core.timeline import object_history, object_marks, project_state
 from maruvan_core.versions import CaptureDamaged, CapturesChanged
 from test_compare import damage, message, photo
 
@@ -138,7 +138,12 @@ def test_fr_ver_06_every_moment_is_what_the_source_was(past: Past, seed: int) ->
         assert all(one["version"] is not None for one in away["items"])
         counts = {"there": len(now), "missing": 0, "gone": len(gone)}
         assert document["counts"] == away["counts"] == counts
+    marks = object_marks(
+        Storage(past.storage), past.directory, [(kind, name) for name, kind in kinds.items()]
+    )
     for name, events in truth.items():
+        mark = marks.get((kinds[name], name))
+        assert (mark is None) == (not events)
         if not events:
             with pytest.raises(UsageError, match=r"has '(page|file)"):
                 history(past, name)
@@ -160,6 +165,9 @@ def test_fr_ver_06_every_moment_is_what_the_source_was(past: Past, seed: int) ->
         assert found["object"]["state"] == ("there" if name in moments[-1] else "gone")
         last = max(number for number, now in enumerate(moments) if name in now)
         assert found["object"]["last_seen_at"] == started(past, captures[last])
+        # the marks of a viewer say the same without the packages
+        assert mark is not None and mark.pop("turns") == len(events) - 1
+        assert mark == {one: found["object"][one] for one in mark} and len(mark) == 3
 
 
 # --- what is told of a moment -------------------------------------------------------------------
@@ -402,7 +410,7 @@ def test_fr_ver_06_pages_have_every_object_once(past: Past) -> None:
     for wrong, words in (
         ({"state": "lost"}, "unknown state 'lost'"),
         ({"kind": "thing"}, "unknown kind 'thing'"),
-        ({"limit": 0}, "the limit must be 1 or more"),
+        ({"limit": -1}, "the limit must be 0 or more"),
     ):
         with pytest.raises(UsageError, match=words):
             state(past, **wrong)

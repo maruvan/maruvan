@@ -29,6 +29,7 @@ from .detections import Detections
 from .differences import Differences
 from .events import Hub
 from .feeds import Feeds
+from .histories import Histories
 from .opened import FilesServer
 from .packages import Packages
 from .searches import Searches
@@ -101,6 +102,7 @@ class Interface:
         self.packages = Packages(Storage(root), locate, self.files)
         self.searches = Searches(Storage(root), self.catalog, watch, self.hub)
         self.differences = Differences(Storage(root), locate)
+        self.histories = Histories(Storage(root))
         self.detections = Detections(self.hub.emit)
         self.worker = Worker(root, workers=workers, verify_every=verify_every, report=self._report)
         self._worker_thread = threading.Thread(target=self._work, name="maruvan-worker")
@@ -118,6 +120,7 @@ class Interface:
             self.packages,
             self.searches,
             self.differences,
+            self.histories,
             self.detections,
             workers=workers,
             worker_running=self._worker_running,

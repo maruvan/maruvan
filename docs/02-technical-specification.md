@@ -1021,7 +1021,10 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | `POST /api/v1/projects` | Создать проект из результата распознавания: `{detection_id, candidate_id, strategy_id, options, name, title, description, collection}`. С `run=true` (по умолчанию) сразу ставит задание |
 | `POST /api/v1/projects/{id}/run` | Поставить в очередь новый снимок проекта |
 | `GET /api/v1/captures/{id}` | Снимок: происхождение, манифест без списка файлов, проверка, строка цитирования |
-| `POST /api/v1/captures/{id}/view` | Открыть снимок: вид (`feed`, `files`, `posts`, `replay`, `static`) и адрес страницы для iframe или вкладки; у первых трёх адреса нет, их рисует сам интерфейс. С `item` — на месте этой сущности и в том виде, где она есть (0.4, [ADR-0045](adr/0045-search-everywhere.md)) |
+| `POST /api/v1/captures/{id}/view` | Открыть снимок: вид (`feed`, `files`, `posts`, `replay`, `static`) и адрес страницы для iframe или вкладки; у первых трёх адреса нет, их рисует сам интерфейс. С `item` — на месте этой сущности и в том виде, где она есть (0.4, [ADR-0045](adr/0045-search-everywhere.md)); сущность другого снимка проекта заменяет та же из этого, а `page` открывает сайт на странице с этим адресом (0.5, FR-VIEW-13) |
+| `GET /api/v1/captures/{id}/state` | Что было у проекта к моменту снимка (FR-VER-06): `state` (`there`, `missing`, `gone`), `kind`, `limit` (0 — только числа), `cursor` (0.5, [ADR-0049](adr/0049-versions-and-deletions.md)) |
+| `POST /api/v1/projects/{id}/marks` | Что все снимки знают об объектах, которые показывает просмотрщик (FR-VIEW-24): до 500 пар `kind` и `native_id` (0.5) |
+| `GET /api/v1/projects/{id}/history` | История одного объекта по `kind` и `native_id`, сначала новые события, с изменениями текста (0.5) |
 | `GET /api/v1/captures/{a}/diff/{b}` | Чем отличаются два снимка проекта, в любом порядке: `change`, `kind`, `cursor`; числа по видам, объекты с обеими версиями и началом изменений текста (0.5, [ADR-0049](adr/0049-versions-and-deletions.md)) |
 | `GET /api/v1/captures/{a}/diff/{b}/text` | Все изменения текста одного объекта: `kind`, `native_id` |
 | `GET /api/v1/captures/{id}/feed` | Канал снимка: шапка, период, сколько сообщений и медиа каждого вида (0.4, [ADR-0041](adr/0041-feed-viewer.md)) |

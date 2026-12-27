@@ -145,7 +145,7 @@ def run(op: str, words: str) -> dict[str, str]:
 )
 def test_the_beginning_of_the_places(limit: int, shown: Any, cut: bool) -> None:
     places = [[run("same", "one "), run("added", "two ")], [run("removed", "three")]]
-    assert differences._shorten(places, limit) == (shown, cut)
+    assert differences.shorten(places, limit) == (shown, cut)
 
 
 def test_the_later_capture_says_how_much_it_knows(past: Past, open_storage: Any) -> None:

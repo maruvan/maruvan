@@ -29,6 +29,7 @@ from .opened import (
     date_text,
     kinds_of,
     moment_of,
+    object_of,
     short_text,
     web_address,
 )
@@ -463,6 +464,7 @@ class Feed(SearchedCapture):
             "id": item,
             "kind": first["kind"],
             "messages": [message["id"] for message in messages],
+            "objects": [one for message in messages for one in object_of(message)],
             "url": web_address(first.get("url")),
             "created_at": date_text(first.get("created_at")),
             "edited": bool(edited or any(one.get("edited") for one in extras)),

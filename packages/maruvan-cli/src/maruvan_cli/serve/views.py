@@ -48,10 +48,16 @@ class _Open:
     view: View
 
 
-def _at(view: View, place: str, missing: bool, not_installed: bool) -> View:
+def _at(view: View, place: str, item: str | None, missing: bool, not_installed: bool) -> View:
     """An open capture at the place that was asked for."""
-    changes = {"url": f"{view.url}{place}", "missing": missing, "replay_missing": not_installed}
-    return view.model_copy(update=changes)
+    return view.model_copy(
+        update={
+            "url": f"{view.url}{place}",
+            "item": item,
+            "missing": missing,
+            "replay_missing": not_installed,
+        }
+    )
 
 
 class Views:
@@ -67,8 +73,10 @@ class Views:
         capture: Path,
         mode: ViewMode | Literal["auto"],
         language: Language,
+        *,
         item: str | None = None,
         entity: dict[str, Any] | None = None,
+        page: str | None = None,
     ) -> View:
         """What shows a capture (FR-VIEW-06): the interface itself for a channel, for files and
         for the posts of a site, a page of its own for everything else. A site with saved
@@ -76,8 +84,10 @@ class Views:
 
         ``item`` is an entity to open it at (FR-SRCH-05) and ``entity`` what is known of it:
         nothing when the capture does not have it. A viewer that would not show it gives way to
-        the plain pages, which have every entity."""
+        the plain pages, which have every entity. ``page`` is an address to open the saved site
+        at instead; only a web copy knows addresses."""
         missing = entity == {}
+        found = None if missing else item
         kind = entity["kind"] if entity else None
         web = has_web(capture)
         feed, files, posts = is_feed(capture), is_files(capture), is_posts(capture)
@@ -96,6 +106,7 @@ class Views:
                     capture_id=capture_id,
                     url=None,
                     mode=name,
+                    item=found,
                     missing=missing,
                     can_feed=feed,
                     can_files=files or documents,
@@ -110,19 +121,23 @@ class Views:
         place = ""
         if entity and item is not None:
             address = str(entity["url"] or "")
-            page = saved_address(capture / "data" / "web", address) if replay else None
-            if page is not None:
-                place = f"?{urlencode({'page': page})}"
+            saved = saved_address(capture / "data" / "web", address) if replay else None
+            if saved is not None:
+                place = f"?{urlencode({'page': saved})}"
             elif mode != "replay":
                 replay, place = False, f"?{urlencode({'item': item})}"
             else:
                 missing = True
+        elif item is None and page is not None and replay:
+            saved = saved_address(capture / "data" / "web", page)
+            missing = saved is None
+            place = f"?{urlencode({'page': saved})}" if saved is not None else ""
         key = (capture_id, replay, language)
         with self._lock:
-            found = self._open.get(key)
-            if found is not None:
+            known = self._open.get(key)
+            if known is not None:
                 self._open.move_to_end(key)
-                return _at(found.view, place, missing, not_installed)
+                return _at(known.view, place, found, missing, not_installed)
         # reads all entities of a capture without a web copy: other requests do not wait for it
         viewer = Viewer(capture, replay=replay, language=language, shell_origin=self.origin)
         viewer.start()
@@ -131,6 +146,7 @@ class Views:
             capture_id=capture_id,
             url=f"{PREFIX}{secret}/",
             mode="replay" if replay else "static",
+            item=None,
             missing=False,
             can_feed=feed,
             can_files=files or documents,
@@ -149,7 +165,7 @@ class Views:
                     extra.append(self._open.popitem(last=False)[1].viewer)
         for old in extra:
             old.close()
-        return _at(view, place, missing, not_installed)
+        return _at(view, place, found, missing, not_installed)
 
     def answer(self, path: str, request: Request) -> tuple[Answer | None, str] | None:
         """The answer of the page of a capture and its policy; None for a wrong secret."""

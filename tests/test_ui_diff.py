@@ -146,7 +146,7 @@ def test_ac_27_the_lists_of_the_command_and_both_versions(
         else:
             shown = page.locator("#content")
             expect(shown.get_by_text(there, exact=True).first).to_be_visible()
-        assert other not in shown.inner_text()
+        assert not re.search(rf"\b{re.escape(other)}\b", shown.inner_text())
         assert parse_qs(urlsplit(page.url).query)["capture"] == [
             changed["before" if other == new else "after"]["capture_id"]
         ]

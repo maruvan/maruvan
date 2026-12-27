@@ -90,10 +90,10 @@ def check_choice(name: str, value: str | None, values: Sequence[str]) -> None:
         raise UsageError(f"unknown {name} {value!r}: choose one of {', '.join(values)}")
 
 
-def check_page(kind: str | None, limit: int) -> None:
+def check_page(kind: str | None, limit: int, least: int = 1) -> None:
     check_choice("kind", kind, entity_kinds())
-    if limit < 1:
-        raise UsageError("the limit must be 1 or more")
+    if limit < least:
+        raise UsageError(f"the limit must be {least} or more")
 
 
 def capture_folder(storage: Storage, project_dir: Path, ref: str) -> str:

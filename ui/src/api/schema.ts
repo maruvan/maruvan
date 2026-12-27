@@ -68,6 +68,18 @@ export interface CaptureDiff {
   damaged: number;
 }
 
+export interface CaptureState {
+  at: DiffSide;
+  counts: StateCounts;
+  kinds: Record<string, StateCounts>;
+  /** How many fit the filters. */
+  total: number;
+  items: StateItem[];
+  next_cursor: string | null;
+  /** Damaged captures up to this one, which take no part. */
+  damaged: number;
+}
+
 export interface Citation {
   text: string;
   bibtex: string;
@@ -263,6 +275,8 @@ export interface FeedItem {
   kind: "message" | "comment";
   /** More than one for an album. */
   messages: string[];
+  /** The same messages in all captures. */
+  objects: ObjectName[];
   url: string | null;
   created_at: string | null;
   edited: boolean;
@@ -390,6 +404,8 @@ export interface FileContent {
 
 export interface FileDetail {
   id: string;
+  /** The file in all captures; empty for what the source does not name. */
+  objects: ObjectName[];
   name: string;
   type: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other";
   mime: string | null;
@@ -454,6 +470,8 @@ export interface FileDetail {
 
 export interface FileEntry {
   id: string;
+  /** The file in all captures; empty for what the source does not name. */
+  objects: ObjectName[];
   name: string;
   type: "folder" | "image" | "video" | "audio" | "pdf" | "document" | "table" | "slides" | "text" | "archive" | "program" | "other";
   mime: string | null;
@@ -628,6 +646,66 @@ export interface LogEvent {
   data: Record<string, unknown>;
 }
 
+export interface Mark {
+  /** At the time of the last capture. missing: not there, but the next capture decides if it is gone. */
+  state: "there" | "missing" | "gone";
+  /** When the capture with its last version was made. None: it was never changed. */
+  changed_at: string | null;
+  /** When the first capture that did not find it was made; it may have been deleted at any time since the one before. */
+  deleted_detected_at: string | null;
+  /** How often it was found changed, gone, back or missing. */
+  turns: number;
+}
+
+export interface Marks {
+  /** In the order of the objects; None for one that no capture knows. */
+  marks: (Mark | null)[];
+}
+
+export interface MarksRequest {
+  objects: ObjectName[];
+}
+
+export interface ObjectEvent {
+  /** Where the text differs, each place with a few words around it. */
+  places: DiffRun[][];
+  /** There is more than this. */
+  cut: boolean;
+  /** seen: it was there, but only this capture could say so, or save it. */
+  event: "new" | "changed" | "gone" | "returned" | "missing" | "seen";
+  capture_id: string;
+  started_at: string | null;
+  /** None: this capture saved no other version. */
+  version: DiffVersion | null;
+  /** What differs from the version before it. */
+  fields: ("title" | "text" | "content" | "attachments")[];
+  attachments: DiffAttachments | null;
+}
+
+export interface ObjectHistory {
+  kind: string;
+  native_id: string;
+  state: "there" | "missing" | "gone";
+  url: string | null;
+  title: string | null;
+  /** The beginning of the text of what has no title. */
+  snippet: string | null;
+  created_at: string | null;
+  first_seen_at: string | null;
+  changed_at: string | null;
+  deleted_detected_at: string | null;
+  last_seen_at: string | null;
+  /** The newest first. */
+  events: ObjectEvent[];
+  /** Damaged captures, which take no part. */
+  damaged: number;
+}
+
+export interface ObjectName {
+  kind: string;
+  native_id: string;
+}
+
 export interface OpenJob {
   job_id: string;
   state: string;
@@ -663,6 +741,8 @@ export interface PackageMain {
 
 export interface PostComment {
   id: string;
+  /** The comment in all captures. */
+  objects: ObjectName[];
   author: string | null;
   url: string | null;
   created_at: string | null;
@@ -680,6 +760,8 @@ export interface PostComments {
 
 export interface PostDetail {
   id: string;
+  /** The post in all captures. */
+  objects: ObjectName[];
   kind: "post" | "page";
   title: string | null;
   /** The title with the words that were found. */
@@ -714,6 +796,8 @@ export interface PostDetail {
 
 export interface PostEntry {
   id: string;
+  /** The post in all captures. */
+  objects: ObjectName[];
   kind: "post" | "page";
   title: string | null;
   /** The title with the words that were found. */
@@ -1032,6 +1116,28 @@ export interface Started {
   job: Job;
 }
 
+export interface StateCounts {
+  there: number;
+  missing: number;
+  gone: number;
+}
+
+export interface StateItem {
+  kind: string;
+  native_id: string;
+  state: "there" | "missing" | "gone";
+  url: string | null;
+  title: string | null;
+  /** The beginning of the text of what has no title. */
+  snippet: string | null;
+  created_at: string | null;
+  first_seen_at: string | null;
+  changed_at: string | null;
+  deleted_detected_at: string | null;
+  /** The last one that was saved by then. */
+  version: DiffVersion | null;
+}
+
 export interface Status {
   version: string;
   /** What the user chose, else the language of the computer. */
@@ -1092,7 +1198,9 @@ export interface View {
   /** The path of the page for an iframe or a new tab. None for a feed, for files and for posts, which the interface shows itself. */
   url: string | null;
   mode: "feed" | "files" | "posts" | "replay" | "static";
-  /** The capture does not have the item. */
+  /** The entity it opened at, always one of this capture. */
+  item: string | null;
+  /** The capture does not have the item or the page. */
   missing: boolean;
   /** The capture is of a channel or a chat. */
   can_feed: boolean;
@@ -1110,8 +1218,10 @@ export interface ViewRequest {
   /** feed: the messages of a channel; files: folders and files; posts: the posts and pages of a site from its CMS; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
   mode?: "feed" | "files" | "posts" | "replay" | "static" | "auto";
   language?: "en" | "ru" | "hy" | "fr" | "de" | null;
-  /** An entity to open the capture at, such as a found page. */
+  /** An entity to open the capture at, such as a found page. One of another capture of the project stands for the same object in this one. */
   item?: string | null;
+  /** An address to open the saved site at, when there is no item. */
+  page?: string | null;
 }
 
 export interface DetectionResult {
@@ -1179,8 +1289,11 @@ export const OPERATIONS = {
   create_project: ["POST", "/projects"],
   project: ["GET", "/projects/{project_id}"],
   run_project: ["POST", "/projects/{project_id}/run"],
+  marks: ["POST", "/projects/{project_id}/marks"],
+  history: ["GET", "/projects/{project_id}/history"],
   capture: ["GET", "/captures/{capture_id}"],
   view: ["POST", "/captures/{capture_id}/view"],
+  state: ["GET", "/captures/{capture_id}/state"],
   diff: ["GET", "/captures/{capture_id}/diff/{other_id}"],
   diff_text: ["GET", "/captures/{capture_id}/diff/{other_id}/text"],
   feed: ["GET", "/captures/{capture_id}/feed"],
@@ -1242,10 +1355,16 @@ export interface Operations {
   project: { path: { project_id: string }; query: undefined; body: undefined; answer: ProjectDetail; };
   /** Queue a new capture of a project. */
   run_project: { path: { project_id: string }; query: undefined; body: RunRequest; answer: Started; };
+  /** What the captures of a project say of these objects (FR-VIEW-24): changed, gone or missing, and since when. */
+  marks: { path: { project_id: string }; query: undefined; body: MarksRequest; answer: Marks; };
+  /** When an object of a project came, changed and went, and its versions (FR-VER-06). */
+  history: { path: { project_id: string }; query: { kind?: string; native_id?: string }; body: undefined; answer: ObjectHistory; };
   /** Where a capture came from, how complete it is and how to check and cite it. */
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
-  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). */
+  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). When somebody goes to another capture, what was open there opens here too (FR-VIEW-13). */
   view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
+  /** What a project had at the time of a capture, and what it did not have any more (FR-VER-06). */
+  state: { path: { capture_id: string }; query: { state?: "there" | "missing" | "gone" | null; kind?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: CaptureState; };
   /** What is new, changed, gone, back or missing between two captures of a project (FR-DIFF-01…03), in any order: the one that was made first is ``earlier``. */
   diff: { path: { capture_id: string; other_id: string }; query: { change?: "new" | "changed" | "gone" | "returned" | "missing" | null; kind?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: CaptureDiff; };
   /** All places where the text of one object differs between two captures. */

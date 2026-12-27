@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { call } from "../api/client.ts";
 import {
   type Mode,
@@ -20,12 +20,14 @@ import {
 } from "../components/basic.tsx";
 import { JobActions, JobState, Progress, Waiting } from "../components/jobs.tsx";
 import { CaptureStatus } from "../components/projects.tsx";
+import { Opened, Versions } from "../components/versions.tsx";
 import { secondsBetween } from "../format.ts";
 import { useText } from "../i18n.ts";
-import { Link, navigate, onlyQuery, useAddress, withQuery } from "../router.tsx";
+import { Link, navigate, onlyQuery, remember, useAddress, withQuery } from "../router.tsx";
 import { CHANGES, Changes, captureBefore } from "./Changes.tsx";
 import { Feed } from "./Feed.tsx";
 import { Files } from "./Files.tsx";
+import { awayOf, Gone, GoneLinks } from "./Gone.tsx";
 import { Package } from "./Package.tsx";
 import { Posts } from "./Posts.tsx";
 
@@ -53,6 +55,7 @@ export function Project({ id }: { id: string }) {
   const open = query.get("tab") ?? "view";
   // the viewers, the changes and the files of the package use the same parameters, each for its
   // own things
+  const away = awayOf(query);
   const hrefOf = (id: string) => {
     const place = { tab: id === "view" ? null : id };
     return [id, open].some((one) => one === "package" || one === "changes")
@@ -71,7 +74,13 @@ export function Project({ id }: { id: string }) {
             id: "view",
             label: t("project.tab_view"),
             content: capture ? (
-              <Viewer key={capture.capture_id} capture={capture} project={project.data} />
+              <Opened value={{ project: id, captures, capture: capture.capture_id }}>
+                {away ? (
+                  <Gone key={away} capture={capture.capture_id} state={away} />
+                ) : (
+                  <Viewer key={capture.capture_id} capture={capture} project={project.data} />
+                )}
+              </Opened>
             ) : (
               empty
             ),
@@ -203,15 +212,47 @@ function ChooseCapture({ captures, capture }: { captures: Capture[]; capture: Ca
   );
 }
 
+/** The address of the page that is open in a saved site. The page around the site says it, which
+ * has the origin of the interface. It heard it from the frame with the saved content, where any
+ * saved page can say anything: it is an address to look for, and nothing else. */
+function useSavedPage(frame: RefObject<HTMLIFrameElement | null>): string | null {
+  const [page, setPage] = useState<string | null>(null);
+  useEffect(() => {
+    const hear = ({ source, origin, data }: MessageEvent) => {
+      if (origin !== location.origin || source !== frame.current?.contentWindow) return;
+      if (typeof data?.page === "string") setPage(data.page);
+    };
+    addEventListener("message", hear);
+    return () => removeEventListener("message", hear);
+  }, [frame]);
+  return page;
+}
+
 /** The saved content in a frame of its own origin (FR-VIEW-01, FR-VIEW-03). */
 function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail }) {
   const { t, language } = useText();
+  const { query } = useAddress();
   const [mode, setMode] = useState<Mode>("auto");
   // where to open it (FR-SRCH-05); a viewer of the interface goes on from there by itself
-  const [item] = useState(() => new URLSearchParams(location.search).get("item"));
-  const view = useView(capture, mode, language, item);
+  const [spot] = useState(() => {
+    const place = new URLSearchParams(location.search);
+    return { item: place.get("item"), page: place.get("url") };
+  });
+  const view = useView(capture, mode, language, spot);
   const id = useId();
-  const shown = view.data?.mode;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const page = useSavedPage(frame);
+  useEffect(() => {
+    // the address keeps the page, for a link and for the same page in another capture
+    if (page) remember(withQuery({ url: page, item: null }));
+  }, [page]);
+  // what was open in another capture has another id in this one
+  const twin = view.data?.item ?? null;
+  const moved = twin !== null && twin !== spot.item && query.get("item") === spot.item;
+  useEffect(() => {
+    if (moved) navigate(withQuery({ item: twin }), { replace: true });
+  }, [moved, twin]);
+  const shown = moved ? undefined : view.data?.mode;
   const modes = (
     [
       ["feed", view.data?.can_feed],
@@ -242,6 +283,7 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
             {t("action.new_tab")}
           </a>
         )}
+        <GoneLinks capture={capture.capture_id} />
       </div>
       {view.data?.replay_missing && (
         <div className="note">
@@ -255,8 +297,19 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
       {shown === "feed" && <Feed capture={capture.capture_id} />}
       {shown === "files" && <Files capture={capture.capture_id} />}
       {shown === "posts" && <Posts capture={capture.capture_id} />}
+      {shown === "replay" && page && (
+        <Versions
+          key={page}
+          objects={["page", "file"].map((kind) => ({ kind, native_id: page }))}
+          always
+        />
+      )}
       {view.data?.url && (
-        <iframe src={view.data.url} title={t("project.frame", { title: project.title })} />
+        <iframe
+          ref={frame}
+          src={view.data.url}
+          title={t("project.frame", { title: project.title })}
+        />
       )}
     </div>
   );

@@ -9,6 +9,7 @@ import datetime as dt
 import gzip
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -144,11 +145,13 @@ class Past:
         manifest = {
             "maruvan_manifest_version": "1.1" if areas is None else "1.2",
             "capture_id": capture_id,
-            "project": {"id": self.project_id, "canonical_url": url},
+            "project": {"id": self.project_id, "name": "example", "canonical_url": url},
             "strategy": {"id": strategy, "version": "1.0"},
             "software": [{"name": "maruvan", "version": maruvan}],
             "started_at": f"{started:%Y-%m-%dT%H:%M:%SZ}",
+            "finished_at": f"{started + dt.timedelta(minutes=5):%Y-%m-%dT%H:%M:%SZ}",
             "status": "complete",
+            "stats": {"entities": Counter(row["kind"] for row in rows)},
             "coverage": {"complete": True, **({} if areas is None else {"checked": areas})},
             "artifacts": [{"path": f"data/normalized/{name}.jsonl.gz"} for name in names],
         }

@@ -884,7 +884,8 @@
     "changed": "Changed",
     "gone": "Gone",
     "returned": "Back",
-    "missing": "Missing"
+    "missing": "Missing",
+    "seen": "Found"
   },
   "platform": {
     "confluence": "Confluence",
@@ -902,5 +903,25 @@
     "xwiki": "XWiki",
     "mail": "Mail",
     "yandex_disk": "Yandex Disk"
+  },
+  "versions": {
+    "changed": "Changed (found on {{date}})",
+    "gone": "Gone (found on {{date}})",
+    "history": "History",
+    "seen": "Last seen on {{date}}",
+    "show": "Open this version",
+    "open": "this version is open",
+    "part": "Message {{number}} of the album"
+  },
+  "gone": {
+    "link_gone": "Gone by this capture: {{shown}}",
+    "link_missing": "Missing in this capture: {{shown}}",
+    "back": "Back to the capture",
+    "title_gone": "Gone by this capture",
+    "title_missing": "Missing in this capture",
+    "text_gone": "The source did not have this any more. The date is that of the first capture that did not find it; it was deleted at some time between that one and the capture before. The last saved version opens.",
+    "text_missing": "Too much is missing at once to be sure that it is gone. The next capture decides. The last saved version opens.",
+    "none": "There is nothing here.",
+    "unsaved": "never saved"
   }
 }

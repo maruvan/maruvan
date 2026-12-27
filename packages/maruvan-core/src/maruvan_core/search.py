@@ -1100,6 +1100,19 @@ class SearchIndex:
         ).fetchone()
         return None if row is None else {"kind": row[0], "url": row[1]}
 
+    def twin(self, rel: str, entity_id: str) -> str | None:
+        """The entity of a capture that is the same object as this entity of another capture of
+        its project."""
+        row = self.db.execute(
+            "SELECT here.entity_id FROM occurrences there JOIN docs d ON d.id = there.doc "
+            "JOIN docs same ON same.collection = d.collection AND same.project = d.project "
+            "AND same.kind = d.kind AND same.native_id = d.native_id "
+            "JOIN occurrences here ON here.doc = same.id AND here.capture = ? "
+            "WHERE there.entity_id = ? LIMIT 1",
+            (rel, entity_id),
+        ).fetchone()
+        return None if row is None else str(row[0])
+
     def state(self, scope: str = "collections/") -> str:
         """A short token that changes whenever a capture of ``scope`` (see :meth:`scope`) is
         added to the index or dropped, and when the index is rebuilt: the tables made again
@@ -1833,6 +1846,14 @@ def entity_summary(storage: Storage, capture: Path, entity_id: str) -> dict[str,
         if entity.get("id") == entity_id:
             return {"kind": entity.get("kind"), "url": entity.get("url")}
     return None
+
+
+def entity_twin(storage: Storage, capture: Path, entity_id: str) -> str | None:
+    """The entity of a finished capture that is the same page, message or file as this entity of
+    another capture of the project. None when the capture has none, or when the index does not
+    have both captures yet."""
+    rel = capture.relative_to(storage.root).as_posix()
+    return _using_index(storage, lambda index: index.twin(rel, entity_id))
 
 
 def reindex(storage: Storage, *, progress: Progress | None = None) -> dict[str, Any]:

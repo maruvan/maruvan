@@ -36,6 +36,7 @@ import {
   useMediaName,
 } from "../components/media.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
+import { Versions } from "../components/versions.tsx";
 import { localDay } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, remember, useAddress, withQuery } from "../router.tsx";
@@ -557,6 +558,7 @@ function Message({
             ))}
           </ul>
         )}
+        <Versions objects={item.objects} />
         <footer>
           <ItemLink item={item.id}>
             <time id={when} dateTime={item.created_at ?? undefined}>

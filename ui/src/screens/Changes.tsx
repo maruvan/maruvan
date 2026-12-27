@@ -1,20 +1,14 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type Difference, useDiff, useDiffText, useReadAgain } from "../api/queries.ts";
-import type { Capture, CaptureDiff, DiffCounts, DiffItem, DiffRun } from "../api/schema.ts";
+import type { Capture, CaptureDiff, DiffCounts, DiffItem } from "../api/schema.ts";
 import { Badge, Button, Loading, Problem } from "../components/basic.tsx";
+import { LOOKS, Places, What } from "../components/differences.tsx";
 import { Field } from "../components/filter.tsx";
 import { useText } from "../i18n.ts";
 import { Link, navigate, onlyQuery, useAddress, withQuery } from "../router.tsx";
 
 /** In the order of the list. */
 export const CHANGES = ["new", "changed", "gone", "returned", "missing"] as const;
-const LOOKS: Record<Difference, string> = {
-  new: "good",
-  changed: "active",
-  gone: "bad",
-  returned: "good",
-  missing: "warn",
-};
 
 const isDamaged = (capture: Capture) => capture.integrity?.valid === false;
 
@@ -254,7 +248,9 @@ function Item({
         )}
         {where !== title && <span className="address">{where}</span>}
       </p>
-      <What item={item} earlier={earlier} later={later} />
+      <What {...item}>
+        <Words item={item} earlier={earlier} later={later} />
+      </What>
       {both && (
         <p className="facts">
           {(
@@ -271,52 +267,14 @@ function Item({
   );
 }
 
-function What({ item, earlier, later }: { item: DiffItem; earlier: string; later: string }) {
-  const { t, bytes } = useText();
-  const { before, after, fields, attachments } = item;
-  const size = (side: typeof before) => side?.file?.size ?? null;
-  const [was, is] = [size(before), size(after)];
-  const names = (list: { title: string | null; native_id: string }[]) =>
-    list.map((one) => one.title ?? one.native_id).join(", ");
-  return (
-    <>
-      {fields.includes("title") && (
-        <p>
-          {before?.title
-            ? t("changes.title_was", { title: before.title })
-            : t("changes.title_none")}
-        </p>
-      )}
-      {fields.includes("content") && (
-        <p>
-          {was !== null && is !== null && was !== is
-            ? t("changes.content_size", { before: bytes(was), after: bytes(is) })
-            : t("changes.content")}
-        </p>
-      )}
-      {attachments && attachments.added.length > 0 && (
-        <p>{t("changes.added", { names: names(attachments.added) })}</p>
-      )}
-      {attachments && attachments.removed.length > 0 && (
-        <p>{t("changes.removed", { names: names(attachments.removed) })}</p>
-      )}
-      {fields.includes("text") && <Words item={item} earlier={earlier} later={later} />}
-    </>
-  );
-}
-
 /** Where the text differs. The list has the beginning; the rest comes with a click. */
 function Words({ item, earlier, later }: { item: DiffItem; earlier: string; later: string }) {
   const { t } = useText();
   const [all, setAll] = useState(false);
   const whole = useDiffText(earlier, later, item, all);
-  const shown = whole.data ?? item;
   return (
-    <div className="words-changed">
-      {shown.places.map((place, n) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a text does not change
-        <Place key={n} runs={place} />
-      ))}
+    <>
+      <Places places={(whole.data ?? item).places} />
       {item.cut && !all && (
         <Button kind="quiet" onClick={() => setAll(true)}>
           {t("changes.whole")}
@@ -325,26 +283,6 @@ function Words({ item, earlier, later }: { item: DiffItem; earlier: string; late
       {all && whole.isPending && <Loading />}
       {whole.isError && <Problem error={whole.error} />}
       {whole.data?.cut && <p className="muted">{t("changes.cut")}</p>}
-    </div>
-  );
-}
-
-function Place({ runs }: { runs: DiffRun[] }) {
-  return (
-    <p>
-      {runs.map((run, n) => {
-        const key = `${n} ${run.op}`;
-        if (run.op === "same") return <span key={key}>{run.text}</span>;
-        // the space after the last word is not a part of what changed
-        const words = run.text.trimEnd();
-        const Mark = run.op === "removed" ? "del" : "ins";
-        return (
-          <Fragment key={key}>
-            <Mark>{words}</Mark>
-            {run.text.slice(words.length)}
-          </Fragment>
-        );
-      })}
-    </p>
+    </>
   );
 }

@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 
 from .errors import UsageError
 from .export import MANIFEST
+from .history import storable
 from .query import Query, parse_query
 from .rebuilt import entities_path, rebuilt_info
 from .search import matching_entities
@@ -140,6 +141,15 @@ class SearchedCapture(OpenedCapture):
         return query
 
 
+def object_of(entity: Document) -> list[Document]:
+    """The names by which the history of a project knows an entity (:mod:`.history`): none for
+    what only the viewer made, such as the folders of an address."""
+    native_id = entity.get("native_id")
+    if native_id is None:
+        return []
+    return [{"kind": str(entity.get("kind")), "native_id": storable(str(native_id))}]
+
+
 def kinds_of(capture: Path) -> dict[str, int]:
     """How many entities of each kind a finished capture has: what a viewer is chosen by
     (FR-VIEW-06). ``maruvan normalize`` may add a kind that its manifest does not know."""
@@ -199,6 +209,7 @@ __all__ = [
     "entities_stamp",
     "kinds_of",
     "moment_of",
+    "object_of",
     "short_text",
     "web_address",
 ]
