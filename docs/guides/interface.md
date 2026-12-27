@@ -69,13 +69,38 @@ these tabs:
   [folders and files](#look-through-files), the data of a WordPress site as
   [posts and pages](#read-a-blog), everything else as plain pages. Choose an older capture or
   another form above it.
-- **Captures** lists all captures with their dates, contents, sizes and the last check.
+- **Captures** lists all captures with their dates, contents, sizes and the last check, and since 0.5
+  with how many things changed since the capture before.
+- **Changes** (since 0.5) lists [what is different](#see-what-changed) between two captures.
 - **Capture files** has everything that is [on the disk](#see-what-is-on-the-disk).
 - **Details** tells where a capture comes from, what was skipped, its checksum, a line for
   citation and the full manifest.
 
 A capture made with a login and an import of a personal archive carry a warning: they may hold
 personal data of other people.
+
+## See what changed
+
+New in 0.5.
+
+Save a project again, and the tab **Changes** shows what is new, changed and gone since the capture
+before. In **Captures**, the counts in the column **Changes** lead to the same list for every capture.
+
+- **Compare … with …** takes any two captures of the project, the earlier one first.
+- The buttons under them leave only what is new, changed, gone or back, and **Kind** only pages,
+  messages, files and so on. **Missing** is what disappeared together with so much else that Maruvan
+  waits for the next capture before it says that it is gone.
+- A changed object says what is different: the title, the content of a file with its size before and
+  after, the attachments, and the words of the text. Words that are gone are struck through, new ones are
+  underlined. Of a long text the list has the beginning; **Show all changes of the text** has the rest.
+- The title opens the object in the capture, and what is gone in the last capture that has it.
+  **Earlier version** and **Later version** open both; **Back** returns to the list.
+
+A page that a capture did not reach is not listed as gone. When the later capture is not complete, or
+does not say what it checked, a note above the list says so. What changed and changed back
+between the two captures is not listed. The rules are in the
+[history of a project](../reference/storage-and-environment.md#history-of-a-project), and
+[`maruvan captures diff`](../reference/cli.md#maruvan-captures-diff) prints the same lists.
 
 ## Read a channel
 

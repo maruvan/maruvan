@@ -690,6 +690,50 @@ form.link label {
 .results .address {
   font-size: 0.85rem;
 }
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.chips a {
+  padding: 0.2rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+.chips a:hover {
+  background: var(--panel);
+}
+.chips a[aria-current] {
+  border-color: var(--accent);
+  background: var(--active-bg);
+  font-weight: 600;
+}
+.changes > * + *,
+.changes [aria-busy] > * + * {
+  margin-top: 1rem;
+}
+.changes h2 .badge {
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.words-changed > p {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--line);
+  white-space: pre-wrap;
+}
+.words-changed > * + * {
+  margin-top: 0.5rem;
+}
+.words-changed ins {
+  background: var(--good-bg);
+  color: var(--good);
+}
+.words-changed del {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
 kbd {
   font: inherit;
   font-size: 0.85rem;

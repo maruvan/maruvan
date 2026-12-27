@@ -23,6 +23,7 @@ import { CaptureStatus } from "../components/projects.tsx";
 import { secondsBetween } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate, onlyQuery, useAddress, withQuery } from "../router.tsx";
+import { CHANGES, Changes, captureBefore } from "./Changes.tsx";
 import { Feed } from "./Feed.tsx";
 import { Files } from "./Files.tsx";
 import { Package } from "./Package.tsx";
@@ -50,10 +51,11 @@ export function Project({ id }: { id: string }) {
     <p>{t(project.data.job?.state === "running" ? "project.none_running" : "project.none")}</p>
   );
   const open = query.get("tab") ?? "view";
-  // the viewers and the files of the package use the same parameters, each for its own things
+  // the viewers, the changes and the files of the package use the same parameters, each for its
+  // own things
   const hrefOf = (id: string) => {
     const place = { tab: id === "view" ? null : id };
-    return id === "package" || open === "package"
+    return [id, open].some((one) => one === "package" || one === "changes")
       ? onlyQuery({ ...place, capture: wanted })
       : withQuery(place);
   };
@@ -78,6 +80,11 @@ export function Project({ id }: { id: string }) {
             id: "captures",
             label: t("project.tab_captures"),
             content: captures.length > 0 ? <Captures captures={captures} /> : empty,
+          },
+          {
+            id: "changes",
+            label: t("project.tab_changes"),
+            content: captures.length > 0 ? <Changes captures={captures} /> : empty,
           },
           {
             id: "package",
@@ -272,6 +279,7 @@ function Captures({ captures }: { captures: Capture[] }) {
           <th scope="col">{t("project.column_date")}</th>
           <th scope="col">{t("project.column_status")}</th>
           <th scope="col">{t("project.column_content")}</th>
+          <th scope="col">{t("project.column_changes")}</th>
           <th scope="col" className="number">
             {t("project.column_size")}
           </th>
@@ -291,6 +299,9 @@ function Captures({ captures }: { captures: Capture[] }) {
                 <CaptureStatus status={capture.status} />
               </td>
               <td>{contentOf(capture.stats, counted)}</td>
+              <td data-label={t("project.column_changes")}>
+                <ChangesOf capture={capture} captures={captures} when={when} />
+              </td>
               <td className="number" data-label={t("project.column_size")}>
                 {bytes(capture.bytes)}
               </td>
@@ -317,6 +328,33 @@ function Captures({ captures }: { captures: Capture[] }) {
         })}
       </tbody>
     </table>
+  );
+}
+
+/** How a capture differs from the one before, with a link to the list. */
+function ChangesOf({
+  capture,
+  captures,
+  when,
+}: {
+  capture: Capture;
+  captures: Capture[];
+  when: string;
+}) {
+  const { t, named, number } = useText();
+  const before = captureBefore(captures, capture);
+  if (!before) return <span className="muted">{t("project.changes_first")}</span>;
+  const { changes } = capture;
+  const counts = changes
+    ? CHANGES.filter((one) => changes[one] > 0)
+        .map((one) => `${named("change", one)}: ${number(changes[one])}`)
+        .join(", ") || t("project.changes_none")
+    : t("project.changes_compare");
+  const place = { tab: "changes", from: before.capture_id, to: capture.capture_id };
+  return (
+    <Link href={onlyQuery(place)} aria-label={`${counts}: ${when}`}>
+      {counts}
+    </Link>
   );
 }
 

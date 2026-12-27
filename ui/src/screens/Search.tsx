@@ -1,7 +1,6 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { failureOf } from "../api/client.ts";
-import { type SearchWords, usePending, useSearch } from "../api/queries.ts";
+import { type SearchWords, usePending, useReadAgain, useSearch } from "../api/queries.ts";
 import type { SearchFacets, SearchPage, SearchResult } from "../api/schema.ts";
 import { Button, Loading, Problem, Title } from "../components/basic.tsx";
 import { Runs } from "../components/document.tsx";
@@ -90,16 +89,11 @@ export function Search() {
 
 function Found({ words }: { words: SearchWords }) {
   const { t, number } = useText();
-  const client = useQueryClient();
   const list = useSearch(words);
   const coming = usePending();
   const first = list.data?.pages[0];
-  const changed = list.isFetchNextPageError && failureOf(list.error).code === "search_changed";
-  useEffect(() => {
-    // a capture came in between two pages: the ones on the screen are read again, and the next
-    // one follows them
-    if (changed) void client.invalidateQueries({ queryKey: ["search"] });
-  }, [changed, client]);
+  // a capture came in between two pages
+  const changed = useReadAgain(list, "search", "search_changed");
   if (list.isPending) return <Loading />;
   if (!first) {
     const { code, message } = failureOf(list.error);
@@ -149,7 +143,7 @@ function Found({ words }: { words: SearchWords }) {
         </ol>
         {list.isFetchNextPageError && !changed && <Problem error={list.error} />}
         {list.hasNextPage && (
-          <Button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+          <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
             {t("action.more")}{" "}
             <span className="muted">
               {t("search.shown", { shown: number(results.length), total: number(first.total) })}

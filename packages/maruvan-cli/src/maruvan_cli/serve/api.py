@@ -58,16 +58,21 @@ from maruvan_core.viewer import replay_assets
 from ..worker import queue_options
 from .blogs import Blogs
 from .detections import Detections
+from .differences import Differences
 from .events import Hub, event_document, job_document
 from .failures import ApiError, NotFound, failure_of
 from .feeds import Feeds
 from .models import (
     CancelRequest,
     CaptureDetail,
+    CaptureDiff,
     Citation,
     Collections,
     Detection,
     DetectRequest,
+    DiffQuery,
+    DiffText,
+    DiffTextQuery,
     FeedAbout,
     FeedDays,
     FeedFilter,
@@ -174,6 +179,7 @@ class Api:
         blogs: Blogs,
         packages: Packages,
         searches: Searches,
+        differences: Differences,
         detections: Detections,
         *,
         workers: int,
@@ -191,6 +197,7 @@ class Api:
         self.blogs = blogs
         self.packages = packages
         self.searches = searches
+        self.differences = differences
         self.detections = detections
         self.workers = workers
         self.worker_running = worker_running
@@ -427,6 +434,15 @@ class Api:
         return self.views.open(
             capture_id, folder, body.mode, body.language or self.language, body.item, entity
         )
+
+    def diff(self, capture_id: str, other_id: str, query: DiffQuery) -> CaptureDiff:
+        """What is new, changed, gone, back or missing between two captures of a project
+        (FR-DIFF-01…03), in any order: the one that was made first is ``earlier``."""
+        return self.differences.page(capture_id, other_id, query)
+
+    def diff_text(self, capture_id: str, other_id: str, query: DiffTextQuery) -> DiffText:
+        """All places where the text of one object differs between two captures."""
+        return self.differences.text(capture_id, other_id, query)
 
     def search(self, query: SearchQuery) -> SearchPage:
         """Search in all captures of the storage (FR-SRCH-02). The first page has the facets."""

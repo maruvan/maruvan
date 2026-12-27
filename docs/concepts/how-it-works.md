@@ -197,9 +197,8 @@ See [export](../guides/export.md).
 
 ## What is not built yet
 
-The design goes further than the current version. Scheduled and incremental captures and the
-comparison of captures in the interface are **Planned (0.5)**; see the [roadmap](../roadmap.md). On the
-command line [`maruvan captures diff`](../reference/cli.md#maruvan-captures-diff) compares them. The
+The design goes further than the current version. Scheduled and incremental captures are
+**Planned (0.5)**; see the [roadmap](../roadmap.md). The
 top-level `schedule`, `export` and `llm` sections of the project file are accepted by the
 schema but not used yet.
 

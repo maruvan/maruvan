@@ -19,6 +19,8 @@ export interface Capture {
   /** coverage of maruvan.json: complete, skipped, … */
   coverage: Record<string, unknown>;
   integrity: Integrity | null;
+  /** How many objects are not as the captures before had them; all are new in the first capture. None: not compared yet, or damaged. */
+  changes: DiffCounts | null;
 }
 
 export interface CaptureDetail {
@@ -35,6 +37,8 @@ export interface CaptureDetail {
   /** coverage of maruvan.json: complete, skipped, … */
   coverage: Record<string, unknown>;
   integrity: Integrity | null;
+  /** How many objects are not as the captures before had them; all are new in the first capture. None: not compared yet, or damaged. */
+  changes: DiffCounts | null;
   project: string;
   project_title: string;
   collection: string;
@@ -48,6 +52,20 @@ export interface CaptureDetail {
   citation: Citation;
   /** Why it may hold personal data of other people (FR-EXP-08): it was made with a login, or it is an import of a personal archive. */
   personal_data: ("credentials" | "import")[];
+}
+
+export interface CaptureDiff {
+  project_id: string;
+  earlier: DiffSide;
+  later: DiffSide;
+  counts: DiffCounts;
+  kinds: Record<string, DiffCounts>;
+  /** How many fit the filters. */
+  total: number;
+  items: DiffItem[];
+  next_cursor: string | null;
+  /** Damaged captures in between, which take no part. */
+  damaged: number;
 }
 
 export interface Citation {
@@ -81,6 +99,80 @@ export interface Detection {
   result: DetectionResult | null;
   /** By candidate_id. */
   drafts: Record<string, Draft>;
+}
+
+export interface DiffAttachment {
+  kind: string;
+  native_id: string;
+  title: string | null;
+}
+
+export interface DiffAttachments {
+  added: DiffAttachment[];
+  removed: DiffAttachment[];
+}
+
+export interface DiffCounts {
+  new: number;
+  changed: number;
+  gone: number;
+  returned: number;
+  /** Not there, but the next capture decides if it is gone. */
+  missing: number;
+}
+
+export interface DiffFile {
+  size: number | null;
+  sha256: string;
+}
+
+export interface DiffItem {
+  /** Where the text differs, each place with a few words around it. */
+  places: DiffRun[][];
+  /** There is more than this. */
+  cut: boolean;
+  change: "new" | "changed" | "gone" | "returned" | "missing";
+  kind: string;
+  native_id: string;
+  url: string | null;
+  title: string | null;
+  /** The beginning of the text of what has no title. */
+  snippet: string | null;
+  created_at: string | null;
+  /** None: there was none, or nobody saved it. */
+  before: DiffVersion | null;
+  after: DiffVersion | null;
+  /** What differs between the two versions. */
+  fields: ("title" | "text" | "content" | "attachments")[];
+  attachments: DiffAttachments | null;
+}
+
+export interface DiffRun {
+  op: "same" | "removed" | "added";
+  text: string;
+}
+
+export interface DiffSide {
+  capture_id: string;
+  started_at: string | null;
+  status: string | null;
+  strategy: string | null;
+  /** It says what it checked. What is gone can be known only from such a capture. */
+  checked: boolean;
+}
+
+export interface DiffText {
+  /** Where the text differs, each place with a few words around it. */
+  places: DiffRun[][];
+  /** There is more than this. */
+  cut: boolean;
+}
+
+export interface DiffVersion {
+  capture_id: string;
+  entity_id: string;
+  title: string | null;
+  file: DiffFile | null;
 }
 
 export interface Draft {
@@ -1089,6 +1181,8 @@ export const OPERATIONS = {
   run_project: ["POST", "/projects/{project_id}/run"],
   capture: ["GET", "/captures/{capture_id}"],
   view: ["POST", "/captures/{capture_id}/view"],
+  diff: ["GET", "/captures/{capture_id}/diff/{other_id}"],
+  diff_text: ["GET", "/captures/{capture_id}/diff/{other_id}/text"],
   feed: ["GET", "/captures/{capture_id}/feed"],
   feed_items: ["GET", "/captures/{capture_id}/feed/items"],
   feed_place: ["GET", "/captures/{capture_id}/feed/place"],
@@ -1152,6 +1246,10 @@ export interface Operations {
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
   /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). */
   view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
+  /** What is new, changed, gone, back or missing between two captures of a project (FR-DIFF-01…03), in any order: the one that was made first is ``earlier``. */
+  diff: { path: { capture_id: string; other_id: string }; query: { change?: "new" | "changed" | "gone" | "returned" | "missing" | null; kind?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: CaptureDiff; };
+  /** All places where the text of one object differs between two captures. */
+  diff_text: { path: { capture_id: string; other_id: string }; query: { kind?: string; native_id?: string }; body: undefined; answer: DiffText; };
   /** The channel of a capture (FR-VIEW-20) and what its feed can be filtered by. */
   feed: { path: { capture_id: string }; query: undefined; body: undefined; answer: FeedAbout; };
   /** Messages of a channel from any place on (FR-VIEW-21), or comments to one. */

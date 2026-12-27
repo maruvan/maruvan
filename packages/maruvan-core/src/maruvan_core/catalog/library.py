@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -151,6 +151,17 @@ def project_captures(catalog: Catalog, project_id: str) -> list[dict[str, Any]]:
     return _captures(catalog, captures.c.project_id == project_id)
 
 
+def compared_captures(catalog: Catalog, capture_ids: Collection[str]) -> list[str]:
+    """Those of these captures whose differences from the ones before are counted."""
+    if not capture_ids:
+        return []
+    with catalog.read() as conn:
+        rows = conn.execute(
+            select(captures.c.id, captures.c.changes_json).where(captures.c.id.in_(capture_ids))
+        ).all()
+    return [row.id for row in rows if row.changes_json is not None]
+
+
 def open_job_of(catalog: Catalog, project_id: str) -> str | None:
     """The job of a project that waits, runs or needs the user, or None."""
     with catalog.read() as conn:
@@ -213,6 +224,7 @@ def _captures(catalog: Catalog, condition: Any) -> list[dict[str, Any]]:
             "bytes": row.bytes or 0,
             "stats": row.stats_json or {},
             "coverage": row.coverage_json or {},
+            "changes": row.changes_json,
             "path": row.package_path,
             "manifest_sha256": row.manifest_sha256,
             "integrity": None

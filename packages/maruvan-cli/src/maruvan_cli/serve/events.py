@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from maruvan_core.catalog import Catalog, changes_since, file_state
+from maruvan_core.catalog import Catalog, changes_since, compared_captures, file_state
 from maruvan_core.catalog.jobs import WAITING
 from maruvan_core.diskspace import configured_reserve, disk_space
 from maruvan_core.errors import MaruvanError
@@ -48,6 +48,8 @@ EVENTS = {
     "job.awaiting_input": "A job that waits for the user (Job).",
     "capture.finished": "job_id, project_id and capture_id of a new finished capture.",
     "project.updated": "project_id of a project that was added or has a new capture.",
+    "capture.compared": "project_id and capture_id of a new capture whose differences from the "
+    "captures before are counted now (changes of Capture).",
     "detect.finished": "detection_id and state.",
     "search.updated": "pending: the captures that the search does not know yet; unread_documents: "
     "the files that it knows by name only. ready: it knows more than before, so ask again.",
@@ -103,6 +105,8 @@ class Hub:
         self._files: tuple[Any, ...] | None = None
         self._jobs: dict[str, dict[str, Any]] = {}
         self._progress: dict[str, Any] = {}
+        self._comparing: dict[str, str] = {}
+        """Finished captures that their run still compares, with their projects."""
         self._away: str | None = None
         self._low = False
         self._next_storage = 0.0
@@ -202,6 +206,9 @@ class Hub:
             self._tell(events, jobs)
             if len(events) < BATCH:
                 break
+        for capture_id in compared_captures(self.catalog, self._comparing):
+            project_id = self._comparing.pop(capture_id)
+            self.emit("capture.compared", {"project_id": project_id, "capture_id": capture_id})
         self._files = files  # what was written since is seen at the next look
 
     def _tell(self, events: list[dict[str, Any]], jobs: list[dict[str, Any]]) -> None:
@@ -232,6 +239,9 @@ class Hub:
                     "capture.finished",
                     {key: job[key] for key in ("job_id", "project_id", "capture_id")},
                 )
+                self._comparing[job["capture_id"]] = job["project_id"]
+                if len(self._comparing) > BATCH:  # a run that was killed never compares
+                    del self._comparing[next(iter(self._comparing))]
             if job["project_id"]:
                 self.emit("project.updated", {"project_id": job["project_id"]})
 

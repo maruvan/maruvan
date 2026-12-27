@@ -110,6 +110,10 @@
     "offline": {
       "title": "Maruvan antwortet nicht",
       "action": "Prüfen Sie, ob maruvan serve im Terminal noch läuft."
+    },
+    "capture_damaged": {
+      "title": "Ein Snapshot ist beschädigt",
+      "action": "Seine Dateien haben sich nach dem Speichern verändert. Wählen Sie einen anderen Snapshot oder stellen Sie diesen aus einer Kopie wieder her."
     }
   },
   "type": {
@@ -424,7 +428,41 @@
     "view": "Ansicht",
     "details": "Angaben",
     "tab_package": "Dateien des Snapshots",
-    "not_here": "Dieser Snapshot enthält nicht, was der Link nennt, darum beginnt er am Anfang."
+    "not_here": "Dieser Snapshot enthält nicht, was der Link nennt, darum beginnt er am Anfang.",
+    "tab_changes": "Änderungen",
+    "column_changes": "Änderungen",
+    "changes_first": "erster Snapshot",
+    "changes_none": "keine Änderungen",
+    "changes_compare": "vergleichen"
+  },
+  "changes": {
+    "one": "Bisher gibt es nur einen Snapshot. Nach dem nächsten zeigt dieser Tab, was sich geändert hat.",
+    "from": "Vergleichen",
+    "to": "mit",
+    "comparing": "Die Snapshots werden verglichen…",
+    "partial": "Der spätere Snapshot ist unvollständig. Was er nicht geprüft hat, gilt nicht als gelöscht.",
+    "unchecked": "Der spätere Snapshot gibt nicht alles an, was er geprüft hat. Die Liste des Gelöschten kann deshalb unvollständig sein.",
+    "damaged_one": "{{count, number}} beschädigter Snapshot wurde ausgelassen.",
+    "damaged_other": "{{count, number}} beschädigte Snapshots wurden ausgelassen.",
+    "show": "Welche Änderungen anzeigen",
+    "all": "Alle",
+    "kind": "Art",
+    "kind_any": "Alle Arten",
+    "found_one": "{{count, number}} Unterschied",
+    "found_other": "{{count, number}} Unterschiede",
+    "none": "Diese Snapshots unterscheiden sich nicht.",
+    "none_chosen": "Keine Unterschiede dieser Art.",
+    "missing_text": "Es fehlt zu viel auf einmal, um es als gelöscht anzusehen. Der nächste Snapshot entscheidet.",
+    "before": "Frühere Version",
+    "after": "Spätere Version",
+    "title_was": "Früherer Titel: {{title}}",
+    "title_none": "Vorher gab es keinen Titel.",
+    "content": "Der Inhalt der Datei ist anders.",
+    "content_size": "Der Inhalt der Datei ist anders: vorher {{before}}, jetzt {{after}}.",
+    "added": "Anhänge hinzugefügt: {{names}}",
+    "removed": "Anhänge entfernt: {{names}}",
+    "whole": "Alle Änderungen im Text anzeigen",
+    "cut": "Der Text hat mehr Änderungen, als diese Seite anzeigen kann."
   },
   "feed": {
     "about": "Über den Kanal",
@@ -840,6 +878,13 @@
     "video": "Video",
     "playlist": "Playlist",
     "taxonomy": "Rubrik"
+  },
+  "change": {
+    "new": "Neu",
+    "changed": "Geändert",
+    "gone": "Gelöscht",
+    "returned": "Wieder da",
+    "missing": "Nicht gefunden"
   },
   "platform": {
     "confluence": "Confluence",

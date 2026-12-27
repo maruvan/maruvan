@@ -110,6 +110,10 @@
     "offline": {
       "title": "Maruvan does not answer",
       "action": "Check that maruvan serve still runs in the terminal."
+    },
+    "capture_damaged": {
+      "title": "A capture is damaged",
+      "action": "Its files changed after they were saved. Choose another capture, or restore this one from a copy."
     }
   },
   "type": {
@@ -424,7 +428,41 @@
     "view": "View",
     "details": "Details",
     "tab_package": "Capture files",
-    "not_here": "This capture does not have what the link names, so it opens from the start."
+    "not_here": "This capture does not have what the link names, so it opens from the start.",
+    "tab_changes": "Changes",
+    "column_changes": "Changes",
+    "changes_first": "first capture",
+    "changes_none": "no changes",
+    "changes_compare": "compare"
+  },
+  "changes": {
+    "one": "There is only one capture so far. After the next one, this tab shows what changed.",
+    "from": "Compare",
+    "to": "with",
+    "comparing": "Comparing the captures…",
+    "partial": "The later capture is not complete. What it did not look at is not listed as gone.",
+    "unchecked": "The later capture does not say everything that it checked, so not everything that is gone may be listed.",
+    "damaged_one": "{{count, number}} damaged capture was left out.",
+    "damaged_other": "{{count, number}} damaged captures were left out.",
+    "show": "Which changes to show",
+    "all": "All",
+    "kind": "Kind",
+    "kind_any": "All kinds",
+    "found_one": "{{count, number}} difference",
+    "found_other": "{{count, number}} differences",
+    "none": "Nothing differs between these captures.",
+    "none_chosen": "No differences of this kind.",
+    "missing_text": "Too much is missing at once to be sure that it is gone. The next capture decides.",
+    "before": "Earlier version",
+    "after": "Later version",
+    "title_was": "Title before: {{title}}",
+    "title_none": "It had no title before.",
+    "content": "The content of the file is different.",
+    "content_size": "The content of the file is different: {{before}} before, {{after}} now.",
+    "added": "Attachments added: {{names}}",
+    "removed": "Attachments removed: {{names}}",
+    "whole": "Show all changes of the text",
+    "cut": "The text has more changes than this page can show."
   },
   "feed": {
     "about": "About the channel",
@@ -840,6 +878,13 @@
     "video": "Video",
     "playlist": "Playlist",
     "taxonomy": "Heading"
+  },
+  "change": {
+    "new": "New",
+    "changed": "Changed",
+    "gone": "Gone",
+    "returned": "Back",
+    "missing": "Missing"
   },
   "platform": {
     "confluence": "Confluence",
