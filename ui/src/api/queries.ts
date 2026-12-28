@@ -62,7 +62,7 @@ export function useEvents(): boolean {
 }
 
 function take(client: QueryClient, { name, data }: ServerEvent): void {
-  const again = (...key: string[]) => askAgain(client, key);
+  const again = (...key: string[]) => void askAgain(client, key);
   const jobId = String(data.job_id ?? "");
   switch (name) {
     case "ready":
@@ -416,7 +416,7 @@ export function useRead() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (ids: string[] | null) => call("read_notifications", { body: { ids } }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["notices"] }),
+    onSuccess: () => askAgain(client, ["notices"]),
   });
 }
 
@@ -457,7 +457,7 @@ export function useJobAction() {
     mutationFn: (action: () => Promise<{ job: Job }>) => action(),
     onSuccess: ({ job }) => {
       for (const key of [["jobs"], ["job", job.job_id], ["project", job.project_id]]) {
-        void client.invalidateQueries({ queryKey: key });
+        void askAgain(client, key);
       }
     },
   });

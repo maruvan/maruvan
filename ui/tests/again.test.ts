@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { askAgain } from "../src/api/again.ts";
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -50,5 +50,76 @@ test("FR-UI-05: what is there already is asked for once, and nothing else is", a
   await settled();
   assert.equal(search.data(), "new");
   assert.deepEqual([search.answers.length, jobs.answers.length], [2, 1]);
+  client.clear();
+});
+
+/** A list on the screen with two pages, the first of which is there. A page says which one it is
+ * and how often the list was changed before it. */
+async function listed(client: QueryClient) {
+  const requests: { page: number; answer: (change: number) => void; refuse: () => void }[] = [];
+  const observer = new InfiniteQueryObserver(client, {
+    queryKey: ["diff", "list"],
+    queryFn: ({ pageParam }) =>
+      new Promise<string>((resolve, reject) => {
+        requests.push({
+          page: pageParam,
+          answer: (change) => resolve(`page ${pageParam}, change ${change}`),
+          refuse: () => reject(new Error("captures_changed")),
+        });
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (_last, _all, page) => (page < 2 ? page + 1 : null),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+  observer.subscribe(() => {});
+  requests[0]?.answer(0);
+  await settled();
+  void observer.fetchNextPage();
+  await settled();
+  return {
+    requests,
+    asked: () => requests.map((one) => one.page),
+    pages: () => observer.getCurrentResult().data?.pages,
+  };
+}
+
+test("FR-UI-05: a change while the next page is on its way does not lose that page", async () => {
+  const client = new QueryClient();
+  const { requests, asked, pages } = await listed(client);
+  askAgain(client, ["diff"]);
+  await settled();
+  assert.deepEqual(asked(), [1, 2, 1]); // the page that is there is read again
+  requests[1]?.answer(0); // too late, and older than the change
+  await settled();
+  assert.deepEqual(pages(), ["page 1, change 0"]);
+  askAgain(client); // another change before the answer
+  await settled();
+  requests[2]?.answer(1);
+  requests[3]?.answer(2);
+  await settled();
+  assert.deepEqual(asked(), [1, 2, 1, 1, 2]);
+  requests[4]?.answer(2);
+  await settled();
+  assert.deepEqual(pages(), ["page 1, change 2", "page 2, change 2"]);
+  askAgain(client); // nobody waits for a page now
+  await settled();
+  assert.deepEqual(asked(), [1, 2, 1, 1, 2, 1]);
+  client.clear();
+});
+
+test("FR-UI-05: a change right after the next page was refused does not lose it either", async () => {
+  const client = new QueryClient();
+  const { requests, asked, pages } = await listed(client);
+  requests[1]?.refuse();
+  await settled();
+  askAgain(client, ["diff"]);
+  await settled();
+  requests[2]?.answer(1);
+  await settled();
+  requests[3]?.answer(1);
+  await settled();
+  assert.deepEqual(asked(), [1, 2, 1, 2]);
+  assert.deepEqual(pages(), ["page 1, change 1", "page 2, change 1"]);
   client.clear();
 });
