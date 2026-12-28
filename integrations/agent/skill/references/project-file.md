@@ -19,6 +19,9 @@ maruvan project new URL --strategy ID --scope SCOPE --name NAME --title "Title" 
 - `--set KEY=VALUE` sets a strategy option; repeat it for several. Keys and value types come
   from `options_schema` of the strategy in `maruvan describe --json`.
 - `--collection NAME` groups projects (a campaign, a topic).
+- `--template NAME` fills in the sections of a template, such as a schedule (`maruvan templates list --json`). Use one when
+  the user names it or wants what it gives, and say what it fills in. For several projects of one kind,
+  `maruvan templates save NAME --from PROJECT --json` makes a template, after a yes.
 - The JSON result has `path`, `text` (the YAML), `strategy`, `candidate` and `problems`.
 - `--force` overwrites an existing file: ask the user before replacing their file.
 
@@ -29,7 +32,7 @@ Local imports have no URL and are written by hand: see
 
 | Field | Notes |
 |---|---|
-| `maruvan` | Format version, `"1.0"`; `"1.1"` when `target.path` is used |
+| `maruvan` | Format version, `"1.0"`; `"1.1"` when `target.path` is used, `"1.3"` for `notify` and `keep`. `maruvan project upgrade FILE` writes the newest one and keeps a copy of the file |
 | `kind` | Always `project` |
 | `name` | Machine name: lowercase Latin letters, digits, hyphens; unique in the collection |
 | `title`, `description` | For people. Replace the drafted description with a real one when the user gives details |

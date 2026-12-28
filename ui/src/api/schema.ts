@@ -1084,10 +1084,14 @@ export interface ProjectRequest {
   detection_id: string;
   candidate_id: string;
   strategy_id: string;
+  /** With a template and without this field: those of the template. */
   options?: Record<string, unknown>;
+  /** A name of GET /templates; the project gets its sections. */
+  template?: string | null;
   name?: string | null;
   title?: string | null;
   description?: string | null;
+  /** Empty: the common one. Without it: that of the template. */
   collection?: string | null;
   /** The language of a title and a description that are not given. */
   language?: "en" | "ru" | "hy" | "fr" | "de" | null;
@@ -1383,6 +1387,29 @@ export interface Strategy {
   options_schema: Record<string, unknown>;
 }
 
+export interface Template {
+  name: string;
+  /** By language. */
+  title: Record<string, string>;
+  description: Record<string, string> | null;
+  /** Made by the user, not built in. */
+  own: boolean;
+  /** Resource types that it suits, website for website.wordpress too; any if empty. */
+  types: string[];
+  strategy: string | null;
+  /** Options of its strategy. */
+  options: Record<string, unknown>;
+  collection: string | null;
+  schedule: ScheduleSection | null;
+  /** What else of the project file it fills in. */
+  sections: string[];
+}
+
+export interface Templates {
+  /** Those without errors, by name. */
+  templates: Template[];
+}
+
 export interface UnfinishedCapture {
   capture_id: string | null;
   strategy: string | null;
@@ -1479,6 +1506,7 @@ export const OPERATIONS = {
   get_detection: ["GET", "/detect/{detection_id}"],
   cancel_detection: ["DELETE", "/detect/{detection_id}"],
   strategies: ["GET", "/strategies"],
+  templates: ["GET", "/templates"],
   collections: ["GET", "/collections"],
   search: ["GET", "/search"],
   projects: ["GET", "/projects"],
@@ -1553,6 +1581,8 @@ export interface Operations {
   cancel_detection: { path: { detection_id: string }; query: undefined; body: undefined; answer: Detection; };
   /** The installed strategies with the JSON Schemas of their options. */
   strategies: { path: undefined; query: undefined; body: undefined; answer: Strategies; };
+  /** The templates for a new project (FR-PRJ-11). One with an error is left out: `maruvan templates list` says what is wrong with it. */
+  templates: { path: undefined; query: undefined; body: undefined; answer: Templates; };
   /** Collections that have projects. */
   collections: { path: undefined; query: undefined; body: undefined; answer: Collections; };
   /** Search in all captures of the storage (FR-SRCH-02). The first page has the facets. */

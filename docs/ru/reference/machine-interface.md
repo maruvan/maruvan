@@ -29,7 +29,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `maruvan version --json` | `maruvan`, `project_formats`, `plugin_api`, `python` |
 | `maruvan describe --json` | Самоописание, схема `describe` (см. [describe](#describe)) |
 | `maruvan detect URL --json` | Результат распознавания, схема `detection`; список — для нескольких ссылок или `--from-file` |
-| `maruvan project new URL --json` | `path`, `text` (YAML), `strategy`, `candidate`, `problems` |
+| `maruvan project new URL --json` | `path`, `text` (YAML), `strategy`, `candidate`, `problems`, а с `--template` ещё его имя в `template` (с версии 0.5) |
 | `maruvan project new --from-file FILE -o DIR --json` | `exit_code`, `created`, `ambiguous` (с кандидатами для выбора), `failed` |
 | `maruvan project validate PATH --json` | Проблемы по каждому файлу: сообщение, путь к полю, строка, столбец, серьёзность |
 | `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (схема `manifest`), `changes` (с версии 0.5): сколько объектов `new`, `changed`, `gone`, `returned` и `missing` по сравнению с [предыдущими снимками](storage-and-environment.md#история-проекта), `null` у первого снимка и если сравнить не удалось; `plan` (с `--dry-run`; с `--incremental` ещё `mode`, `parent_capture_id` и `mode_note`), `problems` |
@@ -40,6 +40,8 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | `maruvan captures history PROJECT OBJECT --json` | С версии 0.5: `project`, `object`, `events` (`event`, `capture_id`, `started_at`, `version`, `fields`), `errors`; см. [captures history](cli.md#maruvan-captures-history) |
 | `maruvan verify TARGET --json` | `valid` и для каждого снимка `path`, `capture_id`, `valid`, `files`, `bytes`, `problems`; с `--due` ещё `job_id` |
 | `maruvan normalize TARGET --json` | `dry_run` и для каждого снимка `capture_id`, `path`, `strategy`, `normalizer`, `status`, `entities`, `added`, `removed`, `changed`, `message` |
+| `maruvan project upgrade TARGET --json` | С версии 0.5: `exit_code`, `dry_run` и для каждого файла в `files` `path`, `from`, `to`, `changed`, `backup`, `problems` или `error` |
+| `maruvan templates list --json` | С версии 0.5: `folder` и `templates` (`name`, `title`, `description`, `for`, `scope`, `project`, `builtin`, `path`, `valid`, `problems`) |
 | `maruvan project export NAME --json` | `path`, `name`, `collection`, `id` и `text` без `--output` |
 | `maruvan project import PATH --json` | `storage` и для каждого файла `path`, `valid`, `problems`, `conflict`, `project` |
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (предупреждения о персональных данных) |
@@ -184,6 +186,7 @@ Maruvan рассчитан на то, чтобы им управляли скр�
 | Имя | `$id` | Что описывает |
 |---|---|---|
 | `project` | `urn:maruvan:schema:project:1.0` | Файл проекта `project.yaml` — см. [Файл проекта](project-file.md) |
+| `template` | `urn:maruvan:schema:template:1.0` | Что шаблон проектов говорит о себе (с версии 0.5); остальные его разделы следуют `project` — см. [Шаблоны](project-file.md#шаблоны) |
 | `manifest` | `urn:maruvan:schema:manifest:1.0` | Манифест снимка `maruvan.json` — см. [Пакет снимка](../concepts/capture-package.md) |
 | `entity` | `urn:maruvan:schema:entity:1.0` | Нормализованная сущность в `entities.jsonl.gz` |
 | `checked` | `urn:maruvan:schema:checked:1.0` | Объект, который снимок проверил и не сохранил, в `checked.jsonl.gz` (с версии 0.5); у состояния `same` поле `capture` называет снимок, где лежит его содержимое, у `gone` — снимок, который не нашёл его первым |

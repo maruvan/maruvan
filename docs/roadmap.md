@@ -244,7 +244,7 @@ Released as 0.4.0 on 2026-12-25; 0.4.1 of the same day has only fixes.
   done.
 - **Files shared between captures**
   ([Files that captures share](reference/storage-and-environment.md#files-that-captures-share)): done.
-- Project templates.
+- **Project templates** ([Projects of one kind](guides/automation-and-agents.md#projects-of-one-kind)): done.
 - Settings of a project in the interface: a form and the text of `project.yaml`.
 
 ## 0.6 — new sources

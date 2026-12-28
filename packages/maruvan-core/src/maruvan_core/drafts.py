@@ -23,6 +23,7 @@ from .languages import locale_language
 from .linklists import Link
 from .plugin_api import Strategy, localized
 from .project import ProjectFileError, parse_project_text, validate_project
+from .templates import Template, fill
 
 Policy = Literal["recommended", "warc-only", "ask"] | None
 """How to choose when several strategies apply (FR-RUL-03). ``ask`` and None stop with the
@@ -131,6 +132,7 @@ def choose(
     resource_type: str | None = None,
     policy: Policy = None,
     ask: Asker | None = None,
+    template: Template | None = None,
 ) -> Choice:
     """Pick a candidate and a strategy.
 
@@ -140,7 +142,18 @@ def choose(
 
     The scope ``page`` is what the address itself shows, never the site around it: see
     :func:`_at_address`.
+
+    A ``template`` (FR-PRJ-11) picks among the candidates that it suits, and its strategy when
+    it names one.
     """
+    if template is not None:
+        scope = scope or template.scope
+        if strategy and template.strategy and strategy != template.strategy:
+            raise UsageError(
+                f"the template {template.name} is for the strategy {template.strategy}, not "
+                f"{strategy}"
+            )
+        strategy = strategy or template.strategy
     candidates = [
         c
         for c in (_at_address(detection) if scope == "page" else detection["candidates"])
@@ -164,6 +177,14 @@ def choose(
                 "anyway, pass --no-tls-verify or set network.tls_verify: false in the project"
             )
         raise UsageError(message)
+    if template is not None:
+        found = ", ".join(f"{c['resource_type']} ({c['scope']})" for c in candidates)
+        candidates = [c for c in candidates if template.suits(c["resource_type"])]
+        if not candidates:
+            raise UsageError(
+                f"the template {template.name} is for {', '.join(template.types)}, and "
+                f"{detection['normalized_url']} is {found}"
+            )
     if strategy is not None:
         for candidate in candidates:
             if any(s["strategy_id"] == strategy for s in candidate["strategies"]):
@@ -290,6 +311,8 @@ def draft_project(
     language: str | None = None,
     proxy: str | None = None,
     made_by: str = "maruvan project new",
+    template: Template | None = None,
+    only_options: bool = False,
 ) -> str:
     """YAML text of a new project file with a header comment that names the command
     ``made_by``.
@@ -297,6 +320,9 @@ def draft_project(
     ``proxy`` is the proxy detection went through: the capture uses it too, from
     ``network.proxy`` (FR-DET-17). A proxy with a password is written as
     ``${MARUVAN_PROXY}``: a project file never keeps a password.
+
+    The sections of a ``template`` go into it as they are written there (FR-PRJ-11);
+    ``options`` go over those of the template, or in their place with ``only_options``.
     """
     candidate = choice.candidate
     host = urlsplit(candidate["canonical_url"]).hostname
@@ -344,15 +370,19 @@ def draft_project(
         if notes:
             doc.yaml_set_comment_before_after_key("network", before="\n".join(notes))
     doc.yaml_set_start_comment(
-        f"Created by `{made_by}` on {stamp} from {detection['input']}.\n"
-        "Check the title and description before the first run."
+        f"Created by `{made_by}` on {stamp} from {detection['input']}"
+        + (f"\nwith the template {template.name}.\n" if template else ".\n")
+        + "Check the title and description before the first run."
     )
     yaml = YAML(typ="rt")
     yaml.width = 4096
     yaml.indent(mapping=2, sequence=4, offset=2)
     buffer = io.StringIO()
     yaml.dump(doc, buffer)
-    return buffer.getvalue()
+    text = buffer.getvalue()
+    if template is not None:
+        text = fill(text, template, options=options, only_options=only_options)
+    return text
 
 
 PROXY_ENV = "MARUVAN_PROXY"
@@ -431,6 +461,7 @@ def draft_projects(
     language: str | None = None,
     proxy: str | None = None,
     ask: Asker | None = None,
+    template: Template | None = None,
 ) -> DraftBatch:
     """Write ``DIRECTORY/<name>.yaml`` for every link that has one strategy to use.
 
@@ -447,7 +478,7 @@ def draft_projects(
             )
             continue
         try:
-            choice = choose(detection, scope=scope, policy=policy, ask=ask)
+            choice = choose(detection, scope=scope, policy=policy, ask=ask, template=template)
         except AmbiguousChoice as exc:
             batch.ambiguous.append(
                 {
@@ -491,6 +522,7 @@ def draft_projects(
             options=choice.options or None,
             language=language,
             proxy=proxy,
+            template=template,
         )
         try:
             problems = validate_project(parse_project_text(text), strategies)

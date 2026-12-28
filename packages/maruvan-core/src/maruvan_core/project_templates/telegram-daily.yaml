@@ -1,0 +1,12 @@
+maruvan: "1.0"
+kind: template
+title:
+  en: Telegram channel every day
+  ru: Telegram-канал ежедневно
+description:
+  en: Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.
+  ru: Сохраняет канал раз в день. Каждый снимок полный, поэтому находятся и исправленные, и удалённые сообщения.
+for: [telegram.channel, telegram.group, telegram.chat]
+
+schedule:
+  every: 1d

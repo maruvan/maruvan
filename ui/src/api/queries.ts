@@ -129,6 +129,9 @@ export const useStatus = () =>
 export const useStrategies = () =>
   useQuery({ queryKey: ["strategies"], queryFn: () => call("strategies") });
 
+export const useTemplates = () =>
+  useQuery({ queryKey: ["templates"], queryFn: () => call("templates") });
+
 export const useCollections = () =>
   useQuery({ queryKey: ["collections"], queryFn: () => call("collections") });
 

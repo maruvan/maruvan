@@ -209,5 +209,13 @@
   "The answers of the API are kept in WARC": "Les réponses de l’API sont gardées en WARC",
   "Needs the external program ydiskarc": "Il faut le programme externe ydiskarc",
   "A link to a folder inside a public folder is not supported": "Un lien vers un dossier situé dans un dossier public n’est pas pris en charge",
-  "the public API does not describe this link: the resource may be deleted, closed, or the owner forbade downloads": "l’API publique ne décrit pas ce lien : la ressource est peut-être supprimée ou fermée, ou son propriétaire a interdit le téléchargement"
+  "the public API does not describe this link: the resource may be deleted, closed, or the owner forbade downloads": "l’API publique ne décrit pas ce lien : la ressource est peut-être supprimée ou fermée, ou son propriétaire a interdit le téléchargement",
+  "Folder with files every day": "Dossier de fichiers chaque jour",
+  "Saves only the new and changed files of a cloud folder, an FTP server or a bucket once a day. Such captures need the ones before them.": "Enregistre une fois par jour seulement les fichiers nouveaux et modifiés d’un dossier dans le cloud, d’un serveur FTP ou d’un compartiment. Ces captures ont besoin des précédentes.",
+  "One page every day": "Une seule page chaque jour",
+  "Saves one page once a day and tells you when at least 5% of its words changed, or when the page is gone.": "Enregistre une page une fois par jour et vous prévient quand au moins 5% de ses mots ont changé ou quand la page a disparu.",
+  "Website or wiki every week": "Site ou wiki chaque semaine",
+  "Saves only what is new or changed once a week. Such captures need the ones before them.": "Enregistre une fois par semaine seulement ce qui est nouveau ou modifié. Ces captures ont besoin des précédentes.",
+  "Telegram channel every day": "Chaîne Telegram chaque jour",
+  "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Enregistre la chaîne une fois par jour. Chaque capture est complète : les messages modifiés et supprimés sont donc trouvés aussi."
 }

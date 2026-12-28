@@ -28,7 +28,7 @@ Every command accepts `--json`. The main documents:
 | `maruvan version --json` | `maruvan`, `project_formats`, `plugin_api`, `python` |
 | `maruvan describe --json` | The self-description, schema `describe` (see [describe](#describe)) |
 | `maruvan detect URL --json` | Detection result, schema `detection`; a list for several links or `--from-file` |
-| `maruvan project new URL --json` | `path`, `text` (the YAML), `strategy`, `candidate`, `problems` |
+| `maruvan project new URL --json` | `path`, `text` (the YAML), `strategy`, `candidate`, `problems`, and with `--template` its name in `template` (since 0.5) |
 | `maruvan project new --from-file FILE -o DIR --json` | `exit_code`, `created`, `ambiguous` (with the candidates to choose from), `failed` |
 | `maruvan project validate PATH --json` | Problems per file: message, field path, line, column, severity |
 | `maruvan run FILE\|NAME --json` | `exit_code`, `message`, `capture`, `project_dir`, `manifest` (schema `manifest`), `changes` (since 0.5): how many objects are `new`, `changed`, `gone`, `returned` and `missing` against the [earlier captures](storage-and-environment.md#history-of-a-project), `null` for the first capture and when they could not be compared; `plan` (with `--dry-run`; with `--incremental` also `mode`, `parent_capture_id` and `mode_note`), `problems` |
@@ -39,6 +39,8 @@ Every command accepts `--json`. The main documents:
 | `maruvan captures history PROJECT OBJECT --json` | Since 0.5: `project`, `object`, `events` (`event`, `capture_id`, `started_at`, `version`, `fields`), `errors`; see [captures history](cli.md#maruvan-captures-history) |
 | `maruvan verify TARGET --json` | `valid`, and per capture `path`, `capture_id`, `valid`, `files`, `bytes`, `problems`; with `--due` also `job_id` |
 | `maruvan normalize TARGET --json` | `dry_run`, and per capture `capture_id`, `path`, `strategy`, `normalizer`, `status`, `entities`, `added`, `removed`, `changed`, `message` |
+| `maruvan project upgrade TARGET --json` | Since 0.5: `exit_code`, `dry_run`, and per file in `files` `path`, `from`, `to`, `changed`, `backup`, `problems`, or `error` |
+| `maruvan templates list --json` | Since 0.5: `folder` and `templates` (`name`, `title`, `description`, `for`, `scope`, `project`, `builtin`, `path`, `valid`, `problems`) |
 | `maruvan project export NAME --json` | `path`, `name`, `collection`, `id`, and `text` without `--output` |
 | `maruvan project import PATH --json` | `storage`, and per file `path`, `valid`, `problems`, `conflict`, `project` |
 | `maruvan export TARGET --json` | `path`, `format`, `bytes`, `capture`, `warnings` (personal data warnings) |
@@ -182,6 +184,7 @@ adds optional fields.
 | Name | `$id` | Describes |
 |---|---|---|
 | `project` | `urn:maruvan:schema:project:1.0` | Project file `project.yaml` — see [Project file](project-file.md) |
+| `template` | `urn:maruvan:schema:template:1.0` | What a template of projects says of itself (since 0.5); its other sections follow `project` — see [Templates](project-file.md#templates) |
 | `manifest` | `urn:maruvan:schema:manifest:1.0` | Capture manifest `maruvan.json` — see [The capture package](../concepts/capture-package.md) |
 | `entity` | `urn:maruvan:schema:entity:1.0` | A normalized entity in `entities.jsonl.gz` |
 | `checked` | `urn:maruvan:schema:checked:1.0` | An object that a capture checked and did not save, in `checked.jsonl.gz` (since 0.5); with the state `same`, `capture` names the one that has its content, with `gone` the one that did not find it first |

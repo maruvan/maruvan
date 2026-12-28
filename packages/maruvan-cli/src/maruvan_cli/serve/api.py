@@ -67,6 +67,7 @@ from maruvan_core.scheduler import (
 from maruvan_core.search import entity_summary, entity_twin
 from maruvan_core.settings import interface_settings, set_interface_settings
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage
+from maruvan_core.templates import all_templates, named_template
 from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
 from maruvan_core.trash import folder_size, partial_captures, trash_capture
 from maruvan_core.viewer import replay_assets
@@ -169,6 +170,7 @@ from .models import (
     Status,
     StorageStatus,
     Strategies,
+    Templates,
     UnfinishedCapture,
     View,
     ViewRequest,
@@ -336,6 +338,37 @@ class Api:
                 one[name] = {**one[name], **texts}
         return Strategies.model_validate({"strategies": found})
 
+    def templates(self) -> Templates:
+        """The templates for a new project (FR-PRJ-11). One with an error is left out: `maruvan
+        templates list` says what is wrong with it."""
+        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        found = []
+        for template in all_templates(strategies):
+            if not template.valid:
+                continue
+            texts = {
+                name: {one: template.text_of(name, one) or template.name for one in LANGUAGES}
+                for name in ("title", "description")
+                if name == "title" or template.data.get(name)
+            }
+            project = template.project
+            strategy = project.pop("strategy", None) or {}
+            found.append(
+                {
+                    "name": template.name,
+                    "title": texts["title"],
+                    "description": texts.get("description"),
+                    "own": not template.builtin,
+                    "types": template.types,
+                    "strategy": strategy.get("id"),
+                    "options": strategy.get("options") or {},
+                    "collection": project.pop("collection", None),
+                    "schedule": project.pop("schedule", None),
+                    "sections": list(project),
+                }
+            )
+        return Templates.model_validate({"templates": found})
+
     # --- projects ----------------------------------------------------------------------
 
     def projects(self, query: ProjectsQuery) -> Projects:
@@ -392,9 +425,23 @@ class Api:
             raise UsageError(f"detection {body.detection_id} has no {body.candidate_id!r}")
         if not any(s["strategy_id"] == body.strategy_id for s in candidate["strategies"]):
             raise UsageError(f"strategy {body.strategy_id!r} does not apply to this resource")
+        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        template, only_options = None, False
+        if body.template is not None:
+            template = named_template(body.template, strategies)
+            if not template.suits(candidate["resource_type"]) or template.strategy not in (
+                None,
+                body.strategy_id,
+            ):
+                raise UsageError(f"the template {template.name} does not suit this resource")
+            only_options = "options" in body.model_fields_set  # the form shows those it has
         title = (body.title or "").strip() or None
         name = (body.name or "").strip() or default_name(candidate, title)
         collection = (body.collection or "").strip() or None
+        if collection is None and template is not None:
+            common = template.project.get("collection")
+            if common is not None:
+                collection = common if body.collection is None else DEFAULT_COLLECTION
         text = draft_project(
             detection,
             Choice(candidate, body.strategy_id),
@@ -405,8 +452,9 @@ class Api:
             options=body.options or None,
             language=language,
             made_by="maruvan serve",
+            template=template,
+            only_options=only_options,
         )
-        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
         try:
             stored = store_project(self.storage, text, strategies)
         except ConflictError as exc:

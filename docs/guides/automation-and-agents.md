@@ -251,6 +251,25 @@ projects. Example crontab line, every ten minutes:
 `maruvan schedule tick` runs what is due and ends; see the
 [reference](../reference/cli.md#maruvan-schedule-tick).
 
+### Projects of one kind
+
+Since 0.5 a template gives a new project its schedule and other sections at once:
+
+```bash
+maruvan project new https://t.me/example --template telegram-daily -o example.yaml
+```
+
+`maruvan templates list` shows the built-in ones: a Telegram channel, a folder or a page every day, a website or a
+wiki every week. Make your own from a project that is set up as you like:
+
+```bash
+maruvan templates save news --from example --title "News channels"
+```
+
+Then `--template news` works for a link, and with `--from-file` for a whole list of links. The new files are
+complete: a later change of the template does not reach them. The fields are in
+[Templates](../reference/project-file.md#templates).
+
 ### Learn about changes
 
 Since 0.5 Maruvan notes what the captures of a scheduled project found, and the runs that failed:

@@ -1,0 +1,19 @@
+maruvan: "1.3"
+kind: template
+title:
+  en: One page every day
+  ru: Одна страница ежедневно
+description:
+  en: Saves one page once a day and tells you when at least 5% of its words changed, or when the page is gone.
+  ru: Раз в день сохраняет одну страницу и сообщает, если изменилось не меньше 5% слов или страница исчезла.
+for: [web.page]
+scope: page
+
+schedule:
+  every: 1d
+
+# Dates, counters and banners change every day: 5% of the words leaves them out.
+notify:
+  changed: 1
+  text: 5%
+  gone: 1

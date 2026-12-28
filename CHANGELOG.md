@@ -49,7 +49,8 @@ with one version.
   `maruvan worker` and `maruvan serve` run what is due, and `maruvan schedule tick` does it once, for cron and
   systemd. Runs missed while the computer was off are made up for by one. A project does not run twice
   at the same time. A project from a package of somebody else (`maruvan import`) waits until you resume its
-  schedule, and the MCP server names a new schedule in its question before a capture.
+  schedule, and the MCP server names a new schedule in its question before a capture. One that an agent
+  stores, or whose project an agent changes, is paused until you say yes to that question (FR-AGT-23, ADR-0054).
 - **Monitoring in the interface** (FR-SCH-01): the projects with a schedule, their next and last runs, pause and
   continue. The page of a project has the form of its schedule.
 - **A scheduled run survives a bad network** (FR-JOB-07, FR-NET-08): it is tried again after one minute and
@@ -94,6 +95,13 @@ with one version.
   NTFS, and a copy where the disk has neither, such as ExFAT. Two full captures of an unchanged folder of 1 GB
   took 0.2% more than one. Every capture is still whole, and deleting one changes nothing in another.
   `maruvan import` and `maruvan storage move` do the same. `MARUVAN_SHARE_FILES=off` turns it off.
+- **Templates of projects** (FR-PRJ-11, ADR-0054): `maruvan project new URL --template telegram-daily` fills in a
+  schedule and other sections. Built in are `telegram-daily`, `site-weekly`, `folder-daily` and `page-daily`;
+  `maruvan templates save` makes your own from a project, `maruvan templates list` and `show` print them. The sections
+  go into the new file as they are written, with their comments. The interface offers those that suit the
+  link, `create_project` of the MCP server takes their names, and `--from-file` makes a whole list of one kind.
+- **`maruvan project upgrade`** brings project files to the newest format (FR-PRJ-13): only the version
+  changes, and the file as it was is kept beside it. A file that would have an error is left alone.
 
 ### Changed
 

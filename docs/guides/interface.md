@@ -32,7 +32,10 @@ Without it a saved website opens as plain pages.
    **Recognize**. It takes a few light requests; you can cancel.
 2. Choose **What to save** when the link can mean several things, such as a page or its site,
    and **How to save it**. One way is marked **Recommended**. Each way tells its strong and weak
-   sides and what it will take. **Details** shows how the link was recognized.
+   sides and what it will take. **Details** shows how the link was recognized. Above them, since 0.5,
+   **Template** fills in a schedule and other settings at once, such as a Telegram channel every day; you see
+   which. Your own ones are there too: see
+   [Projects of one kind](automation-and-agents.md#projects-of-one-kind).
 3. Check the limits, the title and the description. **All settings of the strategy** has the
    rest; the names there are those of the
    [strategy reference](../reference/strategies.md).

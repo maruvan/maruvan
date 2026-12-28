@@ -209,5 +209,13 @@
   "The answers of the API are kept in WARC": "Die Antworten der API bleiben in WARC erhalten",
   "Needs the external program ydiskarc": "Braucht das externe Programm ydiskarc",
   "A link to a folder inside a public folder is not supported": "Ein Link zu einem Ordner innerhalb eines öffentlichen Ordners wird nicht unterstützt",
-  "the public API does not describe this link: the resource may be deleted, closed, or the owner forbade downloads": "die öffentliche API beschreibt diesen Link nicht: Vielleicht wurde die Ressource gelöscht oder geschlossen, oder der Besitzer hat das Herunterladen verboten"
+  "the public API does not describe this link: the resource may be deleted, closed, or the owner forbade downloads": "die öffentliche API beschreibt diesen Link nicht: Vielleicht wurde die Ressource gelöscht oder geschlossen, oder der Besitzer hat das Herunterladen verboten",
+  "Folder with files every day": "Ordner mit Dateien täglich",
+  "Saves only the new and changed files of a cloud folder, an FTP server or a bucket once a day. Such captures need the ones before them.": "Speichert einmal am Tag nur die neuen und geänderten Dateien eines Cloud-Ordners, eines FTP-Servers oder eines Buckets. Solche Snapshots brauchen die vorherigen.",
+  "One page every day": "Eine einzelne Seite täglich",
+  "Saves one page once a day and tells you when at least 5% of its words changed, or when the page is gone.": "Speichert einmal am Tag eine Seite und meldet, wenn sich mindestens 5% ihrer Wörter geändert haben oder die Seite verschwunden ist.",
+  "Website or wiki every week": "Website oder Wiki wöchentlich",
+  "Saves only what is new or changed once a week. Such captures need the ones before them.": "Speichert einmal pro Woche nur, was neu oder geändert ist. Solche Snapshots brauchen die vorherigen.",
+  "Telegram channel every day": "Telegram-Kanal täglich",
+  "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Speichert den Kanal einmal am Tag. Jeder Snapshot ist vollständig, deshalb werden auch bearbeitete und gelöschte Nachrichten gefunden."
 }

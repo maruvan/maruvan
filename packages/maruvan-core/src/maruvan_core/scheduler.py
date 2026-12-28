@@ -13,7 +13,8 @@ result is that of ``maruvan run``.
 * After ``full_after`` incremental captures in a row the next one is full.
 
 A project that came with a package from elsewhere (``maruvan import``) has its schedule paused,
-because nobody here asked for its runs: ``maruvan schedule resume`` starts it. The pause is a
+because nobody here asked for its runs: ``maruvan schedule resume`` starts it. So does one that an
+agent wrote (``create_project`` of the MCP server), until the user says yes to it. The pause is a
 file in the folder of the project, so it holds without the catalog too.
 """
 
@@ -333,6 +334,18 @@ def change_schedule(
 
 def is_paused(folder: Path) -> bool:
     return (folder / PAUSE_FILE).exists()
+
+
+def paused_by(folder: Path) -> str | None:
+    """Who paused the schedule of a project: ``user``, ``import`` or ``agent``; None when it is
+    not paused."""
+    try:
+        state = json.loads((folder / PAUSE_FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return "user"
+    return str(state.get("why") or "user") if isinstance(state, dict) else "user"
 
 
 def pause(folder: Path, why: str = "user") -> None:

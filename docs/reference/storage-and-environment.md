@@ -50,6 +50,9 @@ The interface writes `language` and `theme` itself when you choose them there. A
 unknown setting, a relative path or broken YAML stops the command with exit code 2, so a typo
 never sends captures to another folder. The file holds no secrets.
 
+The folder `templates` beside the settings file has your own [templates of projects](project-file.md#templates)
+(since 0.5).
+
 ### Moving the storage
 
 [`maruvan storage move DIR`](cli.md#maruvan-storage-move) moves the storage to another
