@@ -184,6 +184,7 @@ def _read_manifest(manifest: Path, report: VerifyReport) -> Iterator[tuple[str, 
     """The lines of a manifest one by one: a capture may have millions of files."""
     try:
         with manifest.open(encoding="utf-8") as lines:
+            # a line ends with LF, CR or CRLF; str.splitlines knows more ends
             for number, line in enumerate(lines, 1):
                 if line.strip():
                     yield from _read_line(manifest, number, line, report)
@@ -200,7 +201,7 @@ def _read_line(
             VerifyProblem("format", f"{manifest.name} line {number} is not 'SHA256  PATH'")
         )
         return
-    raw = parts[1].strip()
+    raw = parts[1].rstrip("\n")  # a space at the end belongs to the name
     relpath = _decode_path(raw)
     # bagit-python (1.8) does not encode "%": accept its literal paths too.
     bag = manifest.parent

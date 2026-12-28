@@ -15,7 +15,7 @@ from typing import Any, ClassVar
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 
-from ..file_http import safe_filename
+from ..file_http import safe_filename, shown_name
 from .services import is_sidecar_name, service_of
 from .storage import FILES, TakeoutState, iter_entities, read_sidecar, sidecar_titles
 
@@ -118,7 +118,8 @@ def _sidecar_rows(
         folder = folders.get(folder, folder.removeprefix("data/files").strip("/"))
         meta = read_sidecar(capture.sound(local)) if is_sidecar_name(name) else None
         path = sidecars.get((folder, meta.title)) if meta is not None else None
-        fits = path is not None and safe_filename(posixpath.basename(path)) == name
+        title = posixpath.basename(path) if path is not None else None
+        fits = title is not None and name in (safe_filename(title), shown_name(title))
         row = {"part": "", "path": path or posixpath.join(folder, name), "file": file}
         found.append((fits, row))
     yield from (row for _, row in sorted(found, key=lambda item: item[0]))

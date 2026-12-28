@@ -17,6 +17,7 @@ from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.warcindex import SAVED_FILES, WarcIndex, WarcRecord
 
+from ..file_http import shown_name
 from ..saved_files import SavedFiles
 from .client import FtpTarget
 from .entities import file_entity, folder_entity
@@ -124,7 +125,10 @@ class _Walk:
             encoding=self.encoding,
             listed=listed,
             body=self.files.body(
-                record, local_name(rel, self.encoding), mime=guess_mime(path, self.encoding)
+                record,
+                local_name(rel, self.encoding),
+                local_name(rel, self.encoding, shown_name),
+                mime=guess_mime(path, self.encoding),
             ),
         )
 

@@ -41,6 +41,9 @@ TAG_FILES = (
 )
 TAG_MANIFEST = "tagmanifest-sha256.txt"
 """The last file of a package: a folder that has it is complete."""
+NAMES_CHECKED = "names_checked"
+"""In ``maruvan-resume.json``: the capture has no file with a name that its manifest cannot hold.
+Those that Maruvan up to 0.4 began do not say so."""
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,7 @@ class PackageWriter:
         self._shared: dict[str, str] = {}
         """The files that share it, with the SHA-256 that they had then."""
         self.shared_files = self.shared_bytes = 0
+        self._any_names = False
 
     @classmethod
     def reopen(cls, partial_dir: Path) -> PackageWriter:
@@ -120,6 +124,8 @@ class PackageWriter:
         writer._roles = _read_registered(writer.tmp / REGISTERED_FILE)
         writer._formats = []
         writer._begin()
+        # the names that an earlier version chose are in its state and its entities already
+        writer._any_names = not writer.read_resume_state().get(NAMES_CHECKED)
         return writer
 
     def write_resume_state(self, state: dict[str, Any]) -> None:
@@ -135,7 +141,11 @@ class PackageWriter:
         return read_resume_state(self.root)
 
     def path(self, relpath: str) -> Path:
-        """Absolute path for ``data/<relpath>``; parent directories are created."""
+        """Absolute path for ``data/<relpath>``; parent directories are created.
+
+        Refuses a name that a manifest cannot hold (:func:`fits_manifest`): the package would
+        fail its own check (FR-STO-05)."""
+        self._check_name(relpath)
         target = (self.data / relpath).resolve()
         if not target.is_relative_to(self.data.resolve()):
             raise ValueError(f"path escapes the package: {relpath}")
@@ -160,6 +170,7 @@ class PackageWriter:
         A strategy that has written the whole file and knows its ``sha256`` gives it here: the
         file gives its space back at once when an earlier capture has the same (FR-STO-07)."""
         path = _posix(relpath)
+        self._check_name(path)
         if sha256 is not None:
             self._shared.pop(path, None)  # it may have been written once more
             self._share(path, sha256, only_clone=True)
@@ -169,6 +180,32 @@ class PackageWriter:
         self._roles[path] = entry
         with (self.tmp / REGISTERED_FILE).open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"path": path, **asdict(entry)}, ensure_ascii=False) + "\n")
+
+    def _check_name(self, relpath: str) -> None:
+        if not self._any_names and not fits_manifest(relpath):
+            raise ValueError(
+                f"the manifest of a package cannot hold the name {relpath!r}: replace its line "
+                "breaks and strip the white space at its end"
+            )
+
+    def settle_names(self) -> list[tuple[str, str]]:
+        """Rename the files that no manifest can hold (:func:`fitted`): an external tool names
+        its files itself. Returns the old and the new paths under ``data/``."""
+        if self._any_names:
+            return []
+        found = [
+            (Path(folder) / name).relative_to(self.data).as_posix()
+            for folder, _, names in os.walk(self.data)
+            for name in names
+        ]
+        renamed = []
+        for old in sorted(path for path in found if not fits_manifest(path)):
+            new = fitted(old)
+            while os.path.lexists(self.data / new):
+                new += "_"
+            os.replace(self.data / old, self.path(new))
+            renamed.append((old, new))
+        return renamed
 
     def in_earlier(self, sha256: str, size: int) -> bool:
         """Whether an earlier capture of the project has a file with this content."""
@@ -248,6 +285,7 @@ class PackageWriter:
         for file in sorted(p for p in self.data.rglob("*") if p.is_file()):
             rel = "data/" + file.relative_to(self.data).as_posix()
             inner = rel[len("data/") :]
+            self._check_name(inner)
             if skip_companions and inner not in self._roles and is_companion(file):
                 continue
             entry = self._roles.get(inner) or _Registration(_default_role(file.name))
@@ -414,6 +452,30 @@ def make_read_only(root: Path) -> None:
 def encode_manifest_path(path: str) -> str:
     """BagIt 1.0 (RFC 8493, section 2.1.3): ``%``, CR and LF in manifest paths are encoded."""
     return path.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def fits_manifest(path: str) -> bool:
+    """Whether everybody who reads a manifest finds this path in it.
+
+    BagIt encodes CR and LF only, but bagit-python, and Maruvan up to 0.4, also end a line at
+    the other line breaks of Unicode, such as U+0085 and U+2028, and strip the white space at its
+    end."""
+    line = encode_manifest_path(path)
+    return line == line.rstrip() and len(line.splitlines()) <= 1
+
+
+def fitted(path: str) -> str:
+    """A path like ``path`` that a manifest can hold. A name that has to change begins with a
+    checksum of the old one, so two names never become one, and it is the same every time."""
+    if fits_manifest(path):
+        return path
+    names = path.split("/")
+    fit = ["_".join(name.splitlines()) for name in names]
+    fit[-1] = fit[-1].rstrip()
+    return "/".join(
+        new if new == old else f"{hashlib.sha256(old.encode()).hexdigest()[:8]}-{new}"
+        for old, new in zip(names, fit, strict=True)
+    )
 
 
 def sha256_file(path: Path) -> str:

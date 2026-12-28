@@ -16,6 +16,7 @@ import json
 import posixpath
 import sqlite3
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -41,7 +42,7 @@ from maruvan_core.plugin_api import (
 )
 from maruvan_core.warc import mask_headers
 
-from ..file_http import filename_from, mime_of, safe_filename
+from ..file_http import mime_of, safe_filename, shown_name_from
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
 from ..listed import MAX_LOST, NOTES_UNREAD, PARTLY_READ, area, present, same
@@ -821,7 +822,7 @@ class ShareCrawl:
     def _save(self, item: Item, url: str, captured: Captured) -> None:
         size = captured.size
         # a share of one file has no name in its WebDAV path: the server sends it
-        name = posixpath.basename(item.path) or filename_from(
+        name = posixpath.basename(item.path) or shown_name_from(
             captured.url, captured.header("content-disposition")
         )
         computed = _digests(captured.body_path)
@@ -1017,9 +1018,9 @@ class ShareCrawl:
         return output
 
 
-def local_name(rel: str) -> str:
+def local_name(rel: str, safe: Callable[[str], str] = safe_filename) -> str:
     """``files/<path relative to the start folder>`` with safe names, before it is numbered."""
-    return "files/" + "/".join([safe_filename(s) for s in rel.split("/") if s] or ["download"])
+    return "files/" + "/".join([safe(s) for s in rel.split("/") if s] or ["download"])
 
 
 def _digests(path: Path) -> dict[str, str]:

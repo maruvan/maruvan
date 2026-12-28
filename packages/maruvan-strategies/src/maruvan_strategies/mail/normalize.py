@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 
+from ..file_http import safe_filename, shown_name
 from .message import ParsedMessage
 from .storage import (
     FOLDERS,
@@ -99,7 +100,12 @@ class _Mail:
         self.state.finish(row["source"], **message_values(parsed, row, attachments))
 
     def _attachments(self, parsed: ParsedMessage, local: str, message: str) -> Iterator[Row]:
-        for item, path, entry in attachments_of(parsed, local):
+        found = attachments_of(parsed, local)
+        if any(safe_filename(one.name) != shown_name(one.name) for one in parsed.attachments):
+            # up to 0.4 a file could have such a name in the package too
+            older = list(attachments_of(parsed, local, shown_name))
+            found = iter(older) if all(path in self.files for _, path, _ in older) else found
+        for item, path, entry in found:
             if path in self.files and self.capture.file_info(path)["sha256"] == entry["sha256"]:
                 native = attachment_id(message, item.name)
                 entry.update(local=path, entity_id=self._id("file", native))

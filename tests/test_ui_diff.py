@@ -23,6 +23,7 @@ from maruvan_core.package import delete_tree
 from test_compare import damage, message, photo
 from test_compare_sources import EXPECTED, cms, diff, feed, files, lists, website
 from test_serve import ask, wait_for
+from test_trash import cli
 from test_ui_browser import AXE, axe, chromium, frame_with  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
@@ -264,22 +265,60 @@ def test_a_project_with_one_capture(show: Show, past: Past) -> None:
     expect(screen.get_by_text("first capture")).to_be_visible()
 
 
+def three_captures(past: Past) -> list[str]:
+    """The first and the last differ in 40 pages, more than the list shows at once."""
+    return [
+        past.capture([page(f"p{n:02}", "one") for n in range(40)], areas=[]),
+        past.capture([page("p00", "two")], areas=[]),
+        past.capture([page(f"p{n:02}", "three") for n in range(40)], areas=[]),
+    ]
+
+
+def all_40(screen: Any) -> None:
+    """Every page is in the list once, and nothing is wrong."""
+    from playwright.sync_api import expect
+
+    expect(screen.locator(".results > li")).to_have_count(40)
+    assert sorted(title for _, title in rows(screen)) == [f"p{n:02}" for n in range(40)]
+    expect(screen.get_by_role("button", name=re.compile("Show more"))).to_have_count(0)
+    expect(screen.get_by_role("alert")).to_have_count(0)
+
+
 def test_a_capture_that_was_deleted_between_two_pages(show: Show, past: Past) -> None:
     from playwright.sync_api import expect
 
-    first = past.capture([page(f"p{n:02}", "one") for n in range(40)], areas=[])
-    second = past.capture([page("p00", "two")], areas=[])
-    third = past.capture([page(f"p{n:02}", "three") for n in range(40)], areas=[])
+    first, second, third = three_captures(past)
     screen = show(past.storage, **{"from": first, "to": third})
+    # without events nothing but the refusal says that the list is old
+    screen.route("**/api/v1/events", lambda route: None)
+    screen.reload()
     expect(screen.locator(".results > li")).to_have_count(30)
     delete_tree(past.folder(second))
     asked: list[int] = []
     screen.on("response", lambda one: asked.append(one.status) if "/diff/" in one.url else None)
     screen.get_by_role("button", name=re.compile("Show more")).click()
     # refused once; then the list is read again and goes on
-    expect(screen.locator(".results > li")).to_have_count(40)
-    expect(screen.get_by_role("alert")).to_have_count(0)
+    all_40(screen)
     assert asked == [409, 200, 200]
+
+
+def test_fr_ui_05_a_change_while_the_next_page_is_on_its_way(show: Show, past: Past) -> None:
+    """The event has the list read again, and the page that was asked for comes after it."""
+    from playwright.sync_api import expect
+
+    first, second, third = three_captures(past)
+    screen = show(past.storage, **{"from": first, "to": third})
+    expect(screen.locator(".results > li")).to_have_count(30)
+    held: list[Any] = []
+    screen.route("**/diff/*cursor=*", lambda route: held.append(route), times=1)
+    more = screen.get_by_role("button", name=re.compile("Show more"))
+    while not held:  # an event of the start may have the list read, and a click then does nothing
+        more.dispatch_event("click")
+        screen.wait_for_timeout(50)
+    with screen.expect_response(lambda one: "/diff/" in one.url and "cursor=" not in one.url):
+        assert cli("captures", "delete", second, storage=past.storage).exit_code == 0
+    held[0].continue_()
+    all_40(screen)
 
 
 @pytest.mark.skipif(not AXE.is_file(), reason="needs the npm packages of ui/")
