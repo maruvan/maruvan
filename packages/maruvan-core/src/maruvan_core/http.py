@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import hashlib
 import io
@@ -14,7 +15,7 @@ import ssl
 import tempfile
 import time
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.cookiejar import CookieJar, DefaultCookiePolicy, LWPCookieJar
 from pathlib import Path
@@ -647,6 +648,8 @@ class HttpSession:
                 if self.disk_guard is not None:
                     await self.disk_guard.wait()  # a large file pauses on a low disk
         except httpx.TransportError as exc:
+            if certificate_required(exc):  # asking for the rest gives the same
+                raise transport_failure(str(response.request.url), exc) from exc
             return describe_error(exc)
         return None
 
@@ -699,11 +702,15 @@ class HttpSession:
             attempt += 1
             self.requests += 1
             try:
-                response = await self._client.send(request, stream=stream)
+                with _tls_errors(request):
+                    response = await self._client.send(request, stream=stream)
+                if stream:
+                    response.stream = _TlsErrorStream(response)
                 self.cookies.extract_cookies(response)
             except httpx.TransportError as exc:
-                # a certificate that fails the check fails again: no point in waiting
-                if attempt > max_retries or untrusted_certificate(exc):
+                # a certificate that fails the check, or is not there, fails again: no
+                # point in waiting
+                if attempt > max_retries or untrusted_certificate(exc) or certificate_required(exc):
                     raise transport_failure(str(request.url), exc) from exc
                 await self._pause(
                     self.backoff * 2 ** (attempt - 1),
@@ -1001,6 +1008,37 @@ def _warc_date() -> str:
     return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+@contextlib.contextmanager
+def _tls_errors(request: httpx.Request) -> Iterator[None]:
+    """Give a TLS failure after the handshake as an ``httpx.ReadError``.
+
+    In TLS 1.3 a server checks the client after the client ended its handshake, so its alert
+    comes with the answer. httpcore 1.0 maps ``ssl.SSLError`` in the handshake only: later it
+    would pass every ``except httpx.TransportError``.
+    """
+    try:
+        yield
+    except ssl.SSLError as exc:
+        raise httpx.ReadError(str(exc), request=request) from exc
+
+
+class _TlsErrorStream(httpx.AsyncByteStream):
+    """The body of an open response, with :func:`_tls_errors` while it is read."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        assert isinstance(response.stream, httpx.AsyncByteStream)
+        self._inner = response.stream
+        self._request = response.request
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        with _tls_errors(self._request):
+            async for chunk in self._inner:
+                yield chunk
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
 class _FixedAddresses(httpcore.AsyncNetworkBackend):
     """Connects to a fixed address for some hosts (FR-NET-12).
 
@@ -1161,10 +1199,17 @@ def transport_failure(url: str, exc: httpx.TransportError) -> MaruvanError:
     """The error of a request that failed after its retries.
 
     No connection at all (DNS, refused, unreachable network, TLS handshake) means the
-    server cannot be reached: :class:`Unreachable`, exit code 8. A timeout or a connection
-    that broke during the exchange stays a temporary network error (FR-JOB-07).
+    server cannot be reached: :class:`Unreachable`, exit code 8. A server that wants a client
+    certificate wants a login: :class:`AccessDenied`, exit code 4 (FR-AUTH-10). A timeout or a
+    connection that broke during the exchange stays a temporary network error (FR-JOB-07).
     """
     shown = mask_url(url)  # messages reach events and logs (FR-REC-02)
+    if certificate_required(exc):
+        return AccessDenied(
+            f"the server of {shown} requires a TLS client certificate and got none: add yours "
+            "with `maruvan auth add client_cert --label NAME --cert FILE --key FILE --host "
+            f"{httpx.URL(url).host}` and list client_cert:NAME in credentials of the project"
+        )
     if isinstance(exc, httpx.ConnectError):
         problem = certificate_problem(exc)
         hint = certificate_hint(problem) if problem else ""
@@ -1197,6 +1242,20 @@ def certificate_problem(exc: BaseException) -> str | None:
 def untrusted_certificate(exc: BaseException) -> bool:
     """The request failed because the server certificate did not verify."""
     return certificate_problem(exc) is not None
+
+
+def certificate_required(exc: BaseException) -> bool:
+    """The server wants a client certificate and got none (the alert of TLS 1.3).
+
+    TLS 1.2 has no alert of its own for this: its servers answer with a failed handshake,
+    which may have other reasons.
+    """
+    current: BaseException | None = exc
+    while current is not None:
+        if isinstance(current, ssl.SSLError) and "ALERT_CERTIFICATE_REQUIRED" in str(current):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def connection_broke(exc: BaseException) -> bool:
