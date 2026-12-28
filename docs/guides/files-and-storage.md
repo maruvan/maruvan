@@ -139,7 +139,8 @@ strategy:
 - `retries` (default 3): reconnects after a dropped connection.
 
 An interrupted capture continues where it stopped; a file continues with `REST` where the
-server supports it.
+server supports it. So does a capture whose server stopped answering (exit code 1) or went
+away (exit code 8), also when it is still away the next time: run the same command later.
 
 Only anonymous login is supported. FTP accounts, FTPS and SFTP are not built yet.
 

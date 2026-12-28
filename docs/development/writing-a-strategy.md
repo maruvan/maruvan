@@ -454,7 +454,8 @@ set `nothing_saved` of the `Blocked` error.
 
 `ctx.http` repeats a request whose answer breaks off, also in its body, and then raises
 `ConnectionLost` or `Unreachable`, never an error of httpx. The runner keeps the `.partial`
-capture on them too, unless a new capture got no answer at all. Do not take `ConnectionLost`
+capture on them too, unless a new capture got no answer at all. A strategy that speaks another
+protocol raises them itself and sets their `nothing_saved`, as `storage.ftp` does. Do not take `ConnectionLost`
 for a wrong address or a wrong option. When one item of many never comes whole, leave it out
 and go on, or it stops every run at the same place.
 

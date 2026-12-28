@@ -30,7 +30,13 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, MaruvanError, Unavailable, Unreachable, UsageError
+from maruvan_core.errors import (
+    AccessDenied,
+    ConnectionLost,
+    Unavailable,
+    Unreachable,
+    UsageError,
+)
 from maruvan_core.http import DEFAULT_TIMEOUTS
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter, sha256_file
@@ -63,6 +69,8 @@ RECONNECT_DELAY = 1.0
 """Seconds before the first reconnect; doubles with each failed attempt, at most 30."""
 NETWORK_ERRORS = (OSError, EOFError, ftplib.error_temp, ftplib.error_reply, ftplib.error_proto)
 """Failures after which the strategy reconnects: drops, timeouts, 4xx replies."""
+HUNG_UP = (TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError)
+"""The ``OSError`` classes of a server that was there and stopped answering."""
 _REST_UNSUPPORTED = ("500", "501", "502", "504")
 SKIPPED_LOG_HEADER = ("path", "url", "reason")
 
@@ -460,9 +468,6 @@ class StorageFtp:
         session = FtpSession(ctx, opts, FtpTarget.from_url(candidate.canonical_url, opts.encoding))
         try:
             await session.open()
-        except NETWORK_ERRORS as exc:
-            raise connect_failure(session.target, exc) from exc
-        try:
             kind = await session.probe(session.target.path)
             if kind == "file":
                 size = await session.call(lambda: session.client.size(session.target.path))
@@ -472,6 +477,8 @@ class StorageFtp:
                     "warnings": [],
                 }
             listing = await session.list_folder(session.target.path)
+        except NETWORK_ERRORS as exc:
+            raise connect_failure(session.target, exc) from exc
         finally:
             await session.close()
         files = [e for e in listing.entries if e.kind == "file"]
@@ -693,17 +700,14 @@ class FtpCrawl:
         self.tally[(kind, to)] += 1
 
     async def run(self) -> RunOutput:
+        kind: str | None = None
         try:
             await self.session.open()
+            if self.state.meta("start") is None:
+                kind = await self.session.probe(self.target.path)
         except NETWORK_ERRORS as exc:
-            if self.state.meta("start") is not None:
-                # keep the partial capture: the next run continues it (FR-JOB-06)
-                raise ConnectionError(
-                    f"cannot connect to {self.target.host}: {describe(exc)}"
-                ) from exc
             raise connect_failure(self.target, exc) from exc
-        if self.state.meta("start") is None:
-            kind = await self.session.probe(self.target.path)
+        if kind is not None:
             start = self.target.path
             if kind == "folder":
                 self.state.add(start, "", "dir", 0, None)
@@ -781,10 +785,7 @@ class FtpCrawl:
                 return
             except NETWORK_ERRORS as exc:
                 if attempt > self.opts.retries:
-                    # keep the partial capture: the next run continues it (FR-JOB-06)
-                    raise ConnectionError(
-                        f"cannot reconnect to {self.target.host}: {describe(exc)}"
-                    ) from exc
+                    raise connect_failure(self.target, exc, nothing_saved=False) from exc
 
     async def _list(self, folder: Item) -> None:
         url = self._folder_url(folder.path)
@@ -1138,14 +1139,23 @@ def first_line(text: str | None) -> str:
     return lines[0] if lines else ""
 
 
-def connect_failure(target: FtpTarget, exc: BaseException) -> MaruvanError:
-    """The error of a first connection that failed, before anything was saved."""
+def connect_failure(
+    target: FtpTarget, exc: BaseException, *, nothing_saved: bool = True
+) -> ConnectionLost | Unreachable:
+    """The error of a server that cannot be reached or does not answer (FR-JOB-07).
+
+    The runner keeps the partial capture on both, so the next run continues it (FR-JOB-06).
+    ``nothing_saved``: this run got nothing yet, so only what an earlier one began is kept.
+    """
     where = target.url("/")
-    if isinstance(exc, OSError) and not isinstance(exc, TimeoutError):
+    error: ConnectionLost | Unreachable
+    if isinstance(exc, OSError) and not isinstance(exc, HUNG_UP):
         # DNS, refused, unreachable network: the server cannot be reached (exit code 8)
-        return Unreachable(f"cannot connect to {where}: {describe(exc)}")
-    # a timeout or a server that hangs up stays a temporary network error (FR-JOB-07)
-    return MaruvanError(f"network error for {where}: {describe(exc)}")
+        error = Unreachable(f"cannot connect to {where}: {describe(exc)}")
+    else:
+        error = ConnectionLost(f"network error for {where}: {describe(exc)}")
+    error.nothing_saved = nothing_saved
+    return error
 
 
 def describe(exc: BaseException) -> str:
