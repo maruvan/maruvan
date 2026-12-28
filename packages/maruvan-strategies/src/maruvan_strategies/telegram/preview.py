@@ -630,7 +630,7 @@ class PreviewCapture:
                     else:
                         relpath = _media_path(message["id"], n, item["type"], captured)
                         sha256, size = store_body(captured, package.path(relpath))
-                        package.register(relpath, "file", captured.mime or None)
+                        package.register(relpath, "file", captured.mime or None, sha256=sha256)
                         row.update(
                             state="truncated" if captured.truncated else "saved",
                             path=f"data/{relpath}",

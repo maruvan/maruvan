@@ -615,8 +615,9 @@ class MailImport:
                 sink = _Sink(out)
                 while chunk := stream.read(CHUNK):
                     sink.write(chunk)
-            self.package.register(copy, "raw", _source_mime(source))
-            self.state.update_source(source.rel, sha256=sink.digest.hexdigest(), copy=copy)
+            digest = sink.digest.hexdigest()
+            self.package.register(copy, "raw", _source_mime(source), sha256=digest)
+            self.state.update_source(source.rel, sha256=digest, copy=copy)
         else:
             self.state.update_source(source.rel, sha256=sha256_file(source.path))
 

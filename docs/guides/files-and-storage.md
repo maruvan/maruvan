@@ -42,7 +42,7 @@ files) share two options:
 
 | `payload_policy` | File body |
 |---|---|
-| `auto` (default) | In `data/files/` and in WARC up to `payload_threshold` (default 100 MB); larger files only in `data/files/` |
+| `auto` (default) | In `data/files/` and in WARC up to `payload_threshold` (default 100 MB); larger files only in `data/files/`. Since 0.5 a file that an earlier capture of the project has too is [only in `data/files/`](../reference/storage-and-environment.md#files-that-captures-share) as well |
 | `both` | In `data/files/` and in WARC |
 | `files-only` | Only in `data/files/`; WARC keeps the request and a `metadata` record with the response headers, the size, the sha256 and where the file is stored |
 | `warc-only` | Only in WARC |

@@ -16,6 +16,7 @@ import hashlib
 import os
 import shutil
 import socket
+import sqlite3
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -42,10 +43,12 @@ from .location import (
     same,
     write_json,
 )
-from .package import fsync_dir, sha256_file
+from .package import fsync_dir, fsync_file, sha256_file
 from .settings import set_storage_setting
+from .sharing import SharedFiles, can_share
 from .storage import configured_storage_root, lock_holder, pid_alive
 from .trash import folder_size, remove_tree
+from .verify import PAYLOAD_MANIFEST, payload_checksums
 
 PART = ".maruvan-part"
 """Ends the name of a file that is being copied."""
@@ -219,18 +222,27 @@ def _copy(plan: MovePlan, old: Path, events: Emitter) -> None:
     source, target = plan.source, plan.target
     space = disk_space(target)
     there = folder_size(target)[0] if plan.continues else 0
-    if space.free + there < plan.bytes:
+    needed = plan.bytes
+    if space.free + there < needed and can_share(space.path):
+        with contextlib.suppress(sqlite3.Error):  # no room for a temporary file
+            needed -= _repeated(source)
+    if space.free + there < needed:
         raise MaruvanError(
             f"the disk of {target} has {gigabytes(space.free)} free, the storage needs "
-            f"{gigabytes(plan.bytes)}: free some space or choose another disk"
+            f"{gigabytes(needed)}: free some space or choose another disk"
         )
+    shared = SharedFiles()  # FR-STO-07: what several captures have is one file there too
+    package, listed = source, dict[str, str]()
     current = target
     done = size = 0
     try:
         target.mkdir(parents=True, exist_ok=True)
         write_json(target / MOVING, _record("target", old, target))
         for folder, folders, names in os.walk(source, onerror=_raise):
+            folders.sort()  # the captures of a project from the first one on
             here = target / Path(folder).relative_to(source)
+            if PAYLOAD_MANIFEST in names:
+                package, listed = Path(folder), dict(payload_checksums(Path(folder)))
             if here == target:
                 # the root may be the root of a disk, with files of the system
                 folders[:] = [name for name in folders if not of_the_system(name)]
@@ -245,7 +257,13 @@ def _copy(plan: MovePlan, old: Path, events: Emitter) -> None:
                     _remove(here / name)
             for name in sorted([*links, *names]):
                 current = Path(folder) / name
-                size += _copy_file(current, here / name)
+                sha256 = None
+                if current.is_relative_to(package):
+                    sha256 = listed.get(current.relative_to(package).as_posix())
+                size += _copy_file(current, here / name, shared, sha256)
+                if sha256 is not None:
+                    with contextlib.suppress(sqlite3.Error):
+                        shared.add(here, name, sha256)
                 done += 1
                 events.progress(
                     "move",
@@ -264,8 +282,30 @@ def _copy(plan: MovePlan, old: Path, events: Emitter) -> None:
         ) from None
 
 
-def _copy_file(source: Path, target: Path) -> int:
-    """Copy one file and check the copy; returns its size."""
+def _repeated(source: Path) -> int:
+    """The bytes of the files that another package of the storage has too."""
+    seen, found = SharedFiles(), 0
+    for folder, folders, names in os.walk(source):
+        if PAYLOAD_MANIFEST not in names:
+            continue
+        folders.clear()  # a package has no other one in it
+        for path, sha256 in payload_checksums(Path(folder)):
+            try:
+                size = (Path(folder) / path).stat().st_size
+            except OSError:
+                continue  # a damaged package moves as it is
+            if seen.find(sha256, size) is None:
+                seen.add(Path(folder), path, sha256)
+            else:
+                found += size
+    return found
+
+
+def _copy_file(
+    source: Path, target: Path, shared: SharedFiles | None = None, sha256: str | None = None
+) -> int:
+    """Copy one file and check the copy; returns its size. A file with the ``sha256`` of one
+    that is there already shares its space."""
     if source.is_symlink():
         if target.is_symlink():
             target.unlink()
@@ -280,6 +320,10 @@ def _copy_file(source: Path, target: Path) -> int:
             return info.st_size  # it got its name after it was checked
         _remove(target)
     part = target.with_name(target.name + PART)
+    if shared is not None and sha256 is not None and shared.make(source, part, sha256):
+        fsync_file(part)
+        os.replace(part, target)
+        return info.st_size
     digest = hashlib.sha256()
     with source.open("rb") as reader, part.open("wb") as writer:
         while chunk := reader.read(_CHUNK):

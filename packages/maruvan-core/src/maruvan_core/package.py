@@ -14,9 +14,12 @@ import stat
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import __version__
+
+if TYPE_CHECKING:
+    from .sharing import SharedFiles
 
 RESUME_FILE = "maruvan-resume.json"
 TMP_DIR = ".tmp"
@@ -26,6 +29,8 @@ UNFINISHED = (".partial", ".abandoned")
 manifest is written before the folder gets its final name."""
 REGISTERED_FILE = "registered.jsonl"
 """In ``.tmp/``: what the strategy said about the files it saved, for a resumed capture."""
+SPARE_FILE = "spare"
+"""In ``.tmp/``: a file that is being made in the place of another one (FR-STO-07)."""
 TAG_FILES = (
     "bagit.txt",
     "bag-info.txt",
@@ -95,6 +100,15 @@ class PackageWriter:
         self.tmp.mkdir(exist_ok=True)
         self._roles: dict[str, _Registration] = {}
         self._formats: list[tuple[str, str]] = []
+        self._begin()
+
+    def _begin(self) -> None:
+        self.earlier: SharedFiles | None = None
+        """The files of the captures before this one, which give their space to the same files
+        here (FR-STO-07); the runner sets it."""
+        self._shared: dict[str, str] = {}
+        """The files that share it, with the SHA-256 that they had then."""
+        self.shared_files = self.shared_bytes = 0
         self._any_names = False
 
     @classmethod
@@ -109,6 +123,7 @@ class PackageWriter:
         writer.tmp.mkdir(exist_ok=True)
         writer._roles = _read_registered(writer.tmp / REGISTERED_FILE)
         writer._formats = []
+        writer._begin()
         # the names that an earlier version chose are in its state and its entities already
         writer._any_names = not writer.read_resume_state().get(NAMES_CHECKED)
         return writer
@@ -147,11 +162,18 @@ class PackageWriter:
         *,
         schema: str | None = None,
         extra_schema: str | None = None,
+        sha256: str | None = None,
     ) -> None:
         """What the file ``data/<relpath>`` is. A resumed capture knows it too: the strategy
-        does not save the files again (FR-JOB-06)."""
+        does not save the files again (FR-JOB-06).
+
+        A strategy that has written the whole file and knows its ``sha256`` gives it here: the
+        file gives its space back at once when an earlier capture has the same (FR-STO-07)."""
         path = _posix(relpath)
         self._check_name(path)
+        if sha256 is not None:
+            self._shared.pop(path, None)  # it may have been written once more
+            self._share(path, sha256, only_clone=True)
         entry = _Registration(role, mime, schema, extra_schema)
         if self._roles.get(path) == entry:
             return
@@ -184,6 +206,22 @@ class PackageWriter:
             os.replace(self.data / old, self.path(new))
             renamed.append((old, new))
         return renamed
+
+    def in_earlier(self, sha256: str, size: int) -> bool:
+        """Whether an earlier capture of the project has a file with this content."""
+        return self.earlier is not None and self.earlier.find(sha256, size) is not None
+
+    def _share(self, path: str, sha256: str, *, only_clone: bool = False) -> bool:
+        if self._shared.get(path) == sha256:
+            return True
+        if self.earlier is None:
+            return False
+        if not self.earlier.share(
+            self.data / path, sha256, self.tmp / SPARE_FILE, only_clone=only_clone
+        ):
+            return False
+        self._shared[path] = sha256
+        return True
 
     def set_formats(self, formats: Iterable[tuple[str, str]]) -> None:
         """``(pattern, schema)`` pairs: the schema of files under ``data/`` that match the
@@ -252,12 +290,16 @@ class PackageWriter:
                 continue
             entry = self._roles.get(inner) or _Registration(_default_role(file.name))
             schema = entry.schema or self._format_of(inner)
+            size, digest = file.stat().st_size, sha256_file(file)
+            if self._share(inner, digest):
+                self.shared_files += 1
+                self.shared_bytes += size
             result.append(
                 Artifact(
                     rel,
                     entry.role,
-                    file.stat().st_size,
-                    sha256_file(file),
+                    size,
+                    digest,
                     entry.mime,
                     schema,
                     entry.extra_schema,

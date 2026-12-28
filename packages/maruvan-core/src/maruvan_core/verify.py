@@ -122,10 +122,14 @@ def listed_checksums(package: Path) -> dict[str, str]:
     return found
 
 
+def payload_checksums(package: Path) -> Iterator[tuple[str, str]]:
+    """The path and the sha256 of every payload file; nothing when they cannot be read."""
+    return _read_manifest(package / PAYLOAD_MANIFEST, VerifyReport(package))
+
+
 def payload_paths(package: Path) -> set[str]:
     """The paths of the payload manifest; empty when it cannot be read."""
-    report = VerifyReport(package)
-    return {path for path, _ in _read_manifest(package / PAYLOAD_MANIFEST, report)}
+    return {path for path, _ in payload_checksums(package)}
 
 
 def capture_targets(
@@ -177,33 +181,38 @@ def all_captures(storage: Storage) -> Iterator[Path]:
 
 
 def _read_manifest(manifest: Path, report: VerifyReport) -> Iterator[tuple[str, str]]:
+    """The lines of a manifest one by one: a capture may have millions of files."""
     try:
-        text = manifest.read_text(encoding="utf-8")
+        with manifest.open(encoding="utf-8") as lines:
+            # a line ends with LF, CR or CRLF; str.splitlines knows more ends
+            for number, line in enumerate(lines, 1):
+                if line.strip():
+                    yield from _read_line(manifest, number, line, report)
     except (OSError, UnicodeDecodeError) as exc:
         report.problems.append(VerifyProblem("format", f"cannot read {manifest.name}: {exc}"))
+
+
+def _read_line(
+    manifest: Path, number: int, line: str, report: VerifyReport
+) -> Iterator[tuple[str, str]]:
+    parts = line.split(maxsplit=1)
+    if len(parts) != 2 or len(parts[0]) != 64:
+        report.problems.append(
+            VerifyProblem("format", f"{manifest.name} line {number} is not 'SHA256  PATH'")
+        )
         return
-    # a line ends with LF, CR or CRLF, which are all LF here; str.splitlines knows more ends
-    for number, line in enumerate(text.split("\n"), 1):
-        if not line.strip():
-            continue
-        parts = line.split(maxsplit=1)
-        if len(parts) != 2 or len(parts[0]) != 64:
-            report.problems.append(
-                VerifyProblem("format", f"{manifest.name} line {number} is not 'SHA256  PATH'")
-            )
-            continue
-        raw = parts[1].rstrip("\n")  # a space at the end belongs to the name
-        relpath = _decode_path(raw)
-        # bagit-python (1.8) does not encode "%": accept its literal paths too.
-        bag = manifest.parent
-        if relpath != raw and not (bag / relpath).exists() and (bag / raw).is_file():
-            relpath = raw
-        if not _safe(relpath):
-            report.problems.append(
-                VerifyProblem("unsafe_path", f"{manifest.name} line {number}", relpath)
-            )
-            continue
-        yield relpath, parts[0].lower()
+    raw = parts[1].rstrip("\n")  # a space at the end belongs to the name
+    relpath = _decode_path(raw)
+    # bagit-python (1.8) does not encode "%": accept its literal paths too.
+    bag = manifest.parent
+    if relpath != raw and not (bag / relpath).exists() and (bag / raw).is_file():
+        relpath = raw
+    if not _safe(relpath):
+        report.problems.append(
+            VerifyProblem("unsafe_path", f"{manifest.name} line {number}", relpath)
+        )
+        return
+    yield relpath, parts[0].lower()
 
 
 def _check_file(

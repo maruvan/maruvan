@@ -107,10 +107,11 @@ from .project import (
 from .registry import discover_strategies
 from .schedule import Schedule
 from .scheduler import is_paused
+from .sharing import SharedFiles
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .tools import ToolMissing, ToolSpec, unusable_tools
 from .trash import TrashItem, trash_capture
-from .units import parse_duration
+from .units import human_bytes, parse_duration
 from .warc import MASK, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
 MANIFEST_VERSION = "1.2"
@@ -770,6 +771,8 @@ async def _run(
         if not request.register:
             # each run makes a new id: the entities saved before the interruption have the first
             project_id = str(package.read_resume_state().get("project_id") or project_id)
+        if request.register:
+            package.earlier = SharedFiles.of_project(registered.directory)  # FR-STO-07
         job_log.open(package.path(JOB_LOG), package.root)
         package.register(JOB_LOG, "log", JOB_LOG_MIME)
         request.events.emit("log", level="info", message=f"capture {capture_id}: {package.root}")
@@ -1018,6 +1021,14 @@ async def _run(
             readme=mask_urls_in_text(_readme(project.data, capture_id, cls, started_iso)),
             bag_info=mask_urls(_bag_info(project.data, capture_id, project_id, output.status)),
         )
+        if package.shared_files:
+            files = "1 file" if package.shared_files == 1 else f"{package.shared_files} files"
+            request.events.emit(
+                "log",
+                level="info",
+                message=f"an earlier capture has {files} of this one too "
+                f"({human_bytes(package.shared_bytes)}): no new space is taken for that",
+            )
 
     exit_code = output.exit_code or (int(ExitCode.PARTIAL) if output.status == "partial" else 0)
     state = "completed" if exit_code == 0 else "partial" if output.status == "partial" else "failed"

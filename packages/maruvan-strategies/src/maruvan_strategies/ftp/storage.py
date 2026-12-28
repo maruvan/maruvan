@@ -25,7 +25,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
@@ -58,6 +58,7 @@ from ..file_http import safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
 from ..listed import NOTES_UNREAD, PARTLY_READ, area, present, same
+from ..payload import PayloadPolicy, choose_policy
 from ..saved_files import SavedBody, numbered_names
 from ..unchanged import Unchanged
 from .client import FtpTarget, RecordingFtp, reply_code
@@ -115,11 +116,12 @@ class StorageFtpOptions(BaseModel):
     max_total_bytes: ByteSize | None = Field(
         default=None, description="Stop after saving this many bytes of files."
     )
-    payload_policy: Literal["auto", "files-only", "warc-only", "both"] = Field(
+    payload_policy: PayloadPolicy = Field(
         default="auto",
         description=(
             "Where file bodies go: files/ and WARC (both), only one of them, or auto: "
-            "both up to payload_threshold, files-only above it (FR-REC-04)."
+            "both up to payload_threshold, files-only above it and for a file that an earlier "
+            "capture has too (FR-REC-04, FR-STO-07)."
         ),
     )
     payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
@@ -922,9 +924,9 @@ class FtpCrawl:
                 f"{url}: received {size} bytes, the listing said {item.size}; "
                 "the file may have changed during the download"
             )
-        policy = self.opts.payload_policy
-        if policy == "auto":
-            policy = "both" if size <= self.opts.payload_threshold else "files-only"
+        policy = choose_policy(
+            self.package, self.opts.payload_policy, self.opts.payload_threshold, size, digest
+        )
         mime = guess_mime(item.path, self.opts.encoding)
         local = None
         if policy in ("both", "files-only"):
@@ -934,7 +936,7 @@ class FtpCrawl:
                 part.replace(target)
             else:
                 _copy(part, target)
-            self.package.register(local, "file", mime)
+            self.package.register(local, "file", mime, sha256=digest)
         fields: list[tuple[str, Any]] = [
             ("payload-sha256", digest),
             ("payload-length", size),

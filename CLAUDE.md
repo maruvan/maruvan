@@ -109,6 +109,14 @@ not build one of a later release, and do not start GUI work, unless asked.
   the object would come back when the capture that found it leaves. `Storage.lock(moving=True)` marks a short lock:
   others wait for it (`MOVE_WAIT`) instead of a conflict. Tests in `tests/test_keep.py` (the rules, random projects
   against whole ones, real runs, the commands, the API) and `tests/test_ui_keep.py`.
+  `sharing.py` (ADR-0053, FR-STO-07): a file that an earlier capture of the project has too is made a clone of
+  that one, or a hard link, or stays a copy; there is no folder `blobs/`. `SharedFiles` finds it by SHA-256 in
+  the manifests, the newest capture first, and compares both files before `share`. A clone is made as soon as
+  a strategy says `package.register(…, sha256=)`, a hard link only when the package is being closed, because
+  what is written into it is written into the other capture too. `choose_policy` of `payload.py` (strategies)
+  leaves such a file out of WARC with `payload_policy: auto`. The import and `relocate.py` share too. A failure
+  never stops a capture. `MARUVAN_SHARE_FILES` is `auto`, `clone`, `link` or `off`. Tests in
+  `tests/test_shared_files.py` (AC-28) ask the disk where a file lies (`place`).
   `history.py` (ADR-0049): what is new, changed, gone, returned and missing in every capture of a
   project, in `<storage>/history/<project_id>.sqlite` (in the user cache for a read-only storage),
   found by comparing the captures; a package has only observations. `open_history` brings it up to

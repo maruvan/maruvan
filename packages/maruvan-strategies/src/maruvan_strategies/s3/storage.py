@@ -46,6 +46,7 @@ from ..file_http import mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
 from ..listed import MAX_LOST, NOTES_UNREAD, area, present, same
+from ..payload import PayloadPolicy, choose_policy
 from ..saved_files import SavedBody, numbered_names
 from ..unchanged import Unchanged
 from .bucket import (
@@ -115,11 +116,12 @@ class StorageS3PublicOptions(BaseModel):
     max_total_bytes: ByteSize | None = Field(
         default=None, description="Stop after saving this many bytes of objects."
     )
-    payload_policy: Literal["auto", "files-only", "warc-only", "both"] = Field(
+    payload_policy: PayloadPolicy = Field(
         default="auto",
         description=(
             "Where object bodies go: files/ and WARC (both), only one of them, or auto: "
-            "both up to payload_threshold, files-only above it (FR-REC-04)."
+            "both up to payload_threshold, files-only above it and for a file that an earlier "
+            "capture has too (FR-REC-04, FR-STO-07)."
         ),
     )
     payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
@@ -799,15 +801,19 @@ class S3Crawl:
                 "the object may have changed"
             )
         mime = mime_of(captured.header("content-type"))
-        policy = self.opts.payload_policy
-        if policy == "auto":
-            policy = "both" if size <= self.opts.payload_threshold else "files-only"
+        policy = choose_policy(
+            self.package,
+            self.opts.payload_policy,
+            self.opts.payload_threshold,
+            size,
+            captured.sha256,
+        )
         local = None
         if policy in ("both", "files-only"):
             local = self._local_path(item)
             target = self.package.path(local)
             _copy(captured.body_path, target)
-            self.package.register(local, "file", mime)
+            self.package.register(local, "file", mime, sha256=captured.sha256)
         recorder = self.ctx.recorder
         assert recorder is not None
         if policy in ("both", "warc-only"):
