@@ -41,7 +41,9 @@ This also works in other cases:
 - after a file download broke off and its retries ran out (exit code 1 with "run the same
   command again to continue it");
 - after a site stopped answering in the middle of a crawl (exit code 1 with "run the same
-  command later").
+  command later");
+- after the connection to a wiki, a bucket or a shared folder broke off or timed out and the
+  retries ran out (exit code 1), or its server went away (exit code 8).
 
 How it works:
 

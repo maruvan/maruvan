@@ -18,7 +18,7 @@ from xml.sax.saxutils import escape, quoteattr
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, Blocked, UsageError
+from maruvan_core.errors import AccessDenied, Blocked, ConnectionLost, UsageError
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
     PLUGIN_API_VERSION,
@@ -305,15 +305,21 @@ class MediaWikiCapture(WikiCapture):
         except WikiError:
             pass
         tried += [c for c in api_candidates(url) if c not in tried]
+        lost: ConnectionLost | None = None
         for candidate in tried:
             try:
                 data = await self.call({"action": "query", "meta": "siteinfo"}, api_url=candidate)
             except (AccessDenied, Blocked):
                 raise
+            except ConnectionLost as exc:
+                lost = lost or exc
+                continue
             except Exception:
                 continue
             if isinstance((data.get("query") or {}).get("general"), dict):
                 return candidate
+        if lost is not None:
+            raise lost  # it may be the right address: not a question of the options
         raise UsageError(
             f"no MediaWiki API found at {url}; set the strategy option api_url "
             "to the address of api.php"

@@ -470,6 +470,15 @@ the missing right is `AccessDenied` with its words, a used-up API quota `QuotaEx
 refusals in a row and stops when they are refused too; the queue stays, and a resume asks the
 refused URLs again. `error_class` of the exception goes into the result, the `finished` event
 and the job. Tests in `tests/test_blocks.py`.
+Failures of the network (FR-JOB-07): no `httpx.TransportError` leaves `HttpSession`. `_read`
+sends a request again, of any method, when the body of its answer breaks off;
+`transport_failure` makes a `ConnectionLost` (exit 1) or, without a connection, an `Unreachable`
+(exit 8). The runner keeps the partial capture on both, unless the run was new and got no answer
+(`nothing_saved`). A strategy must not take a `ConnectionLost` for a wrong address of an API
+(`UsageError`), and one item that never comes whole must not stop every run: `_lose` of
+`storage.s3.public` and `cloud.nextcloud.public` leaves it out, and after `MAX_LOST` in a row
+puts them back and ends the run. Tests in `tests/test_broken_answers.py` with
+`tests/breaking_server.py`, a server in front of any fake one.
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder

@@ -24,6 +24,7 @@ from maruvan_core.context import JobContext
 from maruvan_core.errors import (
     AccessDenied,
     Blocked,
+    ConnectionLost,
     MaruvanError,
     StorageUnavailable,
     Unavailable,
@@ -215,6 +216,7 @@ class XWikiCapture(WikiCapture):
             ]
         version = None
         refused = None
+        lost: ConnectionLost | None = None
         for rest in candidates:
             try:
                 response = await self.api.request(
@@ -224,6 +226,9 @@ class XWikiCapture(WikiCapture):
                 )
             except Unreachable:
                 raise
+            except ConnectionLost as exc:
+                lost = lost or exc
+                continue
             except MaruvanError:
                 continue
             if response.status == 401:
@@ -244,6 +249,8 @@ class XWikiCapture(WikiCapture):
         else:
             if refused is not None:
                 raise_for_status(refused)
+            if lost is not None:
+                raise lost  # it may be the right address: not a question of the options
             raise UsageError(
                 f"no XWiki REST API found at {self.candidate.canonical_url}; set the strategy "
                 "option rest_url, such as https://example.org/xwiki/rest"
