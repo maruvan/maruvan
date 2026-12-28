@@ -78,7 +78,14 @@ from .location import StorageWatch, require_storage
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .notify import Rules, judge
 from .pacing import HostPacer, pacing_path
-from .package import RESUME_FILE, Artifact, PackageWriter, clear_leftovers, read_resume_state
+from .package import (
+    NAMES_CHECKED,
+    RESUME_FILE,
+    Artifact,
+    PackageWriter,
+    clear_leftovers,
+    read_resume_state,
+)
 from .plugin_api import (
     Produces,
     ResourceCandidate,
@@ -977,6 +984,11 @@ async def _run(
             gone = ctx.previous.gone() if job.keep is not None else ()
             _write_checked(package, output, request.events, gone)
             _save_output(package, output)
+        for old, new in package.settle_names():
+            request.events.warning(
+                f"data/{new}: the file was named {old!r}, and the manifest of a package cannot "
+                "hold such a name"
+            )
         if produces is not None:
             package.set_formats((f.pattern, f.schema) for f in produces.formats)
         manifest_holder: dict[str, Any] = {}
@@ -1266,6 +1278,7 @@ def _open_capture(
             "options": options,
             "mode": INCREMENTAL if base.chain else FULL,
             "parent_capture_id": base.chain[0].capture_id if base.chain else None,
+            NAMES_CHECKED: True,
         }
     )
     return _Opened(package, capture_id, started_iso, False, base.chain)

@@ -17,7 +17,7 @@ from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.warcindex import WarcIndex, WarcRecord
 
-from ..file_http import filename_from, mime_of
+from ..file_http import mime_of, shown_name, shown_name_from
 from ..saved_files import SavedFiles
 from .entities import file_entity, folder_entity, native_id
 from .share import DavEntry, Endpoint, NotMultistatus, Share, parse_multistatus
@@ -131,7 +131,7 @@ class _Walk:
         if answer is None or not answer.ok:
             return None
         # a share of one file has no name in its WebDAV path: the server sends it
-        name = posixpath.basename(entry.path) or filename_from(
+        name = posixpath.basename(entry.path) or shown_name_from(
             answer.url, answer.header("content-disposition")
         )
         return file_entity(
@@ -146,6 +146,7 @@ class _Walk:
             body=self.files.body(
                 answer,
                 local_name(rel or name),
+                local_name(rel or name, shown_name),
                 mime=mime_of(answer.header("content-type")) or entry.content_type,
             ),
         )

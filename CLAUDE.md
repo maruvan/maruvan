@@ -530,6 +530,11 @@ raises the version of the normalizer. Tests in `tests/test_site_documents.py` us
 `normalize.py`, which reads the WARC records through `WarcIndex` (`warcindex.py`: the last
 record of a URL counts, damage is an error) and finds the copy in `files/` with `SavedFiles`
 (`saved_files.py`); it looks for answers and never repeats the crawl.
+Names in a package (FR-STO-05, FR-STO-12): a path gets `safe_filename` (`file_http.py`), a title
+`shown_name`, which is also the rule of the paths up to 0.4, so normalizers look for both (`older` of
+`SavedFiles.body`). `PackageWriter` refuses what `fits_manifest` of `package.py` does not take, except in a
+partial capture without `names_checked` in its `maruvan-resume.json`, which an earlier version began;
+`settle_names` renames what an external tool wrote. Tests in `tests/test_safe_names.py`.
 `cloud.gdrive.public` does the same with its `inventory.jsonl` and WARC. `web.page.browser`,
 `import.mail` and `import.google.takeout` write what only the capture knows into
 `data/raw/browser|mail|takeout/*.jsonl`; for captures of 0.1, without these files, their

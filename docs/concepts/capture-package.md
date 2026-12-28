@@ -400,6 +400,13 @@ Manifest paths follow RFC 8493: `%`, CR and LF in a file name are written as `%2
 and `%0A`. bagit-python 1.8 does not decode `%25`, so it reports a file whose name holds a
 `%` as missing; `maruvan verify` reads both forms.
 
+BagIt tools also differ in what they take for the end of a line, and some cut off white space
+there. So no file of a package has a name with a Unicode line separator (U+0085, U+2028,
+U+2029) or with a space of any kind at its end: a separator is `_` in the package, and the
+spaces are left out. The `title` of the entity keeps them. Captures made by Maruvan 0.4 and
+earlier may have such names; `maruvan verify` reads them, and bagit-python reports these files
+as missing.
+
 An exported WACZ file can be checked with [py-wacz](https://github.com/webrecorder/py-wacz):
 
 ```bash

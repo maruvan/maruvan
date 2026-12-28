@@ -32,7 +32,7 @@ from maruvan_core.checked import SAME
 from maruvan_core.context import JobContext
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.ids import new_id
-from maruvan_core.package import PackageWriter
+from maruvan_core.package import PackageWriter, fitted
 from maruvan_core.plugin_api import (
     NEEDS_INSTALL,
     NEEDS_NOTHING,
@@ -47,7 +47,7 @@ from maruvan_core.plugin_api import (
 )
 from maruvan_core.tools import ToolResult
 
-from ..file_http import safe_filename
+from ..file_http import shown_name
 from ..formats import YANDEX_DISK_FORMATS, extra_schema
 from ..listed import area, same
 from ..payload import PayloadPolicy, choose_policy
@@ -639,7 +639,10 @@ class YandexDiskCapture:
 
     def _register_native(self) -> None:
         for path in sorted(self.raw.rglob(METADATA_FILE)):
-            rel = path.relative_to(self.package.data).as_posix()
+            made = path.relative_to(self.package.data).as_posix()
+            rel = fitted(made)
+            if rel != made:  # ydiskarc names the folders as they are at the source
+                path.replace(self.package.path(rel))
             self.package.register(rel, "raw", "application/json")
 
     def _write_inventory(self, listing: Listing, saved: dict[str, dict[str, Any]]) -> None:
@@ -684,15 +687,15 @@ class YandexDiskCapture:
 
 
 def _raw_name(name: str) -> str:
-    """The ``-f`` name of a single file: safe on every platform."""
-    return safe_filename(name)
+    """The ``-f`` name of a single file: safe on every platform. The file does not stay there."""
+    return shown_name(name)
 
 
 def _load_saved(path: Path) -> dict[str, dict[str, Any]]:
     saved: dict[str, dict[str, Any]] = {}
     if not path.is_file():
         return saved
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):
         try:
             row = json.loads(line)
         except ValueError:

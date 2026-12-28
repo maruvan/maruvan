@@ -205,6 +205,19 @@ with one version.
   packed one (FR-REC-01).
 - Notifications of one second are listed in the order in which they were told (FR-SCH-04). When a run told of an
   earlier capture, whose run was stopped, and of its own, the two could be the wrong way round.
+- **A file name with a Unicode line separator or a space of another kind at its end no longer makes a package
+  that fails its own check** (FR-STO-05, FR-STO-12). A file such as `report` with a no-break space at the end, or
+  with U+2028 or U+0085 inside its name, was saved under that name, and `maruvan verify` and bagit-python reported it as
+  missing. In the package such a character is `_` now, and the spaces are cut off; the title of the entity keeps
+  them. This holds for files by URL, FTP, S3, Nextcloud, Yandex Disk, Google Drive, mail, Google Takeout,
+  wikis and media of WordPress. A long name that was cut right after a space is repaired too. The next
+  capture of such a project does not count these files as changed.
+- `maruvan verify` ends a line of a manifest only where BagIt does, at LF, CR or CRLF, so captures of earlier
+  versions with such names pass the check. bagit-python still reports them: it takes other characters for the end
+  of a line too.
+- A package refuses a file name that its manifest cannot hold, whatever strategy or plugin gives it
+  (`PackageWriter.path` and `register`). A file that an external tool named so is renamed, with a warning.
+- Files on an FTP server whose names have such a line separator are no longer left out (`storage.ftp`).
 
 ## [0.4.1] - 2026-12-25
 

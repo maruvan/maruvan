@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass
 from urllib.parse import quote, unquote, urljoin, urlparse, urlsplit
 
+from maruvan_core.package import fitted
+
 from ..htmlparse import parse_srcset
 from ..htmltree import DROPPED as HTMLTREE_DROPPED
 from ..htmltree import Node, parse
@@ -51,7 +53,15 @@ _LAZY_SOURCES = ("data-lazy-src", "data-src", "data-orig-file", "src")
 def media_path(url: str) -> str | None:
     """Where a media file of ``url`` lies in the package, relative to ``data/``.
 
-    The URL path as it is, as wparc stores it (``urlparse(url).path``):
+    The URL path as wparc stores it (:func:`wparc_path`), but with a name that a manifest can
+    hold (FR-STO-05).
+    """
+    path = wparc_path(url)
+    return None if path is None else fitted(path)
+
+
+def wparc_path(url: str) -> str | None:
+    """The URL path as it is, as wparc stores it (``urlparse(url).path``):
     ``files/wp-content/uploads/2024/05/a.jpg``. None for a URL that is not http(s) or whose
     path could leave the folder.
     """
@@ -282,4 +292,13 @@ def _number(attrs: dict[str, str], name: str) -> bool:
     return bool(_NUMBER.fullmatch(attrs.get(name, "")))
 
 
-__all__ = ["FILES_DIR", "MediaIndex", "Rendered", "media_path", "plain", "plain_text", "render"]
+__all__ = [
+    "FILES_DIR",
+    "MediaIndex",
+    "Rendered",
+    "media_path",
+    "plain",
+    "plain_text",
+    "render",
+    "wparc_path",
+]

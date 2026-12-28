@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import posixpath
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -110,13 +111,17 @@ class Listing:
         """
         taken: set[str] = set()
         for entry in self.files:
-            if self.start == "file":
-                segments = [safe_filename(entry.name)]
-            else:
-                segments = [safe_filename(s) for s in entry.path.split("/") if s.strip()]
-            wanted = "files/" + "/".join(segments or ["download"])
+            wanted = self.local_name(entry)
             entry.local = next(name for name in numbered_names(wanted) if name not in taken)
             taken.add(entry.local)
+
+    def local_name(self, entry: Entry, safe: Callable[[str], str] = safe_filename) -> str:
+        """The name of a file under ``files/`` before it is numbered."""
+        if self.start == "file":
+            segments = [safe(entry.name)]
+        else:
+            segments = [safe(s) for s in entry.path.split("/") if s.strip()]
+        return "files/" + "/".join(segments or ["download"])
 
 
 def root_entry(link: str, document: dict[str, Any], ref: dict[str, str]) -> Entry:

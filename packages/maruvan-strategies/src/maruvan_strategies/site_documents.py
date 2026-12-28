@@ -17,7 +17,7 @@ from maruvan_core.http import Captured
 from maruvan_core.view import is_program
 from maruvan_core.warc import mask_url
 
-from .file_http import filename_from, given_name, modified_at, safe_filename
+from .file_http import given_name, modified_at, shown_name, shown_name_from
 from .filetypes import HTML_TYPES
 
 ENDINGS = frozenset({
@@ -74,7 +74,7 @@ def document_name(url: str, mime: str, content_disposition: str | None) -> str |
     if not may_be_document(mime) or (parts.path == "/robots.txt" and not parts.query):
         return None
     given = given_name(content_disposition)
-    name = safe_filename(_with_letters(given)) if given else filename_from(url, None)
+    name = shown_name(_with_letters(given)) if given else shown_name_from(url, None)
     ending = extension_of(name)
     if ending in ENDINGS:
         return name
