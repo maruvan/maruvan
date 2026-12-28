@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy import Connection, Row, and_, case, desc, exists, func, insert, or_, select, update
 
 from ..errors import UsageError
-from ..ids import new_id
+from ..ids import id_after, new_id
 from .db import Catalog, utc_now
 from .schema import captures, jobs, notifications, projects
 
@@ -119,10 +119,18 @@ def tell_ended(conn: Connection, now: dt.datetime) -> None:
 
 
 def _add(conn: Connection, kind: str, project_id: str, **values: Any) -> None:
+    """Add a notification after all others. The list is in the order of ``created_at``, which has
+    whole seconds, and then of ``id``, so the id has to grow within a second."""
     now = utc_now()
+    item_id = new_id("ntf")
+    last = conn.execute(
+        select(func.max(notifications.c.id)).where(notifications.c.created_at == now)
+    ).scalar()
+    if last is not None and item_id <= last:
+        item_id = id_after(last)
     conn.execute(
         insert(notifications).values(
-            id=new_id("ntf"),
+            id=item_id,
             kind=kind,
             project_id=project_id,
             times=1,

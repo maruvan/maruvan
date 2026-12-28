@@ -100,14 +100,14 @@ The manifest lists the file with the role `log`.
 | Code | Name | Meaning | What to do |
 |---|---|---|---|
 | 0 | `ok` | Success | — |
-| 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback. A file download that broke off, or a crawl whose site stopped answering, keeps its `.partial` capture: run the same command again (for a site, when it answers) to continue it |
+| 1 | `error` | Runtime error | Read the message; `--debug` shows the traceback. When the connection broke off or timed out and the retries ran out (`error_class` is `network`), a resumable strategy keeps its `.partial` capture once something is saved: run the same command again (for a site that stopped answering, when it answers) to continue it |
 | 2 | `usage` | A choice is needed or the arguments are invalid, for example several strategies apply without `--strategy` or `--policy` | Choose and run again |
 | 3 | `partial` | Partial result: the capture stopped early or is known to miss items, for example a limit was reached; see `coverage` in the manifest. For `maruvan reindex`: some captures could not be read and are not in the search index, the catalog or the history of the project (`errors`). For `maruvan cite --collection`: some projects have no finished capture yet (`missing`) | Inspect. The capture is finished: to get more, raise the limits and run again, which starts a new capture from the beginning. A `web.site.http` crawl with `continue_partial: true` takes what the capture saved instead of downloading it again. For `reindex`, fix or remove the captures listed and run it again |
 | 4 | `needs_access` | Authorization or user input is needed: HTTP 401, a login that is refused, a right the source says is missing. Or a required external tool is missing | Add credentials or install the tool (`maruvan tools status`), then run again |
 | 5 | `invalid` | Validation failed: a project file, `verify` found a missing, changed or unlisted file, or `captures diff` or `captures state` was given a damaged capture | Fix the file; restore a damaged capture from a copy |
 | 6 | `conflict` | The project is already running, the stored copy differs from the external file, an output file exists, another process is changing the search index (`maruvan reindex`), or the storage is being moved | Wait, or use `--force`; for `reindex`, run it again later |
 | 7 | `blocked` | The source blocks requests or rate-limits hard: HTTP 403 without a reason, 451 (closed for legal reasons, often by country), 429 after the retries, a bot check. Or the quota of an API is used up. A resumable strategy keeps its `.partial` capture once something is saved; other strategies keep nothing | Wait and run the same command again: a resumable capture continues where it stopped. For 403 and 451, try [a proxy](../guides/websites.md#sites-that-block-your-network) you may use |
-| 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable. Or the storage is not there: its disk is not connected | For the storage: connect the disk and run the same command again |
+| 8 | `unavailable` | The resource is unavailable: deleted, not found, closed or unreachable. Or the storage is not there: its disk is not connected | For the storage: connect the disk and run the same command again. A server that went away in the middle of a capture (`error_class` is `unreachable`) leaves the `.partial` capture of a resumable strategy: run the same command again later to continue it |
 | 130 | — | Interrupted with Ctrl+C | Run the same command again to resume |
 
 The list (without 130) is also in `maruvan describe --json` under `exit_codes`. Code
@@ -130,7 +130,7 @@ in `maruvan jobs show --json`:
 | `unavailable` | 8 | The resource is gone, not found or closed |
 | `unreachable` | 8 | The source does not answer: DNS, the connection, the certificate |
 | `storage` | 8 | The storage is not there |
-| `network` | 1 | The connection broke in the middle of a download |
+| `network` | 1 | The connection broke off or timed out, also after the retries |
 | `error` | 1 | Anything else |
 
 `error_class` is `null` in the result of a run without an error. More classes may be added;

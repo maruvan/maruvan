@@ -370,9 +370,9 @@ example at a limit; see `coverage` in the manifest); 4 a required external tool 
 6 conflict or the project is already running; 7 blocked by the source; 8 the resource or the
 [storage](storage-and-environment.md#when-the-storage-is-not-there) is not available; 130
 interrupted with Ctrl+C. Run the same command again to resume after 7 or 130, after 8 when
-the disk of the storage was away, and after 1 when the message says to run it again (a
-download that broke off, a site that stopped answering): a strategy with the `resumable`
-capability continues its capture, the others start over.
+the disk of the storage was away or the server went away in the middle, and after 1 when the
+connection broke off or timed out (`error_class` is `network`): a strategy with the
+`resumable` capability continues its capture, the others start over.
 
 The first `run`, `import` or `project import` in a terminal asks where to keep the storage
 (since 0.2). Enter takes the usual folder. Nothing asks when a storage is

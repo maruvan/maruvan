@@ -13,7 +13,6 @@ import pytest
 from sqlalchemy import insert, select, update
 
 from history_fixture import listing
-from maruvan_core import ids
 from maruvan_core import notify as notify_module
 from maruvan_core import runner as runner_module
 from maruvan_core.catalog import (
@@ -32,10 +31,11 @@ from maruvan_core.catalog import (
 )
 from maruvan_core.catalog.checks import record_check
 from maruvan_core.catalog.db import utc_now
-from maruvan_core.catalog.notifications import GRACE
+from maruvan_core.catalog.notifications import GRACE, Found, tell_changes
 from maruvan_core.catalog.schema import captures, jobs, notifications, projects
 from maruvan_core.compare import compare_captures
 from maruvan_core.errors import MaruvanError, UsageError
+from maruvan_core.ids import id_after
 from maruvan_core.notify import Rules, change_rules, set_rules, stored_rules
 from maruvan_core.project import Problem, parse_project_text, validate_project
 from maruvan_core.storage import Storage
@@ -296,14 +296,6 @@ def test_old_captures_are_no_news(site: Site) -> None:  # noqa: F811
     assert [item["capture_id"] for item in told(site.storage)] == [id_of(last)]
 
 
-def test_notifications_of_one_moment_keep_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A run tells of the captures of stopped runs too, all of them within a millisecond, and the
-    list is sorted by the time and the id."""
-    monkeypatch.setattr(ids.time, "time", lambda: 1_800_000_000.0)
-    made = [ids.new_id("ntf") for _ in range(500)]
-    assert made == sorted(made) and len(set(made)) == 500
-
-
 # --- runs that failed ---------------------------------------------------------------------
 
 
@@ -522,6 +514,66 @@ def test_the_list_in_pages_is_the_whole_list(tmp_path: Path) -> None:
         with pytest.raises(UsageError):
             read_notifications(catalog, ["ntf_none"])
         assert read_notifications(catalog) == count_of(expected) and count_unread(catalog) == 0
+
+
+def test_what_is_told_in_one_second_keeps_its_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run can tell of an earlier capture and of its own in one millisecond, when the ids have
+    no order of their own. Here each new id is lower than the one before."""
+    now = dt.datetime(2026, 5, 1, tzinfo=dt.UTC)
+    made = iter(f"ntf_01JTMAY{char}{'Z' * 18}" for char in "YXWVT")
+    monkeypatch.setattr("maruvan_core.catalog.notifications.utc_now", lambda: now)
+    monkeypatch.setattr("maruvan_core.catalog.notifications.new_id", lambda _prefix: next(made))
+    names = [f"cap_{number}" for number in range(5)]
+    with Catalog.open(tmp_path) as catalog:
+        with catalog.write() as conn:
+            conn.exec_driver_sql(
+                "INSERT INTO collections (id, slug, created_at) "
+                "VALUES ('default', 'default', '2026-01-01 00:00:00')"
+            )
+            conn.execute(
+                insert(projects).values(
+                    id="prj_a",
+                    collection_id="default",
+                    name="board",
+                    file_path="board/project.yaml",
+                    file_sha256="",
+                    updated_at=now,
+                )
+            )
+            for number, name in enumerate(names):
+                conn.execute(
+                    insert(captures).values(
+                        id=name,
+                        project_id="prj_a",
+                        status="complete",
+                        package_path=name,
+                        started_at=now - dt.timedelta(hours=5 - number),
+                    )
+                )
+        with catalog.write() as conn:  # one run tells of three captures, the next of two
+            for name in names[:3]:
+                tell_changes(conn, "prj_a", Found(name, {"new": 1}))
+        with catalog.write() as conn:
+            for name in names[3:]:
+                tell_changes(conn, "prj_a", Found(name, {"new": 1}))
+        for limit in (1, 2, 3, 5):  # every page but the last ends between two of one second
+            got: list[str] = []
+            cursor = None
+            while True:
+                page, cursor = page_notifications(catalog, limit=limit, cursor=cursor)
+                assert {item["at"] for item in page} == {"2026-05-01T00:00:00Z"}
+                got += [item["capture_id"] for item in page]
+                if cursor is None:
+                    break
+            assert got == names[::-1]
+
+
+def test_the_id_after_another() -> None:
+    assert id_after("ntf_01JTMAY0000000000000000000") == "ntf_01JTMAY0000000000000000001"
+    assert id_after("ntf_01JTMAY00000000000000000HZ") == "ntf_01JTMAY00000000000000000J0"
+    assert id_after(f"ntf_01JTMAY{'Z' * 19}") == f"ntf_01JTMAZ{'0' * 19}"
 
 
 def count_of(expected: list[tuple[dt.datetime, str, bool, str]]) -> int:

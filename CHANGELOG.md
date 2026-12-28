@@ -172,6 +172,29 @@ with one version.
   left out.
 - A dry run of `web.site.http` keeps to `per_host_rps` and `Crawl-delay` while it reads sitemaps, for a
   minute at most, and warns when it did not read all of them.
+- **A site that wants a client certificate no longer ends a run with a traceback** (FR-AUTH-10). With TLS 1.3
+  the refusal comes only after the handshake, and `maruvan run` stopped with a bare `ssl.SSLError`. Now it ends
+  with exit code 4 (8 for `web.site.http`), says that the server requires a certificate and names
+  `maruvan auth add client_cert`; it does not ask again. Any other TLS failure after the handshake counts as a
+  network error: the request is repeated, and a download goes on from where it broke off.
+- **An answer that breaks off no longer ends a run with a traceback** (FR-JOB-07), as it did for wikis,
+  `storage.s3.public`, `cloud.nextcloud.public` and others. It is asked for again; when it breaks off every
+  time, the run ends with exit code 1 (`error_class` is `network`) and no longer takes it for a wrong
+  address of the API of a wiki. An object of a bucket, or a file or a folder of a share, that never comes
+  whole is left out as `failed:network`, and the capture goes on.
+- **A connection that breaks off, a timeout or a server that goes away no longer throws away what a capture
+  has saved** (FR-JOB-07). The partial capture of a resumable strategy is kept, also when the server is
+  still away the next time, and the same command goes on with it. Runs by a schedule try again after
+  a timeout too.
+- **An FTP server that times out or hangs up** (`storage.ftp`) ends the run with exit code 1 and
+  `error_class` `network`, not with an unexpected error, and what a capture has saved is always kept
+  (FR-JOB-07). One that refuses the connection gives exit code 8 for a capture that goes on too.
+- An answer whose body is not in the `Content-Encoding` that it names, such as `gzip` with plain text, no
+  longer ends a dry run with an unexpected error, but with exit code 1 and what is wrong. The body of a
+  redirect in such an encoding is written to WARC as it came; it was unpacked under the header of a
+  packed one (FR-REC-01).
+- Notifications of one second are listed in the order in which they were told (FR-SCH-04). When a run told of an
+  earlier capture, whose run was stopped, and of its own, the two could be the wrong way round.
 
 ## [0.4.1] - 2026-12-25
 

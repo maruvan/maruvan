@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ftplib
 import gzip
 import json
+import socket
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -16,10 +18,12 @@ from warcio.archiveiterator import ArchiveIterator
 import maruvan_schemas
 from ftp_server import FtpConfig, Link, Tree, serve_ftp
 from maruvan_core.detect import detect_sync, normalize_url
+from maruvan_core.errors import ConnectionLost, Unreachable
 from maruvan_core.events import Emitter
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.storage import Storage
 from maruvan_strategies.ftp import storage as ftp_storage
+from maruvan_strategies.ftp.client import FtpTarget
 from maruvan_strategies.ftp.listing import mlsd_time, parse_list, parse_mlsd
 
 README = b"Public FTP of the test server\n"
@@ -393,8 +397,8 @@ def test_interrupted_capture_resumes(
     with serve_ftp(config) as server:
         project = write_project(tmp_path, f"{server}/pub/", "    retries: 1\n")
         monkeypatch.setattr(ftp_storage.FtpSession, "reconnect", reconnect_to_dead_server)
-        with pytest.raises(ConnectionError):
-            run(project, storage)
+        stopped = run(project, storage)
+        assert (stopped.exit_code, stopped.error_class) == (1, "network"), stopped.message
         monkeypatch.undo()
         captures = Storage(storage).project_dir("default", "mirror") / "captures"
         [partial] = list(captures.glob("*.partial"))
@@ -484,13 +488,132 @@ def test_server_gone_on_resume_keeps_the_partial_capture(
     with serve_ftp(config) as server:
         project = write_project(tmp_path, f"{server}/pub/", "    retries: 1\n")
         monkeypatch.setattr(ftp_storage.FtpSession, "reconnect", reconnect_to_dead_server)
-        with pytest.raises(ConnectionError):
-            run(project, storage)
+        assert run(project, storage).error_class == "network"
     # the server is gone: its port refuses connections now
-    with pytest.raises(ConnectionError, match="cannot connect"):
-        run(project, storage)
+    result = run(project, storage)
+    assert (result.exit_code, result.error_class) == (8, "unreachable"), result.message
+    assert result.message and "cannot connect" in result.message
     captures = Storage(storage).project_dir("default", "mirror") / "captures"
     assert len(list(captures.glob("*.partial"))) == 1
+
+
+MUTE = "  timeouts:\n    read: 1s\n"
+FAULTS = [("CONNECT", "mute"), ("CONNECT", "close"), ("CWD", "mute"), ("CWD", "close")]
+
+
+def partial_captures(storage: Path) -> list[Path]:
+    captures = Storage(storage).project_dir("default", "mirror") / "captures"
+    return list(captures.glob("*.partial"))
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("fault", FAULTS)
+def test_a_server_that_does_not_answer_at_the_start(
+    tmp_path: Path, config: FtpConfig, fault: tuple[str, Any], dry_run: bool
+) -> None:
+    """FR-JOB-07: a temporary network error with its exit code, and nothing kept of nothing."""
+    config.fault = fault
+    with serve_ftp(config) as server:
+        project = write_project(tmp_path, f"{server}/pub/", network=MUTE)
+        result = run(project, tmp_path / "storage", dry_run=dry_run)
+    assert (result.exit_code, result.error_class) == (1, "network"), result.message
+    cause = "timeout" if fault[1] == "mute" else "connection closed by the server"
+    assert result.message == f"network error for {server}/: {cause}"
+    assert not list((tmp_path / "storage").rglob("captures/*"))
+
+
+@pytest.mark.parametrize(
+    ("exc", "code"),
+    [
+        (TimeoutError("timed out"), 1),
+        (EOFError(), 1),
+        (ConnectionResetError(54, "Connection reset by peer"), 1),
+        (ftplib.error_temp("421 Too many connections"), 1),
+        (ConnectionRefusedError(61, "Connection refused"), 8),
+        (socket.gaierror(8, "nodename nor servname provided"), 8),
+    ],
+)
+def test_connect_failure_classes(exc: Exception, code: int) -> None:
+    """The same line between them as in ``transport_failure`` for HTTP."""
+    target = FtpTarget.from_url("ftp://ftp.example.test/pub/", "utf-8")
+    error = ftp_storage.connect_failure(target, exc)
+    assert type(error) is (ConnectionLost if code == 1 else Unreachable)
+    assert error.exit_code == code and error.nothing_saved
+    assert not ftp_storage.connect_failure(target, exc, nothing_saved=False).nothing_saved
+
+
+def stop_in_the_middle(
+    project: Path, storage: Path, config: FtpConfig, monkeypatch: pytest.MonkeyPatch
+) -> RunResult:
+    """A run whose server goes away in the middle of ``/pub/big.bin`` and stays away."""
+    config.drop_once["/pub/big.bin"] = 30_000
+    original = ftp_storage.FtpSession.reconnect
+
+    async def reconnect_to_dead_server(self: ftp_storage.FtpSession, attempt: int) -> None:
+        config.offline = True
+        await original(self, attempt)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ftp_storage.FtpSession, "reconnect", reconnect_to_dead_server)
+        result = run(project, storage)
+    config.offline = False
+    config.commands.clear()
+    return result
+
+
+@pytest.mark.parametrize("fault", FAULTS[:2])
+def test_a_resumed_capture_outlives_a_server_that_does_not_answer(
+    tmp_path: Path, config: FtpConfig, monkeypatch: pytest.MonkeyPatch, fault: tuple[str, Any]
+) -> None:
+    """FR-JOB-06, FR-JOB-07: the run after it goes on with what the first one saved."""
+    storage = tmp_path / "storage"
+    with serve_ftp(config) as server:
+        project = write_project(tmp_path, f"{server}/pub/", "    retries: 1\n", MUTE)
+        stop_in_the_middle(project, storage, config, monkeypatch)
+        [kept] = partial_captures(storage)
+
+        config.fault = fault
+        events: list[dict[str, Any]] = []
+        result = run(project, storage, events)
+        assert (result.exit_code, result.error_class) == (1, "network"), result.message
+        assert partial_captures(storage) == [kept]
+        assert any("partial capture kept" in event.get("message", "") for event in events)
+
+        config.fault = None
+        result = run(project, storage)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir and result.capture_dir.name == kept.name.removesuffix(".partial")
+    assert files_of(result.capture_dir)["big.bin"] == BIG
+    assert "REST 30000" in config.commands
+    bagit.Bag(str(result.capture_dir)).validate()
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_a_capture_stopped_before_its_first_answer_is_kept(
+    tmp_path: Path, config: FtpConfig, monkeypatch: pytest.MonkeyPatch, fault: tuple[str, Any]
+) -> None:
+    """Ctrl+C before the start folder is known leaves a capture too: a server that is away
+    says nothing about it."""
+
+    async def interrupted(self: ftp_storage.FtpSession, path: str) -> str:
+        raise KeyboardInterrupt
+
+    storage = tmp_path / "storage"
+    with serve_ftp(config) as server:
+        project = write_project(tmp_path, f"{server}/pub/", network=MUTE)
+        with monkeypatch.context() as patch:
+            patch.setattr(ftp_storage.FtpSession, "probe", interrupted)
+            with pytest.raises(KeyboardInterrupt):
+                run(project, storage)
+        [kept] = partial_captures(storage)
+        config.fault = fault
+        result = run(project, storage)
+        assert (result.exit_code, result.error_class) == (1, "network"), result.message
+        assert partial_captures(storage) == [kept]
+        config.fault = None
+        result = run(project, storage)
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir and result.capture_dir.name == kept.name.removesuffix(".partial")
 
 
 def test_failed_files_make_the_capture_partial(tmp_path: Path, config: FtpConfig) -> None:

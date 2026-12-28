@@ -182,6 +182,11 @@ The certificate is used by strategies that work over Maruvan's HTTP layer, such 
 do not use it yet. The `warcinfo` record and the manifest name the reference and its hosts,
 not the subject of the certificate.
 
+When a site requires a certificate and gets none, the run says so and ends with exit code 4
+(8 for `web.site.http`): the certificate is not added, is not for this host or is not listed in
+the project. Some servers only close the connection, and then the message is about a network
+error or a failed connection.
+
 ## Telegram sessions
 
 `telegram.channel.mtproto` works through your own Telegram account. It needs the

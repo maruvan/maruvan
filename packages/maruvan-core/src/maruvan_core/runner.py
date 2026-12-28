@@ -63,6 +63,7 @@ from .errors import (
     MaruvanError,
     StorageUnavailable,
     Unavailable,
+    Unreachable,
     UsageError,
 )
 from .events import Emitter, ProgressKeeper, utc_now
@@ -907,15 +908,17 @@ async def _run(
                         if not _gone(package):
                             raise
                 # an interruption, an unforeseen error, a block (a rate limit longer
-                # than the strategy waits, exit code 7) or a download that broke off
-                # with its part kept (AC-11), or a disk that went away (FR-STO-14) keeps
+                # than the strategy waits, exit code 7), a connection that broke off
+                # (AC-11) or a server or a disk that went away (FR-STO-14) keeps
                 # the partial capture of a resumable strategy: the next run continues it
                 # (FR-JOB-06, FR-JOB-07); other expected failures (MaruvanError) leave
                 # nothing worth continuing
                 keep = not isinstance(exc, MaruvanError) or isinstance(
-                    exc, Blocked | ConnectionLost | StorageUnavailable
+                    exc, Blocked | ConnectionLost | StorageUnavailable | Unreachable
                 )
-                keep = keep and not (isinstance(exc, Blocked) and exc.nothing_saved)
+                if isinstance(exc, Blocked | ConnectionLost | Unreachable) and exc.nothing_saved:
+                    # a server that is away says nothing about what an earlier run saved
+                    keep = opened.resume and not isinstance(exc, Blocked)
                 # a capture that only is to be closed is continued for every strategy (AC-04)
                 keep = keep and ("resumable" in cls.capabilities or ended is not None)
                 discard = job.recorder is not None and job.recorder.stop_mode == "discard"
@@ -936,7 +939,7 @@ async def _run(
                         ),
                     )
                 elif keep:
-                    later = " later" if isinstance(exc, Blocked) else ""
+                    later = " later" if isinstance(exc, Blocked | Unreachable) else ""
                     request.events.emit(
                         "log",
                         level="info",

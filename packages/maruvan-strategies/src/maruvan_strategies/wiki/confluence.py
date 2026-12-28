@@ -20,6 +20,7 @@ from maruvan_core.context import JobContext
 from maruvan_core.errors import (
     AccessDenied,
     Blocked,
+    ConnectionLost,
     MaruvanError,
     Unavailable,
     Unreachable,
@@ -214,6 +215,7 @@ class ConfluenceCapture(WikiCapture):
         found = meta.get("confluence-base-url") or meta.get("ajs-base-url")
         candidates = [found] if found else []
         candidates += [c for c in base_candidates(url) if c not in candidates]
+        lost: ConnectionLost | None = None
         for base in candidates:
             base = base.rstrip("/")
             v2 = self.cf.api_version == "v2" or (self.cf.api_version == "auto" and is_cloud(base))
@@ -222,10 +224,15 @@ class ConfluenceCapture(WikiCapture):
                 data = await self.api.get_json(probe, {"limit": 1})
             except (AccessDenied, Blocked, Unreachable):
                 raise
+            except ConnectionLost as exc:
+                lost = lost or exc
+                continue
             except MaruvanError:
                 continue
             if isinstance(data, dict) and isinstance(data.get("results"), list):
                 return base, meta
+        if lost is not None:
+            raise lost  # it may be the right address: not a question of the options
         raise UsageError(
             f"no Confluence REST API found at {url}; set the strategy option base_url "
             "to the base address of Confluence"

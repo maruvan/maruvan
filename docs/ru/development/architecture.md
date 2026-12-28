@@ -80,7 +80,7 @@ flowchart TB
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |
 | `crawlstate.py` | Чтение очереди обхода идущего или прерванного снимка (`maruvan captures queue`) |
-| `exitcodes.py`, `errors.py` | `ExitCode` и исключения, которые в него переводятся (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`) |
+| `exitcodes.py`, `errors.py` | `ExitCode` и исключения, которые в него переводятся (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`, `Unreachable`, `ConnectionLost`) |
 | `ids.py`, `units.py`, `system.py`, `wal.py` | ULID с префиксами, размеры и длительности, память машины и процесса, журнал упреждающей записи общих файлов SQLite |
 
 ## Ход запуска
@@ -107,7 +107,8 @@ flowchart TB
 7. **Запуск стратегии.** Собирает `JobContext` (HTTP-сессия, поля WARC `warcinfo`,
    события, учётные данные, флаг `resume`) и ждёт `strategy.run`. Стратегия пишет
    содержимое в пакет и возвращает `RunOutput`.
-8. **При прерывании** (Ctrl+C, SIGTERM, непредвиденная ошибка) стратегия, которая умеет
+8. **При прерывании** (Ctrl+C, SIGTERM, непредвиденная ошибка, блокировка источником,
+   оборвавшееся соединение или пропавший сервер) стратегия, которая умеет
    продолжать, оставляет снимок `.partial` для следующего запуска; иначе снимок
    выбрасывается. После Ctrl+C CLI завершается с кодом 130.
 9. **Завершение.** Закрывает объект записи WARC, пишет `data/normalized/entities.jsonl.gz`

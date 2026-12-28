@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import hashlib
 import io
@@ -14,7 +15,7 @@ import ssl
 import tempfile
 import time
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.cookiejar import CookieJar, DefaultCookiePolicy, LWPCookieJar
 from pathlib import Path
@@ -190,6 +191,8 @@ class HttpSession:
         cannot wait, and does not ask again before the time either (FR-DET-17)."""
         self.temp_dir = temp_dir
         self.requests = 0
+        self.answered = False
+        """An answer to save came whole: a later failure leaves something to continue."""
         self.response_timeout = response_timeout
         """Limit of a whole crawl response in seconds (FR-NET-09); ``None``: no limit."""
         self.proxy = proxy or None
@@ -371,26 +374,12 @@ class HttpSession:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             request = self._build_request("GET", current)
-            response = await self._send_request(request, stream=True)
-            try:
-                if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
-                    redirects.append(current)
-                    current = urljoin(current, response.headers["location"])
-                    continue
-                body = bytearray()
-                async for chunk in response.aiter_bytes(CHUNK):
-                    body.extend(chunk)
-                    if len(body) >= max_bytes:
-                        break
-                return Fetched(
-                    current,
-                    response.status_code,
-                    response.headers,
-                    bytes(body[:max_bytes]),
-                    redirects,
-                )
-            finally:
-                await response.aclose()
+            response, body = await self._read(request, lambda answer: _beginning(answer, max_bytes))
+            if _redirects(response):
+                redirects.append(current)
+                current = urljoin(current, response.headers["location"])
+                continue
+            return Fetched(current, response.status_code, response.headers, body, redirects)
         raise MaruvanError(f"too many redirects starting at {mask_url(url)}")
 
     async def capture(
@@ -418,6 +407,9 @@ class HttpSession:
         POST); the request body is kept in :attr:`Captured.request_body` for the WARC.
         Without ``internal`` a host whose address is of this computer or of its network is
         not asked: :class:`InternalAddress`. Behind a proxy the address is not known.
+
+        A body that breaks off is not a result: the request is sent again, whatever its
+        method, up to ``retries`` times, and then :class:`ConnectionLost` is raised.
         """
         request = self._build_request(
             method,
@@ -429,7 +421,33 @@ class HttpSession:
         host = request.url.raw_host.decode("ascii")
         if not (internal or host in self.host_overrides or self.proxied(url)):
             request.extensions = {**request.extensions, "trace": _refuse_internal}
-        response = await self._send_request(request, stream=True, retries=retries)
+        _, captured = await self._read(
+            request,
+            lambda response: self._save_answer(
+                request,
+                response,
+                max_bytes=max_bytes,
+                check=check,
+                stream_limit=stream_limit,
+                content=content,
+            ),
+            retries=retries,
+        )
+        self.answered = True
+        return captured
+
+    async def _save_answer(
+        self,
+        request: httpx.Request,
+        response: httpx.Response,
+        *,
+        max_bytes: int | None,
+        check: Callable[[Captured], str | None] | None,
+        stream_limit: float | None,
+        content: bytes | None,
+    ) -> Captured:
+        """The answer of :meth:`capture` with its body in a temporary file; none is left when
+        the body breaks off."""
         sha256 = hashlib.sha256()
         sha1 = hashlib.sha1()
         fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.temp_dir)
@@ -445,7 +463,7 @@ class HttpSession:
             sha256="",
             sha1="",
             ip=self._server_ip(request, response),
-            method=method,
+            method=request.method,
             request_body=content,
         )
         try:
@@ -525,7 +543,7 @@ class HttpSession:
                 try:
                     request, response, redirects = await self._open(url, headers)
                 except MaruvanError as exc:
-                    if offset and type(exc) in (MaruvanError, Unreachable):
+                    if offset and type(exc) in (MaruvanError, ConnectionLost, Unreachable):
                         raise body.lost(shown, describe_error(exc)) from exc
                     raise
                 try:
@@ -542,6 +560,7 @@ class HttpSession:
                 finally:
                     await response.aclose()
                 current = body.close_part()
+                self.answered = self.answered or error is None
                 if error is None and start == 0 and response.status_code != 206:
                     exchange = body.single(request, response, current)
                     exchange.redirects = redirects
@@ -577,13 +596,9 @@ class HttpSession:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             request = self._build_request("GET", current, headers=headers)
-            response = await self._send_request(request, stream=True)
-            if response.status_code in REDIRECT_STATUSES and "location" in response.headers:
-                try:
-                    body = await response.aread()
-                    self._record_small(request, response, body)
-                finally:
-                    await response.aclose()
+            response, body = await self._read(request, _redirect_body)
+            if body is not None:
+                self._record_small(request, response, body)
                 redirects.append(current)
                 current = urljoin(current, response.headers["location"])
                 continue
@@ -647,6 +662,8 @@ class HttpSession:
                 if self.disk_guard is not None:
                     await self.disk_guard.wait()  # a large file pauses on a low disk
         except httpx.TransportError as exc:
+            if certificate_required(exc):  # asking for the rest gives the same
+                raise transport_failure(str(response.request.url), exc) from exc
             return describe_error(exc)
         return None
 
@@ -688,6 +705,51 @@ class HttpSession:
         response = await self._send_request(request, stream=False)
         return response
 
+    async def _read[T](
+        self,
+        request: httpx.Request,
+        receive: Callable[[httpx.Response], Awaitable[T]],
+        *,
+        retries: int | None = None,
+    ) -> tuple[httpx.Response, T]:
+        """Send ``request`` and read its answer with ``receive``, which also closes it.
+
+        A body that breaks off has no use, so the request is sent again, each time with one
+        retry less. As in :meth:`_send_request` the method does not matter: Maruvan only
+        reads, and its POST and PROPFIND are questions too (GraphQL, WebDAV).
+
+        A body that is not in the ``Content-Encoding`` it names came whole: the server would
+        send the same again, so that is an error at once, and not one of the network.
+        """
+        left = self.retries if retries is None else retries
+        attempt = 0
+        while True:
+            response = await self._send_request(request, stream=True, retries=left)
+            try:
+                return response, await receive(response)
+            except httpx.DecodingError as exc:
+                named = response.headers.get("content-encoding", "")
+                raise MaruvanError(
+                    f"cannot read the answer of {mask_url(str(request.url))}: its body is not "
+                    f"in the Content-Encoding it names ({named}): {describe_error(exc)}"
+                ) from exc
+            except httpx.TransportError as exc:
+                if left <= 0 or certificate_required(exc):
+                    raise self._failure(request, exc) from exc
+                left -= 1
+                attempt += 1
+                await self._pause(
+                    self.backoff * 2 ** (attempt - 1),
+                    f"the answer of {mask_url(str(request.url))} broke off: {describe_error(exc)}",
+                )
+
+    def _failure(self, request: httpx.Request, exc: httpx.TransportError) -> MaruvanError:
+        """:func:`transport_failure` that tells whether an answer came before."""
+        error = transport_failure(str(request.url), exc)
+        if isinstance(error, ConnectionLost | Unreachable):
+            error.nothing_saved = not self.answered
+        return error
+
     async def _send_request(
         self, request: httpx.Request, *, stream: bool, retries: int | None = None
     ) -> httpx.Response:
@@ -699,12 +761,16 @@ class HttpSession:
             attempt += 1
             self.requests += 1
             try:
-                response = await self._client.send(request, stream=stream)
+                with _tls_errors(request):
+                    response = await self._client.send(request, stream=stream)
+                if stream:
+                    response.stream = _TlsErrorStream(response)
                 self.cookies.extract_cookies(response)
             except httpx.TransportError as exc:
-                # a certificate that fails the check fails again: no point in waiting
-                if attempt > max_retries or untrusted_certificate(exc):
-                    raise transport_failure(str(request.url), exc) from exc
+                # a certificate that fails the check, or is not there, fails again: no
+                # point in waiting
+                if attempt > max_retries or untrusted_certificate(exc) or certificate_required(exc):
+                    raise self._failure(request, exc) from exc
                 await self._pause(
                     self.backoff * 2 ** (attempt - 1),
                     f"network error for {mask_url(str(request.url))}: {describe_error(exc)}",
@@ -741,6 +807,35 @@ class HttpSession:
             payload_length=len(body),
             ip_address=self._server_ip(request, response),
         )
+
+
+def _redirects(response: httpx.Response) -> bool:
+    return response.status_code in REDIRECT_STATUSES and "location" in response.headers
+
+
+async def _beginning(response: httpx.Response, max_bytes: int) -> bytes:
+    """At most ``max_bytes`` of the body; the body of a redirect is not read."""
+    body = bytearray()
+    try:
+        if not _redirects(response):
+            async for chunk in response.aiter_bytes(CHUNK):
+                body.extend(chunk)
+                if len(body) >= max_bytes:
+                    break
+    finally:
+        await response.aclose()
+    return bytes(body[:max_bytes])
+
+
+async def _redirect_body(response: httpx.Response) -> bytes | None:
+    """The body of a redirect as it came, for its WARC record (FR-REC-01); ``None`` for any
+    other answer, which stays open."""
+    if not _redirects(response):
+        return None
+    try:
+        return b"".join([chunk async for chunk in response.aiter_raw()])
+    finally:
+        await response.aclose()
 
 
 def part_state_path(part: Path) -> Path:
@@ -1001,6 +1096,37 @@ def _warc_date() -> str:
     return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+@contextlib.contextmanager
+def _tls_errors(request: httpx.Request) -> Iterator[None]:
+    """Give a TLS failure after the handshake as an ``httpx.ReadError``.
+
+    In TLS 1.3 a server checks the client after the client ended its handshake, so its alert
+    comes with the answer. httpcore 1.0 maps ``ssl.SSLError`` in the handshake only: later it
+    would pass every ``except httpx.TransportError``.
+    """
+    try:
+        yield
+    except ssl.SSLError as exc:
+        raise httpx.ReadError(str(exc), request=request) from exc
+
+
+class _TlsErrorStream(httpx.AsyncByteStream):
+    """The body of an open response, with :func:`_tls_errors` while it is read."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        assert isinstance(response.stream, httpx.AsyncByteStream)
+        self._inner = response.stream
+        self._request = response.request
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        with _tls_errors(self._request):
+            async for chunk in self._inner:
+                yield chunk
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
 class _FixedAddresses(httpcore.AsyncNetworkBackend):
     """Connects to a fixed address for some hosts (FR-NET-12).
 
@@ -1161,16 +1287,24 @@ def transport_failure(url: str, exc: httpx.TransportError) -> MaruvanError:
     """The error of a request that failed after its retries.
 
     No connection at all (DNS, refused, unreachable network, TLS handshake) means the
-    server cannot be reached: :class:`Unreachable`, exit code 8. A timeout or a connection
-    that broke during the exchange stays a temporary network error (FR-JOB-07).
+    server cannot be reached: :class:`Unreachable`, exit code 8. A server that wants a client
+    certificate wants a login: :class:`AccessDenied`, exit code 4 (FR-AUTH-10). A timeout or a
+    connection that broke during the exchange is a temporary network error:
+    :class:`ConnectionLost`, exit code 1 (FR-JOB-07).
     """
     shown = mask_url(url)  # messages reach events and logs (FR-REC-02)
+    if certificate_required(exc):
+        return AccessDenied(
+            f"the server of {shown} requires a TLS client certificate and got none: add yours "
+            "with `maruvan auth add client_cert --label NAME --cert FILE --key FILE --host "
+            f"{httpx.URL(url).host}` and list client_cert:NAME in credentials of the project"
+        )
     if isinstance(exc, httpx.ConnectError):
         problem = certificate_problem(exc)
         hint = certificate_hint(problem) if problem else ""
         cause = CONNECT_CAUSES.get(error_class(exc), "")
         return Unreachable(f"cannot connect to {shown}{cause}: {describe_error(exc)}{hint}")
-    return MaruvanError(f"network error for {shown}: {describe_error(exc)}")
+    return ConnectionLost(f"network error for {shown}: {describe_error(exc)}")
 
 
 def certificate_problem(exc: BaseException) -> str | None:
@@ -1197,6 +1331,20 @@ def certificate_problem(exc: BaseException) -> str | None:
 def untrusted_certificate(exc: BaseException) -> bool:
     """The request failed because the server certificate did not verify."""
     return certificate_problem(exc) is not None
+
+
+def certificate_required(exc: BaseException) -> bool:
+    """The server wants a client certificate and got none (the alert of TLS 1.3).
+
+    TLS 1.2 has no alert of its own for this: its servers answer with a failed handshake,
+    which may have other reasons.
+    """
+    current: BaseException | None = exc
+    while current is not None:
+        if isinstance(current, ssl.SSLError) and "ALERT_CERTIFICATE_REQUIRED" in str(current):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def connection_broke(exc: BaseException) -> bool:

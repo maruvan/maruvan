@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import threading
 import time
 from typing import Literal
 
@@ -20,27 +19,24 @@ def is_capture_id(value: object) -> bool:
     return isinstance(value, str) and CAPTURE_ID.fullmatch(f"-{value}") is not None
 
 
-_lock = threading.Lock()
-_last = 0
-"""The last ULID of this process, as a number."""
-
-
 def new_ulid(timestamp_ms: int | None = None) -> str:
-    """Return a 26-character ULID: 48-bit millisecond time and 80 random bits. Those that one
-    process makes in the same millisecond are in their order too, as the ULID standard has it:
-    lists are sorted by them."""
-    global _last
+    """Return a 26-character ULID: 48-bit millisecond time and 80 random bits."""
     ts = int(time.time() * 1000) if timestamp_ms is None else timestamp_ms
-    value = (ts << 80) | int.from_bytes(os.urandom(10), "big")
-    with _lock:
-        if _last >> 80 == ts and value <= _last:
-            value = _last + 1
-        _last = value
-    return _base32(value)
+    return _base32((ts << 80) | int.from_bytes(os.urandom(10), "big"))
 
 
 def new_id(prefix: IdPrefix) -> str:
     return f"{prefix}_{new_ulid()}"
+
+
+def id_after(item_id: str) -> str:
+    """The id that follows this one in the order of ids, with the same prefix. Ids made in one
+    millisecond have no order of their own, because they differ only in their random bits."""
+    prefix, _, ulid = item_id.rpartition("_")
+    value = 0
+    for char in ulid:
+        value = value << 5 | _CROCKFORD.index(char)
+    return f"{prefix}_{_base32(value + 1)}"
 
 
 def entity_id(capture_id: str, kind: str, native_id: str, nth: int = 0) -> str:

@@ -443,12 +443,21 @@ Raise the exceptions of `maruvan_core.errors`; the CLI maps them to exit codes:
 | `Blocked` | 7 `blocked` — the source rate limits or blocks |
 | `QuotaExceeded` | 7 `blocked` — the quota of an API is used up (a kind of `Blocked`, class `quota`) |
 | `Unavailable` | 8 `unavailable` — deleted, not found, closed |
+| `Unreachable` | 8 `unavailable` — no connection to the server (class `unreachable`) |
+| `ConnectionLost` | 1 `error` — an answer broke off or did not come in time (class `network`) |
 | `MaruvanError` | 1 `error` |
 
 An expected error (`MaruvanError` and subclasses) discards the capture. `Blocked`, an
 interruption or an unexpected exception keeps the `.partial` capture of a `resumable`
 strategy for the next run. When the very first request is refused there is nothing to keep:
 set `nothing_saved` of the `Blocked` error.
+
+`ctx.http` repeats a request whose answer breaks off, also in its body, and then raises
+`ConnectionLost` or `Unreachable`, never an error of httpx. The runner keeps the `.partial`
+capture on them too, unless a new capture got no answer at all. A strategy that speaks another
+protocol raises them itself and sets their `nothing_saved`, as `storage.ftp` does. Do not take `ConnectionLost`
+for a wrong address or a wrong option. When one item of many never comes whole, leave it out
+and go on, or it stops every run at the same place.
 
 For a response 401, 403, 429 or 451 raise what `ctx.http.refusal(url, status)` returns: it
 tells a block from a missing login and suggests a proxy where one can help. When the API
