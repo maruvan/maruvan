@@ -188,7 +188,9 @@ the user that it runs only while `maruvan worker` or `maruvan serve` runs, or wh
 `maruvan schedule tick`. `maruvan schedule list --json` shows `next_run_at` and why a run was skipped
 (`note`) or cannot start (`problem`); `pause`, `resume` and `remove` take the name. A project file from
 somebody else may have a `schedule` section: tell the user before you run it, because the project then
-runs again by itself.
+runs again by itself. For a new project, `--template telegram-daily` of `maruvan project new` writes the schedule
+at once; `maruvan templates list --json` has the others and those of the user, with what each fills in (`project`):
+name the schedule in your question about starting.
 
 **What happened since.** For "what is new?" or "did something change?", read
 `maruvan notifications list --unread --json`: captures with changes (`changes` has the counts), scheduled runs that

@@ -209,5 +209,13 @@
   "The answers of the API are kept in WARC": "API-ի պատասխանները պահվում են WARC-ում",
   "Needs the external program ydiskarc": "Անհրաժեշտ է արտաքին ydiskarc ծրագիրը",
   "A link to a folder inside a public folder is not supported": "Հանրային պանակի ներսի պանակի հղումը չի աջակցվում",
-  "the public API does not describe this link: the resource may be deleted, closed, or the owner forbade downloads": "հանրային API-ն չի նկարագրում այս հղումը. հնարավոր է՝ ռեսուրսը ջնջված է կամ փակ, կամ տերն արգելել է ներբեռնումը"
+  "the public API does not describe this link: the resource may be deleted, closed, or the owner forbade downloads": "հանրային API-ն չի նկարագրում այս հղումը. հնարավոր է՝ ռեսուրսը ջնջված է կամ փակ, կամ տերն արգելել է ներբեռնումը",
+  "Folder with files every day": "Ֆայլերով պանակ ամեն օր",
+  "Saves only the new and changed files of a cloud folder, an FTP server or a bucket once a day. Such captures need the ones before them.": "Օրը մեկ անգամ պահում է ամպային պանակի, FTP սերվերի կամ պահոցի միայն նոր և փոխված ֆայլերը։ Այդպիսի պատճեններին պետք են նախորդները։",
+  "One page every day": "Մեկ էջ ամեն օր",
+  "Saves one page once a day and tells you when at least 5% of its words changed, or when the page is gone.": "Օրը մեկ անգամ պահում է մեկ էջ և տեղեկացնում է, երբ փոխվել է բառերի առնվազն 5%-ը կամ էջն անհետացել է։",
+  "Website or wiki every week": "Կայք կամ վիքի ամեն շաբաթ",
+  "Saves only what is new or changed once a week. Such captures need the ones before them.": "Շաբաթը մեկ անգամ պահում է միայն նորը և փոխվածը։ Այդպիսի պատճեններին պետք են նախորդները։",
+  "Telegram channel every day": "Telegram ալիք ամեն օր",
+  "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Օրը մեկ անգամ պահում է ալիքը։ Յուրաքանչյուր պատճեն ամբողջական է, ուստի գտնվում են նաև խմբագրված և ջնջված հաղորդագրությունները։"
 }

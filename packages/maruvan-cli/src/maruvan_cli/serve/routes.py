@@ -106,6 +106,7 @@ from .models import (
     StateQuery,
     Status,
     Strategies,
+    Templates,
     View,
     ViewRequest,
 )
@@ -153,6 +154,7 @@ ROUTES = (
     ),
     Route("DELETE", "/detect/{detection_id}", Api.cancel_detection, Detection, storage=False),
     Route("GET", "/strategies", Api.strategies, Strategies, storage=False),
+    Route("GET", "/templates", Api.templates, Templates, storage=False),
     Route("GET", "/collections", Api.collections, Collections),
     Route("GET", "/search", Api.search, SearchPage, query=SearchQuery),
     Route("GET", "/projects", Api.projects, Projects, query=ProjectsQuery),

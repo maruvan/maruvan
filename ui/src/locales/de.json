@@ -259,6 +259,10 @@
   "choice": {
     "found": "Was gefunden wurde",
     "what": "Was gespeichert wird",
+    "template": "Vorlage",
+    "no_template": "Ohne Vorlage",
+    "template_note": "Eine Vorlage füllt den Zeitplan und andere Einstellungen aus. Alles lässt sich später ändern.",
+    "template_more": "Füllt auch diese Abschnitte der Projektdatei aus:",
     "how": "Wie es gespeichert wird",
     "recommended": "Empfohlen",
     "nothing": "Keine installierte Strategie kann das speichern.",

@@ -149,7 +149,7 @@ Tools that write or reach the network:
 | Tool | Does | CLI |
 |---|---|---|
 | `detect` | Recognize up to 20 links: candidates and strategies, with the recommended one. A few requests to the source, nothing saved | `detect` |
-| `create_project` | Draft a project from `url` (with `strategy`, `scope`, `options`, `policy`) or store YAML `text`, in the storage. An existing project stays unless `replace=true` | `project new` |
+| `create_project` | Draft a project from `url` (with `strategy`, `scope`, `options`, `policy`, and since 0.5 the name of a [`template`](cli.md#maruvan-templates-list)) or store YAML `text`, in the storage. An existing project stays unless `replace=true`. A schedule in it [waits for the user](#a-schedule-that-an-agent-writes) | `project new` |
 | `run_project` | `dry_run=true`: the plan and estimate, with a `plan_id`. `dry_run=false` with the `plan_id`: start the capture as a job. `incremental=true` (since 0.5) saves [only what changed](cli.md#only-what-changed) | `run --dry-run`, `run` |
 | `cancel_job` | Stop a capture like Ctrl+C | — |
 | `export_capture` | Export to the `exports/` folder of the storage: `wacz`, `bagit`, `jsonl`, `csv` or `html` | `export` |
@@ -202,6 +202,18 @@ decides when it may start:
 
 A plan stays valid while its project file is unchanged. Running it again after a cancel
 asks the user again but needs no new dry run.
+
+### A schedule that an agent writes
+
+Since 0.5, storing a project is no permission to run it again and again:
+
+- `create_project` pauses the schedule of a new project, and of one whose source, strategy, options or
+  schedule it changes; the answer says so in `schedule_paused`. The next question of `run_project` names the schedule, and the
+  user's yes starts it. So does [`maruvan schedule resume`](cli.md#maruvan-schedule-pause) in a terminal.
+- A schedule that the user paused stays paused.
+- While a job of the project waits or runs, a change of what it does is refused (exit code 6).
+- New rules on [which captures stay](project-file.md#keep) are refused when the project has captures: the user
+  changes them with [`maruvan captures keep`](cli.md#maruvan-captures-keep).
 
 A capture stopped by a limit (`max_pages`, `max_files`, `max_bytes`, `max_duration` and
 the like) ends as `partial` (exit code 3) and is not continued. The next run, even with a

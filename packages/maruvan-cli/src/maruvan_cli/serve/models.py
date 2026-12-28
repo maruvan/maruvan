@@ -317,6 +317,30 @@ class Schedules(Document):
     schedules: list[Schedule] = Field(description="The next to run first.")
 
 
+# --- templates -------------------------------------------------------------------------
+
+
+class Template(Document):
+    """What new projects of one kind have in common (FR-PRJ-11)."""
+
+    name: str
+    title: dict[str, str] = Field(description="By language.")
+    description: dict[str, str] | None
+    own: bool = Field(description="Made by the user, not built in.")
+    types: list[str] = Field(
+        description="Resource types that it suits, website for website.wordpress too; any if empty."
+    )
+    strategy: str | None
+    options: dict[str, Any] = Field(description="Options of its strategy.")
+    collection: str | None
+    schedule: ScheduleSection | None
+    sections: list[str] = Field(description="What else of the project file it fills in.")
+
+
+class Templates(Document):
+    templates: list[Template] = Field(description="Those without errors, by name.")
+
+
 # --- captures --------------------------------------------------------------------------
 
 
@@ -1546,11 +1570,18 @@ class ProjectRequest(Body):
     detection_id: str
     candidate_id: str
     strategy_id: str
-    options: dict[str, Any] = {}
+    options: dict[str, Any] = Field(
+        default={}, description="With a template and without this field: those of the template."
+    )
+    template: str | None = Field(
+        default=None, description="A name of GET /templates; the project gets its sections."
+    )
     name: str | None = None
     title: str | None = None
     description: str | None = None
-    collection: str | None = None
+    collection: str | None = Field(
+        default=None, description="Empty: the common one. Without it: that of the template."
+    )
     language: Language | None = Field(
         default=None, description="The language of a title and a description that are not given."
     )

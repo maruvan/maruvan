@@ -275,6 +275,10 @@
   "choice": {
     "found": "Ce qui a été trouvé",
     "what": "Quoi enregistrer",
+    "template": "Modèle",
+    "no_template": "Sans modèle",
+    "template_note": "Un modèle remplit la planification et d’autres réglages. Vous pourrez tout changer plus tard.",
+    "template_more": "Remplit aussi ces sections du fichier du projet :",
     "how": "Comment l’enregistrer",
     "recommended": "Recommandé",
     "nothing": "Aucune stratégie installée ne sait enregistrer cela.",

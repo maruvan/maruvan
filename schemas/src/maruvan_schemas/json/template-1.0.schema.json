@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:template:1.0",
+  "title": "Maruvan project template",
+  "description": "What new projects of one kind have in common: a project file without what tells one project from another (id, name, target). Its name is the name of its file. The sections of the projects are those of urn:maruvan:schema:project:1.0. Spec FR-PRJ-11, ADR-0054. Secrets are not allowed in this file.",
+  "type": "object",
+  "required": ["maruvan", "kind", "title"],
+  "properties": {
+    "maruvan": {
+      "description": "Version of the project file format that the sections need.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "kind": { "const": "template" },
+    "title": {
+      "description": "The name of the template for people, not the title of the projects.",
+      "$ref": "#/$defs/text"
+    },
+    "description": {
+      "description": "What the template is for.",
+      "$ref": "#/$defs/text"
+    },
+    "for": {
+      "description": "Resource types that the template suits, for example telegram.channel. website is for website.wordpress too. Any type when it is not given.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$" },
+      "uniqueItems": true
+    },
+    "scope": {
+      "description": "What of the link the projects save, as --scope of maruvan project new: page is only what is at the address.",
+      "type": "string",
+      "enum": ["page", "site", "post", "channel", "account", "folder", "file", "playlist", "repository", "collection", "list"]
+    },
+    "tags": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "language": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "collection": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "operator": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "rights": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "notes": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "strategy": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "network": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "credentials": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "limits": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "schedule": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "notify": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "keep": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "export": { "description": "As in a project file: urn:maruvan:schema:project:1.0." },
+    "llm": { "description": "As in a project file: urn:maruvan:schema:project:1.0." }
+  },
+  "patternProperties": { "^x-": true },
+  "additionalProperties": false,
+  "$defs": {
+    "text": {
+      "description": "A text, or the same text in several languages.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z]{2,3}$" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+      ]
+    }
+  }
+}

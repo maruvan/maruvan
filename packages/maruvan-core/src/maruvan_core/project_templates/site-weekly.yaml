@@ -1,0 +1,14 @@
+maruvan: "1.0"
+kind: template
+title:
+  en: Website or wiki every week
+  ru: Сайт или вики раз в неделю
+description:
+  en: Saves only what is new or changed once a week. Such captures need the ones before them.
+  ru: Раз в неделю сохраняет только новое и изменённое. Таким снимкам нужны предыдущие.
+for: [website]
+scope: site
+
+schedule:
+  every: 1w
+  mode: incremental

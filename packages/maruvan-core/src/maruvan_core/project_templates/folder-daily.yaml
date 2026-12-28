@@ -1,0 +1,13 @@
+maruvan: "1.0"
+kind: template
+title:
+  en: Folder with files every day
+  ru: Папка с файлами ежедневно
+description:
+  en: Saves only the new and changed files of a cloud folder, an FTP server or a bucket once a day. Such captures need the ones before them.
+  ru: Раз в день сохраняет только новые и изменённые файлы облачной папки, FTP-сервера или бакета. Таким снимкам нужны предыдущие.
+for: [cloud, ftp, storage]
+
+schedule:
+  every: 1d
+  mode: incremental

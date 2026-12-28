@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from maruvan_cli.serve.server import NO_PAGES_TEXT
-from maruvan_core import drafts, languages
+from maruvan_core import drafts, languages, templates
 from maruvan_core.languages import LANGUAGES, catalog, language_of, locale_language, translated
 from maruvan_core.view_texts import RU
 from maruvan_core.viewer.texts import TEXTS
@@ -62,6 +62,10 @@ def test_nfr_i18n_01_a_catalog_has_every_text(language: str) -> None:
     """A new text of a strategy needs its translations, and one that is gone takes them along."""
     wanted = strategy_texts() | set(RU) | {en for en, _ in drafts._LABELS.values()}
     wanted.add(drafts.DRAFT_NOTE["en"])
+    for name, text in templates._builtin():
+        about = templates.read_template(name, text).data
+        assert set(about["title"]) == set(about["description"]) == {"en", "ru"}
+        wanted |= {about["title"]["en"], about["description"]["en"]}
     assert len(wanted) > 200
     found = catalog(language)
     assert {FIELD.sub("{}", text) for text in found} == wanted

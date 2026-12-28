@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -40,6 +40,7 @@ __all__ = [
     "ProjectFileError",
     "interpolate_env",
     "load_project",
+    "needed_format",
     "parse_project_text",
     "validate_project",
 ]
@@ -398,6 +399,23 @@ _NEEDS_FORMAT: tuple[tuple[str, str | None, tuple[int, int]], ...] = (
 older format rejects what it does not know, so the file must say which format it uses."""
 
 
+def _new_fields(data: Mapping[str, Any]) -> Iterator[tuple[tuple[str, ...], tuple[int, int]]]:
+    """The fields of a project that format 1.0 did not have, with the format that added them."""
+    for section, key, needed in (*_NEEDS_FORMAT, ("schedule", "every", (1, 3))):
+        value = data.get(section)
+        if not isinstance(value, dict) or (key is not None and key not in value):
+            continue
+        if key == "every" and not str(value[key]).endswith("mo"):
+            continue  # only months are new
+        yield (section,) if key is None else (section, key), needed
+
+
+def needed_format(data: Mapping[str, Any]) -> str:
+    """The oldest format that has all fields of a project."""
+    major, minor = max((needed for _, needed in _new_fields(data)), default=(1, 0))
+    return f"{major}.{minor}"
+
+
 def _check_format_version(project: ProjectFile) -> list[Problem]:
     version = project.data.get("maruvan")
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+", version):
@@ -418,17 +436,11 @@ def _check_format_version(project: ProjectFile) -> list[Problem]:
             )
         ]
     problems: list[Problem] = []
-    for section, key, needed in (*_NEEDS_FORMAT, ("schedule", "every", (1, 3))):
-        value = project.data.get(section)
-        if (major, minor) >= needed or not isinstance(value, dict):
+    for path, needed in _new_fields(project.data):
+        if (major, minor) >= needed:
             continue
-        if key is not None and key not in value:
-            continue
-        path = (section,) if key is None else (section, key)
         where = what = ".".join(path)
-        if key == "every":  # only months are new
-            if not str(value[key]).endswith("mo"):
-                continue
+        if where == "schedule.every":
             what += " in months"
         line, column = project.position(path)
         format_ = f"{needed[0]}.{needed[1]}"

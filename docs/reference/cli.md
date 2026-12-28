@@ -178,6 +178,7 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `--description TEXT` | Description; by default a draft to refine |
 | `--collection NAME` | Collection of the project |
 | `--strategy ID` | Use this strategy |
+| `--template NAME` | Since 0.5: fill in the sections of a [template](#maruvan-templates-list), such as `telegram-daily`, or of a file with one. Your own `--set`, `--collection` and `--scope` win |
 | `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page`. `page` is what the address itself shows, a page, a file or a post, never the site or the channel around it: the home page of a site is saved as one page |
 | `--set KEY=VALUE` | A strategy option; repeat for several. Values are parsed as YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
 | `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, asks in a terminal and stops with the list elsewhere; see [Choosing in the terminal](#choosing-in-the-terminal) |
@@ -229,7 +230,7 @@ or without a terminal: scripts and agents get exit code 2 and the list, as befor
 
 With `--from-file`, the command detects the links of the list in parallel, as
 `detect --from-file` does, and writes `DIR/<name>.yaml` for every link that has one strategy
-to use. `--name`, `--title`, `--description`, `--strategy` and `--set` do not go with it.
+to use. `--name`, `--title`, `--description`, `--strategy` and `--set` do not go with it, `--template` does.
 
 - The name comes from the `name` column of a CSV list, or from the title or the link. A
   name used twice gets `-2`, `-3`.
@@ -611,7 +612,8 @@ maruvan schedule resume example-org
 The project file does not change. A run that is already in the queue stays there. After `resume` an
 interval counts from the last capture, so the project may run at once; what was due during the pause is not
 made up for. The schedule of a project that came with a package of somebody else
-([`maruvan import`](#maruvan-import)) is paused until you resume it. Options as in `schedule list`.
+([`maruvan import`](#maruvan-import)) is paused until you resume it, and so is one that
+[an agent wrote](mcp.md#a-schedule-that-an-agent-writes). Options as in `schedule list`.
 
 ## maruvan schedule tick
 
@@ -1162,6 +1164,30 @@ A file that still has the old name, run later, stops with exit code 6 and names 
 name, instead of making an empty project of the old name. `maruvan run --force` makes a new
 project of the old name on purpose. Exit code 6 also when the new name is taken in the
 collection or the project runs now; 2 for a name that is not valid.
+
+## maruvan project upgrade
+
+Bring project files to the format of this release. Since 0.5 (FR-PRJ-13).
+
+```bash
+maruvan project upgrade example-org.yaml
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `TARGETS…` | Project files, folders with them, or names of stored projects |
+| `--all` | Every project of the storage |
+| `--dry-run` | Only say what would change |
+| `--storage DIR`, `--collection NAME` | Where to look for names and `--all` |
+| `--json` | `exit_code`, `dry_run`, and per file `path`, `from`, `to`, `changed`, `backup`, `problems`, or `error` |
+
+Older files work without this. An upgrade is for using the new fields in them, such as `notify` or `keep`: they need
+`maruvan: "1.3"`. Only the version changes, the rest stays as you wrote it. The file as it was is kept beside it,
+as `project.yaml.1.0.bak`.
+
+A file that would have an error in the new format is left as it is (exit code 5), and so is one of a newer Maruvan or
+one that is not a project (2). A stored project that runs now is exit code 6. After an upgrade of the stored copy
+your own file still runs without a conflict.
 
 ## maruvan project delete
 
@@ -2045,6 +2071,68 @@ maruvan auth logout browser_profile:work
 | `NAME` | `KIND:NAME` as `maruvan auth list` shows it, or a bare profile name |
 | `--local-only` | Telegram: only delete the session here, when it was already ended in the app or Telegram cannot be reached |
 | `--json` | Machine-readable output |
+
+## maruvan templates list
+
+List the templates for `maruvan project new --template`. Since 0.5 (FR-PRJ-11).
+
+```bash
+maruvan templates list
+```
+
+| Option | Meaning |
+|---|---|
+| `--json` | `folder` (where your own ones are) and `templates`: `name`, `title`, `description`, `for`, `scope`, `project` (the sections), `builtin`, `path`, `valid`, `problems` |
+
+A template has what projects of one kind have in common: a schedule, limits, rights, a collection. Built in are:
+
+| Template | For | Fills in |
+|---|---|---|
+| `telegram-daily` | Telegram channels and groups | A whole capture every day |
+| `site-weekly` | Websites, blogs and wikis | Only what changed, every week |
+| `folder-daily` | Cloud folders, FTP servers, buckets | Only what changed, every day |
+| `page-daily` | One web page | A capture every day, and a notification when 5% of its words changed or it is gone |
+
+Your own ones are files in the folder `templates` beside the
+[settings file](storage-and-environment.md#the-settings-file); the format is in
+[Project file](project-file.md#templates). One of yours replaces a built-in one of the same name. A file with
+an error is listed with it and cannot be used.
+
+## maruvan templates show
+
+Print a template: a start for one of your own.
+
+```bash
+maruvan templates show site-weekly
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | A template, or a file with one |
+| `--json` | The document of `templates list` for it, with `text` |
+
+An unknown name is exit code 2, a template with an error 5.
+
+## maruvan templates save
+
+Make a template of your own from a project.
+
+```bash
+maruvan templates save news --from example-channel --title "News channels"
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `NAME` | Name of the template: lowercase Latin letters, digits and hyphens |
+| `--from PROJECT` | A project of the storage, or a project file |
+| `--title TEXT`, `--description TEXT` | What it is called and what it is for |
+| `--force` | Replace your template of this name |
+| `--storage DIR`, `--collection NAME` | Where to look for the project |
+| `--json` | The template, as in `templates list` |
+
+It gets every section of the project but `id`, `name`, `title`, `description` and `target`, with the comments. Look into it
+afterwards: options such as `seeds` or `include` may name the site of that project. An existing template without
+`--force` is exit code 6. To delete a template, delete its file.
 
 ## Planned commands
 

@@ -38,6 +38,7 @@ SCHEMA_FILES: dict[str, str] = {
     "event": "event-1.0.schema.json",
     "manifest": "manifest-1.0.schema.json",
     "project": "project-1.0.schema.json",
+    "template": "template-1.0.schema.json",
     **_extra_files(),
 }
 

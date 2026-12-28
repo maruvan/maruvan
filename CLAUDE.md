@@ -117,6 +117,15 @@ not build one of a later release, and do not start GUI work, unless asked.
   leaves such a file out of WARC with `payload_policy: auto`. The import and `relocate.py` share too. A failure
   never stops a capture. `MARUVAN_SHARE_FILES` is `auto`, `clone`, `link` or `off`. Tests in
   `tests/test_shared_files.py` (AC-28) ask the disk where a file lies (`place`).
+  `templates.py` (ADR-0054, FR-PRJ-11): a template is a project file with `kind: template` and without `id`, `name`
+  and `target`; built-in ones in `project_templates/` (their texts are in the three catalogs too), those of the user in
+  `templates/` beside the settings file. `fill` puts the sections of one into a draft as texts, with their comments:
+  options of the user win, `only_options` is for the form of the interface, which shows them all. `_check` validates a
+  template as a project that has its sections. `upgrade.py` (FR-PRJ-13) is `maruvan project upgrade`: so far only the line
+  `maruvan:` changes, a real migration goes into `upgraded`; a stored file changes under the lock, and `_still_in_sync`
+  keeps the user's own file from a conflict. `create_project` of the MCP server pauses the schedule of what an agent
+  stores (`_held` of `mcp/server.py`, `paused_by` gives `agent`) until the user says yes to the question that names it;
+  `_runs` are the sections that count. Tests in `tests/test_templates.py` (AC-29) and `tests/test_ui_templates.py`.
   `history.py` (ADR-0049): what is new, changed, gone, returned and missing in every capture of a
   project, in `<storage>/history/<project_id>.sqlite` (in the user cache for a read-only storage),
   found by comparing the captures; a package has only observations. `open_history` brings it up to

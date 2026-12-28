@@ -1,9 +1,10 @@
 import { type FormEvent, useId, useState } from "react";
 import { failureOf } from "../api/client.ts";
-import { useCollections, useCreateProject, useStrategies } from "../api/queries.ts";
-import type { Assessment, Candidate, Detection, Strategy } from "../api/schema.ts";
+import { useCollections, useCreateProject, useStrategies, useTemplates } from "../api/queries.ts";
+import type { Assessment, Candidate, Detection, Strategy, Template } from "../api/schema.ts";
 import { Badge, Button, Command, Loading, Problem } from "../components/basic.tsx";
 import { OptionFields, type Options } from "../components/options.tsx";
+import { ScheduleText } from "../components/schedule.tsx";
 import type { Language } from "../format.ts";
 import { useText } from "../i18n.ts";
 import { Link, navigate } from "../router.tsx";
@@ -87,14 +88,24 @@ function Offer({
   const usable = candidate.strategies.filter((offer) => !obstacle(offer, about(offer)));
   const [chosen, setChosen] = useState(usable[0]?.strategy_id);
   const [options, setOptions] = useState<Record<string, Options>>({});
+  const [template, setTemplate] = useState<Template>();
   // what the user typed; the rest follows the draft, also in another language
   const [typed, setTyped] = useState<Record<string, string>>({});
   const id = useId();
   const draft = detection.drafts[candidate.candidate_id];
   const strategy = strategies.find((one) => one.id === chosen);
   const text = (field: "title" | "description" | "name" | "collection") =>
-    typed[field] ?? (field === "collection" ? "" : (draft?.[field] ?? ""));
+    typed[field] ??
+    (field === "collection" ? (template?.collection ?? "") : (draft?.[field] ?? ""));
   const type = (field: string, value: string) => setTyped({ ...typed, [field]: value });
+
+  // its options go into the form, and those of the one before leave it
+  const fill = (next: Template | undefined) => {
+    const { [template?.strategy ?? ""]: _, ...others } = options;
+    setTemplate(next);
+    if (next?.strategy) setChosen(next.strategy);
+    setOptions(next?.strategy ? { ...others, [next.strategy]: next.options } : others);
+  };
 
   const save = (name = text("name")) => {
     if (chosen === undefined) return;
@@ -104,6 +115,7 @@ function Offer({
         candidate_id: candidate.candidate_id,
         strategy_id: chosen,
         options: options[chosen] ?? {},
+        template: template?.name ?? null,
         name,
         title: text("title"),
         description: text("description"),
@@ -135,6 +147,13 @@ function Offer({
   }
   return (
     <form onSubmit={submit}>
+      <TemplateField
+        candidate={candidate}
+        usable={usable.map((offer) => offer.strategy_id)}
+        language={language}
+        chosen={template}
+        onChoose={fill}
+      />
       <fieldset className="options">
         <legend>{t("choice.how")}</legend>
         {candidate.strategies.map((offer) => (
@@ -145,13 +164,17 @@ function Offer({
             candidate={candidate}
             language={language}
             checked={offer.strategy_id === chosen}
-            onChoose={() => setChosen(offer.strategy_id)}
+            onChoose={() => {
+              // a template for another way of saving does not go with this one
+              if (template?.strategy && template.strategy !== offer.strategy_id) fill(undefined);
+              setChosen(offer.strategy_id);
+            }}
           />
         ))}
       </fieldset>
       {strategy && (
         <OptionFields
-          key={strategy.id}
+          key={`${strategy.id} ${template?.name}`}
           schema={strategy.options_schema}
           values={options[strategy.id] ?? {}}
           onChange={(values) => setOptions({ ...options, [strategy.id]: values })}
@@ -229,6 +252,65 @@ function Offer({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** The templates that suit what was found (FR-PRJ-11), and what the chosen one fills in. */
+function TemplateField({
+  candidate,
+  usable,
+  language,
+  chosen,
+  onChoose,
+}: {
+  candidate: Candidate;
+  usable: string[];
+  language: Language;
+  chosen: Template | undefined;
+  onChoose: (template: Template | undefined) => void;
+}) {
+  const { t } = useText();
+  const id = useId();
+  const type = candidate.resource_type;
+  const templates = (useTemplates().data?.templates ?? []).filter(
+    ({ types, strategy }) =>
+      (types.length === 0 || types.some((one) => type === one || type.startsWith(`${one}.`))) &&
+      (strategy === null || usable.includes(strategy)),
+  );
+  if (templates.length === 0) return null;
+  return (
+    <fieldset>
+      <legend>{t("choice.template")}</legend>
+      <div className="field full">
+        <select
+          aria-label={t("choice.template")}
+          aria-describedby={`${id}-note`}
+          value={chosen?.name ?? ""}
+          onChange={({ target }) => onChoose(templates.find((one) => one.name === target.value))}
+        >
+          <option value="">{t("choice.no_template")}</option>
+          {templates.map((one) => (
+            <option key={one.name} value={one.name}>
+              {one.title[language] ?? one.name}
+            </option>
+          ))}
+        </select>
+        <div id={`${id}-note`} className="muted">
+          {chosen === undefined && t("choice.template_note")}
+          {chosen?.description?.[language]}
+          {chosen?.schedule && (
+            <div>
+              <strong>{t("schedule.title")}</strong> <ScheduleText section={chosen.schedule} />
+            </div>
+          )}
+          {chosen !== undefined && chosen.sections.length > 0 && (
+            <div>
+              {t("choice.template_more")} <code>{chosen.sections.join(", ")}</code>
+            </div>
+          )}
+        </div>
+      </div>
+    </fieldset>
   );
 }
 

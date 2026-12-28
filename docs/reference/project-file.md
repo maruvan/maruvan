@@ -81,7 +81,7 @@ also accept a plain number of bytes for sizes.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is, `"1.3"` when `notify`, `keep`, `schedule.full_after` or a `schedule.every` in months is. A newer minor version than the installed Maruvan reads gives a warning |
+| `maruvan` | yes | Format version: `"1.0"`; `"1.1"` when `target.path` is used, `"1.2"` when `network.mask_headers` is, `"1.3"` when `notify`, `keep`, `schedule.full_after` or a `schedule.every` in months is. A newer minor version than the installed Maruvan reads gives a warning. [`maruvan project upgrade`](cli.md#maruvan-project-upgrade) writes the newest one (since 0.5) |
 | `kind` | yes | Always `project` |
 | `id` | no | Permanent identifier `prj_…`, assigned on registration. Files kept outside the storage may omit it |
 | `name` | yes | Machine name: lowercase Latin letters, digits and hyphens, up to 100 characters. Unique within the collection; it names the project folder in the storage. Change it with [`maruvan project rename`](cli.md#maruvan-project-rename): a name changed only in the file makes a new project |
@@ -315,6 +315,43 @@ later. The current version validates them but does not act on them; `project val
 |---|---|---|
 | `export` | Exports after each run: `format` (`wacz`, `bagit`, `jsonl`, `csv`, `html`), `profile`, `to` | **Planned.** Use `maruvan export` today |
 | `llm` | `policy` (`off`, `local_only`, `allowed`) and `tasks` | **Planned (0.8)**, see [ADR-0012](../adr/0012-llm-byok.md) |
+
+## Templates
+
+Since 0.5 a template has what new projects of one kind have in common (FR-PRJ-11). It is a project file with
+`kind: template` and without what only one project has:
+
+```yaml
+maruvan: "1.0"
+kind: template
+title: News channels
+description: Every six hours, not at night
+for: [telegram.channel]
+
+collection: news
+
+# the newsroom looks at them in the morning
+schedule:
+  every: 6h
+  window: {start: "06:00", end: "23:00"}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `maruvan`, `kind` | yes | The format version, as in a project, and `template` |
+| `title` | yes | What the template is called: a text, or one for each language (`{en: …, ru: …}`) |
+| `description` | no | What it is for, written the same way |
+| `for` | no | The resource types it suits, such as `telegram.channel`; `website` means `website.wordpress` and the others too. Without it, all |
+| `scope` | no | What to save of a link: `site`, `page`, `channel` and so on, as `--scope` |
+
+`id`, `name` and `target` are errors here. Every other field is a section for the projects, with the same
+rules as in a project file. `maruvan project new URL --template NAME` copies them into the new file as they are written, with
+their comments; what you pass yourself (`--set`, `--collection`) wins. The new project does not know its template: a later
+change of the template changes no project.
+
+The name of a template is the name of its file, `news.yaml`, in the folder `templates` beside the
+[settings file](storage-and-environment.md#the-settings-file). See
+[`maruvan templates`](cli.md#maruvan-templates-list).
 
 ## Where project files live
 

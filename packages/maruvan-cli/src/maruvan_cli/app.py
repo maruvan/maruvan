@@ -201,6 +201,15 @@ from maruvan_core.search import cursor_offset
 from maruvan_core.search import reindex as reindex_storage
 from maruvan_core.search import search as search_entities
 from maruvan_core.storage import Storage, builtin_storage_root, default_storage_root, read_id
+from maruvan_core.templates import (
+    InvalidTemplate,
+    Template,
+    all_templates,
+    find_template,
+    from_project,
+    save_template,
+    templates_dir,
+)
 from maruvan_core.timeline import OBJECT_STATES, object_history, project_state
 from maruvan_core.toolinstall import (
     InstallPlan,
@@ -222,6 +231,7 @@ from maruvan_core.trash import (
     trash_captures,
     trash_project,
 )
+from maruvan_core.upgrade import upgrade_file
 from maruvan_core.verify import VerifyReport, capture_targets
 from maruvan_core.viewer import Viewer
 from maruvan_core.warc import mask_urls_in_text
@@ -262,6 +272,11 @@ app = typer.Typer(
 )
 project_app = typer.Typer(help="Project files (project.yaml).", no_args_is_help=True)
 app.add_typer(project_app, name="project")
+templates_app = typer.Typer(
+    help="Templates: what new projects of one kind have in common (FR-PRJ-11).",
+    no_args_is_help=True,
+)
+app.add_typer(templates_app, name="templates")
 captures_app = typer.Typer(help="Captures of a project.", no_args_is_help=True)
 app.add_typer(captures_app, name="captures")
 annotations_app = typer.Typer(
@@ -845,6 +860,14 @@ def project_new(
             "--policy", help="When several strategies apply: recommended, warc-only or ask."
         ),
     ] = None,
+    template: Annotated[
+        str | None,
+        typer.Option(
+            "--template",
+            help="Take the schedule, the options and the other sections from this template: a "
+            "name of `maruvan templates list` or a file.",
+        ),
+    ] = None,
     force: Annotated[bool, typer.Option("--force", help="Overwrite the output file.")] = False,
     no_tls_verify: NoTlsVerifyOption = False,
     proxy: ProxyOption = None,
@@ -855,6 +878,8 @@ def project_new(
     With --from-file, create one project file per link of a list in the folder given by
     -o (FR-PRJ-09). Links with several strategies get no file unless --policy picks one.
     With --scope page, a link to a home page is saved as that page, not as the whole site.
+    With --template, the project gets the sections of a template, such as a schedule
+    (FR-PRJ-11); --set, --collection and --strategy go before what is written there.
     With --no-tls-verify, a site whose certificate fails the check is detected without it
     and its project turns the check off (FR-NET-03). With --proxy, detection goes through
     the proxy and the project keeps it in network.proxy; a proxy with a password is written
@@ -868,6 +893,14 @@ def project_new(
         raise typer.Exit(int(ExitCode.USAGE))
     chosen = cast(Policy, policy)
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    try:
+        filled = None if template is None else find_template(template, strategies)
+    except InvalidTemplate as exc:
+        for found in exc.problems:
+            typer.echo(_format_problem(str(template), found.to_dict()), err=True)
+        raise _fail(exc, json_output) from None
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
     ask = None
     if strategy is None and chosen in (None, "ask") and not json_output and can_ask():
         ask = asker(
@@ -903,6 +936,7 @@ def project_new(
             not no_tls_verify,
             network,
             ask,
+            filled,
         )
         return
     if url is None:
@@ -914,7 +948,9 @@ def project_new(
             network=network,
             language=locale_language(),
         )
-        choice = choose(detection, strategy=strategy, scope=scope, policy=chosen, ask=ask)
+        choice = choose(
+            detection, strategy=strategy, scope=scope, policy=chosen, ask=ask, template=filled
+        )
         text = draft_project(
             detection,
             choice,
@@ -924,6 +960,7 @@ def project_new(
             collection=collection,
             options={**choice.options, **parse_set_options(set_options or [])} or None,
             proxy=network["proxy"] if network else None,
+            template=filled,
         )
     except ValueError as exc:
         typer.echo(str(exc), err=True)
@@ -961,6 +998,7 @@ def project_new(
                 "path": str(output) if output else None,
                 "text": text,
                 "strategy": choice.strategy_id,
+                "template": filled.name if filled else None,
                 "candidate": choice.candidate,
                 "problems": [p.to_dict() for p in problems],
             }
@@ -972,7 +1010,14 @@ def project_new(
         if output is None:
             typer.echo(text, nl=False)
         else:
-            typer.echo(f"written: {output} (strategy {choice.strategy_id})")
+            of = f", template {filled.name}" if filled else ""
+            typer.echo(f"written: {output} (strategy {choice.strategy_id}{of})")
+            if filled and filled.project.get("schedule"):
+                typer.echo(
+                    f"the project runs {_timing(filled.project['schedule'])} once it is in the "
+                    f"storage: `maruvan run {output}` or `maruvan project import {output}`",
+                    err=True,
+                )
         if network and project_proxy(network["proxy"]) != network["proxy"]:
             typer.echo(PROXY_PASSWORD_NOTE, err=True)
     if any(p.severity == "error" for p in problems):
@@ -990,6 +1035,7 @@ def _project_new_batch(
     tls_verify: bool = True,
     network: dict[str, Any] | None = None,
     ask: Asker | None = None,
+    template: Template | None = None,
 ) -> None:
     """``project new --from-file``: detect the links, then write one file per link."""
     try:
@@ -1019,6 +1065,7 @@ def _project_new_batch(
             force=force,
             proxy=network["proxy"] if network else None,
             ask=ask,
+            template=template,
         )
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
@@ -3247,6 +3294,15 @@ def _tell_schedule(root: Path, folder: Path, json_output: bool) -> None:
         )
 
 
+def _timing(section: dict[str, Any]) -> str:
+    """A schedule in words: ``every 1d, incremental, 22:00-06:00``."""
+    words = [f"every {section['every']}" if section.get("every") else f"cron {section.get('cron')}"]
+    words += [section["mode"]] if section.get("mode") else []
+    if section.get("window"):
+        words.append(f"{section['window'].get('start')}-{section['window'].get('end')}")
+    return ", ".join(words)
+
+
 def _print_schedule(item: dict[str, Any]) -> None:
     section = item["schedule"]
     if item["problem"] is not None:
@@ -3256,11 +3312,7 @@ def _print_schedule(item: dict[str, Any]) -> None:
     else:
         moment = datetime.fromisoformat(item["next_run_at"]).astimezone()
         when = moment.strftime("%Y-%m-%d %H:%M")
-    words = [f"every {section['every']}" if section.get("every") else f"cron {section.get('cron')}"]
-    words += [section["mode"]] if section.get("mode") else []
-    if section.get("window"):
-        words.append(f"{section['window'].get('start')}-{section['window'].get('end')}")
-    typer.echo(f"{when:<16}  {item['collection']}/{item['project']}  {', '.join(words)}")
+    typer.echo(f"{when:<16}  {item['collection']}/{item['project']}  {_timing(section)}")
     for note in (item["problem"], item["note"]):
         if note:
             typer.echo(f"{'':<16}  {note}")
@@ -3741,6 +3793,77 @@ def project_validate(
         raise typer.Exit(int(ExitCode.USAGE))
     if not all_valid:
         raise typer.Exit(int(ExitCode.INVALID))
+
+
+@project_app.command("upgrade")
+def project_upgrade(
+    targets: Annotated[
+        list[str] | None,
+        typer.Argument(help="Project files, folders with them, or names of stored projects."),
+    ] = None,
+    all_projects: Annotated[
+        bool, typer.Option("--all", help="Every project of the storage.")
+    ] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Only say what would change.")] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Bring project files to the format of this release (FR-PRJ-13).
+
+    Only the version changes, the rest of the file stays as you wrote it. The file as it was is
+    kept beside it, as `project.yaml.1.0.bak`. Older files work without this: an upgrade is for
+    using the new fields in them. A file that would have an error then is left as it is.
+    """
+    if bool(targets) == all_projects:
+        raise _fail(UsageError("give project files or names, or --all"), json_output)
+    files: list[Path] = []
+    try:
+        for target in targets or []:
+            if Path(target).exists():
+                found, _ = collect_project_files([Path(target)])
+                files += found
+            else:
+                root = Storage(_root(storage, json_output))
+                files.append(find_project(root, target, collection) / "project.yaml")
+        if all_projects:
+            pattern = f"collections/{collection or '*'}/projects/*/project.yaml"
+            files += sorted(_root(storage, json_output).glob(pattern))
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    done: list[dict[str, Any]] = []
+    codes: list[int] = []
+    for path in dict.fromkeys(files):
+        try:
+            result = upgrade_file(path, strategies, dry_run=dry_run)
+        except MaruvanError as exc:
+            problems = exc.problems if isinstance(exc, InvalidProject) else []
+            for problem in problems:
+                if problem.severity == "error":
+                    typer.echo(_format_problem(str(path), problem.to_dict()), err=True)
+            why = "it would have errors, so it stays as it was" if problems else str(exc)
+            typer.echo(f"{path}: not upgraded: {why}", err=True)
+            codes.append(int(exc.exit_code))
+            wrong = [problem.to_dict() for problem in problems]
+            done.append({"path": str(path), "changed": False, "error": why, "problems": wrong})
+            continue
+        done.append(result.to_dict())
+        if json_output:
+            continue
+        if not result.needed:
+            typer.echo(f"{path}: has the format {result.old} already")
+        elif dry_run:
+            typer.echo(f"{path}: format {result.old}, would become {result.new}")
+        else:
+            typer.echo(f"{path}: format {result.old} is now {result.new}, before: {result.backup}")
+    code = combine(codes) if codes else 0
+    if json_output:
+        _print_json({"exit_code": code, "dry_run": dry_run, "files": done})
+    elif not files:
+        typer.echo("no project files found", err=True)
+    if code:
+        raise typer.Exit(code)
 
 
 @project_app.command("export")
@@ -4924,6 +5047,109 @@ def _telegram_logout(name: str, local_only: bool) -> bool:
         ended = True
     store.remove_telegram_session(name)
     return ended
+
+
+@templates_app.command("list")
+def templates_list(json_output: JsonOption = False) -> None:
+    """List the templates for `maruvan project new --template`: what they are for and what the
+    projects get (FR-PRJ-11).
+
+    Your own ones are files in the folder `templates` beside the settings file, and one of them
+    replaces a built-in one of the same name. A file with an error is listed with it.
+    """
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    language = locale_language()
+    found = all_templates(strategies)
+    if json_output:
+        items = [template.to_dict(language) for template in found]
+        _print_json({"folder": str(templates_dir()), "templates": items})
+        return
+    for template in found:
+        about = template.text_of("title", language) or template.name
+        typer.echo(f"{template.name:<20} {about}{'' if template.builtin else ' (yours)'}")
+        for problem in template.problems:
+            where = str(template.path or template.name)
+            typer.echo(_format_problem(where, problem.to_dict()), err=True)
+        if not template.valid:
+            continue
+        parts = [f"for {', '.join(template.types)}"] if template.types else []
+        project = template.project
+        if project.get("schedule"):
+            parts.append(_timing(project.pop("schedule")))
+        parts += [f"strategy {template.strategy}"] if template.strategy else []
+        parts += [name for name in project if name != "strategy"]
+        typer.echo(f"{'':<20} {'; '.join(parts)}")
+    typer.echo(f"your own templates: {templates_dir()}", err=True)
+
+
+@templates_app.command("show")
+def templates_show(
+    name: Annotated[str, typer.Argument(help="Template name, or a file with a template.")],
+    json_output: JsonOption = False,
+) -> None:
+    """Print a template: a start for one of your own (FR-PRJ-11)."""
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    try:
+        template = find_template(name, strategies)
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json({**template.to_dict(locale_language()), "text": template.text})
+        return
+    typer.echo(template.text, nl=False)
+
+
+@templates_app.command("save")
+def templates_save(
+    name: Annotated[
+        str, typer.Argument(help="Name of the template: lowercase letters, digits, hyphens.")
+    ],
+    source: Annotated[
+        str,
+        typer.Option("--from", help="A project of the storage, or a project file, to take from."),
+    ],
+    title: Annotated[
+        str | None, typer.Option("--title", help="What to call it; the name when not given.")
+    ] = None,
+    description: Annotated[
+        str | None, typer.Option("--description", help="What it is for.")
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Replace your template of this name.")
+    ] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Make a template of your own from a project (FR-PRJ-11).
+
+    It gets all sections of the project file but those that only one project can have: `id`,
+    `name`, `title`, `description` and `target`. Look into it: options such as `seeds` or
+    `include` may name the site of that project.
+    """
+    strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+    try:
+        path = Path(source)
+        if not path.is_file():
+            path = find_project(Storage(_root(storage, json_output)), source, collection)
+            path = path / "project.yaml"
+        text = from_project(path.read_text(encoding="utf-8"), title or name, description)
+        template = save_template(name, text, replace=force, strategies=strategies)
+    except ProjectFileError as exc:
+        raise _fail(InvalidProject(exc.problems), json_output) from None
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        _print_json({"exit_code": 0, **template.to_dict(locale_language())})
+        return
+    typer.echo(f"saved: {template.path}")
+    options = (template.project.get("strategy") or {}).get("options")
+    if options:
+        typer.echo(
+            f"every project from it gets these options of the strategy: {', '.join(options)}; "
+            "take out what is only for this one",
+            err=True,
+        )
 
 
 @plugins_app.command("list")

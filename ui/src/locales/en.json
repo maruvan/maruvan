@@ -259,6 +259,10 @@
   "choice": {
     "found": "What was found",
     "what": "What to save",
+    "template": "Template",
+    "no_template": "Without a template",
+    "template_note": "A template fills in a schedule and other settings. You can change all of it later.",
+    "template_more": "Also fills in these sections of the project file:",
     "how": "How to save it",
     "recommended": "Recommended",
     "nothing": "No installed strategy can save this.",
