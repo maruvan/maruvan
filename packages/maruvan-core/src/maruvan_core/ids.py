@@ -29,6 +29,16 @@ def new_id(prefix: IdPrefix) -> str:
     return f"{prefix}_{new_ulid()}"
 
 
+def id_after(item_id: str) -> str:
+    """The id that follows this one in the order of ids, with the same prefix. Ids made in one
+    millisecond have no order of their own, because they differ only in their random bits."""
+    prefix, _, ulid = item_id.rpartition("_")
+    value = 0
+    for char in ulid:
+        value = value << 5 | _CROCKFORD.index(char)
+    return f"{prefix}_{_base32(value + 1)}"
+
+
 def entity_id(capture_id: str, kind: str, native_id: str, nth: int = 0) -> str:
     """An ``ent_`` id made from the identity of an entity: the same record of the same
     capture always gets the same id (FR-ENT-03). ``nth`` tells entities apart that share

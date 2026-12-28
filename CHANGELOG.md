@@ -172,6 +172,8 @@ with one version.
   has saved** (FR-JOB-07). The partial capture of a resumable strategy is kept, also when the server is
   still away the next time, and the same command goes on with it. Runs by a schedule try again after
   a timeout too.
+- Notifications of one second are listed in the order in which they were told (FR-SCH-04). When a run told of an
+  earlier capture, whose run was stopped, and of its own, the two could be the wrong way round.
 
 ## [0.4.1] - 2026-12-25
 
