@@ -111,6 +111,8 @@ with one version.
   (FR-UI-08), or when the interface is in Armenian.
 - The search of the interface no longer stops at a page when a new capture comes in while **Show more** is
   pressed twice (FR-SRCH-02).
+- **Show more** in the lists of the interface no longer does nothing when something changes in the storage
+  while the next page is on its way, such as when a capture ends or is deleted (FR-UI-05).
 - **The current version of a DokuWiki page keeps its author, time and comment** in wikis whose template links
   to it by its number, such as "vector" (`wiki.dokuwiki.api`). They were lost, and its text was saved twice.
   The next capture of such a wiki has them; captures that are already saved stay as they are.
