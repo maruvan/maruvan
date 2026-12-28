@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -23,6 +24,10 @@ DEFAULT_COLLECTION = "default"
 _KIND_LINE = re.compile(r"^kind:[ \t]*[\"']?project[\"']?[ \t]*(#.*)?$", re.MULTILINE)
 SYNC_FILE = ".maruvan-sync.json"
 _SYNC_FILE = SYNC_FILE
+MOVING = "moving"
+"""In a lock that is held only while folders move, after the number of the process."""
+MOVE_WAIT = 60.0
+"""How long somebody waits for such a lock, in seconds."""
 
 
 def builtin_storage_root() -> Path:
@@ -129,28 +134,43 @@ class Storage:
 
     @staticmethod
     @contextmanager
-    def lock(project_dir: Path) -> Iterator[None]:
-        """One run per project at a time (FR-PRJ-14)."""
+    def lock(project_dir: Path, *, moving: bool = False) -> Iterator[None]:
+        """One run per project at a time (FR-PRJ-14). ``moving``: only while folders move, so
+        whoever comes meanwhile waits for it: a run must not fail because the one before puts
+        old captures into the trash."""
         project_dir.mkdir(parents=True, exist_ok=True)
         lock_path = project_dir / ".lock"
-        try:
-            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            holder = lock_path.read_text(encoding="utf-8").strip() if lock_path.exists() else ""
-            if holder.isdigit() and not pid_alive(int(holder)):
-                lock_path.unlink(missing_ok=True)
+        until = time.monotonic() + MOVE_WAIT
+        while True:
+            try:
                 fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            else:
-                raise ConflictError(
-                    f"project in {project_dir} is already running (pid {holder or '?'}); "
-                    f"if no run is active, delete {lock_path}"
-                ) from None
+                break
+            except FileExistsError:
+                pid, moves = lock_holder(lock_path)
+                if pid is not None and not pid_alive(pid):
+                    lock_path.unlink(missing_ok=True)
+                elif moves and time.monotonic() < until:
+                    time.sleep(0.05)
+                else:
+                    raise ConflictError(
+                        f"project in {project_dir} is already running (pid {pid or '?'}); "
+                        f"if no run is active, delete {lock_path}"
+                    ) from None
         try:
-            os.write(fd, str(os.getpid()).encode())
+            os.write(fd, f"{os.getpid()} {MOVING}".encode() if moving else b"%d" % os.getpid())
             os.close(fd)
             yield
         finally:
             lock_path.unlink(missing_ok=True)
+
+
+def lock_holder(lock_path: Path) -> tuple[int | None, bool]:
+    """The process that holds a lock, if it says which, and whether it only moves folders."""
+    try:
+        pid, _, what = lock_path.read_text(encoding="utf-8").strip().partition(" ")
+    except FileNotFoundError:
+        return None, True  # it has just ended: look again
+    return int(pid) if pid.isdigit() else None, what == MOVING
 
 
 def inject_id(text: str, project_id: str) -> str:

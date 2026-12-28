@@ -184,7 +184,7 @@ decides when it may start:
    the run starts over and the interrupted capture is not continued; with `incremental=true`, that
    what earlier captures have is not downloaded again. When the project file brings a
    [schedule](project-file.md#schedule) that the storage does not have yet, the question names it
-   (since 0.5). The answer goes from the user to the server, past the model. Anything
+   (since 0.5), and so it does for new rules on [which captures stay](project-file.md#keep). The answer goes from the user to the server, past the model. Anything
    but a yes runs nothing (exit code 2). The question waits 24 hours for the answer; a
    later one fails with `Invalid or expired requestState` and runs nothing: call
    `run_project` again with the same `plan_id`. A headless client, such as `claude -p`, cannot
@@ -197,7 +197,8 @@ decides when it may start:
    can run it in a terminal. The size is the byte estimate of the plan; without one (a
    crawl), the `max_bytes` or `max_total_bytes` limit. A capture with neither has no known
    size and is refused too: set a byte limit in the project and make a new dry run. So is a project
-   whose file brings a new schedule, because it would run again by itself (since 0.5).
+   whose file brings a new schedule, because it would run again by itself, or new rules by which earlier
+   captures go to the trash (since 0.5).
 
 A plan stays valid while its project file is unchanged. Running it again after a cancel
 asks the user again but needs no new dry run.

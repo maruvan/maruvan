@@ -59,6 +59,8 @@ class TrashItem:
     project_name: str | None
     collection: str | None
     capture_id: str | None = None
+    reason: str | None = None
+    """``keep``: the rules of the project put it here (FR-SCH-06), not a person."""
 
     @property
     def content(self) -> Path:
@@ -86,6 +88,7 @@ class TrashItem:
             "project_name": self.project_name,
             "collection": self.collection,
             "capture_id": self.capture_id,
+            "reason": self.reason,
         }
 
 
@@ -114,6 +117,7 @@ def trash_captures(
     *,
     with_dependents: bool = False,
     locked: bool = False,
+    reason: str | None = None,
 ) -> list[TrashItem]:
     """Move captures of one project into the trash, all or none of them.
 
@@ -124,7 +128,7 @@ def trash_captures(
     project_dir = _project_of(storage, captures[0])
     if any(_project_of(storage, capture) != project_dir for capture in captures):
         raise UsageError("the captures belong to different projects")
-    with contextlib.nullcontext() if locked else Storage.lock(project_dir):
+    with contextlib.nullcontext() if locked else Storage.lock(project_dir, moving=True):
         for capture in captures:
             if not capture.is_dir():
                 raise UsageError(f"{capture} is not there any more")
@@ -142,6 +146,7 @@ def trash_captures(
                 project_name=project_name,
                 collection=collection,
                 capture_id=_capture_id(capture),
+                reason=reason,
             )
             for capture in sorted({*captures, *dependents}, reverse=True)
         ]
@@ -163,7 +168,7 @@ def trash_project(storage: Storage, project_dir: Path) -> TrashItem:
     ):
         raise UsageError(f"{project_dir} is not a project of the storage {storage.root}")
     project_id, project_name, collection = _project_info(project_dir)
-    with Storage.lock(project_dir):
+    with Storage.lock(project_dir, moving=True):
         item = _move(
             storage,
             project_dir,
@@ -227,7 +232,7 @@ def restore(storage: Storage, item: TrashItem) -> Path:
             raise ConflictError(
                 f"the project of {item.id} is not in the storage: restore the project first"
             )
-        with Storage.lock(project_dir):
+        with Storage.lock(project_dir, moving=True):
             _rename(item.content, target)
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -281,6 +286,7 @@ def _move(
     project_name: str | None,
     collection: str | None,
     capture_id: str | None = None,
+    reason: str | None = None,
 ) -> TrashItem:
     now = dt.datetime.now(dt.UTC).replace(microsecond=0)
     size, files = folder_size(source)
@@ -301,6 +307,7 @@ def _move(
         project_name=project_name,
         collection=collection,
         capture_id=capture_id,
+        reason=reason,
     )
     folder.mkdir(parents=True)
     record = {k: v for k, v in item.to_dict().items() if k not in ("path", "expired")}
@@ -341,6 +348,7 @@ def _read(folder: Path, record: Path) -> TrashItem:
         project_name=data.get("project_name"),
         collection=data.get("collection"),
         capture_id=data.get("capture_id"),
+        reason=data.get("reason"),
     )
 
 

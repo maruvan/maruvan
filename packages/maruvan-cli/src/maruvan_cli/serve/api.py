@@ -43,6 +43,7 @@ from maruvan_core.diskspace import configured_reserve, disk_space
 from maruvan_core.drafts import Choice, default_name, draft_project
 from maruvan_core.errors import ConflictError, MaruvanError, UsageError
 from maruvan_core.export import MANIFEST, capture_summary, personal_data_reasons
+from maruvan_core.keep import KeepRules, change_keep, plan_captures, stored_keep
 from maruvan_core.languages import LANGUAGES, Language, locale_language
 from maruvan_core.limits import kind_of, limit_value, raise_limit
 from maruvan_core.location import StorageWatch
@@ -114,6 +115,9 @@ from .models import (
     JobQuery,
     Jobs,
     JobsQuery,
+    Keep,
+    KeepRequest,
+    KeptCapture,
     LanguageQuery,
     Marks,
     MarksRequest,
@@ -777,6 +781,49 @@ class Api:
         strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
         change_rules(folder, rules, strategies)
         return self.notify_rules(project_id)
+
+    def keep(self, project_id: str) -> Keep:
+        """Which captures of a project stay, and why."""
+        _, folder = self._project(project_id)
+        rules = stored_keep(folder)
+        if rules is None:
+            no_rules = KeepRules().to_dict()
+            return Keep(**no_rules, own=False, captures=[], bytes=0, blocked=None)
+        plan = plan_captures(self.catalog, self.storage, folder, rules)
+        going = {one.capture_id for one in plan.goes}
+        rows = project_captures(self.catalog, project_id)
+        return Keep(
+            **rules.to_dict(),
+            own=True,
+            captures=[
+                KeptCapture(
+                    capture_id=one.capture_id,
+                    goes=one.capture_id in going,
+                    reasons=list(one.reasons),
+                    objects=one.objects,
+                )
+                for one in plan.captures
+            ],
+            bytes=sum(row["bytes"] or 0 for row in rows if row["capture_id"] in going),
+            blocked=plan.blocked,
+        )
+
+    def set_keep(self, project_id: str, body: KeepRequest) -> Keep:
+        """Write the rules into the project (FR-PRJ-03). Nothing goes before the next capture."""
+        rules = KeepRules(**body.model_dump())
+        if not rules.counts():
+            raise UsageError("the rules name no capture to keep")
+        return self._kept(project_id, rules)
+
+    def remove_keep(self, project_id: str) -> Keep:
+        """All captures of the project stay."""
+        return self._kept(project_id, None)
+
+    def _kept(self, project_id: str, rules: KeepRules | None) -> Keep:
+        _, folder = self._project(project_id)
+        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        change_keep(folder, rules, strategies)
+        return self.keep(project_id)
 
     # ------------------------------------------------------------------------------------
 

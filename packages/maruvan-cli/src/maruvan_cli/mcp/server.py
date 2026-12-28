@@ -54,6 +54,7 @@ from maruvan_core.export import (
 )
 from maruvan_core.ids import new_ulid
 from maruvan_core.integrity import add_integrity, check_now
+from maruvan_core.keep import KeepRules
 from maruvan_core.languages import locale_language
 from maruvan_core.project import (
     ProjectFileError,
@@ -790,6 +791,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 starts_over=starts_over,
                 incremental=incremental,
                 schedule=_new_schedule(storage, plan),
+                keep=_new_keep(storage, plan),
             )
             return Elicit(question, Confirmation)
         terminal = f"maruvan run {path}{' --fresh' if fresh else ''}"
@@ -803,9 +805,14 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                     f"elicitation); nothing was run. The user can run it in a terminal: {terminal}"
                 ),
             )
-        schedule = _new_schedule(storage, plan)
-        if too_big or schedule is not None:
-            if schedule is not None:
+        schedule, keep = _new_schedule(storage, plan), _new_keep(storage, plan)
+        if too_big or schedule is not None or keep is not None:
+            if keep is not None:
+                reason = (
+                    f"the project keeps only {keep}, so earlier captures would go to the trash, "
+                    "and that needs the user's confirmation"
+                )
+            elif schedule is not None:
                 reason = (
                     f"the project has a schedule ({schedule}), so it would run again by itself, "
                     "and that needs the user's confirmation"
@@ -1369,6 +1376,7 @@ def _question(
     starts_over: bool = False,
     incremental: bool = False,
     schedule: str | None = None,
+    keep: str | None = None,
 ) -> str:
     """The text of the confirmation; the same for the same plan (it is matched by digest)."""
     document = plan.plan
@@ -1422,6 +1430,10 @@ def _question(
             f"The project has a schedule: after this capture it runs again by itself, {schedule}, "
             "while `maruvan worker` or `maruvan serve` is running."
         )
+    if keep is not None:
+        lines.append(
+            f"The project keeps only {keep}: after this capture the others go to the trash."
+        )
     if too_big:
         if _expected_bytes(document)[0] is None:
             lines.append(
@@ -1442,16 +1454,31 @@ def _new_schedule(storage: Storage, plan: Plan) -> str | None:
     already: a yes to one capture must not be a yes to all that follow without a word of it
     (ADR-0050)."""
     try:
-        section = load_project(plan.path).data.get("schedule")
-        if not isinstance(section, dict):
-            return None
-        folder = storage.project_dir(plan.collection, plan.project)
-        stored = folder / "project.yaml"
-        if stored.is_file() and load_project(stored).data.get("schedule") == section:
-            return None
-        return Schedule.read(section).timing
+        data = _new_section(storage, plan, "schedule")
+        return None if data is None else Schedule.read(data["schedule"]).timing
     except (ProjectFileError, ScheduleError):
         return None  # the run refuses such a file
+
+
+def _new_keep(storage: Storage, plan: Plan) -> str | None:
+    """The rules by which the run of a plan would put earlier captures into the trash, if the
+    stored project does not have them already (ADR-0052)."""
+    try:
+        rules = KeepRules.of(_new_section(storage, plan, "keep") or {})
+        return None if rules is None else rules.words()
+    except ProjectFileError:
+        return None
+
+
+def _new_section(storage: Storage, plan: Plan, name: str) -> dict[str, Any] | None:
+    """The project of a plan, when its section ``name`` is not that of the stored project."""
+    data = load_project(plan.path).data
+    if not isinstance(data.get(name), dict):
+        return None
+    stored = storage.project_dir(plan.collection, plan.project) / "project.yaml"
+    if stored.is_file() and load_project(stored).data.get(name) == data[name]:
+        return None
+    return data
 
 
 def _limit_text(key: str, value: Any) -> str:

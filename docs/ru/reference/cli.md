@@ -1089,6 +1089,72 @@ maruvan captures delete ~/maruvan/storage/collections/default/projects/example-o
 опирается. Команда называет такие снимки и останавливается с кодом 6, пока вы не назовёте и их
 или не добавите `--with-dependents` (FR-VER-08).
 
+## maruvan captures keep
+
+Показывает, какие снимки проекта остаются, или меняет правила. Новое в версии 0.5 (FR-SCH-06).
+
+```bash
+maruvan captures keep example-org
+maruvan captures keep example-org --last 10 --daily 30 --weekly all
+```
+
+```text
+example-org keeps: the last 10, one a day for 30 days, one a week, those with the last copy of something
+stays  2026-12-27 03:00  cap_01JE2M7Q8R9S0T1V2W3X4Y5Z6A  complete  last, daily, weekly
+stays  2026-11-02 03:00  cap_01JBNT5C6D7E8F9G0H1J2K3M4N  complete  the last copy of 3 objects
+goes   2026-10-29 03:00  cap_01JBC9P0Q1R2S3T4V5W6X7Y8Z9  complete
+1 capture goes to the trash after the next capture, or now with `maruvan captures prune example-org`
+```
+
+| Аргумент или параметр | Значение |
+|---|---|
+| `NAME` | Имя проекта |
+| `--last N` | Оставлять последние N снимков; `0`: такого правила нет |
+| `--daily N` | Оставлять последний снимок дня, за последние N дней, в которых снимки есть; `all`: за все дни; `0`: такого правила нет |
+| `--weekly N`, `--monthly N`, `--yearly N` | То же для недель (с понедельника), месяцев и лет |
+| `--only-copies` / `--no-only-copies` | Оставлять и снимок, где лежит последняя копия чего-либо (по умолчанию), или отпускать его |
+| `--all` | Убрать правила: остаются все снимки |
+| `--storage DIR`, `--collection NAME` | Где искать |
+| `--json` | `project`, `collection`, `rules` (null без правил), `captures` с `capture_id`, `stays`, `reasons` и `objects`, `goes` — идентификаторы тех, которые уйдут, и `blocked` — почему сейчас не уходит ничего |
+
+Без правил остаются все снимки. С правилами `maruvan run` после каждого нового снимка переносит остальные в
+[корзину](#maruvan-trash-list). Смена правил сама ничего не переносит.
+
+Некоторые снимки остаются, что бы ни говорили числа, и список называет причину:
+
+- `only_copies`: в нём последняя копия чего-либо, например страницы, которая с тех пор исчезла;
+- `annotated`: у него или у чего-то в нём есть [аннотация](#maruvan-annotations-add). Так снимок оставляют
+  навсегда;
+- `needed`: без него нельзя прочитать целиком [инкрементальный снимок](#только-то-что-изменилось), который остаётся;
+- `proof`: он один знает, что нечто исчезло. Следующий снимок это переймёт, и тогда он может уйти.
+
+Частичный снимок не занимает место полного: правила считаются по всем снимкам и ещё раз — только по полным.
+Пока хоть один снимок проекта повреждён, не уходит ничего.
+
+Команда пишет раздел [`keep`](project-file.md#keep) в файл проекта в хранилище и сохраняет комментарии; что не
+названо параметрами, остаётся как было. Если файл проекта лежит у вас в другом месте, запишите раздел и туда:
+до этого `maruvan run FILE` останавливается с кодом выхода 6, потому что файлы различаются.
+
+## maruvan captures prune
+
+Переносит в корзину снимки, которые правила не оставляют, сразу, без нового снимка. Новое в версии 0.5
+(FR-SCH-06).
+
+```bash
+maruvan captures prune example-org --dry-run
+maruvan captures prune example-org
+```
+
+| Аргумент или параметр | Значение |
+|---|---|
+| `NAME` | Имя проекта |
+| `--dry-run` | Только сказать, какие снимки ушли бы |
+| `--storage DIR`, `--collection NAME` | Где искать |
+| `--json` | Как у `maruvan captures keep`, и `trashed`: каждый элемент, как в `trash list` |
+
+Код выхода 2, если у проекта нет правил, 6, если он сейчас идёт. Место на диске освободится, когда вы очистите
+корзину: `maruvan trash empty --expired`.
+
 ## maruvan project rename
 
 Переименовывает проект хранилища. Новое в версии 0.2 (FR-PRJ-12).
@@ -1145,7 +1211,7 @@ maruvan trash list
 | Параметр | Значение |
 |---|---|
 | `--storage DIR` | Корень хранилища |
-| `--json` | `items` (`id`, `kind`, `path`, `original`, `deleted_at`, `expires_at`, `expired`, `bytes`, `files`, `project_id`, `project_name`, `collection`, `capture_id`) и `bytes` — общий объём |
+| `--json` | `items` (`id`, `kind`, `path`, `original`, `deleted_at`, `expires_at`, `expired`, `bytes`, `files`, `project_id`, `project_name`, `collection`, `capture_id`, `reason`: `keep`, если его убрали правила проекта) и `bytes` — общий объём |
 
 Элемент становится `expired`, когда пролежит в корзине 30 дней. Сам Maruvan его
 не удаляет: это делает `maruvan trash empty --expired`, когда вы попросите.
@@ -1167,7 +1233,8 @@ maruvan trash restore example-org
 
 Если место снова занято, например новым проектом с тем же именем, восстановление
 отклоняется с кодом выхода 6. Снимку нужен его проект в хранилище: сначала восстановите
-проект.
+проект. Снимок, который убрали [правила проекта](#maruvan-captures-keep), после следующего снимка снова уйдёт в
+корзину: добавьте ему аннотацию или измените правила.
 
 ## maruvan trash empty
 

@@ -7,7 +7,7 @@
   "required": ["maruvan", "kind", "name", "title", "description", "target"],
   "properties": {
     "maruvan": {
-      "description": "Version of the project file format. Minor versions only add optional fields: 1.1 adds target.path, 1.2 adds network.mask_headers, 1.3 adds notify, schedule.full_after and schedule.every in months (1mo).",
+      "description": "Version of the project file format. Minor versions only add optional fields: 1.1 adds target.path, 1.2 adds network.mask_headers, 1.3 adds notify, keep, schedule.full_after and schedule.every in months (1mo).",
       "type": "string",
       "pattern": "^1\\.[0-9]+$"
     },
@@ -48,6 +48,7 @@
     "limits": { "$ref": "#/$defs/limits" },
     "schedule": { "$ref": "#/$defs/schedule" },
     "notify": { "$ref": "#/$defs/notify" },
+    "keep": { "$ref": "#/$defs/keep" },
     "export": {
       "type": "array",
       "items": { "$ref": "#/$defs/exportTarget" }
@@ -260,6 +261,45 @@
       },
       "patternProperties": { "^x-": true },
       "additionalProperties": false
+    },
+    "keep": {
+      "description": "1.3. Which finished captures stay; after a new capture the others go to the trash of the storage. At least one of last, daily, weekly, monthly and yearly. Without this section all captures stay.",
+      "type": "object",
+      "properties": {
+        "last": {
+          "description": "The last captures, this many.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "daily": {
+          "description": "The last capture of a day, for this many of the last days that have one, or all.",
+          "$ref": "#/$defs/keepCount"
+        },
+        "weekly": {
+          "description": "The last capture of a week, from Monday on.",
+          "$ref": "#/$defs/keepCount"
+        },
+        "monthly": {
+          "description": "The last capture of a month.",
+          "$ref": "#/$defs/keepCount"
+        },
+        "yearly": {
+          "description": "The last capture of a year.",
+          "$ref": "#/$defs/keepCount"
+        },
+        "only_copies": {
+          "description": "Whether a capture that has the last copy of something, such as a page that is gone, stays too. True when it is not given.",
+          "type": "boolean"
+        }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "keepCount": {
+      "anyOf": [
+        { "type": "integer", "minimum": 1 },
+        { "type": "string", "const": "all" }
+      ]
     },
     "exportTarget": {
       "type": "object",

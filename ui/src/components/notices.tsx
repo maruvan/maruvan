@@ -6,6 +6,7 @@ import { useText } from "../i18n.ts";
 import { Link } from "../router.tsx";
 import { CHANGES } from "../screens/Changes.tsx";
 import { Badge, Button, Loading, Problem } from "./basic.tsx";
+import { Count } from "./count.tsx";
 
 /** What happened while nobody looked, the newest first (FR-SCH-04). */
 export function News() {
@@ -260,43 +261,5 @@ function RulesForm({ id, rules, onDone }: { id: string; rules: NotifyRules; onDo
         </Button>
       </div>
     </form>
-  );
-}
-
-function Count({
-  label,
-  name,
-  value,
-  most,
-  onChange,
-}: {
-  label: string;
-  name: string;
-  value: number;
-  most?: number;
-  onChange: (value: number) => void;
-}) {
-  const id = useId();
-  // what is typed may be nothing for a moment
-  const [text, setText] = useState(String(value));
-  return (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        aria-label={name}
-        type="number"
-        className="short"
-        required
-        min={1}
-        max={most}
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          const typed = event.target.valueAsNumber;
-          if (Number.isInteger(typed) && typed > 0) onChange(typed);
-        }}
-      />
-    </>
   );
 }

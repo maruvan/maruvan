@@ -143,6 +143,18 @@ from maruvan_core.integrity import (
     check_now,
     damage_note,
 )
+from maruvan_core.keep import (
+    ALL,
+    BY_RULES,
+    KeepRules,
+    Kept,
+    change_keep,
+    expired_note,
+    move_out,
+    plan_captures,
+    stored_keep,
+)
+from maruvan_core.keep import Plan as KeepPlan
 from maruvan_core.languages import locale_language
 from maruvan_core.linklists import read_links
 from maruvan_core.location import (
@@ -1461,6 +1473,208 @@ def captures_delete(
     _report_trashed(trashed, json_output, final=True)
 
 
+@captures_app.command("keep")
+def captures_keep(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    last: Annotated[
+        int | None,
+        typer.Option(
+            "--last", min=0, metavar="N", help="Keep the last N captures; 0: no such rule."
+        ),
+    ] = None,
+    daily: Annotated[
+        str | None,
+        typer.Option(
+            "--daily",
+            metavar="N",
+            help="Keep the last capture of a day, for the last N days that have one; all: of "
+            "every day; 0: no such rule.",
+        ),
+    ] = None,
+    weekly: Annotated[
+        str | None, typer.Option("--weekly", metavar="N", help="The same for weeks.")
+    ] = None,
+    monthly: Annotated[
+        str | None, typer.Option("--monthly", metavar="N", help="The same for months.")
+    ] = None,
+    yearly: Annotated[
+        str | None, typer.Option("--yearly", metavar="N", help="The same for years.")
+    ] = None,
+    only_copies: Annotated[
+        bool | None,
+        typer.Option(
+            "--only-copies/--no-only-copies",
+            help="Keep also a capture that has the last copy of something, such as a page that "
+            "is gone (the default), or let it go.",
+        ),
+    ] = None,
+    everything: Annotated[
+        bool, typer.Option("--all", help="Take the rules out: every capture stays.")
+    ] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show which captures of a project stay, or change the rules (FR-SCH-06).
+
+    Without rules all of them stay. With rules, a new capture sends the others to the trash:
+    `maruvan trash restore` brings them back, and only `maruvan trash empty` deletes them. This
+    command itself moves nothing; `maruvan captures prune` does it at once.
+
+    The rules are the section `keep` of the project file in the storage; what no option names
+    stays as it is. If you keep the project file elsewhere, write the section there too:
+    `maruvan run FILE` stops with a conflict (exit code 6) while the two differ.
+    """
+    root = Storage(_root(storage, json_output))
+    warnings: list[Problem] = []
+    try:
+        folder = find_project(root, name, collection)
+        rules = stored_keep(folder)
+        periods = {"daily": daily, "weekly": weekly, "monthly": monthly, "yearly": yearly}
+        given: dict[str, Any] = {} if last is None else {"last": last or None}
+        given |= {key: _count(key, one) for key, one in periods.items() if one is not None}
+        if only_copies is not None:
+            given["only_copies"] = only_copies
+        if everything and given:
+            raise UsageError("--all takes the rules out: give no other rule with it")
+        if everything or given:
+            wanted = None if everything else replace(rules or KeepRules(), **given)
+            if wanted is not None and not wanted.counts():
+                raise UsageError(
+                    "no rule would name a capture to keep: give --last, --daily, --weekly, "
+                    "--monthly or --yearly, or --all to keep every capture"
+                )
+            if wanted is not None or rules is not None:
+                strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+                warnings = change_keep(folder, wanted, strategies)
+            rules = stored_keep(folder)
+        plan = _keep_plan(root, folder, rules)
+    except InvalidProject as exc:
+        for problem in exc.problems:
+            if problem.severity == "error":
+                typer.echo(_format_problem(name, problem.to_dict()), err=True)
+        raise _fail(exc, json_output) from None
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    for problem in warnings:
+        typer.echo(_format_problem(name, problem.to_dict()), err=True)
+    if json_output:
+        _print_json(_keep_document(folder, rules, plan))
+        return
+    typer.echo(f"{folder.name} keeps: {'every capture' if rules is None else rules.words()}")
+    if rules is None:
+        return
+    for one in plan.captures:
+        typer.echo(_kept_line(one, going=one in plan.goes))
+    if plan.blocked is not None:
+        typer.echo(f"nothing goes now: {plan.blocked}", err=True)
+    elif plan.goes:
+        many = f"{len(plan.goes)} captures go" if len(plan.goes) > 1 else "1 capture goes"
+        typer.echo(
+            f"{many} to the trash after the next capture, or now with "
+            f"`maruvan captures prune {folder.name}`"
+        )
+
+
+@captures_app.command("prune")
+def captures_prune(
+    name: Annotated[str, typer.Argument(help="Project name.")],
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Only say which captures would go.")
+    ] = False,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Move the captures that the rules of a project do not keep to the trash now (FR-SCH-06).
+
+    `maruvan run` does the same after every capture. `maruvan captures keep` has the rules and
+    says why the others stay. A project that runs now is refused (exit code 6).
+    """
+    root = Storage(_root(storage, json_output))
+    trashed: list[TrashItem] = []
+    try:
+        folder = find_project(root, name, collection)
+        rules = stored_keep(folder)
+        if rules is None:
+            raise UsageError(
+                f"{folder.name} keeps every capture: `maruvan captures keep` gives it rules"
+            )
+        plan = _keep_plan(root, folder, rules)
+        if plan.goes and not dry_run:
+            try:
+                trashed = move_out(root, folder, plan)
+            finally:
+                _sync_catalog(root.root, project_dir=folder)
+                _compare(root.root, [folder], json_output)
+    except InvalidProject as exc:
+        for problem in exc.problems:
+            typer.echo(_format_problem(name, problem.to_dict()), err=True)
+        raise _fail(exc, json_output) from None
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    if json_output:
+        document = _keep_document(folder, rules, plan)
+        _print_json({**document, "trashed": [item.to_dict() for item in trashed]})
+        return
+    if plan.blocked is not None:
+        typer.echo(plan.blocked, err=True)
+    elif not plan.goes:
+        typer.echo("every capture stays by the rules", err=True)
+    elif dry_run:
+        for one in plan.goes:
+            typer.echo(_kept_line(one, going=True))
+    _report_trashed(trashed, json_output)
+    if (note := expired_note(root)) is not None:
+        typer.echo(note, err=True)
+
+
+KEPT_BECAUSE = {
+    "only_copies": "the last copy",
+    "annotated": "has an annotation",
+    "proof": "the next capture takes over what it knows to be gone",
+    "needed": "a later capture needs it",
+}
+"""Why a capture stays, when no rule that counts names it."""
+
+
+def _count(name: str, text: str) -> int | str | None:
+    """A number of days, weeks, months or years; None for 0."""
+    if text == ALL:
+        return ALL
+    if not (text.isascii() and text.isdigit()):
+        raise UsageError(f"--{name}: not a number: {text!r} (or: all)")
+    return int(text) or None
+
+
+def _keep_plan(root: Storage, folder: Path, rules: KeepRules | None) -> KeepPlan:
+    with Catalog.open(root.root) as catalog:
+        _tell_recovery(catalog)
+        return plan_captures(catalog, root, folder, rules)
+
+
+def _keep_document(folder: Path, rules: KeepRules | None, plan: KeepPlan) -> dict[str, Any]:
+    return {
+        "exit_code": 0,
+        "project": folder.name,
+        "collection": folder.parents[1].name,
+        "rules": None if rules is None else rules.to_dict(),
+        "blocked": plan.blocked,
+        "captures": [one.to_dict() for one in plan.captures],
+        "goes": [one.capture_id for one in plan.goes],
+    }
+
+
+def _kept_line(one: Kept, *, going: bool) -> str:
+    why = [KEPT_BECAUSE.get(reason, reason) for reason in one.reasons]
+    if "only_copies" in one.reasons:
+        why[-1] += f" of {one.objects} object{'' if one.objects == 1 else 's'}"
+    word = "goes " if going else "stays"
+    when = datetime.fromisoformat(one.started_at).astimezone().strftime("%Y-%m-%d %H:%M")
+    line = f"{word}  {when}  {one.capture_id}  {one.status:<8}  "
+    return (line + ", ".join(why)).rstrip()
+
+
 @project_app.command("rename")
 def project_rename(
     name: Annotated[str, typer.Argument(help="Current project name.")],
@@ -1594,7 +1808,8 @@ def trash_list(storage: StorageOption = None, json_output: JsonOption = False) -
         typer.echo("the trash is empty", err=True)
         return
     for item in items:
-        mark = "  expired" if item.expired() else ""
+        mark = "  by the rules" if item.reason == BY_RULES else ""
+        mark += "  expired" if item.expired() else ""
         typer.echo(
             f"{item.id}  {item.kind:7}  {item.original}  {human_bytes(item.bytes)}  "
             f"deleted {item.to_dict()['deleted_at']}{mark}"
@@ -1627,6 +1842,14 @@ def trash_restore(
             changed[project_dir] = None
             if not json_output:
                 typer.echo(f"restored: {target}")
+                if item.reason == BY_RULES:
+                    typer.echo(
+                        "note: the rules of the project (keep) send it back to the trash after "
+                        f"the next capture; it stays with an annotation, `maruvan annotations "
+                        f'add {item.capture_id} "..."`, or with other rules, `maruvan captures '
+                        f"keep {item.project_name}`",
+                        err=True,
+                    )
     except MaruvanError as exc:
         if json_output:
             _print_json(

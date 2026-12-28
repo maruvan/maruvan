@@ -7,7 +7,7 @@ the catalog keeps for itself, such as leases, does not leave the server.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -408,6 +408,50 @@ class NotifyRules(Document):
         description="false: it has no rules, so it tells of everything when it has a schedule, "
         "and of nothing without one."
     )
+
+
+KeepCount = Annotated[int, Field(ge=1)] | Literal["all"] | None
+
+
+class KeepRequest(Body):
+    """The rules for the captures that stay (FR-SCH-06); at least one of the first five."""
+
+    last: int | None = Field(default=None, ge=1, description="The last captures, this many.")
+    daily: KeepCount = Field(
+        default=None,
+        description="The last capture of a day, for so many days that have one, or all.",
+    )
+    weekly: KeepCount = None
+    monthly: KeepCount = None
+    yearly: KeepCount = None
+    only_copies: bool = Field(
+        default=True, description="A capture that has the last copy of something stays too."
+    )
+
+
+class KeptCapture(Document):
+    capture_id: str
+    goes: bool = Field(description="It goes to the trash after the next capture.")
+    reasons: list[str] = Field(
+        description="Why it stays: the names of the rules, or only_copies, annotated, proof (it "
+        "alone says what is gone) or needed (an incremental capture stands on it)."
+    )
+    objects: int = Field(description="With only_copies and proof: of how many objects.")
+
+
+class Keep(Document):
+    """Which captures of a project stay."""
+
+    own: bool = Field(description="false: the project has no rules, so all captures stay.")
+    last: int | None
+    daily: KeepCount
+    weekly: KeepCount
+    monthly: KeepCount
+    yearly: KeepCount
+    only_copies: bool
+    captures: list[KeptCapture] = Field(description="Of a project with rules.")
+    bytes: int = Field(description="The size of those that go.")
+    blocked: str | None = Field(description="Why none goes now, whatever the rules say.")
 
 
 class Integrity(Document):

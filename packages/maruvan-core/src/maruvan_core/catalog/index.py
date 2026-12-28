@@ -48,7 +48,7 @@ def record_run(
 ) -> None:
     """Bring the project of a run, and its new capture when there is one, into the catalog."""
     now = utc_now()
-    project = project_row(root, project_dir, now)
+    project = project_row(root, project_dir)
     capture = None
     if capture_dir is not None and (capture_dir / MANIFEST).is_file():
         capture = capture_row(root, capture_dir, project["id"])
@@ -75,7 +75,7 @@ def sync_project(catalog: Catalog, root: Path, project_dir: Path) -> None:
     """Bring a project and its captures in the catalog in line with its folder after
     captures left it or came back (the trash, FR-STO-09); jobs stay."""
     now = utc_now()
-    project = project_row(root, project_dir, now)
+    project = project_row(root, project_dir)
     rows = []
     for capture_dir in capture_dirs(project_dir):
         try:
@@ -119,7 +119,7 @@ def record_changes(
     notification (FR-SCH-04), and what is told is written together with their counts: a run that
     was killed in between leaves both to the next one."""
     try:
-        project_id = project_row(root, project_dir, utc_now())["id"]
+        project_id = project_row(root, project_dir)["id"]
     except _Skip as exc:
         raise UsageError(f"{project_dir}: {exc}") from None
     if not capture_dirs(project_dir):
@@ -201,7 +201,7 @@ def known_project(
     """The row of a project. A project or capture the catalog does not list yet, made by
     Maruvan 0.1 or copied by hand, is brought into it first."""
     try:
-        project_id = project_row(root, project_dir, utc_now())["id"]
+        project_id = project_row(root, project_dir)["id"]
         for attempt in range(2):
             with catalog.read() as conn:
                 row = conn.execute(select(projects).where(projects.c.id == project_id)).first()
@@ -241,7 +241,7 @@ def rebuild(catalog: Catalog, root: Path) -> dict[str, Any]:
     seen: dict[str, str] = {}
     for project_dir in _project_dirs(root):
         try:
-            project = project_row(root, project_dir, now)
+            project = project_row(root, project_dir)
         except _Skip as exc:
             errors.append({"path": str(project_dir), "error": str(exc)})
             continue
@@ -300,7 +300,7 @@ def rebuild(catalog: Catalog, root: Path) -> dict[str, Any]:
     }
 
 
-def project_row(root: Path, project_dir: Path, now: dt.datetime) -> dict[str, Any]:
+def project_row(root: Path, project_dir: Path) -> dict[str, Any]:
     path = project_dir / PROJECT_FILE
     try:
         raw = path.read_bytes()
@@ -330,7 +330,7 @@ def project_row(root: Path, project_dir: Path, now: dt.datetime) -> dict[str, An
         "file_path": _relative(root, path),
         "file_sha256": hashlib.sha256(raw).hexdigest(),
         "last_capture_at": None,
-        "updated_at": now,
+        "updated_at": dt.datetime.now(dt.UTC),  # not in whole seconds: see project_states
     }
 
 

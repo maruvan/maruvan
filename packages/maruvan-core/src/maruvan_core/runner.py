@@ -16,7 +16,7 @@ import json
 import math
 import os
 import platform
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, fields, replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -30,7 +30,15 @@ from sqlalchemy.exc import SQLAlchemyError
 import maruvan_schemas
 
 from . import USER_AGENT, __version__
-from .catalog import Catalog, JobRecorder, enqueue, last_checks, record_changes, record_run
+from .catalog import (
+    Catalog,
+    JobRecorder,
+    enqueue,
+    last_checks,
+    record_changes,
+    record_run,
+    sync_project,
+)
 from .catalog.jobs import CANCELLED_EXIT
 from .catalog.notifications import Found
 from .chain import (
@@ -60,10 +68,11 @@ from .errors import (
 )
 from .events import Emitter, ProgressKeeper, utc_now
 from .exitcodes import ExitCode
-from .history import access_of, address_of
+from .history import HistoryUnavailable, access_of, address_of
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
+from .keep import KeepRules, expired_note, move_out, plan_captures, told
 from .limits import apply_limits
 from .location import StorageWatch, require_storage
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
@@ -93,7 +102,7 @@ from .schedule import Schedule
 from .scheduler import is_paused
 from .storage import DEFAULT_COLLECTION, Storage, default_storage_root
 from .tools import ToolMissing, ToolSpec, unusable_tools
-from .trash import trash_capture
+from .trash import TrashItem, trash_capture
 from .units import parse_duration
 from .warc import MASK, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
 
@@ -163,6 +172,8 @@ class RunResult:
     changes: dict[str, int] | None = None
     """How many objects are new, changed, gone, returned and missing against the captures
     before (FR-VER-02); None for the first capture and when they could not be compared."""
+    trashed: list[TrashItem] = field(default_factory=list)
+    """Earlier captures that the rules of the project put into the trash (FR-SCH-06)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -175,6 +186,7 @@ class RunResult:
             "project_dir": str(self.project_dir) if self.project_dir else None,
             "manifest": self.manifest,
             "changes": self.changes,
+            "trashed": [item.to_dict() for item in self.trashed],
             "plan": self.plan,
             "problems": [p.to_dict() for p in self.problems],
         }
@@ -222,6 +234,7 @@ def run_project(request: RunRequest) -> RunResult:
             if result.job_id is None:
                 result.job_id = job.job_id
             result.changes = job.compare(result)
+            result.trashed = job.thin_out(result)
             return result
     finally:
         job_log.close()
@@ -260,7 +273,9 @@ class _Job:
         self.root: Path | None = None
         self.storage: StorageWatch | None = None
         self.project_dir: Path | None = None
+        self.compared = False
         self.rules = Rules()
+        self.keep: KeepRules | None = None
         self._stop_listening: Callable[[], None] | None = None
         self._job_id_before = request.events.job_id
 
@@ -270,6 +285,7 @@ class _Job:
 
     def start(self, root: Path, project_id: str, project_dir: Path, data: dict[str, Any]) -> None:
         self.root, self.project_dir, self.rules = root, project_dir, Rules.of(data)
+        self.keep = KeepRules.of(data)
         self.storage = StorageWatch(root)
         try:
             self.catalog = Catalog.open(root)
@@ -380,6 +396,7 @@ class _Job:
         except Exception as exc:
             self._not_compared(str(exc))
             return None
+        self.compared = True
         return changes.get(result.manifest["capture_id"]) if len(changes) > 1 else None
 
     def _judge(self, capture: str, before: str, counts: dict[str, int]) -> Found | None:
@@ -392,6 +409,33 @@ class _Job:
             # the texts could not be compared; what changed is known, so all of it counts
             self.request.events.warning(f"{exc}; every change counts for the notification")
             return judge(replace(self.rules, text=None), *found)
+
+    def thin_out(self, result: RunResult) -> list[TrashItem]:
+        """Put the captures that the rules of the project do not keep into the trash (FR-SCH-06,
+        ADR-0052). What fails now is done after the next capture."""
+        if self.keep is None or not self.compared:
+            return []  # what only an old capture has is known when all of them are compared
+        assert self.catalog is not None and self.root is not None and self.project_dir is not None
+        events, storage = self.request.events, Storage(self.root)
+        moved: list[TrashItem] = []
+        try:
+            plan = plan_captures(self.catalog, storage, self.project_dir, self.keep)
+            if plan.blocked is not None:
+                events.warning(plan.blocked)
+            if plan.goes:
+                try:
+                    moved = move_out(storage, self.project_dir, plan)
+                    for message in (told(moved), expired_note(storage)):
+                        if message is not None:
+                            events.emit("log", level="info", message=message)
+                finally:  # some may be away also when the last one could not be moved
+                    sync_project(self.catalog, self.root, self.project_dir)
+                    record_changes(self.catalog, self.root, self.project_dir)
+        except KeyboardInterrupt:
+            events.warning("stopped; the next run goes on with the rules of the project (keep)")
+        except Exception as exc:
+            events.warning(f"the rules of the project (keep) could not be followed: {exc}")
+        return moved
 
     def _not_compared(self, reason: str) -> None:
         self.request.events.warning(
@@ -693,6 +737,9 @@ async def _run(
             runs = "; `maruvan worker` and `maruvan serve` run it while they are running"
             what = paused if is_paused(registered.directory) else runs
             request.events.emit("log", level="info", message=f"schedule {timing}{what}")
+        if job.keep is not None:
+            message = f"keeps {job.keep.words()}; the other captures go to the trash afterwards"
+            request.events.emit("log", level="info", message=message)
     else:
         assert request.output_dir is not None
         project_id = str(project.data.get("id") or new_id("prj"))
@@ -924,7 +971,8 @@ async def _run(
         produces = produces_of(cls)
         if ended is None:
             _write_entities(package, output, produces)
-            _write_checked(package, output, request.events)
+            gone = ctx.previous.gone() if job.keep is not None else ()
+            _write_checked(package, output, request.events, gone)
             _save_output(package, output)
         if produces is not None:
             package.set_formats((f.pattern, f.schema) for f in produces.formats)
@@ -1261,8 +1309,14 @@ def _write_entities(
     )
 
 
-def _write_checked(package: PackageWriter, output: RunOutput, events: Emitter) -> None:
-    """What the run checked and did not save (FR-VER-04), and the areas it checked.
+def _write_checked(
+    package: PackageWriter,
+    output: RunOutput,
+    events: Emitter,
+    gone: Iterable[Mapping[str, Any]] = (),
+) -> None:
+    """What the run checked and did not save (FR-VER-04), and the areas it checked. ``gone`` has
+    what it takes over from earlier captures, which may not stay (ADR-0052).
 
     A strategy that says something wrong here must not cost the capture, and must not make
     anything look deleted: the areas are left out then, and nothing follows from them."""
@@ -1270,7 +1324,7 @@ def _write_checked(package: PackageWriter, output: RunOutput, events: Emitter) -
         return
     names_all = output.coverage.get("checked", ()) is not None
     target = package.path(CHECKED)
-    count, same, problem = write_checked(target, output.checked or ())
+    count, same, problem = write_checked(target, _with_gone(output.checked or (), gone, events))
     if same:
         output.stats = {**output.stats, "unchanged": same}
     if count:
@@ -1294,6 +1348,18 @@ def _write_checked(package: PackageWriter, output: RunOutput, events: Emitter) -
             f"the strategy gave a wrong account of what it checked, so this capture shows no "
             f"deletions: {problem}"
         )
+
+
+def _with_gone(
+    checked: Iterable[Mapping[str, Any]], gone: Iterable[Mapping[str, Any]], events: Emitter
+) -> Iterator[Mapping[str, Any]]:
+    """The lines of a strategy, then those of what is gone, as far as the history can be read:
+    without them the capture that found these objects gone stays."""
+    yield from checked
+    try:
+        yield from gone
+    except HistoryUnavailable as exc:
+        events.warning(f"what earlier captures found gone is not in this one: {exc}")
 
 
 def _manifest(

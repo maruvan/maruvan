@@ -167,6 +167,7 @@ def validate_project(
     problems.extend(_check_format_version(project))
     problems.extend(_check_not_applied(project))
     problems.extend(_check_notify(project))
+    problems.extend(_check_keep(project))
     if not any(problem.path.startswith("schedule") for problem in problems):
         problems.extend(_check_schedule(project))
     if strategies is not None:
@@ -391,6 +392,7 @@ _NEEDS_FORMAT: tuple[tuple[str, str | None, tuple[int, int]], ...] = (
     ("network", "mask_headers", (1, 2)),
     ("schedule", "full_after", (1, 3)),
     ("notify", None, (1, 3)),
+    ("keep", None, (1, 3)),
 )
 """Optional fields, or whole sections, and the minor format that added them: a reader of an
 older format rejects what it does not know, so the file must say which format it uses."""
@@ -451,6 +453,20 @@ def _check_notify(project: ProjectFile) -> list[Problem]:
         message = "text only says which changes count for changed, and changed is not given"
         return [Problem(message, "notify.text", line, column, "warning")]
     return []
+
+
+KEEP_COUNTS = ("last", "daily", "weekly", "monthly", "yearly")
+"""The rules of the section ``keep`` that name captures (FR-SCH-06)."""
+
+
+def _check_keep(project: ProjectFile) -> list[Problem]:
+    """Rules that keep no capture at all are a mistake (FR-SCH-06)."""
+    section = project.data.get("keep")
+    if not isinstance(section, dict) or any(name in section for name in KEEP_COUNTS):
+        return []
+    line, column = project.position(("keep",))
+    message = f"keep has to say which captures stay: give {', '.join(KEEP_COUNTS[:-1])} or yearly"
+    return [Problem(message, "keep", line, column)]
 
 
 def _check_schedule(project: ProjectFile) -> list[Problem]:

@@ -197,6 +197,19 @@ failed (`message`), damaged captures. `--all` adds captures with changes that no
 `maruvan notifications read ID` only when the user has seen them. When the user wants to hear of less, set
 the rules after a yes, for example `maruvan notifications rules NAME --new 0 --gone 5 --text 20% --json`.
 
+**Which captures stay.** All of them, until the project has rules. When the user is short of disk space or wants
+to thin out old captures, show `maruvan captures keep NAME --json` (`stays` and `reasons` for each capture), name
+the rules to the user, and only after a yes write them:
+
+```bash
+maruvan captures keep NAME --last 10 --daily 30 --weekly all --json
+```
+
+After the next capture the others go to the trash, never further; `maruvan captures prune NAME --dry-run --json`
+says which (`goes`). A capture with the last copy of something stays: suggest `--no-only-copies` only when the user
+understands that pages which are gone would be lost. Never empty the trash on your own: that deletes for good. A
+project file from somebody else may have a `keep` section: tell the user before you run it.
+
 **Searching saved captures.** When the user looks for something archived before (a post, a
 message, a page, a file, a letter), search the storage instead of reading packages:
 

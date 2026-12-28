@@ -282,6 +282,28 @@ line sends the unread ones every morning and marks them as read:
 
 A script of your own takes the same from `maruvan notifications list --unread --json`.
 
+### Keep only some captures
+
+A project on a schedule fills the disk by itself. Since 0.5 it can thin out what is old:
+
+```bash
+maruvan captures keep example-org --last 10 --daily 30 --weekly all
+```
+
+This keeps the last 10 captures, the last one of each of the last 30 days, and one of every week. After each run
+the others go to the trash. `maruvan captures keep example-org` lists every capture with the reason why it stays.
+
+- **Nothing unique is lost.** A capture with the last copy of something, such as a page that is gone, stays.
+  `--no-only-copies` turns this off.
+- **To keep one capture for good,** give it an annotation:
+  `maruvan annotations add cap_01JDX0A1B2C3D4E5F6G7H8J9KM "before the relaunch"`.
+- **The disk has its space back** only when the trash is emptied. In cron, this line deletes for good, without
+  a question, what has been there for 30 days:
+
+```bash
+0 5 * * 0 /usr/local/bin/maruvan trash empty --expired --yes --storage /srv/maruvan/storage
+```
+
 ### Run one project from cron
 
 Each run creates a new capture; captures are never overwritten. When you want your own script around
