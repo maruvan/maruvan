@@ -28,6 +28,8 @@ NOTES_UNREAD = "notes_unread"
 not read as a whole. When it is not there, a resumed capture does not know them."""
 MOST_BRANCHES = 20_000
 """The manifest is read again and again, so it does not hold more of them."""
+MAX_LOST = 5
+"""One file whose answer breaks off is left out; so many in a row are a matter of the server."""
 
 
 def present(kind: str, native_id: str, reason: str, folder: str | None = None) -> dict[str, Any]:
@@ -71,4 +73,13 @@ def area(root: str, unread: Iterable[str]) -> list[dict[str, Any]]:
     return [{**listed, "except": branches} if branches else listed]
 
 
-__all__ = ["KINDS", "MOST_BRANCHES", "NOTES_UNREAD", "PARTLY_READ", "area", "present", "same"]
+__all__ = [
+    "KINDS",
+    "MAX_LOST",
+    "MOST_BRANCHES",
+    "NOTES_UNREAD",
+    "PARTLY_READ",
+    "area",
+    "present",
+    "same",
+]

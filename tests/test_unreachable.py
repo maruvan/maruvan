@@ -19,7 +19,7 @@ import trustme
 from typer.testing import CliRunner
 
 from maruvan_cli.app import app
-from maruvan_core.errors import MaruvanError, Unavailable, Unreachable
+from maruvan_core.errors import ConnectionLost, Unavailable, Unreachable
 from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import HttpSession, transport_failure
@@ -155,5 +155,5 @@ def test_transport_failure_classes() -> None:
         httpx.RemoteProtocolError("Server disconnected without sending a response"),
     ):
         error = transport_failure("http://example.test/", exc)
-        assert type(error) is MaruvanError and error.exit_code == ExitCode.ERROR
+        assert type(error) is ConnectionLost and error.exit_code == ExitCode.ERROR
         assert str(error).startswith("network error for http://example.test/")
