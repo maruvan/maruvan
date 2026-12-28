@@ -163,6 +163,11 @@ with one version.
   left out.
 - A dry run of `web.site.http` keeps to `per_host_rps` and `Crawl-delay` while it reads sitemaps, for a
   minute at most, and warns when it did not read all of them.
+- **A site that wants a client certificate no longer ends a run with a traceback** (FR-AUTH-10). With TLS 1.3
+  the refusal comes only after the handshake, and `maruvan run` stopped with a bare `ssl.SSLError`. Now it ends
+  with exit code 4 (8 for `web.site.http`), says that the server requires a certificate and names
+  `maruvan auth add client_cert`; it does not ask again. Any other TLS failure after the handshake counts as a
+  network error: the request is repeated, and a download goes on from where it broke off.
 - **An answer that breaks off no longer ends a run with a traceback** (FR-JOB-07), as it did for wikis,
   `storage.s3.public`, `cloud.nextcloud.public` and others. It is asked for again; when it breaks off every
   time, the run ends with exit code 1 (`error_class` is `network`) and no longer takes it for a wrong

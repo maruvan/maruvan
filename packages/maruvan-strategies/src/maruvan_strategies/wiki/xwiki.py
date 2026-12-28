@@ -207,8 +207,10 @@ class XWikiCapture(WikiCapture):
                 found, page_wiki = rest_from_html(page.text, page.url)
                 if found:
                     candidates.append(found)
-            except Unreachable:
-                raise  # the server does not answer: not a question of the API address
+            except (AccessDenied, Unreachable):
+                # the server does not answer, or only a client certificate: not a question of
+                # the API address
+                raise
             except MaruvanError:
                 pass
             candidates += [
@@ -224,7 +226,7 @@ class XWikiCapture(WikiCapture):
                     {"media": "json"},
                     headers={"Accept": "application/json"},
                 )
-            except Unreachable:
+            except (AccessDenied, Unreachable):
                 raise
             except ConnectionLost as exc:
                 lost = lost or exc

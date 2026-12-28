@@ -203,8 +203,10 @@ class WikiJsCapture(WikiCapture):
             page = await self.api.request(self.candidate.canonical_url)
             if page.status < 400:
                 config = site_config(page.text)
-        except Unreachable:
-            raise  # the server does not answer: not a question of the API address
+        except (AccessDenied, Unreachable):
+            # the server does not answer, or only a client certificate: not a question of
+            # the API address
+            raise
         except MaruvanError:
             pass
         try:
