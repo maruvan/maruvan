@@ -1233,9 +1233,11 @@ maruvan trash empty 20261221T074522Z-cap_01JDX0A1B2C3D4E5F6G7H8J9KM --yes
 | `--expired` | Only items kept for 30 days or longer |
 | `--yes` | Delete without asking |
 | `--storage DIR` | Storage root |
-| `--json` | `deleted` (ids) and `bytes` freed; without `--yes`, exit code 2 with `message`, `items` and `bytes` |
+| `--json` | `deleted` (ids) and their `bytes`; without `--yes`, exit code 2 with `message`, `items` and `bytes` |
 
-In a terminal the command lists the items and asks to confirm their count and size.
+In a terminal the command lists the items and asks to confirm their count and size. The disk may
+get less space back: files that another capture
+[has too](storage-and-environment.md#files-that-captures-share) stay there.
 Without a terminal, or with `--json`, it deletes nothing, prints what it would delete and
 exits with code 2 until you run it again with `--yes` (FR-AGT-08).
 
@@ -1291,7 +1293,9 @@ maruvan storage move /mnt/archive/maruvan --yes --json
 | `--json` | `exit_code`, `from`, `to`, `files`, `bytes`, `same_disk`, `continues`, `copied`, `kept`, `config` and `leftover`; without `--yes`, exit code 2 with `message` and `plan` |
 
 - On the same disk the folder is renamed. To another disk every file is copied and compared
-  by SHA-256, and the old folder is deleted only after the whole copy is there.
+  by SHA-256, and the old folder is deleted only after the whole copy is there. Files that several
+  captures have [share their space](storage-and-environment.md#files-that-captures-share) on the new
+  disk too, when it can (since 0.5).
 - After an interruption run the same command again: it goes on. Until then the old storage
   is whole, and other commands refuse both folders with exit code 6.
 - If the setting named the old folder, or the storage was the default one, the setting names

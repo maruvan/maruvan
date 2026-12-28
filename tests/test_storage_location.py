@@ -615,11 +615,11 @@ def test_fr_sto_14_an_interrupted_move_goes_on(
     copy = relocate._copy_file
     copied: list[str] = []
 
-    def full(source: Path, target: Path) -> int:
+    def full(source: Path, target: Path, *shared: Any) -> int:
         if len(copied) == 6:
             raise OSError(28, "No space left on device")
         copied.append(source.name)
-        return copy(source, target)
+        return copy(source, target, *shared)
 
     monkeypatch.setattr(relocate, "_copy_file", full)
     refused = document("storage", "move", str(new), "--yes", code=ExitCode.ERROR)

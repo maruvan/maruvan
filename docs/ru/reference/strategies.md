@@ -97,7 +97,7 @@
 | `max_files` | integer \| null | `null` | Stop after this many files. |
 | `max_total_bytes` | размер \| integer \| null | `null` | Stop after saving this many bytes of files. |
 | `quota_retries` | integer | `1` | Times a file whose download quota is exceeded is tried again at the end of the run. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 
 ## cloud.nextcloud.public
@@ -131,7 +131,7 @@
 | `max_file_bytes` | размер \| integer \| null | `null` | Skip files larger than this. |
 | `max_files` | integer \| null | `null` | Stop after this many files. |
 | `max_total_bytes` | размер \| integer \| null | `null` | Stop after saving this many bytes of files. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 
 ## cloud.yandex_disk.public
@@ -162,7 +162,7 @@
 | `metadata_only` | boolean | `false` | Save the structure and the metadata only: the API answers in WARC, entities and the inventory; no files (ydiskarc sync --nofiles). |
 | `verify_checksums` | boolean | `true` | Compare MD5 and SHA-256 of every saved file with the API; a mismatch ends with exit code 5. |
 | `parallel` | integer \| null | `null` | Parallel downloads (ydiskarc --parallel, version 1.2 and newer); ydiskarc 1.1 downloads one file at a time and the option is ignored. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and a WARC resource record (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and a WARC resource record (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 
 ## cms.wordpress.api
@@ -220,7 +220,7 @@
 | Параметр | Тип | По умолчанию | Описание |
 |---|---|---|---|
 | `max_bytes` | размер \| integer \| null | `null` | Refuse files larger than this. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where the file body goes: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where the file body goes: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 | `expected_sha256` | string \| null | `null` | — |
 
@@ -312,7 +312,7 @@
 | `max_file_bytes` | размер \| integer \| null | `null` | Skip files larger than this. |
 | `max_files` | integer \| null | `null` | Stop after saving this many files. |
 | `max_total_bytes` | размер \| integer \| null | `null` | Stop after saving this many bytes of files. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 | `encoding` | string | `"utf-8"` | Encoding of file names on the server: utf-8, cp1251, koi8-r, cp866 and the like. Old Russian servers often use cp1251 or koi8-r. |
 | `retries` | integer | `3` | Reconnects after a dropped connection before the item counts as failed. |
@@ -347,7 +347,7 @@
 | `max_file_bytes` | размер \| integer \| null | `null` | Skip objects larger than this. |
 | `max_files` | integer \| null | `null` | Stop after this many objects. |
 | `max_total_bytes` | размер \| integer \| null | `null` | Stop after saving this many bytes of objects. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where object bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where object bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 | `page_size` | integer | `1000` | Keys per listing request (max-keys). |
 
@@ -547,7 +547,7 @@
 | `max_revisions` | integer | `0` | Newest revisions saved per page; 0 means all. |
 | `files` | boolean | `true` | Download uploaded files: images, media, attachments. |
 | `max_file_bytes` | размер \| integer | `500000000` | Larger files are listed in files.jsonl but not downloaded. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 | `max_pages` | integer | `10000` | — |
 | `max_bytes` | размер \| integer | `5000000000` | Bytes received from the API and files. |
@@ -586,7 +586,7 @@
 | `max_revisions` | integer | `0` | Newest revisions saved per page; 0 means all. |
 | `files` | boolean | `true` | Download uploaded files: images, media, attachments. |
 | `max_file_bytes` | размер \| integer | `500000000` | Larger files are listed in files.jsonl but not downloaded. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 | `max_pages` | integer | `10000` | — |
 | `max_bytes` | размер \| integer | `5000000000` | Bytes received from the API and files. |
@@ -622,7 +622,7 @@
 | `max_revisions` | integer | `0` | Newest revisions saved per page; 0 means all. |
 | `files` | boolean | `true` | Download uploaded files: images, media, attachments. |
 | `max_file_bytes` | размер \| integer | `500000000` | Larger files are listed in files.jsonl but not downloaded. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 | `max_pages` | integer | `10000` | — |
 | `max_bytes` | размер \| integer | `5000000000` | Bytes received from the API and files. |
@@ -660,7 +660,7 @@
 | `max_revisions` | integer | `0` | Newest revisions saved per page; 0 means all. |
 | `files` | boolean | `true` | Download uploaded files: images, media, attachments. |
 | `max_file_bytes` | размер \| integer | `500000000` | Larger files are listed in files.jsonl but not downloaded. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 | `max_pages` | integer | `10000` | — |
 | `max_bytes` | размер \| integer | `5000000000` | Bytes received from the API and files. |
@@ -697,7 +697,7 @@
 | `max_revisions` | integer | `0` | Newest revisions saved per page; 0 means all. |
 | `files` | boolean | `true` | Download uploaded files: images, media, attachments. |
 | `max_file_bytes` | размер \| integer | `500000000` | Larger files are listed in files.jsonl but not downloaded. |
-| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it (FR-REC-04). |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where file bodies go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
 | `payload_threshold` | размер \| integer | `100000000` | — |
 | `max_pages` | integer | `10000` | — |
 | `max_bytes` | размер \| integer | `5000000000` | Bytes received from the API and files. |

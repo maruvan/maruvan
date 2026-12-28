@@ -89,9 +89,17 @@ with one version.
   XWiki drops closed pages from it without a word, and many of them in a row look like its end.
 - Strategies get the objects that earlier captures of the project saw from `ctx.previous` (plugin API 0.3),
   and the versions that those captures have, for incremental captures.
+- **Full captures share the files that did not change** (FR-STO-07, ADR-0053): a file that an earlier capture of
+  the project has too takes no new space. It is a clone on APFS, Btrfs and XFS, a hard link on HFS+, ext4 and
+  NTFS, and a copy where the disk has neither, such as ExFAT. Two full captures of an unchanged folder of 1 GB
+  took 0.2% more than one. Every capture is still whole, and deleting one changes nothing in another.
+  `maruvan import` and `maruvan storage move` do the same. `MARUVAN_SHARE_FILES=off` turns it off.
 
 ### Changed
 
+- **With `payload_policy: auto`, a file that an earlier capture of the project has too is no longer written into
+  WARC again** (FR-REC-04, FR-STO-07). It is in `data/files/`, and WARC keeps the request and a `metadata` record,
+  as for files over `payload_threshold`. Set `payload_policy: both` to have it in both places in every capture.
 - **Projects that have a `schedule` section already start to run by it.** Earlier versions accepted the section
   and did nothing. Look at `maruvan schedule list` after the update, before you start `maruvan worker` or
   `maruvan serve`, and stop what you do not want with `maruvan schedule pause` or `remove`. If cron runs the same

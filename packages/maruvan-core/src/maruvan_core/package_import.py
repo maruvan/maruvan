@@ -50,6 +50,7 @@ from .plugin_api import Strategy
 from .project import ProjectFileError, parse_project_text, validate_project
 from .rename import NAME_RE, renamed_to
 from .scheduler import pause, resume
+from .sharing import SharedFiles, share_package
 from .storage import DEFAULT_COLLECTION, Storage, read_id
 from .verify import payload_paths, verify_capture
 from .warc import MASK
@@ -184,6 +185,8 @@ def import_package(
             if say is not None:
                 say(f"checking {capture_id}")
             files, payload = _verify(staged, source)
+            if project_dir is not None:
+                share_package(staged, SharedFiles.of_project(project_dir), staging / "spare")
             sync_tree(staged)
             warnings = []
             if project_dir is None:

@@ -242,7 +242,9 @@ Released as 0.4.0 on 2026-12-25; 0.4.1 of the same day has only fixes.
   ([Keep only some captures](guides/automation-and-agents.md#keep-only-some-captures)): done.
 - **Incremental captures** of websites, WordPress, wikis, files and folders (`maruvan run --incremental`):
   done.
-- Deduplication across captures, project templates.
+- **Files shared between captures**
+  ([Files that captures share](reference/storage-and-environment.md#files-that-captures-share)): done.
+- Project templates.
 - Settings of a project in the interface: a form and the text of `project.yaml`.
 
 ## 0.6 — new sources

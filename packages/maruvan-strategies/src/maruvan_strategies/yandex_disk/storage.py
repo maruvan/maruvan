@@ -24,7 +24,7 @@ import mimetypes
 from collections import Counter, deque
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field
 
@@ -50,6 +50,7 @@ from maruvan_core.tools import ToolResult
 from ..file_http import safe_filename
 from ..formats import YANDEX_DISK_FORMATS, extra_schema
 from ..listed import area, same
+from ..payload import PayloadPolicy, choose_policy
 from ..unchanged import Unchanged
 from .api import (
     WARC_PREFIX,
@@ -103,11 +104,12 @@ class CloudYandexDiskPublicOptions(BaseModel):
             "downloads one file at a time and the option is ignored."
         ),
     )
-    payload_policy: Literal["auto", "files-only", "warc-only", "both"] = Field(
+    payload_policy: PayloadPolicy = Field(
         default="auto",
         description=(
             "Where file bodies go: files/ and a WARC resource record (both), only one of "
-            "them, or auto: both up to payload_threshold, files-only above it (FR-REC-04)."
+            "them, or auto: both up to payload_threshold, files-only above it and for a file "
+            "that an earlier capture has too (FR-REC-04, FR-STO-07)."
         ),
     )
     payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
@@ -477,9 +479,13 @@ class YandexDiskCapture:
                 "the file may be cut or changed"
             )
         mime = entry.item.get("mime_type") or mimetypes.guess_type(entry.name)[0]
-        policy = self.opts.payload_policy
-        if policy == "auto":
-            policy = "both" if size <= self.opts.payload_threshold else "files-only"
+        policy = choose_policy(
+            self.package,
+            self.opts.payload_policy,
+            self.opts.payload_threshold,
+            size,
+            digests["sha256"],
+        )
         recorder = self.ctx.recorder
         assert recorder is not None
         fields: list[tuple[str, Any]] = [

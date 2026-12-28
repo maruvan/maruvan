@@ -64,6 +64,7 @@ from ..file_http import filename_from, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import GDRIVE_FORMATS, extra_schema
 from ..listed import NOTES_UNREAD, area, present, same
+from ..payload import PayloadPolicy, choose_policy
 from ..saved_files import SavedBody
 from ..unchanged import Unchanged
 from . import links
@@ -224,11 +225,12 @@ class CloudGdrivePublicOptions(BaseModel):
             "Times a file whose download quota is exceeded is tried again at the end of the run."
         ),
     )
-    payload_policy: Literal["auto", "files-only", "warc-only", "both"] = Field(
+    payload_policy: PayloadPolicy = Field(
         default="auto",
         description=(
             "Where file bodies go: files/ and WARC (both), only one of them, or auto: "
-            "both up to payload_threshold, files-only above it (FR-REC-04)."
+            "both up to payload_threshold, files-only above it and for a file that an earlier "
+            "capture has too (FR-REC-04, FR-STO-07)."
         ),
     )
     payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
@@ -1446,9 +1448,13 @@ class DriveCrawl:
         if fmt is not None:
             desired = f"{desired}.{fmt}"
         mime = body_mime(captured.header("content-type"), item, fmt)
-        policy = self.opts.payload_policy
-        if policy == "auto":
-            policy = "both" if size <= self.opts.payload_threshold else "files-only"
+        policy = choose_policy(
+            self.package,
+            self.opts.payload_policy,
+            self.opts.payload_threshold,
+            size,
+            captured.sha256,
+        )
         local = None
         if policy in ("both", "files-only"):
             local = self.state.local(
@@ -1458,7 +1464,7 @@ class DriveCrawl:
                 lambda path: (self.package.data / path).exists(),
             )
             _copy(captured.body_path, self.package.path(local))
-            self.package.register(local, "file", mime)
+            self.package.register(local, "file", mime, sha256=captured.sha256)
         recorder = self.ctx.recorder
         assert recorder is not None
         if policy in ("both", "warc-only"):

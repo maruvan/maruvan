@@ -432,7 +432,7 @@ class TakeoutImport:
                 "the archive may be damaged"
             )
         mime = mimetypes.guess_type(target.name)[0]
-        self.package.register(local, "file", mime)
+        self.package.register(local, "file", mime, sha256=digest)
         row.update(
             local=local,
             size=size,

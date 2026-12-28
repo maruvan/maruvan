@@ -48,11 +48,11 @@ from maruvan_core.warc import mask_url, response_header_fields
 from ..file_http import safe_filename, store_body
 from ..htmlparse import parse_html
 from ..listed import MOST_BRANCHES, PARTLY_READ, present, same
+from ..payload import PayloadPolicy, choose_policy
 from ..site_unchanged import NOT_MODIFIED, condition_of
 from .entities import wiki_entities
 from .unchanged import LOADED, Earlier, EarlierWiki, is_same_page, load, tells_version
 
-PayloadPolicy = Literal["auto", "files-only", "warc-only", "both"]
 MAX_RESPONSE_BYTES = 256_000_000
 MAX_REDIRECTS = 5
 MAX_FAILURES = 5
@@ -90,7 +90,8 @@ class WikiOptions(BaseModel):
         default="auto",
         description=(
             "Where file bodies go: files/ and WARC (both), only one of them, or auto: "
-            "both up to payload_threshold, files-only above it (FR-REC-04)."
+            "both up to payload_threshold, files-only above it and for a file that an earlier "
+            "capture has too (FR-REC-04, FR-STO-07)."
         ),
     )
     payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
@@ -316,9 +317,7 @@ class WikiApi:
                 return {"status": f"failed:http_{captured.status}"}
             if captured.truncated:
                 return {"status": "skipped:too_large"}  # only a part was read: not recorded
-            chosen = policy
-            if chosen == "auto":
-                chosen = "both" if captured.size <= threshold else "files-only"
+            chosen = choose_policy(package, policy, threshold, captured.size, captured.sha256)
             mime = captured.mime or None
             result: dict[str, Any] = {
                 "status": "saved",
@@ -343,7 +342,7 @@ class WikiApi:
                 if sha256 != captured.sha256:  # the body came with a content coding
                     result["sha1"] = _sha1_file(path)
                 result.update(path=f"data/{relpath}", sha256=sha256, size=size)
-                package.register(relpath, "file", mime)
+                package.register(relpath, "file", mime, sha256=sha256)
             if chosen in ("both", "warc-only"):
                 self.record(captured)
             else:

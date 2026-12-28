@@ -117,8 +117,9 @@ def shown(capture: Path) -> dict[tuple[str, str], Any]:
             folder = Path((entity.get(HELD) or {"folder": capture})["folder"])
             about["file"] = {**entity["file"], "path": None}
             about["content"] = (folder / entity["file"]["path"]).read_bytes()
-        # no versions: a wiki makes its pages again, or has the same file with another date
-        no_version = ("touched", "validators")
+        # no versions: a wiki makes its pages again, or has the same file with another date.
+        # A file that an earlier capture has too is not in WARC once more (FR-STO-07)
+        no_version = ("touched", "validators", "payload_policy")
         about["extra"] = {k: v for k, v in entity["extra"].items() if k not in no_version}
         about["parent_id"] = names[entity["parent_id"]] if entity["parent_id"] else None
         found[entity["kind"], entity["native_id"]] = about
