@@ -8,12 +8,12 @@ line and AI agents first, the graphical interface later, one finished subject pe
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-25, release `0.4.1`.
+Last updated: 2026-12-28, release `0.5.0`.
 
 ## Built so far
 
-Release 0.4.1 (2026-12-25, see the [changelog](../CHANGELOG.md)). What 0.4 added is under
-[0.4](#04--viewers-and-search), what 0.3 added under
+Release 0.5.0 (2026-12-28, see the [changelog](../CHANGELOG.md)). What it added is under
+[0.5](#05--monitoring), what 0.4 added under [0.4](#04--viewers-and-search), what 0.3 added under
 [0.3](#03--an-interface-to-save-and-view), what 0.2 added under
 [0.2](#02--agents-and-the-archive); this is what the 0.1 releases brought:
 
@@ -234,19 +234,26 @@ Released as 0.4.0 on 2026-12-25; 0.4.1 of the same day has only fixes.
 
 ## 0.5 — monitoring
 
-- **Schedules** ([Run on a schedule](guides/automation-and-agents.md#run-on-a-schedule)), comparison of
-  captures, tracking of deletions: done.
-- **Notifications** about changes and failed runs
-  ([Learn about changes](guides/automation-and-agents.md#learn-about-changes)): done.
-- **Rules for how many captures to keep**
-  ([Keep only some captures](guides/automation-and-agents.md#keep-only-some-captures)): done.
-- **Incremental captures** of websites, WordPress, wikis, files and folders (`maruvan run --incremental`):
-  done.
-- **Files shared between captures**
-  ([Files that captures share](reference/storage-and-environment.md#files-that-captures-share)): done.
-- **Project templates** ([Projects of one kind](guides/automation-and-agents.md#projects-of-one-kind)): done.
-- **Settings of a project in the interface**
-  ([Change the settings of a project](guides/interface.md#change-the-settings-of-a-project)): done.
+Released as 0.5.0 on 2026-12-28.
+
+- **Schedules**: a project runs by itself while `maruvan worker` or `maruvan serve` runs. See
+  [Run on a schedule](guides/automation-and-agents.md#run-on-a-schedule).
+- **What changed at the source**: what is new, changed and gone in each capture, two captures compared,
+  a project at a date, earlier versions in the viewers. See
+  [captures diff](reference/cli.md#maruvan-captures-diff) and
+  [See what changed](guides/interface.md#see-what-changed).
+- **Notifications** about changes and failed runs. See
+  [Learn about changes](guides/automation-and-agents.md#learn-about-changes).
+- **Rules for how many captures to keep**. See
+  [Keep only some captures](guides/automation-and-agents.md#keep-only-some-captures).
+- **Incremental captures** of websites, WordPress, wikis, files and folders (`maruvan run --incremental`).
+  See [Only what changed](reference/cli.md#only-what-changed).
+- **Files shared between captures**. See
+  [Files that captures share](reference/storage-and-environment.md#files-that-captures-share).
+- **Project templates**. See
+  [Projects of one kind](guides/automation-and-agents.md#projects-of-one-kind).
+- **Settings of a project in the interface**. See
+  [Change the settings of a project](guides/interface.md#change-the-settings-of-a-project).
 
 ## 0.6 — new sources
 

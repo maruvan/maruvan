@@ -844,11 +844,8 @@ kbd {
 .project > * + * {
   margin-top: 0.5rem;
 }
-.project .head {
-  justify-content: space-between;
-}
-.project .card .head {
-  justify-content: flex-start;
+.project > .head > :first-child {
+  margin-right: auto;
 }
 .tabs {
   display: flex;

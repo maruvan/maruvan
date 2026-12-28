@@ -30,8 +30,8 @@ maruvan run project.yaml
 > **Status: early development.** The `maruvan` command line tool works today with
 > 18 built-in strategies, and so does the agent skill. The MCP server and the Claude Code
 > plugin came with 0.2, the interface in the browser with 0.3, its viewers and the search in
-> documents with 0.4. See the [roadmap](docs/roadmap.md). Formats and options may still change
-> before 1.0.
+> documents with 0.4, schedules and what changed at the source with 0.5. See the
+> [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
 
 ![The Save screen: a link to a wiki is recognized as MediaWiki, and two ways to save it are offered with their pros, cons and estimates; the API is recommended](docs/images/interface-save.png)
 
@@ -154,6 +154,25 @@ DOCX and ODT files included, and opens a result at its place. See
 
 *One search over everything that is saved: a PDF, a blog, a channel.*
 
+### Keep watch on a source
+
+Since 0.5 a project runs by itself, while `maruvan worker` or `maruvan serve` runs:
+
+```bash
+maruvan schedule set example-org --every 1d --incremental
+```
+
+Every new capture is compared with the earlier ones: Maruvan says what is new, changed and gone at
+the source, and calls a page gone only when the source confirms it. `maruvan captures diff` and the tab
+**Changes** show the words that differ. An incremental capture downloads only what changed, full captures
+share the files that did not, and rules say how many captures stay. A template gives a new project its
+schedule at once, such as `maruvan project new URL --template site-weekly`. See
+[Run on a schedule](docs/guides/automation-and-agents.md#run-on-a-schedule).
+
+![The tab Changes of a project: two captures of a website are compared, and in the changed page the words that went and came are marked](docs/images/interface-changes.png)
+
+*What changed on a website between two captures.*
+
 ### Export and offline view
 
 `maruvan view` opens a capture in your browser without a network (since 0.3): a saved
@@ -202,7 +221,7 @@ a Python tool when you ask, and a strategy whose required tool is missing does n
 
 Strategies, detectors and external tools are Python plugins registered through the
 `maruvan.strategies`, `maruvan.detectors` and `maruvan.tools` entry points. All built-in strategies use the same plugin API
-(version 0.1, not stable yet).
+(version 0.3, not stable yet).
 
 ## Quick start
 
