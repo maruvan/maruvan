@@ -256,6 +256,9 @@ Released as 0.4.0 on 2026-12-25; 0.4.1 of the same day has only fixes.
 - **Video** through yt-dlp; RSS and Atom feeds.
 - Imports of WARC/WACZ, Telegram Desktop exports, the output of wparc and ydiskarc.
 - Lists of links in the interface.
+- Moved from 0.5: a page with the **disk space** that collections, projects and kinds of data take, a
+  common **bandwidth limit**, the screenshots of two captures side by side, and a chart of how many items
+  the captures of a project have.
 
 ## 0.7 — desktop app
 
