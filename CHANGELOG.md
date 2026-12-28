@@ -113,6 +113,8 @@ with one version.
   pressed twice (FR-SRCH-02).
 - **Show more** in the lists of the interface no longer does nothing when something changes in the storage
   while the next page is on its way, such as when a capture ends or is deleted (FR-UI-05).
+- **Show more** also works while a list is being read again: the list gets the change first, and then the next
+  page. The click did nothing, or left the jobs and the projects as they were before the change (FR-UI-05).
 - **The current version of a DokuWiki page keeps its author, time and comment** in wikis whose template links
   to it by its number, such as "vector" (`wiki.dokuwiki.api`). They were lost, and its text was saved twice.
   The next capture of such a wiki has them; captures that are already saved stay as they are.

@@ -89,11 +89,12 @@ export function Search() {
 
 function Found({ words }: { words: SearchWords }) {
   const { t, number } = useText();
-  const list = useSearch(words);
+  const pages = useSearch(words);
+  const { list, more } = pages;
   const coming = usePending();
   const first = list.data?.pages[0];
   // a capture came in between two pages
-  const changed = useReadAgain(list, "search", "search_changed");
+  const changed = useReadAgain(pages, "search", "search_changed");
   if (list.isPending) return <Loading />;
   if (!first) {
     const { code, message } = failureOf(list.error);
@@ -143,7 +144,7 @@ function Found({ words }: { words: SearchWords }) {
         </ol>
         {list.isFetchNextPageError && !changed && <Problem error={list.error} />}
         {list.hasNextPage && (
-          <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+          <Button {...more}>
             {t("action.more")}{" "}
             <span className="muted">
               {t("search.shown", { shown: number(results.length), total: number(first.total) })}
