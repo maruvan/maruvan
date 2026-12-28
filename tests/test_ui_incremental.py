@@ -93,6 +93,10 @@ def test_fr_ver_02_saving_only_changes_in_the_browser(folder: Ftp, show: Show) -
 
     screen = show(folder.storage, tab="captures")
     expect(screen.get_by_text("Keep them", exact=False)).to_have_count(0)
+    changes = screen.get_by_role("button", name="Save only what changed").bounding_box()
+    whole = screen.get_by_role("button", name="Save again").bounding_box()  # it moves for the other
+    assert whole and changes  # both ways to save stand side by side, at the end of the line
+    assert 0 < changes["x"] - (whole["x"] + whole["width"]) < 30, (whole, changes)
     screen.get_by_role("button", name="Save only what changed").click()
     rows = screen.get_by_role("table").locator("tbody tr")
     expect(rows).to_have_count(2, timeout=30_000)

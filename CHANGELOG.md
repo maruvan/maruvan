@@ -8,6 +8,12 @@ with one version.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
+Projects that run by themselves and tell what changed at the source, captures of only what changed,
+and the settings of a project in the interface. **When a project file has a section `schedule`, read
+"Changed" before you update**: the project begins to run by it.
+
 ### Added
 
 - **What changed at the source** (FR-VER-03, FR-VER-04, FR-VER-05, FR-VER-07, ADR-0049): a new capture
@@ -118,11 +124,10 @@ with one version.
 
 ### Fixed
 
-- **A change of a schedule, the notifications, the rules `keep` or a limit keeps the rest of the project file as you wrote
-  it** (FR-PRJ-03). The comment above the next section went with a removed one, and a file with another indentation
-  was formatted anew.
-- **Your own project file no longer undoes a change made in the interface or with `maruvan schedule set`**
-  (FR-PRJ-15). After a run from the storage, by a schedule or with **Save again**, `maruvan run FILE` replaced the
+- **Raising a limit in the interface keeps the rest of the project file as you wrote it** (FR-PRJ-03). A file
+  with another indentation was formatted anew.
+- **Your own project file no longer undoes a change made in the interface**, such as a raised limit
+  (FR-PRJ-15). After a run from the storage, for example with **Save again**, `maruvan run FILE` replaced the
   changed copy without a word. Now it stops with exit code 6 and names `--force`.
 - The pages of the interface no longer get wider than a phone when the list of captures has a long line
   (FR-UI-08), or when the interface is in Armenian.
@@ -182,7 +187,6 @@ with one version.
   link to such an address is skipped with the reason `internal_address` (`web.site.http`, FR-CRW-02).
 - A pattern of your own ignore set may refer to its groups (`\1`) and have flags (`(?i)`): the first never
   matched, the second stopped the run (FR-CRW-04).
-
 - **A site with `www.` and without it is one site** (`web.site.http`, FR-CRW-20). Links and sitemaps
   that named `www.example.org` in a project for `example.org`, or the other way round, were left out as
   `out_of_scope`, and pages that nothing else linked to were lost without a warning. They are saved now,
@@ -222,8 +226,6 @@ with one version.
   longer ends a dry run with an unexpected error, but with exit code 1 and what is wrong. The body of a
   redirect in such an encoding is written to WARC as it came; it was unpacked under the header of a
   packed one (FR-REC-01).
-- Notifications of one second are listed in the order in which they were told (FR-SCH-04). When a run told of an
-  earlier capture, whose run was stopped, and of its own, the two could be the wrong way round.
 - **A file name with a Unicode line separator or a space of another kind at its end no longer makes a package
   that fails its own check** (FR-STO-05, FR-STO-12). A file such as `report` with a no-break space at the end, or
   with U+2028 or U+0085 inside its name, was saved under that name, and `maruvan verify` and bagit-python reported it as
@@ -907,7 +909,8 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/maruvan/maruvan/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/maruvan/maruvan/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/maruvan/maruvan/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/maruvan/maruvan/compare/v0.2.0...v0.3.0
