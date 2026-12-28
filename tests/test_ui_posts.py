@@ -60,7 +60,7 @@ def test_fr_view_40_the_filters_of_the_list(blog: Any) -> None:
     expect(blog.locator(".entry")).to_have_count(1)
     blog.get_by_role("button", name="Clear the filter").click()
     blog.get_by_label("From").fill("2024-05-02")
-    blog.get_by_label("To").fill("2024-05-04")
+    blog.get_by_label("To", exact=True).fill("2024-05-04")
     expect(blog.locator(".entry")).to_have_count(2)
     # a name in the list is a filter too
     blog.get_by_role("link", name="lamp (lamp-2)").click()
