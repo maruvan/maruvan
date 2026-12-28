@@ -179,6 +179,8 @@ with one version.
   longer ends a dry run with an unexpected error, but with exit code 1 and what is wrong. The body of a
   redirect in such an encoding is written to WARC as it came; it was unpacked under the header of a
   packed one (FR-REC-01).
+- Notifications of one second are listed in the order in which they were told (FR-SCH-04). When a run told of an
+  earlier capture, whose run was stopped, and of its own, the two could be the wrong way round.
 
 ## [0.4.1] - 2026-12-25
 
