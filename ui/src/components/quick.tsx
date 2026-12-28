@@ -68,7 +68,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     const timer = setTimeout(() => setAsked(words), TYPING);
     return () => clearTimeout(timer);
   }, [words]);
-  const known = useProjects({ q: asked, limit: PROJECTS }).data?.pages[0]?.projects ?? [];
+  const known = useProjects({ q: asked, limit: PROJECTS }).list.data?.pages[0]?.projects ?? [];
 
   const go = (to: string) => {
     onClose();
