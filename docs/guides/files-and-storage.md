@@ -177,6 +177,9 @@ strategy:
   segment) or `auto`: known hosts decide, other servers are tried path style first.
 - `include` and `exclude`: glob patterns for keys relative to the prefix.
 - `page_size` (default 1000): keys per listing request.
+- An object whose answer breaks off is asked for again; one that never comes whole is left
+  out and named in `logs/skipped.tsv` (`failed:network`). When five in a row do not come, the
+  run stops with exit code 1, and the same command goes on with them.
 
 Website endpoints (`*.s3-website-*`) serve index pages, not listings: use the bucket's
 REST endpoint.
@@ -206,6 +209,7 @@ strategy:
 - `endpoint`: `dav` (`/public.php/dav/files/<token>`, Nextcloud 29 and newer), `webdav`
   (`/public.php/webdav`, older Nextcloud and ownCloud) or `auto`: `dav`, then `webdav`.
 - `max_depth`, `include`, `exclude` and the limits work as for FTP.
+- Files and folders whose answers break off are treated as the objects of an S3 bucket.
 
 Shares protected by a password are not supported yet: detection marks them and the run
 stops with an explanation.

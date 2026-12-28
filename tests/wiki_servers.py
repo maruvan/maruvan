@@ -54,6 +54,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     do_GET = _serve
     do_POST = _serve
+    do_PROPFIND = _serve
 
 
 @contextmanager

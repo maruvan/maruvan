@@ -27,6 +27,7 @@ from maruvan_core.context import JobContext
 from maruvan_core.errors import (
     AccessDenied,
     Blocked,
+    ConnectionLost,
     MaruvanError,
     Unavailable,
     Unreachable,
@@ -214,7 +215,7 @@ class WikiJsCapture(WikiCapture):
             raise
         except AccessDenied as exc:
             raise AccessDenied(f"{exc}; guests may not read the pages of this wiki") from exc
-        except (Blocked, Unreachable):
+        except (Blocked, ConnectionLost, Unreachable):
             raise
         except MaruvanError as exc:
             raise UsageError(

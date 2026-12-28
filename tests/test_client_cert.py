@@ -23,7 +23,13 @@ from typer.testing import CliRunner
 
 from maruvan_cli.app import app
 from maruvan_core.credentials import CredentialStore
-from maruvan_core.errors import AccessDenied, ConflictError, MaruvanError, UsageError
+from maruvan_core.errors import (
+    AccessDenied,
+    ConflictError,
+    ConnectionLost,
+    MaruvanError,
+    UsageError,
+)
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import HttpSession, connection_broke, untrusted_certificate
 from maruvan_core.runner import RunRequest, RunResult, run_project
@@ -380,7 +386,7 @@ def ask_with(
         ) as http:
             try:
                 return await ask(http, "https://portal.example.org/report?token=secret")
-            except (MaruvanError, httpx.TransportError) as exc:
+            except MaruvanError as exc:
                 return exc
 
     return asyncio.run(go()), seen
@@ -406,7 +412,7 @@ def test_fr_auth_10_a_wanted_certificate_is_not_asked_about_again(
 def test_fr_job_07_a_tls_failure_of_a_request_is_a_network_error(tmp_path: Path, name: str) -> None:
     alert = ssl.SSLError(1, INTERNAL_ERROR)
     error, seen = ask_with(REQUESTS[name], tmp_path, [alert])
-    assert type(error) is MaruvanError and error.exit_code == ExitCode.ERROR
+    assert type(error) is ConnectionLost and error.exit_code == ExitCode.ERROR
     assert str(error).startswith("network error for https://portal.example.org/report")
     assert INTERNAL_ERROR in str(error)
     assert len(seen) == 3  # asked again like after every network error
@@ -419,12 +425,12 @@ def test_fr_job_07_a_tls_failure_of_a_request_is_a_network_error(tmp_path: Path,
 def test_fr_job_07_the_cause_of_a_tls_failure_is_kept(tmp_path: Path) -> None:
     ended = ssl.SSLError(1, "[SSL: UNEXPECTED_EOF_WHILE_READING] unexpected eof while reading")
     error, _ = ask_with(REQUESTS["fetch"], tmp_path, [ended])
-    assert type(error) is MaruvanError and connection_broke(error)
+    assert type(error) is ConnectionLost and connection_broke(error)
 
     expired = ssl.SSLCertVerificationError(1, "certificate verify failed")
     expired.verify_message = "certificate has expired"
     error, seen = ask_with(REQUESTS["fetch"], tmp_path, [expired])
-    assert type(error) is MaruvanError and untrusted_certificate(error)
+    assert type(error) is ConnectionLost and untrusted_certificate(error)
     assert len(seen) == 1
 
 
@@ -450,9 +456,12 @@ def test_ac_11_a_download_goes_on_after_a_tls_failure_in_the_body(tmp_path: Path
     assert broken.closed
 
 
-def test_fr_auth_10_a_certificate_wanted_in_the_body_ends_the_download(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", BODIES)
+def test_fr_auth_10_a_certificate_wanted_in_the_body_is_not_asked_about_again(
+    tmp_path: Path, name: str
+) -> None:
     broken = BreaksOff(b"first ", ssl.SSLError(1, CERTIFICATE_REQUIRED))
-    error, seen = ask_with(REQUESTS["download"], tmp_path, [httpx.Response(200, stream=broken)])
+    error, seen = ask_with(BODIES[name], tmp_path, [httpx.Response(200, stream=broken)])
     check_wants_certificate(error)
     assert len(seen) == 1 and broken.closed
     assert not list(tmp_path.iterdir())
@@ -461,7 +470,10 @@ def test_fr_auth_10_a_certificate_wanted_in_the_body_ends_the_download(tmp_path:
 @pytest.mark.parametrize("name", BODIES)
 def test_fr_job_07_no_body_ends_with_a_bare_tls_error(tmp_path: Path, name: str) -> None:
     broken = BreaksOff(b"first ", ssl.SSLError(1, INTERNAL_ERROR))
-    error, _ = ask_with(BODIES[name], tmp_path, [httpx.Response(200, stream=broken)])
-    assert isinstance(error, MaruvanError | httpx.ReadError)
+    error, seen = ask_with(BODIES[name], tmp_path, [httpx.Response(200, stream=broken)])
+    assert isinstance(error, MaruvanError) and error.exit_code == ExitCode.ERROR
     assert INTERNAL_ERROR in str(error)
+    # asked again like after every network error; an attempt of a download that brought new
+    # bytes does not count
+    assert len(seen) == (4 if name == "download" else 3)
     assert broken.closed and not list(tmp_path.iterdir())
