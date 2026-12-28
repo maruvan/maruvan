@@ -170,8 +170,8 @@ function Found({
 function Overview() {
   const { t, bytes } = useText();
   const status = useStatus().data;
-  const running = useJobs("open", 5).data?.pages[0]?.jobs ?? [];
-  const recent = useProjects({ limit: 6 });
+  const running = useJobs("open", 5).list.data?.pages[0]?.jobs ?? [];
+  const recent = useProjects({ limit: 6 }).list;
   const projects = recent.data?.pages[0]?.projects;
   return (
     <>

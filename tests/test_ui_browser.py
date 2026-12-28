@@ -5,6 +5,7 @@ without its source (AC-23), jobs (FR-UI-05, FR-JOB-14, FR-JOB-16), both language
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import re
 import threading
 from collections.abc import Iterator
@@ -15,13 +16,18 @@ from typing import Any, ClassVar
 
 import pytest
 import trustme
+from sqlalchemy import insert
 
 import telegram_fixture as tg
 from browser_fixture import browser_available, open_browser
 from http_server import serve
 from maruvan_cli.serve import Interface
 from maruvan_cli.serve import detections as detections_module
+from maruvan_core.catalog.db import utc_now
+from maruvan_core.catalog.jobs import note
+from maruvan_core.catalog.schema import jobs
 from maruvan_core.detect import ProbeContext, detect_in
+from maruvan_core.ids import new_id
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.registry import discover_detectors
 from maruvan_core.view_texts import translate
@@ -329,6 +335,56 @@ def test_fr_job_14_pause_continue_and_cancel(page: Any, interface: Interface) ->
     trash = wait_for(lambda: list((interface.root / "trash").glob("*")), "the partial capture")
     assert len(trash) == 1
     site.close()
+
+
+def test_fr_ui_05_show_more_while_the_jobs_are_read_again(page: Any, interface: Interface) -> None:
+    """The click does not stop the reading: the job that ended comes, and then the next page."""
+    from playwright.sync_api import expect
+
+    def ended(*names: str) -> list[str]:
+        """Jobs of another process, the first one the newest."""
+        now = utc_now()
+        ids = [new_id("job") for _ in names]
+        with interface.catalog.write() as conn:
+            for back, (job_id, name) in enumerate(zip(ids, names, strict=True)):
+                at = now - dt.timedelta(seconds=back)
+                about = {"id": job_id, "kind": "capture", "project_name": name}
+                times = {"created_at": at, "started_at": at, "finished_at": at}
+                conn.execute(insert(jobs).values(**about, **times, state="completed"))
+        return ids
+
+    before = [f"job {n:02}" for n in range(55)]
+    ended(*before)
+    page.get_by_role("link", name=re.compile("^Jobs")).first.click()
+    finished = page.get_by_role("region", name="Finished")
+    names = finished.locator(".cards > li h3")
+    expect(names).to_have_count(50)
+    held: list[Any] = []
+    asked: list[str] = []
+    holding = True
+
+    def answer(route: Any) -> None:
+        if holding and "cursor=" not in route.request.url:
+            held.append(route)
+            return
+        asked.append(route.request.url)
+        route.continue_()
+
+    first_page = re.compile(r"/jobs\?.*group=finished")
+    page.route(first_page, answer)
+    [new] = ended("the new job")
+    with page.expect_request(first_page):
+        note(interface.catalog, new, "info", "done")  # the server sees a job by its journal
+    more = finished.get_by_role("button", name="Show more")
+    more.click()
+    expect(more).to_be_disabled()  # the click was taken
+    assert asked == []
+    holding = False
+    for route in held:
+        route.continue_()
+    expect(names).to_have_count(56)
+    assert names.all_inner_texts() == ["the new job", *before]
+    expect(more).to_have_count(0)
 
 
 def test_fr_job_16_a_limit_is_raised_on_the_page(page: Any, site: SlowSite) -> None:

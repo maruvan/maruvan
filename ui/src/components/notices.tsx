@@ -12,7 +12,7 @@ import { Count } from "./count.tsx";
 export function News() {
   const { t } = useText();
   const id = useId();
-  const list = useNotices();
+  const { list, more } = useNotices();
   const read = useRead();
   const items = list.data?.pages.flatMap((page) => page.notifications) ?? [];
   const unread = list.data?.pages[0]?.unread ?? 0;
@@ -41,11 +41,7 @@ export function News() {
           ))}
         </ol>
       )}
-      {list.hasNextPage && (
-        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-          {t("action.more")}
-        </Button>
-      )}
+      {list.hasNextPage && <Button {...more}>{t("action.more")}</Button>}
     </section>
   );
 }

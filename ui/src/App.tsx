@@ -55,8 +55,8 @@ function Top({ path }: { path: string }) {
   const { t, number, language } = useText();
   const client = useQueryClient();
   const theme = useStatus().data?.theme ?? "system";
-  const open = useJobs("open").data?.pages[0]?.jobs.length ?? 0;
-  const waiting = useJobs("attention").data?.pages[0]?.jobs.length ?? 0;
+  const open = useJobs("open").list.data?.pages[0]?.jobs.length ?? 0;
+  const waiting = useJobs("attention").list.data?.pages[0]?.jobs.length ?? 0;
   const jobs = open + waiting;
   const unread = useUnread();
   const counter = (count: number) => count > 0 && <span className="counter">{number(count)}</span>;
