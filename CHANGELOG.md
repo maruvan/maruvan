@@ -163,6 +163,8 @@ with one version.
   left out.
 - A dry run of `web.site.http` keeps to `per_host_rps` and `Crawl-delay` while it reads sitemaps, for a
   minute at most, and warns when it did not read all of them.
+- Notifications of one second are listed in the order in which they were told (FR-SCH-04). When a run told of an
+  earlier capture, whose run was stopped, and of its own, the two could be the wrong way round.
 
 ## [0.4.1] - 2026-12-25
 
