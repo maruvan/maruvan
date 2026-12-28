@@ -36,7 +36,7 @@ from .project import (
     parse_project_text,
     validate_project,
 )
-from .project_edit import need_format, rewrite
+from .project_edit import ORDER, need_format, rewrite
 from .rename import NAME_RE
 from .settings import settings_path
 from .storage import write_text
@@ -47,31 +47,6 @@ ABOUT = ("maruvan", "kind", "title", "description", "for", "scope")
 """What a template says of itself; the rest is for the projects."""
 OWN = ("id", "name", "target")
 """What only a project can have."""
-ORDER = (
-    "maruvan",
-    "kind",
-    "id",
-    "name",
-    "title",
-    "description",
-    "tags",
-    "language",
-    "collection",
-    "operator",
-    "rights",
-    "notes",
-    "target",
-    "strategy",
-    "network",
-    "credentials",
-    "limits",
-    "schedule",
-    "notify",
-    "keep",
-    "export",
-    "llm",
-)
-"""The sections of a project file, in the order of the documentation."""
 
 
 @dataclass(frozen=True)

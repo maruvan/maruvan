@@ -19,6 +19,7 @@ from .index import (
     rebuild_changes,
     record_changes,
     record_run,
+    refresh_project,
     rename_project_jobs,
     sync_project,
 )
@@ -111,6 +112,7 @@ __all__ = [
     "record_changes",
     "record_check",
     "record_run",
+    "refresh_project",
     "rename_project_jobs",
     "request_cancel",
     "request_pause",

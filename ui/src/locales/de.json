@@ -103,6 +103,10 @@
       "title": "Das Projekt wird schon gespeichert",
       "action": "Warten Sie auf seinen Auftrag, oder brechen Sie ihn ab."
     },
+    "file_changed": {
+      "title": "Die Projektdatei wurde inzwischen geändert",
+      "action": "Ihre Änderungen sind noch da. Sehen Sie sich die Datei an, wie sie jetzt ist, und speichern Sie erneut."
+    },
     "busy": {
       "title": "Zu viel auf einmal",
       "action": "Warten Sie ein wenig und versuchen Sie es noch einmal."
@@ -443,7 +447,8 @@
     "column_changes": "Änderungen",
     "changes_first": "erster Snapshot",
     "changes_none": "keine Änderungen",
-    "changes_compare": "vergleichen"
+    "changes_compare": "vergleichen",
+    "tab_settings": "Einstellungen"
   },
   "changes": {
     "one": "Bisher gibt es nur einen Snapshot. Nach dem nächsten zeigt dieser Tab, was sich geändert hat.",
@@ -1042,5 +1047,43 @@
     "every_mo_one": "alle {{count, number}} Monate",
     "every_mo_other": "alle {{count, number}} Monate",
     "by": "nach Zeitplan"
+  },
+  "settings": {
+    "how": "Wie die Einstellungen geändert werden",
+    "form": "Formular",
+    "text": "Text der Datei",
+    "form_note": "Der Zeitplan, die Benachrichtigungen und die Regeln für Snapshots haben eigene Formulare auf dieser Seite. Alles andere steht im Text der Datei.",
+    "text_note": "Die Datei bleibt so, wie Sie sie schreiben, mit Ihren Kommentaren. Eine Datei mit einem Fehler wird nicht gespeichert.",
+    "about": "Über das Projekt",
+    "tags": "Schlagwörter",
+    "language": "Sprache der Ressource",
+    "language_hint": "Zum Beispiel de oder pt-BR",
+    "rights": "Rechte",
+    "rights_hint": "Unter welchen Bedingungen das Gespeicherte genutzt werden darf",
+    "operator": "Wer das Archiv führt",
+    "notes": "Notizen",
+    "limits": "Grenzen des Projekts",
+    "limits_note": "Hat die Strategie dieselbe Grenze, gilt die strengere.",
+    "max_items": "Höchstens Objekte",
+    "no_strategy": "Die Strategie {{name}} ist nicht installiert. Ihre Einstellungen stehen nur im Text der Datei.",
+    "network": "Netzwerk",
+    "robots": "Regeln der Website (robots.txt)",
+    "robots_pages": "Für Seiten befolgen",
+    "robots_all": "Für alles befolgen",
+    "robots_ignore": "Nicht befolgen",
+    "rps": "Anfragen pro Sekunde an eine Website",
+    "connections": "Gleichzeitige Verbindungen zu einer Website",
+    "save": "Einstellungen speichern",
+    "discard": "Änderungen verwerfen",
+    "saved": "Gespeichert. Der nächste Snapshot wird mit diesen Einstellungen gemacht.",
+    "unsaved_form": "Das Formular hat Änderungen, die nicht gespeichert sind. In diesem Text fehlen sie.",
+    "unsaved_text": "Der Text der Datei hat Änderungen, die nicht gespeichert sind. In diesem Formular fehlen sie.",
+    "file": "Projektdatei",
+    "line": "Zeile {{line}}",
+    "changed": "Die Datei wurde geändert, nachdem Sie mit dem Schreiben begonnen haben, hier oder in einem anderen Programm.",
+    "show_file": "Die Datei zeigen, wie sie jetzt ist",
+    "keep_mine": "Meinen Text behalten",
+    "unfinished": "Ein unterbrochener Snapshot wartet auf seine Fortsetzung. Mit anderen Einstellungen der Strategie beginnt der nächste Snapshot vielleicht von vorn.",
+    "broken": "Die Projektdatei hat einen Fehler, deshalb gibt es kein Formular. Beheben Sie ihn im Text der Datei."
   }
 }

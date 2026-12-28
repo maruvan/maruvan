@@ -103,6 +103,16 @@ def sync_project(catalog: Catalog, root: Path, project_dir: Path) -> None:
             _upsert(conn, captures, row)
 
 
+def refresh_project(catalog: Catalog, root: Path, project_dir: Path) -> None:
+    """Take the new title, address and strategy of a project whose file was changed; what its
+    captures say stays, and they are not read."""
+    project = project_row(root, project_dir)
+    for name in ("canonical_url", "resource_type", "last_capture_at"):
+        del project[name]
+    with catalog.write() as conn:
+        conn.execute(update(projects).where(projects.c.id == project["id"]).values(**project))
+
+
 def record_changes(
     catalog: Catalog,
     root: Path,

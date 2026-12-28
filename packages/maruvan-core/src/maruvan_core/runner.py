@@ -728,7 +728,7 @@ async def _run(
 
     if request.register:
         storage = Storage(request.storage_root or default_storage_root())
-        registered = storage.register(project.data, text, force=request.force)
+        registered = storage.register(project.data, text, force=request.force, source=request.path)
         project_id, lock_dir, stored_text = registered.id, registered.directory, registered.text
         if request.queue is not None:
             return _enqueue(request, storage.root, project_id, registered.directory, project.data)

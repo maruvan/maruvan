@@ -100,6 +100,9 @@ with one version.
   `maruvan templates save` makes your own from a project, `maruvan templates list` and `show` print them. The sections
   go into the new file as they are written, with their comments. The interface offers those that suit the
   link, `create_project` of the MCP server takes their names, and `--from-file` makes a whole list of one kind.
+- **Settings of a project in the interface** (FR-VIEW-04, FR-PRJ-03, ADR-0055): the tab **Settings** has a form and
+  the text of `project.yaml`, and both write the same file. A file with an error is not saved, and the error
+  names its line. A file that somebody else changed meanwhile is not overwritten.
 - **`maruvan project upgrade`** brings project files to the newest format (FR-PRJ-13): only the version
   changes, and the file as it was is kept beside it. A file that would have an error is left alone.
 
@@ -115,6 +118,12 @@ with one version.
 
 ### Fixed
 
+- **A change of a schedule, the notifications, the rules `keep` or a limit keeps the rest of the project file as you wrote
+  it** (FR-PRJ-03). The comment above the next section went with a removed one, and a file with another indentation
+  was formatted anew.
+- **Your own project file no longer undoes a change made in the interface or with `maruvan schedule set`**
+  (FR-PRJ-15). After a run from the storage, by a schedule or with **Save again**, `maruvan run FILE` replaced the
+  changed copy without a word. Now it stops with exit code 6 and names `--force`.
 - The pages of the interface no longer get wider than a phone when the list of captures has a long line
   (FR-UI-08), or when the interface is in Armenian.
 - The search of the interface no longer stops at a page when a new capture comes in while **Show more** is

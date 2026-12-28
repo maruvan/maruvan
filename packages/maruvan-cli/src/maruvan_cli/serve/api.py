@@ -9,7 +9,7 @@ interface is a project file of the storage, and its capture is a ``maruvan run``
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ from maruvan_core.catalog import (
     page_projects,
     project_captures,
     read_notifications,
+    refresh_project,
     request_cancel,
     request_pause,
     request_resume,
@@ -49,7 +50,7 @@ from maruvan_core.limits import kind_of, limit_value, raise_limit
 from maruvan_core.location import StorageWatch
 from maruvan_core.notify import Rules, change_rules, stored_rules
 from maruvan_core.package import UNFINISHED
-from maruvan_core.plugin_api import localized
+from maruvan_core.plugin_api import Strategy, localized
 from maruvan_core.project import ProjectFileError, load_project
 from maruvan_core.registry import discover_strategies
 from maruvan_core.rename import renamed_to
@@ -68,7 +69,15 @@ from maruvan_core.search import entity_summary, entity_twin
 from maruvan_core.settings import interface_settings, set_interface_settings
 from maruvan_core.storage import DEFAULT_COLLECTION, Storage
 from maruvan_core.templates import all_templates, named_template
-from maruvan_core.transfer import InvalidProject, ProjectExists, store_project
+from maruvan_core.transfer import (
+    FileChanged,
+    InvalidProject,
+    ProjectExists,
+    change_stored,
+    merge_patch,
+    read_stored,
+    store_project,
+)
 from maruvan_core.trash import folder_size, partial_captures, trash_capture
 from maruvan_core.viewer import replay_assets
 
@@ -145,11 +154,14 @@ from .models import (
     Preferences,
     PreferencesRequest,
     Problem,
+    ProjectChange,
     ProjectCreated,
     ProjectDetail,
     ProjectRequest,
     Projects,
     ProjectsQuery,
+    ProjectText,
+    ProjectTextRequest,
     ReadRequest,
     RecordContentQuery,
     RecordDetail,
@@ -341,7 +353,7 @@ class Api:
     def templates(self) -> Templates:
         """The templates for a new project (FR-PRJ-11). One with an error is left out: `maruvan
         templates list` says what is wrong with it."""
-        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        strategies = _strategies()
         found = []
         for template in all_templates(strategies):
             if not template.valid:
@@ -413,6 +425,42 @@ class Api:
             }
         )
 
+    def project_text(self, project_id: str) -> ProjectText:
+        """The file of a project, with what is wrong in it."""
+        _, folder = self._project(project_id)
+        return _text_of(folder, _strategies())
+
+    def replace_project(self, project_id: str, body: ProjectTextRequest) -> ProjectText:
+        """Write another file of the project. One with an error is not written, and neither is
+        one of another project: the id, the name and the collection stay."""
+        return self._edited(project_id, lambda _: body.text, body.sha256)
+
+    def change_project(self, project_id: str, body: ProjectChange) -> ProjectText:
+        """Change some fields in the file of the project, which keeps its comments and the order
+        of its keys (FR-PRJ-03)."""
+        return self._edited(project_id, lambda text: merge_patch(text, body.change), body.sha256)
+
+    def _edited(self, project_id: str, edit: Callable[[str], str], sha256: str) -> ProjectText:
+        _, folder = self._project(project_id)
+        strategies = _strategies()
+        before = (read_stored(folder).data or {}).get("schedule")
+        try:
+            change_stored(folder, edit, strategies=strategies, expected=sha256)
+        except FileChanged as exc:
+            raise ApiError(409, "file_changed", str(exc)) from None
+        refresh_project(self.catalog, self.root, folder)
+        now = _text_of(folder, strategies)
+        after = (now.project or {}).get("schedule")
+        if after != before:  # as with the form of the schedule: what the user sets runs
+            if after is None:
+                resume(folder)
+            else:
+                go_on(self.catalog, folder)
+            self.reschedule()
+            self.hub.emit("schedule.updated", {"project_id": project_id})
+        self.hub.emit("project.updated", {"project_id": project_id})
+        return now
+
     def create_project(self, body: ProjectRequest) -> ProjectCreated:
         """Make a project from a detection and save it. The project file is the one that
         ``maruvan project new`` would write."""
@@ -425,7 +473,7 @@ class Api:
             raise UsageError(f"detection {body.detection_id} has no {body.candidate_id!r}")
         if not any(s["strategy_id"] == body.strategy_id for s in candidate["strategies"]):
             raise UsageError(f"strategy {body.strategy_id!r} does not apply to this resource")
-        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        strategies = _strategies()
         template, only_options = None, False
         if body.template is not None:
             template = named_template(body.template, strategies)
@@ -702,14 +750,13 @@ class Api:
         if limit is None:
             raise ConflictError(f"job {job_id} does not wait at a limit")
         _, folder = self._project(row["project_id"])
-        text = (folder / "project.yaml").read_text(encoding="utf-8")
-        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+        strategies = _strategies()
         strategy = strategies[str(load_project(folder / "project.yaml").data["strategy"]["id"])]
-        store_project(
-            self.storage,
-            raise_limit(text, strategy.Options, limit.option, body.limit),
-            strategies,
-            replace=True,
+        option, value = limit.option, body.limit
+        change_stored(
+            folder,
+            lambda text: raise_limit(text, strategy.Options, option, value),
+            strategies=strategies,
         )
         return self._change(
             job_id,
@@ -759,9 +806,9 @@ class Api:
     def set_schedule(self, project_id: str, body: ScheduleRequest) -> Schedule:
         """Write the schedule into the project (FR-PRJ-03); a paused one goes on."""
         _, folder = self._project(project_id)
-        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
-        change_schedule(folder, body.model_dump(exclude_none=True), strategies)
+        change_schedule(folder, body.model_dump(exclude_none=True), _strategies())
         go_on(self.catalog, folder)
+        self.hub.emit("project.updated", {"project_id": project_id})
         return self._rescheduled(project_id)
 
     def remove_schedule(self, project_id: str) -> Schedule:
@@ -769,6 +816,7 @@ class Api:
         _, folder = self._project(project_id)
         change_schedule(folder, None)
         resume(folder)
+        self.hub.emit("project.updated", {"project_id": project_id})
         return self._rescheduled(project_id)
 
     def pause_schedule(self, project_id: str) -> Schedule:
@@ -826,8 +874,8 @@ class Api:
 
     def _ruled(self, project_id: str, rules: Rules | None) -> NotifyRules:
         _, folder = self._project(project_id)
-        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
-        change_rules(folder, rules, strategies)
+        change_rules(folder, rules, _strategies())
+        self.hub.emit("project.updated", {"project_id": project_id})  # its file is another one
         return self.notify_rules(project_id)
 
     def keep(self, project_id: str) -> Keep:
@@ -869,8 +917,8 @@ class Api:
 
     def _kept(self, project_id: str, rules: KeepRules | None) -> Keep:
         _, folder = self._project(project_id)
-        strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
-        change_keep(folder, rules, strategies)
+        change_keep(folder, rules, _strategies())
+        self.hub.emit("project.updated", {"project_id": project_id})
         return self.keep(project_id)
 
     # ------------------------------------------------------------------------------------
@@ -909,7 +957,7 @@ class Api:
         try:
             _, folder = self._project(row["project_id"])
             data = load_project(folder / "project.yaml").data
-            strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+            strategies = _strategies()
             value = limit_value(strategies[data["strategy"]["id"]].Options, data, option)
         except (KeyError, ValueError, MaruvanError, ProjectFileError):
             return None  # the project was changed by hand and cannot be read, or is gone
@@ -970,6 +1018,20 @@ class Api:
                 break
             number += 1
         return ApiError(409, "project_exists", str(exc), free_name=free, **details)
+
+
+def _strategies() -> dict[str, type[Strategy]]:
+    return {entry.strategy.id: entry.strategy for entry in discover_strategies()}
+
+
+def _text_of(folder: Path, strategies: Mapping[str, type[Strategy]]) -> ProjectText:
+    stored = read_stored(folder, strategies)
+    return ProjectText(
+        text=stored.text,
+        sha256=stored.sha256,
+        project=stored.data,
+        problems=[Problem(**one.to_dict()) for one in stored.problems],
+    )
 
 
 def _unfinished(project_dir: Path) -> UnfinishedCapture | None:

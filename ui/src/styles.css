@@ -601,6 +601,17 @@ label.check {
 .wide.fields {
   grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
 }
+.editor {
+  overflow: auto;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  tab-size: 2;
+}
+.project-file label > code {
+  font-weight: 400;
+  color: var(--muted);
+}
 
 /* Library */
 .library {

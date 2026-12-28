@@ -64,10 +64,13 @@ export function Problem({
   error,
   failure,
   children,
+  onLine,
 }: {
   error?: unknown;
   failure?: Failure;
   children?: ReactNode;
+  /** Show a line of the text that the problems are in. */
+  onLine?: (line: number) => void;
 }) {
   const text = useText();
   const { code, message, problems } = failure ?? failureOf(error);
@@ -79,8 +82,13 @@ export function Problem({
       {problems.length > 0 && (
         <ul>
           {problems.map((problem) => (
-            <li key={`${problem.path} ${problem.message}`}>
-              <code>{problem.path}</code> {problem.message}
+            <li key={`${problem.line} ${problem.path} ${problem.message}`}>
+              {onLine && problem.line !== null && (
+                <Button kind="quiet" onClick={() => onLine(problem.line as number)}>
+                  {text.t("settings.line", { line: problem.line })}
+                </Button>
+              )}{" "}
+              <code>{problem.path}</code> <span lang="en">{problem.message}</span>
             </li>
           ))}
         </ul>

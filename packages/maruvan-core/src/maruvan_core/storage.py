@@ -65,9 +65,18 @@ class Storage:
         return self.root / "collections" / collection / "projects" / name
 
     def register(
-        self, data: dict[str, object], text: str, *, force: bool = False
+        self,
+        data: dict[str, object],
+        text: str,
+        *,
+        force: bool = False,
+        source: Path | None = None,
     ) -> RegisteredProject:
-        """Register a project file or update its stored copy (FR-PRJ-03, FR-PRJ-15)."""
+        """Register a project file or update its stored copy (FR-PRJ-03, FR-PRJ-15).
+
+        ``source`` is where the text was read. The stored copy itself brings nothing new: it is
+        left alone, with what is known of the user's own file. An edit that the interface made
+        would be lost otherwise when that file runs after a run from the storage."""
         collection = str(data.get("collection") or DEFAULT_COLLECTION)
         name = str(data["name"])
         directory = self.project_dir(collection, name)
@@ -75,6 +84,9 @@ class Storage:
         sync_path = directory / _SYNC_FILE
         external_sha = _sha(text)
 
+        own_id = read_id(text)
+        if source is not None and own_id and _is_same_file(source, stored_path):
+            return RegisteredProject(own_id, collection, name, directory, text)
         if not stored_path.exists():
             # FR-PRJ-12: a former name of a renamed project leads to its new name
             from .rename import forget_name, renamed_to
@@ -213,6 +225,13 @@ def _sha(text: str) -> str:
 
 file_sha = _sha
 """SHA-256 of the text of a project file, as the sync record keeps it."""
+
+
+def _is_same_file(one: Path, other: Path) -> bool:
+    try:
+        return one.samefile(other)
+    except OSError:
+        return False
 
 
 def write_text(path: Path, text: str) -> None:

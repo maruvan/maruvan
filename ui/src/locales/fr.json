@@ -104,6 +104,10 @@
       "title": "Le projet est déjà en cours d’enregistrement",
       "action": "Attendez la fin de sa tâche ou annulez-la."
     },
+    "file_changed": {
+      "title": "Le fichier du projet a été modifié entre-temps",
+      "action": "Vos modifications sont toujours là. Regardez le fichier tel qu’il est maintenant et enregistrez de nouveau."
+    },
     "busy": {
       "title": "Trop de choses à la fois",
       "action": "Attendez un peu et réessayez."
@@ -460,7 +464,8 @@
     "column_changes": "Changements",
     "changes_first": "première capture",
     "changes_none": "aucun changement",
-    "changes_compare": "comparer"
+    "changes_compare": "comparer",
+    "tab_settings": "Réglages"
   },
   "changes": {
     "one": "Il n’y a encore qu’une seule capture. Après la suivante, cet onglet montrera ce qui a changé.",
@@ -1089,5 +1094,43 @@
     "every_mo_many": "tous les {{count, number}} mois",
     "every_mo_other": "tous les {{count, number}} mois",
     "by": "selon la planification"
+  },
+  "settings": {
+    "how": "Comment modifier les réglages",
+    "form": "Formulaire",
+    "text": "Texte du fichier",
+    "form_note": "La planification, les notifications et les règles pour les captures ont leurs propres formulaires sur cette page. Tout le reste est dans le texte du fichier.",
+    "text_note": "Le fichier reste tel que vous l’écrivez, avec vos commentaires. Un fichier qui contient une erreur n’est pas enregistré.",
+    "about": "À propos du projet",
+    "tags": "Étiquettes",
+    "language": "Langue de la ressource",
+    "language_hint": "Par exemple fr ou pt-BR",
+    "rights": "Droits",
+    "rights_hint": "À quelles conditions le contenu sauvegardé peut être utilisé",
+    "operator": "Qui tient l’archive",
+    "notes": "Notes",
+    "limits": "Limites du projet",
+    "limits_note": "Si la stratégie a la même limite, la plus stricte s’applique.",
+    "max_items": "Objets au maximum",
+    "no_strategy": "La stratégie {{name}} n’est pas installée. Ses réglages sont seulement dans le texte du fichier.",
+    "network": "Réseau",
+    "robots": "Règles du site (robots.txt)",
+    "robots_pages": "Respecter pour les pages",
+    "robots_all": "Respecter pour tout",
+    "robots_ignore": "Ne pas respecter",
+    "rps": "Requêtes par seconde vers un même site",
+    "connections": "Connexions simultanées à un même site",
+    "save": "Enregistrer les réglages",
+    "discard": "Annuler les modifications",
+    "saved": "Enregistré. La prochaine capture sera faite avec ces réglages.",
+    "unsaved_form": "Le formulaire a des modifications non enregistrées. Elles ne sont pas dans ce texte.",
+    "unsaved_text": "Le texte du fichier a des modifications non enregistrées. Elles ne sont pas dans ce formulaire.",
+    "file": "Fichier du projet",
+    "line": "Ligne {{line}}",
+    "changed": "Le fichier a été modifié après que vous avez commencé à écrire, ici ou dans un autre programme.",
+    "show_file": "Afficher le fichier tel qu’il est maintenant",
+    "keep_mine": "Garder mon texte",
+    "unfinished": "Une capture interrompue attend de reprendre. Avec d’autres réglages de la stratégie, la prochaine capture peut recommencer depuis le début.",
+    "broken": "Le fichier du projet contient une erreur, il n’y a donc pas de formulaire. Corrigez-la dans le texte du fichier."
   }
 }

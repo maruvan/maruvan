@@ -115,9 +115,36 @@ these tabs:
 - **Capture files** has everything that is [on the disk](#see-what-is-on-the-disk).
 - **Details** tells where a capture comes from, what was skipped, its checksum, a line for
   citation and the full manifest.
+- **Settings** (since 0.5) [changes the project](#change-the-settings-of-a-project).
 
 A capture made with a login and an import of a personal archive carry a warning: they may hold
 personal data of other people.
+
+## Change the settings of a project
+
+Since 0.5 the tab **Settings** of a project changes its [project file](../reference/project-file.md) in two ways:
+
+- **Form** has the title, the description, the limits, all settings of the strategy and the most used ones of the
+  network.
+- **Text of the file** has the whole `project.yaml`, to write in it what the form does not have, such as a proxy or
+  credentials.
+
+Both write the same file. The form changes only the lines of the fields that you changed: your comments, the order
+and everything else stay. The next capture is made with the new settings; one that is running goes on with
+the old ones.
+
+- A file with an error is not saved. **Line 16** beside the error marks that line in the text.
+- If the file was changed after you began, here or in another program, nothing is overwritten. The form shows the new
+  file with your changes in it: look at it and save again. In the text, choose **Show the file as it is now** or
+  **Keep my text**.
+- Changes that you did not save stay while you look at the other tabs. **Discard the changes** takes them back.
+- An interrupted capture goes on only with the same settings of the strategy. With others the next one may start
+  from the beginning; the page says so.
+- The name and the collection stay as they are, because the folder of the project depends on them. For another name there is
+  [`maruvan project rename`](../reference/cli.md#maruvan-project-rename).
+
+If you keep the project file somewhere else too, such as in a git repository, write the change there as well:
+`maruvan run` with that file [stops with a conflict](../reference/project-file.md#where-project-files-live) otherwise.
 
 ## Keep only some captures
 

@@ -34,6 +34,7 @@ import { Files } from "./Files.tsx";
 import { awayOf, Gone, GoneLinks } from "./Gone.tsx";
 import { Package } from "./Package.tsx";
 import { Posts } from "./Posts.tsx";
+import { Settings } from "./Settings.tsx";
 
 /** One project (FR-VIEW-04): a look at a capture, all its captures, and what is known of one. */
 export function Project({ id }: { id: string }) {
@@ -62,7 +63,7 @@ export function Project({ id }: { id: string }) {
   const away = awayOf(query);
   const hrefOf = (id: string) => {
     const place = { tab: id === "view" ? null : id };
-    return [id, open].some((one) => one === "package" || one === "changes")
+    return [id, open].some((one) => ["package", "changes", "settings"].includes(one))
       ? onlyQuery({ ...place, capture: wanted })
       : withQuery(place);
   };
@@ -127,6 +128,11 @@ export function Project({ id }: { id: string }) {
             ) : (
               empty
             ),
+          },
+          {
+            id: "settings",
+            label: t("project.tab_settings"),
+            content: <Settings key={id} project={project.data} />,
           },
         ]}
       />
