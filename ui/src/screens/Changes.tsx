@@ -97,10 +97,11 @@ function Compared({
   const { query } = useAddress();
   const change = CHANGES.find((one) => one === query.get("change")) ?? null;
   const kind = query.get("kind");
-  const list = useDiff(earlier, later, change, kind);
+  const pages = useDiff(earlier, later, change, kind);
+  const { list, more } = pages;
   const first = list.data?.pages[0];
   // a capture was deleted or imported between two pages
-  const old = useReadAgain(list, "diff", "captures_changed");
+  const old = useReadAgain(pages, "diff", "captures_changed");
   if (list.isPending) return <p role="status">{t("changes.comparing")}</p>;
   if (!first) return <Problem error={list.error} />;
   const items = list.data?.pages.flatMap((page) => page.items) ?? [];
@@ -136,7 +137,7 @@ function Compared({
       </ol>
       {list.isFetchNextPageError && !old && <Problem error={list.error} />}
       {list.hasNextPage && (
-        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+        <Button {...more}>
           {t("action.more")}{" "}
           <span className="muted">
             {t("search.shown", { shown: number(items.length), total: number(first.total) })}

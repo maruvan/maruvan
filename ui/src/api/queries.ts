@@ -1,16 +1,20 @@
 import {
+  hashKey,
+  type InfiniteData,
   keepPreviousData,
   QueryClient,
+  type QueryKey,
+  type UseInfiniteQueryOptions,
   type UseInfiniteQueryResult,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Language } from "../format.ts";
 import { ended, progressed } from "../live.ts";
-import { askAgain } from "./again.ts";
+import { askAgain, askForMore } from "./again.ts";
 import { ApiError, call, failureOf } from "./client.ts";
 import { follow } from "./events.ts";
 import type {
@@ -142,12 +146,42 @@ export const useDetection = (id: string | null, language: Language) =>
     refetchInterval: ({ state }) => (state.data?.state === "running" ? 2000 : false),
   });
 
+type PagesOptions<Page> = UseInfiniteQueryOptions<
+  Page,
+  Error,
+  InfiniteData<Page, string | null>,
+  QueryKey,
+  string | null
+>;
+
+/** A list that comes in pages, and `more`, what its button for the next page needs. The button works
+ * while an event has the list read again: the page comes after that (`askForMore`). */
+function usePages<Page extends { next_cursor: string | null }>(
+  options: Pick<PagesOptions<Page>, "queryKey" | "queryFn" | "placeholderData" | "retry">,
+) {
+  const client = useQueryClient();
+  const list = useInfiniteQuery({
+    ...options,
+    initialPageParam: null,
+    getNextPageParam: (last) => last.next_cursor,
+  });
+  const hash = hashKey(options.queryKey);
+  const [asked, setAsked] = useState<string | null>(null); // the list whose page is waited for
+  const onClick = useCallback(() => {
+    const query = client.getQueryCache().get(hash);
+    if (!query) return;
+    const done = () => setAsked((now) => (now === hash ? null : now));
+    setAsked(hash);
+    askForMore(query).then(done, done); // the list has the error
+  }, [client, hash]);
+  const disabled = asked === hash || list.isFetchingNextPage || list.isPlaceholderData;
+  return { list, more: { disabled, onClick } };
+}
+
 export const useProjects = (query: { q?: string; collection?: string; limit?: number }) =>
-  useInfiniteQuery({
+  usePages({
     queryKey: ["projects", query],
     queryFn: ({ pageParam }) => call("projects", { query: { ...query, cursor: pageParam } }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor,
     placeholderData: keepPreviousData,
   });
 
@@ -167,11 +201,9 @@ export type SearchWords = Omit<Operations["search"]["query"], "cursor" | "limit"
 
 /** The search in all captures. Its first page has the facets. */
 export const useSearch = (words: SearchWords) =>
-  useInfiniteQuery({
+  usePages({
     queryKey: ["search", words],
     queryFn: ({ pageParam }) => call("search", { query: { ...words, cursor: pageParam } }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor,
     placeholderData: keepPreviousData,
     retry: false, // a search that takes long would only take longer
   });
@@ -180,21 +212,26 @@ export const useSearch = (words: SearchWords) =>
  * refuses the next one with `code`: those on the screen are read again, and then the one that was
  * asked for. Gives whether the list is in that state, which is no error for the user. */
 export function useReadAgain(
-  list: Pick<
-    UseInfiniteQueryResult,
-    "error" | "errorUpdatedAt" | "isFetchNextPageError" | "fetchNextPage"
-  >,
+  {
+    list,
+    more,
+  }: {
+    list: Pick<UseInfiniteQueryResult, "error" | "errorUpdatedAt" | "isFetchNextPageError">;
+    more: { onClick: () => void };
+  },
   key: string,
   code: string,
 ): boolean {
   const client = useQueryClient();
-  const { error, errorUpdatedAt, isFetchNextPageError, fetchNextPage } = list;
+  const { error, errorUpdatedAt, isFetchNextPageError } = list;
+  const ask = more.onClick;
   const old = isFetchNextPageError && failureOf(error).code === code;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the same error can come twice
   useEffect(() => {
     if (!old) return;
-    void client.invalidateQueries({ queryKey: [key] }).then(() => fetchNextPage());
-  }, [old, errorUpdatedAt, client, key, fetchNextPage]);
+    void client.invalidateQueries({ queryKey: [key] });
+    ask(); // waits for it
+  }, [old, errorUpdatedAt, client, key, ask]);
   return old;
 }
 
@@ -222,15 +259,13 @@ export const useDiff = (
   change: Difference | null,
   kind: string | null,
 ) =>
-  useInfiniteQuery({
+  usePages({
     queryKey: ["diff", earlier, later, change, kind],
     queryFn: ({ pageParam }) =>
       call("diff", {
         path: { capture_id: earlier, other_id: later },
         query: { change, kind, cursor: pageParam },
       }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor,
     // the filters change in place; the lists of other captures are something else
     placeholderData: (before, query) =>
       query?.queryKey[1] === earlier && query.queryKey[2] === later ? before : undefined,
@@ -309,15 +344,13 @@ export const useStateCounts = (capture: string) =>
 
 /** What was there, missing or gone at the time of a capture. */
 export const useObjects = (capture: string, state: StateItem["state"], kind: string | null) =>
-  useInfiniteQuery({
+  usePages({
     queryKey: ["state", capture, state, kind],
     queryFn: ({ pageParam }) =>
       call("state", {
         path: { capture_id: capture },
         query: { state, kind, cursor: pageParam },
       }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor,
     placeholderData: (before, query) => (query?.queryKey[1] === capture ? before : undefined),
   });
 
@@ -336,11 +369,9 @@ export const useView = (capture: Capture, mode: Mode, language: Language, spot: 
   });
 
 export const useJobs = (group: Group, limit = 50) =>
-  useInfiniteQuery({
+  usePages({
     queryKey: ["jobs", group, limit],
     queryFn: ({ pageParam }) => call("jobs", { query: { group, limit, cursor: pageParam } }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor,
   });
 
 export const useJob = (id: string, enabled = true) =>
@@ -396,12 +427,10 @@ export function useScheduleChange() {
 
 /** What happened while nobody looked, and the changes that no rule names. */
 export const useNotices = () =>
-  useInfiniteQuery({
+  usePages({
     queryKey: ["notices", "list"],
     queryFn: ({ pageParam }) =>
       call("notifications", { query: { every: true, limit: 10, cursor: pageParam } }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor,
   });
 
 /** How many notifications are not read. */

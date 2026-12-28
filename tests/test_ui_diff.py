@@ -311,10 +311,8 @@ def test_fr_ui_05_a_change_while_the_next_page_is_on_its_way(show: Show, past: P
     expect(screen.locator(".results > li")).to_have_count(30)
     held: list[Any] = []
     screen.route("**/diff/*cursor=*", lambda route: held.append(route), times=1)
-    more = screen.get_by_role("button", name=re.compile("Show more"))
-    while not held:  # an event of the start may have the list read, and a click then does nothing
-        more.dispatch_event("click")
-        screen.wait_for_timeout(50)
+    with screen.expect_request(lambda one: "/diff/" in one.url and "cursor=" in one.url):
+        screen.get_by_role("button", name=re.compile("Show more")).click()
     with screen.expect_response(lambda one: "/diff/" in one.url and "cursor=" not in one.url):
         assert cli("captures", "delete", second, storage=past.storage).exit_code == 0
     held[0].continue_()

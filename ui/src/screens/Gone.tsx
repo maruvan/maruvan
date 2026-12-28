@@ -35,8 +35,9 @@ export function Gone({ capture, state }: { capture: string; state: Away }) {
   const { t, named, number } = useText();
   const { query } = useAddress();
   const kind = query.get("kind");
-  const list = useObjects(capture, state, kind);
-  const old = useReadAgain(list, "state", "captures_changed");
+  const pages = useObjects(capture, state, kind);
+  const { list, more } = pages;
+  const old = useReadAgain(pages, "state", "captures_changed");
   const first = list.data?.pages[0];
   const items = list.data?.pages.flatMap((page) => page.items) ?? [];
   const kinds = Object.entries(first?.kinds ?? {}).filter(([, counts]) => counts[state] > 0);
@@ -76,7 +77,7 @@ export function Gone({ capture, state }: { capture: string; state: Away }) {
       </ol>
       {list.isFetchNextPageError && !old && <Problem error={list.error} />}
       {first && list.hasNextPage && (
-        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+        <Button {...more}>
           {t("action.more")}{" "}
           <span className="muted">
             {t("search.shown", { shown: number(items.length), total: number(first.total) })}

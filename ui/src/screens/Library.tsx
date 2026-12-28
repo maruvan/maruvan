@@ -13,7 +13,7 @@ export function Library() {
   const [collection, asked] = [query.get("collection") ?? "", query.get("q") ?? ""];
   const [words, setWords] = useState(asked);
   const collections = useCollections().data?.collections ?? [];
-  const list = useProjects({ q: asked, collection });
+  const { list, more } = useProjects({ q: asked, collection });
   const projects = list.data?.pages.flatMap((page) => page.projects) ?? [];
 
   useEffect(() => {
@@ -65,11 +65,7 @@ export function Library() {
               {t("library.none")} <Link href="/">{t("library.none_action")}</Link>
             </p>
           ))}
-        {list.hasNextPage && (
-          <Button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-            {t("action.more")}
-          </Button>
-        )}
+        {list.hasNextPage && <Button {...more}>{t("action.more")}</Button>}
       </div>
     </div>
   );

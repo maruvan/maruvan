@@ -18,7 +18,7 @@ export function Jobs() {
 /** Jobs of one group; without a text for "none" an empty group is not shown at all. */
 function List({ group, title, none }: { group: Group; title: string; none: string | null }) {
   const { t } = useText();
-  const list = useJobs(group);
+  const { list, more } = useJobs(group);
   const jobs = list.data?.pages.flatMap((page) => page.jobs) ?? [];
   if (none === null && jobs.length === 0 && !list.isError) return null;
   return (
@@ -32,11 +32,7 @@ function List({ group, title, none }: { group: Group; title: string; none: strin
           <JobCard key={job.job_id} job={job} />
         ))}
       </ul>
-      {list.hasNextPage && (
-        <Button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-          {t("action.more")}
-        </Button>
-      )}
+      {list.hasNextPage && <Button {...more}>{t("action.more")}</Button>}
     </section>
   );
 }
