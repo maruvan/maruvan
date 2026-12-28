@@ -478,7 +478,11 @@ sends a request again, of any method, when the body of its answer breaks off;
 (`UsageError`), and one item that never comes whole must not stop every run: `_lose` of
 `storage.s3.public` and `cloud.nextcloud.public` leaves it out, and after `MAX_LOST` in a row
 puts them back and ends the run. Tests in `tests/test_broken_answers.py` with
-`tests/breaking_server.py`, a server in front of any fake one.
+`tests/breaking_server.py`, a server in front of any fake one. A body that is not in its
+`Content-Encoding` (`httpx.DecodingError`) is a `MaruvanError` at once: the server would send the same
+again. What goes into WARC is read with `aiter_raw`, never decoded. `storage.ftp` makes the same two
+errors with `connect_failure`, for every connection that fails for good; `fault` of
+`tests/ftp_server.py` makes a server mute or hang up at a command.
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder

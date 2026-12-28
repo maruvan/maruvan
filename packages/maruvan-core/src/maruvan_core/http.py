@@ -714,6 +714,9 @@ class HttpSession:
         A body that breaks off has no use, so the request is sent again, each time with one
         retry less. As in :meth:`_send_request` the method does not matter: Maruvan only
         reads, and its POST and PROPFIND are questions too (GraphQL, WebDAV).
+
+        A body that is not in the ``Content-Encoding`` it names came whole: the server would
+        send the same again, so that is an error at once, and not one of the network.
         """
         left = self.retries if retries is None else retries
         attempt = 0
@@ -721,6 +724,12 @@ class HttpSession:
             response = await self._send_request(request, stream=True, retries=left)
             try:
                 return response, await receive(response)
+            except httpx.DecodingError as exc:
+                named = response.headers.get("content-encoding", "")
+                raise MaruvanError(
+                    f"cannot read the answer of {mask_url(str(request.url))}: its body is not "
+                    f"in the Content-Encoding it names ({named}): {describe_error(exc)}"
+                ) from exc
             except httpx.TransportError as exc:
                 if left <= 0:
                     raise self._failure(request, exc) from exc
@@ -812,11 +821,12 @@ async def _beginning(response: httpx.Response, max_bytes: int) -> bytes:
 
 
 async def _redirect_body(response: httpx.Response) -> bytes | None:
-    """The body of a redirect; ``None`` for any other answer, which stays open."""
+    """The body of a redirect as it came, for its WARC record (FR-REC-01); ``None`` for any
+    other answer, which stays open."""
     if not _redirects(response):
         return None
     try:
-        return await response.aread()
+        return b"".join([chunk async for chunk in response.aiter_raw()])
     finally:
         await response.aclose()
 

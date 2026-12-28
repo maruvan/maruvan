@@ -46,6 +46,9 @@ class FtpConfig:
     """Path to a byte count: send that many bytes of the file once, then drop the connection."""
     offline: bool = False
     """Close every new connection at once, as a server that went away."""
+    fault: tuple[str, Literal["mute", "close"]] | None = None
+    """A command that gets no answer (``mute``) or ends the connection (``close``);
+    ``CONNECT`` is the greeting of a new connection."""
     denied: set[str] = field(default_factory=set)
     """Paths whose download is refused with 550, as files without read permission."""
     closed: set[str] = field(default_factory=set)
@@ -81,7 +84,7 @@ class _Handler(socketserver.StreamRequestHandler):
         self.passive: socket.socket | None = None
 
     def handle(self) -> None:
-        if self.config.offline:
+        if self.config.offline or self.fails("CONNECT"):
             return
         self.reply("220 Maruvan test FTP server")
         while True:
@@ -93,12 +96,24 @@ class _Handler(socketserver.StreamRequestHandler):
             command = command.upper()
             with self.config.lock:
                 self.config.commands.append(line)
+            if self.fails(command):
+                return
             handler = getattr(self, f"do_{command}", None)
             if handler is None:
                 self.reply("502 Command not implemented")
                 continue
             if handler(argument) is False:
                 return
+
+    def fails(self, command: str) -> bool:
+        """The connection is over after the ``fault``; a mute server waits for the client."""
+        fault = self.config.fault
+        if fault is None or fault[0] != command:
+            return False
+        if fault[1] == "mute":
+            while self.rfile.readline():
+                pass
+        return True
 
     def finish(self) -> None:
         if self.passive is not None:

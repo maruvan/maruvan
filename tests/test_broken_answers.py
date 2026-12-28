@@ -16,7 +16,7 @@ import pytest
 from warcio.archiveiterator import ArchiveIterator
 
 from breaking_server import Front, How, serve_front
-from maruvan_core.errors import ConnectionLost, Unreachable
+from maruvan_core.errors import ConnectionLost, MaruvanError, Unreachable
 from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import HttpSession, error_class
@@ -182,6 +182,51 @@ def test_a_redirect_whose_body_breaks_off(tmp_path: Path, front: Front) -> None:
     assert not list(tmp_path.glob("maruvan-*"))
 
 
+def packed(body: bytes, encoding: str) -> Callable[..., Reply]:
+    """A site that sends ``body`` as it is and says that it is in ``encoding``."""
+
+    def site(method: str, path: str, query: dict[str, str], sent: bytes) -> Reply:
+        headers = {"Content-Type": "text/plain", "Content-Encoding": encoding}
+        if path == "/moved":
+            return 302, {**headers, "Location": "/plain"}, body
+        if path == "/plain":
+            return 200, {"Content-Type": "text/plain"}, BODY
+        return 200, headers, body
+
+    return site
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+def test_fetch_of_a_body_that_is_not_in_its_encoding(tmp_path: Path, encoding: str) -> None:
+    """The same question gets the same answer, so it is asked once; not a matter of the network."""
+    with serve_app(packed(b"not packed at all", encoding)) as (url, _), serve_front(url) as front:
+        with pytest.raises(MaruvanError) as caught:
+            ask(lambda http: http.fetch(front.url + "/file?token=secret"), tmp_path)
+        error = caught.value
+        assert type(error) is MaruvanError and error.exit_code == ExitCode.ERROR
+        assert isinstance(error.__cause__, httpx.DecodingError)
+        assert str(error).startswith(f"cannot read the answer of {front.url}/file?token=")
+        assert encoding in str(error) and "secret" not in str(error)  # FR-REC-02
+        assert len(front.requests) == 1
+        # what is saved is saved as it came (FR-REC-01)
+        captured = ask(lambda http: http.capture(front.url + "/file"), tmp_path)
+        assert captured.body_path.read_bytes() == b"not packed at all"
+
+
+@pytest.mark.parametrize("body", [b"not packed at all", gzip.compress(b"it is over there")])
+def test_the_body_of_a_redirect_is_saved_as_it_came(tmp_path: Path, body: bytes) -> None:
+    """Its record has the header Content-Encoding, so its body is not unpacked (FR-REC-01)."""
+    recorder = WarcRecorder(tmp_path / "warc", "test", {})
+    with serve_app(packed(body, "gzip")) as (url, _):
+        exchange = ask(lambda http: http.download(url + "/moved"), tmp_path, recorder=recorder)
+    recorder.close()
+    assert exchange.body_path.read_bytes() == BODY
+    [warc] = recorder.files
+    with warc.open("rb") as fh:
+        [saved] = [r.raw_stream.read() for r in ArchiveIterator(fh) if r.rec_type == "response"]
+    assert saved == body
+
+
 # --- whole runs ---------------------------------------------------------------------------
 
 
@@ -198,10 +243,13 @@ def write_project(directory: Path, strategy: str, url: str, kind: str, options: 
     return path
 
 
-def run(project: Path, events: list[dict[str, Any]] | None = None) -> RunResult:
+def run(
+    project: Path, events: list[dict[str, Any]] | None = None, dry_run: bool = False
+) -> RunResult:
     return run_project(
         RunRequest(
             path=project,
+            dry_run=dry_run,
             storage_root=project.parent / "storage",
             events=Emitter(events.append if events is not None else None),
             http_backoff=0.0,
@@ -256,6 +304,15 @@ def test_a_server_that_breaks_off_every_answer(
     assert result.exit_code == code, result.message
     assert "RemoteProtocolError: peer closed connection" in (result.message or "")
     assert not captures(tmp_path / "broken.yaml")
+
+
+def test_a_dry_run_of_an_answer_that_cannot_be_read(tmp_path: Path) -> None:
+    with serve_app(packed(b"not packed at all", "gzip")) as (url, _):
+        address = url + "/somechannel"
+        project = write_project(tmp_path, "telegram.channel.preview", address, "telegram.channel")
+        result = run(project, dry_run=True)
+    assert (result.exit_code, result.error_class) == (ExitCode.ERROR, "error"), result.message
+    assert "cannot read the answer of" in (result.message or "")
 
 
 @pytest.mark.parametrize(

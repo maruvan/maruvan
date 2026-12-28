@@ -172,6 +172,13 @@ with one version.
   has saved** (FR-JOB-07). The partial capture of a resumable strategy is kept, also when the server is
   still away the next time, and the same command goes on with it. Runs by a schedule try again after
   a timeout too.
+- **An FTP server that times out or hangs up** (`storage.ftp`) ends the run with exit code 1 and
+  `error_class` `network`, not with an unexpected error, and what a capture has saved is always kept
+  (FR-JOB-07). One that refuses the connection gives exit code 8 for a capture that goes on too.
+- An answer whose body is not in the `Content-Encoding` that it names, such as `gzip` with plain text, no
+  longer ends a dry run with an unexpected error, but with exit code 1 and what is wrong. The body of a
+  redirect in such an encoding is written to WARC as it came; it was unpacked under the header of a
+  packed one (FR-REC-01).
 
 ## [0.4.1] - 2026-12-25
 
