@@ -423,7 +423,7 @@ def serve() -> Iterator[str]:
 FAKE_WPARC = r"""
 import base64, errno, json, logging, netrc, os, sqlite3, sys, time
 import urllib.error, urllib.request
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import quote, urlparse, urlsplit
 
 VERSION = os.environ.get("FAKE_WPARC_VERSION", "1.0.8")
 NEWER = tuple(int(p) for p in VERSION.split(".")) >= (1, 0, 9)
@@ -522,7 +522,9 @@ def get(url):
     origin = HOSTS.get(parts.hostname)
     if origin is None:
         raise OSError(f"Failed to resolve '{parts.hostname}'")
-    real = origin + parts.path + (f"?{parts.query}" if parts.query else "")
+    # requests, which wparc uses, encodes what is not ASCII
+    real = origin + quote(parts.path, safe="/%:@!$&'()*+,;=~")
+    real += f"?{parts.query}" if parts.query else ""
     request = urllib.request.Request(real, headers={"User-Agent": UA})
     auth = auth_for(parts.hostname)
     if auth:

@@ -33,7 +33,7 @@ from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import sha256_file
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 
-from .content import MediaIndex, media_path, plain, render
+from .content import MediaIndex, media_path, plain, render, wparc_path
 from .unchanged import Key, NotedRecords, UnchangedRecords
 from .wparc import Site
 
@@ -166,6 +166,10 @@ class WordPressEntities:
         if rel is None:
             return
         local = self.capture.data / rel
+        if not local.is_file():
+            # up to 0.4 the file had the name that wparc gave it
+            rel = wparc_path(str(url)) or rel
+            local = self.capture.data / rel
         if not local.is_file() or local.is_symlink():
             return
         media_id = _int(item.get("id"))

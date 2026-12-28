@@ -60,7 +60,7 @@ from maruvan_core.plugin_api import (
 )
 from maruvan_core.warc import mask_headers, mask_url
 
-from ..file_http import filename_from, safe_filename
+from ..file_http import safe_filename, shown_name_from
 from ..filetypes import TypeFilter, check_rule
 from ..formats import GDRIVE_FORMATS, extra_schema
 from ..listed import NOTES_UNREAD, area, present, same
@@ -1245,7 +1245,7 @@ class DriveCrawl:
             if item.name is None:
                 # a start link has no name: Drive tells it in Content-Disposition
                 name = disposition_name(captured.header("content-disposition"))
-                self.state.update(item, name=name or filename_from(captured.url, None))
+                self.state.update(item, name=name or shown_name_from(captured.url, None))
                 item = self.state.get(item.id)
             computed = self._verify(item, captured)
             body = self._store(item, "file", captured, None)

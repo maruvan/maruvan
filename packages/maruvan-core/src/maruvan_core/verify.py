@@ -182,7 +182,8 @@ def _read_manifest(manifest: Path, report: VerifyReport) -> Iterator[tuple[str, 
     except (OSError, UnicodeDecodeError) as exc:
         report.problems.append(VerifyProblem("format", f"cannot read {manifest.name}: {exc}"))
         return
-    for number, line in enumerate(text.splitlines(), 1):
+    # a line ends with LF, CR or CRLF, which are all LF here; str.splitlines knows more ends
+    for number, line in enumerate(text.split("\n"), 1):
         if not line.strip():
             continue
         parts = line.split(maxsplit=1)
@@ -191,7 +192,7 @@ def _read_manifest(manifest: Path, report: VerifyReport) -> Iterator[tuple[str, 
                 VerifyProblem("format", f"{manifest.name} line {number} is not 'SHA256  PATH'")
             )
             continue
-        raw = parts[1].strip()
+        raw = parts[1].rstrip("\n")  # a space at the end belongs to the name
         relpath = _decode_path(raw)
         # bagit-python (1.8) does not encode "%": accept its literal paths too.
         bag = manifest.parent

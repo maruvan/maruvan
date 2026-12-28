@@ -1118,12 +1118,10 @@ def guess_mime(path: str, encoding: str) -> str | None:
     return mimetypes.guess_type(printable(posixpath.basename(path), encoding))[0]
 
 
-def local_name(rel: str, encoding: str) -> str:
+def local_name(rel: str, encoding: str, safe: Callable[[str], str] = safe_filename) -> str:
     """``files/<path relative to the start folder>`` with safe names, before it is numbered."""
     segments = [
-        safe_filename(printable(segment, encoding, "replace"))
-        for segment in rel.split("/")
-        if segment
+        safe(printable(segment, encoding, "replace")) for segment in rel.split("/") if segment
     ]
     return "files/" + "/".join(segments or ["download"])
 

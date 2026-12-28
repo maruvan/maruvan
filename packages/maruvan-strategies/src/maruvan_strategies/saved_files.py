@@ -117,8 +117,11 @@ class SavedFiles:
         # README and readme are one file on the disks of macOS and Windows
         self.names = {_folded(path) for path in self.left}
 
-    def body(self, record: WarcRecord, desired: str, *, mime: str | None = None) -> SavedBody:
-        """The body of ``record``; ``desired`` is the name it would have if none was taken.
+    def body(
+        self, record: WarcRecord, desired: str, older: str, *, mime: str | None = None
+    ) -> SavedBody:
+        """The body of ``record``; ``desired`` is the name it would have if none was taken, and
+        ``older`` the one that Maruvan up to 0.4 gave it (:func:`.file_http.shown_name`).
 
         The manifest has the MIME type of the copy. ``mime`` is for captures that Maruvan 0.1
         resumed: it forgot the role and the type of the files saved before the stop."""
@@ -128,15 +131,20 @@ class SavedFiles:
         elif self.capture.options.get("payload_policy") == "warc-only":
             local = None
         else:
-            local = self._take(desired, record.sha256)
+            # no capture of today has a name that only the older rules allow
+            local = self._take(older, record.sha256) or self._take(desired, record.sha256)
+            if local is None:
+                raise MaruvanError(
+                    f"the package has no data/{desired} with SHA-256 {record.sha256}"
+                )
         if local in self.typed:
             mime = self.capture.file_info(local)["mime"]
         return SavedBody(local, record.size, mime, record.sha256, record.file, record.id)
 
-    def _take(self, desired: str, sha256: str) -> str:
+    def _take(self, desired: str, sha256: str) -> str | None:
         for name in numbered_names(desired):
             if _folded(name) not in self.names:
-                raise MaruvanError(f"the package has no data/{desired} with SHA-256 {sha256}")
+                return None
             if name in self.left and self.capture.file_info(name)["sha256"] == sha256:
                 self.left.remove(name)
                 return name

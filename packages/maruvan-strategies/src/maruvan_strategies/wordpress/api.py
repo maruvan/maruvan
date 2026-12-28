@@ -56,7 +56,7 @@ from maruvan_core.tools import ToolMissing, ToolResult
 
 from ..formats import WPARC_FORMATS, extra_schema
 from .absent import NOT_LISTED, AbsentRecords
-from .content import media_path
+from .content import media_path, wparc_path
 from .entities import KINDS, WordPressEntities
 from .unchanged import EarlierRecords
 from .wparc import (
@@ -586,9 +586,9 @@ class WordpressCapture:
                     f"wparc getfiles ended with exit code {result.returncode}; see {result.log}"
                 )
         saved = missing = size = 0
-        for _, rel in selection.items:
+        for url, rel in selection.items:
             target = data / rel
-            source = work / self.site.host / rel
+            source = work / self.site.host / (wparc_path(url) or rel)
             if not target.is_file() and source.is_file() and not source.is_symlink():
                 os.replace(source, self.package.path(rel))
             if target.is_file():

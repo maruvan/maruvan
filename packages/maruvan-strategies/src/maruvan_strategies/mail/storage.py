@@ -19,7 +19,7 @@ import posixpath
 import shutil
 import sqlite3
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
@@ -784,14 +784,14 @@ def read_message(path: Path, size: int) -> ParsedMessage:
 
 
 def attachments_of(
-    parsed: ParsedMessage, local: str
+    parsed: ParsedMessage, local: str, safe: Callable[[str], str] = safe_filename
 ) -> Iterator[tuple[Attachment, str, dict[str, Any]]]:
     """The attachments of the message saved as ``local``: each one, the path it has when it is
     saved as a file, and what the entity of the message says about it."""
     folder = local.removesuffix(".eml")
     names: set[str] = set()
     for item in parsed.attachments:
-        name = safe_filename(item.name)
+        name = safe(item.name)
         stem, dot, ext = name.rpartition(".")
         if not dot:
             stem, ext = name, ""

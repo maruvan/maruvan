@@ -49,11 +49,16 @@ class Entry:
     """Unix permissions as listed, such as ``rwxr-xr-x`` or ``0755``."""
 
 
+def _lines(text: str) -> list[str]:
+    """The lines of a reply. ``str.splitlines`` would also break a name at U+2028 or U+0085."""
+    return re.split(r"\r\n|\r|\n", text)
+
+
 def parse_mlsd(text: str) -> tuple[list[Entry], list[str]]:
     """Entries of an ``MLSD`` reply and the lines that could not be read."""
     entries: list[Entry] = []
     unparsed: list[str] = []
-    for line in text.splitlines():
+    for line in _lines(text):
         if not line.strip():
             continue
         facts_text, sep, name = line.partition(" ")
@@ -97,7 +102,7 @@ def parse_mlsd(text: str) -> tuple[list[Entry], list[str]]:
 
 def mlsd_folder_unique(text: str) -> str | None:
     """The ``unique`` fact of the listed folder itself (its ``type=cdir`` line)."""
-    for line in text.splitlines():
+    for line in _lines(text):
         facts_text = line.partition(" ")[0].lower()
         facts = dict(fact.partition("=")[::2] for fact in facts_text.split(";") if "=" in fact)
         if facts.get("type") == "cdir":
@@ -109,7 +114,7 @@ def parse_list(text: str) -> tuple[list[Entry], list[str]]:
     """Entries of a ``LIST`` reply in Unix or DOS form and the lines that could not be read."""
     entries: list[Entry] = []
     unparsed: list[str] = []
-    for line in text.splitlines():
+    for line in _lines(text):
         if not line.strip() or line.lower().startswith("total "):
             continue
         entry = _unix_entry(line) or _dos_entry(line)

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from maruvan_core.checked import SAME
+from maruvan_core.package import fitted
 
 from ..saved_files import Owner, SavedBody, entity
 from .api import item_url
@@ -62,8 +63,9 @@ def metadata_file(data: Path, listing: Listing, folder_path: str | None) -> str 
     path = data / RAW_TOOL_DIR
     if listing.start != "file":
         path = path.joinpath(*(s.rstrip() for s in (folder_path or "/").split("/") if s.strip()))
-    path /= METADATA_FILE
-    return "data/" + path.relative_to(data).as_posix() if path.is_file() else None
+    rel = (path / METADATA_FILE).relative_to(data).as_posix()
+    # up to 0.4 the folder had the name that ydiskarc gave it
+    return next((f"data/{name}" for name in (fitted(rel), rel) if (data / name).is_file()), None)
 
 
 def entities(

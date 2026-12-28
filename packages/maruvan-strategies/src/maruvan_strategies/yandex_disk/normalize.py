@@ -16,6 +16,7 @@ from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.warcindex import SAVED_FILES, WarcIndex, WarcRecord
 
+from ..file_http import shown_name
 from ..saved_files import SavedFiles
 from .api import item_url, public_link
 from .entities import checksum_match, entities, native_id
@@ -45,7 +46,7 @@ class YandexDiskNormalizer:
                 saved = {
                     e.path: {"state": SAME}
                     if e.path in held
-                    else _outcome(link, e, index, files, verify=opts.verify_checksums)
+                    else _outcome(listing, e, index, files, verify=opts.verify_checksums)
                     for e in listing.files
                 }
             yield from entities(capture, capture.data, listing, saved)
@@ -109,13 +110,13 @@ class _Answers:
 
 
 def _outcome(
-    link: str, entry: Entry, index: WarcIndex, files: SavedFiles, *, verify: bool
+    listing: Listing, entry: Entry, index: WarcIndex, files: SavedFiles, *, verify: bool
 ) -> dict[str, Any]:
     """What became of a file, as the strategy notes it during the capture."""
-    record = index.last(item_url(link, entry.path), *SAVED_FILES)
+    record = index.last(item_url(listing.link, entry.path), *SAVED_FILES)
     if record is None or entry.local is None:
         return {"state": "not_downloaded"}
-    body = files.body(record, entry.local)
+    body = files.body(record, entry.local, listing.local_name(entry, shown_name))
     expected, match = checksum_match(entry, index.digests(record), verify=verify)
     return {
         "state": "saved",

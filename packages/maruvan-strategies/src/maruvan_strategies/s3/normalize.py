@@ -16,7 +16,7 @@ from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.warcindex import WarcIndex, WarcRecord
 
-from ..file_http import mime_of
+from ..file_http import mime_of, shown_name
 from ..filetypes import TypeFilter
 from ..saved_files import SavedFiles
 from .bucket import BucketRef, NotAListing, ObjectInfo, Style, bucket_of, candidates, parse_listing
@@ -139,7 +139,10 @@ class _Bucket:
                 etag=answered_etag(answer.header("etag")),
                 md5=self.index.digests(answer)["md5"],
                 body=self.files.body(
-                    answer, local_name(rel), mime=mime_of(answer.header("content-type"))
+                    answer,
+                    local_name(rel),
+                    local_name(rel, shown_name),
+                    mime=mime_of(answer.header("content-type")),
                 ),
             )
 

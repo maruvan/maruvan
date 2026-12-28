@@ -12,7 +12,7 @@ from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 from maruvan_core.warcindex import ANSWERS, WarcIndex
 
-from .file_http import FileHttpOptions, file_entity, filename_from, mime_of
+from .file_http import FileHttpOptions, file_entity, filename_from, mime_of, title_of
 from .saved_files import SavedBody
 
 
@@ -29,9 +29,10 @@ class FileHttpNormalizer:
         if not last:
             raise MaruvanError("data/api/ has no record of the file")
         record = last[0]
-        name = filename_from(record.url, record.header("content-disposition"))
+        disposition = record.header("content-disposition")
         mime = mime_of(record.header("content-type"))
         local = next(iter(capture.artifacts("files/", role="file")), None)
+        name = posixpath.basename(local) if local else filename_from(record.url, disposition)
         # a body with a content coding is decoded in files/: its digest is not that of WARC
         info = capture.file_info(local) if local else {}
         size, sha256 = info.get("size", record.size), info.get("sha256", record.sha256)
@@ -44,7 +45,7 @@ class FileHttpNormalizer:
             status=record.status,
             redirects=(capture.manifest.get("coverage") or {}).get("redirects") or [],
             last_modified=record.header("last-modified"),
-            title=posixpath.basename(local) if local else name,
+            title=title_of(name, record.url, disposition),
             body=body,
             checksum_match=None if expected is None else expected == body.sha256,
         )

@@ -18,6 +18,7 @@ import json
 import posixpath
 import sqlite3
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -989,9 +990,9 @@ def folders_of(rel: str, prefix: str) -> list[str]:
     return [prefix + "/".join(segments[: n + 1]) + "/" for n in range(len(segments))]
 
 
-def local_name(rel: str) -> str:
+def local_name(rel: str, safe: Callable[[str], str] = safe_filename) -> str:
     """``files/<key relative to the prefix>`` with safe names, before it is numbered."""
-    return "files/" + "/".join([safe_filename(s) for s in rel.split("/") if s] or ["download"])
+    return "files/" + "/".join([safe(s) for s in rel.split("/") if s] or ["download"])
 
 
 def answered_etag(value: str | None) -> str | None:

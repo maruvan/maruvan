@@ -37,6 +37,14 @@ from .saved_files import Owner, SavedBody, entity, numbered_names
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
 _UNSAFE_CHARS = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
+_LINE_BREAKS = re.compile("[\x85\u2028\u2029]")
+"""The ends of a line outside ASCII: a manifest has one file in each line."""
+_ENDS = (
+    " .\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u202f\u205f\u3000"
+)
+"""What no name begins or ends with: a dot and all kinds of space. The readers of a manifest
+strip its lines."""
 MAX_NAME_BYTES = 200
 PART_FILE = "file.http/body.part"
 """The body being received, under ``.tmp/`` of the capture: a later run continues it."""
@@ -169,6 +177,7 @@ class FileHttp:
             wanted = filename_from(exchange.url, exchange.header("content-disposition"))
             name = next(n for n in numbered_names(wanted) if not (folder / n).exists())
             relpath = f"files/{name}"
+            title = title_of(name, exchange.url, exchange.header("content-disposition"))
             file_sha256 = exchange.sha256
             file_size = exchange.size
             if policy in ("both", "files-only"):
@@ -225,7 +234,7 @@ class FileHttp:
             status=exchange.status,
             redirects=exchange.redirects,
             last_modified=exchange.header("last-modified"),
-            title=name,
+            title=title,
             body=SavedBody(
                 relpath if policy != "warc-only" else None,
                 file_size,
@@ -340,10 +349,23 @@ def file_entity(
 
 def filename_from(url: str, content_disposition: str | None) -> str:
     """File name from Content-Disposition (RFC 6266, including filename*) or from the URL."""
+    return safe_filename(_source_name(url, content_disposition))
+
+
+def shown_name_from(url: str, content_disposition: str | None) -> str:
+    """The same name for the title of an entity: see :func:`shown_name`."""
+    return shown_name(_source_name(url, content_disposition))
+
+
+def _source_name(url: str, content_disposition: str | None) -> str:
     name = given_name(content_disposition)
-    if not name:
-        name = unquote(PurePosixPath(urlsplit(url).path).name)
-    return safe_filename(name or "download")
+    return name or unquote(PurePosixPath(urlsplit(url).path).name) or "download"
+
+
+def title_of(name: str, url: str, content_disposition: str | None) -> str:
+    """The title of the file saved as ``name``: its name at the source, unless it was numbered."""
+    shown = shown_name_from(url, content_disposition)
+    return shown if name in (shown, filename_from(url, content_disposition)) else name
 
 
 def given_name(content_disposition: str | None) -> str | None:
@@ -356,9 +378,23 @@ def given_name(content_disposition: str | None) -> str | None:
 
 
 def safe_filename(name: str) -> str:
-    """Make a name safe on all platforms (FR-STO-12)."""
-    name = name.replace("\\", "/").rsplit("/", 1)[-1]
-    name = _UNSAFE_CHARS.sub("_", name).strip(" .")
+    """Make a name safe on all platforms (FR-STO-12) and for the manifest of a package: without
+    line breaks, and without a space of any kind at its ends (FR-STO-05)."""
+    name = _LINE_BREAKS.sub("_", _last_segment(name)).strip(_ENDS)
+    # a long name may be cut right after a space
+    return shown_name(name).rstrip(_ENDS)
+
+
+def _last_segment(name: str) -> str:
+    return name.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def shown_name(name: str) -> str:
+    """A name for the title of an entity: as :func:`safe_filename`, but with the line breaks and
+    the spaces of Unicode that the source has in it.
+
+    Up to 0.4 the files of a package had such names too: normalizers look for them."""
+    name = _UNSAFE_CHARS.sub("_", _last_segment(name)).strip(" .")
     if not name or name in (".", ".."):
         name = "download"
     if _WINDOWS_RESERVED.match(name):
@@ -399,5 +435,8 @@ __all__ = [
     "given_name",
     "modified_at",
     "safe_filename",
+    "shown_name",
+    "shown_name_from",
     "store_body",
+    "title_of",
 ]

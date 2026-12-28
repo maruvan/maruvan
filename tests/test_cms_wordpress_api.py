@@ -15,7 +15,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import bagit
 import httpx
@@ -36,6 +36,7 @@ from maruvan_core.http import HttpSession
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.tools import Tool, ToolMissing
+from maruvan_core.verify import verify_capture
 from maruvan_core.view import export_view
 from maruvan_strategies.web_site_http import WebSiteHttp
 from maruvan_strategies.wordpress import api
@@ -434,6 +435,24 @@ def test_without_media(tmp_path: Path, wparc: Path) -> None:
     # a link to a file that was not saved stays a link to the site
     html = by_native(entities(result.capture_dir), "post")["10"]["content_html"]
     assert f'href="{wp.UPLOADS}/report.pdf"' in html
+
+
+def test_fr_sto_05_a_media_file_with_a_line_separator_in_its_name(
+    tmp_path: Path, wparc: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = "report\u2028.pdf"
+    monkeypatch.setitem(wp.MEDIA[1], "source_url", f"{wp.UPLOADS}/{name}")
+    path = "/wp-content/uploads/2024/05/"
+    monkeypatch.setitem(wp.FILES, path + quote(name), (wp.PDF, "application/pdf"))
+    result = run(project(tmp_path), tmp_path)
+    assert result.capture_dir, result.message
+    assert verify_capture(result.capture_dir).valid
+    bagit.Bag(str(result.capture_dir)).validate()
+    media = by_native(entities(result.capture_dir), "media")["21"]
+    saved = media["file"]["path"]
+    assert re.fullmatch(rf"data/files{path}[0-9a-f]{{8}}-report_\.pdf", saved)
+    assert (result.capture_dir / saved).read_bytes() == wp.PDF
+    assert media["url"] == f"{wp.UPLOADS}/{name}"
 
 
 def test_newer_wparc_gets_rate_limit_index_and_workers(
