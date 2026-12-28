@@ -77,7 +77,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
 | `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
 | `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |
-| `exitcodes.py`, `errors.py` | `ExitCode` and the exceptions that map to it (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`) |
+| `exitcodes.py`, `errors.py` | `ExitCode` and the exceptions that map to it (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`, `Unreachable`, `ConnectionLost`) |
 | `ids.py`, `units.py`, `system.py`, `wal.py` | Prefixed ULIDs, sizes and durations, memory of the machine and of a process, the write-ahead log of shared SQLite files |
 
 ## The run flow
@@ -103,7 +103,8 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 7. **Run the strategy.** Build a `JobContext` (HTTP session, WARC `warcinfo` fields,
    events, credentials, `resume` flag) and await `strategy.run`. The strategy writes
    payload into the package and returns a `RunOutput`.
-8. **On interruption** (Ctrl+C, SIGTERM, an unexpected error) a resumable strategy keeps
+8. **On interruption** (Ctrl+C, SIGTERM, an unexpected error, a block by the source, a
+   connection that broke off or a server that went away) a resumable strategy keeps
    the `.partial` capture for the next run; otherwise the capture is discarded. The CLI
    exits with 130 after Ctrl+C.
 9. **Finalize.** Close the WARC recorder, write `data/normalized/entities.jsonl.gz` from

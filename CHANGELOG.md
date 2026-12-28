@@ -163,6 +163,15 @@ with one version.
   left out.
 - A dry run of `web.site.http` keeps to `per_host_rps` and `Crawl-delay` while it reads sitemaps, for a
   minute at most, and warns when it did not read all of them.
+- **An answer that breaks off no longer ends a run with a traceback** (FR-JOB-07), as it did for wikis,
+  `storage.s3.public`, `cloud.nextcloud.public` and others. It is asked for again; when it breaks off every
+  time, the run ends with exit code 1 (`error_class` is `network`) and no longer takes it for a wrong
+  address of the API of a wiki. An object of a bucket, or a file or a folder of a share, that never comes
+  whole is left out as `failed:network`, and the capture goes on.
+- **A connection that breaks off, a timeout or a server that goes away no longer throws away what a capture
+  has saved** (FR-JOB-07). The partial capture of a resumable strategy is kept, also when the server is
+  still away the next time, and the same command goes on with it. Runs by a schedule try again after
+  a timeout too.
 - Notifications of one second are listed in the order in which they were told (FR-SCH-04). When a run told of an
   earlier capture, whose run was stopped, and of its own, the two could be the wrong way round.
 

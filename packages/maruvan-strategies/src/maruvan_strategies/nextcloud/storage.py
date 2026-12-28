@@ -23,9 +23,9 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, Unavailable, UsageError
+from maruvan_core.errors import AccessDenied, ConnectionLost, Unavailable, UsageError
 from maruvan_core.exitcodes import ExitCode
-from maruvan_core.http import Captured
+from maruvan_core.http import Captured, error_class
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
@@ -44,7 +44,7 @@ from maruvan_core.warc import mask_headers
 from ..file_http import filename_from, mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
-from ..listed import NOTES_UNREAD, PARTLY_READ, area, present, same
+from ..listed import MAX_LOST, NOTES_UNREAD, PARTLY_READ, area, present, same
 from ..saved_files import SavedBody, numbered_names
 from ..unchanged import Unchanged
 from .entities import (
@@ -302,6 +302,12 @@ class NextcloudState:
     def fail(self, item: Item, reason: str) -> None:
         self.db.execute(
             "UPDATE items SET state = 'failed', reason = ? WHERE id = ?", (reason, item.id)
+        )
+
+    def requeue(self, items: list[Item]) -> None:
+        self.db.executemany(
+            "UPDATE items SET state = 'queued', reason = NULL WHERE id = ?",
+            [(item.id,) for item in items],
         )
 
     def counts(self) -> Counter[tuple[str, str]]:
@@ -628,6 +634,8 @@ class ShareCrawl:
         self.tally = state.counts()
         self.bytes_done = state.saved_bytes()
         self.errors = 0
+        self.lost: list[Item] = []
+        """The files and folders in a row whose answers broke off."""
         self.endpoint: Endpoint
 
     async def run(self) -> RunOutput:
@@ -696,6 +704,17 @@ class ShareCrawl:
         self._move(item.kind, "failed")
         self.ctx.events.warning(f"{url}: {reason}")
 
+    def _lose(self, item: Item, exc: ConnectionLost, url: str) -> None:
+        """Leave out a file or a folder whose answer broke off: one that always does would stop
+        every run. Without the start of the share there is no capture, and ``MAX_LOST`` in a
+        row are a matter of the server: they go back to the queue, and the run ends."""
+        self.lost.append(item)
+        if item.depth == 0 or len(self.lost) >= MAX_LOST:
+            self.state.requeue(self.lost)
+            raise exc
+        reason = f"{error_class(exc)}: the answer did not come whole"
+        self._fail(item, f"listing: {reason}" if item.kind == "folder" else reason, url)
+
     async def _list(self, folder: Item) -> None:
         url = self.endpoint.url(folder.path, folder=True)
         try:
@@ -703,6 +722,10 @@ class ShareCrawl:
         except ListingError as exc:
             self._fail(folder, f"listing: {exc}", url)
             return
+        except ConnectionLost as exc:
+            self._lose(folder, exc, url)
+            return
+        self.lost.clear()
         added = 0
         for entry in entries:
             added += self._queue(folder, entry)
@@ -769,7 +792,12 @@ class ShareCrawl:
 
     async def _download(self, item: Item) -> None:
         url = self.endpoint.url(item.path)
-        fetched = await self.client.request(url, headers=self.endpoint.headers(), record=False)
+        try:
+            fetched = await self.client.request(url, headers=self.endpoint.headers(), record=False)
+        except ConnectionLost as exc:
+            self._lose(item, exc, url)
+            return
+        self.lost.clear()
         captured = fetched.captured
         try:
             if captured.status != 200 or captured.truncated:

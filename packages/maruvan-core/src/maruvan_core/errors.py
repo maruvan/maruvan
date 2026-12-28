@@ -55,13 +55,17 @@ class QuotaExceeded(Blocked):
 
 
 class ConnectionLost(MaruvanError):
-    """A download broke off, or a site stopped answering, and what was received is kept.
+    """An answer broke off or did not come in time, also after the retries, or a site
+    stopped answering.
 
-    Exit code 1 like other temporary network errors (FR-JOB-07). The runner keeps the
-    partial capture of a resumable strategy, so the same command continues: a download
-    from the received size with HTTP ``Range`` (AC-11), a crawl from its queue (FR-CRW-09).
+    Exit code 1, a temporary network error (FR-JOB-07). The runner keeps the partial capture
+    of a resumable strategy, so the same command continues: a download from the received size
+    with HTTP ``Range`` (AC-11), a crawl from its queue (FR-CRW-09), a wiki or a bucket from
+    what is not saved yet.
     """
 
+    nothing_saved: bool = False
+    """No answer came in this run: it adds nothing to continue, see :class:`Unreachable`."""
     exit_code = ExitCode.ERROR
     error_class = "network"
 
@@ -87,9 +91,13 @@ class Unreachable(MaruvanError):
 
     Exit code 8 like :class:`Unavailable`, but not a subclass of it: code that takes a
     missing item (HTTP 404) for a deleted one must not take a server that went away for a
-    deleted page. Timeouts and dropped connections stay temporary network errors (FR-JOB-07).
+    deleted page. Timeouts and dropped connections are temporary network errors:
+    :class:`ConnectionLost` (FR-JOB-07).
     """
 
+    nothing_saved: bool = True
+    """No answer came in this run. A server that went away later leaves a partial capture that
+    the runner keeps, and so does one that an earlier run began."""
     exit_code = ExitCode.UNAVAILABLE
     error_class = "unreachable"
 

@@ -25,9 +25,9 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, Unavailable
+from maruvan_core.errors import AccessDenied, ConnectionLost, Unavailable
 from maruvan_core.exitcodes import ExitCode
-from maruvan_core.http import Captured
+from maruvan_core.http import Captured, error_class
 from maruvan_core.ids import new_id
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
@@ -44,7 +44,7 @@ from maruvan_core.warc import mask_headers
 from ..file_http import mime_of, safe_filename
 from ..filetypes import TypeFilter, check_rule
 from ..formats import extra_schema
-from ..listed import NOTES_UNREAD, area, present, same
+from ..listed import MAX_LOST, NOTES_UNREAD, area, present, same
 from ..saved_files import SavedBody, numbered_names
 from ..unchanged import Unchanged
 from .bucket import (
@@ -250,6 +250,12 @@ class S3State:
     def fail(self, item: Item, reason: str) -> None:
         self.db.execute(
             "UPDATE objects SET state = 'failed', reason = ? WHERE id = ?", (reason, item.id)
+        )
+
+    def requeue(self, items: list[Item]) -> None:
+        self.db.executemany(
+            "UPDATE objects SET state = 'queued', reason = NULL WHERE id = ?",
+            [(item.id,) for item in items],
         )
 
     def counts(self) -> Counter[str]:
@@ -598,6 +604,8 @@ class S3Crawl:
         self.tally = state.counts()
         self.bytes_done = state.saved_bytes()
         self.errors = 0
+        self.lost: list[Item] = []
+        """The objects in a row whose answers broke off."""
         self.ref: BucketRef
 
     async def run(self, url: str) -> RunOutput:
@@ -738,7 +746,12 @@ class S3Crawl:
 
     async def _download(self, item: Item) -> None:
         url = self.ref.object_url(item.key)
-        fetched = await self.client.get(url, record=False)
+        try:
+            fetched = await self.client.get(url, record=False)
+        except ConnectionLost as exc:
+            self._lose(item, exc)
+            return
+        self.lost.clear()
         captured = fetched.captured
         try:
             if captured.status != 200 or captured.truncated:
@@ -757,6 +770,19 @@ class S3Crawl:
             await self._save(item, url, captured)
         finally:
             fetched.discard()
+
+    def _lose(self, item: Item, exc: ConnectionLost) -> None:
+        """Leave out an object whose answer broke off: one that always does would stop every
+        run. ``MAX_LOST`` of them in a row are a matter of the server: they go back to the
+        queue, and the run ends."""
+        self.lost.append(item)
+        if len(self.lost) >= MAX_LOST:
+            self.state.requeue(self.lost)
+            raise exc
+        self.errors += 1
+        self.state.fail(item, error_class(exc))
+        self._move("failed")
+        self.ctx.events.warning(f"{exc}; the object is not saved")
 
     async def _save(self, item: Item, url: str, captured: Captured) -> None:
         size = captured.size
