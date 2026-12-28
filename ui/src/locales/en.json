@@ -103,6 +103,10 @@
       "title": "The project is being saved already",
       "action": "Wait for its job, or cancel it."
     },
+    "file_changed": {
+      "title": "The project file was changed meanwhile",
+      "action": "Your changes are still here. Look at the file as it is now and save again."
+    },
     "busy": {
       "title": "Too much at once",
       "action": "Wait a little and try again."
@@ -443,7 +447,8 @@
     "column_changes": "Changes",
     "changes_first": "first capture",
     "changes_none": "no changes",
-    "changes_compare": "compare"
+    "changes_compare": "compare",
+    "tab_settings": "Settings"
   },
   "changes": {
     "one": "There is only one capture so far. After the next one, this tab shows what changed.",
@@ -1042,5 +1047,43 @@
     "every_mo_one": "every {{count, number}} months",
     "every_mo_other": "every {{count, number}} months",
     "by": "by schedule"
+  },
+  "settings": {
+    "how": "How to change the settings",
+    "form": "Form",
+    "text": "Text of the file",
+    "form_note": "The schedule, the notifications and the rules for captures have forms of their own on this page. Everything else is in the text of the file.",
+    "text_note": "The file stays as you write it, with your comments. A file with an error is not saved.",
+    "about": "About the project",
+    "tags": "Tags",
+    "language": "Language of the resource",
+    "language_hint": "Such as en or pt-BR",
+    "rights": "Rights",
+    "rights_hint": "On what terms the saved content may be used",
+    "operator": "Who keeps the archive",
+    "notes": "Notes",
+    "limits": "Limits of the project",
+    "limits_note": "When the strategy has the same limit, the stricter one counts.",
+    "max_items": "Items at most",
+    "no_strategy": "The strategy {{name}} is not installed. Its settings are only in the text of the file.",
+    "network": "Network",
+    "robots": "Rules of the site (robots.txt)",
+    "robots_pages": "Follow for pages",
+    "robots_all": "Follow for everything",
+    "robots_ignore": "Do not follow",
+    "rps": "Requests a second to one site",
+    "connections": "Connections to one site at once",
+    "save": "Save the settings",
+    "discard": "Discard the changes",
+    "saved": "Saved. The next capture is made with these settings.",
+    "unsaved_form": "The form has changes that are not saved. This text is without them.",
+    "unsaved_text": "The text of the file has changes that are not saved. This form is without them.",
+    "file": "Project file",
+    "line": "Line {{line}}",
+    "changed": "The file was changed after you began to write, here or in another program.",
+    "show_file": "Show the file as it is now",
+    "keep_mine": "Keep my text",
+    "unfinished": "An interrupted capture waits to go on. With other settings of the strategy the next capture may start from the beginning.",
+    "broken": "The project file has an error, so there is no form. Mend it in the text of the file."
   }
 }

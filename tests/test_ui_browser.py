@@ -595,7 +595,7 @@ def test_nfr_a11y_01_the_keyboard_is_enough(page: Any, interface: Interface, sit
     expect(page.get_by_role("tab", name="Captures")).to_be_focused()
     expect(page.get_by_role("tab", name="Captures")).to_have_attribute("aria-selected", "true")
     page.keyboard.press("End")
-    expect(page.get_by_role("tab", name="Details")).to_be_focused()
+    expect(page.get_by_role("tab", name="Settings")).to_be_focused()
     page.go_back()
     expect(page.get_by_role("tab", name="Captures")).to_have_attribute("aria-selected", "true")
 

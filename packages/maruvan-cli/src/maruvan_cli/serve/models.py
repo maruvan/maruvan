@@ -37,13 +37,15 @@ class Problem(Document):
     path: str
     message: str
     severity: Literal["error", "warning"] = "error"
+    line: int | None = Field(default=None, description="Where it is in the project file, from 1.")
+    column: int | None = None
 
 
 class Failure(Document):
     code: str = Field(
         description="What went wrong, for the pages to say in the language of the user: the "
         "error class of a job, or not_found, invalid_request, unauthorized, project_exists, "
-        "job_open, busy."
+        "job_open, file_changed, busy."
     )
     message: str = Field(description="The details, in English.")
     exit_code: int | None = Field(
@@ -1564,6 +1566,29 @@ class ProjectDetail(Project):
     captures: list[Capture]
     unfinished: UnfinishedCapture | None
     job: Job | None
+
+
+class ProjectText(Document):
+    """The file of a project as it is now (FR-PRJ-03)."""
+
+    text: str
+    sha256: str = Field(description="Of this text. A change names the one it was made from.")
+    project: dict[str, Any] | None = Field(
+        description="What the file says, as JSON; null when it cannot be read as a project."
+    )
+    problems: list[Problem] = Field(description="Warnings, and the errors of a broken file.")
+
+
+class ProjectTextRequest(Body):
+    text: str
+    sha256: str = Field(description="That of the file which the text was made from.")
+
+
+class ProjectChange(Body):
+    """A JSON Merge Patch (RFC 7396) of the project. Only the lines of what it names change."""
+
+    change: dict[str, Any] = Field(description="null takes a field out.")
+    sha256: str = Field(description="That of the file which the change was made from.")
 
 
 class ProjectRequest(Body):

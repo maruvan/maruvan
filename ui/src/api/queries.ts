@@ -29,7 +29,9 @@ import type {
   NotifyRules,
   ObjectName,
   Operations,
+  ProjectChange,
   ProjectRequest,
+  ProjectTextRequest,
   Schedule,
   StateItem,
   View,
@@ -479,6 +481,30 @@ export function useKeepChange(project: string) {
   return useMutation({
     mutationFn: (change: () => Promise<Keep>) => change(),
     onSuccess: (keep) => client.setQueryData(["project", project, "keep"], keep),
+  });
+}
+
+export const useProjectText = (project: string) =>
+  useQuery({
+    queryKey: ["project", project, "yaml"],
+    queryFn: () => call("project_text", { path: { project_id: project } }),
+  });
+
+/** Write the file of a project: some fields of it, or another text. */
+export function useProjectEdit(project: string) {
+  const client = useQueryClient();
+  const path = { project_id: project };
+  const key = ["project", project, "yaml"];
+  return useMutation({
+    mutationFn: (body: ProjectChange | ProjectTextRequest) =>
+      "text" in body
+        ? call("replace_project", { path, body })
+        : call("change_project", { path, body }),
+    onSuccess: (file) => client.setQueryData(key, file),
+    onError: (error) => {
+      // somebody else wrote it: show what it says now
+      if (failureOf(error).code === "file_changed") void askAgain(client, key);
+    },
   });
 }
 

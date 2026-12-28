@@ -126,6 +126,14 @@ not build one of a later release, and do not start GUI work, unless asked.
   keeps the user's own file from a conflict. `create_project` of the MCP server pauses the schedule of what an agent
   stores (`_held` of `mcp/server.py`, `paused_by` gives `agent`) until the user says yes to the question that names it;
   `_runs` are the sections that count. Tests in `tests/test_templates.py` (AC-29) and `tests/test_ui_templates.py`.
+  `project_edit.py` (ADR-0055, FR-PRJ-03) is the only writer into a project file that somebody wrote: `rewrite`
+  compares the text with what is wanted and changes only the lines that differ (`_Edit`, over the nodes of ruamel),
+  reads the result again, and falls back to the library (`_written_anew`), whose result is checked too.
+  `change_stored` of `transfer.py` changes a stored file: `expected` is the SHA-256 that the edit was made from
+  (`FileChanged`), and `id`, `name` and `collection` never change there. `Storage.register(source=)` leaves the
+  stored copy alone when it is what runs, so that the user's own file does not undo an edit (FR-PRJ-15). Tests in
+  `tests/test_project_edit.py` (random files and edits), `tests/test_project_settings.py` (AC-29, the API) and
+  `tests/test_ui_settings.py`.
   `history.py` (ADR-0049): what is new, changed, gone, returned and missing in every capture of a
   project, in `<storage>/history/<project_id>.sqlite` (in the user cache for a read-only storage),
   found by comparing the captures; a package has only observations. `open_history` brings it up to
@@ -314,7 +322,8 @@ not build one of a later release, and do not start GUI work, unless asked.
 - `ui/` — the pages of `maruvan serve` (ADR-0040): React and TypeScript, Vite, Biome, npm packages
   only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Six screens in
   `src/screens/` (`Monitoring.tsx` has the schedules, with `src/components/schedule.tsx`, and the notifications, with
-  `src/components/notices.tsx`; `Project.tsx` has the rules of `keep` in `src/components/keep.tsx`), and the viewers `Feed.tsx` (a channel), `Files.tsx` (folders and files, and the
+  `src/components/notices.tsx`; `Project.tsx` has the rules of `keep` in `src/components/keep.tsx` and the tab `Settings.tsx`, whose form keeps only
+  the edits of the user, `src/change.ts`, and sends a merge patch), and the viewers `Feed.tsx` (a channel), `Files.tsx` (folders and files, and the
   media library of a site), `Posts.tsx` (a site from its CMS) and `Package.tsx` (the job log and the
   WARC records, inside `Files.tsx` over the package: the tab "Capture files") on the long list of
   `src/components/stream.tsx` with the fields of `src/components/filter.tsx` (tests in

@@ -358,5 +358,6 @@ The name of a template is the name of its file, `news.yaml`, in the folder `temp
 A project file can live anywhere, for example in a git repository of an archiving
 campaign. On the first `maruvan run` the project is registered in the storage: its copy goes
 to `collections/<collection>/projects/<name>/project.yaml`. Later runs update the copy. If
-the copy was changed by something else in between, the run stops with exit code 6 until you
-pass `--force`. See [Storage and environment](storage-and-environment.md).
+the copy was changed by something else in between, such as
+[in the interface](../guides/interface.md#change-the-settings-of-a-project), the run stops with exit code 6 until
+you write the change into your file too or pass `--force`. See [Storage and environment](storage-and-environment.md).

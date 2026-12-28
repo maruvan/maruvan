@@ -7,10 +7,13 @@ other storage (AC-16). Captures are not copied. Project files hold no secrets (F
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from ruamel.yaml.error import YAMLError
 
 from .errors import ConflictError, MaruvanError, UsageError
 from .exitcodes import ExitCode
@@ -21,10 +24,22 @@ from .project import (
     ProjectFile,
     ProjectFileError,
     load_project,
+    needed_format,
     parse_project_text,
     validate_project,
 )
-from .storage import DEFAULT_COLLECTION, RegisteredProject, Storage, read_id, write_text
+from .project_edit import need_format, rewrite
+from .storage import (
+    DEFAULT_COLLECTION,
+    RegisteredProject,
+    Storage,
+    file_sha,
+    read_id,
+    write_text,
+)
+
+_WRITING = threading.Lock()
+"""Two requests of the interface must not write the same file at once."""
 
 
 class InvalidProject(MaruvanError):
@@ -36,6 +51,13 @@ class InvalidProject(MaruvanError):
     def __init__(self, problems: list[Problem]) -> None:
         super().__init__("invalid project file; nothing was stored")
         self.problems = problems
+
+
+class FileChanged(ConflictError):
+    """Somebody else changed the project file since it was read."""
+
+    def __init__(self) -> None:
+        super().__init__("the project file was changed since it was read here; nothing was written")
 
 
 class ProjectExists(ConflictError):
@@ -61,6 +83,17 @@ class ExportedProject:
     collection: str
     id: str | None
     text: str
+
+
+@dataclass(frozen=True)
+class StoredText:
+    """The project file of the storage as it is now, also a broken one."""
+
+    text: str
+    sha256: str
+    data: dict[str, Any] | None
+    """None: the file cannot be read as a project file, see ``problems``."""
+    problems: list[Problem]
 
 
 @dataclass
@@ -95,22 +128,94 @@ class ImportResult:
 def change_stored(
     folder: Path,
     edit: Callable[[str], str],
-    part: str,
+    part: str = "",
     strategies: Mapping[str, type[Strategy]] | None = None,
+    *,
+    expected: str | None = None,
 ) -> list[Problem]:
-    """Change the section ``part`` of the stored file of a project with ``edit``; returns the
-    warnings about it. :class:`InvalidProject` when the file is wrong then, and nothing is
-    written."""
+    """Change the stored file of a project with ``edit``; returns the warnings about its section
+    ``part``. :class:`InvalidProject` when the file is wrong then or is one of another project,
+    :class:`FileChanged` when it is not the one with the SHA-256 ``expected`` any more; nothing
+    is written in both cases."""
     path = folder / "project.yaml"
-    try:
-        text = edit(path.read_text(encoding="utf-8"))
-        problems = validate_project(parse_project_text(text), strategies)
-    except ProjectFileError as exc:
-        raise InvalidProject(exc.problems) from None
-    if any(p.severity == "error" for p in problems):
-        raise InvalidProject(problems)
-    write_text(path, text)
+    with _WRITING:
+        before = path.read_text(encoding="utf-8")
+        if expected is not None and file_sha(before) != expected:
+            raise FileChanged
+        try:
+            try:
+                text = edit(before)
+            except YAMLError:
+                parse_project_text(before)  # says where the file is broken
+                raise
+            project = parse_project_text(text)
+        except ProjectFileError as exc:
+            raise InvalidProject(exc.problems) from None
+        problems = [*_moved(folder, before, project), *validate_project(project, strategies)]
+        if any(p.severity == "error" for p in problems):
+            raise InvalidProject(problems)
+        if text != before:
+            write_text(path, text)
     return [p for p in problems if p.path.startswith(part)]
+
+
+def _moved(folder: Path, before: str, project: ProjectFile) -> list[Problem]:
+    """What would make another project of a stored file: its folder has the name and the
+    collection, and its captures have the id."""
+    kept = {
+        "id": read_id(before),
+        "name": folder.name,
+        "collection": folder.parents[1].name,
+    }
+    why = {
+        "id": "the id of a project never changes",
+        "name": "rename the project with `maruvan project rename`",
+        "collection": "a project stays in its collection",
+    }
+    problems = []
+    for key, value in kept.items():
+        given = project.data.get(key, DEFAULT_COLLECTION if key == "collection" else None)
+        if value is not None and given != value:
+            line, column = project.position((key,))
+            problems.append(Problem(f"{key} must be {value}: {why[key]}", key, line, column))
+    return problems
+
+
+def read_stored(folder: Path, strategies: Mapping[str, type[Strategy]] | None = None) -> StoredText:
+    """The stored file of a project with what is wrong in it."""
+    text = (folder / "project.yaml").read_text(encoding="utf-8")
+    try:
+        project = parse_project_text(text)
+    except ProjectFileError as exc:
+        return StoredText(text, file_sha(text), None, exc.problems)
+    problems = validate_project(project, strategies)
+    return StoredText(text, file_sha(text), project.data, problems)
+
+
+def merge_patch(text: str, change: Mapping[str, Any]) -> str:
+    """The text of a project file after a JSON Merge Patch (RFC 7396): ``null`` takes a field
+    out, and a section goes with its last field."""
+
+    def merge(document: dict[str, Any], patch: Mapping[str, Any]) -> None:
+        for key, value in patch.items():
+            if value is None:
+                document.pop(key, None)
+            elif isinstance(value, Mapping):
+                current = document.get(key)
+                section = current if isinstance(current, dict) else {}
+                merge(section, value)
+                if section:
+                    document[key] = section
+                else:
+                    document.pop(key, None)
+            else:
+                document[key] = value
+
+    def edit(document: Any) -> None:
+        merge(document, change)
+        need_format(document, needed_format(document))
+
+    return rewrite(text, edit)
 
 
 def export_project(storage: Storage, name: str, collection: str | None = None) -> ExportedProject:

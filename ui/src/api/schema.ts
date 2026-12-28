@@ -223,7 +223,7 @@ export interface FacetValue {
 }
 
 export interface Failure {
-  /** What went wrong, for the pages to say in the language of the user: the error class of a job, or not_found, invalid_request, unauthorized, project_exists, job_open, busy. */
+  /** What went wrong, for the pages to say in the language of the user: the error class of a job, or not_found, invalid_request, unauthorized, project_exists, job_open, file_changed, busy. */
   code: string;
   /** The details, in English. */
   message: string;
@@ -1022,6 +1022,9 @@ export interface Problem {
   path: string;
   message: string;
   severity: "error" | "warning";
+  /** Where it is in the project file, from 1. */
+  line: number | null;
+  column: number | null;
 }
 
 export interface Project {
@@ -1033,6 +1036,13 @@ export interface Project {
   resource_type: string | null;
   strategy: string | null;
   last_capture_at: string | null;
+}
+
+export interface ProjectChange {
+  /** null takes a field out. */
+  change: Record<string, unknown>;
+  /** That of the file which the change was made from. */
+  sha256: string;
 }
 
 export interface ProjectCreated {
@@ -1097,6 +1107,22 @@ export interface ProjectRequest {
   language?: "en" | "ru" | "hy" | "fr" | "de" | null;
   /** Save it now. */
   run?: boolean;
+}
+
+export interface ProjectText {
+  text: string;
+  /** Of this text. A change names the one it was made from. */
+  sha256: string;
+  /** What the file says, as JSON; null when it cannot be read as a project. */
+  project: Record<string, unknown> | null;
+  /** Warnings, and the errors of a broken file. */
+  problems: Problem[];
+}
+
+export interface ProjectTextRequest {
+  text: string;
+  /** That of the file which the text was made from. */
+  sha256: string;
 }
 
 export interface Projects {
@@ -1512,9 +1538,12 @@ export const OPERATIONS = {
   projects: ["GET", "/projects"],
   create_project: ["POST", "/projects"],
   project: ["GET", "/projects/{project_id}"],
+  change_project: ["PATCH", "/projects/{project_id}"],
   run_project: ["POST", "/projects/{project_id}/run"],
   marks: ["POST", "/projects/{project_id}/marks"],
   history: ["GET", "/projects/{project_id}/history"],
+  project_text: ["GET", "/projects/{project_id}/yaml"],
+  replace_project: ["PUT", "/projects/{project_id}/yaml"],
   notify_rules: ["GET", "/projects/{project_id}/notify"],
   set_notify_rules: ["PUT", "/projects/{project_id}/notify"],
   remove_notify_rules: ["DELETE", "/projects/{project_id}/notify"],
@@ -1593,12 +1622,18 @@ export interface Operations {
   create_project: { path: undefined; query: undefined; body: ProjectRequest; answer: ProjectCreated; };
   /** A project with its captures, the newest first. */
   project: { path: { project_id: string }; query: undefined; body: undefined; answer: ProjectDetail; };
+  /** Change some fields in the file of the project, which keeps its comments and the order of its keys (FR-PRJ-03). */
+  change_project: { path: { project_id: string }; query: undefined; body: ProjectChange; answer: ProjectText; };
   /** Queue a new capture of a project. */
   run_project: { path: { project_id: string }; query: undefined; body: RunRequest; answer: Started; };
   /** What the captures of a project say of these objects (FR-VIEW-24): changed, gone or missing, and since when. */
   marks: { path: { project_id: string }; query: undefined; body: MarksRequest; answer: Marks; };
   /** When an object of a project came, changed and went, and its versions (FR-VER-06). */
   history: { path: { project_id: string }; query: { kind?: string; native_id?: string }; body: undefined; answer: ObjectHistory; };
+  /** The file of a project, with what is wrong in it. */
+  project_text: { path: { project_id: string }; query: undefined; body: undefined; answer: ProjectText; };
+  /** Write another file of the project. One with an error is not written, and neither is one of another project: the id, the name and the collection stay. */
+  replace_project: { path: { project_id: string }; query: undefined; body: ProjectTextRequest; answer: ProjectText; };
   /** What a project tells. */
   notify_rules: { path: { project_id: string }; query: undefined; body: undefined; answer: NotifyRules; };
   /** Write the rules into the project (FR-PRJ-03). */
