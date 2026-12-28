@@ -43,7 +43,7 @@ maruvan run project.yaml
 
 | `payload_policy` | Содержимое файла |
 |---|---|
-| `auto` (по умолчанию) | В `data/files/` и в WARC до `payload_threshold` (по умолчанию 100 МБ); файлы больше — только в `data/files/` |
+| `auto` (по умолчанию) | В `data/files/` и в WARC до `payload_threshold` (по умолчанию 100 МБ); файлы больше — только в `data/files/`. С версии 0.5 файл, который уже есть в прошлом снимке проекта, тоже лежит [только в `data/files/`](../reference/storage-and-environment.md#файлы-общие-для-снимков) |
 | `both` | В `data/files/` и в WARC |
 | `files-only` | Только в `data/files/`; WARC хранит запрос и запись `metadata` с заголовками ответа, размером, sha256 и местом, где лежит файл |
 | `warc-only` | Только в WARC |

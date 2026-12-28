@@ -297,6 +297,8 @@ the others go to the trash. `maruvan captures keep example-org` lists every capt
   `--no-only-copies` turns this off.
 - **To keep one capture for good,** give it an annotation:
   `maruvan annotations add cap_01JDX0A1B2C3D4E5F6G7H8J9KM "before the relaunch"`.
+- **Full captures share the files** that did not change (since 0.5), on
+  [most file systems](../reference/storage-and-environment.md#files-that-captures-share), so many captures of a folder may need little space.
 - **The disk has its space back** only when the trash is emptied. In cron, this line deletes for good, without
   a question, what has been there for 30 days:
 

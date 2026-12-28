@@ -180,16 +180,40 @@ To go back to a backup yourself, stop every Maruvan process that uses the storag
 `maruvan.db`. Jobs that were queued in it are queued again: look at
 `maruvan jobs list --state queued` before you start a worker.
 
-**Planned (0.5):** the full layout of the
-[specification](../02-technical-specification.md) (section 9.1, in Russian) adds shared
-`blobs/` for deduplication across captures. See the [roadmap](../roadmap.md).
-
 `normalized/` holds the entities that [`maruvan normalize`](cli.md#maruvan-normalize) built
 again (since 0.2, [ADR-0036](../adr/0036-normalizers.md), in Russian), in a
 folder `<capture id>/` with `entities.jsonl.gz` and `maruvan-normalized.json`, which names the
 normalizer, the version of Maruvan and how many entities of each kind there are. Only captures whose entities differ from those of
 their package have one. Deleting it loses nothing: the entities of the package count again,
 and the command can rebuild the others. `maruvan trash empty` deletes it with its capture.
+
+### Files that captures share
+
+A full capture of a folder that has hardly changed takes hardly any new space (since 0.5,
+[ADR-0053](../adr/0053-shared-files.md), in Russian). A file that an earlier capture of the project
+has too shares its space on the disk with it:
+
+| File system | What Maruvan does |
+|---|---|
+| APFS, Btrfs, XFS with reflinks | A clone: a file of its own with the same blocks |
+| HFS+, ext4, NTFS | A hard link: one file in both packages |
+| ExFAT, FAT, some network shares | A copy |
+
+- Every capture is still whole: it has all its files, `maruvan verify` checks them, and deleting one
+  capture changes nothing in another.
+- Both files are compared byte by byte first, so a damaged one is not passed on.
+- With the default [`payload_policy`](../guides/files-and-storage.md#where-file-bodies-go) such a file
+  is not written into WARC a second time either.
+- Deleting a capture frees less than its size: what another capture has too stays. The sizes that the
+  commands show are those of the packages.
+- A program that copies the storage without looking at links or clones makes whole files again. To
+  move it to another disk, use [`maruvan storage move`](cli.md#maruvan-storage-move).
+- There is one copy on the disk, and a failing disk damages it in every capture. Keep a copy of the
+  storage on another disk.
+
+What is only in WARC, such as the pages of a website, is not shared: for these, save
+[only what changed](../guides/websites.md#only-what-changed). Captures made before 0.5 do not share files with each other.
+`MARUVAN_SHARE_FILES` turns the sharing off or rules out hard links.
 
 ### History of a project
 
@@ -321,6 +345,7 @@ its job, see [`maruvan jobs show`](cli.md#maruvan-jobs-show).
 | `MARUVAN_UV` | The uv executable `maruvan tools install` runs; `uv` on `PATH` by default |
 | `MARUVAN_PACING_FILE` | The file of the turns of hosts shared by Maruvan processes (FR-NET-15); by default `pacing.sqlite` in the cache folder. Empty: each process paces itself |
 | `MARUVAN_MIN_FREE_SPACE` | The free space a capture keeps on the disk of its package, such as `2GB`; below it the capture pauses (FR-JOB-09). By default the larger of 5 GB and 5% of the disk; `0` turns the check off |
+| `MARUVAN_SHARE_FILES` | How captures [share the files](#files-that-captures-share) that they both have (FR-STO-07): `auto` (default) makes a clone, or a hard link where there are no clones; `clone` never makes a hard link; `link` makes only hard links; `off` makes copies |
 | `MARUVAN_CRED_<NAME>` | The secret of a credential, instead of the one in the keyring of the system: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |
 | `MARUVAN_CRED_<NAME>_FILE` | Path to a file with the secret of `app_password:<name>` or `api_key:<name>`, used when `MARUVAN_CRED_<NAME>` is not set |
 | `MARUVAN_TG_API_ID`, `MARUVAN_TG_API_HASH` | The Telegram application keys `maruvan auth login telegram` uses instead of asking for them |

@@ -315,10 +315,13 @@ files, compressed with gzip per record.
 - **Requests** are sent with `Accept-Encoding: identity`, so sizes and digests describe the
   file itself. `Transfer-Encoding` headers are removed and payloads are stored de-chunked.
 - **Deduplication**: `web.site.http` writes a `revisit` record instead of the body when the
-  same payload was already saved in this capture.
+  same payload was already saved in this capture. Files that an earlier capture has too
+  [share their space on the disk](../reference/storage-and-environment.md#files-that-captures-share)
+  with it (since 0.5); each package still has all its files.
 - **Large files**: strategies with the `payload_policy` option can keep a large body only in
   `files/` and write a WARC `metadata` record that points to it. The default (`auto`) keeps
-  both up to 100 MB and only the file above that.
+  both up to 100 MB and only the file above that, and since 0.5 also for a file that an earlier
+  capture of the project has too.
 - **After an interruption** WARC files are never appended to. A resumed capture first cuts
   an incomplete last record left by a killed process (`repair_warc`), then continues in a
   new file with the next serial number.

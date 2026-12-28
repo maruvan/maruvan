@@ -11,7 +11,7 @@ import re
 import shutil
 import zlib
 from pathlib import Path, PurePosixPath
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field
@@ -33,6 +33,7 @@ from maruvan_core.plugin_api import (
 from maruvan_core.warc import WarcRecorder, mask_url, response_header_fields
 
 from .formats import extra_schema
+from .payload import PayloadPolicy, choose_policy
 from .saved_files import Owner, SavedBody, entity, numbered_names
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.IGNORECASE)
@@ -46,11 +47,12 @@ class FileHttpOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     max_bytes: ByteSize | None = Field(default=None, description="Refuse files larger than this.")
-    payload_policy: Literal["auto", "files-only", "warc-only", "both"] = Field(
+    payload_policy: PayloadPolicy = Field(
         default="auto",
         description=(
             "Where the file body goes: files/ and WARC (both), only one of them, or auto: "
-            "both up to payload_threshold, files-only above it (FR-REC-04)."
+            "both up to payload_threshold, files-only above it and for a file that an earlier "
+            "capture has too (FR-REC-04, FR-STO-07)."
         ),
     )
     payload_threshold: ByteSize = Field(default=ByteSize(100_000_000))
@@ -162,8 +164,10 @@ class FileHttp:
                         ),
                     )
                 policy = "files-only"
-            elif policy == "auto":
-                policy = "both" if exchange.size <= opts.payload_threshold else "files-only"
+            else:
+                policy = choose_policy(
+                    package, policy, opts.payload_threshold, exchange.size, exchange.sha256
+                )
 
             folder = package.path("files")
             wanted = filename_from(exchange.url, exchange.header("content-disposition"))
@@ -174,7 +178,12 @@ class FileHttp:
             if policy in ("both", "files-only"):
                 target = package.path(relpath)
                 file_sha256, file_size = store_body(exchange, target, move=policy == "files-only")
-                package.register(relpath, "file", mime_of(exchange.header("content-type")))
+                package.register(
+                    relpath,
+                    "file",
+                    mime_of(exchange.header("content-type")),
+                    sha256=file_sha256,
+                )
 
             if policy in ("both", "warc-only"):
                 with exchange.body_path.open("rb") as payload:
