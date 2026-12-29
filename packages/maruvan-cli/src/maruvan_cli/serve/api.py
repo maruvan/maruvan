@@ -841,7 +841,7 @@ class Api:
 
     def notifications(self, query: NotificationsQuery) -> Notifications:
         """What happened while nobody looked (FR-SCH-04)."""
-        items, after = page_notifications(
+        items, after, unread = page_notifications(
             self.catalog,
             unread=query.unread,
             every=query.every,
@@ -850,7 +850,7 @@ class Api:
             cursor=query.cursor,
         )
         return Notifications.model_validate(
-            {"notifications": items, "unread": count_unread(self.catalog), "next_cursor": after}
+            {"notifications": items, "unread": unread, "next_cursor": after}
         )
 
     def read_notifications(self, body: ReadRequest) -> Notifications:

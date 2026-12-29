@@ -13,8 +13,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import Connection, Engine, event, insert, select
 
 from maruvan_cli.serve import Interface
+from maruvan_cli.serve.models import NotificationsQuery
+from maruvan_core.catalog import Catalog
+from maruvan_core.catalog.db import utc_now
+from maruvan_core.catalog.schema import notifications, projects
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import capture_dirs
 from maruvan_core.project import load_project
@@ -198,6 +203,38 @@ def test_the_api_of_notifications(storage: Path, source: Source) -> None:
         assert ask(interface, "DELETE", path)[1]["new"] == 1
         assert ask(interface, "GET", "/projects/prj_none/notify")[0] == 404
         assert ask(interface, "GET", "/status")[1]["worker_running"]
+
+
+@pytest.mark.parametrize("asked", ["interface", "command"])
+def test_the_number_of_unread_notifications_is_that_of_the_list(storage: Path, asked: str) -> None:
+    """A run may end while the list is read. Here another connection tells of one after every
+    statement of the reader, so a number that is read after the list counts more than it has."""
+    reader, start = threading.get_ident(), utc_now()
+    told: list[dt.datetime] = []
+    with Interface(storage, verify_every=0) as interface, Catalog.open(storage) as other:
+        with other.read() as conn:
+            project_id = conn.execute(select(projects.c.id)).scalar_one()
+
+        def tell(conn: Connection, *_: Any) -> None:
+            if threading.get_ident() != reader or conn.engine is other.engine:
+                return
+            told.append(start + dt.timedelta(seconds=len(told)))
+            row = {"id": f"ntf_{len(told):03}", "kind": "failed", "project_id": project_id}
+            row |= {"times": 1, "since": told[-1], "created_at": told[-1]}
+            with other.write() as writing:
+                writing.execute(insert(notifications).values(**row))
+
+        event.listen(Engine, "after_cursor_execute", tell)
+        try:
+            if asked == "interface":
+                query = NotificationsQuery(unread=True, limit=100)
+                page = interface.server.api.notifications(query).model_dump()
+            else:
+                page = cli(storage, "notifications", "list", "--unread", "--limit", "100", "--json")
+        finally:
+            event.remove(Engine, "after_cursor_execute", tell)
+    assert told and page["next_cursor"] is None
+    assert page["unread"] == len(page["notifications"])
 
 
 def test_a_schedule_that_fails_day_after_day_is_one_notification(

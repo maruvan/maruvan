@@ -62,7 +62,7 @@ ANY = "{new: 1, changed: 1, gone: 1}"
 def told(storage: Path, **options: Any) -> list[dict[str, Any]]:
     """The notifications of a storage, the oldest first."""
     with Catalog.open(storage) as catalog:
-        items, after = page_notifications(catalog, limit=200, **options)
+        items, after, _ = page_notifications(catalog, limit=200, **options)
     assert after is None
     return items[::-1]
 
@@ -497,7 +497,7 @@ def test_the_list_in_pages_is_the_whole_list(tmp_path: Path) -> None:
                 got: list[str] = []
                 cursor = None
                 while True:
-                    page, cursor = page_notifications(
+                    page, cursor, _ = page_notifications(
                         catalog,
                         every=every,
                         unread=unread,
@@ -562,7 +562,7 @@ def test_what_is_told_in_one_second_keeps_its_order(
             got: list[str] = []
             cursor = None
             while True:
-                page, cursor = page_notifications(catalog, limit=limit, cursor=cursor)
+                page, cursor, _ = page_notifications(catalog, limit=limit, cursor=cursor)
                 assert {item["at"] for item in page} == {"2026-05-01T00:00:00Z"}
                 got += [item["capture_id"] for item in page]
                 if cursor is None:
