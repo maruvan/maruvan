@@ -27,7 +27,7 @@ from dataclasses import dataclass, field, fields
 from http.cookiejar import Cookie
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
-from urllib.parse import quote, urldefrag, urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 from pydantic import BaseModel, Field
 
@@ -56,6 +56,7 @@ from maruvan_core.plugin_api import (
     RunOutput,
     Text,
 )
+from maruvan_core.routes import at_route, route_of
 from maruvan_core.warc import mask_url
 
 from . import browser as browsers
@@ -744,8 +745,7 @@ class BrowserCrawl(Crawl):
         found = super().canonical(url, sessions=sessions)
         if found is None or not self.opts.hash_routes:
             return found
-        route = route_of(url)
-        return f"{found}#{route}" if route else found
+        return at_route(found, route_of(url))
 
     def _address(self, captured: Captured) -> str:
         return captured.address if isinstance(captured, Loaded) else super()._address(captured)
@@ -1099,7 +1099,7 @@ class BrowserCrawl(Crawl):
         if visit is None or captured.status != 200:
             return super()._links(frontier, item, captured, ids)
         if (target := visit.following) is not None:
-            self._redirect(frontier, item, target)  # by a script: judged as one of the server
+            super()._redirect(frontier, item, target)  # by a script: judged as one of the server
         self._save_resources(frontier, item, visit.current.resources)
         note = super()._links(frontier, item, captured, ids)
         if visit.last:
@@ -1112,6 +1112,12 @@ class BrowserCrawl(Crawl):
                 if address is not None and not gone and not frontier.knows(address):
                     frontier.offsite(address, item.url, reason)
         return note
+
+    def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:
+        """A browser keeps the route through a redirect of the server that has no ``#``."""
+        if not urldefrag(location)[1]:
+            location = at_route(location, route_of(item.url))
+        super()._redirect(frontier, item, location)
 
     def _save_resources(self, frontier: Frontier, item: Item, resources: Iterable[Got]) -> None:
         """Write what a page loaded, unless the project does not want it or the capture has it."""
@@ -1214,15 +1220,6 @@ class BrowserCrawl(Crawl):
 ROBOTS = "robots.txt"
 
 
-def route_of(url: str) -> str:
-    """The address that a site keeps after the ``#``, as ``/about`` of ``/#/about``; empty when
-    there is none: ``#top`` is a place on the page, ``#/`` its beginning."""
-    route = url.strip().partition("#")[2]
-    if not route.startswith(("/", "!")) or not route.strip("/!"):
-        return ""
-    return quote(route, safe="%/?&=:;,+$!*'()@~#[]|")
-
-
 def _parse(snapshot: Snapshot) -> ParsedPage:
     return parse_html(snapshot.html, snapshot.url, snapshot.encoding, routes=True)
 
@@ -1292,4 +1289,4 @@ def _for_browser(cookie: Cookie) -> dict[str, Any]:
     }
 
 
-__all__ = ["WebSiteBrowser", "WebSiteBrowserOptions", "route_of"]
+__all__ = ["WebSiteBrowser", "WebSiteBrowserOptions"]

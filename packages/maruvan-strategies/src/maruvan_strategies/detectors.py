@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit, urlunsplit
 from maruvan_core.detect import ProbeContext, make_candidate
 from maruvan_core.http import Fetched
 from maruvan_core.plugin_api import ResourceCandidate
+from maruvan_core.routes import at_route, route_of
 
 from .s3.bucket import looks_like_listing
 
@@ -601,12 +602,12 @@ class WebDetector:
                 attributes=dict(attributes),
             )
         ]
-        if urlsplit(page.url).path not in ("", "/"):
+        if ctx.route or urlsplit(page.url).path not in ("", "/"):
             candidates.append(
                 make_candidate(
                     "web.page",
                     "page",
-                    page.url,
+                    at_route(page.url, ctx.route or route_of(page.url)),
                     confidence=0.6,
                     title=info.meta.get("og:title") or info.title,
                     evidence=list(evidence),

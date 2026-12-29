@@ -32,6 +32,7 @@ import maruvan_schemas
 
 from . import PROJECT_FORMATS
 from .plugin_api import Strategy, saves_changes_only
+from .routes import route_of
 from .schedule import Schedule, ScheduleError
 
 __all__ = [
@@ -548,7 +549,7 @@ def _check_strategy(
                 "warning",
             )
         ]
-    problems: list[Problem] = []
+    problems = _check_route(project, strategy, cls)
     schedule = project.data.get("schedule")
     asked = isinstance(schedule, dict) and schedule.get("mode") == "incremental"
     if asked and not saves_changes_only(cls):
@@ -588,6 +589,27 @@ def _check_strategy(
             line, column = project.position(path)
             problems.append(Problem(str(err["msg"]), _format_path(path), line, column))
     return problems
+
+
+def _check_route(
+    project: ProjectFile, strategy: Mapping[str, Any], cls: type[Strategy]
+) -> list[Problem]:
+    """A web strategy without a browser saves another page than ``/#/about`` (ADR-0056)."""
+    target = project.data.get("target")
+    url = target.get("url") if isinstance(target, dict) else None
+    route = route_of(url) if isinstance(url, str) else ""
+    web = cls.resource_types & {"web.page", "website"}
+    if not route or not web or "needs_browser" in cls.capabilities:
+        return []
+    options = strategy.get("options")
+    if route.startswith("!") and isinstance(options, dict) and options.get("escaped_fragment"):
+        return []  # the old sites that give #!news to an HTTP client too (FR-CRW-16)
+    line, column = project.position(("target", "url"))
+    message = (
+        f"only a browser can open the address after the #: {strategy['id']} saves the page "
+        "without it; use web.page.browser for this page, or web.site.browser for the site"
+    )
+    return [Problem(message, "target.url", line, column, "warning")]
 
 
 def _problem_from_mark(exc: MarkedYAMLError) -> Problem:

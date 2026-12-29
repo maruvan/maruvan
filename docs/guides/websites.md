@@ -646,7 +646,9 @@ All options: [strategy reference](../reference/strategies.md#webpagebrowser).
 
 ### Options that matter
 
-- `urls`: more pages of the same capture besides the target URL.
+- `urls`: more pages of the same capture besides the target URL. An address such as `/#/about` or
+  `/#!/news` is a page of its own, here and in `target.url`; an ordinary anchor, such as `/about#team`, is
+  dropped. `web.site.http` cannot open such a page: a project that asks it to gets a warning.
 - `wait_timeout` (default 30 s): how long to wait for the load and a quiet network.
 - `autoscroll` and `scroll_timeout`: scroll down until the page stops growing.
 - `expand_selectors`: CSS selectors of "show more" buttons, clicked until nothing new
@@ -686,8 +688,6 @@ data/
   [`web.site.browser`](#crawl-a-website-in-a-browser-websitebrowser), or `web.site.http` with the key
   pages recorded in the browser as a second project.
 - It is not resumable: an interrupted capture starts again.
-- The part of an address after `#` is dropped, so `/#/about` is saved as `/`. To save such a page, use
-  `web.site.browser` with `scope: page` and the address in `seeds`.
 
 ## A WordPress site as data: `cms.wordpress.api`
 

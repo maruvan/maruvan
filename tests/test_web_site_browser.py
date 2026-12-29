@@ -35,7 +35,7 @@ from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.viewer import Viewer
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.web_page_browser import PAGES
-from maruvan_strategies.web_site_browser import BrowserCrawl, WebSiteBrowserOptions, route_of
+from maruvan_strategies.web_site_browser import BrowserCrawl, WebSiteBrowserOptions
 from pages_fixture import Website
 from test_crawl_kill import QUERY_VARIANTS, Crawl, check_saved
 
@@ -774,24 +774,6 @@ def test_a_browser_that_never_works_leaves_the_capture_to_the_next_run(
 
 
 # --- without a browser ----------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("url", "route"),
-    [
-        ("https://example.org/#/about", "/about"),
-        ("https://example.org/a?b=1#!/news/5", "!/news/5"),
-        ("https://example.org/#!news", "!news"),
-        ("https://example.org/#/о нас", "/%D0%BE%20%D0%BD%D0%B0%D1%81"),
-        ("https://example.org/#/%D0%BE", "/%D0%BE"),
-        ("https://example.org/#top", ""),
-        ("https://example.org/#/", ""),
-        ("https://example.org/#!/", ""),
-        ("https://example.org/", ""),
-    ],
-)
-def test_what_is_an_address_after_the_hash(url: str, route: str) -> None:
-    assert route_of(url) == route
 
 
 def test_options_that_mean_nothing_in_a_browser_are_refused() -> None:
