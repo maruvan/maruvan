@@ -142,7 +142,7 @@ TRAP_NOTES = 20  # paths the log names when the guard starts to skip their queri
 ROBOTS = "robots "  # frontier state: how the site answered for the robots.txt of an origin
 STARTED = "started"  # frontier state: whether all start URLs and sitemaps are queued
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
-LINK_RULES = 3
+LINK_RULES = 4
 """Version of the rules that find links in a saved response (FR-CRW-14).
 
 A capture keeps the version its pages were read with. When a capture that other rules
@@ -151,7 +151,8 @@ this version find are queued too. Raise it when the rules find more links.
 2: event handlers, ``javascript:`` links and the ``background`` attribute.
 3: links to the host of the site with or without ``www.`` (:meth:`Crawl.home`).
 4: links after one that is not an address, ``&section=`` in a link, commas in ``srcset``,
-international host names, pages that differ in the numbers of their links only.
+international host names, pages that differ in the numbers of their links only. 0.5.0 has these
+rules too, under the number 3.
 """
 MAX_SITEMAPS = 1000
 """Sitemaps of a site that a capture reads (FR-CRW-21).
