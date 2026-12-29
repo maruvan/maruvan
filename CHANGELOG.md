@@ -48,9 +48,6 @@ them here.
   a project; an interrupted capture reads the sitemaps again when it is resumed.
 - A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
   many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
-- **Captures work on Windows** (NFR-REL-01). Every run there failed at its start with `OSError: [Errno 9]
-  Bad file descriptor`, before the first request: Windows flushes only a file that is open for writing to the
-  disk, and Maruvan opened it for reading.
 - **A capture that cannot write its files fails** (NFR-REL-01). `web.site.http` and `web.site.browser` took
   a WARC file that could not be written for a page that they cannot read. They went on, and the capture was
   `complete` with exit code 0: empty on Windows when the path of the file had more than 259
@@ -160,6 +157,16 @@ them here.
   was and is resumed as before: use `--fresh` if you changed the address since. `telegram.channel.mtproto` knows
   a chat by its number, so the capture of a chat with a new name still goes on under its new address. Another
   strategy that checks its source itself can say so with `checks_source`.
+
+## [0.5.1] - 2026-12-29
+
+A fix for Windows, where no capture worked. On Linux and macOS nothing changes.
+
+### Fixed
+
+- **Captures work on Windows** (NFR-REL-01). Every run there failed at its start with `OSError: [Errno 9]
+  Bad file descriptor`, before the first request: Windows flushes only a file that is open for writing to the
+  disk, and Maruvan opened it for reading.
 
 ## [0.5.0] - 2026-12-29
 
@@ -1062,7 +1069,8 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/maruvan/maruvan/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/maruvan/maruvan/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/maruvan/maruvan/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/maruvan/maruvan/compare/v0.3.0...v0.4.0

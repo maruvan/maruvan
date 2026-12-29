@@ -8,11 +8,11 @@ line and AI agents first, the graphical interface later, one finished subject pe
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-29, release `0.5.0`.
+Last updated: 2026-12-29, release `0.5.1`.
 
 ## Built so far
 
-Release 0.5.0 (2026-12-29, see the [changelog](../CHANGELOG.md)). What it added is under
+Release 0.5.1 (2026-12-29, see the [changelog](../CHANGELOG.md)). What 0.5 added is under
 [0.5](#05--monitoring), what 0.4 added under [0.4](#04--viewers-and-search), what 0.3 added under
 [0.3](#03--an-interface-to-save-and-view), what 0.2 added under
 [0.2](#02--agents-and-the-archive); this is what the 0.1 releases brought:
@@ -234,7 +234,7 @@ Released as 0.4.0 on 2026-12-25; 0.4.1 of the same day has only fixes.
 
 ## 0.5 — monitoring
 
-Released as 0.5.0 on 2026-12-29.
+Released as 0.5.0 on 2026-12-29; 0.5.1 of the same day has only a fix.
 
 - **Schedules**: a project runs by itself while `maruvan worker` or `maruvan serve` runs. See
   [Run on a schedule](guides/automation-and-agents.md#run-on-a-schedule).
