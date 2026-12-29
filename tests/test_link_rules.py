@@ -4,9 +4,12 @@ the rules that find links have changed since it started."""
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +109,22 @@ def interrupted(
             run(path, storage)
     [partial] = storage.glob("collections/*/projects/*/captures/*.partial")
     return path, storage, partial
+
+
+def test_fr_crw_14_the_version_is_the_last_one_that_is_described() -> None:
+    """Rules that are described without a new number would leave the captures of the rules
+    before without their links, and nothing would tell it."""
+    body = ast.parse(Path(web_site_http.__file__).read_text(encoding="utf-8")).body
+    [described] = [
+        text.value.value
+        for rules, text in pairwise(body)
+        if isinstance(rules, ast.Assign)
+        and ast.unparse(rules.targets[0]) == "LINK_RULES"
+        and isinstance(text, ast.Expr)
+        and isinstance(text.value, ast.Constant)
+    ]
+    versions = [int(number) for number in re.findall(r"^(\d+): ", str(described), re.MULTILINE)]
+    assert versions == list(range(2, LINK_RULES + 1))
 
 
 def test_fr_crw_14_code_that_names_a_file() -> None:

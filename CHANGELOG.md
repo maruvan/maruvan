@@ -31,6 +31,9 @@ with one version.
   a project; an interrupted capture reads the sitemaps again when it is resumed.
 - A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
   many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
+- **Captures work on Windows** (NFR-REL-01). Every run there failed at its start with `OSError: [Errno 9]
+  Bad file descriptor`, before the first request: Windows flushes only a file that is open for writing to the
+  disk, and Maruvan opened it for reading.
 - **Rules with wildcards in `robots.txt` are followed** (FR-NET-06, ADR-0006). `web.site.http`,
   `web.page.browser` and `telegram.channel.preview` took `*` and `$` for letters of a path, so
   `Disallow: /*/tree/` closed nothing. Now the rules are read as RFC 9309 says: the longest rule that
@@ -44,6 +47,10 @@ with one version.
   (FR-PRJ-06). The title of a draft is now cut at a word.
 - The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,
   `exclude`). Before, one section of a site was estimated as all of it.
+- The rules that find links have the number 4 (`web.site.http`, FR-CRW-14), as they should have had in 0.5.0. A
+  crawl that a development version between 0.4.1 and 0.5.0 began and that was interrupted could miss links.
+  An interrupted capture of 0.5.0 misses nothing, but when it is resumed, its saved pages are read once
+  more. Nothing is downloaded again for that.
 
 ## [0.5.0] - 2026-12-29
 
