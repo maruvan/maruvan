@@ -215,6 +215,10 @@ starts, it pauses: a `wait` event, the job state `waiting`, and a check every 30
 Once there is space again, the capture goes on by itself. To stop instead, press Ctrl+C;
 the same command continues a resumable capture later.
 
+When a file of the capture cannot be written all the same, because of a quota for example, the
+capture stops with exit code 1 and names the file and the reason. A resumable one keeps what it has,
+and the same command continues it.
+
 `MARUVAN_MIN_FREE_SPACE` sets another reserve, such as `2GB` for a small disk; `0` turns
 the check off. See [Storage and environment](../reference/storage-and-environment.md).
 

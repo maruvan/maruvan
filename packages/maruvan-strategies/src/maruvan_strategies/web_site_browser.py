@@ -58,6 +58,7 @@ from maruvan_core.plugin_api import (
 )
 from maruvan_core.routes import at_route, route_of
 from maruvan_core.warc import mask_url
+from maruvan_core.writing import Writes
 
 from . import browser as browsers
 from .browser_page import (
@@ -426,7 +427,13 @@ class Visit:
     """
 
     def __init__(
-        self, url: str, folder: Path, known: Callable[[str], bool], events: Any, limit: int
+        self,
+        url: str,
+        folder: Path,
+        known: Callable[[str], bool],
+        events: Any,
+        limit: int,
+        writes: Writes,
     ) -> None:
         self.url = url
         self.address = url
@@ -436,6 +443,7 @@ class Visit:
         """Whether the capture has an answer with this key."""
         self.events = events
         self.limit = limit
+        self.writes = writes
         self.got: list[Got] = []
         self.later: dict[str, str] = {}
         """What the browser could not give whole, to be fetched over HTTP."""
@@ -496,9 +504,10 @@ class Visit:
         )
 
     def _spool(self, body: bytes) -> Path:
-        fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.folder)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(body)
+        with self.writes.to(self.folder):
+            fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.folder)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(body)
         return Path(name)
 
     def skip(self, url: str, reason: str) -> None:
@@ -604,7 +613,7 @@ class Window:
 class BrowserCrawl(Crawl):
     """The crawl of ``web.site.http`` that opens the pages in a browser."""
 
-    fatal: ClassVar[tuple[type[MaruvanError], ...]] = (BrowserLost,)
+    fatal: ClassVar[tuple[type[Exception], ...]] = (*Crawl.fatal, BrowserLost)
     opts: WebSiteBrowserOptions
 
     def __init__(
@@ -777,9 +786,12 @@ class BrowserCrawl(Crawl):
                 self.frontier.has_answer,
                 self.ctx.events,
                 int(self.opts.max_file_bytes),
+                self.ctx.http.writes,
             )
             try:
                 await self._open(window, visit, brief)
+                if self.ctx.write_failure is not None:
+                    raise self.ctx.write_failure  # what the page loaded may be missing
             except PageCrashed as exc:
                 self._crashes += 1
                 if self._crashes >= MAX_CRASHES:

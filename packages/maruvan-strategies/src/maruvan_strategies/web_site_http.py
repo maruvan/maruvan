@@ -78,6 +78,7 @@ from maruvan_core.warc import mask_url
 from maruvan_core.warcread import Saved, saved_at, saved_responses
 from maruvan_core.web import WebIndex, index_entry, page_entry
 from maruvan_core.webchain import earlier_line
+from maruvan_core.writing import WriteFailed
 
 from . import seeds as seed_lists
 from . import site_absent as absent
@@ -1393,8 +1394,9 @@ class Stats:
 
 
 class Crawl:
-    fatal: ClassVar[tuple[type[MaruvanError], ...]] = ()
-    """Errors of an address that end the crawl instead: without a browser no page opens."""
+    fatal: ClassVar[tuple[type[Exception], ...]] = (WriteFailed,)
+    """Errors of an address that end the crawl instead: no other page can be saved either. The
+    address stays in the queue for the run that continues."""
 
     def __init__(
         self,
@@ -1802,6 +1804,8 @@ class Crawl:
             rules = self._read_robots(origin, status, body)
             if not self.dry_run:
                 self._robots_answered(origin, status)
+        except self.fatal:
+            raise
         except Exception:
             rules = None
         self._robots[origin] = rules
@@ -2105,6 +2109,8 @@ class Crawl:
             raise ValueError("redirects without an end")
         except ValueError:
             raise
+        except self.fatal:
+            raise
         except Exception as exc:
             raise ValueError(f"{type(exc).__name__}: {exc}") from exc
 
@@ -2176,6 +2182,8 @@ class Crawl:
             except InternalAddress as exc:
                 self.ctx.events.warning(f"{mask_url(url)}: {exc}; not saved")
                 return None
+            except self.fatal:
+                raise
             except Exception as exc:
                 self.stats.errors += 1
                 self._host_failed(host, url, error_class(exc), exc)
@@ -2315,6 +2323,8 @@ class Crawl:
                 captured = await self.ctx.http.capture(
                     url, max_bytes=int(self.opts.max_file_bytes), retries=AUX_RETRIES
                 )
+            except self.fatal:
+                raise
             except Exception:
                 return 0
         captured.body_path.unlink(missing_ok=True)
@@ -3476,7 +3486,8 @@ class Crawl:
             self._broken(frontier, item, exc)
 
     def _broken(self, frontier: Frontier, item: Item, exc: Exception) -> None:
-        """A page the parser or the recorder cannot handle: note it and go on."""
+        """A page the parser or the recorder cannot handle: note it and go on. A file that cannot
+        be written is not one: it is :attr:`fatal`."""
         self.stats.errors += 1
         frontier.done(item.url, "failed", "error")
         self.ctx.events.warning(f"{mask_url(item.url)}: {describe_error(exc)}")
