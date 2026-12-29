@@ -169,6 +169,7 @@
   "About ten times slower than an HTTP crawl: a page takes several seconds": "Մոտ տասն անգամ ավելի դանդաղ է, քան HTTP շրջանցումը. մեկ էջը տևում է մի քանի վայրկյան",
   "A site without JavaScript is saved equally well over HTTP, and faster": "Առանց JavaScript-ի կայքը HTTP-ով պահվում է նույնքան լավ և ավելի արագ",
   "JavaScript builds the pages of this site: a crawl over HTTP saves them almost without text and links": "Այս կայքի էջերը ստեղծում է JavaScript-ը. HTTP շրջանցումը դրանք կպահի գրեթե առանց տեքստի և հղումների",
+  "The address of this page is after the #, and only a browser can open it: a crawl over HTTP saves the page at the address without that part instead": "Այս էջի հասցեն #-ից հետո է, և այն կարող է բացել միայն դիտարկիչը. HTTP շրջանցումը դրա փոխարեն կպահի էջն առանց այդ մասի հասցեով",
   "Website copy (HTTP crawl)": "Կայքի պատճեն (HTTP շրջանցում)",
   "Crawl a website without JavaScript into WARC with a WACZ layout": "Շրջանցում է կայքն առանց JavaScript-ի և պահում WARC-ում՝ WACZ կառուցվածքով",
   "The site looks like the original and opens in a web archive viewer": "Կայքը նման է բնօրինակին և բացվում է վեբ արխիվների դիտարկիչում",

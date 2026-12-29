@@ -109,6 +109,7 @@ CANDIDATES = {
         scope="page",
         attributes={"rendering": "javascript"},
     ),
+    "route page": candidate("web.page", "https://example.org/#/a", scope="page"),
     "wordpress": candidate("website.wordpress", estimate=WORDPRESS),
     "mediawiki": candidate(
         "website.mediawiki",

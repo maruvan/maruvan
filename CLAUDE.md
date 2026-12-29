@@ -490,7 +490,10 @@ temporary files and go into WARC, index and frontier in one transaction, with th
 `warc.py`); the table `loaded` of the frontier has what is stored already. Its redirects are judged by the
 rules of the project, one document after the other. What is not HTML, large files and what a page names
 without loading it come over HTTP, with the cookies of the browser (`HttpSession.follow_browser`). An address
-after the `#` (`route_of`, `parse_html(routes=True)`) is a page. Requests are intercepted (`context.route`) only
+after the `#` (`parse_html(routes=True)`) is a page. `route_of` of `maruvan_core/routes.py` is the only rule for
+that: `normalize_url` keeps a route, detectors get the link without it (`ProbeContext.route`), `web.page.browser`
+opens it, `_check_route` of `project.py` warns when a strategy without a browser should, and no request, record or
+index has it. Tests in `tests/test_routes.py`. Requests are intercepted (`context.route`) only
 for `robots_policy: all`, because that turns the cache of the browser off. `_open` waits for the page and for
 its crash at once. The normalizer (`WebSiteBrowserNormalizer`) takes the texts from
 `raw/browser/pages.jsonl`. Tests in `tests/test_web_site_browser.py` use `tests/app_site.py`.

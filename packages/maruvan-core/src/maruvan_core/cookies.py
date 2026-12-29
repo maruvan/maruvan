@@ -23,6 +23,7 @@ from urllib.parse import unquote, urlsplit
 
 from .errors import UsageError
 from .hosts import ascii_host, host_allowed
+from .routes import route_of
 
 HEADER = "# Netscape HTTP Cookie File"
 HTTP_ONLY = "#HttpOnly_"
@@ -230,9 +231,7 @@ def ends_session(url: str) -> bool:
     ``?task=user.logout``, ``/#/logout``. ``/articles/how-to-log-out`` is an article.
     """
     parts = urlsplit(url)
-    # some sites built with JavaScript keep the address of a page after the #
-    route = parts.fragment if parts.fragment.startswith(("/", "!")) else ""
-    route = route.lstrip("/!").replace("?", "/")
+    route = route_of(url).lstrip("/!").replace("?", "/")
     words = re.split(r"[/&;=]", unquote(f"{parts.path}/{parts.query}/{route}"))
     return any(_ENDS_SESSION.fullmatch(word.strip()) for word in words)
 

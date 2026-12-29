@@ -44,6 +44,7 @@ from maruvan_core.plugin_api import (
     RunOutput,
     Text,
 )
+from maruvan_core.routes import at_route, route_of
 from maruvan_core.warc import mask_url
 from maruvan_core.web import WebIndex, index_entry
 
@@ -344,6 +345,9 @@ class PageResult:
     notes: list[str] = field(default_factory=list)
     files: dict[str, str] = field(default_factory=dict)
     """Artifacts of the page by kind: screenshot, thumbnail, pdf, dom (paths under data/)."""
+    record: dict[str, str] | None = None
+    """The record of the document. Pages such as ``/#/a`` and ``/#/b`` have the same address
+    there, so each keeps its own."""
 
 
 @dataclass
@@ -365,7 +369,10 @@ class BrowserCapture:
         self.limiter = HostLimiter(
             float(network.get("per_host_rps") or 2.0), 1, pacer=self.ctx.pacer
         )
-        pages = [urldefrag(url.strip())[0] for url in (candidate.canonical_url, *opts.urls)]
+        # an anchor is a place on a page, a route such as #/about a page of its own (ADR-0056)
+        pages = [
+            at_route(url.strip(), route_of(url)) for url in (candidate.canonical_url, *opts.urls)
+        ]
         self.pages: list[str] = list(dict.fromkeys(pages))
         self.robots = Robots(self)
         self.entries: list[tuple[str, str, dict[str, str]]] = []
@@ -718,7 +725,7 @@ class BrowserCapture:
                 result.notes.append("wait_timeout")  # go on with what has loaded
             if not await self.traffic.quiet(max(0.0, deadline - time.monotonic())):
                 result.notes.append("wait_timeout")
-            result.final_url = response.url
+            result.final_url = at_route(response.url, route_of(url))
             result.status = response.status
             result.mime = mime_of(clean(await response.headers_array()))
             if refusal := blocked(response.status, await response.all_headers()):
@@ -757,6 +764,8 @@ class BrowserCapture:
             await page.close()
             await self.drain(1.0)
         await self.fetch_media()
+        if result.final_url is not None:
+            result.record = self.recorded.get(urldefrag(result.final_url)[0])
         self._write_page_resources(result)
         self.ctx.events.emit(
             "log",
@@ -828,7 +837,6 @@ class BrowserCapture:
         recorder = self.ctx.recorder
         assert recorder is not None
         package = self.ctx.require_package()
-        main = self.recorded.get(result.final_url or "")
         for kind, prefix, mime in (
             ("screenshot", "urn:maruvan:screenshot:", "image/png"),
             ("dom", "urn:maruvan:dom:", "text/html"),
@@ -841,7 +849,7 @@ class BrowserCapture:
                 uri,
                 mime,
                 package.path(relpath).read_bytes(),
-                concurrent_to=(main or {}).get("response") or None,
+                concurrent_to=(result.record or {}).get("response") or None,
             )
             self.entries.append(
                 index_entry(
@@ -871,23 +879,20 @@ class BrowserCapture:
             raise MaruvanError(f"no page could be loaded: {reasons}")
         index = WebIndex(package.data / "web")
         index.entries = self.entries
-        records: dict[int, dict[str, str]] = {}
         for result in saved:
             assert result.final_url is not None
-            ids = self.recorded.get(result.final_url)
-            if ids is None:
+            if result.record is None:
                 self.ctx.events.warning(
                     f"{mask_url(result.final_url)}: the page itself was not recorded"
                 )
                 continue
             index.add_page(
                 url=mask_url(result.final_url),
-                warc_date=ids["date"],
+                warc_date=result.record["date"],
                 title=result.title,
                 status=result.status or 0,
             )
-            records[result.n] = ids
-        rows = [_page_row(result, records.get(result.n)) for result in results]
+        rows = [_page_row(result) for result in results]
         with package.path(PAGES).open("w", encoding="utf-8") as fh:
             fh.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
         package.register(PAGES, "raw", "application/jsonl")
@@ -974,9 +979,10 @@ FILE_FIELDS = {
 """Fields of ``extra`` with the files of a page, by their kind."""
 
 
-def _page_row(result: PageResult, record: dict[str, str] | None) -> dict[str, Any]:
+def _page_row(result: PageResult) -> dict[str, Any]:
     """A line of ``raw/browser/pages.jsonl``. The text of a page as it was on the screen is
     nowhere else in the package: WARC has what the scripts made it from."""
+    record = result.record if result.error is None else None
     return {
         "n": result.n,
         "url": mask_url(result.url),

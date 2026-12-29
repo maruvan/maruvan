@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
@@ -282,6 +282,8 @@ def _section_at(detection: dict[str, Any]) -> list[dict[str, Any]]:
         page["canonical_url"] if page else detection.get("final_url") or detection["normalized_url"]
     )
     language = detection.get("language") or locale_language()
+    # a section is a part of the path: a route names one page and nothing under it
+    address = urldefrag(address)[0]
     return [section_candidate(address, around.get("title"), language, _rendering(around))]
 
 
@@ -359,7 +361,7 @@ def default_name(candidate: dict[str, Any], title: str | None) -> str:
             return slug
     parts = urlsplit(candidate["canonical_url"])
     host = (parts.hostname or "resource").removeprefix("www.")
-    tail = [p for p in parts.path.split("/") if p][-1:] or []
+    tail = [p for p in f"{parts.path}/{parts.fragment}".split("/") if p][-1:] or []
     return slugify(" ".join([host, *tail])) or "project"
 
 
