@@ -15,7 +15,15 @@ import ssl
 import tempfile
 import time
 import urllib.request
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field
 from http.cookiejar import CookieJar, DefaultCookiePolicy, LWPCookieJar
 from pathlib import Path
@@ -27,7 +35,7 @@ import httpcore
 import httpx
 
 from .addresses import is_internal
-from .cookies import LoginCookieJar
+from .cookies import LoginCookieJar, StoredCookie
 from .credentials import ClientCertificate, CookieLogin
 from .diskspace import DiskGuard
 from .encoding import decode, header_charset, html_encoding
@@ -44,6 +52,7 @@ from .errors import (
 from .events import Emitter
 from .hosts import ascii_host, host_allowed
 from .warc import MASKED_HEADERS, WarcRecorder, mask_headers, mask_url, response_header_fields
+from .writing import Writes
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -192,6 +201,8 @@ class HttpSession:
         """A 429 or 503 that asks to wait longer is returned instead of retried: detection
         cannot wait, and does not ask again before the time either (FR-DET-17)."""
         self.temp_dir = temp_dir
+        self.writes = Writes()
+        """The answers of :meth:`capture`, which go to the disk before they are recorded."""
         self.requests = 0
         self.answered = False
         """An answer to save came whole: a later failure leaves something to continue."""
@@ -303,6 +314,16 @@ class HttpSession:
         request.headers.encoding = "utf-8"
         self.cookies.set_cookie_header(request)
         return request
+
+    def follow_browser(self, hosts: Sequence[str] | None, cookies: Iterable[StoredCookie]) -> None:
+        """Send the cookies that a browser has now, so that a file of the site comes as it would
+        in the browser. With ``hosts`` they are a login: only these hosts get them, and
+        :meth:`save_cookies` leaves them out (FR-AUTH-12)."""
+        if hosts is not None:
+            self._jar.follow_browser(hosts, cookies)
+            return
+        for cookie in cookies:
+            self._jar.set_cookie(cookie.cookie())
 
     def save_cookies(self, path: Path) -> None:
         jar = LWPCookieJar(str(path))
@@ -452,7 +473,12 @@ class HttpSession:
         the body breaks off."""
         sha256 = hashlib.sha256()
         sha1 = hashlib.sha1()
-        fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.temp_dir)
+        try:
+            with self.writes.to(self.temp_dir or Path(tempfile.gettempdir())):
+                fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=self.temp_dir)
+        except BaseException:
+            await response.aclose()
+            raise
         captured = Captured(
             url=str(request.url),
             status=response.status_code,
@@ -473,7 +499,8 @@ class HttpSession:
             limit = stream_limit if stream_limit is not None and captured.is_stream else None
             limit = limit if limit is not None else self.response_timeout
             deadline = time.monotonic() + limit if limit is not None else None
-            with open(fd, "wb") as out:
+            # no buffer: every failure of the disk shows at the chunk, not when it is closed
+            with open(fd, "wb", buffering=0) as out:
                 if captured.rejected is None:
                     async for chunk in response.aiter_raw(CHUNK):
                         if max_bytes is not None and captured.size + len(chunk) > max_bytes:
@@ -482,7 +509,8 @@ class HttpSession:
                         captured.size += len(chunk)
                         sha256.update(chunk)
                         sha1.update(chunk)
-                        out.write(chunk)
+                        with self.writes.to(captured.body_path):
+                            _write_all(out, chunk)
                         if captured.truncated is None and deadline and time.monotonic() > deadline:
                             captured.truncated = "time"
                         if captured.truncated:
@@ -809,6 +837,13 @@ class HttpSession:
             payload_length=len(body),
             ip_address=self._server_ip(request, response),
         )
+
+
+def _write_all(out: io.FileIO, data: bytes) -> None:
+    """Write ``data`` without a buffer: the system may take only a part of it at a time."""
+    view = memoryview(data)
+    while view:
+        view = view[out.write(view) :]
 
 
 def _redirects(response: httpx.Response) -> bool:

@@ -81,6 +81,26 @@ A disk formatted as ExFAT or FAT keeps no file permissions, so the files of its 
 not read-only. macOS puts a file `._NAME` beside each file there; Maruvan leaves these out of
 packages and exports, and `maruvan verify` does not count them.
 
+### Long paths on Windows
+
+Windows opens a file only when its path has up to 259 characters, unless long paths are turned
+on. The WARC files of a website have the longest paths that Maruvan makes by itself: the folder
+of the storage, the name of the project and 180 characters more. So the first two may have 79
+characters together.
+
+When the path is too long, the capture stops before its first request with exit code 1, and the
+message says how long the path is (since 0.6; before, the capture of a website was empty and
+`complete`). Do one of these:
+
+- choose a storage with a short path, such as `D:\maruvan`: `maruvan storage move DIR`, or
+  `--storage DIR` for one run;
+- turn on long paths: the group policy *Enable Win32 long paths*, or the value
+  `LongPathsEnabled` = `1` in the registry key
+  `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem`
+  ([Microsoft](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation),
+  Windows 10 version 1607 and later). Then restart the computer. Maruvan has no setting of its
+  own for this. Other programs may still not open such files.
+
 ## Layout
 
 ```text

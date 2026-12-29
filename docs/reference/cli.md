@@ -121,7 +121,7 @@ only old versions of it; the flag does not help there either.
 
 ```bash
 maruvan detect old.example.org --no-tls-verify
-maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml
+maruvan project new old.example.org --no-tls-verify --policy recommended -o old-site/project.yaml
 ```
 
 ### Through a proxy
@@ -138,7 +138,7 @@ way. A proxy URL with a password is not written into the file: the project gets
 
 ```bash
 maruvan detect example.org --proxy socks5://127.0.0.1:1080
-maruvan project new example.org --proxy socks5://127.0.0.1:1080 -o example/project.yaml
+maruvan project new example.org --proxy socks5://127.0.0.1:1080 --policy recommended -o example/project.yaml
 ```
 
 Without `--proxy`, detection uses the standard proxy variables (`HTTPS_PROXY` and others),
@@ -157,7 +157,8 @@ overrides, bind address and per-host rate.
 | HTML | `.html`, `.htm`, or a file starting with the bookmarks header | Browser bookmarks: every `http`, `https` and `ftp` link; the link text is the title |
 
 A link that appears twice is kept once; links that differ only in tracking parameters such
-as `utm_source` count as the same link.
+as `utm_source`, or in an anchor such as `#team`, count as the same link. `/#/about` and `/#/news` are two
+pages, so they are two links.
 
 ## maruvan project new
 
@@ -165,7 +166,7 @@ Create a project file from a link: detect the resource, choose a strategy and dr
 `project.yaml`.
 
 ```bash
-maruvan project new https://example.org/ --name example-org -o project.yaml
+maruvan project new https://example.org/ --policy recommended --name example-org -o project.yaml
 maruvan project new --from-file links.csv --policy recommended -o projects/
 ```
 
@@ -189,7 +190,8 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `--json` | Print the path, the text, the strategy, the chosen candidate and problems |
 
 When several strategies apply and neither `--strategy` nor `--policy` is given, the command
-asks in a terminal, as below. Elsewhere it lists them and exits with code 2. An existing
+asks in a terminal, as below. Elsewhere it lists them and exits with code 2. Since 0.6 this is so for
+every website, because it can be crawled over HTTP or in a browser: give a script one of the two flags. An existing
 output file without `--force` is exit code 6.
 
 ### Choosing in the terminal
@@ -224,7 +226,8 @@ Choose a strategy, 1-2 or q to choose none [1]:
 The command never asks with `--json`, `--strategy` or `--policy recommended|warc-only`,
 or without a terminal: scripts and agents get exit code 2 and the list, as before
 (FR-CLI-02). `maruvan run` of a project without `strategy.id` does not ask either: pass
-`--policy`, or set `strategy.id` in the project.
+`--policy`, or set `strategy.id` in the project. A project that was saved before goes on with the
+strategy of its last run, as long as its `target` is the same.
 
 ### Projects from a list of links
 

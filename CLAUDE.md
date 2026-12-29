@@ -220,7 +220,7 @@ not build one of a later release, and do not start GUI work, unless asked.
   `locales/<language>.json` by the English text, a text with a value as a template. A changed or new
   text goes into all three catalogs (`tests/test_languages.py`); `describe` stays in en and ru.
 - `packages/maruvan-strategies/` — built-in strategies, registered via the `maruvan.strategies`
-  entry point group: `file.http`, `web.site.http`, `web.page.browser`, wiki strategies
+  entry point group: `file.http`, `web.site.http`, `web.site.browser`, `web.page.browser`, wiki strategies
   `wiki.*` on the shared framework in `wiki/` (ADR-0019), `storage.ftp` in `ftp/` (anonymous
   FTP on `ftplib`; tests use `tests/ftp_server.py`), `storage.s3.public` in `s3/` (public
   bucket listing without a signature; tests use `tests/s3_server.py`),
@@ -379,6 +379,12 @@ Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, inte
 Free disk space (`diskspace.py`, FR-JOB-09): `DiskGuard` pauses a capture below a reserve of
 max(5 GB, 5%) (`MARUVAN_MIN_FREE_SPACE`, `0` in tests); `HttpSession`, tools and
 `ctx.disk_guard` wait on it, and the dry run warns when the estimate does not fit.
+A file that cannot be written (`writing.py`, NFR-REL-01): `Writes` of the recorder and of `HttpSession`
+turns the first `OSError` into a `WriteFailed`, which is neither a `MaruvanError` nor an `OSError`, and
+refuses every write after it. `start_warc` tries the file out before the first request, because
+only the system knows how long a path may be. `_while_there` of the runner looks at `ctx.write_failure`
+while a strategy runs and when it ends, so none can hide it; one with an `except Exception` lets it
+pass (`Crawl.fatal`), or a resumed capture misses the page. Tests in `tests/test_write_failure.py`.
 Progress (`events.ProgressKeeper`, FR-STR-17): the runner repeats the last progress of a
 strategy every 2 s while it is quiet (`data.repeat`), not during a `wait` or `waiting`.
 Limits (`limits.py`, FR-JOB-16): the runner maps `limits` onto the strategy's own options
@@ -430,11 +436,16 @@ capture reads its saved page.
 `seeds.target` of the frontier has where a start URL leads, `end_of` the last address; a dry run asks with
 `follow_start`.
 `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);
-those beyond go into the table `offsite` as `sitemap_limit`, never into a list; `parse_sitemap` raises
+those beyond go into the table `offsite` as `sitemap_limit`, never into a list. Only pages that `scope`,
+`include` and `exclude` keep count for `max_pages` (`_kept_pages`, `_judge_listed`); the first `OTHERS_LISTED` others go
+into `offsite`, the rest are counted in the mark `OTHERS`, which `Frontier.skipped` adds. `sitemaps_ended` is the
+limit that ended the reading, and `_sitemaps_due` says when a resumed capture reads them again. All of these are of one
+reading: `sitemap_urls` sets them back, because the scope may grow and the sitemaps are read twice. `parse_sitemap` raises
 `ValueError` for what is not a sitemap, and `sitemap_warnings` names those that were not read. Tests in
 `tests/test_sitemaps.py`. `robots.py` (FR-NET-06) reads robots.txt by RFC 9309 for `web.site.http`,
-`web.page.browser` and `telegram.channel.preview`; never use `urllib.robotparser`, which knows no
-wildcards in Python 3.12. Tests in `tests/test_robots.py`. A resume
+`web.site.browser`, `web.page.browser` and `telegram.channel.preview`; never use `urllib.robotparser`, which knows no
+wildcards in Python 3.12. The preview asks for it in every run, and a feed that is closed in a resumed run
+ends the capture as partial: a `UsageError` there would delete what is saved. Tests in `tests/test_robots.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
 captures of the version before `.abandoned`. The exception is `adjustable_options` of a
 strategy (FR-JOB-17, `plugin_api.adjustable_options_of`): options it reads again in every
@@ -480,6 +491,25 @@ built-in strategy and who is recommended: add a new strategy to its `CANDIDATES`
 Browser recording (`web_page_browser.py`, ADR-0017): Playwright `response` events are written
 to WARC as they arrive; bodies come decoded, so `Content-Encoding` is dropped; ranges and large
 bodies are fetched again over HTTP. Browser tests skip themselves when no browser is available.
+Browser crawl (`web_site_browser.py`, `web.site.browser`, ADR-0056): `BrowserCrawl` is `Crawl` of
+`web_site_http.py` with another way to get a page, so a rule of the crawl is changed there, once for both.
+`browser_page.py` has what it shares with `web.page.browser` (`Session` starts the browser, `Traffic` collects
+the answers of a tab, `behave` scrolls). A `Visit` is one tab for one address: its answers wait in
+temporary files and go into WARC, index and frontier in one transaction, with the date they came (`date` of
+`warc.py`); the table `loaded` of the frontier has what is stored already. Its redirects are judged by the
+rules of the project, one document after the other. What is not HTML, large files and what a page names
+without loading it come over HTTP, with the cookies of the browser (`HttpSession.follow_browser`). An address
+after the `#` (`parse_html(routes=True)`) is a page. `route_of` of `maruvan_core/routes.py` is the only rule for
+that: `normalize_url` keeps a route, detectors get the link without it (`ProbeContext.route`), `web.page.browser`
+opens it, `_check_route` of `project.py` warns when a strategy without a browser should, and no request, record or
+index has it. Tests in `tests/test_routes.py`. Requests are intercepted (`context.route`) only
+for `robots_policy: all`, because that turns the cache of the browser off. `_open` waits for the page and for
+its crash at once. The normalizer (`WebSiteBrowserNormalizer`) takes the texts from
+`raw/browser/pages.jsonl`. Tests in `tests/test_web_site_browser.py` use `tests/app_site.py`.
+FR-DET-13: `PageInfo.javascript` of `detectors.py` says why a page looks empty without scripts, the candidate
+gets `attributes.rendering`, and `needs_browser` of `web_site_http.py` reads it in `assess`. Every website has two
+strategies, so a choice is needed; `_kept_strategy` of the runner lets a project file without `strategy.id` go
+on with the strategy of its stored copy.
 Credentials (`credentials.py`, ADR-0018): projects list references `kind:name` in `credentials`;
 `ctx.credentials` resolves only listed ones, and a listed one makes the capture mask cookies
 (ADR-0016). Browser profiles (`browser_profile:NAME`) are 0700 folders under the user data dir
@@ -504,7 +534,7 @@ Cookies of a login (`cookies:NAME`, FR-AUTH-12, ADR-0035): `maruvan auth add coo
 cookies.txt --host HOST` copies those of the named sites into a 0700 folder. `cookies.py` has the
 parser and `LoginCookieJar`, the jar of every `HttpSession`: a login has a jar of its own that
 only its sites get and fill, never saved with a capture. Requests are built with
-`HttpSession._build_request`, never with the httpx client directly. `web.site.http` skips links
+`HttpSession._build_request`, never with the httpx client directly. `web.site.http` and `web.site.browser` skip links
 that log out (`ends_session`, reason `logout`) when `http.has_login(url)`; a strategy declares
 `credentials:cookies` only if all its requests go through `ctx.http`. Host rules are in
 `hosts.py`. Tests in `tests/test_cookies_login.py`.
@@ -532,7 +562,15 @@ puts them back and ends the run. Tests in `tests/test_broken_answers.py` with
 `Content-Encoding` (`httpx.DecodingError`) is a `MaruvanError` at once: the server would send the same
 again. What goes into WARC is read with `aiter_raw`, never decoded. `storage.ftp` makes the same two
 errors with `connect_failure`, for every connection that fails for good; `fault` of
-`tests/ftp_server.py` makes a server mute or hang up at a command.
+`tests/ftp_server.py` makes a server mute or hang up at a command. So does `telegram.channel.mtproto`
+(`connect_failure` of `telethon_client.py`): `_mapped` keeps what Telegram answers (`TelegramError`,
+`MediaUnavailable`) apart from a connection that is gone, and a 5xx is a `ServerFailure`, which leaves out one file or
+thread (`_lose`, `put_back`). `_until_lost` ends a request with its connection, because Telethon never answers
+one that comes while it connects again. `nothing_saved` of a `MaruvanError` is `True` unless a
+strategy says that the error came in the middle: this one does for every error once it is `started`, so a chat
+that is gone (`ChatNotFound`) does not delete what may be its only copy, and `_same_chat` refuses to go on with
+another one that has its name. `_start` writes `cursor` last: a state without it is not started. Tests in
+`tests/test_telegram_interrupted.py` break off a run at every request and after every write.
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder

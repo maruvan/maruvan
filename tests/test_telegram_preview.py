@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import gzip
 import json
-from collections.abc import Iterator
+from collections import Counter
+from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
 import telegram_fixture as tg
+from chats_fixture import Preview
 from http_server import Handler, serve
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.plugin_api import ResourceCandidate
@@ -350,6 +353,194 @@ def test_fr_job_06_resume_after_interruption(
     assert f"/s/{tg.CHANNEL}" not in Handler.telegram_requests  # page 1 was not fetched again
     assert [m["id"] for m in messages(result.capture_dir)] == tg.IDS
     bagit.Bag(str(result.capture_dir)).validate()
+
+
+def is_interrupted(
+    capture: Callable[[], object], kind: str, turn: int, *, answered: bool = False
+) -> bool:
+    """Ctrl+C at a file of this kind, before the request or when the answer is in WARC already;
+    ``False`` when the capture has fewer files and ends."""
+    original = preview.PreviewCapture.fetch
+    files = 0
+
+    async def fetch(self: preview.PreviewCapture, url: str, what: str, *rest: Any) -> Any:
+        nonlocal files
+        files += what == kind and not url.endswith("/robots.txt")
+        stop = what == kind and files == turn
+        if stop and not answered:
+            raise KeyboardInterrupt
+        result = await original(self, url, what, *rest)
+        if stop:
+            raise KeyboardInterrupt
+        return result
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(preview.PreviewCapture, "fetch", fetch)
+        try:
+            capture()
+        except KeyboardInterrupt:
+            return True
+    return False
+
+
+def kept(capture: Path) -> dict[str, Any]:
+    """What a capture has, without the places in WARC and the ids that are new in each one."""
+    checked = gzip.decompress((capture / "data/normalized/checked.jsonl.gz").read_bytes())
+    manifest = json.loads((capture / "maruvan.json").read_text(encoding="utf-8"))
+    files = [path for path in (capture / "data/media").rglob("*") if path.is_file()]
+    rows = messages(capture)
+    for row in rows:
+        for file in row["files"]:
+            if file is not None:
+                file.pop("warc", None), file.pop("offset", None)
+    return {
+        "files": {path.relative_to(capture).as_posix(): path.read_bytes() for path in files},
+        "messages": rows,
+        "media": {e["native_id"]: e["file"] for e in entities(capture) if e["kind"] == "media"},
+        "checked": [json.loads(line) for line in checked.splitlines()],
+        "web": set(warc_uris(capture)),
+        "status": manifest["status"],
+        "coverage": manifest["coverage"],
+    }
+
+
+@pytest.mark.parametrize("answered", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize(
+    ("kind", "options"),
+    [
+        ("media", ""),
+        ("requisite", ""),
+        ("requisite", "    download_media: false\n"),
+        ("media", "    max_messages: 25\n"),
+        ("media", "    date_from: 2026-03-01\n    date_to: 2026-03-02\n"),
+    ],
+)
+def test_fr_job_06_interrupted_at_every_file(
+    tmp_path: Path, base_url: str, kind: str, options: str, answered: bool
+) -> None:
+    """A resumed capture has what one has that was not interrupted, and asks for no file twice."""
+
+    def capture(name: str) -> RunResult:
+        folder = tmp_path / name
+        folder.mkdir(exist_ok=True)
+        return run(project(folder, f"{base_url}/{tg.CHANNEL}", options), folder)
+
+    whole = capture("whole").capture_dir
+    assert whole is not None
+    turn = 1
+    while True:
+        Handler.telegram_requests.clear()
+        name = str(turn)
+        if not is_interrupted(partial(capture, name), kind, turn, answered=answered):
+            break
+        result = capture(name)
+        assert result.capture_dir is not None, result.message
+        assert kept(result.capture_dir) == kept(whole), f"interrupted at {kind} {turn}"
+        asked = Counter(url for url in Handler.telegram_requests if url.startswith("/tg"))
+        # the answer that came just before the interruption was not in the state yet
+        assert sum(asked.values()) - len(asked) == int(answered)
+        turn += 1
+    assert turn > 2
+
+
+@pytest.fixture
+def web(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Preview]:
+    source = Preview(tmp_path)
+    with source.serve(monkeypatch):
+        source.put(*range(1, 11))
+        source.photos = {3, 5, 7, 9}
+        yield source
+
+
+def photos(source: Preview) -> dict[str, bytes]:
+    folder = source.capture_dir / "data/media"
+    return {path.parent.name: path.read_bytes() for path in folder.rglob("*.jpg")}
+
+
+@pytest.mark.parametrize("turn", [1, 2, 3])
+def test_fr_job_06_a_file_of_two_messages_is_saved_once(web: Preview, turn: int) -> None:
+    web.pictures = {5: 9}
+    assert is_interrupted(web.run, "media", turn)
+    assert web.run().exit_code == 0
+    assert set(photos(web)) == {"3", "7", "9"}
+    assert web.reasons == {"5/photo": "saved_elsewhere"}
+
+
+@pytest.mark.parametrize("turn", [1, 2, 3, 4])
+def test_fr_job_06_a_photo_has_another_address_later(web: Preview, turn: int) -> None:
+    """What is saved is known by its message too, and the rest comes from the new address."""
+    web.token = "?token=1"
+    assert is_interrupted(web.run, "media", turn)
+    web.token = "?token=2"
+    assert web.run().exit_code == 0
+    assert photos(web) == {str(n): f"photo {n}".encode() for n in web.photos}
+    assert web.reasons == {}
+    log = (web.capture_dir / "data/web/logs/crawl.log.tsv").read_text(encoding="utf-8")
+    # a message names the address that its file came from
+    rows = [row for row in messages(web.capture_dir) if row["media"]]
+    asked = [line.split("\t")[5] for line in log.splitlines() if "\tmedia\t" in line]
+    assert len(asked) == len(web.photos)
+    named = {row["id"]: row["media"][0]["url"].split("=")[1] for row in rows}
+    assert named == {n: "1" if at < turn else "2" for at, n in enumerate((9, 7, 5, 3), 1)}
+
+
+@pytest.mark.parametrize("more", [3, 25])
+def test_fr_job_06_new_messages_before_a_resume(web: Preview, more: int) -> None:
+    """They take the place of the saved ones under ``max_messages``, or move them to a page that
+    is not read any more: the photos of the saved ones are saved all the same."""
+    assert is_interrupted(lambda: web.run(max_messages=6), "media", 2)
+    web.put(*range(11, 11 + more))
+    web.photos |= set(range(11, 11 + more))
+    web.run(max_messages=6)
+    assert [m["id"] for m in messages(web.capture_dir)] == [5, 6, 7, 8, 9, 10]
+    assert set(photos(web)) == {"5", "7", "9"}
+    assert "saved_elsewhere" not in web.reasons.values()
+
+
+def test_fr_job_06_a_message_deleted_before_a_resume(web: Preview) -> None:
+    assert is_interrupted(web.run, "media", 2)
+    web.drop(5)
+    assert web.run().exit_code == 0
+    assert set(photos(web)) == {"3", "5", "7", "9"} and web.reasons == {}
+
+
+def test_fr_job_06_a_message_edited_before_a_resume(web: Preview) -> None:
+    """A message without its files yet is taken as it is now; the others stay as they were."""
+    assert is_interrupted(web.run, "media", 2)
+    web.put(m9="Edited 9", m5="Edited 5")
+    assert web.run().exit_code == 0
+    texts = {m["id"]: m["text"] for m in messages(web.capture_dir)}
+    assert texts[9] == "Message 9" and texts[5] == "Edited 5"
+
+
+CLOSED = "User-agent: *\nDisallow: /s/\n"
+
+
+@pytest.mark.parametrize("turn", [1, 2, 3, 4])
+def test_fr_job_06_a_feed_closed_before_a_resume(web: Preview, turn: int) -> None:
+    """robots.txt closes the page that the run was interrupted at (FR-NET-06): the media of the
+    messages that are saved do not need it."""
+    assert is_interrupted(web.run, "media", turn)
+    web.robots = CLOSED
+    web.opened.clear()
+    assert web.run().exit_code == ExitCode.PARTIAL
+    assert web.manifest["coverage"]["stopped_by"] == "robots.txt"
+    assert set(photos(web)) == {"3", "5", "7", "9"} and web.reasons == {}
+    left = [f"/photo/{n}" for n in (9, 7, 5, 3)][turn - 1 :]
+    assert web.opened == ["/robots.txt", *left]
+
+
+@pytest.mark.parametrize("robots", [None, CLOSED], ids=["open", "closed"])
+def test_fr_job_06_interrupted_after_the_feed(web: Preview, robots: str | None) -> None:
+    """The feed was read to its end, and only the file of a deleted message is missing."""
+    assert is_interrupted(web.run, "media", 2)
+    web.drop(5)
+    assert is_interrupted(web.run, "media", 3)  # 7 and 3 are on the page, 5 is not
+    web.robots = robots
+    web.opened.clear()
+    assert web.run().exit_code == 0
+    assert set(photos(web)) == {"3", "5", "7", "9"} and web.reasons == {}
+    assert web.opened == ["/robots.txt", "/photo/5"]
 
 
 def test_dry_run_estimate(tmp_path: Path, base_url: str) -> None:

@@ -33,6 +33,11 @@ PER_PAGE = 20
 START = dt.datetime(2026, 3, 1, 8, tzinfo=dt.UTC)
 Reply = tuple[int, str]
 WIDGET = "<html><body>{}</body></html>"
+ABOUT = (
+    "<div class='tgme_channel_info'><div class='tgme_channel_info_header_title'>News</div>"
+    "<div class='tgme_channel_info_description'>What is new</div></div>"
+)
+"""What a page of the feed says of the channel."""
 
 
 def error(text: str) -> str:
@@ -103,12 +108,18 @@ class Preview(Channel):
         super().__init__(directory)
         self.options = {"page_delay": 0}
         self.robots: str | None = None
+        self.opened: list[str] = []
+        """The addresses that Maruvan asked for, with their queries."""
         self.odd: Callable[[int], Reply | None] = lambda number: None
         """Another answer to the question about a message."""
         self.broken: set[int] = set()
         """Messages whose photo cannot be downloaded."""
         self.unavailable: set[int] = set()
         """Messages with a video that the web preview does not give."""
+        self.pictures: dict[int, int] = {}
+        """The message whose photo another message shows too."""
+        self.token = ""
+        """The end of the addresses of the photos: Telegram gives a file another one later."""
 
     @contextmanager
     def serve(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
@@ -143,6 +154,7 @@ class Preview(Channel):
             thread.join()
 
     def answer(self, target: str) -> Reply:
+        self.opened.append(target)
         parts = urlsplit(target)
         path, query = parts.path, dict(parse_qsl(parts.query))
         if path == "/robots.txt":
@@ -166,14 +178,15 @@ class Preview(Channel):
         page = older[-PER_PAGE:]
         shown = [number for number in page if number not in self.unlisted]
         more = f"<a class='tme_messages_more' data-before='{page[0]}'></a>" if older != page else ""
-        return WIDGET.format(more + "".join(self.markup(number) for number in shown))
+        return WIDGET.format(ABOUT + more + "".join(self.markup(number) for number in shown))
 
     def markup(self, number: int) -> str:
         media = ""
         if number in self.photos:
             media = (
                 "<a class='tgme_widget_message_photo_wrap' "
-                f"style=\"background-image:url('/photo/{number}')\"></a>"
+                'style="background-image:'
+                f"url('/photo/{self.pictures.get(number, number)}{self.token}')\"></a>"
             )
         if number in self.unavailable:
             media += (
@@ -202,6 +215,10 @@ class Account(Channel):
         """The comments of a post, by their numbers in the discussion group."""
         self.unthreaded: set[int] = set()
         """Comments that the group has and the thread of the post does not show."""
+        self.pictured: set[int] = set()
+        """Comments with a photo."""
+        self.sizes: dict[int, int] = {}
+        """The sizes of the photos that were replaced, by the numbers of their messages."""
         self.info = ChatInfo(CHANNEL_ID, "channel", "News", NAME)
         self.group: int | None = GROUP_ID
         self.hidden: dict[int, int] = {}
@@ -246,15 +263,19 @@ class Account(Channel):
         group_id = self.group or GROUP_ID
         self.world.member = {self.info.id, group_id}
         found = {}
+
+        def photo(number: int, there: set[int]) -> MediaInfo | None:
+            size = self.sizes.get(number, 30 + number)
+            return MediaInfo("photo", True, size, "image/jpeg") if number in there else None
+
         for number, text in self.messages.items():
-            photo = MediaInfo("photo", True, size=30 + number, mime="image/jpeg")
             there = self.comments.get(number)
             found[number] = fake.message(
                 self.info.id,
                 number,
                 text,
                 date=self.date(number),
-                media=photo if number in self.photos else None,
+                media=photo(number, self.photos),
                 comments=there is not None,
                 replies=None if there is None else len(there),
             )
@@ -265,7 +286,10 @@ class Account(Channel):
         )
         threads: dict[int, list[RawMessage]] = {}
         for post, texts in self.comments.items():
-            threads[post] = [fake.message(group_id, one, text) for one, text in texts.items()]
+            threads[post] = [
+                fake.message(group_id, one, text, media=photo(one, self.pictured))
+                for one, text in texts.items()
+            ]
         group = {one.id: one for thread in threads.values() for one in thread}
         group[999] = fake.message(group_id, 999, "The newest message of the group")
         shown = {

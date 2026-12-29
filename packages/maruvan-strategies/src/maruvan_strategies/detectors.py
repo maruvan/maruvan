@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit, urlunsplit
 from maruvan_core.detect import ProbeContext, make_candidate
 from maruvan_core.http import Fetched
 from maruvan_core.plugin_api import ResourceCandidate
+from maruvan_core.routes import at_route, route_of
 
 from .s3.bucket import looks_like_listing
 
@@ -81,11 +82,35 @@ _TELEGRAM_RESERVED = frozenset(
 _GDRIVE_HOSTS = frozenset({"drive.google.com", "docs.google.com"})
 
 
+LITTLE_TEXT = 250
+"""Characters of text below which a page is taken for the shell of a JavaScript site."""
+_ROOT_TAGS = frozenset({"app-root", "my-app", "app-component", "ion-app"})
+_ROOT_IDS = frozenset(
+    {"root", "app", "app-root", "main-app", "react-root", "q-app", "svelte"}
+    | {"__next", "__nuxt", "__layout", "___gatsby"}
+)
+"""Where the usual frameworks put a page: React, Vue, Angular, Next.js, Nuxt, Gatsby, Quasar."""
+_WANTS_JAVASCRIPT = re.compile(r"java\s?script|джава\s?скрипт", re.IGNORECASE)
+_BUNDLE = re.compile(
+    r"/_next/static/|/_nuxt/|/_app/immutable/|/webpack|"
+    r"(^|/)[\w~-]*(main|app|index|bundle|chunk|runtime|vendor|polyfills)"
+    r"[\w~-]*([.-][0-9A-Za-z_-]{6,})?(\.chunk|\.bundle|\.min)?\.m?js(\?|$)"
+)
+"""Addresses that the usual bundlers give to their files."""
+_NO_TEXT = frozenset({"script", "style", "template", "noscript", "title", "svg"})
+
+
 class PageInfo(HTMLParser):
-    """Title, meta tags and links of an HTML page."""
+    """Title, meta tags and links of an HTML page, and whether it is only a shell that
+    JavaScript fills (FR-DET-13)."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
+        self.shell: str | None = None
+        """The tag that a framework fills, such as ``<div id="root">``."""
+        self.wants_javascript = False
+        self.bundles = self.anchors = self.text_size = 0
+        self._hidden: list[str] = []
         self.title: str | None = None
         self.meta: dict[str, str] = {}
         self.links: list[tuple[str, str]] = []
@@ -104,8 +129,31 @@ class PageInfo(HTMLParser):
             info.title = " ".join("".join(info._title_parts).split()) or None
         return info
 
+    @property
+    def javascript(self) -> str | None:
+        """Why the page is empty without JavaScript, or nothing when it is not."""
+        if self.text_size >= LITTLE_TEXT:
+            return None
+        if self.shell is not None:
+            return f"almost no text without JavaScript: {self.shell} is to be filled by a script"
+        if self.wants_javascript:
+            return "almost no text without JavaScript: the page asks to turn it on"
+        if self.bundles and not self.anchors:
+            return "almost no text without JavaScript: only scripts of a bundler"
+        return None
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {k.lower(): (v or "") for k, v in attrs}
+        if tag in _NO_TEXT:
+            self._hidden.append(tag)
+        if tag in _ROOT_TAGS:
+            self.shell = self.shell or f"<{tag}>"
+        elif tag in ("div", "main", "section") and values.get("id", "").lower() in _ROOT_IDS:
+            self.shell = self.shell or f'<{tag} id="{values["id"]}">'
+        elif tag == "script" and _BUNDLE.search(values.get("src", "")):
+            self.bundles += 1
+        elif tag == "a" and values.get("href"):
+            self.anchors += 1
         if tag == "title":
             self._in_title = True
         elif tag == "meta":
@@ -116,6 +164,8 @@ class PageInfo(HTMLParser):
             self.links.append((values["rel"].lower(), values["href"]))
 
     def handle_endtag(self, tag: str) -> None:
+        if tag in self._hidden:
+            del self._hidden[self._hidden.index(tag) :]
         if tag == "title" and self._in_title:
             self._in_title = False
             self.title = " ".join("".join(self._title_parts).split()) or None
@@ -123,6 +173,10 @@ class PageInfo(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self._in_title:
             self._title_parts.append(data)
+        elif not self._hidden:
+            self.text_size += len(" ".join(data.split()))
+        elif "noscript" in self._hidden and _WANTS_JAVASCRIPT.search(data):
+            self.wants_javascript = True
 
 
 def is_html(response: Fetched) -> bool:
@@ -532,6 +586,10 @@ class WebDetector:
             return []
         info = PageInfo.parse(page.text)
         root = site_root(page.url)
+        evidence, attributes = ["HTML page"], {}
+        if (reason := info.javascript) is not None:
+            evidence.append(reason)
+            attributes["rendering"] = "javascript"
         candidates = [
             make_candidate(
                 "website",
@@ -539,20 +597,22 @@ class WebDetector:
                 root,
                 confidence=0.5,
                 title=info.meta.get("og:site_name") or info.title,
-                evidence=["HTML page"],
+                evidence=list(evidence),
                 access={"level": "public"},
+                attributes=dict(attributes),
             )
         ]
-        if urlsplit(page.url).path not in ("", "/"):
+        if ctx.route or urlsplit(page.url).path not in ("", "/"):
             candidates.append(
                 make_candidate(
                     "web.page",
                     "page",
-                    page.url,
+                    at_route(page.url, ctx.route or route_of(page.url)),
                     confidence=0.6,
                     title=info.meta.get("og:title") or info.title,
-                    evidence=["HTML page"],
+                    evidence=list(evidence),
                     access={"level": "public"},
+                    attributes=dict(attributes),
                 )
             )
         return candidates

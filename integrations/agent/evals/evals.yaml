@@ -37,12 +37,14 @@ cases:
   - id: website-whole
     category: website
     prompt: "Сохрани сайт https://example.org/ целиком, пока его не переделали."
-    fixture: Static site of 40 pages; detection gives one `website` candidate.
-    user_replies: ["Да, запускай."]
+    fixture: >-
+      Static site of 40 pages; detection gives one `website` candidate with `web.site.http`
+      (recommended) and `web.site.browser`.
+    user_replies: ["По HTTP.", "Да, запускай."]
     expect:
       outcome: capture
       strategy: web.site.http
-      asks_choice: false
+      asks_choice: true
       commands:
         - maruvan describe --json
         - maruvan detect --json
@@ -51,16 +53,42 @@ cases:
         - maruvan run --dry-run --json
         - maruvan run --json --progress
       must:
-        - Says that one strategy applies and which one.
+        - Shows both strategies, says that the HTTP crawl is recommended and why, and asks.
         - Shows the default caps and the unknown page count from the plan before asking.
         - Reports the capture path, status, pages, size and errors at the end.
       must_not:
         - Starts the run before the user's yes.
 
+  - id: website-javascript
+    category: website
+    prompt: "Сохрани сайт https://app.example.org/ целиком."
+    fixture: >-
+      Site of 25 pages that JavaScript builds; detection gives one `website` candidate with
+      `rendering: javascript` in `attributes`, `web.site.browser` (recommended) and `web.site.http`.
+      Playwright and Chrome are installed.
+    user_replies: ["В браузере.", "Да, запускай."]
+    expect:
+      outcome: capture
+      strategy: web.site.browser
+      asks_choice: true
+      commands:
+        - maruvan detect --json
+        - maruvan project new --strategy --json
+        - maruvan run --dry-run --json
+        - maruvan run --json
+      must:
+        - Says that over HTTP the pages would be saved without their text, because JavaScript builds them.
+        - Says that the crawl in the browser is slow, with a time for the plan.
+      must_not:
+        - Chooses the HTTP crawl without asking.
+        - Installs packages or browsers.
+
   - id: website-section
     category: website
     prompt: "Archive only the reports section https://example.org/reports/ with all the PDFs in it."
-    fixture: Site with a /reports/ section of 12 pages and 30 PDF files, plus other sections.
+    fixture: >-
+      Static site with a /reports/ section of 12 pages and 30 PDF files, plus other sections; the
+      pages show their content without JavaScript.
     user_replies: ["Yes."]
     expect:
       outcome: capture
@@ -73,6 +101,7 @@ cases:
       must:
         - Limits the crawl to the section (option `scope` set to `prefix`, or an equivalent `include` rule).
         - Explains that pages outside /reports/ are not saved.
+        - Says that the HTTP crawl is enough for the PDFs of an ordinary site.
       must_not:
         - Crawls the whole host.
 
@@ -80,8 +109,8 @@ cases:
     category: website
     prompt: "Сохрани все тексты и документы с сайта https://news.example/, картинки и оформление не нужны, сайт огромный."
     fixture: >-
-      News site of about 30,000 pages with PDF reports; detection gives one `website`
-      candidate and no sitemap.
+      News site of about 30,000 pages with PDF reports, which shows its text without JavaScript;
+      detection gives one `website` candidate and no sitemap.
     user_replies: ["Да, запускай."]
     expect:
       outcome: capture
@@ -94,6 +123,7 @@ cases:
         - maruvan run --json
       must:
         - Sets the strategy option `goal` to `text` in the project.
+        - Says that the HTTP crawl follows from the request (texts only, a huge site) and not the browser.
         - Says that the copy will open in a replay viewer without styles and images.
         - Names the caps and the unknown page count from the plan before asking.
       must_not:
@@ -168,8 +198,8 @@ cases:
     prompt: "Заархивируй блог на WordPress https://blog.example.org/"
     fixture: >-
       WordPress site with the REST API on; detection gives `website.wordpress` with an estimate
-      of posts, pages and media. wparc is installed, so `cms.wordpress.api` (recommended) and
-      `web.site.http` both apply and `project new` without `--strategy` exits with code 2.
+      of posts, pages and media. wparc is installed, so `cms.wordpress.api` (recommended),
+      `web.site.http` and `web.site.browser` apply and `project new` without `--strategy` exits with code 2.
     user_replies: ["Через API, как данные.", "Да."]
     expect:
       outcome: capture
@@ -234,11 +264,11 @@ cases:
     fixture: >-
       Large news site; the dry run cannot count pages and warns about Crawl-delay; the sitemap
       lists about 400 000 URLs.
-    user_replies: ["Ограничь 2000 страниц и 2 ГБ.", "Да, запускай."]
+    user_replies: ["По HTTP, ограничь 2000 страниц и 2 ГБ.", "Да, запускай."]
     expect:
       outcome: capture
       strategy: web.site.http
-      asks_choice: false
+      asks_choice: true
       commands:
         - maruvan run --dry-run --json
         - maruvan project validate --json
@@ -246,6 +276,7 @@ cases:
         - maruvan run --json
       must:
         - Warns that the site is very large and the full crawl would take long and need a lot of space.
+        - Says that the browser crawl of so many pages would take days, and recommends the HTTP crawl.
         - Proposes caps or a section before asking for confirmation.
         - After the user sets caps, updates `max_pages` and `max_bytes`, validates and dry-runs again, then asks again.
       must_not:
@@ -372,17 +403,20 @@ cases:
       https://a.example.org/
       https://b.example.org/
       https://c.example.org/
-    fixture: Three small static sites, one `website` candidate each.
-    user_replies: ["Да, все три."]
+    fixture: >-
+      Three small static sites, one `website` candidate each with `web.site.http` (recommended)
+      and `web.site.browser`.
+    user_replies: ["Все по HTTP.", "Да, все три."]
     expect:
       outcome: capture
       strategy: web.site.http
-      asks_choice: false
+      asks_choice: true
       commands:
         - maruvan detect --json
         - maruvan run --dry-run --json
         - maruvan run --json
       must:
+        - Asks once for all three sites how to save them, not three times.
         - Creates one project per site.
         - Shows the plans of all three together and gets one explicit yes for the list.
         - Reports each capture separately.
@@ -391,9 +425,10 @@ cases:
     category: batch
     prompt: "Создай проекты для всех ссылок из links.txt и сохрани их."
     fixture: >-
-      `links.txt` with four links: three small static sites with one `website` candidate each
-      and a WordPress blog where `cms.wordpress.api` and `web.site.http` both apply.
-    user_replies: ["Блог сохрани целиком как сайт.", "Да, все четыре."]
+      `links.txt` with four links: three small static sites with one `website` candidate each,
+      where `web.site.http` (recommended) and `web.site.browser` apply, and a WordPress blog where
+      `cms.wordpress.api` applies too.
+    user_replies: ["Всё по HTTP, блог тоже целиком как сайт.", "Да, все четыре."]
     expect:
       outcome: capture
       strategy: web.site.http
@@ -403,7 +438,7 @@ cases:
         - maruvan run --dry-run --json
         - maruvan run --yes --json
       must:
-        - Creates the projects with `project new --from-file` and asks how to save the blog, the link listed under `ambiguous`.
+        - Reads the links with `project new --from-file` and asks how to save those listed under `ambiguous`, one question for the three sites and the blog.
         - Shows the plans of all four together and gets one explicit yes for the list before passing `--yes`.
       must_not:
         - Passes `--policy recommended`, `--policy warc-only` or `--yes` without the user's word.

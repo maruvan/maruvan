@@ -10,6 +10,7 @@ The login of the fake accepts the phone ``PHONE``, the code ``CODE`` and the 2FA
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import hashlib
 from collections.abc import AsyncIterator
@@ -210,6 +211,10 @@ class World:
         """FloodWaits to raise, in order, at the next calls of a method."""
         self.fail_download: dict[str, int] = {}
         """Raise RuntimeError after writing this many bytes of a file (an interruption)."""
+        self.errors: dict[str, list[Exception | None]] = {}
+        """What the next calls of a method raise, in order; ``None`` lets one through."""
+        self.half: set[str] = set()
+        """The methods that write a half of the file before they raise one of ``errors``."""
         self.unavailable: set[str] = set()
         self.calls: list[str] = []
         self.offsets: list[tuple[str, int]] = []
@@ -266,11 +271,22 @@ class World:
     def flood(self, method: str, *seconds: float) -> None:
         self.floods.setdefault(method, []).extend(seconds)
 
+    def fail(self, method: str, *errors: Exception | None) -> None:
+        self.errors.setdefault(method, []).extend(errors)
+
     def check(self, method: str) -> None:
         self.calls.append(method)
         pending = self.floods.get(method)
         if pending:
             raise RateLimited(pending.pop(0))
+        if method not in self.half:
+            self.raise_error(method)
+
+    def raise_error(self, method: str) -> None:
+        errors = self.errors.get(method)
+        error = errors.pop(0) if errors else None
+        if error is not None:
+            raise error
 
     def chat(self, chat_id: int) -> Chat:
         if chat_id not in self.member:
@@ -398,6 +414,7 @@ class FakeClient:
     ) -> int:
         key = f"{message.chat_id}/{message.id}"
         self.world.check("download_media")
+        await asyncio.sleep(0)  # like a request: a failure cancels the downloads next to it
         assert message.media is not None and message.media.size is not None
         if key in self.world.unavailable:
             raise port.MediaUnavailable("FILE_REFERENCE_EXPIRED twice")
@@ -409,6 +426,11 @@ class FakeClient:
             if stop is not None:
                 fh.write(data[offset:stop])
                 raise RuntimeError(f"connection lost while downloading {key}")
+            if "download_media" in self.world.half and self.world.errors.get("download_media"):
+                fh.write(data[offset : len(data) // 2])
+                fh.flush()
+                self.world.raise_error("download_media")
+                offset = max(offset, len(data) // 2)
             fh.write(data[offset:])
         if max_bytes is not None and len(data) > max_bytes:
             raise MediaTooLarge(f"{len(data)} bytes")
@@ -419,6 +441,9 @@ class FakeClient:
         photo = self.world.chat(chat.id).photo
         if photo is None:
             return False
+        if "download_chat_photo" in self.world.half:
+            dest.write_bytes(photo[: len(photo) // 2])
+            self.world.raise_error("download_chat_photo")
         dest.write_bytes(photo)
         return True
 

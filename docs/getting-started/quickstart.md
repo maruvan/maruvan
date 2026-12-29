@@ -21,7 +21,11 @@ it:
 https://example.org/  [available]
   1. website (site) — Example Domain  confidence 0.50
      strategy: web.site.http (recommended)
+     strategy: web.site.browser
 ```
+
+A website can be saved in two ways: over HTTP, which is fast, or in a browser, which runs the
+scripts of its pages ([which one to choose](../guides/websites.md#which-one-to-choose)).
 
 For a wiki, a Telegram channel, an FTP server or an S3 bucket the candidates and strategies
 are different. `maruvan detect` accepts several links at once, plain domains and
@@ -29,11 +33,13 @@ are different. `maruvan detect` accepts several links at once, plain domains and
 
 ## 2. Create a project
 
-A project describes one export. Draft it from the link:
+A project describes one export. Draft it from the link, with the recommended strategy:
 
 ```bash
-maruvan project new https://example.org/ --name example-org -o project.yaml
+maruvan project new https://example.org/ --policy recommended --name example-org -o project.yaml
 ```
+
+Without `--policy` the command shows the strategies with their pros and cons and asks.
 
 The file looks like this:
 

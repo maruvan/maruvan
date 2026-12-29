@@ -23,6 +23,7 @@ from urllib.parse import unquote, urlsplit
 
 from .errors import UsageError
 from .hosts import ascii_host, host_allowed
+from .routes import route_of
 
 HEADER = "# Netscape HTTP Cookie File"
 HTTP_ONLY = "#HttpOnly_"
@@ -180,22 +181,19 @@ class LoginCookieJar(CookieJar):
     ) -> None:
         super().__init__()
         self._https_only = https_only
-        self._logins: list[tuple[tuple[str, ...], CookieJar]] = []
-        for hosts, cookies in logins:
-            # by default the library sends a cookie of a host to its subdomains too
-            jar = CookieJar(
-                DefaultCookiePolicy(strict_ns_domain=DefaultCookiePolicy.DomainStrictNonDomain)
-            )
-            for cookie in cookies:
-                jar.set_cookie(cookie.cookie())
-            self._logins.append((tuple(hosts), jar))
+        self._logins = [_login(hosts, cookies) for hosts, cookies in logins]
+        self._browser: tuple[tuple[str, ...], CookieJar] | None = None
+
+    def follow_browser(self, hosts: Sequence[str], cookies: Iterable[StoredCookie]) -> None:
+        """Take the login that the profile of a browser has now, instead of what it had."""
+        self._browser = _login(hosts, cookies)
 
     def login_for(self, url: str) -> CookieJar | None:
         """The jar of the login that a request for ``url`` belongs to."""
         parts = urlsplit(url)
         if self._https_only and parts.scheme != "https":
             return None
-        for hosts, jar in self._logins:
+        for hosts, jar in (*self._logins, *([self._browser] if self._browser else [])):
             if host_allowed(parts.hostname or "", hosts):
                 return jar
         return None
@@ -215,15 +213,26 @@ class LoginCookieJar(CookieJar):
             jar.extract_cookies(response, request)
 
 
+def _login(
+    hosts: Sequence[str], cookies: Iterable[StoredCookie]
+) -> tuple[tuple[str, ...], CookieJar]:
+    # by default the library sends a cookie of a host to its subdomains too
+    jar = CookieJar(DefaultCookiePolicy(strict_ns_domain=DefaultCookiePolicy.DomainStrictNonDomain))
+    for cookie in cookies:
+        jar.set_cookie(cookie.cookie())
+    return tuple(hosts), jar
+
+
 def ends_session(url: str) -> bool:
     """The address looks like the link that logs out: a crawl with a login must not open it.
 
     A whole path segment or a name or value of the query must say so: ``/user/logout``,
     ``/wp-login.php?action=logout``, ``/index.php?title=Special:UserLogout``, ``?logout=yes``,
-    ``?task=user.logout``. ``/articles/how-to-log-out`` is an article.
+    ``?task=user.logout``, ``/#/logout``. ``/articles/how-to-log-out`` is an article.
     """
     parts = urlsplit(url)
-    words = re.split(r"[/&;=]", unquote(f"{parts.path}/{parts.query}"))
+    route = route_of(url).lstrip("/!").replace("?", "/")
+    words = re.split(r"[/&;=]", unquote(f"{parts.path}/{parts.query}/{route}"))
     return any(_ENDS_SESSION.fullmatch(word.strip()) for word in words)
 
 

@@ -16,7 +16,7 @@ import telegram_fake as fake
 from chats_fixture import CHANNEL_ID, CHANNELS, GROUP_ID, NAME, START, Account, Channel, Preview
 from chats_fixture import error as widget_error
 from maruvan_core import previous
-from maruvan_core.errors import StorageUnavailable
+from maruvan_core.errors import ConnectionLost, StorageUnavailable
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.history import HistoryUnavailable
 from maruvan_core.http import HttpSession
@@ -134,6 +134,52 @@ def test_fr_ver_05_a_limit_leaves_older_messages_alone(
     assert named and max(named) < 241 and named <= set(channel.messages)
     channel.run()
     assert channel.events() == {"gone": {"3", "100"}} and channel.areas == []
+
+
+@pytest.mark.parametrize(
+    ("count", "left"), [(13, 0), (13, 7), (20, 0), (21, 1), (25, 1), (100, 0), (101, 1)]
+)
+def test_fr_job_16_a_limit_that_leaves_messages_out_is_told(
+    channel: Channel, count: int, left: int
+) -> None:
+    """Also when it is reached on the last page, which has 20 messages or 100."""
+    channel.drop(*channel.messages)
+    channel.put(*range(1, count + 1))
+    limit = count - left
+    result = channel.run(max_messages=limit)
+    coverage = channel.manifest["coverage"]
+    assert coverage["messages"] == limit
+    if left:
+        assert result.exit_code == ExitCode.PARTIAL and coverage["complete"] is False
+        assert coverage["stopped_by"] == "max_messages"
+        assert result.message == f"stopped at max_messages ({limit}); older messages are left"
+    else:
+        assert result.exit_code == 0 and coverage["complete"] is True
+        assert "stopped_by" not in coverage and result.message is None
+
+
+@pytest.mark.parametrize("limit", [15, 16, 17])
+def test_fr_job_16_a_limit_and_a_period(channel: Channel, limit: int) -> None:
+    """The first day begins with the message 15: those before it are not left out by the limit."""
+    result = channel.run(max_messages=limit, date_from="2026-03-04")
+    stopped = channel.manifest["coverage"].get("stopped_by")
+    assert (result.exit_code, stopped) == (
+        (ExitCode.PARTIAL, "max_messages") if limit < 16 else (0, None)
+    )
+
+
+@pytest.mark.parametrize(("limit", "partial"), [(19, True), (20, False)])
+def test_fr_job_16_a_period_that_begins_with_a_page(
+    channel: Channel, limit: int, partial: bool
+) -> None:
+    """The limit is reached at the end of a page, and only the next one tells that its messages
+    are too old."""
+    channel.drop(10)
+    result = channel.run(max_messages=limit, date_from="2026-03-03")
+    assert channel.manifest["coverage"]["messages"] == limit
+    assert (result.exit_code == ExitCode.PARTIAL) is partial and (
+        result.exit_code == 0
+    ) is not partial
 
 
 def test_fr_ver_04_messages_of_other_days_are_named(channel: Channel) -> None:
@@ -380,7 +426,8 @@ def test_fr_ver_05_an_answer_in_another_order(account: Account) -> None:
 
 
 @pytest.mark.parametrize(
-    "problem", [ChatPrivate("banned"), TelegramError("no connection"), RateLimited(90_000)]
+    "problem",
+    [ChatPrivate("banned"), ConnectionLost("timeout"), TelegramError("400"), RateLimited(90_000)],
 )
 def test_fr_ver_05_telegram_refuses_the_questions(account: Account, problem: Exception) -> None:
     """The capture is whole without the answers, so it does not wait for a day either."""

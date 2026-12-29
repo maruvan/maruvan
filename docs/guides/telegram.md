@@ -85,10 +85,13 @@ All options: [strategy reference](../reference/strategies.md#telegramchannelprev
 
 `robots.txt` of `t.me` is respected under the default `network.robots_policy: pages`. If it
 disallows the feed, the run stops and says so; `robots_policy: ignore` saves it anyway
-([ADR-0006](../adr/0006-robots-policy.md)).
+([ADR-0006](../adr/0006-robots-policy.md)). If it disallows only the page `t.me/<name>`, that
+page is left out: the title and the description come from the feed, without the exact number of
+subscribers.
 
-The capture is resumable: an interrupted run continues from the page it stopped at. See
-[interrupted and large captures](large-captures.md).
+The capture is resumable: an interrupted run continues from the page it stopped at. It reads
+`robots.txt` again: if the feed is disallowed by then, the capture ends as partial with the
+messages it has. See [interrupted and large captures](large-captures.md).
 
 ### What you get
 
@@ -195,6 +198,23 @@ Telegram answers fast readers with "wait N seconds". Maruvan waits exactly that 
 shows it in the progress line, then goes on; requests for history never run in parallel.
 A wait longer than `max_flood_wait` stops the run with exit code 7. The partial capture
 is kept: run the same command after the given time and it continues.
+
+### When the connection or the login ends
+
+A run that loses its connection stops, and the partial capture is kept: run the same command again and it
+continues, also in the middle of a file. The exit code is 8 when Telegram cannot be reached and 1 when the
+connection breaks off or Telegram has an error of its own. The same happens when the session is ended in the
+Telegram app or the account loses its access to the chat (exit code 4). Log in again with
+`maruvan auth login telegram --label main` first; the label is the one in the project.
+
+The partial capture is also kept when Telegram refuses to give the history (exit code 1), and when the chat
+is not found any more, because it was deleted or has another name (exit code 8). It may be the only copy, so no
+later run deletes it. If the chat has another name, write the new address into the project file, and the same
+capture continues. If the old name belongs to another chat by then, the run stops instead of mixing the two;
+`--fresh` sets the old capture aside and saves the new chat.
+
+A single file or comment thread that Telegram fails to give is left out instead, and the capture is partial
+(exit code 3). After five in a row the run stops, and the next one asks for them again.
 
 ### What you get
 

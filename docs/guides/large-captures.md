@@ -42,8 +42,10 @@ This also works in other cases:
   command again to continue it");
 - after a site stopped answering in the middle of a crawl (exit code 1 with "run the same
   command later");
-- after the connection to a wiki, a bucket, a shared folder or an FTP server broke off or timed
-  out and the retries ran out (exit code 1), or the server went away (exit code 8).
+- after the connection to a wiki, a bucket, a shared folder, an FTP server or Telegram broke off or
+  timed out and the retries ran out (exit code 1), or the server went away (exit code 8);
+- after a Telegram login ended in the middle (exit code 4): log in again first;
+- after Telegram refused a request in the middle (exit code 1).
 
 How it works:
 
@@ -65,7 +67,7 @@ How it works:
 - A capture resumes only with the same strategy and the same options. If you changed the
   options, the interrupted capture is kept as `<capture>.abandoned/` and a new one starts.
 - The exception is the options a strategy declares adjustable: an interrupted capture
-  takes their new values and goes on. For `web.site.http` they are `concurrency`,
+  takes their new values and goes on. For `web.site.http` and `web.site.browser` they are `concurrency`,
   `max_bytes`, `max_duration` and `max_query_variants`, so you can stop a crawl, raise a
   cap and run the same command. `maruvan describe` and the
   [strategy reference](../reference/strategies.md) list them for each strategy, and the
@@ -128,6 +130,7 @@ nothing is saved.
 | Strategy | Limits (defaults) |
 |---|---|
 | `web.site.http` | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_depth` (0, unlimited), `max_file_bytes` (500 MB) |
+| `web.site.browser` | The same as `web.site.http`; a page takes seconds, so `max_duration` comes first on a large site |
 | Wiki strategies | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_revisions` (0, all) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (no limit by default), `max_depth` (30, not for S3) |
 | `telegram.channel.preview` | `max_messages`, `date_from`, `date_to` |
@@ -212,6 +215,10 @@ while it runs, before a request, while a large file arrives or before an externa
 starts, it pauses: a `wait` event, the job state `waiting`, and a check every 30 seconds.
 Once there is space again, the capture goes on by itself. To stop instead, press Ctrl+C;
 the same command continues a resumable capture later.
+
+When a file of the capture cannot be written all the same, because of a quota for example, the
+capture stops with exit code 1 and names the file and the reason. A resumable one keeps what it has,
+and the same command continues it.
 
 `MARUVAN_MIN_FREE_SPACE` sets another reserve, such as `2GB` for a small disk; `0` turns
 the check off. See [Storage and environment](../reference/storage-and-environment.md).

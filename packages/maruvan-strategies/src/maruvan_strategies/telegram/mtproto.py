@@ -10,7 +10,10 @@ API layer and the data center go to the manifest (never the phone number, NFR-PR
 
 FloodWait is honoured: the job waits as long as Telegram asks, reporting ``wait`` events;
 a wait longer than ``max_flood_wait`` stops the job with exit code 7 and keeps the partial
-capture, which the same command continues later. The state lives in
+capture, which the same command continues later. So does a connection that goes away at any
+request, a login that ends, a chat that is not there any more and an error of Telegram
+(FR-JOB-07); for one file or one thread an error only leaves it out, a 5xx until there are too many
+(:meth:`MtprotoCapture._lose`). The state lives in
 ``.tmp/telegram-mtproto.sqlite`` (``resumable``); ``incremental`` saves only messages newer
 than the previous capture of the same chat.
 """
@@ -39,8 +42,10 @@ from maruvan_core.credentials import NAME_PATTERN, TELEGRAM, TelegramSession
 from maruvan_core.errors import (
     AccessDenied,
     Blocked,
+    ConnectionLost,
     MaruvanError,
     StorageUnavailable,
+    Unreachable,
     UsageError,
 )
 from maruvan_core.events import utc_now
@@ -60,6 +65,7 @@ from maruvan_core.plugin_api import (
 )
 
 from ..formats import TELEGRAM_MTPROTO_FORMATS, extra_schema
+from ..listed import MAX_LOST
 from . import client as port
 from .absent import (
     GONE,
@@ -84,12 +90,14 @@ from .client import (
     ChatNotFound,
     ChatPrivate,
     ChatRef,
+    MediaInfo,
     MediaTooLarge,
     MediaType,
     MediaUnavailable,
     Peer,
     RateLimited,
     RawMessage,
+    ServerFailure,
     TelegramClientPort,
     TelegramError,
     chat_ref,
@@ -313,7 +321,13 @@ class TelegramChannelMtproto:
                     f"Telegram asks to wait {exc.seconds:.0f} s (FloodWait); retry later"
                 )
                 return plan
-            except (AccessDenied, ChatNotFound, TelegramError) as exc:
+            except (
+                AccessDenied,
+                ChatNotFound,
+                ConnectionLost,
+                TelegramError,
+                Unreachable,
+            ) as exc:
                 warnings.append(str(exc))
                 return plan
             finally:
@@ -351,8 +365,12 @@ class TelegramChannelMtproto:
             client = port.open_client(session)
             capture = MtprotoCapture(ctx, ref, opts, client, session)
             try:
-                await capture.call(client.connect)
                 return await capture.run()
+            except Blocked:
+                raise
+            except MaruvanError as exc:
+                exc.nothing_saved = not capture.started  # else the runner keeps the capture
+                raise
             finally:
                 await client.disconnect()
                 session.update_info(last_used_at=utc_now())
@@ -438,6 +456,35 @@ class State:
         row = self.db.execute("SELECT data FROM media WHERE key = ?", (key,)).fetchone()
         return json.loads(row[0]) if row else None
 
+    def has_message(self, message: int) -> bool:
+        query = "SELECT 1 FROM messages WHERE id = ?"
+        return self.db.execute(query, (message,)).fetchone() is not None
+
+    def without_file(self, scope: str) -> list[dict[str, Any]]:
+        """The messages or the comments with a file that there is no answer about yet, the
+        newest first."""
+        query = f"SELECT data FROM {scope}s ORDER BY id DESC"  # "message" or "comment"
+        rows = (json.loads(row[0]) for row in self.db.execute(query))
+        return [
+            row
+            for row in rows
+            if (row["media"] or {}).get("downloadable")
+            and self.media(_media_key(scope, row["chat_id"], row["id"])) is None
+        ]
+
+    def without_comments(self) -> list[int]:
+        """The posts with comments whose thread was not read to its end, the newest first."""
+        query = (
+            "SELECT data FROM messages WHERE id NOT IN (SELECT post FROM threads) ORDER BY id DESC"
+        )
+        rows = (json.loads(row[0]) for row in self.db.execute(query))
+        return [row["id"] for row in rows if row["comments"] and row["replies"]]
+
+    def replace(self, scope: str, message: RawMessage) -> None:
+        """Take a saved message or comment as it is now."""
+        data = json.dumps(_record(message), ensure_ascii=False)
+        self.db.execute(f"UPDATE {scope}s SET data = ? WHERE id = ?", (data, message.id))
+
     def put_media(self, key: str, data: dict[str, Any]) -> None:
         self.db.execute(
             "INSERT OR REPLACE INTO media (key, data) VALUES (?, ?)",
@@ -458,6 +505,17 @@ class State:
             "(SELECT 1 FROM messages WHERE c.post = 0 AND id = c.id) ORDER BY post, id"
         ).fetchall()
 
+    def put_back(self, table: str, keys: list[str | int]) -> None:
+        """Forget that files (``media``) or ``threads`` were left out: the next run finds that
+        there is no answer about them and asks again."""
+        column = {"media": "key", "threads": "post"}[table]
+        for key in keys:
+            self.db.execute(f"DELETE FROM {table} WHERE {column} = ?", (key,))
+        names = {str(key) if table == "media" else _thread_name(key) for key in keys}
+        for row, data in self.db.execute("SELECT id, data FROM log").fetchall():
+            if json.loads(data)[1] in names:
+                self.db.execute("DELETE FROM log WHERE id = ?", (row,))
+
     def close(self) -> None:
         self.db.close()
 
@@ -466,6 +524,16 @@ def _iso(value: dt.datetime | None) -> str | None:
     if value is None:
         return None
     return value.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _thread_name(post: str | int) -> str:
+    """The comments of a post in the log."""
+    return f"comments of {post}"
+
+
+def _media_key(scope: str, chat: int, message: int) -> str:
+    """A file in the state: of a ``message`` of the chat or of a ``comment``."""
+    return f"{scope}:{chat}:{message}"
 
 
 def _record(message: RawMessage) -> dict[str, Any]:
@@ -494,6 +562,10 @@ def _record(message: RawMessage) -> dict[str, Any]:
         "noforwards": message.noforwards,
         "message": message.raw,
     }
+
+
+def _media_row(info: MediaInfo) -> dict[str, Any]:
+    return {"type": info.type, "size": info.size, "mime": info.mime, "name": info.name}
 
 
 def _human(seconds: float) -> str:
@@ -526,6 +598,10 @@ class MtprotoCapture:
         self.flood_waits = 0
         self.waited = 0.0
         self.bytes = 0
+        self.started = False
+        """The state has the chat, so there is something to continue."""
+        self.lost: dict[str, list[str | int]] = {"media": [], "threads": []}
+        """The files and the threads in a row that Telegram failed to give, see :meth:`_lose`."""
 
     # --- requests and FloodWait --------------------------------------------------------------
 
@@ -600,17 +676,24 @@ class MtprotoCapture:
         package = self.ctx.require_package()
         self.state = State(package.tmp / STATE_FILE)
         try:
-            resuming = self.state.get("chat") is not None
+            # the last of what _start writes: without it an earlier run was killed in between
+            self.started = resuming = self.state.get("cursor") is not None
+            await self.call(self.client.connect)
             self.chat = await self._open_chat()
             if resuming:
+                self._same_chat()
                 self.ctx.events.emit(
                     "log",
                     level="info",
                     message=f"resuming: {self.state.count('messages')} messages saved",
                 )
             else:
-                await self._start(package)
+                await self._start()
+                self.started = True
+            await self._chat_photo(package)
             await self._history(package)
+            if resuming:
+                await self._left(package)
             await self._absent()
             return self._finish(package)
         finally:
@@ -633,7 +716,19 @@ class MtprotoCapture:
         )
         return await self.call(lambda: self.client.join_by_invite(self.ref.value))
 
-    async def _start(self, package: PackageWriter) -> None:
+    def _same_chat(self) -> None:
+        """Whether the address still leads to the chat that the capture was begun with: the name of
+        one that is gone may belong to another now, and their messages have the same numbers."""
+        begun = int(self.state.get("chat")["id"])
+        if self.chat.id != begun:
+            raise ChatNotFound(
+                f"{self.ref} is another chat now ({self.chat.id}) than the one of the interrupted "
+                f"capture ({begun}); --fresh sets that capture aside and saves this chat"
+            )
+
+    async def _start(self) -> None:
+        """Write down the chat and where its history begins. A run that is killed here leaves no
+        ``cursor``, and the next one starts again."""
         chat = self.chat
         details = await self.call(lambda: self.client.full_info(chat))
         floor, parent = 0, None
@@ -675,9 +770,8 @@ class MtprotoCapture:
         )
         self.state.put("floor", floor)
         self.state.put("parent", parent)
+        self.state.put("photo_asked", not details.has_photo)
         self.state.put("cursor", 0)
-        if details.has_photo:
-            await self._chat_photo(package)
         if self.opts.comments and details.linked_chat_id is None:
             self.ctx.events.warning("the chat has no discussion group: there are no comments")
         self.ctx.events.emit(
@@ -706,14 +800,22 @@ class MtprotoCapture:
         return None
 
     async def _chat_photo(self, package: PackageWriter) -> None:
-        relpath = "media/_channel/photo.jpg"
-        target = package.path(relpath)
-        try:
-            saved = await self.call(lambda: self.client.download_chat_photo(self.chat, target))
-        except (MediaUnavailable, TelegramError) as exc:
-            self._skip("chat photo", f"failed:{exc}")
+        """The photo of the chat, unless an earlier run got an answer about it (FR-JOB-06). The
+        state of a capture that an earlier version began does not tell, so it is asked for."""
+        if self.state.get("photo_asked") or self.state.media("chat_photo"):
             return
+        relpath = "media/_channel/photo.jpg"
+        part = package.tmp / "media" / "chat-photo.part"
+        part.parent.mkdir(parents=True, exist_ok=True)
+        saved = False
+        try:
+            saved = await self.call(lambda: self.client.download_chat_photo(self.chat, part))
+        except (MediaUnavailable, ChatPrivate, ServerFailure, TelegramError) as exc:
+            self._skip("chat photo", f"failed:{exc}")
+            self.ctx.events.warning(f"the photo of the chat is not saved: {exc}")
         if saved:
+            target = package.path(relpath)
+            os.replace(part, target)
             size = target.stat().st_size
             row = {
                 "type": "photo",
@@ -725,6 +827,7 @@ class MtprotoCapture:
             }
             self.state.put_media("chat_photo", row)
             self.bytes += size
+        self.state.put("photo_asked", True)
 
     async def _history(self, package: PackageWriter) -> None:
         opts = self.opts
@@ -755,7 +858,7 @@ class MtprotoCapture:
             saved, stop = self._save_batch(batch)
             await self._media_of(package, saved, "message")
             if opts.comments:
-                await self._comments(package, saved)
+                await self._comments(package, [m.id for m in saved if m.comments and m.replies])
             lowest = min(m.id for m in batch)
             done = stop is not None or len(batch) < BATCH or lowest <= floor + 1
             if stop is not None and stop != "date_from":
@@ -776,31 +879,33 @@ class MtprotoCapture:
                 await _sleep(opts.batch_delay)
 
     def _save_batch(self, batch: list[RawMessage]) -> tuple[list[RawMessage], str | None]:
+        """The messages of a batch that the capture has, and what stopped it. Those that it had
+        before are among them, also behind the limit: a run that was interrupted at this batch
+        saved them, perhaps without their media and comments (FR-JOB-06)."""
         opts = self.opts
         saved: list[RawMessage] = []
         stop: str | None = None
         total = self.state.count("messages")
         for message in sorted(batch, key=lambda m: -m.id):  # newest first
-            day = message.date.astimezone(dt.UTC).date() if message.date else None
-            if opts.date_to and day and day > opts.date_to:
-                self.state.check(message.id, PRESENT, "date_to")
-                continue
-            if stop is None and opts.date_from and day and day < opts.date_from:
-                stop = "date_from"
-            known = self.state.db.execute(
-                "SELECT 1 FROM messages WHERE id = ?", (message.id,)
-            ).fetchone()
-            if stop is None and known is None and opts.max_messages and total >= opts.max_messages:
-                stop = "max_messages"
-            if stop is not None:
-                self.state.check(message.id, PRESENT, stop)
-                continue
+            known = self.state.has_message(message.id)
+            if not known:
+                day = message.date.astimezone(dt.UTC).date() if message.date else None
+                if opts.date_to and day and day > opts.date_to:
+                    self.state.check(message.id, PRESENT, "date_to")
+                    continue
+                if stop is None and opts.date_from and day and day < opts.date_from:
+                    stop = "date_from"
+                if stop is None and opts.max_messages and total >= opts.max_messages:
+                    stop = "max_messages"
+                if stop is not None:
+                    self.state.check(message.id, PRESENT, stop)
+                    continue
             self.state.db.execute(  # a resumed batch replaces what it saved before
                 "INSERT OR REPLACE INTO messages (id, data) VALUES (?, ?)",
                 (message.id, json.dumps(_record(message), ensure_ascii=False)),
             )
             saved.append(message)
-            total += known is None
+            total += not known
             if self.chat.kind != "channel":
                 self._account(message.sender)
         return saved, stop
@@ -814,31 +919,32 @@ class MtprotoCapture:
             (f"{peer.kind}/{peer.id}", json.dumps(asdict(peer), ensure_ascii=False)),
         )
 
-    async def _comments(self, package: PackageWriter, posts: list[RawMessage]) -> None:
+    async def _comments(self, package: PackageWriter, posts: list[int]) -> None:
         for post in posts:
-            if not (post.comments and post.replies):
-                continue
             known = self.state.db.execute(
-                "SELECT state FROM threads WHERE post = ?", (post.id,)
+                "SELECT state FROM threads WHERE post = ?", (post,)
             ).fetchone()
             if known is not None:
                 continue
             try:
                 await self._thread(package, post)
                 state = "saved"
-            except (ChatPrivate, ChatNotFound, TelegramError) as exc:
-                self._skip(f"comments of {post.id}", f"failed:{exc}")
+                self.lost["threads"].clear()
+            except (ChatPrivate, ChatNotFound, ServerFailure, TelegramError) as exc:
+                self._skip(_thread_name(post), f"failed:{exc}")
                 state = "failed"
+                if isinstance(exc, ServerFailure):
+                    self._lose("threads", post, exc)
             self.state.db.execute(
-                "INSERT OR REPLACE INTO threads (post, state) VALUES (?, ?)", (post.id, state)
+                "INSERT OR REPLACE INTO threads (post, state) VALUES (?, ?)", (post, state)
             )
 
-    async def _thread(self, package: PackageWriter, post: RawMessage) -> None:
+    async def _thread(self, package: PackageWriter, post: int) -> None:
         cursor = 0
         while True:
             batch = await self.page(
                 functools.partial(
-                    self.client.iter_replies, self.chat, post.id, max_id=cursor, limit=BATCH
+                    self.client.iter_replies, self.chat, post, max_id=cursor, limit=BATCH
                 )
             )
             batch = [c for c in batch if not cursor or c.id < cursor]
@@ -847,7 +953,7 @@ class MtprotoCapture:
             for comment in batch:
                 self.state.db.execute(
                     "INSERT OR REPLACE INTO comments (post, id, data) VALUES (?, ?, ?)",
-                    (post.id, comment.id, json.dumps(_record(comment), ensure_ascii=False)),
+                    (post, comment.id, json.dumps(_record(comment), ensure_ascii=False)),
                 )
                 self._account(comment.sender)
             await self._media_of(package, batch, "comment")
@@ -856,6 +962,50 @@ class MtprotoCapture:
                 return
             if self.opts.batch_delay:
                 await _sleep(self.opts.batch_delay)
+
+    # --- what an interrupted run left --------------------------------------------------------
+
+    async def _left(self, package: PackageWriter) -> None:
+        """Media and comments of the saved messages that the history did not show again: they
+        were deleted, or newer ones took their place under ``max_messages`` (FR-JOB-06)."""
+        await self._files_left(package, "message")
+        if self.opts.comments:
+            await self._comments(package, self.state.without_comments())
+            await self._files_left(package, "comment")
+
+    async def _files_left(self, package: PackageWriter, scope: str) -> None:
+        """Files need the message as the client gives it, so Telegram is asked by number."""
+        left = self.state.without_file(scope)
+        for at in range(0, len(left), BATCH):
+            records = left[at : at + BATCH]
+            found: dict[tuple[int, int], RawMessage] = {}
+            reason = "the message or its file was deleted"
+            try:
+                chat = self.chat
+                if scope == "comment":  # a comment is a message of the discussion group
+                    group = ChatRef("internal", str(records[0]["chat_id"]))
+                    chat = await self.call(functools.partial(self.client.resolve, group))
+                if self.opts.batch_delay:
+                    await _sleep(self.opts.batch_delay)
+                numbers = [record["id"] for record in records]
+                answer = await self.call(functools.partial(self.client.get_messages, chat, numbers))
+                found = {
+                    (m.chat_id, m.id): m
+                    for m in answer
+                    if m is not None and m.media is not None and m.media.downloadable
+                }
+            except (ChatPrivate, ChatNotFound, TelegramError) as exc:
+                reason = str(exc)
+            for record in records:
+                message = found.get((record["chat_id"], record["id"]))
+                if message is not None:
+                    self.state.replace(scope, message)
+                    continue
+                key = _media_key(scope, record["chat_id"], record["id"])
+                info = MediaInfo(**record["media"])
+                if not self._unwanted(key, info):
+                    self._fail(key, info, reason)
+            await self._media_of(package, list(found.values()), scope)
 
     # --- what only the captures before have --------------------------------------------------
 
@@ -983,24 +1133,13 @@ class MtprotoCapture:
     async def _download(self, package: PackageWriter, message: RawMessage, scope: str) -> None:
         info = message.media
         assert info is not None
-        key = f"{scope}:{message.chat_id}:{message.id}"
+        key = _media_key(scope, message.chat_id, message.id)
         known = self.state.media(key)
         if known is not None and known["state"] in ("saved", "skipped"):
             return
-        row: dict[str, Any] = {
-            "type": info.type,
-            "size": info.size,
-            "mime": info.mime,
-            "name": info.name,
-        }
+        if self._unwanted(key, info):
+            return
         limit = int(self.opts.max_media_bytes)
-        if info.type not in self.opts.media_types:
-            self.state.put_media(key, {**row, "state": "skipped", "reason": "media_types"})
-            return
-        if info.size is not None and info.size > limit:
-            self._skip(key, "max_media_bytes")
-            self.state.put_media(key, {**row, "state": "skipped", "reason": "max_media_bytes"})
-            return
         folder = f"media/comments/{message.id}" if scope == "comment" else f"media/{message.id}"
         relpath = f"{folder}/1-{info.type}{_suffix(info.type, info.name, info.mime)}"
         part = package.tmp / "media" / (re.sub(r"[^0-9A-Za-z_-]", "-", key) + ".part")
@@ -1011,20 +1150,21 @@ class MtprotoCapture:
             )
         except MediaTooLarge:
             part.unlink(missing_ok=True)
-            self._skip(key, "max_media_bytes")
-            self.state.put_media(key, {**row, "state": "skipped", "reason": "max_media_bytes"})
+            self._too_large(key, info)
             return
-        except (MediaUnavailable, ChatPrivate, TelegramError) as exc:
-            self._skip(key, f"failed:{exc}")
-            self.state.put_media(key, {**row, "state": "failed", "reason": str(exc)})
+        except (MediaUnavailable, ChatPrivate, ServerFailure, TelegramError) as exc:
+            self._fail(key, info, str(exc))
+            if isinstance(exc, ServerFailure):
+                self._lose("media", key, exc)
             return
+        self.lost["media"].clear()
         target = package.path(relpath)
         os.replace(part, target)
         mime = info.mime or mimetypes.guess_type(target.name)[0]
         self.state.put_media(
             key,
             {
-                **row,
+                **_media_row(info),
                 "state": "saved",
                 "path": f"data/{relpath}",
                 "size": size,
@@ -1033,6 +1173,36 @@ class MtprotoCapture:
             },
         )
         self.bytes += size
+
+    def _unwanted(self, key: str, info: MediaInfo) -> bool:
+        """Whether an option leaves a file out."""
+        if info.type not in self.opts.media_types:
+            row = {**_media_row(info), "state": "skipped", "reason": "media_types"}
+            self.state.put_media(key, row)
+            return True
+        if info.size is not None and info.size > int(self.opts.max_media_bytes):
+            self._too_large(key, info)
+            return True
+        return False
+
+    def _too_large(self, key: str, info: MediaInfo) -> None:
+        self._skip(key, "max_media_bytes")
+        row = {**_media_row(info), "state": "skipped", "reason": "max_media_bytes"}
+        self.state.put_media(key, row)
+
+    def _fail(self, key: str, info: MediaInfo, reason: str) -> None:
+        self._skip(key, f"failed:{reason}")
+        self.state.put_media(key, {**_media_row(info), "state": "failed", "reason": reason})
+
+    def _lose(self, table: str, key: str | int, exc: ServerFailure) -> None:
+        """A file or a thread for which Telegram has an error of its own is left out, because one
+        that always does would stop every run. ``MAX_LOST`` of them in a row are a matter of
+        Telegram: they are put back, and the run ends (FR-JOB-07)."""
+        lost = self.lost[table]
+        lost.append(key)
+        if len(lost) >= MAX_LOST:
+            self.state.put_back(table, lost)
+            raise ConnectionLost(str(exc)) from exc  # no more about one file or one thread
 
     def _skip(self, item: str, reason: str) -> None:
         self.state.db.execute(
@@ -1158,7 +1328,7 @@ class MtprotoCapture:
             rows = self.state.db.execute("SELECT id, data FROM messages ORDER BY id")
             for message_id, data in rows:
                 record = json.loads(data)
-                key = f"message:{record['chat_id']}:{message_id}"
+                key = _media_key("message", record["chat_id"], message_id)
                 record["files"] = self._files(media, key)
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
         package.register(relpath, "raw", "application/jsonl")
@@ -1169,7 +1339,7 @@ class MtprotoCapture:
             rows = self.state.db.execute("SELECT post, id, data FROM comments ORDER BY post, id")
             for post, comment_id, data in rows:
                 record = {"post_id": post, **json.loads(data)}
-                key = f"comment:{record['chat_id']}:{comment_id}"
+                key = _media_key("comment", record["chat_id"], comment_id)
                 record["files"] = self._files(media, key)
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
         package.register(relpath, "raw", "application/jsonl")

@@ -101,6 +101,9 @@ def site() -> Iterator[Site]:
     running.server.server_close()
 
 
+RECOMMENDED = ("--policy", "recommended")
+
+
 def cli(*args: str) -> tuple[int, Any]:
     result = CliRunner().invoke(app, [*args, "--json"])
     return result.exit_code, json.loads(result.stdout)
@@ -141,9 +144,8 @@ def test_fr_crw_22_only_the_section_is_saved(
     project = tmp_path / "project.yaml"
     code, made = cli(
         *("project", "new", site.url + address, "--scope", "section", "--name", "part"),
-        *("-o", str(project)),
+        *("-o", str(project), *RECOMMENDED),
     )
-    # a section has one strategy, so there is nothing to choose
     assert code == 0, made
     assert made["strategy"] == "web.site.http" and made["problems"] == []
     assert saved(site, project, tmp_path / "storage") == expected
@@ -151,7 +153,10 @@ def test_fr_crw_22_only_the_section_is_saved(
 
 def test_fr_crw_22_the_draft_says_what_is_kept(tmp_path: Path, site: Site) -> None:
     address = f"{site.url}/owner/project"
-    code, made = cli("project", "new", address, "--scope", "section")
+    # HTTP or a browser: the user chooses (FR-STR-03)
+    code, answer = cli("project", "new", address, "--scope", "section")
+    assert code == 2 and "web.site.http (recommended), web.site.browser" in answer["error"]
+    code, made = cli("project", "new", address, "--scope", "section", *RECOMMENDED)
     assert code == 0, made
     data = parse_project_text(made["text"]).data
     assert data["target"] == {"url": address, "type": "website", "scope": "site"}
@@ -165,7 +170,7 @@ def test_fr_crw_22_the_draft_says_what_is_kept(tmp_path: Path, site: Site) -> No
     # what the user sets goes over it
     code, made = cli(
         *("project", "new", address, "--scope", "section", "--set", "max_pages=20"),
-        *("--set", "include=[/issues]"),
+        *("--set", "include=[/issues]", *RECOMMENDED),
     )
     options = parse_project_text(made["text"]).data["strategy"]["options"]
     assert code == 0 and options == {"scope": "prefix", "include": ["/issues"], "max_pages": 20}
@@ -218,7 +223,8 @@ def test_fr_crw_22_only_a_website_has_sections(tmp_path: Path, site: Site) -> No
         *("project", "new", f"{site.url}/news/", "--scope", "section"),
         *("--strategy", "web.page.browser"),
     )
-    assert code == 2 and "saved by web.site.http, not web.page.browser" in answer["error"]
+    assert code == 2
+    assert "by web.site.http or web.site.browser, not web.page.browser" in answer["error"]
     code, answer = cli("project", "new", f"{site.url}/gone", "--scope", "section")
     assert code == 2 and "nothing matching was detected" in answer["error"]
 
@@ -236,7 +242,7 @@ def test_fr_crw_22_a_section_of_a_platform_is_a_web_copy() -> None:
 
     session = HttpSession(user_agent="test", transport=httpx.MockTransport(blog), retries=0)
     found = detect_sync("https://blog.example.org/category/science/", http=session)
-    for policy in (None, "recommended", "warc-only"):
+    for policy in ("recommended", "warc-only"):
         choice = choose(found, scope="section", policy=policy)  # type: ignore[arg-type]
         assert choice.strategy_id == "web.site.http" and choice.options == {"scope": "prefix"}
         assert choice.candidate["resource_type"] == "website"
@@ -249,7 +255,7 @@ def test_fr_crw_22_a_section_of_a_platform_is_a_web_copy() -> None:
 def test_fr_prj_06_a_long_title_of_a_page_is_cut(tmp_path: Path, site: Site) -> None:
     assert len(LONG) > MAX_TITLE
     address = f"{site.url}/owner/project"
-    code, made = cli("project", "new", address, "--scope", "section")
+    code, made = cli("project", "new", address, "--scope", "section", *RECOMMENDED)
     title = parse_project_text(made["text"]).data["title"]
     assert code == 0 and made["problems"] == []
     assert len(title) <= MAX_TITLE and title.endswith("…") and LONG.startswith(title[:-1])
@@ -259,7 +265,7 @@ def test_fr_prj_06_a_long_title_of_a_page_is_cut(tmp_path: Path, site: Site) -> 
     links.write_text(f"url,title\n{address},{LONG}\n{site.url}/news/,\n", encoding="utf-8")
     code, report = cli(
         *("project", "new", "--from-file", str(links), "-o", str(tmp_path / "projects")),
-        *("--scope", "section"),
+        *("--scope", "section", *RECOMMENDED),
     )
     assert code == 0, report
     assert [(item["title"], item["url"]) for item in report["created"]] == [
@@ -268,7 +274,8 @@ def test_fr_prj_06_a_long_title_of_a_page_is_cut(tmp_path: Path, site: Site) -> 
     ]
 
     # a title that the user wrote is not changed behind their back
-    code, made = cli("project", "new", address, "--scope", "section", "--title", "x" * 301)
+    long = ("--title", "x" * 301)
+    code, made = cli("project", "new", address, "--scope", "section", *long, *RECOMMENDED)
     assert code != 0 and "too long" in made["problems"][0]["message"]
 
 

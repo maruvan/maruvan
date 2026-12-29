@@ -13,6 +13,7 @@
 | Я хочу сохранить… | Руководство | Стратегия |
 |---|---|---|
 | Весь сайт, его раздел или несколько страниц без JavaScript | [Сайты и веб-страницы](websites.md) | `web.site.http` |
+| Сайт, который строит JavaScript | [Сайты и веб-страницы](websites.md#обход-сайта-в-браузере-websitebrowser) | `web.site.browser` |
 | Страницу, которой нужны JavaScript, прокрутка или вход | [Сайты и веб-страницы](websites.md) | `web.page.browser` |
 | Записи, страницы, комментарии и медиафайлы сайта на WordPress как данные | [Сайты и веб-страницы](websites.md#сайт-wordpress-как-данные-cmswordpressapi) | `cms.wordpress.api` |
 | Публичный Telegram-канал | [Telegram](telegram.md) | `telegram.channel.preview` |
@@ -70,15 +71,16 @@ maruvan detect https://example.org/
 ### 2. Составьте черновик файла проекта
 
 ```bash
-maruvan project new https://example.org/ -o project.yaml
+maruvan project new https://example.org/ --policy recommended -o project.yaml
 ```
 
 `maruvan project new` выполняет распознавание, выбирает стратегию и пишет черновик
 `project.yaml`. Без `-o` команда печатает YAML в stdout. Перед первым запуском проверьте
 `title` и `description`, которые она составила.
 
-Если подходит только одна стратегия, выбирается она. Если подходят несколько, команда
-останавливается с кодом выхода 2 и перечисляет их. Тогда выберите один из двух способов:
+Если подходит только одна стратегия, выбирается она. Если подходят несколько, как для любого
+сайта, команда в терминале спрашивает, а в скрипте останавливается с кодом выхода 2
+и перечисляет их. Выбрать можно одним из двух способов:
 
 ```bash
 maruvan project new https://wiki.example.org/ --strategy wiki.mediawiki.api -o project.yaml

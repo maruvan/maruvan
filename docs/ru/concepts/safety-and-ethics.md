@@ -55,10 +55,10 @@ FR-AGT-07): агент не может уговорить Maruvan их нару�
 ([примеры](../guides/websites.md#robotstxt-и-вежливость-к-источнику)).
 
 Если `robots.txt` запрещает начальный URL, запуск останавливается с кодом выхода 2
-и ничего не сохраняет. Параметр стратегии `save_disallowed_seeds: true` у `web.site.http`
-и `web.page.browser` всё равно сохраняет его; это явное решение пользователя.
+и ничего не сохраняет. Параметр стратегии `save_disallowed_seeds: true` у `web.site.http`,
+`web.site.browser` и `web.page.browser` всё равно сохраняет его; это явное решение пользователя.
 
-Политика действует для веб-стратегий: `web.site.http`, `web.page.browser`
+Политика действует для веб-стратегий: `web.site.http`, `web.site.browser`, `web.page.browser`
 и `telegram.channel.preview`. Стратегии API и протоколов (вики, FTP, S3, Nextcloud)
 и локальный импорт не используют `robots.txt`; их манифест записывает
 `robots_policy: "n/a"`.

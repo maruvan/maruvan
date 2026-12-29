@@ -20,7 +20,7 @@ Everything Maruvan saves goes into open formats — WARC/WACZ, BagIt, JSON Lines
 files — so the archive stays usable, verifiable and depositable without Maruvan itself.
 
 ```bash
-maruvan project new https://example.org/ -o project.yaml
+maruvan project new https://example.org/ --policy recommended -o project.yaml
 ```
 
 ```bash
@@ -28,7 +28,7 @@ maruvan run project.yaml
 ```
 
 > **Status: early development.** The `maruvan` command line tool works today with
-> 18 built-in strategies, and so does the agent skill. The MCP server and the Claude Code
+> 19 built-in strategies, and so does the agent skill. The MCP server and the Claude Code
 > plugin came with 0.2, the interface in the browser with 0.3, its viewers and the search in
 > documents with 0.4, schedules and what changed at the source with 0.5. See the
 > [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
@@ -80,6 +80,7 @@ over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
 | Source | Strategy | What you get |
 |---|---|---|
 | Website without JavaScript | `web.site.http` | HTTP crawl into WARC with a WACZ layout: sitemaps, scopes, trap guards, deduplication |
+| Website built by JavaScript | `web.site.browser` | The same crawl in an installed Chrome or Edge: every page is opened, runs its scripts and is scrolled |
 | Page that needs a browser | `web.page.browser` | Recording in an installed Chrome or Edge: lazy loading, scrolling, media, screenshot, optional PDF and DOM snapshot |
 | File by URL | `file.http` | The file with its HTTP exchange in WARC and a SHA-256 check |
 | Public Telegram channel | `telegram.channel.preview` | Messages, media and a web copy from `t.me/s/`, without a Telegram account |
@@ -241,7 +242,7 @@ maruvan detect https://example.org/
 ```
 
 ```bash
-maruvan project new https://example.org/ --name example-org -o project.yaml
+maruvan project new https://example.org/ --policy recommended --name example-org -o project.yaml
 ```
 
 Check the plan and the estimate, then run it:

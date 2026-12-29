@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import io
 import os
@@ -13,6 +14,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from warcio.statusandheaders import StatusAndHeaders
 from warcio.warcwriter import WARCWriter
+
+from .routes import route_of
+from .writing import Writes
 
 MASK = "<masked>"
 ALWAYS_MASKED = frozenset({"authorization", "x-api-key", "proxy-authorization"})
@@ -34,10 +38,34 @@ _URL_IN_TEXT = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://(?:\$\{[^}\s]*\}|[^\s'\"
 
 
 def has_secret_param(url: str) -> bool:
-    query = urlsplit(url).query
-    return bool(query) and any(
-        name.lower() in SECRET_PARAMS for name, _ in parse_qsl(query, keep_blank_values=True)
+    parts = urlsplit(url)
+    return any(
+        name.lower() in SECRET_PARAMS
+        for query in (parts.query, _route_query(parts.fragment)[1])
+        if query
+        for name, _ in parse_qsl(query, keep_blank_values=True)
     )
+
+
+def _route_query(fragment: str) -> tuple[str, str]:
+    """The address after the ``#`` and the query of its own: ``/reset?token=…`` (ADR-0056)."""
+    path, _, query = fragment.partition("?")
+    return path, query if query and route_of(f"#{fragment}") else ""
+
+
+def _mask_query(query: str) -> str | None:
+    """The query with its secrets masked, or None when it has none."""
+    pairs = parse_qsl(query, keep_blank_values=True)
+    secret = [
+        name.lower() in SECRET_PARAMS and not _PLACEHOLDER.match(value) for name, value in pairs
+    ]
+    if not any(secret):
+        return None
+    masked = [
+        (name, MASK if hidden else value)
+        for (name, value), hidden in zip(pairs, secret, strict=True)
+    ]
+    return urlencode(masked, safe="<>")
 
 
 def headers_to_mask(
@@ -90,8 +118,9 @@ def response_header_fields(
 
 
 def mask_url(url: str) -> str:
-    """Secret query parameters, the password of ``user:password@`` and the hash of a
-    Telegram invite link (``t.me/+…``, ``t.me/joinchat/…``) become ``<masked>``."""
+    """Secret query parameters, also those of an address after the ``#``, the password of
+    ``user:password@`` and the hash of a Telegram invite link (``t.me/+…``,
+    ``t.me/joinchat/…``) become ``<masked>``."""
     parts = urlsplit(url)
     if parts.password and not _PLACEHOLDER.match(parts.password):
         userinfo, _, hostport = parts.netloc.rpartition("@")
@@ -103,17 +132,13 @@ def mask_url(url: str) -> str:
             path = f"/{invite.group(1)}{MASK}{parts.path[invite.end() :]}"
             parts = parts._replace(path=path)
             url = urlunsplit(parts)
-    if not parts.query:
-        return url
-    query = parse_qsl(parts.query, keep_blank_values=True)
-    secret = [
-        name.lower() in SECRET_PARAMS and not _PLACEHOLDER.match(value) for name, value in query
-    ]
-    if not any(secret):
-        return url
-    pairs = zip(query, secret, strict=True)
-    masked = [(name, MASK if hidden else value) for (name, value), hidden in pairs]
-    return urlunsplit(parts._replace(query=urlencode(masked, safe="<>")))
+    if parts.query and (query := _mask_query(parts.query)) is not None:
+        parts = parts._replace(query=query)
+        url = urlunsplit(parts)
+    route, own = _route_query(parts.fragment)
+    if own and (query := _mask_query(own)) is not None:
+        url = urlunsplit(parts._replace(fragment=f"{route}?{query}"))
+    return url
 
 
 def header_address(value: Any) -> str:
@@ -150,7 +175,10 @@ def mask_urls(value: Any) -> Any:
 
 
 class WarcRecorder:
-    """Writes request, response and metadata records into rotating ``.warc.gz`` files."""
+    """Writes request, response and metadata records into rotating ``.warc.gz`` files.
+
+    A file that cannot be written raises :class:`~.writing.WriteFailed`, now and for every
+    record after it: ``writes.failure`` keeps the reason for the runner."""
 
     def __init__(
         self,
@@ -182,6 +210,7 @@ class WarcRecorder:
         }
         self.max_file_size = max_file_size
         self.files: list[Path] = []
+        self.writes = Writes()
         # continue numbering after files of an interrupted run (they are never appended to)
         self._first_index = (
             len(list(directory.glob(f"{prefix}-*.warc.gz"))) if directory.exists() else 0
@@ -190,21 +219,39 @@ class WarcRecorder:
         self._writer: WARCWriter | None = None
         self._stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%d%H%M%S")
 
-    def _ensure_open(self) -> WARCWriter:
-        if self._fh is not None and self._writer is not None:
-            if self._fh.tell() < self.max_file_size:
-                return self._writer
-            _sync_close(self._fh)
-            self._closed(self.files[-1])
-        self.directory.mkdir(parents=True, exist_ok=True)
+    def try_out(self) -> None:
+        """Make the first file and take it away again.
+
+        A capture whose WARC files cannot be written stops here, before its first request. Only the
+        system knows whether they can: the length of a path, for example, has another limit on
+        every one, and on Windows a setting of the user decides."""
+        path = self._next_path()
+        with self.writes.to(path):
+            self.directory.mkdir(parents=True, exist_ok=True)
+            path.open("wb").close()
+        with contextlib.suppress(OSError):  # a virus scanner may hold it: the first record
+            path.unlink()  # goes into this file then
+
+    def _next_path(self) -> Path:
         index = self._first_index + len(self.files)
         # lowercase: WACZ resource names must match ^[-a-z0-9._/]+$ (frictionless)
         tail = f"-{self.suffix.lower()}" if self.suffix else ""
-        path = self.directory / f"{self.prefix}-{self._stamp}-{index:05d}{tail}.warc.gz"
-        self._fh = path.open("wb")
-        self._writer = WARCWriter(self._fh, gzip=True, warc_version="1.1")
-        self.files.append(path)
-        self._writer.write_record(self._writer.create_warcinfo_record(path.name, self.info))
+        return self.directory / f"{self.prefix}-{self._stamp}-{index:05d}{tail}.warc.gz"
+
+    def _ensure_open(self) -> WARCWriter:
+        if self._fh is not None and self._writer is not None:
+            with self.writes.to(self.files[-1]):
+                if self._fh.tell() < self.max_file_size:
+                    return self._writer
+                _sync_close(self._fh)
+            self._closed(self.files[-1])
+        path = self._next_path()
+        with self.writes.to(path):
+            self.directory.mkdir(parents=True, exist_ok=True)
+            self._fh = path.open("wb")
+            self._writer = WARCWriter(self._fh, gzip=True, warc_version="1.1")
+            self.files.append(path)
+            self._writer.write_record(self._writer.create_warcinfo_record(path.name, self.info))
         return self._writer
 
     def write_exchange(
@@ -336,9 +383,10 @@ class WarcRecorder:
 
     def _write(self, writer: WARCWriter, record: object) -> tuple[int, int]:
         assert self._fh is not None
-        start = self._fh.tell()
-        writer.write_record(record)
-        return start, self._fh.tell() - start
+        with self.writes.to(self.files[-1]):
+            start = self._fh.tell()
+            writer.write_record(record)
+            return start, self._fh.tell() - start
 
     def write_request_and_metadata(
         self,
@@ -385,7 +433,7 @@ class WarcRecorder:
             warc_content_type="application/warc-fields",
             warc_headers_dict=headers or None,
         )
-        writer.write_record(record)
+        self._write(writer, record)
         return str(record.rec_headers.get_header("WARC-Record-ID"))
 
     def write_resource(
@@ -461,15 +509,21 @@ class WarcRecorder:
                 **({"WARC-Date": date} if date else {}),
             },
         )
-        writer.write_record(record)
+        self._write(writer, record)
         return str(record.rec_headers.get_header("WARC-Record-ID"))
 
     def close(self) -> None:
-        if self._fh is not None:
-            _sync_close(self._fh)
-            self._fh = None
-            self._writer = None
-            self._closed(self.files[-1])
+        if self._fh is None:
+            return
+        handle, self._fh, self._writer = self._fh, None, None
+        if self.writes.failure is not None:
+            # the run fails with it already; a resumed one cuts what is broken at the end
+            with contextlib.suppress(OSError):
+                handle.close()
+            return
+        with self.writes.to(self.files[-1]):
+            _sync_close(handle)
+        self._closed(self.files[-1])
 
     def _closed(self, path: Path) -> None:
         if self.on_close is not None:

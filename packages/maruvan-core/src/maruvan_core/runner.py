@@ -99,6 +99,7 @@ from .plugin_api import (
 from .previous import Previous
 from .project import (
     Problem,
+    ProjectFile,
     ProjectFileError,
     interpolate_env,
     parse_project_text,
@@ -113,6 +114,7 @@ from .tools import ToolMissing, ToolSpec, unusable_tools
 from .trash import TrashItem, trash_capture
 from .units import human_bytes, parse_duration
 from .warc import MASK, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
+from .writing import WriteFailed
 
 MANIFEST_VERSION = "1.2"
 """``maruvan_manifest_version``: 1.1 added ``schema`` and ``extra_schema`` of artifacts, 1.2
@@ -536,6 +538,12 @@ async def _run(
 
     strategy_section = resolved.get("strategy") or {}
     strategy_id = strategy_section.get("id")
+    kept = None if strategy_id else _kept_strategy(request, project.data)
+    if kept is not None and kept in strategies:
+        # the captures of a project are made in one way: a strategy that a new version brings
+        # must not stop a file that names none
+        strategy_id = kept
+        text, project, resolved = _with_strategy(request, text, project, kept)
     if not strategy_id:
         # FR-STR-03: detect and choose; the choice is written into the stored copy
         target_section = resolved["target"]
@@ -560,10 +568,7 @@ async def _run(
             policy=request.policy,
         )
         strategy_id = choice.strategy_id
-        if "strategy" not in project.data:
-            text = text.rstrip("\n") + f"\nstrategy:\n  id: {strategy_id}\n"
-            project = parse_project_text(text, source=str(request.path))
-            resolved, _ = interpolate_env(project.data, request.env)
+        text, project, resolved = _with_strategy(request, text, project, strategy_id)
         request.events.emit("log", level="info", message=f"strategy chosen: {strategy_id}")
     cls = strategies.get(strategy_id)
     if cls is None:
@@ -906,14 +911,16 @@ async def _run(
                 else:
                     output = await _run_with_progress(
                         request.events,
-                        _while_there(
-                            strategy.run(ctx, candidate, options), package, request.events
-                        ),
+                        _while_there(strategy.run(ctx, candidate, options), package, ctx),
                     )
+                if ctx.recorder is not None:
+                    ctx.recorder.close()  # the end of a file may not fit on the disk either
             except BaseException as exc:
                 if ctx.recorder is not None:
                     try:
                         ctx.recorder.close()
+                    except WriteFailed:
+                        pass  # the run failed already, and what ended it is told
                     except OSError:
                         if not _gone(package):
                             raise
@@ -922,13 +929,22 @@ async def _run(
                 # (AC-11) or a server or a disk that went away (FR-STO-14) keeps
                 # the partial capture of a resumable strategy: the next run continues it
                 # (FR-JOB-06, FR-JOB-07); other expected failures (MaruvanError) leave
-                # nothing worth continuing
+                # nothing worth continuing, unless the strategy says that something is saved:
+                # a login that ended in the middle, a chat that is not there any more
                 keep = not isinstance(exc, MaruvanError) or isinstance(
                     exc, Blocked | ConnectionLost | StorageUnavailable | Unreachable
                 )
+                keep = keep or (isinstance(exc, MaruvanError) and not exc.nothing_saved)
+                if opened.resume and isinstance(exc, MaruvanError):
+                    # a login that has ended, a browser that is not there, a profile that is
+                    # open in another window: nothing is wrong with what is saved
+                    keep = keep or exc.exit_code in (ExitCode.NEEDS_ACCESS, ExitCode.CONFLICT)
                 if isinstance(exc, Blocked | ConnectionLost | Unreachable) and exc.nothing_saved:
                     # a server that is away says nothing about what an earlier run saved
                     keep = opened.resume and not isinstance(exc, Blocked)
+                if isinstance(exc, WriteFailed):
+                    # a full disk leaves what was saved; without a file there is nothing
+                    keep = opened.resume or bool(ctx.recorder and ctx.recorder.files)
                 # a capture that only is to be closed is continued for every strategy (AC-04)
                 keep = keep and ("resumable" in cls.capabilities or ended is not None)
                 discard = job.recorder is not None and job.recorder.stop_mode == "discard"
@@ -961,13 +977,14 @@ async def _run(
                 else:
                     job_log.close()
                     package.discard()
+                if isinstance(exc, WriteFailed):
+                    raise MaruvanError(str(exc)) from exc
                 raise
             # FR-TOOL-05: tools the job ran, besides those the strategy reported itself
             for item in ctx.software:
                 if all(known.get("name") != item["name"] for known in output.software):
                     output.software.append(item)
             if ctx.recorder is not None:
-                ctx.recorder.close()
                 for warc_file in ctx.recorder.files:
                     package.register(
                         warc_file.relative_to(package.data).as_posix(), "warc", "application/warc"
@@ -1075,9 +1092,10 @@ STORAGE_CHECK = 0.25
 
 
 async def _while_there(
-    run: Awaitable[RunOutput], package: PackageWriter, events: Emitter
+    run: Awaitable[RunOutput], package: PackageWriter, ctx: JobContext
 ) -> RunOutput:
-    """The run of a strategy, stopped as by Ctrl+C when the folder of its package is gone.
+    """The run of a strategy, stopped as by Ctrl+C when the folder of its package is gone, or
+    when a file of the capture could not be written and the strategy goes on without it.
 
     An error raised inside the strategy would not do: many go on after an error of one page,
     and would mark the rest of the site as failed. The databases of a strategy map a file of
@@ -1087,11 +1105,18 @@ async def _while_there(
     try:
         while not (await asyncio.wait({task}, timeout=STORAGE_CHECK))[0]:
             if _gone(package):
-                events.warning(f"the folder of the capture is gone: {package.root}; stopping")
+                ctx.events.warning(f"the folder of the capture is gone: {package.root}; stopping")
                 raise StorageUnavailable(
                     f"the folder of the capture is gone: {package.root}; connect its disk and "
                     "run the same command again to go on"
                 )
+            if ctx.write_failure is not None:
+                raise ctx.write_failure
+        if ctx.write_failure is not None:
+            # it may have ended with success, or with another error that came of this one
+            if not task.cancelled():
+                task.exception()
+            raise ctx.write_failure
         return task.result()
     finally:
         if not task.done():
@@ -1104,6 +1129,35 @@ async def _while_there(
 def _gone(package: PackageWriter) -> bool:
     # the folder alone may have been made again by the run itself
     return not os.path.exists(package.root / RESUME_FILE)
+
+
+def _with_strategy(
+    request: RunRequest, text: str, project: ProjectFile, strategy_id: str
+) -> tuple[str, ProjectFile, dict[str, Any]]:
+    """The project with the strategy that was chosen for it, for the stored copy (FR-STR-03)."""
+    if "strategy" not in project.data:
+        text = text.rstrip("\n") + f"\nstrategy:\n  id: {strategy_id}\n"
+        project = parse_project_text(text, source=str(request.path))
+    resolved, _ = interpolate_env(project.data, request.env)
+    return text, project, resolved
+
+
+def _kept_strategy(request: RunRequest, data: Mapping[str, Any]) -> str | None:
+    """The strategy that a run before this one chose for the same address and wrote into the
+    stored copy of the project."""
+    if not request.register:
+        return None
+    storage = Storage(request.storage_root or default_storage_root())
+    collection = str(data.get("collection") or DEFAULT_COLLECTION)
+    path = storage.project_dir(collection, str(data["name"])) / "project.yaml"
+    try:
+        stored = parse_project_text(path.read_text(encoding="utf-8"), source=str(path)).data
+    except (OSError, ValueError, ProjectFileError):
+        return None  # no project yet, or a damaged copy: the registration tells
+    if stored.get("target") != data.get("target"):
+        return None
+    chosen = stored.get("strategy")
+    return str(chosen["id"]) if isinstance(chosen, dict) and chosen.get("id") else None
 
 
 def _stored_captures(request: RunRequest, data: Mapping[str, Any]) -> Path | None:

@@ -10,13 +10,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
-from .detect import page_candidate, section_candidate
+from .detect import SECTION_STRATEGIES, page_candidate, section_candidate
 from .encoding import encode_url
 from .errors import UsageError
 from .exitcodes import ExitCode, combine
@@ -213,10 +213,13 @@ def choose(
             if any(s["strategy_id"] == strategy for s in candidate["strategies"]):
                 return Choice(candidate, strategy, implied)
         if scope == "section":
-            raise UsageError(f"a section of a website is saved by web.site.http, not {strategy}")
+            raise UsageError(
+                f"a section of a website is saved by {' or '.join(SECTION_STRATEGIES)}, not "
+                f"{strategy}"
+            )
         raise UsageError(f"strategy {strategy!r} does not apply to {detection['normalized_url']}")
-    if policy == "warc-only" and scope != "section":  # a section is a plain web capture
-        return _warc_only(detection, candidates)
+    if policy == "warc-only":
+        return _warc_only(detection, candidates, implied)
     for candidate in candidates:
         options = candidate["strategies"]
         if not options:
@@ -225,11 +228,11 @@ def choose(
             return Choice(candidate, options[0]["strategy_id"], implied)
         if policy == "recommended":
             best = next(s for s in options if s["recommended"])
-            return Choice(candidate, best["strategy_id"])
+            return Choice(candidate, best["strategy_id"], implied)
         if ask is not None:
             picked = ask(detection, candidate)
             if picked is not None and any(s["strategy_id"] == picked for s in options):
-                return Choice(candidate, picked)
+                return Choice(candidate, picked, implied)
         listed = ", ".join(
             s["strategy_id"] + (" (recommended)" if s["recommended"] else "") for s in options
         )
@@ -264,7 +267,7 @@ def _at_address(detection: dict[str, Any]) -> list[dict[str, Any]]:
         else detection.get("final_url") or detection["normalized_url"]
     )
     language = detection.get("language") or locale_language()
-    return [page_candidate(address, around.get("title"), language)]
+    return [page_candidate(address, around.get("title"), language, _rendering(around))]
 
 
 def _section_at(detection: dict[str, Any]) -> list[dict[str, Any]]:
@@ -279,11 +282,19 @@ def _section_at(detection: dict[str, Any]) -> list[dict[str, Any]]:
         page["canonical_url"] if page else detection.get("final_url") or detection["normalized_url"]
     )
     language = detection.get("language") or locale_language()
-    return [section_candidate(address, around.get("title"), language)]
+    # a section is a part of the path: a route names one page and nothing under it
+    address = urldefrag(address)[0]
+    return [section_candidate(address, around.get("title"), language, _rendering(around))]
+
+
+def _rendering(candidate: dict[str, Any]) -> dict[str, Any]:
+    """What a part of a site has from the site: whether it needs a browser (FR-DET-13)."""
+    found = (candidate.get("attributes") or {}).get("rendering")
+    return {"rendering": found} if found else {}
 
 
 def section_options(url: str) -> dict[str, Any]:
-    """The options of ``web.site.http`` that keep a crawl in the section at ``url``
+    """The options of the crawls of a site that keep them in the section at ``url``
     (FR-CRW-22).
 
     The scope ``prefix`` takes the folder of the start URL. That is the section itself for
@@ -312,7 +323,9 @@ def section_options(url: str) -> dict[str, Any]:
     return {"scope": "prefix", "include": [f"^https?://{address}([/?]|$)"]}
 
 
-def _warc_only(detection: dict[str, Any], candidates: list[dict[str, Any]]) -> Choice:
+def _warc_only(
+    detection: dict[str, Any], candidates: list[dict[str, Any]], implied: dict[str, Any]
+) -> Choice:
     """A plain web capture: the first candidate with a ``web.*`` strategy or ``file.http``."""
     for candidate in candidates:
         options = candidate["strategies"]
@@ -321,7 +334,7 @@ def _warc_only(detection: dict[str, Any], candidates: list[dict[str, Any]]) -> C
             best = next((s for s in web if s["recommended"]), None) or next(
                 (s for s in web if s["strategy_id"] == "web.site.http"), web[0]
             )
-            return Choice(candidate, best["strategy_id"])
+            return Choice(candidate, best["strategy_id"], implied)
         if any(s["strategy_id"] == "file.http" for s in options):
             return Choice(candidate, "file.http", {"payload_policy": "warc-only"})
     raise UsageError(
@@ -348,7 +361,7 @@ def default_name(candidate: dict[str, Any], title: str | None) -> str:
             return slug
     parts = urlsplit(candidate["canonical_url"])
     host = (parts.hostname or "resource").removeprefix("www.")
-    tail = [p for p in parts.path.split("/") if p][-1:] or []
+    tail = [p for p in f"{parts.path}/{parts.fragment}".split("/") if p][-1:] or []
     return slugify(" ".join([host, *tail])) or "project"
 
 

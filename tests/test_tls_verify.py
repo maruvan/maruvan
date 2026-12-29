@@ -188,6 +188,8 @@ def test_fr_net_03_project_new_and_run_without_the_check(
             "--no-tls-verify",
             "--name",
             "old",
+            "--policy",
+            "recommended",
             "-o",
             str(out),
         ],
@@ -256,6 +258,7 @@ def test_fr_str_03_run_detects_with_the_check_off_in_the_project(
             path=path,
             storage_root=tmp_path / "storage",
             events=Emitter(None),
+            policy="recommended",
             http_backoff=0.0,
             http_retries=0,
         )

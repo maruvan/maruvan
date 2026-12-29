@@ -70,6 +70,7 @@ from maruvan_core.plugin_api import (
     Text,
 )
 from maruvan_core.registry import discover_crawl_hooks
+from maruvan_core.routes import route_of
 from maruvan_core.sessionids import is_session_param, strip_path
 from maruvan_core.system import available_memory
 from maruvan_core.units import parse_duration
@@ -77,6 +78,7 @@ from maruvan_core.warc import mask_url
 from maruvan_core.warcread import Saved, saved_at, saved_responses
 from maruvan_core.web import WebIndex, index_entry, page_entry
 from maruvan_core.webchain import earlier_line
+from maruvan_core.writing import WriteFailed
 
 from . import seeds as seed_lists
 from . import site_absent as absent
@@ -134,6 +136,7 @@ HOST_PAUSE_MAX = 300.0
 BLOCK_SIGNS = 10  # URLs refused in a row before the crawl checks for a block (FR-JOB-15)
 BLOCKED = "blocked"  # skipped: the site refuses this client, the next run asks again
 COOKIE_SAVE_EVERY = 20
+IDLE_WAIT = 0.05  # seconds before a worker without work looks into the queue again
 CONTINUED = "continued"  # frontier state of a capture that continues another (FR-JOB-08)
 REPLAY_BATCH = 500  # saved responses read back between two checkpoints
 QUERY_TRAP = "trap:query_variants"  # skipped: its path has max_query_variants queries
@@ -165,6 +168,13 @@ USUAL_SITEMAP = "/sitemap.xml"  # asked for also when robots.txt does not name i
 SITEMAP_LIMIT = "sitemap_limit"  # skipped: a sitemap beyond MAX_SITEMAPS
 DRY_RUN_SITEMAPS_TIME = 60.0  # seconds that a dry run reads sitemaps, at the rate of the host
 SITEMAP_NOTES = 3  # sitemaps a warning names
+OTHERS = "sitemap_others"  # frontier state: the addresses of sitemaps that are only counted
+OTHERS_LISTED = 1000
+"""Addresses of the sitemaps outside the project that ``logs/skipped.tsv`` lists (FR-CRW-21).
+
+A project may keep a small part of a site whose sitemaps name millions of pages. The others
+are only counted, by reason, in ``coverage.skipped``.
+"""
 INTERNAL = "internal_address"  # skipped: a public site leads to the user's own network
 SITE_INTERNAL = "site_internal"  # frontier state: whether the site itself is in that network
 HTML_TYPES = ("text/html", "application/xhtml+xml")
@@ -179,6 +189,17 @@ MAX_HOOK_WAIT = 60.0
 MEMORY_CHECK_EVERY = 1.0  # seconds between checks of free memory (FR-CRW-17)
 MEMORY_PAUSE = 5.0
 MAX_HOOK_BODY = 20_000_000
+
+
+PLATFORM_NOTE: Text = {
+    "ru": "Для этой платформы может подойти стратегия через API",
+    "en": "A strategy through the API may fit this platform better",
+}
+
+
+def needs_browser(candidate: ResourceCandidate) -> bool:
+    """Whether detection saw that JavaScript builds the pages of a site (FR-DET-13)."""
+    return candidate.attributes.get("rendering") == "javascript"
 
 
 class WebSiteHttpOptions(BaseModel):
@@ -333,7 +354,7 @@ class WebSiteHttpOptions(BaseModel):
     )
     concurrency: int = Field(default=4, ge=1, le=16)
 
-    @field_validator("remote_encoding")
+    @field_validator("remote_encoding", check_fields=False)  # web.site.browser has no such one
     @classmethod
     def _known_encoding(cls, value: str) -> str:
         if value != "auto" and normalize(value) is None:
@@ -428,18 +449,42 @@ class WebSiteHttp:
         cons: list[Text] = []
         warnings: list[Text] = []
         estimate: dict[str, Any] = {}
-        if candidate.resource_type == "website":
+        if candidate.scope == "page" and route_of(candidate.canonical_url):
+            rating = Rating(completeness=0.0, speed=0.9, reliability=0.8)
+            warnings.append(
+                {
+                    "ru": (
+                        "Адрес этой страницы стоит после #, и открыть её может только браузер: "
+                        "HTTP-обход сохранит вместо неё страницу по адресу без этой части"
+                    ),
+                    "en": (
+                        "The address of this page is after the #, and only a browser can open it: "
+                        "a crawl over HTTP saves the page at the address without that part instead"
+                    ),
+                }
+            )
+        elif needs_browser(candidate):
+            speed = 0.5 if candidate.resource_type == "website" else 0.9
+            rating = Rating(completeness=0.3, speed=speed, reliability=0.8)
+            warnings.append(
+                {
+                    "ru": (
+                        "Страницы этого сайта строит JavaScript: HTTP-обход сохранит их почти "
+                        "без текста и ссылок"
+                    ),
+                    "en": (
+                        "JavaScript builds the pages of this site: a crawl over HTTP saves them "
+                        "almost without text and links"
+                    ),
+                }
+            )
+        elif candidate.resource_type == "website":
             rating = Rating(completeness=0.7, speed=0.5, reliability=0.8)
         elif candidate.resource_type == "web.page":
             rating = Rating(completeness=0.5, speed=0.9, reliability=0.8)
         else:  # a platform: archives and service pages repeat the content, sources are lost
             rating = Rating(completeness=0.5, speed=0.3, reliability=0.7)
-            cons.append(
-                {
-                    "ru": "Для этой платформы может подойти стратегия через API",
-                    "en": "A strategy through the API may fit this platform better",
-                }
-            )
+            cons.append(PLATFORM_NOTE)
             limit = WebSiteHttpOptions().max_pages
             pages = _known(candidate, "posts", "pages")
             if pages is not None:
@@ -477,8 +522,8 @@ class WebSiteHttp:
     async def estimate(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> dict[str, Any]:
-        opts = WebSiteHttpOptions.model_validate(options.model_dump())
-        crawl = Crawl(ctx, candidate, opts, dry_run=True)
+        crawl = self.crawl(ctx, candidate, options, dry_run=True)
+        opts = crawl.opts
         warnings: list[str] = []
         seed = crawl.first_seed
         robots = await crawl.robots_for(seed)
@@ -501,25 +546,26 @@ class WebSiteHttp:
                 "per minute to this host"
             )
         pages: int | None = None
-        outside = False
         if opts.use_sitemaps and crawl.scope != "page":
             crawl.sitemaps_until = time.monotonic() + DRY_RUN_SITEMAPS_TIME
             end = await crawl.follow_start()
-            named = 0
-            inside = 0
-            async for urls in crawl.sitemap_urls(seed, end):
-                named += len(urls)
-                inside += sum(map(crawl.keeps, urls))
-            pages = inside or None
-            outside = named > 0 and not inside
+            pages = sum([len(urls) async for urls in crawl.sitemap_urls(seed, end)]) or None
             warnings.extend(crawl.sitemap_warnings)
-        if crawl.sitemaps_left:
+        if crawl.sitemaps_ended == "max_pages":
+            warnings.append(
+                f"the count of pages ends at max_pages ({opts.max_pages}), there may be more: "
+                f"sitemaps that were not read to the end: {crawl.sitemaps_unread}"
+            )
+        elif crawl.sitemaps_left or crawl.sitemaps_ended:
             warnings.append(
                 "the site has more pages than counted: not all of its sitemaps were read "
                 f"(a dry run reads them for {DRY_RUN_SITEMAPS_TIME:.0f} s, {MAX_SITEMAPS} at most)"
             )
-        elif outside:
-            warnings.append("page count is unknown: the sitemaps name no pages inside the scope")
+        elif pages is None and crawl.sitemap_others:
+            warnings.append(
+                f"page count is unknown: the sitemaps name {crawl.sitemap_others} addresses, but "
+                "no pages inside the scope (scope, include, exclude)"
+            )
         elif pages is None:
             warnings.append("page count is unknown: no sitemap")
         plan: dict[str, Any] = {
@@ -541,9 +587,18 @@ class WebSiteHttp:
     async def run(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> RunOutput:
+        return await self.crawl(ctx, candidate, options).run()
+
+    def crawl(
+        self,
+        ctx: JobContext,
+        candidate: ResourceCandidate,
+        options: BaseModel,
+        *,
+        dry_run: bool = False,
+    ) -> Crawl:
         opts = WebSiteHttpOptions.model_validate(options.model_dump())
-        crawl = Crawl(ctx, candidate, opts)
-        return await crawl.run()
+        return Crawl(ctx, candidate, opts, dry_run=dry_run)
 
 
 @dataclass
@@ -632,6 +687,8 @@ class Frontier:
         # the trap guard: how many URLs of a path with a query were queued (FR-JOB-17)
         "CREATE TABLE IF NOT EXISTS variants (host TEXT, path TEXT, taken INTEGER,"
         " PRIMARY KEY (host, path)) WITHOUT ROWID",
+        # the answers that a browser got for the resources of its pages (:mod:`.web_site_browser`)
+        "CREATE TABLE IF NOT EXISTS loaded (key TEXT PRIMARY KEY) WITHOUT ROWID",
         *absent.SCHEMA,
         *unchanged.SCHEMA,
     )
@@ -1181,6 +1238,26 @@ class Frontier:
             row[7] or ("page" if row[2] == "page" else "other"),
         )
 
+    def first_time(self, key: str) -> bool:
+        """Whether an answer to a browser is new to this capture."""
+        cursor = self.db.execute("INSERT OR IGNORE INTO loaded (key) VALUES (?)", (key,))
+        return cursor.rowcount > 0
+
+    def has_answer(self, key: str) -> bool:
+        """:meth:`first_time` was asked about this answer before."""
+        row = self.db.execute("SELECT 1 FROM loaded WHERE key = ?", (key,)).fetchone()
+        return row is not None
+
+    def loaded(self, url: str, cls: str, depth: int, via: str, hops: int) -> None:
+        """A page loaded a requisite itself: it is not asked for once more."""
+        self.db.execute(
+            "INSERT INTO urls (url, kind, depth, via, hops, cls, state, ts)"
+            " VALUES (?, 'requisite', ?, ?, ?, ?, 'done', ?)"
+            " ON CONFLICT (url) DO UPDATE SET state = 'done', reason = NULL, ts = excluded.ts"
+            " WHERE kind = 'requisite' AND state = 'queued'",
+            (url, depth, via, hops, cls, utc_now()),
+        )
+
     def take_out_of_turn(self, url: str, now: float) -> Item | None:
         """Take one URL before those that were queued earlier; ``None`` when it does not wait
         in the queue, or waits for a retry."""
@@ -1266,7 +1343,7 @@ class Frontier:
             " UNION ALL SELECT reason, COUNT(*) FROM offsite"
             " WHERE url NOT IN (SELECT url FROM urls) GROUP BY reason"
         )
-        counts: Counter[str] = Counter()
+        counts: Counter[str] = Counter(self.meta(OTHERS) or {})
         for reason, count in rows:
             counts[str(reason)] += int(count)
         return dict(counts)
@@ -1341,6 +1418,10 @@ class Stats:
 
 
 class Crawl:
+    fatal: ClassVar[tuple[type[Exception], ...]] = (WriteFailed,)
+    """Errors of an address that end the crawl instead: no other page can be saved either. The
+    address stays in the queue for the run that continues."""
+
     def __init__(
         self,
         ctx: JobContext,
@@ -1426,14 +1507,23 @@ class Crawl:
         # the paths the log has named, up to TRAP_NOTES: their URLs are counted in the frontier
         self._trapped: set[tuple[str, str]] = set()
         # sitemaps read back from an earlier capture (FR-JOB-08): the ones other sitemaps
-        # name, the ones that were read (MAX_SITEMAPS of each) and how many pages they listed
+        # name, the ones that were read (MAX_SITEMAPS of each) and how many pages of the
+        # project they listed
         self._saved_nested: set[str] = set()
         self._saved_sitemaps: set[str] = set()
         self._saved_sitemap_pages = 0
         self.sitemaps_until = math.inf
         """When reading sitemaps ends: the deadline of the capture or of the dry run."""
         self.sitemaps_left = False
-        """The site has sitemaps that were not read, because of the time or their number."""
+        """The site has more than ``MAX_SITEMAPS`` sitemaps: those beyond were not read."""
+        self.sitemaps_ended: str | None = None
+        """The limit that ended the reading: ``max_pages``, ``max_bytes`` or ``max_duration``,
+        which for a dry run is a time of its own."""
+        self.sitemaps_unread = 0
+        """The sitemaps known by then that were not read to the end."""
+        self.sitemap_others = 0
+        """Addresses of the sitemaps that scope, include and exclude leave out."""
+        self._others_listed = 0  # of them, those that the log lists
         self._answered_before = 0
         """The last answer that the queue had before this run (:mod:`.site_absent`)."""
         self.earlier: unchanged.EarlierSite | None = None
@@ -1629,11 +1719,6 @@ class Crawl:
             return False
         return not _found(self.exclude, url)
 
-    def keeps(self, raw: str) -> bool:
-        """The scope of the project takes a page that a sitemap names."""
-        url = self.canonical(raw)
-        return url is not None and self.in_scope(self.home(url))
-
     def _guarded(self, url: str) -> bool:
         """The user did not name the host: it must not be one of the user's own network,
         unless the site is there too (FR-CRW-02)."""
@@ -1743,6 +1828,8 @@ class Crawl:
             rules = self._read_robots(origin, status, body)
             if not self.dry_run:
                 self._robots_answered(origin, status)
+        except self.fatal:
+            raise
         except Exception:
             rules = None
         self._robots[origin] = rules
@@ -1835,10 +1922,14 @@ class Crawl:
         """The pages of the sitemaps of the site, up to ``max_pages``, one sitemap at a time.
 
         ``end`` is where the redirects of the start URL lead: the site may have moved there.
-        ``MAX_SITEMAPS`` of them are taken, each one once (FR-CRW-21). Those beyond are not
-        kept in memory: a capture logs them as skipped. Reading also ends at a limit of the
-        capture, which then stops the crawl. :attr:`sitemap_warnings` says afterwards which
-        sitemaps could not be read.
+        Only the pages that scope, include and exclude keep are given and count: those of one
+        section may be in the last sitemap of a large site. ``MAX_SITEMAPS`` of them are taken,
+        each one once (FR-CRW-21). Those beyond are not kept in memory: a capture logs them as
+        skipped. Reading also ends at a limit of the capture (:attr:`sitemaps_ended`).
+        :attr:`sitemap_warnings` says afterwards which sitemaps could not be read.
+
+        A capture whose scope grows reads them once more: what it says and counts about the
+        sitemaps is that of the last reading.
         """
         candidates: deque[str] = deque()
         names: set[str] = set()
@@ -1869,16 +1960,24 @@ class Crawl:
             listed.update(named)
             add([*named, site + USUAL_SITEMAP], site + "/robots.txt")
         usual = {site + USUAL_SITEMAP for site in _sites(start, end)} - listed
+        self.sitemaps_ended = None
+        self.sitemap_others = self._others_listed = 0
         left = self.opts.max_pages
-        while candidates and left > 0:
-            if time.monotonic() >= self.sitemaps_until:
-                self.sitemaps_left = True
-                break
-            if self.stats.bytes >= int(self.opts.max_bytes):
+        whole = True
+        others: Counter[str] = Counter()
+        while candidates:
+            if candidates[0] in seen:
+                candidates.popleft()  # another one has led to it
+                continue
+            if left <= 0:
+                self.sitemaps_ended = "max_pages"
+            elif time.monotonic() >= self.sitemaps_until:
+                self.sitemaps_ended = "max_duration"
+            elif self.stats.bytes >= int(self.opts.max_bytes):
+                self.sitemaps_ended = "max_bytes"
+            if self.sitemaps_ended:
                 break
             sitemap = candidates.popleft()
-            if sitemap in seen:
-                continue  # another one has led to it
             try:
                 data = await self._fetch_sitemap(sitemap, seen)
                 pages, nested = parse_sitemap(data) if data is not None else ([], [])
@@ -1888,9 +1987,15 @@ class Crawl:
                     unread.append(mask_url(sitemap))
                 continue
             add(nested, sitemap)
-            if pages:
-                yield pages[:left]
-                left -= len(pages)
+            kept, whole = self._kept_pages(pages, left, others)
+            if kept:
+                yield kept
+                left -= len(kept)
+        if not whole:
+            self.sitemaps_ended = "max_pages"
+        self.sitemaps_unread = (not whole) + sum(name not in seen for name in candidates)
+        if not self.dry_run:
+            self.frontier.set_meta(OTHERS, others)
         self.sitemap_warnings = []
         if unread:
             shown = ", ".join(unread[:SITEMAP_NOTES])
@@ -1899,6 +2004,73 @@ class Crawl:
                 f"sitemaps that could not be read: {len(unread)} ({shown}{more}). Of their pages "
                 "the crawl finds only those that other pages link to"
             )
+
+    def _kept_pages(
+        self, pages: list[str], limit: int, others: Counter[str]
+    ) -> tuple[list[str], bool]:
+        """The pages of a sitemap that the project keeps, up to ``limit``, and whether these are
+        all of them.
+
+        A capture logs the first ``OTHERS_LISTED`` addresses that are left out, ``others``
+        counts the next ones by reason: they may be most of a large site. As for links, an
+        address that ``include`` does not name has no reason: it is not logged.
+        """
+        kept: list[str] = []
+        listed: list[tuple[str, str]] = []
+        whole = True
+        for page in pages:
+            judged = self._judge_listed(page)
+            if judged is None:
+                continue
+            url, reason = judged
+            if reason is None:
+                whole = len(kept) < limit
+                if not whole:
+                    break
+                kept.append(page)
+                continue
+            self.sitemap_others += 1
+            if reason == "include":
+                continue
+            if self._others_listed < OTHERS_LISTED:
+                self._others_listed += 1
+                listed.append((url, reason))
+            else:
+                others[reason] += 1
+        if listed and not self.dry_run:
+            with self.frontier.batch():
+                for url, reason in listed:
+                    self.frontier.offsite(url, "sitemap", reason)
+        return kept, whole
+
+    def _judge_listed(self, raw: str) -> tuple[str, str | None] | None:
+        """The address of a page that a sitemap names and the rule of the project that leaves it
+        out: ``out_of_scope``, ``include`` or ``exclude``, as :meth:`_enqueue` applies them.
+        ``None``: it is not an address."""
+        url = self.canonical(raw)
+        if url is None:
+            return None
+        if not _found(self.exclude, url):  # a rule may name the address as the sitemap has it
+            url = self.home(url)
+            if self.in_scope(url):
+                return url, None
+        if _found(self.exclude, url):
+            return url, "exclude"
+        return url, "include" if self.in_area(url) else "out_of_scope"
+
+    def _sitemaps_due(self, frontier: Frontier, rereading: bool) -> bool:
+        """Whether a resumed capture that has read its sitemaps reads them again (FR-CRW-21).
+
+        A version before 0.6 counted all their addresses for ``max_pages``, so in a crawl of a
+        part of a site it may have stopped before the pages of that part. And when other link
+        rules started the capture, the addresses that are only counted are judged again too.
+        """
+        if not self.opts.use_sitemaps or self.scope == "page":
+            return False
+        others = frontier.meta(OTHERS)
+        if others is None:
+            return self.scope == "prefix" or bool(self.include or self.exclude)
+        return rereading and bool(others)
 
     def _sitemap_address(self, name: str) -> str | None:
         """The address of a sitemap as it is asked for: at the host of the project
@@ -1960,6 +2132,8 @@ class Crawl:
                     return None
             raise ValueError("redirects without an end")
         except ValueError:
+            raise
+        except self.fatal:
             raise
         except Exception as exc:
             raise ValueError(f"{type(exc).__name__}: {exc}") from exc
@@ -2032,6 +2206,8 @@ class Crawl:
             except InternalAddress as exc:
                 self.ctx.events.warning(f"{mask_url(url)}: {exc}; not saved")
                 return None
+            except self.fatal:
+                raise
             except Exception as exc:
                 self.stats.errors += 1
                 self._host_failed(host, url, error_class(exc), exc)
@@ -2171,6 +2347,8 @@ class Crawl:
                 captured = await self.ctx.http.capture(
                     url, max_bytes=int(self.opts.max_file_bytes), retries=AUX_RETRIES
                 )
+            except self.fatal:
+                raise
             except Exception:
                 return 0
         captured.body_path.unlink(missing_ok=True)
@@ -2185,11 +2363,7 @@ class Crawl:
     def _refusal_note(self, blocked: list[str], left: int) -> str:
         """Why the crawl of a site that refuses this client stopped, and what to do."""
         shown = ", ".join(f"{host} (HTTP {self.blocked_hosts[host]})" for host in blocked)
-        login = (
-            "check that the login has not ended, or "
-            if self.ctx.http.has_login(self.first_seed)
-            else ""
-        )
+        login = "check that the login has not ended, or " if self.logged_in(self.first_seed) else ""
         proxy = proxy_hint(self.ctx.http.proxied(self.first_seed))
         return (
             f"the site started to refuse requests: {shown}; {left} URLs are left. Run the same "
@@ -2250,6 +2424,8 @@ class Crawl:
             except InternalAddress:
                 frontier.done(url, "skipped", INTERNAL)
                 return None
+            except self.fatal:
+                raise
             except Exception as exc:
                 error = error_class(exc)
                 for name, hook in self.hooks:
@@ -2330,6 +2506,7 @@ class Crawl:
         previous = self.frontier.digest(digest)
         if (
             previous is not None
+            and captured.method == "GET"
             and captured.status == 200
             and not captured.truncated
             and captured.size > 0
@@ -2352,7 +2529,7 @@ class Crawl:
         else:
             with captured.body_path.open("rb") as payload:
                 ids = recorder.write_exchange(
-                    method="GET",
+                    method=captured.method,
                     url=captured.url,
                     request_headers=captured.request_headers,
                     status=captured.status,
@@ -2363,6 +2540,7 @@ class Crawl:
                     payload_length=captured.size,
                     truncated=captured.truncated,
                     ip_address=captured.ip,
+                    request_body=captured.request_body,
                     date=captured.date,
                 )
             record_type = "response"
@@ -2399,7 +2577,8 @@ class Crawl:
         """Enter a recorded response into the index, the crawl log and the totals."""
         came = unchanged.came(captured)  # a content that the site did not send is not counted
         earlier = captured.earlier if isinstance(captured, unchanged.Unchanged) else None
-        if record_type == "response" and captured.status == 200 and captured.size > 0:
+        original = record_type == "response" and captured.method == "GET"
+        if original and captured.status == 200 and captured.size > 0:
             self.frontier.add_digest(digest, captured.url, ids["date"])
         self.stats.bytes += came.size
         self.frontier.add_cdx(
@@ -2414,6 +2593,12 @@ class Crawl:
                 offset=ids["offset"],
                 filename=ids["file"],
                 record_type=record_type,
+                method=captured.method,
+                request_type=next(
+                    (v for name, v in captured.request_headers if name.lower() == "content-type"),
+                    None,
+                ),
+                request_body=captured.request_body,
                 earlier=(
                     earlier_line(earlier.capture_id, earlier.records)
                     if earlier is not None
@@ -2422,7 +2607,7 @@ class Crawl:
             )
         )
         self.frontier.add_result(
-            captured.url,
+            self._address(captured),
             kind,
             came.status,
             came.size,
@@ -2434,6 +2619,10 @@ class Crawl:
         )
         ids["record_type"] = record_type
         self._document(captured, ids, digest)
+
+    def _address(self, captured: Captured) -> str:
+        """The address that a response answers, as the queue has it."""
+        return captured.url
 
     def _document(self, captured: Captured, ids: dict[str, str], digest: str) -> None:
         """A saved document becomes an entity, so the search finds it (FR-SRCH-02)."""
@@ -2505,6 +2694,9 @@ class Crawl:
             }
             frontier.set_meta(LINKS, links)
         rereading = not links["done"]
+        if not starting and self._sitemaps_due(frontier, rereading):
+            starting = True
+            frontier.set_meta(STARTED, False)
         if resuming:
             self.stats = frontier.totals()
             try:
@@ -2627,6 +2819,7 @@ class Crawl:
                 )
             whole = learned and await self._settle_known(frontier)
             entities = frontier.entity_counts()
+            self._write_raw(frontier, package)
             # logs are written first: the datapackage of the WACZ lists them (FR-CRW-10),
             # with the closed WARC files
             logs = write_logs(frontier, package.data / "web" / "logs")
@@ -2708,19 +2901,25 @@ class Crawl:
         if blocked:
             messages.append(self._refusal_note(blocked, skipped.get(BLOCKED, 0)))
         if limits.stop_reason is not None:
-            again = (
-                "the next run goes on from this capture (continue_partial)"
-                if self.opts.continue_partial
-                else "with continue_partial: true the next run goes on from this capture "
-                "instead of downloading it again"
-            )
             messages.append(
                 f"stopped: {limits.stop_reason} reached, {queued_left} URLs left in the queue; "
-                f"raise the limit in the strategy options to save more; {again}"
+                f"raise the limit in the strategy options to save more; {self._next_run()}"
             )
         if messages:
             output.message = "; ".join(messages)
         return output
+
+    def _next_run(self) -> str:
+        """What the next run does with a capture that a limit stopped."""
+        if self.opts.continue_partial:
+            return "the next run goes on from this capture (continue_partial)"
+        return (
+            "with continue_partial: true the next run goes on from this capture "
+            "instead of downloading it again"
+        )
+
+    def _write_raw(self, frontier: Frontier, package: PackageWriter) -> None:
+        """What only the crawl knows and its normalizer needs: here the WARC files have all."""
 
     async def _know_earlier(self, package: PackageWriter) -> None:
         """Learn what the captures before have, for a capture of only what changed."""
@@ -3159,6 +3358,9 @@ class Crawl:
         for page in pages:
             if self._saved_sitemap_pages >= self.opts.max_pages:
                 break
+            judged = self._judge_listed(page)
+            if judged is None or judged[1] is not None:
+                continue  # the crawl reads the sitemaps again and says what it leaves out
             self._saved_sitemap_pages += 1
             self._enqueue(frontier, page, "page", 1, "sitemap")
 
@@ -3174,11 +3376,13 @@ class Crawl:
             await self._read_sitemaps(frontier, limits)
             return
         item, captured = opened
-        captured.date = utc_now()  # the sitemaps may take long
+        captured.date = captured.date or utc_now()  # the sitemaps may take long
         try:
             await self._read_sitemaps(frontier, limits)
             try:
                 await self._keep(frontier, item, captured)
+            except self.fatal:
+                raise
             except Exception as exc:
                 self._broken(frontier, item, exc)
         finally:
@@ -3202,6 +3406,8 @@ class Crawl:
                 if not (300 <= captured.status < 400 and captured.location):
                     return item, captured
                 await self._keep(frontier, item, captured)
+            except self.fatal:
+                raise
             except Exception as exc:
                 self._broken(frontier, item, exc)
         return None
@@ -3214,14 +3420,24 @@ class Crawl:
             for url in urls:
                 self._enqueue(frontier, url, "page", 1, "sitemap")
             from_sitemaps += len(urls)
-        if from_sitemaps:
-            self._note(f"sitemaps: {from_sitemaps} page URLs found")
+        if from_sitemaps or self.sitemap_others:
+            note = f"sitemaps: {from_sitemaps} page URLs found"
+            if self.sitemap_others:
+                note += f"; scope, include and exclude leave out {self.sitemap_others} more"
+            self._note(note)
         for warning in self.sitemap_warnings:
             self.ctx.events.warning(warning)
-        unread = frontier.skipped().get(SITEMAP_LIMIT) if self.sitemaps_left else None
-        if unread:
+        if self.sitemaps_ended:
+            unread = self.sitemaps_unread
             self.ctx.events.warning(
-                f"the site names more than {MAX_SITEMAPS} sitemaps: {unread} more are not "
+                f"{self.sitemaps_ended} was reached while the sitemaps were read: {unread} "
+                f"of them {'is' if unread == 1 else 'are'} not read to the end, and the "
+                "pages that only they name are missing; raise the limit to save them"
+            )
+        beyond = frontier.skipped().get(SITEMAP_LIMIT) if self.sitemaps_left else None
+        if beyond:
+            self.ctx.events.warning(
+                f"the site names more than {MAX_SITEMAPS} sitemaps: {beyond} more are not "
                 "read, and the pages that only they name are missing "
                 f"({SITEMAP_LIMIT} in logs/skipped.tsv)"
             )
@@ -3280,7 +3496,14 @@ class Crawl:
             asyncio.create_task(self._worker(frontier, limits))
             for _ in range(self.opts.concurrency)
         ]
-        await asyncio.gather(*workers)
+        try:
+            await asyncio.gather(*workers)
+        except BaseException:
+            # the others would go on with a queue that is closed
+            for worker in workers:
+                worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+            raise
 
     def _at_limit(self, limits: Limits) -> bool:
         """Whether a limit of the capture is reached; ``limits`` keeps which one."""
@@ -3294,7 +3517,6 @@ class Crawl:
         return limits.stop_reason is not None
 
     async def _worker(self, frontier: Frontier, limits: Limits) -> None:
-        idle_rounds = 0
         while True:
             if self._at_limit(limits):
                 return
@@ -3307,18 +3529,14 @@ class Crawl:
                     # deferred retries are waiting (FR-CRW-09)
                     await asyncio.sleep(min(max(retry_at - time.time(), 0.01), 1.0))
                     continue
-                # other workers may still add URLs: wait a little before giving up
-                idle_rounds += 1
-                if idle_rounds > 20 or self._active == 0:
+                if self._active == 0:
                     return
-                await asyncio.sleep(0.05)
+                # a page that another worker has, however slow it is, may lead to more
+                await asyncio.sleep(IDLE_WAIT)
                 continue
-            idle_rounds = 0
             self._active += 1
             try:
-                await self._process(frontier, item)
-            except Exception as exc:
-                self._broken(frontier, item, exc)
+                await self._attempt(frontier, item)
             finally:
                 self._active -= 1
                 self._since_cookie_save += 1
@@ -3326,8 +3544,17 @@ class Crawl:
                     self._since_cookie_save = 0
                     self.ctx.http.save_cookies(self.cookie_path)
 
+    async def _attempt(self, frontier: Frontier, item: Item) -> None:
+        try:
+            await self._process(frontier, item)
+        except self.fatal:
+            raise
+        except Exception as exc:
+            self._broken(frontier, item, exc)
+
     def _broken(self, frontier: Frontier, item: Item, exc: Exception) -> None:
-        """A page the parser or the recorder cannot handle: note it and go on."""
+        """A page the parser or the recorder cannot handle: note it and go on. A file that cannot
+        be written is not one: it is :attr:`fatal`."""
         self.stats.errors += 1
         frontier.done(item.url, "failed", "error")
         self.ctx.events.warning(f"{mask_url(item.url)}: {describe_error(exc)}")
@@ -3352,6 +3579,10 @@ class Crawl:
         self._memory_checked = 0.0
         return True
 
+    def logged_in(self, url: str) -> bool:
+        """This page is opened with the login of the user."""
+        return self.ctx.http.has_login(url)
+
     async def _process(self, frontier: Frontier, item: Item) -> None:
         captured = await self._answer(frontier, item)
         if captured is not None:
@@ -3360,7 +3591,7 @@ class Crawl:
     async def _answer(self, frontier: Frontier, item: Item) -> Captured | None:
         """Ask for a URL of the queue. ``None``: it is settled, or waits for a retry."""
         url, kind = item.url, item.kind
-        if self.ctx.http.has_login(url) and ends_session(url):
+        if self.logged_in(url) and ends_session(url):
             # opening it would log the user out on the site, in the browser too (FR-AUTH-12)
             frontier.done(url, "skipped", "logout")
             return None
@@ -3479,7 +3710,7 @@ class Crawl:
         Without ``ids`` the page is not added to the lists of the capture: it is a saved
         page read again for its links.
         """
-        text, parsed = parse_page(captured, self.encoding)
+        text, parsed = self._read_page(captured)
         # outside the scope (redirect targets, external pages, requisites such as frames)
         # only requisites are taken, links to pages are not followed (FR-CRW-01, 02, 06)
         follow = self.in_area(item.url)
@@ -3500,7 +3731,10 @@ class Crawl:
                 note = f"dupe:{mask_url(first)}"  # the note goes to the crawl log
         if item.kind == "page" and ids is not None:
             page = page_entry(
-                url=mask_url(captured.url), warc_date=ids["date"], title=parsed.title, status=200
+                url=mask_url(self._address(captured)),
+                warc_date=ids["date"],
+                title=parsed.title,
+                status=200,
             )
             if not follow and note is None:
                 page["external"] = True
@@ -3508,9 +3742,7 @@ class Crawl:
             if isinstance(captured, unchanged.Unchanged):
                 unchanged.add(frontier.db, "page", captured, parsed.title)
             else:
-                frontier.add_entity(
-                    page_entity(captured, parsed, **self._origin(new_id("ent"), ids))
-                )
+                frontier.add_entity(self._page_entity(captured, parsed, ids))
         for link, link_kind in parsed.links:
             hint = parsed.hints.get(link)
             if link_kind == "page":
@@ -3535,6 +3767,15 @@ class Crawl:
             snapshot = f"{item.url}{joiner}_escaped_fragment_="
             self._enqueue(frontier, snapshot, "page", item.depth, item.url)
         return note
+
+    def _read_page(self, captured: Captured) -> tuple[str, ParsedPage]:
+        """The HTML of a page and what is in it."""
+        return parse_page(captured, self.encoding)
+
+    def _page_entity(
+        self, captured: Captured, parsed: ParsedPage, ids: dict[str, str]
+    ) -> dict[str, Any]:
+        return page_entity(captured, parsed, **self._origin(new_id("ent"), ids))
 
     def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:
         target = self.canonical(location)
