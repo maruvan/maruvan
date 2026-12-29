@@ -111,7 +111,7 @@ class Captured(Exchange):
     request_body: bytes | None = None
     """Body of a POST (API calls such as GraphQL or JSON-RPC), recorded in the WARC request."""
     date: str | None = None
-    """WARC-Date of a response that is recorded later than it came."""
+    """When the answer came, for one that is recorded much later; ``None``: now."""
 
     @property
     def is_stream(self) -> bool:

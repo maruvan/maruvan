@@ -227,8 +227,8 @@ class WarcRecorder:
         """Write a response record (with payload) and its request record.
 
         ``request_body`` is the payload of a POST or PUT request (a GraphQL or JSON-RPC
-        call), kept for replay. ``date`` is the WARC-Date of both records when the response came
-        earlier than it is written. Returns record ids plus ``offset``/``length`` of the response
+        call), kept for replay. ``date`` is the WARC-Date of both records when the answer came
+        earlier than they are written. Returns record ids plus ``offset``/``length`` of the response
         record in ``file``, its ``date`` and ``payload_digest`` (for CDXJ indexes).
         """
         writer = self._ensure_open()
@@ -257,7 +257,7 @@ class WarcRecorder:
         offset, length = self._write(writer, response)
         response_id = str(response.rec_headers.get_header("WARC-Record-ID"))
         request_id = self._write_request(
-            writer, method, target, request_headers, response_id, request_body, date=date
+            writer, method, target, request_headers, response_id, request_body, date
         )
         return {
             "response": response_id,
@@ -292,7 +292,7 @@ class WarcRecorder:
 
         ``refers_to`` is the id of the record that has it. ``not_modified``: the server did not
         send the payload, because the request named the version that was saved before (304);
-        ``payload_digest`` is that of the saved one. ``date`` as in :meth:`write_exchange`.
+        ``payload_digest`` is that of the saved one. ``date`` is as for :meth:`write_exchange`.
         """
         writer = self._ensure_open()
         target = mask_url(url)
@@ -322,7 +322,7 @@ class WarcRecorder:
         offset, length = self._write(writer, record)
         record_id = str(record.rec_headers.get_header("WARC-Record-ID"))
         request_id = self._write_request(
-            writer, method, target, request_headers, record_id, request_body, date=date
+            writer, method, target, request_headers, record_id, request_body, date
         )
         return {
             "revisit": record_id,

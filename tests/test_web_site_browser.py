@@ -343,6 +343,46 @@ def test_a_script_that_leaves_at_once_leads_to_its_target(saved: Saved) -> None:
 
 
 @needs_browser
+@pytest.mark.parametrize("by", ["server", "script"])
+def test_fr_crw_21_the_start_url_leads_to_another_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    """The start page is opened before the sitemaps are read: once, in the browser too."""
+    opened: list[str] = []
+    crawls: set[BrowserCrawl] = set()
+    visit = BrowserCrawl._visit
+
+    async def noted(self: BrowserCrawl, url: str, **options: Any) -> Any:
+        opened.append(url)
+        crawls.add(self)
+        return await visit(self, url, **options)
+
+    monkeypatch.setattr(BrowserCrawl, "_visit", noted)
+    # a proxy of the system would take the requests to localhost
+    monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1")
+    site = AppSite()
+    site.show("/", "The harbour has moved", "/next")
+    site.show("/next", "A page with a link to it")
+    site.show("/only", "Only the sitemap names this page")
+    with site.serve() as origin:
+        old = origin.replace("127.0.0.1", "localhost")
+        if by == "server":
+            site.move("/old", f"{origin}/")
+        else:
+            site.put("/old", f"<script>location.replace('{origin}/')</script>One moment")
+        named = f"<urlset><url><loc>{origin}/only</loc></url></urlset>"
+        site.put("/sitemap.xml", named, "application/xml")
+        saved = Saved(run(project(tmp_path, f"{old}/old"), tmp_path), origin)
+    assert saved.result.exit_code == 0, saved.result.message
+    assert {"/", "/next", "/only"} <= set(saved.pages)
+    assert "The harbour has moved" in saved.pages["/"]["text"]
+    # the page where it leads comes from the same visit
+    assert sorted(opened) == sorted([f"{old}/old", f"{origin}/next", f"{origin}/only"])
+    assert [site.requests[path] for path in ("/", "/next", "/only")] == [1, 1, 1]
+    assert [crawl._visits for crawl in crawls] == [{}]  # nothing stays open
+
+
+@needs_browser
 def test_a_page_that_loads_itself_again_is_saved_as_it_is_at_the_end(saved: Saved) -> None:
     assert "Welcome aboard" in saved.pages["/members"]["text"]
 

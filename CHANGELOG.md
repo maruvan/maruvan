@@ -58,6 +58,17 @@ with one version.
   crawl that a development version between 0.4.1 and 0.5.0 began and that was interrupted could miss links.
   An interrupted capture of 0.5.0 misses nothing, but when it is resumed, its saved pages are read once
   more. Nothing is downloaded again for that.
+- **The sitemaps of a site that has moved to another host are taken** (`web.site.http`, FR-CRW-21). When
+  the start URL redirects to another host, the sitemaps were read before the crawl knew the new host. The
+  pages that only they name were left out as `out_of_scope`, and the capture looked complete. Now the
+  redirects of the first start URL come first. The crawl then reads the sitemaps of that URL and of the
+  address where its redirects end, with the `robots.txt` there; before, the second ones were read only
+  when the old host led to them. That also counts for a redirect from `http` to `https`. When another
+  start URL leads to a new host later, the sitemaps are read once more. A dry run follows the first start
+  URL too, so `estimate.pages` and the hosts of the plan are those of the capture. Make a new capture of
+  such a site; an interrupted one reads the sitemaps again when it is resumed.
+- When the start URL redirects from `example.org` to `www.example.org` or back, the pages of the sitemap
+  are asked for at the address it names, without a redirect for each (`web.site.http`, FR-CRW-20).
 
 ## [0.5.0] - 2026-12-29
 

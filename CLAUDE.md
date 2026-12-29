@@ -420,7 +420,13 @@ only (`Crawl._reread`, FR-CRW-14), and takes back what they left out of the scop
 (FR-CRW-20) gives a page link or a sitemap at the host with `www.` or without it the host of the project, before
 every rule of the queue; targets of redirects, files of pages and the addresses of earlier
 captures (`site_absent.py`) stay as they are. Tests in
-`tests/test_www_host.py`. `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);
+`tests/test_www_host.py`. The redirects of the first start URL are followed before the sitemaps are read
+(`_begin`), because the scope grows with them; the page where they end waits for them (`_open_start`), so its links
+come after the pages of the sitemaps, and is recorded with the date of its answer (`Captured.date`). `add_seed` sets
+the mark `STARTED` back when a redirect makes the scope grow later, and `_crawl` reads the sitemaps again.
+`seeds.target` of the frontier has where a start URL leads, `end_of` the last address; a dry run asks with
+`follow_start`.
+`Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);
 those beyond go into the table `offsite` as `sitemap_limit`, never into a list; `parse_sitemap` raises
 `ValueError` for what is not a sitemap, and `sitemap_warnings` names those that were not read. Tests in
 `tests/test_sitemaps.py`. `robots.py` (FR-NET-06) reads robots.txt by RFC 9309 for `web.site.http`,

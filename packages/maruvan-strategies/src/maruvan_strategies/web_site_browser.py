@@ -428,6 +428,8 @@ class Visit:
         self, url: str, folder: Path, known: Callable[[str], bool], events: Any, limit: int
     ) -> None:
         self.url = url
+        self.address = url
+        """The address in the queue whose document is taken now."""
         self.folder = folder
         self.known = known
         """Whether the capture has an answer with this key."""
@@ -1041,34 +1043,54 @@ class BrowserCrawl(Crawl):
     # --- taking a visit into the capture ------------------------------------------------------
 
     async def _process(self, frontier: Frontier, item: Item) -> None:
-        following = None
-        try:
-            await super()._process(frontier, item)
-            following = self._following(frontier, item)
-        finally:
-            if (visit := self._visits.pop(item.url, None)) is not None:
-                visit.close()
-        if following is not None:
-            await self._attempt(frontier, following)
+        captured = await self._answer(frontier, item)
+        if captured is None:
+            return
+        visit = self._visits.get(item.url)
+        await self._keep(frontier, item, captured)
+        if visit is not None and visit.address != item.url:
+            # the next document of the window is here already: it is taken at once
+            following = frontier.take_out_of_turn(visit.address, time.time())
+            if following is not None:
+                await self._attempt(frontier, following)
 
-    def _following(self, frontier: Frontier, item: Item) -> Item | None:
-        """The next document of the window, when the rules of the project have let its address into
-        the queue: it is here already, so it is taken at once."""
+    async def _answer(self, frontier: Frontier, item: Item) -> Captured | None:
+        captured = None
+        try:
+            captured = await super()._answer(frontier, item)
+        finally:
+            if captured is None:
+                self._leave(item.url)
+        return captured
+
+    async def _keep(self, frontier: Frontier, item: Item, captured: Captured) -> None:
+        try:
+            await super()._keep(frontier, item, captured)
+            self._pass_on(frontier, item)
+        finally:
+            self._leave(item.url)
+
+    def _leave(self, url: str) -> None:
+        if (visit := self._visits.pop(url, None)) is not None:
+            visit.close()
+
+    def _pass_on(self, frontier: Frontier, item: Item) -> None:
+        """Keep the visit for the next document of the window, when the rules of the project have
+        let its address into the queue."""
         visit = self._visits.get(item.url)
         target = visit.following if visit is not None else None
         known = frontier.find(item.url)
         if visit is None or target is None or known is None or known[1] != "done":
-            return None
+            return
         for sessions in (True, False):
             address = self.canonical(target, sessions=sessions)
             found = frontier.find(address) if address is not None else None
             if found is None or found[1] != "queued" or found[0].kind != "page":
                 continue
             if visit.go_to(found[0].url):
-                frontier.activate(found[0].url)
-                self._visits[found[0].url] = self._visits.pop(item.url)
-                return found[0]
-        return None
+                visit.address = found[0].url
+                self._visits[visit.address] = self._visits.pop(item.url)
+                return
 
     def _links(
         self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str] | None
