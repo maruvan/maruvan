@@ -844,7 +844,7 @@ class ShareCrawl:
         local = None
         if policy in ("both", "files-only"):
             local = self._local_path(item, name)
-            _copy(captured.body_path, self.package.path(local))
+            self.package.save_file(local, captured.body_path)
             self.package.register(local, "file", mime, sha256=captured.sha256)
         recorder = self.ctx.recorder
         assert recorder is not None
@@ -1031,12 +1031,6 @@ def _digests(path: Path) -> dict[str, str]:
             sha1.update(chunk)
             md5.update(chunk)
     return {"sha1": sha1.hexdigest(), "md5": md5.hexdigest()}
-
-
-def _copy(source: Path, target: Path) -> None:
-    with source.open("rb") as src, target.open("wb") as dst:
-        while chunk := src.read(1 << 20):
-            dst.write(chunk)
 
 
 __all__ = ["CloudNextcloudPublic", "CloudNextcloudPublicOptions", "NextcloudState"]

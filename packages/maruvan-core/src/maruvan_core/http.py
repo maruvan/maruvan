@@ -27,7 +27,7 @@ from collections.abc import (
 from dataclasses import dataclass, field
 from http.cookiejar import CookieJar, DefaultCookiePolicy, LWPCookieJar
 from pathlib import Path
-from typing import IO, Any
+from typing import Any
 from urllib.parse import urljoin
 
 import certifi
@@ -52,7 +52,7 @@ from .errors import (
 from .events import Emitter
 from .hosts import ascii_host, host_allowed
 from .warc import MASKED_HEADERS, WarcRecorder, mask_headers, mask_url, response_header_fields
-from .writing import Writes
+from .writing import Writes, write_all
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -202,7 +202,8 @@ class HttpSession:
         cannot wait, and does not ask again before the time either (FR-DET-17)."""
         self.temp_dir = temp_dir
         self.writes = Writes()
-        """The answers of :meth:`capture`, which go to the disk before they are recorded."""
+        """The answers of :meth:`capture` and :meth:`download`, which go to the disk before they
+        are recorded."""
         self.requests = 0
         self.answered = False
         """An answer to save came whole: a later failure leaves something to continue."""
@@ -510,7 +511,7 @@ class HttpSession:
                         sha256.update(chunk)
                         sha1.update(chunk)
                         with self.writes.to(captured.body_path):
-                            _write_all(out, chunk)
+                            write_all(out, chunk)
                         if captured.truncated is None and deadline and time.monotonic() > deadline:
                             captured.truncated = "time"
                         if captured.truncated:
@@ -548,7 +549,7 @@ class HttpSession:
         """
         shown = mask_url(url)  # for messages and events (FR-REC-02)
         masked = self.recorder.masked_headers if self.recorder is not None else MASKED_HEADERS
-        body = _Body(part, self.temp_dir, masked)
+        body = _Body(part, self.temp_dir, masked, self.writes)
         try:
             if body.interrupted is not None:
                 self.events.emit(
@@ -839,13 +840,6 @@ class HttpSession:
         )
 
 
-def _write_all(out: io.FileIO, data: bytes) -> None:
-    """Write ``data`` without a buffer: the system may take only a part of it at a time."""
-    view = memoryview(data)
-    while view:
-        view = view[out.write(view) :]
-
-
 def _redirects(response: httpx.Response) -> bool:
     return response.status_code in REDIRECT_STATUSES and "location" in response.headers
 
@@ -887,13 +881,20 @@ class _Body:
     :func:`part_state_path` keeps what a later run needs: the validators of the first
     response, the parts already recorded and the response that was being received.
     Header values there are masked as in WARC (FR-REC-02).
+
+    What cannot be written is a failure of ``writes``. The bytes that came before it stay in the
+    part, and the state was the one before or is the one after, so a later run continues.
     """
 
-    def __init__(self, part: Path | None, temp_dir: Path | None, masked: frozenset[str]) -> None:
+    def __init__(
+        self, part: Path | None, temp_dir: Path | None, masked: frozenset[str], writes: Writes
+    ) -> None:
         self.keep = part is not None
+        self.writes = writes
         if part is None:
-            fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=temp_dir)
-            os.close(fd)
+            with writes.to(temp_dir or Path(tempfile.gettempdir())):
+                fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=temp_dir)
+                os.close(fd)
             part = Path(name)
         self.path = part
         self.state_path = part_state_path(part)
@@ -904,7 +905,7 @@ class _Body:
         self.state: dict[str, Any] = {"version": PART_STATE_VERSION}
         self.interrupted: dict[str, Any] | None = None
         """The response a stopped run was receiving: its bytes are in the part."""
-        self._out: IO[bytes] | None = None
+        self._out: io.FileIO | None = None
         if self.keep:
             self._load()
 
@@ -929,7 +930,7 @@ class _Body:
             self.reset()  # bytes were lost: the part does not match its state
             return
         if current is None and size > received:
-            with self.path.open("r+b") as fh:
+            with self.writes.to(self.path), self.path.open("r+b") as fh:
                 fh.truncate(received)
             size = received
         with self.path.open("rb") as fh:
@@ -970,7 +971,8 @@ class _Body:
     def reset(self) -> None:
         """Start the body again from byte 0."""
         self.close_part()
-        self.path.write_bytes(b"")
+        with self.writes.to(self.path):
+            self.path.write_bytes(b"")
         self.sha256 = hashlib.sha256()
         self.sha1 = hashlib.sha1()
         self.size = 0
@@ -1026,20 +1028,22 @@ class _Body:
             "ip": ip,
         }
         self._save()
-        self._out = self.path.open("ab")
+        with self.writes.to(self.path):
+            self._out = self.path.open("ab", buffering=0)
 
     def write(self, chunk: bytes) -> None:
         assert self._out is not None
-        self._out.write(chunk)
+        with self.writes.to(self.path):
+            write_all(self._out, chunk)
         self.sha256.update(chunk)
         self.sha1.update(chunk)
         self.size += len(chunk)
 
     def close_part(self) -> dict[str, Any]:
-        """Flush the bytes of the current response; returns what is known of it."""
+        """End the bytes of the current response; returns what is known of it."""
         if self._out is not None:
-            self._out.close()
-            self._out = None
+            out, self._out = self._out, None
+            self.writes.close(self.path, out)
         current = self.state.get("current")
         return current if isinstance(current, dict) else {}
 
@@ -1103,8 +1107,9 @@ class _Body:
         if not self.keep:
             return
         temporary = self.state_path.with_name(self.state_path.name + ".tmp")
-        temporary.write_text(json.dumps(self.state), encoding="utf-8")
-        os.replace(temporary, self.state_path)
+        with self.writes.to(self.state_path):
+            temporary.write_text(json.dumps(self.state), encoding="utf-8")
+            os.replace(temporary, self.state_path)
 
 
 def _pairs(items: list[list[str]]) -> list[tuple[str, str]]:

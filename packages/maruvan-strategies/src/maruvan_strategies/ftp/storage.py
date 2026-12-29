@@ -889,15 +889,18 @@ class FtpCrawl:
         await self.session.pace()
         client = self.session.client
         part = self.downloads / f"{item.id}.part"
+        # an ``OSError`` of the disk is not one of the network: no other server would help
+        writes = self.package.writes
         offset = part.stat().st_size if part.exists() else 0
         if item.size is not None and offset > item.size:
-            part.unlink()
+            with writes.to(part):
+                part.unlink()
             offset = 0
         client.conversation.clear()
 
         def fetch(rest: int) -> None:
-            with part.open("ab") as fh:
-                client.retrieve(f"RETR {item.path}", fh.write, binary=True, rest=rest or None)
+            with writes.opened(part, "ab") as write:
+                client.retrieve(f"RETR {item.path}", write, binary=True, rest=rest or None)
 
         try:
             await self.session.call(lambda: fetch(offset))
@@ -905,7 +908,8 @@ class FtpCrawl:
             if not offset or reply_code(exc) not in _REST_UNSUPPORTED:
                 raise
             # the server cannot continue a transfer: start the file again
-            part.unlink()
+            with writes.to(part):
+                part.unlink()
             offset = 0
             await self.session.call(lambda: fetch(0))
         if offset:
@@ -931,11 +935,10 @@ class FtpCrawl:
         local = None
         if policy in ("both", "files-only"):
             local = self._local_path(item)
-            target = self.package.path(local)
             if policy == "files-only":
-                part.replace(target)
+                self.package.move_file(local, part)
             else:
-                _copy(part, target)
+                self.package.save_file(local, part)
             self.package.register(local, "file", mime, sha256=digest)
         fields: list[tuple[str, Any]] = [
             ("payload-sha256", digest),
@@ -966,7 +969,8 @@ class FtpCrawl:
                 url, [*fields, *self._conversation_fields(conversation)]
             )
             warc_file = self.recorder.files[-1].name
-        part.unlink(missing_ok=True)
+        with writes.to(part):
+            part.unlink(missing_ok=True)
         entity = file_entity(
             self.ctx,
             item.entity_id,
@@ -1126,12 +1130,6 @@ def local_name(rel: str, encoding: str, safe: Callable[[str], str] = safe_filena
         safe(printable(segment, encoding, "replace")) for segment in rel.split("/") if segment
     ]
     return "files/" + "/".join(segments or ["download"])
-
-
-def _copy(source: Path, target: Path) -> None:
-    with source.open("rb") as src, target.open("wb") as dst:
-        while chunk := src.read(1 << 20):
-            dst.write(chunk)
 
 
 def first_line(text: str | None) -> str:

@@ -1463,7 +1463,7 @@ class DriveCrawl:
                 "files/" + "/".join(s for s in desired.split("/") if s),
                 lambda path: (self.package.data / path).exists(),
             )
-            _copy(captured.body_path, self.package.path(local))
+            self.package.save_file(local, captured.body_path)
             self.package.register(local, "file", mime, sha256=captured.sha256)
         recorder = self.ctx.recorder
         assert recorder is not None
@@ -1691,12 +1691,6 @@ def _md5(path: Path) -> str:
         while chunk := fh.read(1 << 20):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def _copy(source: Path, target: Path) -> None:
-    with source.open("rb") as src, target.open("wb") as dst:
-        while chunk := src.read(1 << 20):
-            dst.write(chunk)
 
 
 __all__ = ["CloudGdrivePublic", "CloudGdrivePublicOptions", "DriveState"]

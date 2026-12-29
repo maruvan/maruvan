@@ -60,6 +60,16 @@ them here.
   a disk that got full the partial capture is kept, and the same command continues it without losing a page.
   Look at the captures that were made on a full disk or with a long path on Windows: a `complete` one with
   `errors` in `stats` may miss pages. Make a new one.
+- **A downloaded file that cannot be written is named too** (NFR-REL-01, FR-JOB-06). On a disk that got full
+  `storage.ftp` took each file for one that the network lost, and finished the capture as `partial`
+  without them. `file.http`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.gdrive.public`, the wikis,
+  `cms.wordpress.api` and both Telegram strategies stopped with `unexpected error`. The same happened on Windows when
+  the name of one file made its path too long. Now all of them stop with exit code 1 and `cannot write …`, the
+  partial capture is kept, and the same command continues it without losing a file. `file.http` goes on
+  from the bytes that came. A `partial` capture of `storage.ftp` whose `logs/skipped.tsv` says `network` may
+  come from a full disk: make a new one.
+- An interrupted capture of `file.http` that had saved its file already could have it twice after the resume,
+  as `report.pdf` and `report-1.pdf`. Now it has one (FR-JOB-06).
 - On Windows the message about a path that is too long says how long it is and what helps: a storage with a
   shorter path, or [long paths turned on](docs/reference/storage-and-environment.md#long-paths-on-windows).
 - **A page such as `/#/about` is saved as itself** (FR-DET-01, ADR-0056). `maruvan project new

@@ -201,7 +201,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
     exchange = await ctx.http.download(candidate.canonical_url, max_bytes=..., part=part)
     ...
     relpath = f"files/{name}"
-    store_body(exchange, package.path(relpath))          # data/files/<name>
+    package.save_file(relpath, exchange.body_path)       # data/files/<name>
     package.register(relpath, "file", mime, sha256=exchange.sha256)
     recorder.write_exchange(method="GET", url=exchange.url, ...)
     ...
@@ -221,7 +221,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | `http` | `HttpSession`: requests with retries, `Retry-After`, the project's proxy, timeouts, User-Agent, extra headers, client certificates and the cookies of a login. A strategy that follows links must not open those that log out: `http.has_login(url)` and `maruvan_core.cookies.ends_session(url)` tell. `download(url, max_bytes=…, part=…)` saves a body to a temporary file, or to `part` to keep it between runs, continues a broken body with `Range` and returns an `Exchange` with `sha256`, `size`, `body_path` and `parts` (the responses a continued body was joined from, already recorded in WARC; empty for one response); `capture(url, …)` is one crawl request where any status is a result; `head(url)` and `fetch(url)` are unrecorded helpers for estimates |
 | `start_warc(subdir, prefix)` | Opens a `WarcRecorder` in `data/<subdir>/` and attaches it to `http`, so exchanges are recorded. Use `"api"` for API and protocol strategies and `"web/archive"` for web captures in the WACZ layout. On resume it first repairs a broken last record. It raises `WriteFailed` when no file can be written there, so call it before the first request |
 | `recorder` | The open `WarcRecorder`: `write_exchange`, `write_revisit`, `write_metadata`, `write_resource`, `write_request_and_metadata`. Secret headers are masked according to `masked_headers` |
-| `package` / `require_package()` | The `PackageWriter`. `package.path("files/a.pdf")` gives an absolute path inside `data/` and refuses paths that escape it and names that a manifest cannot hold (a Unicode line separator, white space at the end, FR-STO-05); make a name from a source safe with `safe_filename` (`maruvan_strategies/file_http.py`) and keep the original in the `title` of the entity; `package.register(relpath, role, mime)` sets the role and MIME type of an artifact in the manifest, and a resumed capture still knows them. Give it `sha256=` when the file is complete: a file that an earlier capture has too then gives its space back at once ([shared files](../reference/storage-and-environment.md#files-that-captures-share)), not only at the end. `package.in_earlier(sha256, size)` says whether one has it; `package.tmp` is a working folder for state, removed at the end |
+| `package` / `require_package()` | The `PackageWriter`. `package.path("files/a.pdf")` gives an absolute path inside `data/` and refuses paths that escape it and names that a manifest cannot hold (a Unicode line separator, white space at the end, FR-STO-05); make a name from a source safe with `safe_filename` (`maruvan_strategies/file_http.py`) and keep the original in the `title` of the entity; `package.register(relpath, role, mime)` sets the role and MIME type of an artifact in the manifest, and a resumed capture still knows them. Save a downloaded file with `package.save_file(relpath, content)`, which copies a file or writes the chunks that you give, or with `package.move_file(relpath, source)`: when the disk is full or the path is too long, they raise `WriteFailed` and leave no file that was cut. Give `register` `sha256=` when the file is complete: a file that an earlier capture has too then gives its space back at once ([shared files](../reference/storage-and-environment.md#files-that-captures-share)), not only at the end. `package.in_earlier(sha256, size)` says whether one has it; `package.tmp` is a working folder for state, removed at the end |
 | `events` | The `Emitter`: `progress(phase, done=, total=, bytes_=, current=)`, `warning(message)`, `wait(seconds, message)`, `emit("log", level="info" or "debug", message=…)`. Report progress when work advances; while the strategy says nothing, the runner repeats its last progress every 2 seconds (FR-STR-17), so a long download needs no timer of its own. Announce pauses with `wait` |
 | `resume` | `True` when the runner reopened an interrupted capture: load your state from `package.tmp` and continue |
 | `credentials` | Only the credentials the project lists: `browser_profile(ref)`, `client_certs()`, `telegram_session(ref)`, `app_password(ref, host)`, `api_key(ref, host)`. A reference that the project does not list is refused. `host` is the site you send the secret to, by default the one of `target.url`; it is refused unless the user bound the secret to that site |
@@ -464,7 +464,10 @@ and go on, or it stops every run at the same place.
 
 `WriteFailed` (`maruvan_core.writing`) means that a file of the capture cannot be written: the disk
 is full, or the path is too long. It is neither a `MaruvanError` nor an `OSError`, so that nobody
-takes it for a failure of one page. Let it pass: put `except WriteFailed: raise` before an
+takes it for a failure of one page. The recorder, `ctx.http`, `package.save_file` and
+`package.move_file` raise it. When you write a download yourself, as `storage.ftp` does, open its file with
+`package.writes.opened(path, "ab")`, which guards the disk and lets the errors of the connection
+through. Let `WriteFailed` pass: put `except WriteFailed: raise` before an
 `except Exception`. The runner fails the run also when a strategy goes on, but an item that was
 marked as failed meanwhile would be missing when the capture is resumed.
 
