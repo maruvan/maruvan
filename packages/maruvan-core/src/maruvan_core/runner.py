@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, fields, replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
 from pydantic import BaseModel
@@ -53,7 +53,7 @@ from .chain import (
 from .checked import CHECKED, read_area, write_checked
 from .context import JobContext
 from .credentials import KINDS, REF_RE, Credentials, CredentialStore, parse_ref
-from .detect import detect
+from .detect import DEFAULT_PORTS, detect
 from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
 from .errors import (
@@ -69,6 +69,7 @@ from .errors import (
 from .events import Emitter, ProgressKeeper, utc_now
 from .exitcodes import ExitCode
 from .history import HistoryUnavailable, access_of, address_of
+from .hosts import ascii_host
 from .http import DEFAULT_TIMEOUTS, HttpSession
 from .ids import new_id
 from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
@@ -92,6 +93,7 @@ from .plugin_api import (
     RunOutput,
     Strategy,
     adjustable_options_of,
+    checks_source,
     credential_kinds,
     produces_of,
     saves_changes_only,
@@ -106,6 +108,7 @@ from .project import (
     validate_project,
 )
 from .registry import discover_strategies
+from .routes import route_of
 from .schedule import Schedule
 from .scheduler import is_paused
 from .sharing import SharedFiles
@@ -770,7 +773,14 @@ async def _run(
         masked_options = mask_urls(options.model_dump(mode="json"))
         damaged = _damaged(job.catalog) if job.catalog is not None else set[str]()
         opened = _open_capture(
-            captures_dir, cls, masked_options, request, project_id, view, damaged
+            captures_dir,
+            cls,
+            masked_options,
+            _source_of(candidate),
+            request,
+            project_id,
+            view,
+            damaged,
         )
         package, capture_id, started_iso = opened.package, opened.capture_id, opened.started_at
         if not request.register:
@@ -1249,12 +1259,13 @@ def _open_capture(
     captures_dir: Path,
     cls: type[Strategy],
     options: dict[str, Any],
+    source: dict[str, str],
     request: RunRequest,
     project_id: str,
     view: tuple[str, str, str],
     damaged: Collection[str],
 ) -> _Opened:
-    """Resume the latest interrupted capture of this strategy, or start a new one.
+    """Resume the latest interrupted capture of this strategy and source, or start a new one.
 
     A capture that has everything and only was not closed is finished whatever the strategy
     can do: it does not run again."""
@@ -1263,14 +1274,20 @@ def _open_capture(
     # FR-JOB-17: the options a strategy declares adjustable may differ, the others may not
     continues = "resumable" in cls.capabilities
     adjustable = adjustable_options_of(cls) if continues else frozenset()
+    checks = continues and checks_source(cls)
     for partial in reversed(partials):
         state = read_resume_state(partial)
         stored: dict[str, Any] = state.get("options") or {}
+        # a capture that an earlier version began does not say what its source is. It goes on, as
+        # it did there: a crawl of days is not given up for an address that hardly ever changes
+        begun_with: dict[str, str] | None = state.get("target")
+        moved = begun_with is not None and begun_with["sha256"] != source["sha256"]
         resumable = (
             (continues or OUTPUT in state)
             and state.get("strategy") == cls.id
             and "options" in state
             and _fixed(stored, adjustable) == _fixed(options, adjustable)
+            and (checks or not moved)
         )
         begun = Base()
         if state.get("mode") == INCREMENTAL and OUTPUT not in state:
@@ -1298,14 +1315,34 @@ def _open_capture(
                     level="info",
                     message=f"options changed since the capture was interrupted: {shown}",
                 )
+            if begun_with is None:
+                request.events.emit(
+                    "log",
+                    level="info",
+                    message="an earlier version began this capture and did not note its address; "
+                    f"it goes on as one of {source['address']}",
+                )
+            elif moved:
+                request.events.emit(
+                    "log",
+                    level="info",
+                    message="the address changed since the capture was interrupted: "
+                    f"{begun_with['address']} -> {source['address']}",
+                )
+            if changed or moved:
                 # what the run before ended with was made under the options before: a crawl
-                # that stopped at its limit goes on under a higher one
+                # that stopped at its limit goes on under a higher one. And a strategy that
+                # checks its source has to see the new address
                 state.pop(OUTPUT, None)
-                package.write_resume_state({**state, "options": options})
+            if changed or begun_with != source:
+                package.write_resume_state({**state, "options": options, "target": source})
             return _Opened(package, state["capture_id"], state["started_at"], True, begun.chain)
         abandoned = partial.with_name(partial.name.removesuffix(".partial") + ".abandoned")
         partial.rename(abandoned)
-        why = f" ({begun.reason})" if begun.reason and not request.fresh else ""
+        reason = begun.reason
+        if begun_with is not None and moved and not checks:
+            reason = _moved(begun_with["address"], source["address"])
+        why = f" ({reason})" if reason and not request.fresh else ""
         request.events.warning(
             f"interrupted capture kept as {abandoned.name}{why}; starting a new one"
         )
@@ -1330,6 +1367,7 @@ def _open_capture(
             "strategy": cls.id,
             "strategy_version": cls.version,
             "options": options,
+            "target": source,
             "mode": INCREMENTAL if base.chain else FULL,
             "parent_capture_id": base.chain[0].capture_id if base.chain else None,
             NAMES_CHECKED: True,
@@ -1357,6 +1395,45 @@ def _save_output(package: PackageWriter, output: RunOutput) -> None:
 def _saved_output(package: PackageWriter) -> RunOutput | None:
     ended = package.read_resume_state().get(OUTPUT)
     return None if ended is None else RunOutput(**ended)
+
+
+def _source_of(candidate: ResourceCandidate) -> dict[str, str]:
+    """What a capture is of, for ``maruvan-resume.json`` (FR-JOB-06): the address to show, with
+    its secrets masked, and a digest to compare. Two invite links differ only in what is
+    masked, and the place of a local file has the name of the user in it."""
+    path = candidate.attributes.get("path")
+    whole = str(path) if path is not None else _one_spelling(candidate.canonical_url)
+    return {
+        "address": mask_url(candidate.canonical_url),
+        "sha256": hashlib.sha256(whole.encode("utf-8", "surrogatepass")).hexdigest(),
+    }
+
+
+def _one_spelling(url: str) -> str:
+    """The same text for all ways to write an address. Only what never leads to another source is
+    made alike: a slash at the end stays, because it makes another prefix in S3. The password is
+    left out: it opens the same source, and could be guessed from the digest."""
+    parts = urlsplit(url.strip())
+    netloc = ascii_host(parts.hostname or "")
+    if parts.username:
+        netloc = f"{parts.username}@{netloc}"
+    port = parts.netloc.rpartition(":")[2]
+    if port.isdigit() and int(port) != DEFAULT_PORTS.get(parts.scheme):
+        netloc += f":{port}"
+    path, query = (quote(part, safe=_KEPT) for part in (parts.path or "/", parts.query))
+    return urlunsplit((parts.scheme, netloc, path, query, route_of(url)))
+
+
+_KEPT = "%/?:@!$&'()*+,;=~[]"
+"""What :func:`_one_spelling` leaves as it is: an escape is not read, it may not be UTF-8."""
+
+
+def _moved(begun: str, now: str) -> str:
+    """Why a capture does not go on under another address."""
+    if begun == now:  # what differs is not shown
+        what = "has another key or token" if "://" in now else "leads to another place"
+        return f"its address {what} now"
+    return f"its address was {begun} and is {now} now"
 
 
 def _fixed(options: Mapping[str, Any], adjustable: frozenset[str]) -> dict[str, Any]:

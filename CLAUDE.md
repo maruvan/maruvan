@@ -444,7 +444,13 @@ reading: `sitemap_urls` sets them back, because the scope may grow and the sitem
 wildcards in Python 3.12. The preview asks for it in every run, and a feed that is closed in a resumed run
 ends the capture as partial: a `UsageError` there would delete what is saved. Tests in `tests/test_robots.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
-captures of the version before `.abandoned`. The exception is `adjustable_options` of a
+captures of the version before `.abandoned`. It compares the source too (FR-JOB-06): `target` of
+`maruvan-resume.json` has the masked address and the SHA-256 of `_one_spelling` of it, or of the resolved
+`target.path` (`_source_of` of `runner.py`), and another one makes the capture `.abandoned`; a state without
+`target` is of an earlier version and goes on. `checks_source` of a strategy lets the address change: its `run`
+must then compare the source itself, and it runs again even when the capture only was not closed; so far only
+`telegram.channel.mtproto` has it (`_same_chat`). Tests in
+`tests/test_resume_address.py`. The exception for options is `adjustable_options` of a
 strategy (FR-JOB-17, `plugin_api.adjustable_options_of`): options it reads again in every
 run and that do not change what is saved; the runner lets them differ, logs the change and
 writes the new values into `maruvan-resume.json`. `web.site.http` declares `concurrency`,

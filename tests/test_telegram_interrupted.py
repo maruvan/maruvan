@@ -21,6 +21,7 @@ from maruvan_core.credentials import CREDENTIALS_ENV, CredentialStore
 from maruvan_core.errors import MaruvanError
 from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
+from maruvan_core.package import PackageWriter
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies.listed import MAX_LOST
 from maruvan_strategies.telegram import client as port
@@ -353,6 +354,45 @@ def test_fr_job_07_a_channel_that_has_another_name(
     world.usernames["renamed"] = world.usernames.pop(fake.CHANNEL)
     assert capture().exit_code == ExitCode.UNAVAILABLE
     result = capture(address=address)
+    assert result.capture_dir == kept.with_suffix("")
+    assert saved(result) == whole
+
+
+def test_fr_job_06_the_address_of_another_chat_in_the_project(
+    tmp_path: Path, world: World, capture: Capture
+) -> None:
+    """The run stops and nothing is set aside: with the address of before it goes on."""
+    whole = saved(capture("whole"))
+    world.fail("iter_messages", None, LOST)
+    capture()
+    [kept] = partials(tmp_path)
+    world.usernames["another"] = fake.GROUP_ID
+    other = capture(address="https://t.me/another")
+    assert other.exit_code == ExitCode.UNAVAILABLE
+    assert "another chat" in str(other.message) and "--fresh" in str(other.message)
+    assert partials(tmp_path) == [kept]
+    assert saved(capture()) == whole
+
+
+def test_fr_job_06_a_channel_that_has_another_name_before_its_package_is_closed(
+    tmp_path: Path, world: World, capture: Capture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Everything is saved, but only the strategy can say whether the new address is this chat."""
+    whole = saved(capture("whole"))
+
+    class Killed(BaseException):
+        pass
+
+    def killed(self: PackageWriter, **kwargs: Any) -> Path:
+        raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PackageWriter, "finalize", killed)
+        with pytest.raises(Killed):
+            capture()
+    [kept] = partials(tmp_path)
+    world.usernames["renamed"] = world.usernames.pop(fake.CHANNEL)
+    result = capture(address="https://t.me/renamed")
     assert result.capture_dir == kept.with_suffix("")
     assert saved(result) == whole
 

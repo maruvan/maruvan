@@ -285,6 +285,13 @@ def adjustable_options_of(cls: object) -> frozenset[str]:
     return frozenset(str(name) for name in declared if name in fields)
 
 
+def checks_source(cls: object) -> bool:
+    """Whether a strategy finds out by itself that the address of a resumed capture leads to
+    another source than the one it was begun with (FR-JOB-06). For any other strategy the
+    address may not change: another one starts a new capture."""
+    return bool(getattr(cls, "checks_source", False))
+
+
 def credential_kinds(cls: object) -> frozenset[str]:
     """Kinds of credentials a strategy may use: its ``credentials:<kind>`` (FR-PLG-04)."""
     return frozenset(
@@ -337,7 +344,13 @@ class Strategy(Protocol):
     that an interrupted capture can be resumed with a new value of, such as its size
     limits (FR-JOB-17). Declare only options the strategy reads again in every run and
     that do not change what is already saved; a change of any other option starts a new
-    capture."""
+    capture.
+
+    ``checks_source = True`` of a ``resumable`` strategy lets an interrupted capture go on
+    when the address in the project changed, such as that of a chat that has another name.
+    Declare it only if ``run`` of a resumed capture compares the source behind the address with
+    the one it was begun with, by something that no other source has, and raises when it is
+    another one: nobody else notices then."""
     Options: ClassVar[type[BaseModel]]
 
     def assess(self, candidate: ResourceCandidate) -> Assessment: ...

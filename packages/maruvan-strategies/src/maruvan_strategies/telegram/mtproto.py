@@ -245,6 +245,7 @@ class TelegramChannelMtproto:
     )
     experimental: ClassVar[bool] = False
     requires: ClassVar[tuple[str, ...]] = ("telethon", "credential:telegram")
+    checks_source: ClassVar[bool] = True  # by the id of the chat, see _same_chat
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
     permissions: ClassVar[frozenset[str]] = frozenset({"network", "credentials:telegram"})
     produces: ClassVar[Produces] = Produces(

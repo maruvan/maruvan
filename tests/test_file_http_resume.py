@@ -12,11 +12,13 @@ import hashlib
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -278,39 +280,39 @@ def test_ac_11_retries_run_out_then_next_run_continues(tmp_path: Path, base_url:
     bagit.Bag(str(second.capture_dir)).validate()
 
 
-def test_ac_11_unreachable_server_keeps_the_part(tmp_path: Path, base_url: str) -> None:
+def test_ac_11_unreachable_server_keeps_the_part(tmp_path: Path) -> None:
     """A run that cannot reach the server to continue keeps the part for the next run."""
     rule = serve_file("away", drop_at=1_000_000)
-    project = write_project(tmp_path, f"{base_url}/range/away/data.bin")
     storage = tmp_path / "storage"
-    assert run(project, storage, http_retries=0).exit_code == int(ExitCode.ERROR)
+    with serve_at(0) as port:
+        project = write_project(tmp_path, f"http://127.0.0.1:{port}/range/away/data.bin")
+        assert run(project, storage, http_retries=0).exit_code == int(ExitCode.ERROR)
     [partial] = captures(storage).glob("*.partial")
 
-    closed = closed_url()
-    moved = project.read_text(encoding="utf-8").replace(base_url, closed)
-    # the same project file at a port where nothing listens: the options are the same
-    project.write_text(moved, encoding="utf-8")
-    result = run(project, storage, http_retries=0)
+    result = run(project, storage, http_retries=0)  # nothing listens at the port now
     assert result.exit_code == int(ExitCode.ERROR), result.message
     assert "run the same command again to continue" in (result.message or "")
     assert (partial / ".tmp" / "file.http" / "body.part").stat().st_size == 1_000_000
 
-    project.write_text(moved.replace(closed, base_url), encoding="utf-8")
     rule.drop_at = None
     rule.seen.clear()
-    final = run(project, storage)
+    with serve_at(port):
+        final = run(project, storage)
     assert final.exit_code == 0, final.message
     assert final.capture_dir and saved(final.capture_dir) == RANGE_BODY
     assert [s["range"] for s in rule.seen] == ["bytes=1000000-"]
 
 
-def closed_url() -> str:
-    """A local URL where nothing listens."""
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return f"http://127.0.0.1:{port}"
+@contextmanager
+def serve_at(port: int) -> Iterator[int]:
+    """The test server at a port of its own, which it leaves at the end: ``0`` takes a free one."""
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals (SIGKILL)")
