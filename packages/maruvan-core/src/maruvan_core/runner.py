@@ -57,6 +57,7 @@ from .detect import detect
 from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
 from .errors import (
+    AccessDenied,
     Blocked,
     ConflictError,
     ConnectionLost,
@@ -930,6 +931,8 @@ async def _run(
                 keep = not isinstance(exc, MaruvanError) or isinstance(
                     exc, Blocked | ConnectionLost | StorageUnavailable | Unreachable
                 )
+                # a login that has ended in the middle: it goes on when the user logs in again
+                keep = keep or (isinstance(exc, AccessDenied) and not exc.nothing_saved)
                 if opened.resume and isinstance(exc, MaruvanError):
                     # a login that has ended, a browser that is not there, a profile that is
                     # open in another window: nothing is wrong with what is saved

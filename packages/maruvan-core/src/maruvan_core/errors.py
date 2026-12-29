@@ -21,6 +21,9 @@ class UsageError(MaruvanError):
 class AccessDenied(MaruvanError):
     """A login, a right or something only the user can give is missing."""
 
+    nothing_saved: bool = True
+    """There is nothing to continue: the access was missing from the start. A strategy sets it to
+    ``False`` for one that ended in the middle: the runner keeps the partial capture then."""
     exit_code = ExitCode.NEEDS_ACCESS
     error_class = "access"
 

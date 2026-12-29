@@ -10,7 +10,9 @@ API layer and the data center go to the manifest (never the phone number, NFR-PR
 
 FloodWait is honoured: the job waits as long as Telegram asks, reporting ``wait`` events;
 a wait longer than ``max_flood_wait`` stops the job with exit code 7 and keeps the partial
-capture, which the same command continues later. The state lives in
+capture, which the same command continues later. So does a connection that goes away at any
+request, a login that ends and an error 5xx of Telegram (FR-JOB-07); for one file or one thread
+that error only leaves it out (:meth:`MtprotoCapture._lose`). The state lives in
 ``.tmp/telegram-mtproto.sqlite`` (``resumable``); ``incremental`` saves only messages newer
 than the previous capture of the same chat.
 """
@@ -39,8 +41,10 @@ from maruvan_core.credentials import NAME_PATTERN, TELEGRAM, TelegramSession
 from maruvan_core.errors import (
     AccessDenied,
     Blocked,
+    ConnectionLost,
     MaruvanError,
     StorageUnavailable,
+    Unreachable,
     UsageError,
 )
 from maruvan_core.events import utc_now
@@ -60,6 +64,7 @@ from maruvan_core.plugin_api import (
 )
 
 from ..formats import TELEGRAM_MTPROTO_FORMATS, extra_schema
+from ..listed import MAX_LOST
 from . import client as port
 from .absent import (
     GONE,
@@ -91,6 +96,7 @@ from .client import (
     Peer,
     RateLimited,
     RawMessage,
+    ServerFailure,
     TelegramClientPort,
     TelegramError,
     chat_ref,
@@ -314,7 +320,13 @@ class TelegramChannelMtproto:
                     f"Telegram asks to wait {exc.seconds:.0f} s (FloodWait); retry later"
                 )
                 return plan
-            except (AccessDenied, ChatNotFound, TelegramError) as exc:
+            except (
+                AccessDenied,
+                ChatNotFound,
+                ConnectionLost,
+                TelegramError,
+                Unreachable,
+            ) as exc:
                 warnings.append(str(exc))
                 return plan
             finally:
@@ -354,6 +366,9 @@ class TelegramChannelMtproto:
             try:
                 await capture.call(client.connect)
                 return await capture.run()
+            except (AccessDenied, ConnectionLost, Unreachable) as exc:
+                exc.nothing_saved = not capture.started  # else the runner keeps the capture
+                raise
             finally:
                 await client.disconnect()
                 session.update_info(last_used_at=utc_now())
@@ -488,6 +503,17 @@ class State:
             "(SELECT 1 FROM messages WHERE c.post = 0 AND id = c.id) ORDER BY post, id"
         ).fetchall()
 
+    def put_back(self, table: str, keys: list[str | int]) -> None:
+        """Forget that files (``media``) or ``threads`` were left out: the next run finds that
+        there is no answer about them and asks again."""
+        column = {"media": "key", "threads": "post"}[table]
+        for key in keys:
+            self.db.execute(f"DELETE FROM {table} WHERE {column} = ?", (key,))
+        names = {str(key) if table == "media" else _thread_name(key) for key in keys}
+        for row, data in self.db.execute("SELECT id, data FROM log").fetchall():
+            if json.loads(data)[1] in names:
+                self.db.execute("DELETE FROM log WHERE id = ?", (row,))
+
     def close(self) -> None:
         self.db.close()
 
@@ -496,6 +522,11 @@ def _iso(value: dt.datetime | None) -> str | None:
     if value is None:
         return None
     return value.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _thread_name(post: str | int) -> str:
+    """The comments of a post in the log."""
+    return f"comments of {post}"
 
 
 def _media_key(scope: str, chat: int, message: int) -> str:
@@ -565,6 +596,10 @@ class MtprotoCapture:
         self.flood_waits = 0
         self.waited = 0.0
         self.bytes = 0
+        self.started = False
+        """The state has the chat, so there is something to continue."""
+        self.lost: dict[str, list[str | int]] = {"media": [], "threads": []}
+        """The files and the threads in a row that Telegram failed to give, see :meth:`_lose`."""
 
     # --- requests and FloodWait --------------------------------------------------------------
 
@@ -639,7 +674,8 @@ class MtprotoCapture:
         package = self.ctx.require_package()
         self.state = State(package.tmp / STATE_FILE)
         try:
-            resuming = self.state.get("chat") is not None
+            # the last of what _start writes: without it an earlier run was killed in between
+            self.started = resuming = self.state.get("cursor") is not None
             self.chat = await self._open_chat()
             if resuming:
                 self.ctx.events.emit(
@@ -648,7 +684,9 @@ class MtprotoCapture:
                     message=f"resuming: {self.state.count('messages')} messages saved",
                 )
             else:
-                await self._start(package)
+                await self._start()
+                self.started = True
+            await self._chat_photo(package)
             await self._history(package)
             if resuming:
                 await self._left(package)
@@ -674,7 +712,9 @@ class MtprotoCapture:
         )
         return await self.call(lambda: self.client.join_by_invite(self.ref.value))
 
-    async def _start(self, package: PackageWriter) -> None:
+    async def _start(self) -> None:
+        """Write down the chat and where its history begins. A run that is killed here leaves no
+        ``cursor``, and the next one starts again."""
         chat = self.chat
         details = await self.call(lambda: self.client.full_info(chat))
         floor, parent = 0, None
@@ -716,9 +756,8 @@ class MtprotoCapture:
         )
         self.state.put("floor", floor)
         self.state.put("parent", parent)
+        self.state.put("photo_asked", not details.has_photo)
         self.state.put("cursor", 0)
-        if details.has_photo:
-            await self._chat_photo(package)
         if self.opts.comments and details.linked_chat_id is None:
             self.ctx.events.warning("the chat has no discussion group: there are no comments")
         self.ctx.events.emit(
@@ -747,14 +786,22 @@ class MtprotoCapture:
         return None
 
     async def _chat_photo(self, package: PackageWriter) -> None:
-        relpath = "media/_channel/photo.jpg"
-        target = package.path(relpath)
-        try:
-            saved = await self.call(lambda: self.client.download_chat_photo(self.chat, target))
-        except (MediaUnavailable, TelegramError) as exc:
-            self._skip("chat photo", f"failed:{exc}")
+        """The photo of the chat, unless an earlier run got an answer about it (FR-JOB-06). The
+        state of a capture that an earlier version began does not tell, so it is asked for."""
+        if self.state.get("photo_asked") or self.state.media("chat_photo"):
             return
+        relpath = "media/_channel/photo.jpg"
+        part = package.tmp / "media" / "chat-photo.part"
+        part.parent.mkdir(parents=True, exist_ok=True)
+        saved = False
+        try:
+            saved = await self.call(lambda: self.client.download_chat_photo(self.chat, part))
+        except (MediaUnavailable, ChatPrivate, ServerFailure, TelegramError) as exc:
+            self._skip("chat photo", f"failed:{exc}")
+            self.ctx.events.warning(f"the photo of the chat is not saved: {exc}")
         if saved:
+            target = package.path(relpath)
+            os.replace(part, target)
             size = target.stat().st_size
             row = {
                 "type": "photo",
@@ -766,6 +813,7 @@ class MtprotoCapture:
             }
             self.state.put_media("chat_photo", row)
             self.bytes += size
+        self.state.put("photo_asked", True)
 
     async def _history(self, package: PackageWriter) -> None:
         opts = self.opts
@@ -867,9 +915,12 @@ class MtprotoCapture:
             try:
                 await self._thread(package, post)
                 state = "saved"
-            except (ChatPrivate, ChatNotFound, TelegramError) as exc:
-                self._skip(f"comments of {post}", f"failed:{exc}")
+                self.lost["threads"].clear()
+            except (ChatPrivate, ChatNotFound, ServerFailure, TelegramError) as exc:
+                self._skip(_thread_name(post), f"failed:{exc}")
                 state = "failed"
+                if isinstance(exc, ServerFailure):
+                    self._lose("threads", post, exc)
             self.state.db.execute(
                 "INSERT OR REPLACE INTO threads (post, state) VALUES (?, ?)", (post, state)
             )
@@ -1087,9 +1138,12 @@ class MtprotoCapture:
             part.unlink(missing_ok=True)
             self._too_large(key, info)
             return
-        except (MediaUnavailable, ChatPrivate, TelegramError) as exc:
+        except (MediaUnavailable, ChatPrivate, ServerFailure, TelegramError) as exc:
             self._fail(key, info, str(exc))
+            if isinstance(exc, ServerFailure):
+                self._lose("media", key, exc)
             return
+        self.lost["media"].clear()
         target = package.path(relpath)
         os.replace(part, target)
         mime = info.mime or mimetypes.guess_type(target.name)[0]
@@ -1125,6 +1179,16 @@ class MtprotoCapture:
     def _fail(self, key: str, info: MediaInfo, reason: str) -> None:
         self._skip(key, f"failed:{reason}")
         self.state.put_media(key, {**_media_row(info), "state": "failed", "reason": reason})
+
+    def _lose(self, table: str, key: str | int, exc: ServerFailure) -> None:
+        """A file or a thread for which Telegram has an error of its own is left out, because one
+        that always does would stop every run. ``MAX_LOST`` of them in a row are a matter of
+        Telegram: they are put back, and the run ends (FR-JOB-07)."""
+        lost = self.lost[table]
+        lost.append(key)
+        if len(lost) >= MAX_LOST:
+            self.state.put_back(table, lost)
+            raise ConnectionLost(str(exc)) from exc  # no more about one file or one thread
 
     def _skip(self, item: str, reason: str) -> None:
         self.state.db.execute(

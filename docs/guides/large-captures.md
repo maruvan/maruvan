@@ -42,8 +42,9 @@ This also works in other cases:
   command again to continue it");
 - after a site stopped answering in the middle of a crawl (exit code 1 with "run the same
   command later");
-- after the connection to a wiki, a bucket, a shared folder or an FTP server broke off or timed
-  out and the retries ran out (exit code 1), or the server went away (exit code 8).
+- after the connection to a wiki, a bucket, a shared folder, an FTP server or Telegram broke off or
+  timed out and the retries ran out (exit code 1), or the server went away (exit code 8);
+- after a Telegram login ended in the middle (exit code 4): log in again first.
 
 How it works:
 

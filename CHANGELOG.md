@@ -105,6 +105,15 @@ with one version.
   the capture is partial. Before, it was `complete` without the file.
 - `telegram.channel.preview` with `max_messages` was `complete`, with exit code 0, when it reached the limit on the
   last page and left messages out (FR-JOB-16). It is partial now, as with `telegram.channel.mtproto`.
+- **A lost connection no longer deletes an unfinished capture of `telegram.channel.mtproto`** (FR-JOB-07). The
+  capture is kept, and the same command continues it (exit code 1, or 8 when Telegram cannot be reached); a
+  scheduled run is tried again by itself. A file or a comment thread is no longer given up because of the
+  connection, and a run no longer hangs when a request comes while the connection is being restored. The capture is
+  also kept when Telegram has an error of its own (5xx), and when the login or the access to the chat ends in
+  the middle (exit code 4): log in again and run the same command.
+- `telegram.channel.mtproto` lost the photo of the chat without a word when it was interrupted while it downloaded it,
+  and a process that was killed at the very start could turn an incremental capture into a full one
+  (FR-JOB-06). A resumed capture gets both right, also one that an earlier version began.
 
 ## [0.5.0] - 2026-12-29
 
