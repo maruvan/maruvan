@@ -404,15 +404,15 @@ def choose(arguments: list[str]) -> tuple[list[Part], list[str]]:
 
 
 def missing_packages(parts: Iterable[Part]) -> str | None:
-    """Without the npm packages of `ui/` some tests of the pages skip themselves, others fail."""
+    """Without the npm packages of `ui/` many tests of the pages skip themselves."""
     if (ROOT / "ui/node_modules/axe-core/axe.min.js").is_file():
         return None
     names = [part.name for part in parts if part.file.name.startswith("test_ui")]
     if not any("axe(" in (ROOT / name).read_text(encoding="utf-8") for name in names):
         return None
     return (
-        "NOTE: ui/node_modules is missing. Tests of tests/test_ui_*.py run axe-core from it: some\n"
-        "will FAIL, others skip themselves. To install it: cd ui && npm ci --ignore-scripts"
+        "NOTE: ui/node_modules is missing, so the tests of tests/test_ui_*.py that need it are\n"
+        "skipped. To install it: cd ui && npm ci --ignore-scripts"
     )
 
 
