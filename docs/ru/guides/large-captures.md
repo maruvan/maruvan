@@ -66,7 +66,7 @@ maruvan run project.yaml
 - Снимок продолжается только с той же стратегией и теми же параметрами. Если вы изменили
   параметры, прерванный снимок остаётся как `<capture>.abandoned/`, и начинается новый.
 - Исключение — параметры, которые стратегия объявила изменяемыми: прерванный снимок
-  принимает их новые значения и продолжается. У `web.site.http` это `concurrency`,
+  принимает их новые значения и продолжается. У `web.site.http` и `web.site.browser` это `concurrency`,
   `max_bytes`, `max_duration` и `max_query_variants`: обход можно остановить, поднять
   лимит и запустить ту же команду. Для каждой стратегии их перечисляют `maruvan describe`
   и [справочник стратегий](../reference/strategies.md), а изменённые параметры названы
@@ -131,6 +131,7 @@ maruvan captures show example-news
 | Стратегия | Ограничения (по умолчанию) |
 |---|---|
 | `web.site.http` | `max_pages` (10000), `max_bytes` (5 ГБ), `max_duration` (`12h`), `max_depth` (0, без ограничения), `max_file_bytes` (500 МБ) |
+| `web.site.browser` | Те же, что у `web.site.http`; страница занимает секунды, поэтому на большом сайте первым сработает `max_duration` |
 | Вики-стратегии | `max_pages` (10000), `max_bytes` (5 ГБ), `max_duration` (`12h`), `max_revisions` (0, все) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (по умолчанию без ограничения), `max_depth` (30, не для S3) |
 | `telegram.channel.preview` | `max_messages`, `date_from`, `date_to` |

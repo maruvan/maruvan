@@ -38,7 +38,7 @@ project file, the options that matter and what ends up in the package.
 
 - [The interface in the browser](guides/interface.md) — `maruvan serve`: from a link to a
   capture you can open, without commands (new in 0.3)
-- [Websites and web pages](guides/websites.md) — `web.site.http`, `web.page.browser`,
+- [Websites and web pages](guides/websites.md) — `web.site.http`, `web.site.browser`, `web.page.browser`,
   `cms.wordpress.api`
 - [Telegram channels](guides/telegram.md) — `telegram.channel.preview`
 - [Wikis](guides/wikis.md) — MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js

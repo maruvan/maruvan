@@ -292,7 +292,8 @@ maruvan project new --from-file LIST -o DIR --json
 ```
 
 `created` lists the files written. `ambiguous` lists the links with several strategies and
-their `candidates`: show these choices to the user like step 2. Then create each one with
+their `candidates`: show these choices to the user like step 2, one question for links of the
+same kind, such as all websites (over HTTP or in a browser). Then create each one with
 `maruvan project new URL --strategy ID -o DIR/NAME.yaml`, or pass `--policy recommended`
 or `--policy warc-only` for the whole list when the user says so. `failed` lists links
 that could not be detected. For a few links, write one project file per resource into the

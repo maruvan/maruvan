@@ -417,7 +417,7 @@ flowchart LR
 | FR-DET-10 | Результат распознавания кэшируется (по умолчанию 24 ч) с возможностью принудительного повтора | S | 0.1 |
 | FR-DET-11 | Пакетное распознавание списка ссылок: параллельно, с ограничением на хост, с отчётом | M | 0.1 |
 | FR-DET-12 | Распознаватели — плагины с приоритетом. Кандидаты от нескольких распознавателей собираются в один список | M | 0.1 |
-| FR-DET-13 | Обнаружение SPA (мало текста в HTML, крупные JS-бандлы, пустой корневой контейнер) с рекомендацией браузерного режима | S | 0.6 |
+| FR-DET-13 | Обнаружение SPA (мало текста в HTML, пустой корневой контейнер, просьба включить JavaScript, файлы сборщика без единой ссылки) с рекомендацией браузерного режима. Судит по странице, которую и так запрашивает; у кандидата `attributes.rendering: javascript` и строка в `evidence` ([ADR-0056](adr/0056-browser-crawl.md)) | S | 0.6 |
 | FR-DET-14 | Определение CMS и движков для профилей обхода: WordPress, 1С-Битрикс, Drupal, Joomla, MediaWiki, DokuWiki, Ghost, Discourse, Tilda, Wix, uCoz, NetCat (в том числе Госвеб), DataLife Engine, форумные движки (phpBB, vBulletin, XenForo, Invision, SMF, MyBB) | S | 0.6 |
 | FR-DET-15 | Оценка объёма сайта по картам сайта (`robots.txt` → `Sitemap:`, `/sitemap.xml`; ограничения — FR-CRW-21) | S | 0.1 |
 | FR-DET-16 | Признаки распознавания специализированных платформ ([каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы)) хранятся данными (YAML) рядом со стратегией и проверяются на эталонных ссылках ([ADR-0013](adr/0013-specialized-platforms.md)) | S | 0.6 |
@@ -518,7 +518,7 @@ flowchart LR
 | `cloud.nextcloud.public` | Публичная ссылка Nextcloud, ownCloud ([каталог, 1.13](03-strategies.md#113-cloudnextcloudpublic--публичная-ссылка-nextcloud-или-owncloud)) | Встроенная, WebDAV публичной ссылки | Нет; ссылки с паролем — позже | 0.1 |
 | `import.google.takeout` | Экспорт аккаунта Google из `target.path` ([каталог, 1.14](03-strategies.md#114-importgoogletakeout--импорт-google-takeout)) | Встроенная: ZIP, TGZ, многотомный экспорт, папка | — | 0.1 |
 | `import.mail` | Почта из `target.path`: mbox, EML, EMLX, Maildir, PST ([каталог, 1.15](03-strategies.md#115-importmail--импорт-почты-из-mbox-eml-maildir-и-pst)) | Встроенная, PST — readpst (отдельный процесс) | — | 0.1 |
-| `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.6 |
+| `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md), [ADR-0056](adr/0056-browser-crawl.md)) | Опционально профиль | 0.6 |
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.6 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp | Опционально cookies | 0.6 |
 | `feed.rss` | RSS/Atom, подкаст | Встроенная | Нет | 0.6 |

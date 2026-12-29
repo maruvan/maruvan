@@ -15,7 +15,15 @@ import ssl
 import tempfile
 import time
 import urllib.request
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field
 from http.cookiejar import CookieJar, DefaultCookiePolicy, LWPCookieJar
 from pathlib import Path
@@ -27,7 +35,7 @@ import httpcore
 import httpx
 
 from .addresses import is_internal
-from .cookies import LoginCookieJar
+from .cookies import LoginCookieJar, StoredCookie
 from .credentials import ClientCertificate, CookieLogin
 from .diskspace import DiskGuard
 from .encoding import decode, header_charset, html_encoding
@@ -102,6 +110,8 @@ class Captured(Exchange):
     method: str = "GET"
     request_body: bytes | None = None
     """Body of a POST (API calls such as GraphQL or JSON-RPC), recorded in the WARC request."""
+    date: str | None = None
+    """WARC-Date of a response that is recorded later than it came."""
 
     @property
     def is_stream(self) -> bool:
@@ -301,6 +311,16 @@ class HttpSession:
         request.headers.encoding = "utf-8"
         self.cookies.set_cookie_header(request)
         return request
+
+    def follow_browser(self, hosts: Sequence[str] | None, cookies: Iterable[StoredCookie]) -> None:
+        """Send the cookies that a browser has now, so that a file of the site comes as it would
+        in the browser. With ``hosts`` they are a login: only these hosts get them, and
+        :meth:`save_cookies` leaves them out (FR-AUTH-12)."""
+        if hosts is not None:
+            self._jar.follow_browser(hosts, cookies)
+            return
+        for cookie in cookies:
+            self._jar.set_cookie(cookie.cookie())
 
     def save_cookies(self, path: Path) -> None:
         jar = LWPCookieJar(str(path))

@@ -181,9 +181,9 @@ def test_ac_23_a_website_from_the_link_to_the_capture(
     ways.get_by_role("radio", name="Website copy (HTTP crawl)").check()
     expect(ways.get_by_text("Recommended")).to_be_visible()
     # the evidence is there, but not in the way (FR-DET-05)
-    evidence = ways.get_by_text("How it was recognized")
+    evidence = ways.get_by_text("How it was recognized").first  # of the way that is recommended
     expect(evidence).to_be_hidden()
-    ways.get_by_text("Details").click()
+    ways.get_by_text("Details").first.click()
     expect(evidence).to_be_visible()
     page.get_by_label("Title").fill("The lighthouse")
     page.get_by_role("button", name="Save", exact=True).click()

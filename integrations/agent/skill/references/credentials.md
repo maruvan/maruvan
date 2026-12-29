@@ -26,7 +26,7 @@ behind a login: write the project for the site, set limits and say so in the pla
 
 ## Browser login (sites behind the user's own account)
 
-For `web.page.browser`, the user logs in once in a visible browser with a separate profile:
+For `web.page.browser` and `web.site.browser`, the user logs in once in a visible browser with a separate profile:
 
 ```bash
 maruvan auth login browser --label NAME --url LOGIN_URL
@@ -57,7 +57,8 @@ command above.
 
 `web.site.http`, `file.http` and the wiki strategies can use a login the user already has in
 their own browser. Use it when a whole site is behind a login; for a few pages prefer
-`web.page.browser` with a browser profile.
+`web.page.browser` with a browser profile, and for a site that JavaScript builds
+`web.site.browser` with one.
 
 ```bash
 maruvan auth add cookies --label NAME --file cookies.txt --host forum.example.org

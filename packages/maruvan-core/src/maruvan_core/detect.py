@@ -639,7 +639,9 @@ def _combine(main: ResourceCandidate, other: ResourceCandidate) -> ResourceCandi
     )
 
 
-def page_candidate(url: str, title: str | None, language: str) -> dict[str, Any]:
+def page_candidate(
+    url: str, title: str | None, language: str, attributes: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """The page at an address as a candidate of its own, with the strategies that apply: for
     an address where detection found only the site or the post around it."""
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
@@ -651,17 +653,23 @@ def page_candidate(url: str, title: str | None, language: str) -> dict[str, Any]
         title=title,
         evidence=["the page at this address"],
         access={"level": "public"},
+        attributes=attributes,
     )
     return _candidate_doc(candidate, strategies, language, per_host_rps({}))
 
 
-def section_candidate(url: str, title: str | None, language: str) -> dict[str, Any]:
-    """The section of a website at an address (FR-CRW-22). Only ``web.site.http`` keeps a
-    crawl in a part of a site; the others save a page or all of it."""
+SECTION_STRATEGIES = ("web.site.http", "web.site.browser")
+"""The crawls that can stay in a part of a site; the other strategies save a page or all of it."""
+
+
+def section_candidate(
+    url: str, title: str | None, language: str, attributes: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """The section of a website at an address (FR-CRW-22)."""
     strategies = {
         entry.strategy.id: entry.strategy
         for entry in discover_strategies()
-        if entry.strategy.id == "web.site.http"
+        if entry.strategy.id in SECTION_STRATEGIES
     }
     candidate = make_candidate(
         "website",
@@ -671,6 +679,7 @@ def section_candidate(url: str, title: str | None, language: str) -> dict[str, A
         title=title,
         evidence=["the section of the site at this address"],
         access={"level": "public"},
+        attributes=attributes,
     )
     return _candidate_doc(candidate, strategies, language, per_host_rps({}))
 

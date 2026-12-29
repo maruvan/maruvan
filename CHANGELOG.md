@@ -14,9 +14,30 @@ with one version.
   saves the page at the address and the pages under it, such as `https://example.org/news/` or one project on a
   code hosting site, and nothing beside them. It works in a list (`--from-file`) and in the tool
   `create_project` of the MCP server too.
+- **Websites that JavaScript builds are saved whole** (`web.site.browser`, ADR-0005, ADR-0056): the crawl of
+  `web.site.http` in an installed Chrome or Edge. Every page is opened in a tab, runs its scripts and is
+  scrolled, and the links that it shows then are followed, also addresses such as `/#/about`. Documents and
+  other files are downloaded over HTTP. Scope, sitemaps, `robots.txt`, limits, `goal` and resuming are the same.
+  It works with a browser profile, so a whole site can be saved with your login. A page takes 2 to 5
+  seconds. It needs the extra `maruvan[browser]`.
+- **Detection knows a site built by JavaScript** (FR-DET-13): when the page has almost no text and only a script
+  can fill it, the candidate has `rendering: javascript` in `attributes`, `evidence` says why, and
+  `web.site.browser` is recommended. `web.site.http` warns that such pages would be saved empty.
+
+### Changed
+
+- **A website now has two strategies, so a script must say which one to take.** `maruvan project new URL`,
+  also with `--scope section` or `--from-file`, and the first run of a project without `strategy.id` stop with
+  exit code 2 for a website unless `--strategy` or `--policy recommended` is given (FR-STR-03). In a
+  terminal `project new` asks. Projects that were saved before go on with the strategy of their last run,
+  as long as their `target` is the same.
 
 ### Fixed
 
+- A crawl over HTTP kept its speed only until the first slow page: requests that found the queue empty for
+  a second did not come back, and the rest was downloaded with fewer at a time than `concurrency` allows.
+- An interrupted capture is kept when the run that continues it cannot start, for example because its
+  browser or its login is missing (exit code 4). It was deleted.
 - **Rules with wildcards in `robots.txt` are followed** (FR-NET-06, ADR-0006). `web.site.http`,
   `web.page.browser` and `telegram.channel.preview` took `*` and `$` for letters of a path, so
   `Disallow: /*/tree/` closed nothing. Now the rules are read as RFC 9309 says: the longest rule that

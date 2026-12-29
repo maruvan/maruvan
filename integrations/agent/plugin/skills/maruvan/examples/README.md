@@ -2,7 +2,8 @@
 
 Sessions:
 
-- [session-website.md](session-website.md): a whole site, from detection to the report.
+- [session-website.md](session-website.md): a whole site, from detection and the choice of a
+  strategy to the report.
 - [session-ambiguous-link.md](session-ambiguous-link.md): a link with several options; the
   agent asks before going on.
 

@@ -33,7 +33,7 @@ is then available as `uv run maruvan`:
 uv run maruvan describe --json
 ```
 
-Browser tests and the `web.page.browser` strategy need an installed Chrome, Edge or
+Browser tests and the strategies `web.page.browser` and `web.site.browser` need an installed Chrome, Edge or
 Chromium; see [installation](../getting-started/installation.md). Without one, the browser
 tests skip themselves.
 
