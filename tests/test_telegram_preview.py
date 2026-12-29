@@ -513,6 +513,36 @@ def test_fr_job_06_a_message_edited_before_a_resume(web: Preview) -> None:
     assert texts[9] == "Message 9" and texts[5] == "Edited 5"
 
 
+CLOSED = "User-agent: *\nDisallow: /s/\n"
+
+
+@pytest.mark.parametrize("turn", [1, 2, 3, 4])
+def test_fr_job_06_a_feed_closed_before_a_resume(web: Preview, turn: int) -> None:
+    """robots.txt closes the page that the run was interrupted at (FR-NET-06): the media of the
+    messages that are saved do not need it."""
+    assert is_interrupted(web.run, "media", turn)
+    web.robots = CLOSED
+    web.opened.clear()
+    assert web.run().exit_code == ExitCode.PARTIAL
+    assert web.manifest["coverage"]["stopped_by"] == "robots.txt"
+    assert set(photos(web)) == {"3", "5", "7", "9"} and web.reasons == {}
+    left = [f"/photo/{n}" for n in (9, 7, 5, 3)][turn - 1 :]
+    assert web.opened == ["/robots.txt", *left]
+
+
+@pytest.mark.parametrize("robots", [None, CLOSED], ids=["open", "closed"])
+def test_fr_job_06_interrupted_after_the_feed(web: Preview, robots: str | None) -> None:
+    """The feed was read to its end, and only the file of a deleted message is missing."""
+    assert is_interrupted(web.run, "media", 2)
+    web.drop(5)
+    assert is_interrupted(web.run, "media", 3)  # 7 and 3 are on the page, 5 is not
+    web.robots = robots
+    web.opened.clear()
+    assert web.run().exit_code == 0
+    assert set(photos(web)) == {"3", "5", "7", "9"} and web.reasons == {}
+    assert web.opened == ["/robots.txt", "/photo/5"]
+
+
 def test_dry_run_estimate(tmp_path: Path, base_url: str) -> None:
     result = run_project(
         RunRequest(
