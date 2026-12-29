@@ -34,7 +34,7 @@ uv sync
 uv run maruvan describe --json
 ```
 
-Браузерным тестам и стратегии `web.page.browser` нужен установленный Chrome, Edge или
+Браузерным тестам и стратегиям `web.page.browser` и `web.site.browser` нужен установленный Chrome, Edge или
 Chromium; см. [установку](../getting-started/installation.md). Без браузера браузерные
 тесты пропускаются сами.
 

@@ -30,6 +30,7 @@ from maruvan_core.warcread import Saved, head_at, saved_at, warc_capture_id
 from maruvan_core.webchain import earlier_of
 
 from .site_documents import document_entity, may_be_document, saved_document
+from .web_page_normalize import shown_pages
 from .web_site_http import HTML_TYPES, page_entity, parse_page
 
 PAGES = "web/pages/pages.jsonl"
@@ -66,16 +67,36 @@ class WebSiteNormalizer:
                 finally:
                     saved.captured.body_path.unlink(missing_ok=True)
                 seen[url] += 1
-            for url, nth, name, saved in records.documents():
-                try:
-                    entity_id = capture.ids.of("file", url, nth)
-                    yield document_entity(
-                        saved.captured, name, **_origin(capture, saved, entity_id)
-                    )
-                finally:
-                    saved.captured.body_path.unlink(missing_ok=True)
+            yield from _document_entities(capture, records)
         finally:
             records.close()
+
+
+class WebSiteBrowserNormalizer:
+    """The normalizer of ``web.site.browser``: the text of a page is what the browser showed,
+    the documents are those of ``web.site.http`` (ADR-0056)."""
+
+    id: ClassVar[str] = "web.site.browser"
+    version: ClassVar[str] = "1.0"
+    plugin_api: ClassVar[str] = PLUGIN_API_VERSION
+    handles: ClassVar[frozenset[str]] = frozenset({"web.site.browser"})
+
+    def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
+        yield from shown_pages(capture)
+        records = _Records(capture)
+        try:
+            yield from _document_entities(capture, records)
+        finally:
+            records.close()
+
+
+def _document_entities(capture: CaptureReader, records: _Records) -> Iterator[dict[str, Any]]:
+    for url, nth, name, saved in records.documents():
+        try:
+            entity_id = capture.ids.of("file", url, nth)
+            yield document_entity(saved.captured, name, **_origin(capture, saved, entity_id))
+        finally:
+            saved.captured.body_path.unlink(missing_ok=True)
 
 
 def _origin(capture: CaptureReader, saved: Saved, entity_id: str) -> dict[str, Any]:
@@ -135,6 +156,8 @@ class _Records:
                 continue
             _, ts, text = line.split(" ", 2)
             data = json.loads(text)
+            if "method" in data:
+                continue  # the answer to a form or to a script is no document
             held = earlier_of(data) is not None
             if held or data.get("status") == "200":
                 place = (data["filename"], int(data["offset"]))
@@ -233,4 +256,4 @@ def _digits(when: Any) -> str:
     return "".join(c for c in str(when) if c.isdigit())
 
 
-__all__ = ["WebSiteNormalizer"]
+__all__ = ["WebSiteBrowserNormalizer", "WebSiteNormalizer"]

@@ -32,6 +32,9 @@ MW_SITEINFO = {
     },
 }
 
+# a wiki without its API is a website: over HTTP first, or in a browser
+WEB_COPIES = ["web.site.http", "web.site.browser"]
+
 
 def html(body: str, status: int = 200, **headers: str) -> httpx.Response:
     return httpx.Response(
@@ -87,7 +90,7 @@ def test_mediawiki_without_api_leaves_web_copy() -> None:
     result = run_detect("https://old.example.org/", handler)
     candidate = by_type(result, "website.mediawiki")
     assert candidate["access"]["api"] == "disabled"
-    assert [s["strategy_id"] for s in candidate["strategies"]] == ["web.site.http"]
+    assert [s["strategy_id"] for s in candidate["strategies"]] == WEB_COPIES
 
 
 def test_private_mediawiki_needs_auth() -> None:
@@ -184,7 +187,7 @@ def test_confluence_login_only() -> None:
         run_detect("https://c.example.org/confluence/", handler), "website.confluence"
     )
     assert candidate["access"] == {"level": "needs_auth", "api": "private"}
-    assert [s["strategy_id"] for s in candidate["strategies"]] == ["web.site.http"]
+    assert [s["strategy_id"] for s in candidate["strategies"]] == WEB_COPIES
 
 
 XW_HTML = """<html data-xwiki-reference="xwiki:Main.WebHome" data-xwiki-wiki="xwiki"

@@ -76,8 +76,8 @@ maruvan version
 maruvan describe
 ```
 
-`maruvan describe` перечисляет установленные стратегии. Все 18 встроенных стратегий входят
-в базовую установку. Стратегии `web.page.browser` нужна необязательная поддержка браузера
+`maruvan describe` перечисляет установленные стратегии. Все 19 встроенных стратегий входят
+в базовую установку. Стратегиям `web.page.browser` и `web.site.browser` нужна необязательная поддержка браузера
 (см. ниже), стратегии `telegram.channel.mtproto` —
 [библиотека Telegram](#необязательно-telegram-через-аккаунт); стратегиям `import.mail` для
 файлов PST, `cms.wordpress.api` и `cloud.yandex_disk.public` нужны
@@ -100,7 +100,7 @@ uv run maruvan --help
 
 ## Необязательно: запись в браузере
 
-Стратегия `web.page.browser` и `maruvan auth login browser` управляют настоящим браузером
+Стратегии `web.page.browser` и `web.site.browser` и `maruvan auth login browser` управляют настоящим браузером
 через [Playwright](https://playwright.dev/python/). Установите его с дополнением `browser`:
 
 ```bash

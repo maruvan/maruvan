@@ -5,7 +5,7 @@
 Most strategies save what anyone can see without a login. Six kinds of credentials let
 Maruvan go further:
 
-- a **browser profile** with your login to a site, for `web.page.browser`
+- a **browser profile** with your login to a site, for `web.page.browser` and `web.site.browser`
   ([ADR-0018](../adr/0018-browser-profiles.md));
 - the **cookies of a login**, exported from your own browser, for `web.site.http`,
   `file.http` and the wikis ([ADR-0035](../adr/0035-cookies-import.md), in Russian);
@@ -94,8 +94,9 @@ A capture with a profile acts as your account on the site. A site may limit or c
 account that automation uses, and its terms of use apply, so log in with a separate account
 made for archiving. The dry-run plan and every run say so in a warning.
 
-Only `web.page.browser` uses browser profiles. To crawl a whole site with a login, use
-[its cookies](#cookies-from-your-browser).
+Browser profiles are for `web.page.browser` and, since 0.6, for `web.site.browser`, which crawls a
+whole site with your login. A site that works without JavaScript is saved faster over HTTP with
+[its cookies](#cookies-from-your-browser). The browser crawl does not follow links that log out.
 
 ## Cookies from your browser
 

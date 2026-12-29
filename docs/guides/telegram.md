@@ -85,10 +85,13 @@ All options: [strategy reference](../reference/strategies.md#telegramchannelprev
 
 `robots.txt` of `t.me` is respected under the default `network.robots_policy: pages`. If it
 disallows the feed, the run stops and says so; `robots_policy: ignore` saves it anyway
-([ADR-0006](../adr/0006-robots-policy.md)).
+([ADR-0006](../adr/0006-robots-policy.md)). If it disallows only the page `t.me/<name>`, that
+page is left out: the title and the description come from the feed, without the exact number of
+subscribers.
 
-The capture is resumable: an interrupted run continues from the page it stopped at. See
-[interrupted and large captures](large-captures.md).
+The capture is resumable: an interrupted run continues from the page it stopped at. It reads
+`robots.txt` again: if the feed is disallowed by then, the capture ends as partial with the
+messages it has. See [interrupted and large captures](large-captures.md).
 
 ### What you get
 

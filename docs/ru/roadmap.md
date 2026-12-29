@@ -263,8 +263,9 @@
 
 ## 0.6 — новые источники
 
-- Браузерный обход целых сайтов (`web.site.browser`) и интеграция с Browsertrix Crawler,
-  профили обхода для CMS.
+- [Обход целых сайтов в браузере](guides/websites.md#обход-сайта-в-браузере-websitebrowser)
+  (`web.site.browser`), который рекомендуется для сайтов на JavaScript (готово).
+- Интеграция с Browsertrix Crawler, профили обхода для CMS.
 - **WordPress** как гибрид данных API и веб-копии (`cms.wordpress.hybrid`).
 - **Видео** через yt-dlp; ленты RSS и Atom.
 - Импорт WARC/WACZ, выгрузок Telegram Desktop, результатов wparc и ydiskarc.

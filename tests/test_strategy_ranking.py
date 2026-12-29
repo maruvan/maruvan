@@ -102,6 +102,13 @@ CANDIDATES = {
     ),
     "page": candidate("web.page", "https://example.org/a", scope="page"),
     "website": candidate("website"),
+    "javascript": candidate("website", attributes={"rendering": "javascript"}),
+    "javascript page": candidate(
+        "web.page",
+        "https://example.org/a",
+        scope="page",
+        attributes={"rendering": "javascript"},
+    ),
     "wordpress": candidate("website.wordpress", estimate=WORDPRESS),
     "mediawiki": candidate(
         "website.mediawiki",
@@ -159,7 +166,9 @@ def test_fr_str_04_the_best_one_comes_first_and_is_recommended() -> None:
 @pytest.mark.parametrize("name", ["wordpress", "mediawiki", "confluence", "dokuwiki", "xwiki"])
 def test_fr_str_04_the_api_of_a_platform_wins_over_its_web_copy(name: str) -> None:
     items = assessed(CANDIDATES[name])
-    assert "web.site.http" in items and recommended(items) != "web.site.http"
+    assert {"web.site.http", "web.site.browser"} <= set(items)
+    assert not recommended(items).startswith("web.site.")
+    assert items["web.site.http"]["score"] > items["web.site.browser"]["score"]
 
 
 def test_fr_str_04_a_strategy_without_an_account_is_recommended() -> None:
@@ -188,6 +197,27 @@ def test_fr_str_04_a_missing_browser_changes_the_recommendation(
     assert recommended(items) == expected
     access = items["web.page.browser"]["rating"]["access"]
     assert access == (NEEDS_NOTHING if installed else NEEDS_INSTALL)
+
+
+@pytest.mark.parametrize(
+    ("name", "installed", "expected"),
+    [
+        ("website", True, "web.site.http"),
+        ("website", False, "web.site.http"),
+        ("javascript", True, "web.site.browser"),
+        ("javascript", False, "web.site.http"),  # with a warning: the pages will be empty
+        ("javascript page", True, "web.page.browser"),
+        ("javascript page", False, "web.site.http"),
+    ],
+)
+def test_fr_det_13_the_browser_is_recommended_only_where_it_is_needed(
+    monkeypatch: pytest.MonkeyPatch, name: str, installed: bool, expected: str
+) -> None:
+    monkeypatch.setattr(browsers, "playwright_installed", lambda: installed)
+    items = assessed(CANDIDATES[name])
+    assert recommended(items) == expected
+    warned = any("almost without text" in text for text in items["web.site.http"]["warnings"])
+    assert warned == name.startswith("javascript")
 
 
 def test_fr_str_04_a_missing_tool_lowers_the_score(

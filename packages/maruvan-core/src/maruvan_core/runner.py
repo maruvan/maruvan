@@ -99,6 +99,7 @@ from .plugin_api import (
 from .previous import Previous
 from .project import (
     Problem,
+    ProjectFile,
     ProjectFileError,
     interpolate_env,
     parse_project_text,
@@ -536,6 +537,12 @@ async def _run(
 
     strategy_section = resolved.get("strategy") or {}
     strategy_id = strategy_section.get("id")
+    kept = None if strategy_id else _kept_strategy(request, project.data)
+    if kept is not None and kept in strategies:
+        # the captures of a project are made in one way: a strategy that a new version brings
+        # must not stop a file that names none
+        strategy_id = kept
+        text, project, resolved = _with_strategy(request, text, project, kept)
     if not strategy_id:
         # FR-STR-03: detect and choose; the choice is written into the stored copy
         target_section = resolved["target"]
@@ -560,10 +567,7 @@ async def _run(
             policy=request.policy,
         )
         strategy_id = choice.strategy_id
-        if "strategy" not in project.data:
-            text = text.rstrip("\n") + f"\nstrategy:\n  id: {strategy_id}\n"
-            project = parse_project_text(text, source=str(request.path))
-            resolved, _ = interpolate_env(project.data, request.env)
+        text, project, resolved = _with_strategy(request, text, project, strategy_id)
         request.events.emit("log", level="info", message=f"strategy chosen: {strategy_id}")
     cls = strategies.get(strategy_id)
     if cls is None:
@@ -926,6 +930,10 @@ async def _run(
                 keep = not isinstance(exc, MaruvanError) or isinstance(
                     exc, Blocked | ConnectionLost | StorageUnavailable | Unreachable
                 )
+                if opened.resume and isinstance(exc, MaruvanError):
+                    # a login that has ended, a browser that is not there, a profile that is
+                    # open in another window: nothing is wrong with what is saved
+                    keep = keep or exc.exit_code in (ExitCode.NEEDS_ACCESS, ExitCode.CONFLICT)
                 if isinstance(exc, Blocked | ConnectionLost | Unreachable) and exc.nothing_saved:
                     # a server that is away says nothing about what an earlier run saved
                     keep = opened.resume and not isinstance(exc, Blocked)
@@ -1104,6 +1112,35 @@ async def _while_there(
 def _gone(package: PackageWriter) -> bool:
     # the folder alone may have been made again by the run itself
     return not os.path.exists(package.root / RESUME_FILE)
+
+
+def _with_strategy(
+    request: RunRequest, text: str, project: ProjectFile, strategy_id: str
+) -> tuple[str, ProjectFile, dict[str, Any]]:
+    """The project with the strategy that was chosen for it, for the stored copy (FR-STR-03)."""
+    if "strategy" not in project.data:
+        text = text.rstrip("\n") + f"\nstrategy:\n  id: {strategy_id}\n"
+        project = parse_project_text(text, source=str(request.path))
+    resolved, _ = interpolate_env(project.data, request.env)
+    return text, project, resolved
+
+
+def _kept_strategy(request: RunRequest, data: Mapping[str, Any]) -> str | None:
+    """The strategy that a run before this one chose for the same address and wrote into the
+    stored copy of the project."""
+    if not request.register:
+        return None
+    storage = Storage(request.storage_root or default_storage_root())
+    collection = str(data.get("collection") or DEFAULT_COLLECTION)
+    path = storage.project_dir(collection, str(data["name"])) / "project.yaml"
+    try:
+        stored = parse_project_text(path.read_text(encoding="utf-8"), source=str(path)).data
+    except (OSError, ValueError, ProjectFileError):
+        return None  # no project yet, or a damaged copy: the registration tells
+    if stored.get("target") != data.get("target"):
+        return None
+    chosen = stored.get("strategy")
+    return str(chosen["id"]) if isinstance(chosen, dict) and chosen.get("id") else None
 
 
 def _stored_captures(request: RunRequest, data: Mapping[str, Any]) -> Path | None:

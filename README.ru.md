@@ -23,7 +23,7 @@ Telegram-канал лучше сохранять лентой сообщени�
 без самого Maruvan.
 
 ```bash
-maruvan project new https://example.org/ -o project.yaml
+maruvan project new https://example.org/ --policy recommended -o project.yaml
 ```
 
 ```bash
@@ -31,7 +31,7 @@ maruvan run project.yaml
 ```
 
 > **Статус: ранняя разработка.** Утилита командной строки `maruvan` уже работает
-> с 18 встроенными стратегиями, как и скилл агента. MCP-сервер и плагин Claude Code
+> с 19 встроенными стратегиями, как и скилл агента. MCP-сервер и плагин Claude Code
 > появились в версии 0.2, интерфейс в браузере — в 0.3, его просмотрщики и поиск в документах —
 > в 0.4, расписания и сведения о том, что изменилось в источнике, — в 0.5. См.
 > [дорожную карту](docs/ru/roadmap.md). Форматы и параметры ещё могут измениться до 1.0.
@@ -86,6 +86,7 @@ MediaWiki, DokuWiki, Confluence, XWiki или Wiki.js, публичный Telegr
 | Источник | Стратегия | Что вы получаете |
 |---|---|---|
 | Сайт без JavaScript | `web.site.http` | Обход по HTTP в WARC со структурой WACZ: карты сайта (sitemap), охваты, защита от ловушек, дедупликация |
+| Сайт, который строит JavaScript | `web.site.browser` | Тот же обход в установленном Chrome или Edge: каждая страница открывается, выполняет свои скрипты и прокручивается |
 | Страница, которой нужен браузер | `web.page.browser` | Запись в установленном Chrome или Edge: ленивая загрузка, прокрутка, медиа, снимок экрана, по желанию PDF и слепок DOM |
 | Файл по ссылке | `file.http` | Файл с его обменом по HTTP в WARC и проверкой SHA-256 |
 | Публичный Telegram-канал | `telegram.channel.preview` | Сообщения, медиа и веб-копия с `t.me/s/`, без аккаунта Telegram |
@@ -250,7 +251,7 @@ maruvan detect https://example.org/
 ```
 
 ```bash
-maruvan project new https://example.org/ --name example-org -o project.yaml
+maruvan project new https://example.org/ --policy recommended --name example-org -o project.yaml
 ```
 
 Проверьте план и оценку, затем запустите:

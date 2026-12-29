@@ -71,7 +71,9 @@ Telegram. Кандидат, которого нашли несколько де�
   `storage.s3` или `cloud.nextcloud`;
 - `scope`, например `site`, `page`, `channel`, `post`, `folder` или `file`;
 - `canonical_url`, `title`, если его удалось найти, и `confidence` от 0 до 1;
-- признаки, уровень доступа и оценка размера, если источник её сообщает.
+- признаки, уровень доступа и оценка размера, если источник её сообщает;
+- `attributes`, например `rendering: javascript` у сайта, который
+  [строит JavaScript](../guides/websites.md#это-сайт-на-javascript) (с версии 0.6).
 
 Весь документ следует JSON Schema `detection`; его печатает `maruvan detect --json`.
 
