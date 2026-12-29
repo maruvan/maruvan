@@ -14,6 +14,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from warcio.statusandheaders import StatusAndHeaders
 from warcio.warcwriter import WARCWriter
 
+from .routes import route_of
+
 MASK = "<masked>"
 ALWAYS_MASKED = frozenset({"authorization", "x-api-key", "proxy-authorization"})
 COOKIE_HEADERS = frozenset({"cookie", "set-cookie"})
@@ -34,10 +36,34 @@ _URL_IN_TEXT = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://(?:\$\{[^}\s]*\}|[^\s'\"
 
 
 def has_secret_param(url: str) -> bool:
-    query = urlsplit(url).query
-    return bool(query) and any(
-        name.lower() in SECRET_PARAMS for name, _ in parse_qsl(query, keep_blank_values=True)
+    parts = urlsplit(url)
+    return any(
+        name.lower() in SECRET_PARAMS
+        for query in (parts.query, _route_query(parts.fragment)[1])
+        if query
+        for name, _ in parse_qsl(query, keep_blank_values=True)
     )
+
+
+def _route_query(fragment: str) -> tuple[str, str]:
+    """The address after the ``#`` and the query of its own: ``/reset?token=…`` (ADR-0056)."""
+    path, _, query = fragment.partition("?")
+    return path, query if query and route_of(f"#{fragment}") else ""
+
+
+def _mask_query(query: str) -> str | None:
+    """The query with its secrets masked, or None when it has none."""
+    pairs = parse_qsl(query, keep_blank_values=True)
+    secret = [
+        name.lower() in SECRET_PARAMS and not _PLACEHOLDER.match(value) for name, value in pairs
+    ]
+    if not any(secret):
+        return None
+    masked = [
+        (name, MASK if hidden else value)
+        for (name, value), hidden in zip(pairs, secret, strict=True)
+    ]
+    return urlencode(masked, safe="<>")
 
 
 def headers_to_mask(
@@ -90,8 +116,9 @@ def response_header_fields(
 
 
 def mask_url(url: str) -> str:
-    """Secret query parameters, the password of ``user:password@`` and the hash of a
-    Telegram invite link (``t.me/+…``, ``t.me/joinchat/…``) become ``<masked>``."""
+    """Secret query parameters, also those of an address after the ``#``, the password of
+    ``user:password@`` and the hash of a Telegram invite link (``t.me/+…``,
+    ``t.me/joinchat/…``) become ``<masked>``."""
     parts = urlsplit(url)
     if parts.password and not _PLACEHOLDER.match(parts.password):
         userinfo, _, hostport = parts.netloc.rpartition("@")
@@ -103,17 +130,13 @@ def mask_url(url: str) -> str:
             path = f"/{invite.group(1)}{MASK}{parts.path[invite.end() :]}"
             parts = parts._replace(path=path)
             url = urlunsplit(parts)
-    if not parts.query:
-        return url
-    query = parse_qsl(parts.query, keep_blank_values=True)
-    secret = [
-        name.lower() in SECRET_PARAMS and not _PLACEHOLDER.match(value) for name, value in query
-    ]
-    if not any(secret):
-        return url
-    pairs = zip(query, secret, strict=True)
-    masked = [(name, MASK if hidden else value) for (name, value), hidden in pairs]
-    return urlunsplit(parts._replace(query=urlencode(masked, safe="<>")))
+    if parts.query and (query := _mask_query(parts.query)) is not None:
+        parts = parts._replace(query=query)
+        url = urlunsplit(parts)
+    route, own = _route_query(parts.fragment)
+    if own and (query := _mask_query(own)) is not None:
+        url = urlunsplit(parts._replace(fragment=f"{route}?{query}"))
+    return url
 
 
 def header_address(value: Any) -> str:

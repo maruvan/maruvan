@@ -45,6 +45,13 @@ with one version.
   a project; an interrupted capture reads the sitemaps again when it is resumed.
 - A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
   many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
+- **A page such as `/#/about` is saved as itself** (FR-DET-01, ADR-0056). `maruvan project new
+  'https://example.org/#/about' --scope page` saved the home page without a word, because the part of the
+  address after the `#` was dropped, in `web.page.browser` too. Now such a link is found as a page of the site,
+  also without `--scope page`, and two of them in a list are two projects. The site around it is still
+  `https://example.org/`, and an anchor such as `#team` is still dropped. Only a browser can open such a page:
+  `web.site.http` says so in its assessment, and a project that uses it for one gets a warning. A secret in such
+  an address, as in `#/reset?token=…`, is masked (FR-REC-02).
 - A crawl over HTTP kept its speed only until the first slow page: requests that found the queue empty for
   a second did not come back, and the rest was downloaded with fewer at a time than `concurrency` allows.
 - An interrupted capture is kept when the run that continues it cannot start, for example because its

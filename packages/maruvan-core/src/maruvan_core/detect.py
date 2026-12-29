@@ -10,7 +10,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urldefrag, urlencode, urlsplit, urlunsplit
 
 from . import USER_AGENT
 from .events import utc_now
@@ -26,6 +26,7 @@ from .ids import new_id
 from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
 from .plugin_api import Detector, ResourceCandidate, Strategy, Text, localized, points_of
 from .registry import discover_detectors, discover_strategies
+from .routes import at_route, route_of
 
 TRACKING_PARAMS = frozenset({"fbclid", "gclid", "yclid", "_openstat", "mc_cid", "mc_eid"})
 MAX_PROBE_REQUESTS = 20
@@ -55,7 +56,11 @@ class HostBusy(ProbeBudgetExceeded):
 
 
 def normalize_url(value: str) -> str:
-    """Normalize user input to an absolute URL (FR-DET-01)."""
+    """Normalize user input to an absolute URL (FR-DET-01).
+
+    An anchor such as ``#team`` is dropped. A route such as ``#/about`` names another page and
+    stays (:mod:`.routes`): who sends a request takes the address without it.
+    """
     raw = value.strip()
     handle = _TELEGRAM_HANDLE.match(raw)
     if handle:
@@ -89,7 +94,7 @@ def normalize_url(value: str) -> str:
     if scheme not in WEB_SCHEMES:
         # an FTP path is a file name: a query or a fragment is part of nothing
         return urlunsplit((scheme, netloc, path, "", ""))
-    return urlunsplit((scheme, netloc, path, urlencode(query, doseq=True), ""))
+    return urlunsplit((scheme, netloc, path, urlencode(query, doseq=True), route_of(raw)))
 
 
 class HostPacer:
@@ -143,6 +148,9 @@ class ProbeContext:
     deadline: float = field(default_factory=lambda: time.monotonic() + PROBE_DEADLINE_S)
     requests: int = 0
     pacer: HostPacer | None = None
+    route: str = ""
+    """What the link has after the ``#`` when that is the address of a page (:mod:`.routes`).
+    Detectors get the link without it, because only a browser can open such a page."""
     _cache: dict[str, Fetched | BaseException] = field(default_factory=dict)
 
     async def _turn(self, url: str) -> None:
@@ -339,11 +347,12 @@ async def _detect(
         else {e.strategy.id: e.strategy for e in discover_strategies()}
     )
     normalized = normalize_url(value)
+    address, route = urldefrag(normalized)[0], route_of(normalized)
     ctx = ProbeContext(sessions.verified, pacer=sessions.pacer)
     web = urlsplit(normalized).scheme in WEB_SCHEMES
     tls: dict[str, Any] = {}
     if web:
-        availability, final_url, problem, lost = await _availability(ctx, normalized)
+        availability, final_url, problem, lost = await _availability(ctx, address)
         if problem:
             tls["tls_problem"] = problem
         if problem and not tls_verify:
@@ -351,22 +360,27 @@ async def _detect(
             # the site gets no more of them; the time starts again, as a slow handshake may
             # have used it up (FR-DET-03)
             ctx = ProbeContext(sessions.unverified, requests=ctx.requests, pacer=sessions.pacer)
-            availability, final_url, _, lost = await _availability(ctx, normalized)
+            availability, final_url, _, lost = await _availability(ctx, address)
             tls["tls_verify"] = False
         if lost:
             tls["connection_lost"] = True
     else:
         # other protocols (FTP) are probed by their own detectors, not over HTTP
         availability, final_url = "available", None
-    target = _redirect_target(normalized, final_url)
-    matched = _match(detector_classes, normalized, target)
+    target = _redirect_target(address, final_url)
+    if final_url:
+        # a browser keeps the route through a redirect that has no # itself
+        shown = route_of(final_url) if urldefrag(final_url)[1] else route
+        final_url, route = at_route(final_url, shown), shown if route else ""
+    ctx.route = route
+    matched = _match(detector_classes, address, target)
     specific = [m for m in matched if m[1] > 0 and not m[0].generic]
     generic = [m for m in matched if m[1] > 0 and m[0].generic and web]
     candidates: list[ResourceCandidate] = []
     exclusive = False
     for cls, score, url in sorted(specific, key=lambda item: (-item[1], -item[0].priority)):
         found = await _safe_probe(cls, url, ctx)
-        if url != normalized:
+        if url != address:
             for candidate in found:
                 candidate.evidence.append(f"the link leads to {url}")
         candidates.extend(found)
@@ -382,7 +396,7 @@ async def _detect(
 
     if not web and not candidates:
         availability = "unreachable"
-    deep = urlsplit(target or normalized).path not in ("", "/")
+    deep = bool(route) or urlsplit(target or address).path not in ("", "/")
     candidates = _merge(candidates)
     candidates.sort(
         key=lambda c: (not (deep and c.scope in ("page", "post", "file")), -c.confidence)
@@ -407,15 +421,15 @@ async def _detect(
     }
 
 
-def _redirect_target(normalized: str, final_url: str | None) -> str | None:
+def _redirect_target(address: str, final_url: str | None) -> str | None:
     """Where the link leads after redirects, if that is another address (FR-DET-18)."""
     if not final_url:
         return None
     try:
-        target = normalize_url(final_url)
+        target = urldefrag(normalize_url(final_url))[0]
     except ValueError:
         return None
-    return target if target != normalized else None
+    return target if target != address else None
 
 
 def _match(

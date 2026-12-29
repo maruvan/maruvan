@@ -169,6 +169,7 @@
   "About ten times slower than an HTTP crawl: a page takes several seconds": "Etwa zehnmal langsamer als ein HTTP-Durchlauf: Eine Seite dauert mehrere Sekunden",
   "A site without JavaScript is saved equally well over HTTP, and faster": "Eine Website ohne JavaScript wird über HTTP genauso gut gesichert, und schneller",
   "JavaScript builds the pages of this site: a crawl over HTTP saves them almost without text and links": "JavaScript baut die Seiten dieser Website auf: Ein HTTP-Durchlauf sichert sie fast ohne Text und Links",
+  "The address of this page is after the #, and only a browser can open it: a crawl over HTTP saves the page at the address without that part instead": "Die Adresse dieser Seite steht nach dem #, und nur ein Browser kann sie öffnen: Ein HTTP-Durchlauf sichert stattdessen die Seite unter der Adresse ohne diesen Teil",
   "Website copy (HTTP crawl)": "Kopie der Website (HTTP-Durchlauf)",
   "Crawl a website without JavaScript into WARC with a WACZ layout": "Durchläuft eine Website ohne JavaScript und speichert sie in WARC im WACZ-Aufbau",
   "The site looks like the original and opens in a web archive viewer": "Die Website sieht aus wie das Original und öffnet sich in einem Betrachter für Webarchive",

@@ -157,7 +157,8 @@ overrides, bind address and per-host rate.
 | HTML | `.html`, `.htm`, or a file starting with the bookmarks header | Browser bookmarks: every `http`, `https` and `ftp` link; the link text is the title |
 
 A link that appears twice is kept once; links that differ only in tracking parameters such
-as `utm_source` count as the same link.
+as `utm_source`, or in an anchor such as `#team`, count as the same link. `/#/about` and `/#/news` are two
+pages, so they are two links.
 
 ## maruvan project new
 

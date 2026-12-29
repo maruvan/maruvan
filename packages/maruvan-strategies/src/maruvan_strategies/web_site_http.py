@@ -70,6 +70,7 @@ from maruvan_core.plugin_api import (
     Text,
 )
 from maruvan_core.registry import discover_crawl_hooks
+from maruvan_core.routes import route_of
 from maruvan_core.sessionids import is_session_param, strip_path
 from maruvan_core.system import available_memory
 from maruvan_core.units import parse_duration
@@ -446,7 +447,21 @@ class WebSiteHttp:
         cons: list[Text] = []
         warnings: list[Text] = []
         estimate: dict[str, Any] = {}
-        if needs_browser(candidate):
+        if candidate.scope == "page" and route_of(candidate.canonical_url):
+            rating = Rating(completeness=0.0, speed=0.9, reliability=0.8)
+            warnings.append(
+                {
+                    "ru": (
+                        "Адрес этой страницы стоит после #, и открыть её может только браузер: "
+                        "HTTP-обход сохранит вместо неё страницу по адресу без этой части"
+                    ),
+                    "en": (
+                        "The address of this page is after the #, and only a browser can open it: "
+                        "a crawl over HTTP saves the page at the address without that part instead"
+                    ),
+                }
+            )
+        elif needs_browser(candidate):
             speed = 0.5 if candidate.resource_type == "website" else 0.9
             rating = Rating(completeness=0.3, speed=speed, reliability=0.8)
             warnings.append(
