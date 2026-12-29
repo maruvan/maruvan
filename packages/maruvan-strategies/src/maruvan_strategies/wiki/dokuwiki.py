@@ -369,16 +369,17 @@ class DokuWikiCapture(WikiCapture):
             seen.add(ns)
             namespaces.append(ns)
             params = {"id": "start", "do": "index", **({"idx": ns} if ns else {})}
-            parsed = IndexParser.parse((await self.get(self.doku, params)).text)
-            if not parsed.understood or not parsed.shows(ns):
-                listing.doubt()
-            for page, label in parsed.pages.items():
-                if _inside(page, wanted) and not self.queue_page(
-                    state, page, page, {"label": label}
-                ):
-                    state.put("namespaces", namespaces)
-                    return False
-            queue += sorted(n for n in parsed.namespaces - seen if _inside(n, wanted, ns=True))
+            async with self.reading(f"namespace {ns or '(root)'}", listing):
+                parsed = IndexParser.parse((await self.get(self.doku, params)).text)
+                if not parsed.understood or not parsed.shows(ns):
+                    listing.doubt()
+                for page, label in parsed.pages.items():
+                    if _inside(page, wanted) and not self.queue_page(
+                        state, page, page, {"label": label}
+                    ):
+                        state.put("namespaces", namespaces)
+                        return False
+                queue += sorted(n for n in parsed.namespaces - seen if _inside(n, wanted, ns=True))
             state.commit()
         state.put("namespaces", namespaces)
         self._log(f"namespaces: {len(namespaces)}", level="debug")

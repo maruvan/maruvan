@@ -3,85 +3,24 @@ delete what is saved (FR-JOB-06, FR-JOB-07)."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
 
-import bagit
-import httpx
 import pytest
 
 from http_server import RANGE_BODY, Handler, RangeRule, serve
 from maruvan_core.events import Emitter
 from maruvan_core.exitcodes import ExitCode
-from maruvan_core.http import HttpSession
 from maruvan_core.runner import RunRequest, RunResult, run_project
-from maruvan_strategies.wiki.base import WikiCapture
+from refusing import FILES, PAGES, STATUSES, Gate, captures, gate_for, goes_on
 from wikis_fixture import Confluence, DokuWiki, MediaWiki, Wiki, WikiJs, XWiki
 
-PAGES = {"main/home": "Home", "main/guide": "Guide", "main/old": "Old", "talk/home": "Talk"}
-FILES = {"main/home/a.png": b"first", "main/guide/b.png": b"second"}
 WIKIS = (MediaWiki, DokuWiki, Confluence, XWiki, WikiJs)
-STATUSES = {
-    400: {ExitCode.ERROR},
-    401: {ExitCode.NEEDS_ACCESS},
-    403: {ExitCode.NEEDS_ACCESS, ExitCode.BLOCKED},  # what the answer says decides (FR-JOB-15)
-    404: {ExitCode.UNAVAILABLE},
-    410: {ExitCode.UNAVAILABLE},
-}
-FAR = 10**9
-
-
-class _Page(httpx.AsyncByteStream):
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        yield b"<h1>No</h1>"
-
-
-class Gate:
-    """Between Maruvan and the source. It counts the requests of a run, answers ``status`` itself
-    from the request ``refuse`` on, and stops the run at the request ``stop`` as Ctrl+C does."""
-
-    def __init__(self) -> None:
-        self.status = 404
-        self.found = 0
-        """The request that named the first page of a wiki."""
-        self.part = ""
-        """Only requests whose address has it are refused."""
-        self.open()
-
-    def open(self, *, refuse: int = FAR, stop: int = FAR) -> None:
-        """For the next run."""
-        self.refuse, self.stop, self.count = refuse, stop, 0
-
-    def answer(self, request: httpx.Request) -> httpx.Response | None:
-        self.count += 1
-        if self.count == self.stop:
-            raise KeyboardInterrupt
-        if self.count < self.refuse or self.part not in str(request.url):
-            return None
-        headers = {"Content-Type": "text/html"}
-        return httpx.Response(self.status, headers=headers, stream=_Page(), request=request)
 
 
 @pytest.fixture
 def gate(monkeypatch: pytest.MonkeyPatch) -> Gate:
-    found = Gate()
-    send, queue = HttpSession._send_request, WikiCapture.queue_page
-
-    async def through(self: HttpSession, request: httpx.Request, **settings: Any) -> httpx.Response:
-        return found.answer(request) or await send(self, request, **settings)
-
-    def queued(self: WikiCapture[Any], *page: Any) -> bool:
-        found.found = found.found or found.count
-        return queue(self, *page)
-
-    monkeypatch.setattr(HttpSession, "_send_request", through)
-    monkeypatch.setattr(WikiCapture, "queue_page", queued)
-    return found
-
-
-def captures(storage: Path) -> list[Path]:
-    return sorted(storage.rglob("captures/*"))
+    return gate_for(monkeypatch)
 
 
 # --- wikis --------------------------------------------------------------------------------
@@ -95,17 +34,6 @@ def wiki(
     with source.serve(monkeypatch):
         source.put(PAGES, FILES)
         yield source
-
-
-def goes_on(wiki: Wiki, gate: Gate, kept: Path) -> None:
-    """The same command goes on with the capture that was kept, and saves the whole wiki."""
-    gate.open()
-    result = wiki.run()
-    assert result.exit_code == 0, result.message
-    assert result.capture_dir == kept.with_suffix("")
-    assert captures(wiki.storage) == [result.capture_dir]
-    assert wiki.there() == wiki.there_now()
-    bagit.Bag(str(result.capture_dir)).validate()
 
 
 def pages_begin(wiki: Wiki, gate: Gate, tmp_path: Path) -> int:
@@ -158,23 +86,6 @@ def test_fr_job_06_a_wiki_that_is_gone_at_a_resume(tmp_path: Path, wiki: Wiki, g
         assert wiki.run().exit_code == ExitCode.UNAVAILABLE
         assert captures(wiki.storage) == [kept]
     goes_on(wiki, gate, kept)
-
-
-def test_fr_job_07_a_list_of_files_that_is_refused_keeps_the_pages(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gate: Gate
-) -> None:
-    """MediaWiki lists its files when all pages are saved: none of them is asked for again."""
-    wiki = MediaWiki(tmp_path)
-    with wiki.serve(monkeypatch):
-        wiki.put(PAGES, FILES)
-        gate.open(refuse=1)
-        gate.part = "list=allimages"
-        result = wiki.run()
-        assert result.exit_code == ExitCode.UNAVAILABLE, result.message
-        [kept] = captures(wiki.storage)
-        wiki.log.clear()
-        goes_on(wiki, gate, kept)
-        assert not [one for one in wiki.log if "pageids" in str(one)]
 
 
 # --- one file -----------------------------------------------------------------------------

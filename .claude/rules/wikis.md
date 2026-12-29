@@ -8,7 +8,8 @@ paths:
   - "tests/test_listed_wiki*.py"
   - "tests/test_listed_xwiki.py"
   - "tests/test_incremental_wikis.py"
-  - "tests/test_refused_requests.py"
+  - "tests/refusing.py"
+  - "tests/test_refused_*.py"
 ---
 
 # Wiki strategies
@@ -17,9 +18,18 @@ paths:
 
 Wiki strategies `wiki.*` on the shared framework in `wiki/` (ADR-0019).
 
+An engine reads every list inside `reading(name, listing)`. One that the wiki refuses (`NOT_GIVEN`) is
+left out and named in `coverage.failed_lists`, or it would end every run at the same place. Only when
+`still_answers` gets what the wiki gave at the start: a wiki that refuses everything ends the run, and
+so do a list of pages that leaves no page at all and what may pass. So a `WikiError` is an answer that
+would be the same again; a failure of the server (5xx, `ratelimited`, `maxlag`) is a plain
+`MaruvanError`.
+
 An error that ends a run keeps the capture once the wiki has named a page (`WikiCapture.run`).
-`queue_refused` queues the pages again that the wiki did not give in that run: what made it refuse a
-list may have made it refuse them too, and the next run would finish without them.
+`queue_refused` queues the pages again that the wiki did not give in that run: a wiki that refuses
+everything now may have refused them too, and the next run would finish without them. Tests in
+`tests/test_refused_lists.py` and `tests/test_refused_requests.py`, with the gate of
+`tests/refusing.py` before any test server.
 
 ## What the lists prove
 

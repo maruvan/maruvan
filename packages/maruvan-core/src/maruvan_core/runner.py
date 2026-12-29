@@ -942,8 +942,8 @@ async def _run(
                 # the partial capture of a resumable strategy: the next run continues it
                 # (FR-JOB-06, FR-JOB-07). Other expected failures (MaruvanError) of a new
                 # capture leave nothing worth continuing, unless the strategy says that
-                # something is saved: a login that ended in the middle, a wiki that refuses
-                # its list of pages. And no failure of this run says anything about what an
+                # something is saved: a login that ended in the middle, a wiki that begins to
+                # refuse everything. And no failure of this run says anything about what an
                 # earlier one saved: when the source is gone, that may be the only copy. Only
                 # a block with ``nothing_saved`` speaks for both
                 keep = (

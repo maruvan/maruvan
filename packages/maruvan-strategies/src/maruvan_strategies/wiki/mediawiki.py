@@ -18,7 +18,7 @@ from xml.sax.saxutils import escape, quoteattr
 from pydantic import BaseModel, Field
 
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, Blocked, ConnectionLost, UsageError
+from maruvan_core.errors import AccessDenied, Blocked, ConnectionLost, MaruvanError, UsageError
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import (
     PLUGIN_API_VERSION,
@@ -268,9 +268,11 @@ class MediaWikiCapture(WikiCapture):
                     continue
                 if code in ("readapidenied", "permissiondenied", "mwoauth-invalid-authorization"):
                     raise AccessDenied(f"MediaWiki API: {code}: {info}; the wiki is private")
+                if code == "ratelimited" or code.startswith("internal_api_error"):
+                    raise MaruvanError(f"MediaWiki API error {code}: {info}")  # it may pass
                 raise WikiError(f"MediaWiki API error {code}: {info}")
             return data
-        raise WikiError("the wiki database lags behind for too long; try again later")
+        raise MaruvanError("the wiki database lags behind for too long; try again later")
 
     async def _lag(self, retry_after: str | None) -> None:
         try:
@@ -401,22 +403,21 @@ class MediaWikiCapture(WikiCapture):
             listing.doubt()  # the wiki did not tell its namespaces: only the main one is read
         for ns in self.namespace_ids():
             count, more = 0, False
-            async for data in self.query_all(
-                {"list": "allpages", "apnamespace": ns, "aplimit": "max"}
-            ):
-                more = has_more(data)
-                if not has_list(data, "allpages"):
-                    listing.doubt()
-                for page in query_list(data, "allpages"):
-                    if "pageid" not in page or "title" not in page:
+            pages = self.query_all({"list": "allpages", "apnamespace": ns, "aplimit": "max"})
+            async with self.reading(f"namespace {ns}", listing):
+                async for data in pages:
+                    more = has_more(data)
+                    if not has_list(data, "allpages"):
                         listing.doubt()
-                        continue
-                    if not self.queue_page(
-                        state, str(page["pageid"]), str(page["title"]), {"ns": page.get("ns", ns)}
-                    ):
-                        return False
-                    count += 1
-                state.commit()
+                    for page in query_list(data, "allpages"):
+                        if "pageid" not in page or "title" not in page:
+                            listing.doubt()
+                            continue
+                        key, title = str(page["pageid"]), str(page["title"])
+                        if not self.queue_page(state, key, title, {"ns": page.get("ns", ns)}):
+                            return False
+                        count += 1
+                    state.commit()
             if more:  # the continuation led back to the same request
                 listing.doubt()
             self._log(f"namespace {ns}: {count} pages", level="debug")
@@ -537,38 +538,40 @@ class MediaWikiCapture(WikiCapture):
 
     async def list_files(self, state: WikiState) -> bool:
         listing, more = Listing(), False
-        async for data in self.query_all(
+        images = self.query_all(
             {
                 "list": "allimages",
                 "aiprop": "url|size|sha1|mime|timestamp|user|comment",
                 "ailimit": "max",
             }
-        ):
-            more = has_more(data)
-            if not has_list(data, "allimages"):
-                listing.doubt()
-            for image in query_list(data, "allimages"):
-                name = image.get("name") or image.get("title")
-                if not name:
+        )
+        async with self.reading("files", listing):
+            async for data in images:
+                more = has_more(data)
+                if not has_list(data, "allimages"):
                     listing.doubt()
-                    continue
-                state.add_file(
-                    str(name),
-                    {
-                        "name": str(name),
-                        "url": image.get("url"),
-                        "size": image.get("size"),
-                        "sha1": image.get("sha1"),
-                        "mime": image.get("mime"),
-                        "timestamp": image.get("timestamp"),
-                        "author": image.get("user"),
-                        "extra": {
-                            "description_url": image.get("descriptionurl"),
-                            "comment": image.get("comment"),
+                for image in query_list(data, "allimages"):
+                    name = image.get("name") or image.get("title")
+                    if not name:
+                        listing.doubt()
+                        continue
+                    state.add_file(
+                        str(name),
+                        {
+                            "name": str(name),
+                            "url": image.get("url"),
+                            "size": image.get("size"),
+                            "sha1": image.get("sha1"),
+                            "mime": image.get("mime"),
+                            "timestamp": image.get("timestamp"),
+                            "author": image.get("user"),
+                            "extra": {
+                                "description_url": image.get("descriptionurl"),
+                                "comment": image.get("comment"),
+                            },
                         },
-                    },
-                )
-            state.commit()
+                    )
+                state.commit()
         self._log(f"files listed: {state.count_files()}")
         return listing.whole and not more
 
@@ -580,21 +583,23 @@ class MediaWikiCapture(WikiCapture):
             return
         relpath = "wiki/logs.jsonl.gz"
         count = 0
+        events = self.query_all(
+            {
+                "list": "logevents",
+                "leprop": "ids|title|type|user|userid|timestamp|comment|details|tags",
+                "lelimit": "max",
+                "ledir": "newer",
+            }
+        )
         with gzip.open(package.path(relpath), "wt", encoding="utf-8") as out:
-            async for data in self.query_all(
-                {
-                    "list": "logevents",
-                    "leprop": "ids|title|type|user|userid|timestamp|comment|details|tags",
-                    "lelimit": "max",
-                    "ledir": "newer",
-                }
-            ):
-                for event in query_list(data, "logevents"):
-                    out.write(json.dumps(event, ensure_ascii=False) + "\n")
-                    count += 1
-                if limit := self.over_limit():
-                    self.ctx.events.warning(f"the log is cut by {limit} after {count} events")
-                    break
+            async with self.reading("log"):
+                async for data in events:
+                    for event in query_list(data, "logevents"):
+                        out.write(json.dumps(event, ensure_ascii=False) + "\n")
+                        count += 1
+                    if limit := self.over_limit():
+                        self.ctx.events.warning(f"the log is cut by {limit} after {count} events")
+                        break
         package.register(relpath, "raw", "application/gzip")
         self._log(f"log events saved: {count}")
 

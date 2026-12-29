@@ -26,7 +26,8 @@ import json
 import sqlite3
 import time
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import AsyncIterator, Collection, Iterable, Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar, Final, Literal
@@ -36,7 +37,15 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field, ValidationError
 
 from maruvan_core.checked import GONE, LISTING, PART
 from maruvan_core.context import JobContext
-from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable
+from maruvan_core.errors import (
+    AccessDenied,
+    Blocked,
+    ConnectionLost,
+    MaruvanError,
+    StorageUnavailable,
+    Unavailable,
+    Unreachable,
+)
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.http import REDIRECT_STATUSES, Captured, describe_error
 from maruvan_core.normalize import CaptureReader
@@ -103,7 +112,12 @@ class WikiOptions(BaseModel):
 
 
 class WikiError(MaruvanError):
-    """The API answered, but not as expected: an error code or a response that is not JSON."""
+    """The API answered, but not as expected: an error code or a response that is not JSON. It
+    would answer the same again; a failure of the server that may pass is no such error."""
+
+
+NOT_GIVEN: Final = (AccessDenied, Unavailable, WikiError)
+"""What a wiki answers when it does not give a page or a list, now or later."""
 
 
 # --- HTTP ---------------------------------------------------------------------------------
@@ -184,6 +198,8 @@ def raise_for_status(response: Response) -> None:
         raise Unavailable(f"HTTP {status} for {response.url}: not found")
     if status == 429:
         raise Blocked(f"HTTP 429 for {response.url}: the wiki limits requests; try later")
+    if status < 500 and status != 408:  # a timeout may pass, as an error of the server
+        raise WikiError(f"HTTP {status} for {response.url}")
     raise MaruvanError(f"HTTP {status} for {response.url}")
 
 
@@ -794,6 +810,10 @@ class WikiCapture:
         self.listed = 0
         self.truncated = False
         """The listing stopped at ``max_pages``: the wiki has more pages."""
+        self.refused: dict[str, str] = {}
+        """The lists that the wiki did not give, each with the reason."""
+        self.refusal: MaruvanError | None = None
+        """The first refusal of a list in this run."""
         self.deadline = time.monotonic() + parse_duration(opts.max_duration)
         self.earlier = EarlierWiki()
 
@@ -841,6 +861,37 @@ class WikiCapture:
         if time.monotonic() >= self.deadline:
             return "max_duration"
         return None
+
+    async def still_answers(self) -> None:
+        """Ask again for what the wiki gave at the start. The error when it does not any more."""
+        await self.discover()
+
+    @asynccontextmanager
+    async def reading(self, name: str, listing: Listing | None = None) -> AsyncIterator[None]:
+        """Read one of the lists of the wiki. One that it refuses is left out as a page is, or it
+        would end every run at the same place (FR-JOB-07); what was read of it stays.
+
+        A wiki that has begun to refuse everything is another matter: the refusal ends the run,
+        and the same command goes on when the wiki answers again. So does a failure that may
+        pass, such as HTTP 500."""
+        self.refused.pop(name, None)
+        try:
+            yield
+        except NOT_GIVEN as exc:
+            try:
+                await self.still_answers()
+            except (Blocked, ConnectionLost, StorageUnavailable, Unreachable):
+                raise
+            except MaruvanError:
+                raise exc from None
+            self.errors += 1
+            self.refusal = self.refusal or exc
+            self.refused[name] = describe_error(exc)
+            if listing is not None:
+                listing.doubt()
+            self.ctx.events.warning(
+                f"the wiki refuses a list, it is left out: {name}: {self.refused[name]}"
+            )
 
     async def capture_pages(self, items: list[PageItem]) -> list[PageResult]:
         raise NotImplementedError
@@ -971,9 +1022,13 @@ class WikiCapture:
             self.site = site
             self.listed = state.count_pages()
             self.truncated = bool(state.get("listing_truncated"))
+            self.refused = state.get("refused_lists") or {}
             if not state.get("pages_listed"):
                 whole = await self.list_pages(state)
                 state.commit()
+                if self.refusal is not None and not state.count_pages():
+                    raise self.refusal  # not a part of the wiki: no list has a page
+                state.put("refused_lists", self.refused)
                 state.put("pages_whole", whole and not self.truncated)
                 state.put("pages_listed", True)
                 self._log(f"pages listed: {state.count_pages()}")
@@ -986,6 +1041,7 @@ class WikiCapture:
             more = stop in (None, "max_pages")
             if more and not state.get("extras_done"):
                 await self.capture_extras(package, state)
+                state.put("refused_lists", self.refused)
                 state.put("extras_done", True)
             if more and self.opts.files:
                 if not state.get("files_listed"):
@@ -997,14 +1053,15 @@ class WikiCapture:
                     else:
                         state.put("files_whole", await self.list_files(state))
                     state.commit()
+                    state.put("refused_lists", self.refused)
                     state.put("files_listed", True)
                 stop = await self._files(state, package) or stop
             entities = self._write(package, state)
             output = self._output(state, entities, stop)
         except MaruvanError as exc:
             # an answer that ends the run says nothing about the pages that were found before
-            # (FR-JOB-07); without a page there is nothing to continue. What made the wiki
-            # refuse a list may have made it refuse pages too: the next run asks for them again
+            # (FR-JOB-07); without a page there is nothing to continue. A wiki that refuses
+            # everything now may have refused the last pages too: the next run asks for them again
             state.queue_refused()
             if state.count_pages():
                 exc.nothing_saved = False
@@ -1285,7 +1342,7 @@ class WikiCapture:
             if files.get(name)
         ]
         coverage: dict[str, Any] = {
-            "complete": stop is None and not pages.get("failed"),
+            "complete": stop is None and not pages.get("failed") and not self.refused,
             "platform": self.platform,
             "history": self.opts.history,
             "skipped": skipped,
@@ -1293,9 +1350,14 @@ class WikiCapture:
         failed = state.failed_pages()
         if failed:
             coverage["failed_pages"] = failed
-        # failed pages are not saved: the capture is partial even when nothing stopped it
+        if self.refused:
+            coverage["failed_lists"] = [
+                {"list": name, "reason": reason} for name, reason in self.refused.items()
+            ][:100]
+        # what is on a list that was refused, and failed pages, are not saved: the capture is
+        # partial even when nothing stopped it
         failed_count = pages.get("failed", 0)
-        partial = stop is not None or failed_count > 0
+        partial = stop is not None or failed_count > 0 or bool(self.refused)
         if self.truncated:
             coverage["listing_truncated"] = True
         if partial:
@@ -1337,11 +1399,16 @@ class WikiCapture:
                 f"stopped: max_pages; {read} pages saved, the wiki has more; "
                 "raise max_pages in the strategy options to save more"
             )
-        elif stop is None and failed_count:
-            output.message = (
-                f"failed pages are not saved: {failed_count} (coverage.failed_pages); "
-                "the rest of the wiki is saved"
-            )
+        elif stop is None and partial:
+            missing = []
+            if self.refused:
+                count = len(self.refused)
+                missing.append(f"the wiki refused {count} of its lists (coverage.failed_lists)")
+            if failed_count:
+                missing.append(
+                    f"failed pages are not saved: {failed_count} (coverage.failed_pages)"
+                )
+            output.message = "; ".join([*missing, "the rest of the wiki is saved"])
         elif partial:
             output.message = (
                 f"stopped: {stop}; {coverage['pages_left']} pages and "
