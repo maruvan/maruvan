@@ -199,6 +199,17 @@ shows it in the progress line, then goes on; requests for history never run in p
 A wait longer than `max_flood_wait` stops the run with exit code 7. The partial capture
 is kept: run the same command after the given time and it continues.
 
+### When the connection or the login ends
+
+A run that loses its connection stops, and the partial capture is kept: run the same command again and it
+continues, also in the middle of a file. The exit code is 8 when Telegram cannot be reached and 1 when the
+connection breaks off or Telegram has an error of its own. The same happens when the session is ended in the
+Telegram app or the account loses its access to the chat (exit code 4). Log in again with
+`maruvan auth login telegram --label main` first; the label is the one in the project.
+
+A single file or comment thread that Telegram fails to give is left out instead, and the capture is partial
+(exit code 3). After five in a row the run stops, and the next one asks for them again.
+
 ### What you get
 
 ```

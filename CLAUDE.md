@@ -379,6 +379,12 @@ Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, inte
 Free disk space (`diskspace.py`, FR-JOB-09): `DiskGuard` pauses a capture below a reserve of
 max(5 GB, 5%) (`MARUVAN_MIN_FREE_SPACE`, `0` in tests); `HttpSession`, tools and
 `ctx.disk_guard` wait on it, and the dry run warns when the estimate does not fit.
+A file that cannot be written (`writing.py`, NFR-REL-01): `Writes` of the recorder and of `HttpSession`
+turns the first `OSError` into a `WriteFailed`, which is neither a `MaruvanError` nor an `OSError`, and
+refuses every write after it. `start_warc` tries the file out before the first request, because
+only the system knows how long a path may be. `_while_there` of the runner looks at `ctx.write_failure`
+while a strategy runs and when it ends, so none can hide it; one with an `except Exception` lets it
+pass (`Crawl.fatal`), or a resumed capture misses the page. Tests in `tests/test_write_failure.py`.
 Progress (`events.ProgressKeeper`, FR-STR-17): the runner repeats the last progress of a
 strategy every 2 s while it is quiet (`data.repeat`), not during a `wait` or `waiting`.
 Limits (`limits.py`, FR-JOB-16): the runner maps `limits` onto the strategy's own options
@@ -553,7 +559,13 @@ puts them back and ends the run. Tests in `tests/test_broken_answers.py` with
 `Content-Encoding` (`httpx.DecodingError`) is a `MaruvanError` at once: the server would send the same
 again. What goes into WARC is read with `aiter_raw`, never decoded. `storage.ftp` makes the same two
 errors with `connect_failure`, for every connection that fails for good; `fault` of
-`tests/ftp_server.py` makes a server mute or hang up at a command.
+`tests/ftp_server.py` makes a server mute or hang up at a command. So does `telegram.channel.mtproto`
+(`connect_failure` of `telethon_client.py`): `_mapped` keeps what Telegram answers (`TelegramError`,
+`MediaUnavailable`) apart from a connection that is gone, and a 5xx is a `ServerFailure`, which leaves out one file or
+thread (`_lose`, `put_back`). `_until_lost` ends a request with its connection, because Telethon never answers
+one that comes while it connects again. `AccessDenied.nothing_saved` is `True` unless a strategy says that the
+access ended in the middle. `_start` writes `cursor` last: a state without it is not started. Tests in
+`tests/test_telegram_interrupted.py` break off a run at every request and after every write.
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder

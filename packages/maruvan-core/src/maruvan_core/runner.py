@@ -57,6 +57,7 @@ from .detect import detect
 from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
 from .errors import (
+    AccessDenied,
     Blocked,
     ConflictError,
     ConnectionLost,
@@ -114,6 +115,7 @@ from .tools import ToolMissing, ToolSpec, unusable_tools
 from .trash import TrashItem, trash_capture
 from .units import human_bytes, parse_duration
 from .warc import MASK, headers_to_mask, mask_url, mask_urls, mask_urls_in_text
+from .writing import WriteFailed
 
 MANIFEST_VERSION = "1.2"
 """``maruvan_manifest_version``: 1.1 added ``schema`` and ``extra_schema`` of artifacts, 1.2
@@ -910,14 +912,16 @@ async def _run(
                 else:
                     output = await _run_with_progress(
                         request.events,
-                        _while_there(
-                            strategy.run(ctx, candidate, options), package, request.events
-                        ),
+                        _while_there(strategy.run(ctx, candidate, options), package, ctx),
                     )
+                if ctx.recorder is not None:
+                    ctx.recorder.close()  # the end of a file may not fit on the disk either
             except BaseException as exc:
                 if ctx.recorder is not None:
                     try:
                         ctx.recorder.close()
+                    except WriteFailed:
+                        pass  # the run failed already, and what ended it is told
                     except OSError:
                         if not _gone(package):
                             raise
@@ -930,6 +934,8 @@ async def _run(
                 keep = not isinstance(exc, MaruvanError) or isinstance(
                     exc, Blocked | ConnectionLost | StorageUnavailable | Unreachable
                 )
+                # a login that has ended in the middle: it goes on when the user logs in again
+                keep = keep or (isinstance(exc, AccessDenied) and not exc.nothing_saved)
                 if opened.resume and isinstance(exc, MaruvanError):
                     # a login that has ended, a browser that is not there, a profile that is
                     # open in another window: nothing is wrong with what is saved
@@ -937,6 +943,9 @@ async def _run(
                 if isinstance(exc, Blocked | ConnectionLost | Unreachable) and exc.nothing_saved:
                     # a server that is away says nothing about what an earlier run saved
                     keep = opened.resume and not isinstance(exc, Blocked)
+                if isinstance(exc, WriteFailed):
+                    # a full disk leaves what was saved; without a file there is nothing
+                    keep = opened.resume or bool(ctx.recorder and ctx.recorder.files)
                 # a capture that only is to be closed is continued for every strategy (AC-04)
                 keep = keep and ("resumable" in cls.capabilities or ended is not None)
                 discard = job.recorder is not None and job.recorder.stop_mode == "discard"
@@ -969,13 +978,14 @@ async def _run(
                 else:
                     job_log.close()
                     package.discard()
+                if isinstance(exc, WriteFailed):
+                    raise MaruvanError(str(exc)) from exc
                 raise
             # FR-TOOL-05: tools the job ran, besides those the strategy reported itself
             for item in ctx.software:
                 if all(known.get("name") != item["name"] for known in output.software):
                     output.software.append(item)
             if ctx.recorder is not None:
-                ctx.recorder.close()
                 for warc_file in ctx.recorder.files:
                     package.register(
                         warc_file.relative_to(package.data).as_posix(), "warc", "application/warc"
@@ -1083,9 +1093,10 @@ STORAGE_CHECK = 0.25
 
 
 async def _while_there(
-    run: Awaitable[RunOutput], package: PackageWriter, events: Emitter
+    run: Awaitable[RunOutput], package: PackageWriter, ctx: JobContext
 ) -> RunOutput:
-    """The run of a strategy, stopped as by Ctrl+C when the folder of its package is gone.
+    """The run of a strategy, stopped as by Ctrl+C when the folder of its package is gone, or
+    when a file of the capture could not be written and the strategy goes on without it.
 
     An error raised inside the strategy would not do: many go on after an error of one page,
     and would mark the rest of the site as failed. The databases of a strategy map a file of
@@ -1095,11 +1106,18 @@ async def _while_there(
     try:
         while not (await asyncio.wait({task}, timeout=STORAGE_CHECK))[0]:
             if _gone(package):
-                events.warning(f"the folder of the capture is gone: {package.root}; stopping")
+                ctx.events.warning(f"the folder of the capture is gone: {package.root}; stopping")
                 raise StorageUnavailable(
                     f"the folder of the capture is gone: {package.root}; connect its disk and "
                     "run the same command again to go on"
                 )
+            if ctx.write_failure is not None:
+                raise ctx.write_failure
+        if ctx.write_failure is not None:
+            # it may have ended with success, or with another error that came of this one
+            if not task.cancelled():
+                task.exception()
+            raise ctx.write_failure
         return task.result()
     finally:
         if not task.done():

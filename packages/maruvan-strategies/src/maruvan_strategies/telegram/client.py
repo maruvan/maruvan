@@ -7,6 +7,10 @@ Tests replace :func:`open_client` with a fake client.
 Every implementation reports a FloodWait as :class:`RateLimited` with the number of seconds
 Telegram asks to wait, and never sleeps by itself: the strategy decides whether to wait and
 tells the user how long (catalog 1.6, ADR-0003).
+
+A connection that is given up is a ``ConnectionLost`` or an ``Unreachable`` of the core, for any
+request, and never one of the errors of a chat or a file: these are an answer of Telegram, and what
+they are about is left out of the capture (FR-JOB-07).
 """
 
 from __future__ import annotations
@@ -22,7 +26,13 @@ from typing import Any, Literal, Protocol
 from urllib.parse import parse_qsl, urlsplit
 
 from maruvan_core.credentials import TelegramSession
-from maruvan_core.errors import AccessDenied, Blocked, MaruvanError, Unavailable
+from maruvan_core.errors import (
+    AccessDenied,
+    Blocked,
+    ConnectionLost,
+    MaruvanError,
+    Unavailable,
+)
 from maruvan_core.exitcodes import ExitCode
 
 INSTALL_TELETHON = "pip install 'maruvan[telegram]' (or uv sync in a checkout)"
@@ -98,7 +108,12 @@ class MediaTooLarge(MaruvanError):
 
 
 class TelegramError(MaruvanError):
-    """Another error of Telegram or of the connection."""
+    """Another error of Telegram: a request that it refuses."""
+
+
+class ServerFailure(ConnectionLost):
+    """Telegram has an error of its own (5xx), also after the retries: temporary, as a lost
+    connection (FR-JOB-07). Unlike that one it may be about a single file."""
 
 
 # --- references ----------------------------------------------------------------------------
@@ -418,6 +433,7 @@ __all__ = [
     "Peer",
     "RateLimited",
     "RawMessage",
+    "ServerFailure",
     "SessionInvalid",
     "TelegramClientPort",
     "TelegramError",

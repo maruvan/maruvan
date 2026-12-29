@@ -45,6 +45,17 @@ with one version.
   a project; an interrupted capture reads the sitemaps again when it is resumed.
 - A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
   many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
+- **A capture that cannot write its files fails** (NFR-REL-01). `web.site.http` and `web.site.browser` took
+  a WARC file that could not be written for a page that they cannot read. They went on, and the capture was
+  `complete` with exit code 0: empty on Windows when the path of the file had more than 259
+  characters, and without a part of the pages when a disk got full. `storage.ftp` blamed the network, and the
+  other strategies stopped with `unexpected error`. Now every strategy that writes WARC stops with exit code 1 and
+  `cannot write …`, which names the file and the reason. When the file cannot be made at all, that is before the first request. After
+  a disk that got full the partial capture is kept, and the same command continues it without losing a page.
+  Look at the captures that were made on a full disk or with a long path on Windows: a `complete` one with
+  `errors` in `stats` may miss pages. Make a new one.
+- On Windows the message about a path that is too long says how long it is and what helps: a storage with a
+  shorter path, or [long paths turned on](docs/reference/storage-and-environment.md#long-paths-on-windows).
 - **A page such as `/#/about` is saved as itself** (FR-DET-01, ADR-0056). `maruvan project new
   'https://example.org/#/about' --scope page` saved the home page without a word, because the part of the
   address after the `#` was dropped, in `web.page.browser` too. Now such a link is found as a page of the site,
@@ -96,6 +107,21 @@ with one version.
   such a site; an interrupted one reads the sitemaps again when it is resumed.
 - When the start URL redirects from `example.org` to `www.example.org` or back, the pages of the sitemap
   are asked for at the address it names, without a redirect for each (`web.site.http`, FR-CRW-20).
+- `telegram.channel.mtproto` with `max_messages` lost media and comments when it was interrupted and new messages
+  came before it was resumed (FR-JOB-06). The messages that the capture has get what they miss now, also when
+  the history does not show them again. A file whose message was deleted in between is reported as failed, and
+  the capture is partial. Before, it was `complete` without the file.
+- `telegram.channel.preview` with `max_messages` was `complete`, with exit code 0, when it reached the limit on the
+  last page and left messages out (FR-JOB-16). It is partial now, as with `telegram.channel.mtproto`.
+- **A lost connection no longer deletes an unfinished capture of `telegram.channel.mtproto`** (FR-JOB-07). The
+  capture is kept, and the same command continues it (exit code 1, or 8 when Telegram cannot be reached); a
+  scheduled run is tried again by itself. A file or a comment thread is no longer given up because of the
+  connection, and a run no longer hangs when a request comes while the connection is being restored. The capture is
+  also kept when Telegram has an error of its own (5xx), and when the login or the access to the chat ends in
+  the middle (exit code 4): log in again and run the same command.
+- `telegram.channel.mtproto` lost the photo of the chat without a word when it was interrupted while it downloaded it,
+  and a process that was killed at the very start could turn an incremental capture into a full one
+  (FR-JOB-06). A resumed capture gets both right, also one that an earlier version began.
 
 ## [0.5.1] - 2026-12-29
 

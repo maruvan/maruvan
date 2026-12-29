@@ -218,7 +218,7 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 | Field or method | Use |
 |---|---|
 | `http` | `HttpSession`: requests with retries, `Retry-After`, the project's proxy, timeouts, User-Agent, extra headers, client certificates and the cookies of a login. A strategy that follows links must not open those that log out: `http.has_login(url)` and `maruvan_core.cookies.ends_session(url)` tell. `download(url, max_bytes=…, part=…)` saves a body to a temporary file, or to `part` to keep it between runs, continues a broken body with `Range` and returns an `Exchange` with `sha256`, `size`, `body_path` and `parts` (the responses a continued body was joined from, already recorded in WARC; empty for one response); `capture(url, …)` is one crawl request where any status is a result; `head(url)` and `fetch(url)` are unrecorded helpers for estimates |
-| `start_warc(subdir, prefix)` | Opens a `WarcRecorder` in `data/<subdir>/` and attaches it to `http`, so exchanges are recorded. Use `"api"` for API and protocol strategies and `"web/archive"` for web captures in the WACZ layout. On resume it first repairs a broken last record |
+| `start_warc(subdir, prefix)` | Opens a `WarcRecorder` in `data/<subdir>/` and attaches it to `http`, so exchanges are recorded. Use `"api"` for API and protocol strategies and `"web/archive"` for web captures in the WACZ layout. On resume it first repairs a broken last record. It raises `WriteFailed` when no file can be written there, so call it before the first request |
 | `recorder` | The open `WarcRecorder`: `write_exchange`, `write_revisit`, `write_metadata`, `write_resource`, `write_request_and_metadata`. Secret headers are masked according to `masked_headers` |
 | `package` / `require_package()` | The `PackageWriter`. `package.path("files/a.pdf")` gives an absolute path inside `data/` and refuses paths that escape it and names that a manifest cannot hold (a Unicode line separator, white space at the end, FR-STO-05); make a name from a source safe with `safe_filename` (`maruvan_strategies/file_http.py`) and keep the original in the `title` of the entity; `package.register(relpath, role, mime)` sets the role and MIME type of an artifact in the manifest, and a resumed capture still knows them. Give it `sha256=` when the file is complete: a file that an earlier capture has too then gives its space back at once ([shared files](../reference/storage-and-environment.md#files-that-captures-share)), not only at the end. `package.in_earlier(sha256, size)` says whether one has it; `package.tmp` is a working folder for state, removed at the end |
 | `events` | The `Emitter`: `progress(phase, done=, total=, bytes_=, current=)`, `warning(message)`, `wait(seconds, message)`, `emit("log", level="info" or "debug", message=…)`. Report progress when work advances; while the strategy says nothing, the runner repeats its last progress every 2 seconds (FR-STR-17), so a long download needs no timer of its own. Announce pauses with `wait` |
@@ -450,14 +450,21 @@ Raise the exceptions of `maruvan_core.errors`; the CLI maps them to exit codes:
 An expected error (`MaruvanError` and subclasses) discards the capture. `Blocked`, an
 interruption or an unexpected exception keeps the `.partial` capture of a `resumable`
 strategy for the next run. When the very first request is refused there is nothing to keep:
-set `nothing_saved` of the `Blocked` error.
+set `nothing_saved` of the `Blocked` error. `AccessDenied` is the other way round: a login that ends in the
+middle keeps the capture when the strategy sets `nothing_saved` of the error to `False`.
 
 `ctx.http` repeats a request whose answer breaks off, also in its body, and then raises
 `ConnectionLost` or `Unreachable`, never an error of httpx. The runner keeps the `.partial`
 capture on them too, unless a new capture got no answer at all. A strategy that speaks another
-protocol raises them itself and sets their `nothing_saved`, as `storage.ftp` does. Do not take `ConnectionLost`
+protocol raises them itself and sets their `nothing_saved`, as `storage.ftp` and `telegram.channel.mtproto` do. Do not take `ConnectionLost`
 for a wrong address or a wrong option. When one item of many never comes whole, leave it out
 and go on, or it stops every run at the same place.
+
+`WriteFailed` (`maruvan_core.writing`) means that a file of the capture cannot be written: the disk
+is full, or the path is too long. It is neither a `MaruvanError` nor an `OSError`, so that nobody
+takes it for a failure of one page. Let it pass: put `except WriteFailed: raise` before an
+`except Exception`. The runner fails the run also when a strategy goes on, but an item that was
+marked as failed meanwhile would be missing when the capture is resumed.
 
 For a response 401, 403, 429 or 451 raise what `ctx.http.refusal(url, status)` returns: it
 tells a block from a missing login and suggests a proxy where one can help. When the API

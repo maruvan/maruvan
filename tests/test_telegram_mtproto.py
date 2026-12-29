@@ -10,6 +10,7 @@ import gzip
 import json
 import os
 import stat
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from typer.testing import CliRunner
 
 import maruvan_schemas
 import telegram_fake as fake
+from chats_fixture import CHANNEL_ID, GROUP_ID, Account
 from maruvan_cli import app as cli
 from maruvan_core.credentials import CREDENTIALS_ENV, CredentialStore
 from maruvan_core.events import Emitter
@@ -537,6 +539,212 @@ def test_fr_job_06_interrupted_download_resumes_from_the_offset(
     assert second.capture_dir is not None
     document = second.capture_dir / "data/media/25/1-document.pdf"
     assert document.read_bytes() == fake.payload(key, 2100)
+
+
+# --- what an interrupted capture left (FR-JOB-06) ------------------------------------------
+
+
+@pytest.fixture
+def account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Account]:
+    """Ten messages with photos, of which a capture saves the newest five."""
+    source = Account(tmp_path)
+    source.options |= {"max_messages": 5, "media_concurrency": 1}
+    with source.serve(monkeypatch):
+        source.put(*range(1, 11))
+        source.photos = set(range(1, 11))
+        yield source
+
+
+def interrupt(source: Account, file: str, **options: Any) -> None:
+    """A run that ends in the middle of a file, given as chat and message."""
+    source.world.fail_download[file] = 10
+    with pytest.raises(RuntimeError):
+        source.run(**options)
+    assert file not in source.world.fail_download
+
+
+def saved(source: Account) -> dict[int, dict[int, int]]:
+    """The size of every saved file by its chat and message, compared with what the package says
+    of it."""
+    found: dict[int, dict[int, int]] = {CHANNEL_ID: {}, GROUP_ID: {}}
+    for name in ("messages.jsonl", "comments.jsonl"):
+        if not (source.capture_dir / "data/raw/telegram" / name).exists():
+            continue
+        for row in lines(source.capture_dir, name):
+            for file in row["files"]:
+                if file["state"] == "saved":
+                    data = (source.capture_dir / file["path"]).read_bytes()
+                    assert data == fake.payload(f"{row['chat_id']}/{row['id']}", len(data))
+                    assert len(data) == file["size"] == row["media"]["size"]
+                    found[row["chat_id"]][row["id"]] = len(data)
+    return found
+
+
+def downloads(source: Account) -> Counter[str]:
+    return Counter(file for file, _ in source.world.offsets)
+
+
+@pytest.mark.parametrize(("at", "more"), [(8, 0), (10, 1), (6, 1), (8, 5), (10, 150), (6, 150)])
+def test_fr_job_06_new_messages_before_a_resume(account: Account, at: int, more: int) -> None:
+    """They come first under ``max_messages``, or fill the whole batch: the messages that the
+    capture has get their photos all the same."""
+    interrupt(account, f"{CHANNEL_ID}/{at}")
+    account.put(*range(11, 11 + more))
+    account.photos |= set(range(11, 11 + more))
+    result = account.run()
+    assert result.exit_code == ExitCode.PARTIAL
+    assert result.message == "stopped at max_messages (5); older messages are left"
+    assert set(saved(account)[CHANNEL_ID]) == {6, 7, 8, 9, 10}
+    assert set(account.reasons.values()) == {"max_messages"}
+    # nothing beyond the limit is downloaded, and the rest of the file that broke off only once
+    assert downloads(account) == {f"{CHANNEL_ID}/{n}": 1 + (n == at) for n in range(6, 11)}
+    assert (f"{CHANNEL_ID}/{at}", 10) in account.world.offsets
+
+
+@pytest.mark.parametrize(("at", "more"), [(90, 0), (91, 1), (60, 1), (90, 150), (61, 150)])
+def test_fr_job_06_comments_after_new_messages(account: Account, at: int, more: int) -> None:
+    account.discuss(9, 90, 91)
+    account.discuss(8, 80)
+    account.discuss(6, 60, 61)
+    account.discuss(3, 30)
+    account.pictured = {30, 60, 61, 90, 91}
+    interrupt(account, f"{GROUP_ID}/{at}", comments=True)
+    account.put(*range(11, 11 + more))
+    if more:
+        account.discuss(11, 110)
+    result = account.run(comments=True)
+    assert result.message == "stopped at max_messages (5); older messages are left"
+    comments = [(row["post_id"], row["id"]) for row in lines(account.capture_dir, "comments.jsonl")]
+    assert comments == [(6, 60), (6, 61), (8, 80), (9, 90), (9, 91)]
+    assert set(saved(account)[GROUP_ID]) == {60, 61, 90, 91}
+    assert set(account.reasons.values()) == {"max_messages"}
+    assert max(downloads(account).values()) == 2 and downloads(account).total() == 10
+
+
+def test_fr_job_06_many_photos_are_asked_for_in_parts(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mtproto, "BATCH", 6)
+    account.put(*range(11, 21))
+    account.photos |= set(range(11, 21))
+    interrupt(account, f"{CHANNEL_ID}/20", max_messages=6)
+    monkeypatch.setattr(mtproto, "BATCH", 4)
+    account.put(*range(21, 41))
+    account.run(max_messages=6)
+    assert set(saved(account)[CHANNEL_ID]) == set(range(15, 21))
+    assert account.asked == [20, 19, 18, 17, 16, 15]
+    assert account.world.calls.count("get_messages") == 2
+
+
+@pytest.mark.parametrize("more", [0, 150])
+def test_fr_job_06_a_message_deleted_before_a_resume(account: Account, more: int) -> None:
+    """Its photo cannot be had any more, and the capture says so."""
+    interrupt(account, f"{CHANNEL_ID}/8")
+    account.drop(8)
+    account.put(*range(11, 11 + more))
+    result = account.run()
+    assert result.exit_code == ExitCode.PARTIAL
+    assert "1 media files failed to download" in (result.message or "")
+    assert [m["id"] for m in lines(account.capture_dir, "messages.jsonl")] == [6, 7, 8, 9, 10]
+    assert set(saved(account)[CHANNEL_ID]) == {6, 7, 9, 10}
+    assert account.reasons["8/photo"] == "failed"
+    log = (account.capture_dir / "data/logs/skipped.tsv").read_text(encoding="utf-8")
+    assert f"message:{CHANNEL_ID}:8\tfailed:the message or its file was deleted" in log
+
+
+@pytest.mark.parametrize("more", [1, 150])
+def test_fr_job_06_a_photo_replaced_before_a_resume(account: Account, more: int) -> None:
+    """A message without its file yet is taken as it is now."""
+    interrupt(account, f"{CHANNEL_ID}/8")
+    account.put(*range(11, 11 + more), m8="Another photo")
+    account.sizes = {8: 99}
+    account.run()
+    assert saved(account)[CHANNEL_ID] == {6: 36, 7: 37, 8: 99, 9: 39, 10: 40}
+    texts = {m["id"]: m["text"] for m in lines(account.capture_dir, "messages.jsonl")}
+    assert texts[8] == "Another photo" and texts[9] == "Message 9"
+
+
+@pytest.mark.parametrize(
+    ("options", "reason"),
+    [({"media_types": ["video"]}, "media_types"), ({"max_media_bytes": 37}, "max_media_bytes")],
+)
+def test_fr_job_06_a_deleted_photo_that_nobody_wanted(
+    account: Account, monkeypatch: pytest.MonkeyPatch, options: dict[str, Any], reason: str
+) -> None:
+    """The run ended before it looked at the photos: those that the options leave out are not
+    lost."""
+
+    async def interrupted(*args: object) -> None:
+        raise RuntimeError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mtproto.MtprotoCapture, "_media_of", interrupted)
+        with pytest.raises(RuntimeError):
+            account.run(**options)
+    account.drop(8, 9)
+    account.put(*range(11, 161))
+    result = account.run(**options)
+    assert "failed" not in (result.message or "")
+    assert account.reasons["8/photo"] == account.reasons["9/photo"] == reason
+
+
+@pytest.mark.parametrize("problem", [port.TelegramError("Telegram error 500"), None])
+def test_fr_job_06_telegram_does_not_give_the_messages(
+    account: Account, monkeypatch: pytest.MonkeyPatch, problem: Exception | None
+) -> None:
+    """The capture is kept without the photos: a long FloodWait pauses it, an error is told."""
+    interrupt(account, f"{CHANNEL_ID}/8")
+    account.put(*range(11, 161))
+    if problem is None:
+        account.world.flood("get_messages", 7200)
+        assert account.run().exit_code == ExitCode.BLOCKED
+        account.run()
+        assert set(saved(account)[CHANNEL_ID]) == {6, 7, 8, 9, 10}
+        return
+
+    async def refused(*args: object) -> None:
+        raise problem
+
+    monkeypatch.setattr(fake.FakeClient, "get_messages", refused)
+    result = account.run()
+    assert "3 media files failed to download" in (result.message or "")
+    assert set(saved(account)[CHANNEL_ID]) == {9, 10}
+
+
+@pytest.mark.parametrize("more", [0, 150])
+@pytest.mark.parametrize("closed", [False, True])
+def test_fr_job_06_a_comment_that_its_thread_does_not_show(
+    account: Account, more: int, closed: bool
+) -> None:
+    """The discussion group is asked for it, as long as the account can read it."""
+    account.discuss(9, 90, 91, 92)
+    account.pictured = {90, 91, 92}
+    interrupt(account, f"{GROUP_ID}/91", comments=True)
+    account.put(*range(11, 11 + more))
+    account.unthreaded = {90, 91}
+    show = account.show
+
+    def without_the_group() -> None:
+        show()
+        account.world.member.discard(GROUP_ID)
+
+    if closed:
+        account.show = without_the_group  # type: ignore[method-assign]
+    result = account.run(comments=True)
+    assert set(saved(account)[GROUP_ID]) == ({92} if closed else {90, 91, 92})
+    assert ("2 media files failed" in (result.message or "")) is closed
+
+
+@pytest.mark.parametrize("kind", ["group", "user"])
+def test_fr_job_06_a_dialog_is_asked_by_the_numbers_of_the_account(
+    account: Account, kind: Any
+) -> None:
+    account.info = port.ChatInfo(CHANNEL_ID, kind, "News", None)
+    account.url = f"https://t.me/c/{CHANNEL_ID}"
+    interrupt(account, f"{CHANNEL_ID}/8")
+    account.put(*range(11, 161))
+    account.run()
+    assert set(saved(account)[CHANNEL_ID]) == {6, 7, 8, 9, 10}
 
 
 def test_incremental_saves_only_new_messages(

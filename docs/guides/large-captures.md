@@ -42,8 +42,9 @@ This also works in other cases:
   command again to continue it");
 - after a site stopped answering in the middle of a crawl (exit code 1 with "run the same
   command later");
-- after the connection to a wiki, a bucket, a shared folder or an FTP server broke off or timed
-  out and the retries ran out (exit code 1), or the server went away (exit code 8).
+- after the connection to a wiki, a bucket, a shared folder, an FTP server or Telegram broke off or
+  timed out and the retries ran out (exit code 1), or the server went away (exit code 8);
+- after a Telegram login ended in the middle (exit code 4): log in again first.
 
 How it works:
 
@@ -213,6 +214,10 @@ while it runs, before a request, while a large file arrives or before an externa
 starts, it pauses: a `wait` event, the job state `waiting`, and a check every 30 seconds.
 Once there is space again, the capture goes on by itself. To stop instead, press Ctrl+C;
 the same command continues a resumable capture later.
+
+When a file of the capture cannot be written all the same, because of a quota for example, the
+capture stops with exit code 1 and names the file and the reason. A resumable one keeps what it has,
+and the same command continues it.
 
 `MARUVAN_MIN_FREE_SPACE` sets another reserve, such as `2GB` for a small disk; `0` turns
 the check off. See [Storage and environment](../reference/storage-and-environment.md).
