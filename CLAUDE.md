@@ -438,7 +438,11 @@ come after the pages of the sitemaps, and is recorded with the date of its answe
 the mark `STARTED` back when a redirect makes the scope grow later, and `_crawl` reads the sitemaps again. The mark
 `GROWN` has the number of the last link in `offsite` that was judged before: when the queue is empty, `_take_back`
 judges the links up to it again, once for all redirects, and `_take_saved_back` does it for one link when a continued
-capture reads its saved page.
+capture reads its saved page. What `offsite` does not have, or not with its `hops`, waits in the table `held` for the
+same two (`Frontier.hold`, `Crawl._release`): what scripts name outside the scope, files that `external_requisites:
+false` leaves out, and the links of a page outside the scope (`outside` of `_enqueue`, `page` of the row). It is no part of
+the coverage and is written only while a start URL has not opened (`awaits_seed`, `seeds.opened`), so usual captures
+have none.
 `seeds.target` of the frontier has where a start URL leads, `end_of` the last address; a dry run asks with
 `follow_start`.
 `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);

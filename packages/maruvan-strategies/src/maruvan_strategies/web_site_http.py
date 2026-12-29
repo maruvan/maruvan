@@ -20,7 +20,7 @@ from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, NamedTuple
 from urllib.parse import quote, unquote, urldefrag, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
@@ -145,6 +145,7 @@ TRAP_NOTES = 20  # paths the log names when the guard starts to skip their queri
 ROBOTS = "robots "  # frontier state: how the site answered for the robots.txt of an origin
 STARTED = "started"  # frontier state: whether all start URLs and sitemaps are queued
 GROWN = "grown"  # frontier state: the last link left out before the scope grew (FR-CRW-01)
+OUTSIDE = "external_requisites"  # skipped: a file at a host that is not one of the site
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
 LINK_RULES = 4
 """Version of the rules that find links in a saved response (FR-CRW-14).
@@ -652,6 +653,22 @@ def url_path(url: str | None) -> str:
     return urlsplit(url or "").path
 
 
+class Held(NamedTuple):
+    """A link that waits for the redirect of a start URL (:meth:`Frontier.hold`)."""
+
+    id: int
+    url: str
+    kind: str
+    page: str
+    """The page outside the scope that has the link; empty when the links of its page count."""
+    via: str | None
+    depth: int
+    hops: int
+    redirects: int
+    cls: str | None
+    script: int
+
+
 class Frontier:
     """Durable crawl state in SQLite (NFR-PERF-06, FR-JOB-06).
 
@@ -667,9 +684,14 @@ class Frontier:
         " depth INTEGER, via TEXT, state TEXT DEFAULT 'queued', reason TEXT,"
         " hops INTEGER DEFAULT 0, redirects INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0,"
         " not_before REAL, ts TEXT, cls TEXT, rank INTEGER DEFAULT 0)",
-        # target: where the redirect of a start URL leads, a start URL too (FR-CRW-01)
-        "CREATE TABLE IF NOT EXISTS seeds (url TEXT PRIMARY KEY, target TEXT)",
+        # target: where the redirect of a start URL leads, a start URL too (FR-CRW-01);
+        # opened: it answered with a page or a redirect, so it cannot lead elsewhere any more
+        "CREATE TABLE IF NOT EXISTS seeds (url TEXT PRIMARY KEY, target TEXT, opened INTEGER)",
         "CREATE TABLE IF NOT EXISTS offsite (url TEXT PRIMARY KEY, via TEXT, reason TEXT, ts TEXT)",
+        # links that only the redirect of a start URL may bring into the scope (:meth:`hold`)
+        "CREATE TABLE IF NOT EXISTS held (id INTEGER PRIMARY KEY, url TEXT, kind TEXT,"
+        " page TEXT, via TEXT, depth INTEGER, hops INTEGER, redirects INTEGER, cls TEXT,"
+        " script INTEGER, UNIQUE (url, kind, page, script))",
         "CREATE TABLE IF NOT EXISTS cdx (id INTEGER PRIMARY KEY, surt TEXT, ts TEXT, data TEXT)",
         "CREATE TABLE IF NOT EXISTS pages (id INTEGER PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, data TEXT)",
@@ -704,6 +726,7 @@ class Frontier:
             "rank": "INTEGER DEFAULT 0",
         },
         "results": {"ts": "TEXT", "mime": "TEXT", "ip": "TEXT", "truncated": "TEXT"},
+        "seeds": {"opened": "INTEGER"},
     }
 
     def __init__(self, path: Path) -> None:
@@ -721,6 +744,9 @@ class Frontier:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self._note_redirects()
         self.db.execute("CREATE INDEX IF NOT EXISTS urls_queue ON urls (state, attempts, rank, id)")
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS seeds_awaited ON seeds (url) WHERE opened IS NULL"
+        )
         self.resumed = bool(self.db.execute("SELECT COUNT(*) FROM urls").fetchone()[0])
         # URLs in flight when the previous run stopped are fetched again, and so are the
         # URLs of a host that stopped answering or refused this client: the next run may
@@ -1060,6 +1086,18 @@ class Frontier:
         row = self.db.execute("SELECT 1 FROM seeds WHERE url = ?", (url,)).fetchone()
         return row is not None
 
+    def seed_opened(self, url: str) -> None:
+        """A page or a redirect came for this address: a start URL is not awaited any more."""
+        self.db.execute("UPDATE seeds SET opened = 1 WHERE url = ?", (url,))
+
+    def awaits_seed(self) -> bool:
+        """Whether a start URL has not opened yet: its redirect may still make the scope grow.
+
+        One that failed counts too, because a resumed capture may ask for it again.
+        """
+        row = self.db.execute("SELECT 1 FROM seeds WHERE opened IS NULL LIMIT 1").fetchone()
+        return row is not None
+
     def lead(self, url: str, target: str) -> None:
         """Note where the redirect of a start URL leads."""
         self.db.execute("UPDATE seeds SET target = ? WHERE url = ?", (target, url))
@@ -1178,6 +1216,56 @@ class Frontier:
             "INSERT OR IGNORE INTO offsite (url, via, reason, ts) VALUES (?, ?, ?, ?)",
             (url, via, reason, utc_now()),
         )
+
+    def hold(
+        self,
+        url: str,
+        kind: str,
+        depth: int,
+        via: str | None,
+        *,
+        hops: int = 0,
+        redirects: int = 0,
+        cls: str | None = None,
+        script: bool = False,
+        page: str | None = None,
+    ) -> None:
+        """Write a link down that the crawl would take if a start URL led to its host.
+
+        Unlike :meth:`offsite` this is no part of the coverage: what scripts name (``script``)
+        is often no address of a page, and the links of a ``page`` outside the scope are not
+        those of the site. When all start URLs have opened the scope cannot grow, and nothing is
+        written: a usual capture has no such links.
+        """
+        if self.awaits_seed():
+            self.db.execute(
+                "INSERT OR IGNORE INTO held (url, kind, page, via, depth, hops, redirects, cls,"
+                " script) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (url, kind, page or "", via, depth, hops, redirects, cls, script),
+            )
+
+    HELD = "SELECT id, url, kind, page, via, depth, hops, redirects, cls, script FROM held"
+
+    def held(self) -> Iterator[Held]:
+        """The links that are held, in the order they were found; the caller may drop them."""
+        last = 0
+        while rows := self.db.execute(
+            f"{self.HELD} WHERE id > ? ORDER BY id LIMIT 500", (last,)
+        ).fetchall():
+            for row in rows:
+                yield Held(*row)
+            last = int(rows[-1][0])
+
+    def held_at(self, url: str) -> list[Held]:
+        """The links to one address that are held."""
+        rows = self.db.execute(f"{self.HELD} WHERE url = ? ORDER BY id", (url,))
+        return [Held(*row) for row in rows]
+
+    def release(self, link: Held) -> None:
+        """The crawl takes the link: it is not left out any more."""
+        self.db.execute("DELETE FROM held WHERE id = ?", (link.id,))
+        if link.kind == "requisite":
+            self.db.execute("DELETE FROM offsite WHERE url = ? AND reason = ?", (link.url, OUTSIDE))
 
     def last_offsite(self) -> int:
         """The number of the last link that was left out; 0 when there is none."""
@@ -1705,6 +1793,10 @@ class Crawl:
         if self.scope == "prefix":
             return any(netloc == n and parts.path.startswith(p) for n, p in self.prefixes)
         return netloc in self.scope_netlocs
+
+    def _external(self, url: str) -> bool:
+        """A file at a host that is not one of the site (``external_requisites``)."""
+        return urlsplit(self.home(url)).netloc.lower() not in self.scope_netlocs
 
     def _in_area_now(self, url: str) -> bool:
         """:meth:`in_area` for an address that another version wrote down, maybe with an
@@ -2829,7 +2921,7 @@ class Crawl:
                 title=self.ctx.warc_info.get("description", "Website"),
                 main_page=mask_url(self.first_seed),
                 entries=frontier.cdx_rows(),
-                pages=frontier.page_rows(),
+                pages=self._page_rows(frontier),
             )
         finally:
             self.ctx.http.save_cookies(self.cookie_path)
@@ -2908,6 +3000,13 @@ class Crawl:
         if messages:
             output.message = "; ".join(messages)
         return output
+
+    def _page_rows(self, frontier: Frontier) -> Iterator[dict[str, Any]]:
+        """The pages; one that was outside the scope when it was read may belong to the site."""
+        for row in frontier.page_rows():
+            if row.get("external") and self._in_area_now(row["url"]):
+                del row["external"]
+            yield row
 
     def _next_run(self) -> str:
         """What the next run does with a capture that a limit stopped."""
@@ -3189,17 +3288,19 @@ class Crawl:
         self._follow(frontier, item, captured, ids)
 
     def _take_saved_back(self, frontier: Frontier, url: str) -> None:
-        """Queue the link to a saved page that was left out before the scope grew.
+        """Queue the link to a saved page or file that was left out before the scope grew.
 
         The capture that is continued took it back when its queue was empty, so its record
         comes after the redirect. Without this the page would be asked for again.
         """
-        if not self.in_area(url):
-            return
         other = _at_other_form(url)  # the page may have named it so (FR-CRW-20)
-        for link in (url, other) if self.home(other) == url else (url,):
+        links = (url, other) if self.home(other) == url else (url,)
+        for link in links if self.in_area(url) else ():
             if (left := frontier.take_one_offsite("out_of_scope", link)) is not None:
                 self._enqueue(frontier, link, "page", left[1], left[0])
+        for link in links:
+            for held in frontier.held_at(link):
+                self._release(frontier, held)
 
     def _saved_body(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
         """A revisit record gets the body of the response record with the same payload."""
@@ -3475,13 +3576,17 @@ class Crawl:
         too, so that it says how many URLs are left.
         """
         grown = frontier.meta(GROWN)
-        if not grown:
+        if grown is None:
             return False
         queued = frontier.queued()
         with frontier.batch():
-            for url, via, depth in frontier.take_offsite("out_of_scope", self._in_area_now, grown):
-                self._enqueue(frontier, url, "page", depth, via)
-            frontier.set_meta(GROWN, 0)
+            if grown:
+                left = frontier.take_offsite("out_of_scope", self._in_area_now, grown)
+                for url, via, depth in left:
+                    self._enqueue(frontier, url, "page", depth, via)
+            for link in frontier.held():
+                self._release(frontier, link)
+            frontier.set_meta(GROWN, None)
         taken = frontier.queued() - queued
         if taken:
             self._note(
@@ -3489,6 +3594,28 @@ class Crawl:
                 "redirects: they are queued now"
             )
         return taken > 0
+
+    def _release(self, frontier: Frontier, link: Held) -> None:
+        """Queue a link that was held, if the scope has it now (:meth:`Frontier.hold`)."""
+        if link.page and not self.in_area(link.page):
+            return  # the links of its page do not count
+        if link.script:
+            wanted = self.in_area(link.url)
+        else:
+            wanted = link.kind == "page" or not self._external(link.url)
+        if not wanted:
+            return
+        frontier.release(link)
+        self._enqueue(
+            frontier,
+            link.url,
+            link.kind,
+            link.depth,
+            link.via,
+            hops=link.hops,
+            redirects=link.redirects,
+            hint=link.cls,
+        )
 
     async def _work(self, frontier: Frontier, limits: Limits) -> None:
         """Fetch what is in the queue."""
@@ -3643,6 +3770,8 @@ class Crawl:
         self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
     ) -> None:
         """Queue what a recorded response links to, then settle its URL."""
+        if captured.status == 200 or (300 <= captured.status < 400 and captured.location):
+            frontier.seed_opened(item.url)
         note = self._links(frontier, item, captured, ids)
         self._after_response(frontier, item, captured)
         frontier.done(item.url, reason=note)
@@ -3690,17 +3819,26 @@ class Crawl:
                         frontier, str(link), "requisite", item.depth, item.url, hops=item.hops + 1
                     )
 
-    def _js_links(self, frontier: Frontier, item: Item, found: Iterable[tuple[str, str]]) -> None:
-        """URL candidates of JavaScript, only inside the scope (FR-CRW-14)."""
+    def _js_links(
+        self,
+        frontier: Frontier,
+        item: Item,
+        found: Iterable[tuple[str, str]],
+        outside: str | None = None,
+    ) -> None:
+        """URL candidates of JavaScript, only inside the scope (FR-CRW-14). ``outside``: the
+        page that has them is not."""
         for value, kind in found:
             joined = join(item.url, value)
             link = self.canonical(joined) if joined is not None else None
-            if link is None or not self.in_area(link):
+            if link is None:
                 continue
-            if kind == "page":
-                self._enqueue(frontier, link, "page", item.depth + 1, item.url)
+            depth, hops = (item.depth + 1, 0) if kind == "page" else (item.depth, item.hops + 1)
+            if outside is None and self.in_area(link):
+                self._enqueue(frontier, link, kind, depth, item.url, hops=hops)
             else:
-                self._enqueue(frontier, link, "requisite", item.depth, item.url, hops=item.hops + 1)
+                # not in the coverage: it is often no address at all
+                frontier.hold(link, kind, depth, item.url, hops=hops, script=True, page=outside)
 
     def _html(
         self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str] | None
@@ -3712,8 +3850,10 @@ class Crawl:
         """
         text, parsed = self._read_page(captured)
         # outside the scope (redirect targets, external pages, requisites such as frames)
-        # only requisites are taken, links to pages are not followed (FR-CRW-01, 02, 06)
+        # only requisites are taken, links to pages are not followed (FR-CRW-01, 02, 06); they
+        # are held while a start URL may still bring the page into the scope
         follow = self.in_area(item.url)
+        outside = item.url if not follow and frontier.awaits_seed() else None
         # an event handler or a javascript: link names a file relative to the page
         code: list[tuple[str, str]] = []
         if self.opts.js_link_extraction:
@@ -3746,8 +3886,16 @@ class Crawl:
         for link, link_kind in parsed.links:
             hint = parsed.hints.get(link)
             if link_kind == "page":
-                if follow:
-                    self._enqueue(frontier, link, "page", item.depth + 1, item.url, hint=hint)
+                if follow or outside:
+                    self._enqueue(
+                        frontier,
+                        link,
+                        "page",
+                        item.depth + 1,
+                        item.url,
+                        hint=hint,
+                        outside=outside,
+                    )
             else:
                 self._enqueue(
                     frontier,
@@ -3760,12 +3908,14 @@ class Crawl:
                 )
         if follow or item.kind == "requisite":
             self._js_links(frontier, item, code)
+        elif outside:
+            self._js_links(frontier, item, code, outside)
         # <meta name="fragment" content="!">: the page has an HTML snapshot (FR-CRW-16)
-        snapshot_wanted = self.opts.escaped_fragment and parsed.fragment_meta and follow
-        if snapshot_wanted and "_escaped_fragment_=" not in item.url:
+        snapshot_wanted = self.opts.escaped_fragment and parsed.fragment_meta
+        if snapshot_wanted and (follow or outside) and "_escaped_fragment_=" not in item.url:
             joiner = "&" if "?" in item.url else "?"
             snapshot = f"{item.url}{joiner}_escaped_fragment_="
-            self._enqueue(frontier, snapshot, "page", item.depth, item.url)
+            self._enqueue(frontier, snapshot, "page", item.depth, item.url, outside=outside)
         return note
 
     def _read_page(self, captured: Captured) -> tuple[str, ParsedPage]:
@@ -3819,9 +3969,15 @@ class Crawl:
         redirect: bool = False,
         sessions: bool = True,
         hint: str | None = None,
+        outside: str | None = None,
     ) -> None:
+        """Queue a URL that the rules let through, else note why not. ``outside``: the page
+        that names it is outside the scope, so the link is not followed now."""
         url = self.canonical(raw, sessions=sessions)
         if url is None:
+            return
+        if outside is not None:
+            frontier.hold(url, kind, depth, via, hops=hops, cls=hint, page=outside)
             return
         # the rules of the project may name the address as the page has it
         excluded = _found(self.exclude, url)
@@ -3846,9 +4002,10 @@ class Crawl:
                 frontier.skip(url, kind, depth, via, "max_depth")
                 return
         else:
-            external = urlsplit(self.home(url)).netloc.lower() not in self.scope_netlocs
-            if (external and not self.opts.external_requisites) or excluded:
-                frontier.offsite(url, via, "exclude" if excluded else "external_requisites")
+            if excluded or (self._external(url) and not self.opts.external_requisites):
+                frontier.offsite(url, via, "exclude" if excluded else OUTSIDE)
+                if not excluded:
+                    frontier.hold(url, kind, depth, via, hops=hops, redirects=redirects, cls=cls)
                 return
             if hops > self.opts.requisites_depth:
                 frontier.skip(url, kind, depth, via, "requisites_depth")
