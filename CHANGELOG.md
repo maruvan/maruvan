@@ -70,6 +70,11 @@ with one version.
 - A `Crawl-delay` with a fraction, such as `1.5`, is honored. It was ignored.
 - A page with a title of more than 300 characters gave a project file that did not pass its own check
   (FR-PRJ-06). The title of a draft is now cut at a word.
+- `telegram.channel.preview` lost files without a word when it was interrupted while it downloaded the media of a
+  page (FR-JOB-06): the resumed capture had the messages without them, was `complete`, and called the files
+  `saved_elsewhere`. Now it downloads what is missing, and the fonts and images of a style too. An interrupted
+  capture of an earlier version gets its media when it is resumed. A finished one stays as it is: a new full
+  capture has the files.
 - The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,
   `exclude`). Before, one section of a site was estimated as all of it.
 - The rules that find links have the number 4 (`web.site.http`, FR-CRW-14), as they should have had in 0.5.0. A

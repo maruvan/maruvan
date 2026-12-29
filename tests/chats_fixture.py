@@ -116,6 +116,10 @@ class Preview(Channel):
         """Messages whose photo cannot be downloaded."""
         self.unavailable: set[int] = set()
         """Messages with a video that the web preview does not give."""
+        self.pictures: dict[int, int] = {}
+        """The message whose photo another message shows too."""
+        self.token = ""
+        """The end of the addresses of the photos: Telegram gives a file another one later."""
 
     @contextmanager
     def serve(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
@@ -181,7 +185,8 @@ class Preview(Channel):
         if number in self.photos:
             media = (
                 "<a class='tgme_widget_message_photo_wrap' "
-                f"style=\"background-image:url('/photo/{number}')\"></a>"
+                'style="background-image:'
+                f"url('/photo/{self.pictures.get(number, number)}{self.token}')\"></a>"
             )
         if number in self.unavailable:
             media += (

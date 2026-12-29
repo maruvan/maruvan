@@ -241,7 +241,10 @@ class State:
         "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, data TEXT)",
         "CREATE TABLE IF NOT EXISTS media (url TEXT PRIMARY KEY, message INTEGER, n INTEGER,"
         " data TEXT)",
+        "CREATE INDEX IF NOT EXISTS media_of ON media (message, n)",
         "CREATE TABLE IF NOT EXISTS fetched (url TEXT PRIMARY KEY)",
+        # requisites of the page that is being read, until they are saved and, for a style, read
+        "CREATE TABLE IF NOT EXISTS unread (url TEXT PRIMARY KEY)",
         "CREATE TABLE IF NOT EXISTS digests (digest TEXT PRIMARY KEY, url TEXT, date TEXT)",
         "CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, kind TEXT, data TEXT)",
         # messages that Telegram told of and that are not saved
@@ -274,6 +277,17 @@ class State:
     def count(self, table: str) -> int:
         assert table in self.TABLES
         return int(self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+
+    def has_message(self, message: int) -> bool:
+        query = "SELECT 1 FROM messages WHERE id = ?"
+        return self.db.execute(query, (message,)).fetchone() is not None
+
+    def has_media(self, message: int, n: int | None = None, url: str | None = None) -> bool:
+        """Whether there is an answer about a file: the one with this number in the message, or
+        at this address, because messages may share a file; without both, about any file of the
+        message."""
+        query = "SELECT 1 FROM media WHERE url = ? OR (message = ? AND n = ifnull(?, n))"
+        return self.db.execute(query, (url, message, n)).fetchone() is not None
 
     def check(self, message: int, state: str, reason: str) -> None:
         self.db.execute(
@@ -480,6 +494,7 @@ class PreviewCapture:
                 await self._start()
             while (cursor := self.state.get("cursor")) and not self.state.get("stopped_by"):
                 await self._page(package, cursor)
+            await self._media_left(package)
             await self._absent()
             return self._finish(package)
         finally:
@@ -595,10 +610,8 @@ class PreviewCapture:
             self.state.put("channel", channel)
             self.state.put("newest_id", feed.messages[-1]["id"])
         self._add_page(page, feed.channel.get("title") or self.ref.name)
-        saved = self._save_messages(feed.messages)
-        if self.opts.download_media:
-            for message in saved:
-                await self._download_media(package, message)
+        for message in self._save_messages(feed.messages):
+            await self._download_media(package, message)
         media = {str(item["url"]) for m in feed.messages for item in m.get("media") or []}
         await self._requisites(page, media)
         reached = self._reached_start(feed.messages)
@@ -637,29 +650,42 @@ class PreviewCapture:
         return oldest is not None and oldest < self.opts.date_from
 
     def _save_messages(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The messages of a page that the capture has, those too that it had before: a run that
+        was interrupted at this page saved them, perhaps without their media (FR-JOB-06)."""
         saved = []
         total = self.state.count("messages")
         for message in sorted(messages, key=lambda m: -int(m["id"])):  # newest first
-            outside = self._outside(message)
-            if outside is None and self.opts.max_messages and total >= self.opts.max_messages:
+            known = self.state.has_message(message["id"])
+            outside = None if known else self._outside(message)
+            full = self.opts.max_messages and total >= self.opts.max_messages
+            if outside is None and full and not known:
                 outside = "max_messages"
             if outside is not None:
                 self.state.check(message["id"], PRESENT, outside)
                 continue
-            inserted = self.state.db.execute(
-                "INSERT OR IGNORE INTO messages (id, data) VALUES (?, ?)",
-                (message["id"], json.dumps(message, ensure_ascii=False)),
-            ).rowcount
-            if inserted:
-                saved.append(message)
-                total += 1
+            if not known or not self.state.has_media(message["id"]):
+                # one that has files stays as it is, with the addresses that they came from
+                self.state.db.execute(
+                    "INSERT OR REPLACE INTO messages (id, data) VALUES (?, ?)",
+                    (message["id"], json.dumps(message, ensure_ascii=False)),
+                )
+            saved.append(message)
+            total += not known
         return saved
 
+    async def _media_left(self, package: PackageWriter) -> None:
+        """Media of the saved messages that no page showed again after an interruption: the
+        message was deleted, or newer ones moved it to a page that ``max_messages`` leaves out."""
+        for message in reversed(self.state.rows("messages")):
+            await self._download_media(package, message)
+
     async def _download_media(self, package: PackageWriter, message: dict[str, Any]) -> None:
+        """The files of a message that the state has no answer about."""
+        if not self.opts.download_media:
+            return
         for n, item in enumerate(message.get("media") or [], 1):
             url = str(item["url"])
-            known = self.state.db.execute("SELECT 1 FROM media WHERE url = ?", (url,)).fetchone()
-            if known:
+            if self.state.has_media(message["id"], n, url):
                 continue
             row: dict[str, Any] = {"type": item["type"], "url": mask_url(url), "n": n}
             result = await self.fetch(
@@ -704,13 +730,16 @@ class PreviewCapture:
         WARC already, those of messages outside the period or the limit are left out."""
         parsed = parse_html(page.body.decode("utf-8", errors="replace"), page.url)
         queue = [url for url, kind in parsed.links if kind == "requisite"]
+        # a run that was interrupted at this page was not done with these (FR-JOB-06)
+        left = [row[0] for row in self.state.db.execute("SELECT url FROM unread ORDER BY rowid")]
+        queue += left
         seen: set[str] = set()
         while queue:
             url = queue.pop(0)
             if url in seen or not url.startswith(("http://", "https://")):
                 continue
             seen.add(url)
-            if self.fetched(url):
+            if self.fetched(url) and url not in left:
                 continue
             if url in media:
                 # media of saved messages are already in WARC; the rest are not fetched for
@@ -718,6 +747,7 @@ class PreviewCapture:
                 reason = "message_not_saved" if self.opts.download_media else "download_media"
                 self.skip(url, reason, page.url)
                 continue
+            self._unread(url)
             result = await self.fetch(url, "requisite", page.url, MAX_REQUISITE_BYTES)
             if result is None:
                 continue
@@ -725,9 +755,17 @@ class PreviewCapture:
             try:
                 if captured.status == 200 and captured.mime == "text/css":
                     css = captured.body_path.read_bytes().decode("utf-8", errors="replace")
-                    queue.extend(parse_css(css, captured.url))  # fonts and images of styles
+                    links = parse_css(css, captured.url)  # fonts and images of styles
+                    self._unread(*(link for link in links if not self.fetched(link)))
+                    queue.extend(links)
             finally:
                 captured.body_path.unlink(missing_ok=True)
+            self.state.db.execute("DELETE FROM unread WHERE url = ?", (url,))
+        self.state.db.execute("DELETE FROM unread")
+
+    def _unread(self, *urls: str) -> None:
+        rows = [(url,) for url in urls]
+        self.state.db.executemany("INSERT OR IGNORE INTO unread VALUES (?)", rows)
 
     # --- what only the captures before have -----------------------------------------------
 
