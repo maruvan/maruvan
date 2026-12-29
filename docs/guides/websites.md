@@ -105,7 +105,8 @@ All options with their defaults: [strategy reference](../reference/strategies.md
 
 `scope` decides which URLs belong to the crawl. The start URL, extra `seeds` and the
 targets of their redirects define it. When a start URL redirects to another host, the links that pages
-had to that host before are followed too, after the other pages (since 0.6).
+had to that host before are followed too, after the other pages (since 0.6). This includes the pages that
+only scripts name and the files that `external_requisites: false` left out until then.
 
 | `scope` | What is crawled |
 |---|---|

@@ -78,6 +78,7 @@ from .web_page_browser import PAGES, page_entity, row_of
 from .web_site_http import (
     HTML_TYPES,
     INTERNAL,
+    OUTSIDE,
     PLATFORM_NOTE,
     Crawl,
     Frontier,
@@ -1141,6 +1142,9 @@ class BrowserCrawl(Crawl):
             cls = url_class(url, "requisite", RESOURCES.get(got.resource))
             if (reason := self._unwanted(item, captured, url, cls)) is not None:
                 frontier.offsite(url, item.url, reason)
+                if reason == OUTSIDE and captured.method == "GET":
+                    hops = item.hops + 1
+                    frontier.hold(url, "requisite", item.depth, item.url, hops=hops, cls=cls)
                 continue
             if not frontier.first_time(got.key):
                 continue
@@ -1159,9 +1163,8 @@ class BrowserCrawl(Crawl):
         the queue, which the browser does not ask."""
         if _found(self.exclude, url):
             return "exclude"
-        external = urlsplit(self.home(url)).netloc.lower() not in self.scope_netlocs
-        if external and not self.opts.external_requisites:
-            return "external_requisites"
+        if self._external(url) and not self.opts.external_requisites:
+            return OUTSIDE
         if self._leads_inside(url) or self._is_inside(captured):
             return INTERNAL
         if (reason := self.types.by_url(url, cls)) is not None:
