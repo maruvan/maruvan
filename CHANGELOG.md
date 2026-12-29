@@ -49,6 +49,13 @@ with one version.
   the run stops with exit code 2 when such a rule closes the start URL; the comparison of captures does
   not call the pages left out gone. `save_disallowed_seeds: true` or `network.robots_policy: ignore` saves
   them, when you decide so.
+- `telegram.channel.preview` asks `robots.txt` about every page of the channel (FR-NET-06). It opened
+  `t.me/<name>` without asking; when only that page is closed, it is left out, and the title and the
+  description come from the feed. A resumed capture reads `robots.txt` again, and one whose feed is closed by
+  then ends as partial with the messages it has.
+- A capture of `telegram.channel.preview` that was interrupted after the last page of the feed does not read the
+  feed again when it is resumed (FR-JOB-06). It lost the counters of the channel, and all that it had when the
+  feed did not open any more.
 - A `Crawl-delay` with a fraction, such as `1.5`, is honored. It was ignored.
 - A page with a title of more than 300 characters gave a project file that did not pass its own check
   (FR-PRJ-06). The title of a draft is now cut at a word.

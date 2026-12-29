@@ -33,6 +33,11 @@ PER_PAGE = 20
 START = dt.datetime(2026, 3, 1, 8, tzinfo=dt.UTC)
 Reply = tuple[int, str]
 WIDGET = "<html><body>{}</body></html>"
+ABOUT = (
+    "<div class='tgme_channel_info'><div class='tgme_channel_info_header_title'>News</div>"
+    "<div class='tgme_channel_info_description'>What is new</div></div>"
+)
+"""What a page of the feed says of the channel."""
 
 
 def error(text: str) -> str:
@@ -103,6 +108,8 @@ class Preview(Channel):
         super().__init__(directory)
         self.options = {"page_delay": 0}
         self.robots: str | None = None
+        self.opened: list[str] = []
+        """The addresses that Maruvan asked for, with their queries."""
         self.odd: Callable[[int], Reply | None] = lambda number: None
         """Another answer to the question about a message."""
         self.broken: set[int] = set()
@@ -143,6 +150,7 @@ class Preview(Channel):
             thread.join()
 
     def answer(self, target: str) -> Reply:
+        self.opened.append(target)
         parts = urlsplit(target)
         path, query = parts.path, dict(parse_qsl(parts.query))
         if path == "/robots.txt":
@@ -166,7 +174,7 @@ class Preview(Channel):
         page = older[-PER_PAGE:]
         shown = [number for number in page if number not in self.unlisted]
         more = f"<a class='tme_messages_more' data-before='{page[0]}'></a>" if older != page else ""
-        return WIDGET.format(more + "".join(self.markup(number) for number in shown))
+        return WIDGET.format(ABOUT + more + "".join(self.markup(number) for number in shown))
 
     def markup(self, number: int) -> str:
         media = ""
