@@ -8,7 +8,7 @@ with one version.
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-28
+## [0.5.0] - 2026-12-29
 
 Projects that run by themselves and tell what changed at the source, captures of only what changed,
 and the settings of a project in the interface. **When a project file has a section `schedule`, read
