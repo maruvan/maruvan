@@ -40,6 +40,8 @@ uv run maruvan describe --json
   version of the schema file; a minor version only adds optional fields.
 - Exit codes and event types are part of the CLI contract used by AI agents
   (`maruvan describe`). Change them only together with the schemas and the docs.
+- A change that a user notices gets a file of its own in [`changes/`](changes/README.md), never an
+  entry in `CHANGELOG.md`: pull requests that are open at the same time would edit the same lines.
 - Documentation changes together with the code. After adding a strategy or changing its
   options, regenerate the strategy reference (the tests check that it is current):
 

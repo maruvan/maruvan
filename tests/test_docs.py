@@ -16,6 +16,7 @@ DOCS = [
     ROOT / "CONTRIBUTING.md",
     ROOT / "CLAUDE.md",
     *sorted((ROOT / "docs").rglob("*.md")),
+    *sorted((ROOT / "changes").glob("*.md")),
 ]
 _LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -72,13 +73,16 @@ def _anchors(path: Path) -> set[str]:
 @pytest.mark.parametrize("doc", DOCS, ids=lambda p: str(p.relative_to(ROOT)))
 def test_relative_links_resolve(doc: Path) -> None:
     """Relative links in README.md and docs/ point at existing files and headings."""
+    # the lines of a change go into CHANGELOG.md as they are (changes/README.md)
+    change = doc.parent.name == "changes" and doc.name != "README.md"
+    folder = ROOT if change else doc.parent
     broken = []
     for line in _without_code(doc.read_text(encoding="utf-8")):
         for target in _LINK.findall(line):
             if re.match(r"^[a-z][a-z0-9+.-]*:", target):  # https:, mailto: and the like
                 continue
             path_part, _, anchor = target.partition("#")
-            resolved = (doc.parent / path_part).resolve() if path_part else doc
+            resolved = (folder / path_part).resolve() if path_part else doc
             if not resolved.exists():
                 broken.append(f"{target}: no such file")
             elif anchor and resolved.suffix == ".md" and anchor not in _anchors(resolved):
