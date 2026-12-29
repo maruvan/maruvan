@@ -124,7 +124,10 @@ def page(chromium: Any, interface: Interface) -> Iterator[Any]:
 
 
 def axe(target: Any) -> Any:
-    """What axe-core has to say about a page or a frame."""
+    """What axe-core has to say about a page or a frame. Without it the test ends here as
+    skipped: what it checked before still counts, because a failure comes first."""
+    if not AXE.is_file():
+        pytest.skip("axe-core is not installed: npm ci in ui/")
     target.evaluate(f"{AXE.read_text(encoding='utf-8')}; 0")
     return target.evaluate(
         "(tags) => Promise.race(["
