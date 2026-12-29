@@ -107,6 +107,11 @@ def _utc(value: Any) -> dt.datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=dt.UTC)
 
 
+class StaleReference(TelegramError):
+    """The reference to a file has expired: the message is to be asked for again. Only downloads
+    meet it, and it never leaves them."""
+
+
 @contextmanager
 def _mapped(what: str = "Telegram") -> Iterator[None]:
     """Telethon errors as errors of the port."""
@@ -145,8 +150,17 @@ def _mapped(what: str = "Telegram") -> Iterator[None]:
         raise ChatPrivate(f"{what}: the account cannot read it ({type(exc).__name__})") from None
     except errors.ChannelPrivateError as exc:
         raise ChatPrivate(f"{what}: the account cannot read it ({type(exc).__name__})") from None
+    except (
+        errors.FileReferenceExpiredError,
+        errors.FileReferenceInvalidError,
+        errors.FileReferenceEmptyError,
+        errors.FilerefUpgradeNeededError,
+    ) as exc:
+        raise StaleReference(f"{what}: {type(exc).__name__}") from None
     except errors.RPCError as exc:
         text = f"{what}: Telegram error {exc.code} {exc.message}"
+        if str(exc.message).startswith("FILE_REFERENCE_"):  # one that Telethon has no class for
+            raise StaleReference(text) from None
         own = abs(exc.code or 0) >= 500  # some come as -500 and -503
         raise (ServerFailure(text) if own else TelegramError(text)) from None
     except (OSError, EOFError, errors.InvalidBufferError) as exc:
@@ -609,23 +623,31 @@ class TelethonClient:
     async def download_media(
         self, message: RawMessage, dest: Path, *, resume: bool = True, max_bytes: int | None = None
     ) -> int:
-        from telethon import errors
+        handle, before = message.handle, -1
+        while True:
+            try:
+                return await self._download(handle, dest, resume, max_bytes)
+            except StaleReference:
+                # a large file may take longer than one reference lasts: every new one has to
+                # give a part of the file, else the next would not help either
+                there = dest.stat().st_size if dest.exists() else 0
+                if there <= before:
+                    raise MediaUnavailable("Telegram takes no reference to the file") from None
+                handle, before, resume = await self._ask_again(message), there, True
 
-        try:
-            return await self._download(message.handle, dest, resume, max_bytes)
-        except errors.FileReferenceExpiredError:
-            # file references expire after a while: fetch the message again once
-            with _mapped("download"):
-                fresh = await self._client.get_messages(
-                    await message.handle.get_input_chat(), ids=message.id
-                )
-            if fresh is None or fresh.media is None:
-                raise MediaUnavailable("the message or its file was deleted") from None
-            return await self._download(fresh, dest, resume, max_bytes)
+    async def _ask_again(self, message: RawMessage) -> Any:
+        """The message with a new reference to the same file."""
+        old = message.handle
+        with _mapped("download"):
+            fresh = await self._client.get_messages(await old.get_input_chat(), ids=message.id)
+        if fresh is None or fresh.media is None:
+            raise MediaUnavailable("the message or its file was deleted")
+        if _file_id(fresh) != _file_id(old):
+            # what is saved of the message, and maybe a part of the file, is of the old one
+            raise MediaUnavailable("the message was edited and has another file now")
+        return fresh
 
     async def _download(self, handle: Any, dest: Path, resume: bool, max_bytes: int | None) -> int:
-        from telethon import errors
-
         dest.parent.mkdir(parents=True, exist_ok=True)
         try:
             if handle.document is None:
@@ -651,13 +673,9 @@ class TelethonClient:
                         if max_bytes is not None and written > max_bytes:
                             raise MediaTooLarge(f"more than {max_bytes} bytes")
             return written
-        except errors.FileReferenceExpiredError:
+        except StaleReference:
             raise
-        except (errors.FileIdInvalidError, errors.FileReferenceInvalidError) as exc:
-            raise MediaUnavailable(type(exc).__name__) from None
         except TelegramError as exc:
-            if isinstance(exc, RateLimited):
-                raise
             raise MediaUnavailable(str(exc)) from None
 
     async def _chunks(self, document: Any, offset: int) -> AsyncGenerator[bytes]:
@@ -678,6 +696,11 @@ class TelethonClient:
             return False
         dest.write_bytes(photo)
         return True
+
+
+def _file_id(message: Any) -> int | None:
+    file = message.document or message.photo
+    return file.id if file is not None else None
 
 
 def _is_empty(message: Any) -> bool:
