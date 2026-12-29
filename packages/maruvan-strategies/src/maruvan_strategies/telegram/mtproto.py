@@ -27,7 +27,6 @@ import itertools
 import json
 import math
 import mimetypes
-import os
 import re
 import sqlite3
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
@@ -807,16 +806,16 @@ class MtprotoCapture:
             return
         relpath = "media/_channel/photo.jpg"
         part = package.tmp / "media" / "chat-photo.part"
-        part.parent.mkdir(parents=True, exist_ok=True)
         saved = False
         try:
-            saved = await self.call(lambda: self.client.download_chat_photo(self.chat, part))
+            with package.writes.to(part):  # the client maps the errors of the network
+                part.parent.mkdir(parents=True, exist_ok=True)
+                saved = await self.call(lambda: self.client.download_chat_photo(self.chat, part))
         except (MediaUnavailable, ChatPrivate, ServerFailure, TelegramError) as exc:
             self._skip("chat photo", f"failed:{exc}")
             self.ctx.events.warning(f"the photo of the chat is not saved: {exc}")
         if saved:
-            target = package.path(relpath)
-            os.replace(part, target)
+            target = package.move_file(relpath, part)
             size = target.stat().st_size
             row = {
                 "type": "photo",
@@ -1144,11 +1143,12 @@ class MtprotoCapture:
         folder = f"media/comments/{message.id}" if scope == "comment" else f"media/{message.id}"
         relpath = f"{folder}/1-{info.type}{_suffix(info.type, info.name, info.mime)}"
         part = package.tmp / "media" / (re.sub(r"[^0-9A-Za-z_-]", "-", key) + ".part")
-        part.parent.mkdir(parents=True, exist_ok=True)
         try:
-            size = await self.call(
-                lambda: self.client.download_media(message, part, resume=True, max_bytes=limit)
-            )
+            with package.writes.to(part):  # the client maps the errors of the network
+                part.parent.mkdir(parents=True, exist_ok=True)
+                size = await self.call(
+                    lambda: self.client.download_media(message, part, resume=True, max_bytes=limit)
+                )
         except MediaTooLarge:
             part.unlink(missing_ok=True)
             self._too_large(key, info)
@@ -1159,8 +1159,7 @@ class MtprotoCapture:
                 self._lose("media", key, exc)
             return
         self.lost["media"].clear()
-        target = package.path(relpath)
-        os.replace(part, target)
+        target = package.move_file(relpath, part)
         mime = info.mime or mimetypes.guess_type(target.name)[0]
         self.state.put_media(
             key,

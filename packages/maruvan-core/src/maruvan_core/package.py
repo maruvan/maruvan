@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import __version__
+from .writing import Writes
 
 if TYPE_CHECKING:
     from .sharing import SharedFiles
@@ -29,6 +30,7 @@ UNFINISHED = (".partial", ".abandoned")
 manifest is written before the folder gets its final name."""
 REGISTERED_FILE = "registered.jsonl"
 """In ``.tmp/``: what the strategy said about the files it saved, for a resumed capture."""
+COPY_CHUNK = 1 << 20
 SPARE_FILE = "spare"
 """In ``.tmp/``: a file that is being made in the place of another one (FR-STO-07)."""
 TAG_FILES = (
@@ -110,6 +112,9 @@ class PackageWriter:
         """The files that share it, with the SHA-256 that they had then."""
         self.shared_files = self.shared_bytes = 0
         self._any_names = False
+        self.writes = Writes()
+        """The files that a strategy downloaded: :meth:`save_file`, :meth:`move_file`, and what it
+        writes itself with ``writes.opened`` until a file has come whole."""
 
     @classmethod
     def reopen(cls, partial_dir: Path) -> PackageWriter:
@@ -154,6 +159,40 @@ class PackageWriter:
         target.parent.mkdir(parents=True, exist_ok=True)
         return target
 
+    def save_file(self, relpath: str, content: Path | Iterable[bytes]) -> Path:
+        """Write a downloaded file to ``data/<relpath>``: a copy of the file ``content``, or its
+        chunks. When it cannot be written, the run ends with :class:`~.writing.WriteFailed`.
+
+        Whatever ends it early, nothing stays there: a file that was cut would look like a
+        saved one."""
+        target = self._saved_path(relpath)
+        try:
+            with self.writes.opened(target) as write:
+                if isinstance(content, Path):
+                    with content.open("rb") as source:
+                        while chunk := source.read(COPY_CHUNK):
+                            write(chunk)
+                else:
+                    for chunk in content:
+                        write(chunk)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                target.unlink()
+            raise
+        return target
+
+    def move_file(self, relpath: str, source: Path) -> Path:
+        """Move a downloaded file that is on the disk of the package to ``data/<relpath>``: a big
+        one is not written twice. It fails as :meth:`save_file` does."""
+        target = self._saved_path(relpath)
+        with self.writes.to(target):
+            os.replace(source, target)
+        return target
+
+    def _saved_path(self, relpath: str) -> Path:
+        with self.writes.to(self.data / relpath):  # its folders may be too long already
+            return self.path(relpath)
+
     def register(
         self,
         relpath: str,
@@ -178,7 +217,8 @@ class PackageWriter:
         if self._roles.get(path) == entry:
             return
         self._roles[path] = entry
-        with (self.tmp / REGISTERED_FILE).open("a", encoding="utf-8") as fh:
+        registered = self.tmp / REGISTERED_FILE
+        with self.writes.to(registered), registered.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"path": path, **asdict(entry)}, ensure_ascii=False) + "\n")
 
     def _check_name(self, relpath: str) -> None:

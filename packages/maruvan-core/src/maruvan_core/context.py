@@ -63,8 +63,9 @@ class JobContext:
     def write_failure(self) -> WriteFailed | None:
         """Why the capture could not write a file: the run fails with it, also when the strategy
         took it for an error of one page and went on."""
-        recorder = self.recorder.writes.failure if self.recorder is not None else None
-        return recorder or self.http.writes.failure
+        places = (self.recorder, self.http, self.package)
+        failures = [place.writes.failure for place in places if place is not None]
+        return next((failure for failure in failures if failure is not None), None)
 
     def start_warc(self, subdir: str, prefix: str = "maruvan") -> WarcRecorder:
         """Open the WARC recorder in ``data/<subdir>/`` and attach it to the HTTP session.

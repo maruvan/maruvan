@@ -26,6 +26,8 @@ paths:
 
 # Files, file storages and clouds
 
+How a download is written to the disk is in the rule `runs.md`.
+
 ## The strategies
 
 - `storage.ftp` in `ftp/` (anonymous FTP on `ftplib`; tests use `tests/ftp_server.py`).

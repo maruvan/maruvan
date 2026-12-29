@@ -90,7 +90,14 @@ characters together.
 
 When the path is too long, the capture stops before its first request with exit code 1, and the
 message says how long the path is (since 0.6; before, the capture of a website was empty and
-`complete`). Do one of these:
+`complete`).
+
+A file that Maruvan downloads keeps its name and its folders, up to 200 bytes for each name. So its
+path can be too long although the path of the WARC file is not. A folder may have only 247
+characters. The capture then stops at this file with exit code 1 and names it. The partial capture is
+kept: once the path fits or long paths are turned on, the same command continues it.
+
+Do one of these:
 
 - choose a storage with a short path, such as `D:\maruvan`: `maruvan storage move DIR`, or
   `--storage DIR` for one run;

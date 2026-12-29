@@ -13,7 +13,7 @@ paths:
   - "tests/test_adjustable_options.py"
   - "tests/test_crawl_kill.py"
   - "tests/test_disk_space.py"
-  - "tests/test_write_failure.py"
+  - "tests/test_write_failure*.py"
   - "tests/test_job_log.py"
   - "tests/test_limits.py"
   - "tests/test_progress_keeper.py"
@@ -52,6 +52,13 @@ request, because only the system knows how long a path may be. `_while_there` of
 `ctx.write_failure` while a strategy runs and when it ends, so none can hide it; one with an
 `except Exception` lets it pass (`Crawl.fatal`), or a resumed capture misses the page. Tests in
 `tests/test_write_failure.py`.
+
+Downloaded files have the `Writes` of `PackageWriter`: `save_file` and `move_file` put one under
+`data/` and leave none that was cut, `writes.opened` is for a part that a strategy writes itself
+(`storage.ftp`, whose `NETWORK_ERRORS` have every `OSError`). Never write a download with
+`Path.open` or `os.replace`. An error of the source of the data is not one of the disk
+(`gzip.BadGzipFile` is an `OSError` too). Such a failure keeps the partial capture, except when not
+even the first WARC file could be made. Tests in `tests/test_write_failure_files.py`.
 
 ## Resume
 
