@@ -553,7 +553,13 @@ puts them back and ends the run. Tests in `tests/test_broken_answers.py` with
 `Content-Encoding` (`httpx.DecodingError`) is a `MaruvanError` at once: the server would send the same
 again. What goes into WARC is read with `aiter_raw`, never decoded. `storage.ftp` makes the same two
 errors with `connect_failure`, for every connection that fails for good; `fault` of
-`tests/ftp_server.py` makes a server mute or hang up at a command.
+`tests/ftp_server.py` makes a server mute or hang up at a command. So does `telegram.channel.mtproto`
+(`connect_failure` of `telethon_client.py`): `_mapped` keeps what Telegram answers (`TelegramError`,
+`MediaUnavailable`) apart from a connection that is gone, and a 5xx is a `ServerFailure`, which leaves out one file or
+thread (`_lose`, `put_back`). `_until_lost` ends a request with its connection, because Telethon never answers
+one that comes while it connects again. `AccessDenied.nothing_saved` is `True` unless a strategy says that the
+access ended in the middle. `_start` writes `cursor` last: a state without it is not started. Tests in
+`tests/test_telegram_interrupted.py` break off a run at every request and after every write.
 External tools (`tools.py`, FR-STR-11, ADR-0009): a `ToolSpec` from the `maruvan.tools` entry
 points (built-in ones in `maruvan_strategies/external_tools.py`); strategies list `tool:NAME`
 in `requires` (or `optional_requires`). `find_tool` looks in the managed folder

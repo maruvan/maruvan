@@ -16,7 +16,7 @@ import telegram_fake as fake
 from chats_fixture import CHANNEL_ID, CHANNELS, GROUP_ID, NAME, START, Account, Channel, Preview
 from chats_fixture import error as widget_error
 from maruvan_core import previous
-from maruvan_core.errors import StorageUnavailable
+from maruvan_core.errors import ConnectionLost, StorageUnavailable
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.history import HistoryUnavailable
 from maruvan_core.http import HttpSession
@@ -426,7 +426,8 @@ def test_fr_ver_05_an_answer_in_another_order(account: Account) -> None:
 
 
 @pytest.mark.parametrize(
-    "problem", [ChatPrivate("banned"), TelegramError("no connection"), RateLimited(90_000)]
+    "problem",
+    [ChatPrivate("banned"), ConnectionLost("timeout"), TelegramError("400"), RateLimited(90_000)],
 )
 def test_fr_ver_05_telegram_refuses_the_questions(account: Account, problem: Exception) -> None:
     """The capture is whole without the answers, so it does not wait for a day either."""

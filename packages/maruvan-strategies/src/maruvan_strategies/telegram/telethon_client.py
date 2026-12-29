@@ -4,23 +4,27 @@ This is the only module that imports Telethon (MIT, v1 from PyPI, the optional
 ``telegram`` extra). It turns Telethon objects into the plain data of ``client.py`` and
 Telethon errors into the port's errors. FloodWaits are never slept away here
 (``flood_sleep_threshold=0``): they surface as :class:`RateLimited` and the strategy waits,
-reporting the time to the user.
+reporting the time to the user. Telethon asks again by itself after an error 5xx and connects
+again when the connection breaks off; what comes out of here is final (FR-JOB-07).
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import datetime as dt
+import functools
 import logging
 import platform
 import re
-from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import aclosing, contextmanager
 from pathlib import Path
 from typing import Any
 
 from maruvan_core import __version__
 from maruvan_core.credentials import TelegramSession
+from maruvan_core.errors import ConnectionLost, Unreachable
 
 from .client import (
     ChatDetails,
@@ -37,6 +41,7 @@ from .client import (
     Peer,
     RateLimited,
     RawMessage,
+    ServerFailure,
     SessionInvalid,
     TelegramError,
     TextEntity,
@@ -48,6 +53,8 @@ SESSION_FILE = "telethon.session"
 CHUNK = 512 * 1024
 """Request size of downloads; a resumed download starts at a multiple of it."""
 LOGIN_ATTEMPTS = 3
+HUNG_UP = (TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError)
+"""The ``OSError`` classes of a server that was there and stopped answering."""
 _ENTITY_TYPES = {
     "MessageEntityBold": "bold",
     "MessageEntityItalic": "italic",
@@ -111,7 +118,11 @@ def _mapped(what: str = "Telegram") -> Iterator[None]:
         raise RateLimited(float(getattr(exc, "seconds", None) or 60)) from None
     except errors.SessionPasswordNeededError:
         raise
-    except (errors.UnauthorizedError, errors.AuthKeyDuplicatedError) as exc:
+    except (
+        errors.UnauthorizedError,
+        errors.AuthKeyDuplicatedError,
+        errors.AuthKeyNotFound,
+    ) as exc:
         raise SessionInvalid(
             f"the Telegram session is no longer valid ({type(exc).__name__}): "
             "log in again with `maruvan auth login telegram`"
@@ -135,9 +146,39 @@ def _mapped(what: str = "Telegram") -> Iterator[None]:
     except errors.ChannelPrivateError as exc:
         raise ChatPrivate(f"{what}: the account cannot read it ({type(exc).__name__})") from None
     except errors.RPCError as exc:
-        raise TelegramError(f"{what}: Telegram error {exc.code} {exc.message}") from None
-    except (ConnectionError, OSError, TimeoutError) as exc:
-        raise TelegramError(f"cannot reach Telegram: {exc}") from None
+        text = f"{what}: Telegram error {exc.code} {exc.message}"
+        own = abs(exc.code or 0) >= 500  # some come as -500 and -503
+        raise (ServerFailure(text) if own else TelegramError(text)) from None
+    except (OSError, EOFError, errors.InvalidBufferError) as exc:
+        raise connect_failure(exc) from None
+
+
+def connect_failure(exc: BaseException) -> ConnectionLost | Unreachable:
+    """The error of a connection that Telethon gave up (FR-JOB-07). It says ``ConnectionError``
+    when it could not connect again."""
+    reason = str(exc) or type(exc).__name__
+    if isinstance(exc, OSError) and not isinstance(exc, HUNG_UP):
+        return Unreachable(f"cannot reach Telegram: {reason}")
+    return ConnectionLost(f"the connection to Telegram broke off: {reason}")
+
+
+async def _until_lost(
+    call: Callable[..., Awaitable[Any]], sender: Any, *args: Any, **options: Any
+) -> Any:
+    """A request of Telethon that ends together with its connection. When Telethon gives up to
+    connect again, it answers the requests that it had sent with the error, but those that it got
+    in the meantime with nothing: they would wait for ever."""
+    lost = sender.disconnected
+    request = asyncio.ensure_future(call(sender, *args, **options))
+    try:
+        await asyncio.wait({request, lost}, return_when=asyncio.FIRST_COMPLETED)
+        if not request.done() and (error := lost.exception()) is not None:
+            raise error
+        # without an error Telethon itself closed the connection, to go to another data center
+        return await request
+    finally:
+        request.cancel()
+        lost.cancel()
 
 
 def _peer_id(peer: Any) -> int | None:
@@ -370,11 +411,13 @@ class TelethonClient:
             receive_updates=False,
             request_retries=3,
             connection_retries=3,
+            raise_last_call_error=True,  # else an error 5xx comes as a ValueError
             device_model="Maruvan",
             system_version=platform.system() or "unknown",
             app_version=f"Maruvan {__version__}",
             base_logger=log,
         )
+        self._client._call = functools.partial(_until_lost, self._client._call)
 
     @property
     def info(self) -> ClientInfo:
@@ -384,14 +427,18 @@ class TelethonClient:
         return ClientInfo("telethon", telethon_version(), int(LAYER), int(dc) if dc else None)
 
     async def connect(self) -> None:
-        with _mapped():
-            await self._client.connect()
-            authorized = await self._client.is_user_authorized()
-        if not authorized:
+        from telethon import functions
+
+        try:
+            with _mapped():
+                await self._client.connect()
+                # not is_user_authorized(), which takes any error of Telegram for a "no"
+                await self._client(functions.updates.GetStateRequest())
+        except SessionInvalid:
             raise SessionInvalid(
                 f"{self.session.ref} is not logged in: log in with "
                 f"`maruvan auth login telegram --label {self.session.name}`"
-            )
+            ) from None
 
     async def disconnect(self) -> None:
         try:
@@ -584,13 +631,12 @@ class TelethonClient:
             if handle.document is None:
                 # photos are small and have no resumable form: written in one go
                 with _mapped("download"):
-                    path = await self._client.download_media(handle, file=str(dest))
-                if path is None:
+                    photo = await self._client.download_media(handle, file=bytes)
+                if photo is None:
                     raise MediaUnavailable("Telegram gave no file for this message")
-                size = dest.stat().st_size
-                if max_bytes is not None and size > max_bytes:
-                    raise MediaTooLarge(f"{size} bytes")
-                return int(size)
+                if max_bytes is not None and len(photo) > max_bytes:
+                    raise MediaTooLarge(f"{len(photo)} bytes")
+                return dest.write_bytes(photo)
             document = handle.document
             offset = dest.stat().st_size if resume and dest.exists() else 0
             offset -= offset % CHUNK
@@ -598,10 +644,8 @@ class TelethonClient:
             with dest.open("r+b" if offset else "wb") as fh:
                 fh.truncate(offset)
                 fh.seek(offset)
-                with _mapped("download"):
-                    async for chunk in self._client.iter_download(
-                        document, offset=offset, request_size=CHUNK, file_size=document.size
-                    ):
+                async with aclosing(self._chunks(document, offset)) as chunks:
+                    async for chunk in chunks:
                         fh.write(chunk)
                         written += len(chunk)
                         if max_bytes is not None and written > max_bytes:
@@ -616,13 +660,24 @@ class TelethonClient:
                 raise
             raise MediaUnavailable(str(exc)) from None
 
+    async def _chunks(self, document: Any, offset: int) -> AsyncGenerator[bytes]:
+        """The rest of a file. It is written elsewhere: a full disk is no error of Telegram."""
+        with _mapped("download"):
+            async for chunk in self._client.iter_download(
+                document, offset=offset, request_size=CHUNK, file_size=document.size
+            ):
+                yield chunk
+
     async def download_chat_photo(self, chat: ChatInfo, dest: Path) -> bool:
         dest.parent.mkdir(parents=True, exist_ok=True)
         with _mapped("chat photo"):
-            path = await self._client.download_profile_photo(
-                chat.handle, file=str(dest), download_big=True
+            photo = await self._client.download_profile_photo(
+                chat.handle, file=bytes, download_big=True
             )
-        return path is not None and dest.exists()
+        if photo is None:
+            return False
+        dest.write_bytes(photo)
+        return True
 
 
 def _is_empty(message: Any) -> bool:
