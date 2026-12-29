@@ -155,7 +155,9 @@ session = HttpSession(user_agent="test", transport=httpx.MockTransport(handler),
   uv run python scripts/gen_strategy_reference.py
   ```
 
-- относительные ссылки в `README.md`, `CONTRIBUTING.md`, `CLAUDE.md` и `docs/` должны вести
-  на существующие файлы и заголовки.
+- относительные ссылки в `README.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `.claude/rules/` и `docs/`
+  должны вести на существующие файлы и заголовки;
+- каждому шаблону в `paths` правила из `.claude/rules/` должен соответствовать файл, а `CLAUDE.md`
+  должен оставаться короче 200 строк.
 
 См. страницу [Документация](documentation.md).

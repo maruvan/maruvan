@@ -528,6 +528,42 @@ def test_what_the_project_does_not_want_is_loaded_but_not_saved(tmp_path: Path) 
 
 
 @needs_browser
+def test_fr_crw_01_what_only_a_later_start_url_brings_into_the_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page that a script names, and a file that the browser loaded before the redirect."""
+    # a proxy of the system would take the requests to localhost
+    monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1")
+    site, other = AppSite(), AppSite()
+    with other.serve() as far, site.serve() as origin:
+        far = far.replace("127.0.0.1", "localhost")
+        load = f"window.kept = new Image(); kept.src = ['{far}', 'c.png'].join('/')"
+        site.put(
+            "/",
+            f"<title>Home</title><button onclick=\"window.open('{far}/by-script')\">open</button>"
+            f"<button onclick=\"window.open('http://a.test/share')\">share</button>"
+            f"<script>{load}</script>",
+        )
+        site.move("/moved", f"{far}/docs")
+        other.put("/docs", "<title>Docs</title>")
+        other.put("/by-script", "<title>By script</title>")
+        other.put("/c.png", PNG, "image/png")
+        path = project(
+            tmp_path,
+            f"{origin}/",
+            seeds=[f"{origin}/moved"],
+            external_requisites=False,
+            use_sitemaps=False,
+            autoscroll=False,
+        )
+        saved = Saved(run(path, tmp_path), origin)
+    assert saved.result.exit_code == 0, saved.result.message
+    assert {f"{far}/docs", f"{far}/by-script"} <= set(saved.pages)
+    assert f"{far}/c.png" in saved.answers
+    assert saved.skipped == {}
+
+
+@needs_browser
 def test_robots_all_closes_the_resources_too(tmp_path: Path) -> None:
     site = AppSite()
     site.robots = "User-agent: *\nDisallow: /private/\n"

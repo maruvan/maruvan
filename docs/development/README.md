@@ -5,7 +5,7 @@
 This section is for people who change Maruvan: fix bugs, add strategies, write plugins or
 improve the documentation. The short version of the rules is in
 [CONTRIBUTING.md](../../CONTRIBUTING.md); instructions for AI coding agents are in
-[CLAUDE.md](../../CLAUDE.md).
+[CLAUDE.md](../../CLAUDE.md) and, for one subject each, in `.claude/rules/`.
 
 ## Pages of this section
 
