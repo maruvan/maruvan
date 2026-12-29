@@ -31,9 +31,20 @@ with one version.
   exit code 2 for a website unless `--strategy` or `--policy recommended` is given (FR-STR-03). In a
   terminal `project new` asks. Projects that were saved before go on with the strategy of their last run,
   as long as their `target` is the same.
+- `logs/skipped.tsv` lists the first 1000 addresses of the sitemaps that `scope` and `exclude` leave out. The
+  others are only counted in `coverage.skipped`, so a small section of a site with millions of pages does not
+  swell the capture (`web.site.http`, FR-CRW-21).
 
 ### Fixed
 
+- **A crawl of one part of a site takes its pages from all sitemaps** (`web.site.http`, FR-CRW-21). Every
+  address of the sitemaps counted for `max_pages`, also those that `scope`, `include` and `exclude` leave
+  out. When a large site named more than `max_pages` other pages first, the pages of the section that only
+  a later sitemap names were missing from a capture that looked complete. Only the pages that the
+  project keeps count now, in the capture and in the dry run. Make a new capture of such
+  a project; an interrupted capture reads the sitemaps again when it is resumed.
+- A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
+  many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
 - **Captures work on Windows** (NFR-REL-01). Every run there failed at its start with `OSError: [Errno 9]
   Bad file descriptor`, before the first request: Windows flushes only a file that is open for writing to the
   disk, and Maruvan opened it for reading.

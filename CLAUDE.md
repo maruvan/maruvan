@@ -427,7 +427,11 @@ the mark `STARTED` back when a redirect makes the scope grow later, and `_crawl`
 `seeds.target` of the frontier has where a start URL leads, `end_of` the last address; a dry run asks with
 `follow_start`.
 `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);
-those beyond go into the table `offsite` as `sitemap_limit`, never into a list; `parse_sitemap` raises
+those beyond go into the table `offsite` as `sitemap_limit`, never into a list. Only pages that `scope`,
+`include` and `exclude` keep count for `max_pages` (`_kept_pages`, `_judge_listed`); the first `OTHERS_LISTED` others go
+into `offsite`, the rest are counted in the mark `OTHERS`, which `Frontier.skipped` adds. `sitemaps_ended` is the
+limit that ended the reading, and `_sitemaps_due` says when a resumed capture reads them again. All of these are of one
+reading: `sitemap_urls` sets them back, because the scope may grow and the sitemaps are read twice. `parse_sitemap` raises
 `ValueError` for what is not a sitemap, and `sitemap_warnings` names those that were not read. Tests in
 `tests/test_sitemaps.py`. `robots.py` (FR-NET-06) reads robots.txt by RFC 9309 for `web.site.http`,
 `web.site.browser`, `web.page.browser` and `telegram.channel.preview`; never use `urllib.robotparser`, which knows no
