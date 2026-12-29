@@ -144,6 +144,7 @@ SEED_NOTES = 10  # start URLs the log names
 TRAP_NOTES = 20  # paths the log names when the guard starts to skip their queries
 ROBOTS = "robots "  # frontier state: how the site answered for the robots.txt of an origin
 STARTED = "started"  # frontier state: whether all start URLs and sitemaps are queued
+GROWN = "grown"  # frontier state: the last link left out before the scope grew (FR-CRW-01)
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
 LINK_RULES = 4
 """Version of the rules that find links in a saved response (FR-CRW-14).
@@ -736,7 +737,8 @@ class Frontier:
         """Bring the start URLs of a version before 0.6 up to date.
 
         It read the sitemaps before it knew where the start URLs lead, and left out what they
-        name at that host (FR-CRW-21): with such a redirect they are read again.
+        name at that host (FR-CRW-21): with such a redirect they are read again. The links that
+        it left out are judged again too (FR-CRW-01).
         """
         if any(row[1] == "target" for row in self.db.execute("PRAGMA table_info(seeds)")):
             return
@@ -749,6 +751,7 @@ class Frontier:
             self.db.executemany("UPDATE seeds SET target = ? WHERE url = ?", moved)
             if moved:
                 self.set_meta(STARTED, False)
+                self.set_meta(GROWN, self.last_offsite())
 
     def _forget_refusals(self) -> None:
         """Drop the refusals of the URLs that are asked again: the new answer counts.
@@ -1176,21 +1179,42 @@ class Frontier:
             (url, via, reason, utc_now()),
         )
 
+    def last_offsite(self) -> int:
+        """The number of the last link that was left out; 0 when there is none."""
+        return int(self.db.execute("SELECT COALESCE(MAX(rowid), 0) FROM offsite").fetchone()[0])
+
     def take_offsite(
-        self, reason: str, wanted: Callable[[str], bool]
+        self, reason: str, wanted: Callable[[str], bool], until: int | None = None
     ) -> Iterator[tuple[str, str | None, int]]:
-        """Take links back that were left out for ``reason``: URL, where it was found, depth."""
-        last = 0
+        """Take links back that were left out for ``reason``: URL, where it was found, depth.
+
+        ``until`` is the number of the last one to look at, all without it.
+        """
+        last, end = 0, self.last_offsite() if until is None else until
         while rows := self.db.execute(
             "SELECT offsite.rowid, offsite.url, offsite.via, COALESCE(urls.depth, 0) + 1"
             " FROM offsite LEFT JOIN urls ON urls.url = offsite.via"
-            " WHERE offsite.rowid > ? AND offsite.reason = ? ORDER BY offsite.rowid LIMIT 500",
-            (last, reason),
+            " WHERE offsite.rowid > ? AND offsite.rowid <= ? AND offsite.reason = ?"
+            " ORDER BY offsite.rowid LIMIT 500",
+            (last, end, reason),
         ).fetchall():
             for last, url, via, depth in rows:  # the next rows start after this one
                 if wanted(str(url)):
                     self.db.execute("DELETE FROM offsite WHERE rowid = ?", (last,))
                     yield str(url), via, int(depth)
+
+    def take_one_offsite(self, reason: str, url: str) -> tuple[str | None, int] | None:
+        """Take one link back that was left out for ``reason``: where it was found, depth."""
+        row = self.db.execute(
+            "SELECT offsite.via, COALESCE(urls.depth, 0) + 1"
+            " FROM offsite LEFT JOIN urls ON urls.url = offsite.via"
+            " WHERE offsite.url = ? AND offsite.reason = ?",
+            (url, reason),
+        ).fetchone()
+        if row is None:
+            return None
+        self.db.execute("DELETE FROM offsite WHERE url = ?", (url,))
+        return row[0], int(row[1])
 
     def take(self, now: float) -> Item | None:
         # retried URLs (more attempts) go after the others (FR-CRW-09), then the order of
@@ -1635,12 +1659,16 @@ class Crawl:
 
     def add_seed(self, url: str, source: str) -> None:
         """The start URL ``source`` redirects to ``url``: the crawl scope grows from it
-        (FR-CRW-01). The sitemaps are due then, also when they were read before (FR-CRW-21)."""
+        (FR-CRW-01). The sitemaps are due then, also when they were read before (FR-CRW-21),
+        and so are the links that were left out until now (:meth:`_take_back`)."""
         self.frontier.lead(source, url)
         if not self.frontier.add_seed(url):
             return
         netlocs = set(self.scope_netlocs)
-        if self._extend_scope(url) or self.frontier.end_of(self.first_seed) == url:
+        grown = self._extend_scope(url)
+        if grown:
+            self.frontier.set_meta(GROWN, self.frontier.last_offsite())
+        if grown or self.frontier.end_of(self.first_seed) == url:
             self.frontier.set_meta(STARTED, False)
             self._saved_sitemap_pages = 0  # an earlier capture read them again here too
         if self.scope_netlocs != netlocs:
@@ -1662,11 +1690,7 @@ class Crawl:
         netloc = urlsplit(url).netloc
         if netloc in self.scope_netlocs or self.scope not in ("host", "prefix"):
             return url
-        own = _other_form(netloc)
-        if own not in self.scope_netlocs:
-            return url
-        scheme, separator, rest = url.partition("://")
-        return f"{scheme}{separator}{own}{rest[len(netloc) :]}"
+        return _at_other_form(url) if _other_form(netloc) in self.scope_netlocs else url
 
     def in_area(self, url: str) -> bool:
         """The URL is inside the scope before include and exclude rules."""
@@ -3139,6 +3163,7 @@ class Crawl:
         """One saved record: into the index, and through the crawl when its URL is queued."""
         captured = saved.captured
         self._locate(frontier, captured)
+        self._take_saved_back(frontier, captured.url)
         if captured.status in REFUSALS and frontier.find(captured.url) is not None:
             # the site may have refused that crawl, not the page: a later record of the URL
             # counts, or the URL stays in the queue and is asked again (FR-JOB-15)
@@ -3162,6 +3187,19 @@ class Crawl:
         else:
             self.stats.requisites += 1
         self._follow(frontier, item, captured, ids)
+
+    def _take_saved_back(self, frontier: Frontier, url: str) -> None:
+        """Queue the link to a saved page that was left out before the scope grew.
+
+        The capture that is continued took it back when its queue was empty, so its record
+        comes after the redirect. Without this the page would be asked for again.
+        """
+        if not self.in_area(url):
+            return
+        other = _at_other_form(url)  # the page may have named it so (FR-CRW-20)
+        for link in (url, other) if self.home(other) == url else (url,):
+            if (left := frontier.take_one_offsite("out_of_scope", link)) is not None:
+                self._enqueue(frontier, link, "page", left[1], left[0])
 
     def _saved_body(self, frontier: Frontier, saved: Saved, archive: Path, tmp: Path) -> None:
         """A revisit record gets the body of the response record with the same payload."""
@@ -3410,18 +3448,47 @@ class Crawl:
         """Crawl until the queue is empty or a limit is reached.
 
         The scope may grow after the sitemaps were read, with the redirect of another start URL
-        or of one that did not answer at first: then they are read once more.
+        or of one that did not answer at first: then they are read once more, and the links that
+        pages had to the new host are taken back.
         """
-        await self._work(frontier, limits)
-        while (
-            self.opts.use_sitemaps
-            and self.scope != "page"
-            and not self.blocked_hosts
-            and limits.stop_reason is None
-            and frontier.meta(STARTED) is False
-        ):
-            await self._read_sitemaps(frontier, limits)
+        while True:
             await self._work(frontier, limits)
+            due = (
+                self.opts.use_sitemaps
+                and self.scope != "page"
+                and not self.blocked_hosts
+                and limits.stop_reason is None
+                and frontier.meta(STARTED) is False
+            )
+            if due:
+                await self._read_sitemaps(frontier, limits)
+            taken = self._take_back(frontier)
+            if not due and not taken:
+                return
+
+    def _take_back(self, frontier: Frontier) -> bool:
+        """Queue the links that were left out before the scope grew (FR-CRW-01); whether there
+        are any.
+
+        Once for all redirects, when the queue is empty: a project may have thousands of start
+        URLs, and each of them may lead to a new host. At a limit of the capture they are queued
+        too, so that it says how many URLs are left.
+        """
+        grown = frontier.meta(GROWN)
+        if not grown:
+            return False
+        queued = frontier.queued()
+        with frontier.batch():
+            for url, via, depth in frontier.take_offsite("out_of_scope", self._in_area_now, grown):
+                self._enqueue(frontier, url, "page", depth, via)
+            frontier.set_meta(GROWN, 0)
+        taken = frontier.queued() - queued
+        if taken:
+            self._note(
+                f"{taken} links to hosts that start URLs redirect to were found before the "
+                "redirects: they are queued now"
+            )
+        return taken > 0
 
     async def _work(self, frontier: Frontier, limits: Limits) -> None:
         """Fetch what is in the queue."""
@@ -3856,6 +3923,13 @@ def _sites(start: str, end: str) -> list[str]:
 def _other_form(netloc: str) -> str:
     """The host with ``www.`` for one without it, and the other way round."""
     return netloc[4:] if netloc.startswith("www.") else f"www.{netloc}"
+
+
+def _at_other_form(url: str) -> str:
+    """The same address at the host with ``www.`` or without it."""
+    netloc = urlsplit(url).netloc
+    scheme, separator, rest = url.partition("://")
+    return f"{scheme}{separator}{_other_form(netloc)}{rest[len(netloc) :]}"
 
 
 def robots_refusal(http: HttpSession, origin: str, status: int) -> MaruvanError:
