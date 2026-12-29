@@ -331,8 +331,8 @@ class WikiApi:
             }
             path, sha256, size = None, captured.sha256, captured.size
             if chosen in ("both", "files-only"):
+                sha256, size = store_body(package, relpath, captured)
                 path = package.path(relpath)
-                sha256, size = store_body(captured, path)
             if earlier is not None and earlier.has_content(sha256, mime):
                 if path is not None:
                     path.unlink()

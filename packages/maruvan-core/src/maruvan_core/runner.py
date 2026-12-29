@@ -265,13 +265,16 @@ def _failed(events: Emitter, exc: MaruvanError, job_id: str | None) -> RunResult
 
 
 def _result_of(request: RunRequest, job: _Job, job_log: JobLog, pacer: HostPacer) -> RunResult:
-    """The run; whatever error a storage that went away caused is a StorageUnavailable."""
+    """The run; whatever error a storage that went away caused is a StorageUnavailable, and a file
+    that cannot be written is an expected error."""
     try:
         return asyncio.run(_run(request, job, job_log, pacer))
     except Exception as exc:
         problem = None if job.storage is None else job.storage.problem()
         if isinstance(problem, StorageUnavailable):
             raise problem from exc
+        if isinstance(exc, WriteFailed):
+            raise MaruvanError(str(exc)) from exc
         raise
 
 
@@ -953,8 +956,14 @@ async def _run(
                     # a server that is away says nothing about what an earlier run saved
                     keep = opened.resume and not isinstance(exc, Blocked)
                 if isinstance(exc, WriteFailed):
-                    # a full disk leaves what was saved; without a file there is nothing
-                    keep = opened.resume or bool(ctx.recorder and ctx.recorder.files)
+                    # a full disk leaves what came; when not even the first WARC file could
+                    # be made, nothing was asked for
+                    nothing = (
+                        ctx.recorder is not None
+                        and ctx.recorder.writes.failure is not None
+                        and not ctx.recorder.files
+                    )
+                    keep = opened.resume or not nothing
                 # a capture that only is to be closed is continued for every strategy (AC-04)
                 keep = keep and ("resumable" in cls.capabilities or ended is not None)
                 discard = job.recorder is not None and job.recorder.stop_mode == "discard"
@@ -987,8 +996,6 @@ async def _run(
                 else:
                     job_log.close()
                     package.discard()
-                if isinstance(exc, WriteFailed):
-                    raise MaruvanError(str(exc)) from exc
                 raise
             # FR-TOOL-05: tools the job ran, besides those the strategy reported itself
             for item in ctx.software:

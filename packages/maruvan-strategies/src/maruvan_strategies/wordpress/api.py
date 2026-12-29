@@ -590,7 +590,7 @@ class WordpressCapture:
             target = data / rel
             source = work / self.site.host / (wparc_path(url) or rel)
             if not target.is_file() and source.is_file() and not source.is_symlink():
-                os.replace(source, self.package.path(rel))
+                self.package.move_file(rel, source)
             if target.is_file():
                 saved += 1
                 size += target.stat().st_size
