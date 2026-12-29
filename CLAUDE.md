@@ -421,7 +421,10 @@ only (`Crawl._reread`, FR-CRW-14), and takes back what they left out of the scop
 every rule of the queue; targets of redirects, files of pages and the addresses of earlier
 captures (`site_absent.py`) stay as they are. Tests in
 `tests/test_www_host.py`. `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);
-those beyond go into the table `offsite` as `sitemap_limit`, never into a list; `parse_sitemap` raises
+those beyond go into the table `offsite` as `sitemap_limit`, never into a list. Only pages that `scope`,
+`include` and `exclude` keep count for `max_pages` (`_kept_pages`, `_judge_listed`); the first `OTHERS_LISTED` others go
+into `offsite`, the rest are counted in the mark `OTHERS`, which `Frontier.skipped` adds. `sitemaps_ended` is the
+limit that ended the reading, and `_sitemaps_due` says when a resumed capture reads them again. `parse_sitemap` raises
 `ValueError` for what is not a sitemap, and `sitemap_warnings` names those that were not read. Tests in
 `tests/test_sitemaps.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted

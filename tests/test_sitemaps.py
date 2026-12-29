@@ -1,23 +1,26 @@
 """The sitemaps of a large site (FR-CRW-21): all parts of an index are read, also packed ones,
-an index without an end is not, and what is left unread is named."""
+an index without an end is not, and what is left unread is named. In a crawl of one part of a
+site only the pages of that part count for ``max_pages``."""
 
 from __future__ import annotations
 
 import gzip
 import json
+import sqlite3
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies import htmlparse, web_site_http
 from maruvan_strategies.htmlparse import parse_sitemap
-from maruvan_strategies.web_site_http import HostLimiter
+from maruvan_strategies.web_site_http import Crawl, HostLimiter
 
 PARTS = 141  # the index of a real site had as many
 MAP = '<?xml version="1.0"?><{kind} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</{kind}>'
@@ -81,11 +84,27 @@ def in_parts(url: str, parts: int, suffix: str = ".xml") -> None:
     Site.answers = staticmethod(answers)
 
 
-def run(tmp_path: Path, url: str, options: str = "", **kwargs: Any) -> RunResult:
+def sections(url: str, *parts: tuple[str, int]) -> None:
+    """An index with a sitemap for each part: a folder and the number of its pages, which no
+    page has a link to."""
+
+    def answers(path: str) -> bytes | None:
+        if path == "/sitemap.xml":
+            return sitemap(*(f"{url}/s{n}.xml" for n in range(1, len(parts) + 1)), index=True)
+        if path.startswith("/s") and path.endswith(".xml"):
+            folder, count = parts[int(path[2:-4]) - 1]
+            return sitemap(*(f"{url}/{folder}/{n}" for n in range(1, count + 1)))
+        known = {f"/{folder}/" for folder, _ in parts}
+        return page(path) if any(path.startswith(folder) for folder in known) else None
+
+    Site.answers = staticmethod(answers)
+
+
+def run(tmp_path: Path, url: str, options: str = "", start: str = "/", **kwargs: Any) -> RunResult:
     path = tmp_path / "site.yaml"
     path.write_text(
         'maruvan: "1.0"\nkind: project\nname: large-site\ntitle: Site\n'
-        f"description: A site with many sitemaps.\ntarget:\n  url: {url}/\n"
+        f"description: A site with many sitemaps.\ntarget:\n  url: {url}{start}\n"
         "network:\n  per_host_rps: 1000\n"
         f"strategy:\n  id: web.site.http\n  options:\n    concurrency: 1\n{options}",
         encoding="utf-8",
@@ -100,6 +119,13 @@ def saved(result: RunResult) -> set[str]:
     lines = (result.capture_dir / "data/web/pages/pages.jsonl").read_text(encoding="utf-8")
     pages = [json.loads(line)["url"] for line in lines.splitlines()[1:]]
     return {page.rpartition("part-")[2] for page in pages if "only-in-" in page}
+
+
+def paths(result: RunResult) -> list[str]:
+    """The paths of the pages of the capture."""
+    assert result.capture_dir, result.message
+    lines = (result.capture_dir / "data/web/pages/pages.jsonl").read_text(encoding="utf-8")
+    return sorted(urlsplit(json.loads(line)["url"]).path for line in lines.splitlines()[1:])
 
 
 def coverage(result: RunResult) -> dict[str, Any]:
@@ -226,6 +252,218 @@ def test_fr_crw_21_dry_run(tmp_path: Path, url: str, monkeypatch: pytest.MonkeyP
     result = run(tmp_path, url, dry_run=True)
     assert result.plan and result.plan["estimate"]["pages"] is None
     assert any("sitemaps" in warning for warning in result.plan["warnings"])
+
+
+NEWS = "    include: ['/news/']\n    max_pages: 5\n"
+
+
+class Stop(BaseException):
+    """Ends a run in the middle, as a kill does."""
+
+
+def stop_at(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    """The run ends when the response of ``path`` is in the WARC file."""
+    follow = Crawl._follow
+
+    def stopping(self: Crawl, frontier: Any, item: Any, *args: Any) -> None:
+        if item.url.endswith(path):
+            raise Stop
+        follow(self, frontier, item, *args)
+
+    monkeypatch.setattr(Crawl, "_follow", stopping)
+
+
+def queue_of(tmp_path: Path) -> sqlite3.Connection:
+    [partial] = (tmp_path / "storage").glob("collections/*/projects/*/captures/*.partial")
+    return sqlite3.connect(partial / ".tmp/frontier.sqlite")
+
+
+@pytest.mark.parametrize(
+    ("options", "start"),
+    [
+        ("    include: ['/news/']\n", "/"),
+        ("    scope: prefix\n", "/news/"),
+        ("    exclude: ['/other/']\n", "/"),
+    ],
+)
+def test_fr_crw_21_only_kept_pages_count_for_the_limit(
+    tmp_path: Path, url: str, options: str, start: str
+) -> None:
+    """The pages of the section are only in the sitemap after one with more others than
+    ``max_pages``."""
+    sections(url, ("other", 6), ("news", 2))
+    result = run(tmp_path, url, options + "    max_pages: 5\n", start)
+    assert result.exit_code == 0, result.message
+    assert set(paths(result)) >= {"/news/1", "/news/2"}
+    assert coverage(result)["complete"] and warnings(result) == []
+    assert not [path for path in Site.hits if path.startswith("/other/")]
+
+    result = run(tmp_path, url, options + "    max_pages: 5\n", start, dry_run=True)
+    assert result.plan and result.plan["estimate"]["pages"] == 2
+    assert result.plan["warnings"] == []
+
+
+def test_fr_crw_21_limit_in_a_crawl_of_the_whole_site(tmp_path: Path, url: str) -> None:
+    """Without rules every page counts: the reading ends at the limit, and the log says so."""
+    sections(url, ("other", 6), ("news", 2), ("last", 1))
+    result = run(tmp_path, url, "    max_pages: 5\n")
+    assert result.exit_code == 3 and coverage(result)["stopped_by"] == "max_pages"
+    assert paths(result) == ["/", *(f"/other/{n}" for n in range(1, 5))]
+    assert coverage(result)["queued_left"] == 1 and coverage(result)["skipped"] == []
+    assert Site.hits["/s1.xml"] == 1 and not Site.hits["/s2.xml"]
+    [warning] = warnings(result)
+    assert warning.startswith("max_pages was reached") and "3 of them" in warning
+
+    result = run(tmp_path, url, "    max_pages: 5\n", dry_run=True)
+    assert result.plan and result.plan["estimate"]["pages"] == 5
+    [warning] = result.plan["warnings"]
+    assert "max_pages (5)" in warning and warning.endswith("to the end: 3")
+
+
+def test_fr_crw_21_limit_that_all_sitemaps_fit_in(tmp_path: Path, url: str) -> None:
+    """Nothing is unread: there is nothing to tell."""
+    sections(url, ("news", 3), ("other", 4), ("news", 1))
+    result = run(tmp_path, url, "    include: ['/news/']\n    max_pages: 4\n", dry_run=True)
+    assert result.plan and result.plan["estimate"]["pages"] == 4
+    assert result.plan["warnings"] == []
+
+
+def test_fr_crw_21_limit_with_all_pages_saved(tmp_path: Path, url: str) -> None:
+    """The sitemaps name a page many times: the capture ends before ``max_pages``, and only the
+    warning says that a sitemap was not read."""
+
+    def answers(path: str) -> bytes | None:
+        if path == "/sitemap.xml":
+            return sitemap(f"{url}/s1.xml", f"{url}/s2.xml", index=True)
+        if path == "/s1.xml":
+            return sitemap(*[f"{url}/news/1"] * 5)
+        if path == "/s2.xml":
+            return sitemap(f"{url}/news/2")
+        return page(path) if path.startswith("/news/") else None
+
+    Site.answers = staticmethod(answers)
+    result = run(tmp_path, url, NEWS)
+    assert result.exit_code == 0 and paths(result) == ["/", "/news/1"]
+    [warning] = warnings(result)
+    assert "max_pages" in warning and "1 of them is not read" in warning
+
+
+@pytest.mark.parametrize("option", ["max_bytes: 1500", "max_duration: 0s"])
+def test_fr_crw_21_limits_of_the_capture_are_told(tmp_path: Path, url: str, option: str) -> None:
+    sections(url, *[("other", 6)] * 20, ("news", 2))
+    result = run(tmp_path, url, f"    include: ['/news/']\n    {option}\n")
+    name = option.partition(":")[0]
+    assert result.exit_code == 3 and coverage(result)["stopped_by"] == name
+    assert not Site.hits["/s21.xml"]
+    [warning] = warnings(result)
+    assert warning.startswith(f"{name} was reached while the sitemaps were read")
+
+
+def test_fr_crw_21_addresses_left_out_are_counted_and_the_first_are_listed(
+    tmp_path: Path, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(web_site_http, "OTHERS_LISTED", 4)
+    sections(url, ("other", 6), ("old/news", 7), ("news", 3))
+    options = "    scope: prefix\n    exclude: ['/old/', '/news/3$']\n    max_pages: 5\n"
+    result = run(tmp_path, url, options, "/news/")
+    assert result.exit_code == 0 and paths(result) == ["/news/", "/news/1", "/news/2"]
+    assert coverage(result)["skipped"] == [
+        {"reason": "exclude", "count": 8},
+        {"reason": "out_of_scope", "count": 6},
+    ]
+    assert left_out(result) == {
+        f"{url}/other/{n}": ("sitemap", "out_of_scope") for n in range(1, 5)
+    }
+
+
+def test_fr_crw_21_dry_run_without_a_kept_page(tmp_path: Path, url: str) -> None:
+    sections(url, ("other", 6))
+    result = run(tmp_path, url, NEWS, dry_run=True)
+    assert result.plan and result.plan["estimate"]["pages"] is None
+    [warning] = result.plan["warnings"]
+    assert "6 addresses" in warning and "include" in warning
+
+
+def test_fr_crw_21_continued_capture_of_a_section(tmp_path: Path, url: str) -> None:
+    """The saved sitemaps are read by the same rules: the pages of the section are taken."""
+    sections(url, ("other", 9), ("news", 5))
+    first = run(tmp_path, url, "    include: ['/news/']\n    max_pages: 3\n")
+    assert first.exit_code == 3 and paths(first) == ["/", "/news/1", "/news/2"]
+
+    options = "    include: ['/news/']\n    max_pages: 8\n    continue_partial: true\n"
+    result = run(tmp_path, url, options)
+    assert result.exit_code == 0, result.message
+    assert paths(result) == ["/", *(f"/news/{n}" for n in range(1, 6))]
+    assert {n for path, n in Site.hits.items() if path.startswith("/news/")} == {1}
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_fr_crw_21_resumed_capture_of_a_section(
+    tmp_path: Path, url: str, monkeypatch: pytest.MonkeyPatch, earlier: bool
+) -> None:
+    """A capture that a version before 0.6 started may have stopped at the wrong sitemap: it
+    reads them again. One of this version does not."""
+    sections(url, ("other", 6), ("news", 3))
+    with monkeypatch.context() as patch:
+        stop_at(patch, "/news/1")
+        with pytest.raises(Stop):
+            run(tmp_path, url, NEWS)
+    with queue_of(tmp_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM offsite").fetchone() == (0,)
+        if earlier:  # it never came to the sitemap of the section
+            db.execute("DELETE FROM meta WHERE key = ?", (web_site_http.OTHERS,))
+            db.execute("DELETE FROM urls WHERE url LIKE '%/news/%'")
+    db.close()
+    result = run(tmp_path, url, NEWS)
+    assert result.exit_code == 0, result.message
+    assert paths(result) == ["/", "/news/1", "/news/2", "/news/3"]
+    assert Site.hits["/s2.xml"] == (2 if earlier else 1)
+
+
+def test_fr_crw_21_interrupted_reading_counts_once(
+    tmp_path: Path, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run killed while it reads the sitemaps begins to read them again."""
+    monkeypatch.setattr(web_site_http, "OTHERS_LISTED", 2)
+    sections(url, ("other", 6), ("old", 4), ("news", 2))
+    fetch = Crawl._fetch_sitemap
+
+    async def stopping(self: Crawl, address: str, seen: set[str]) -> bytes | None:
+        if address.endswith("/s3.xml"):
+            raise Stop
+        return await fetch(self, address, seen)
+
+    options = "    scope: prefix\n    max_pages: 5\n"
+    with monkeypatch.context() as patch:
+        patch.setattr(Crawl, "_fetch_sitemap", stopping)
+        with pytest.raises(Stop):
+            run(tmp_path, url, options, "/news/")
+    result = run(tmp_path, url, options, "/news/")
+    assert result.exit_code == 0 and paths(result) == ["/news/", "/news/1", "/news/2"]
+    assert coverage(result)["skipped"] == [{"reason": "out_of_scope", "count": 10}]
+    assert len(left_out(result)) == 2
+
+
+def test_fr_crw_21_new_link_rules_judge_the_counted_addresses_too(
+    tmp_path: Path, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rules of a later version may keep an address that is only counted: a resumed capture
+    reads the sitemaps again."""
+    monkeypatch.setattr(web_site_http, "OTHERS_LISTED", 1)
+    sections(url, ("other", 3), ("news", 2))
+    options = "    scope: prefix\n"
+    with monkeypatch.context() as patch:
+        patch.setattr(web_site_http, "LINK_RULES", web_site_http.LINK_RULES - 1)
+        in_area = Crawl.in_area
+        patch.setattr(
+            Crawl, "in_area", lambda self, u: in_area(self, u) and not u.endswith("/news/2")
+        )
+        stop_at(patch, "/news/1")
+        with pytest.raises(Stop):
+            run(tmp_path, url, options, "/news/")
+    result = run(tmp_path, url, options, "/news/")
+    assert result.exit_code == 0 and paths(result) == ["/news/", "/news/1", "/news/2"]
+    assert coverage(result)["skipped"] == [{"reason": "out_of_scope", "count": 3}]
 
 
 def test_packed_sitemap(monkeypatch: pytest.MonkeyPatch) -> None:

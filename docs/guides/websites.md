@@ -59,7 +59,8 @@ maruvan run project.yaml
 `--dry-run` downloads no pages. It reads `robots.txt` and sitemaps and prints the plan as
 JSON: the crawl rules after expansion (scope, hosts, ignore sets, limits) and warnings such
 as a long `Crawl-delay`. It reads sitemaps for a minute at most, at the rate of the project, and
-warns when that was not enough to count all pages (since 0.5).
+warns when that was not enough to count all pages (since 0.5). `estimate.pages` counts only the pages
+that `scope`, `include` and `exclude` keep, up to `max_pages` (since 0.6).
 
 ### A project file
 
@@ -124,6 +125,19 @@ have many parts: a capture reads up to 1000 sitemaps (10 before 0.5). When a sit
 warns with their number, and `logs/skipped.tsv` of the web copy lists them with the reason
 `sitemap_limit`. To save the pages that only they name, put the addresses into `seeds_file`. Another
 warning names the sitemaps that could not be read.
+
+When a project keeps only a part of a site, only the pages that `scope`, `include` and `exclude` keep
+count for `max_pages` (since 0.6). The crawl reads on until it has them all, so the first run may spend
+some minutes on the sitemaps of a large site. Before 0.6 every address counted, and the pages of a
+section that a later sitemap names were lost without a warning. An address that another rule leaves
+out, such as `robots.txt` or `ignore_sets`, still counts. When `max_pages`, `max_bytes` or
+`max_duration` ends the reading before the last sitemap, a warning names the limit and the number of
+sitemaps left.
+
+The sitemaps of a large site may name millions of pages outside the project. `logs/skipped.tsv` lists
+the first 1000 of them, with the reason `out_of_scope` or `exclude`; the others are only counted, in
+`coverage.skipped` of the manifest, each time a sitemap names them. As with links, an address that
+`include` does not match is not listed; the log of the run has the number of all addresses left out.
 
 `external_links: depth1` also saves the pages of other sites that the crawled pages link
 to, one hop away. Requisites from other hosts (CDN images, fonts) are saved by default

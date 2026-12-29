@@ -8,6 +8,23 @@ with one version.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A crawl of one part of a site takes its pages from all sitemaps** (`web.site.http`, FR-CRW-21). Every
+  address of the sitemaps counted for `max_pages`, also those that `scope`, `include` and `exclude` leave
+  out. When a large site named more than `max_pages` other pages first, the pages of the section that only
+  a later sitemap names were missing from a capture that looked complete. Only the pages that the
+  project keeps count now, in the capture and in `estimate.pages` of a dry run. Make a new capture of such
+  a project; an interrupted capture reads the sitemaps again when it is resumed.
+- A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
+  many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
+
+### Changed
+
+- `logs/skipped.tsv` lists the first 1000 addresses of the sitemaps that `scope` and `exclude` leave out. The
+  others are only counted in `coverage.skipped`, so a small section of a site with millions of pages does not
+  swell the capture (`web.site.http`, FR-CRW-21).
+
 ## [0.5.0] - 2026-12-29
 
 Projects that run by themselves and tell what changed at the source, captures of only what changed,

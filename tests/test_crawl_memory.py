@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import tracemalloc
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,13 @@ from maruvan_core.web import WebIndex, index_entry
 from maruvan_core.webchain import earlier_line, whole_index
 from maruvan_strategies import site_absent as absent
 from maruvan_strategies import site_unchanged
-from maruvan_strategies.web_site_http import Crawl, Frontier, WebSiteHttpOptions
+from maruvan_strategies.web_site_http import (
+    OTHERS,
+    OTHERS_LISTED,
+    Crawl,
+    Frontier,
+    WebSiteHttpOptions,
+)
 
 SITE = "http://site.test"
 TEXT = "Text of a page that goes into its entity. " * 250  # 10 KB
@@ -135,6 +142,29 @@ def test_nfr_perf_06_the_queue_is_on_the_disk(tmp_path: Path) -> None:
     enqueue(0, 100)  # what is made once: compiled patterns, statements of SQLite
     assert peak_of(lambda: enqueue(100, 10_000)) < MB
     assert frontier.queued() == 10_000
+    frontier.close()
+
+
+def test_nfr_perf_06_the_other_pages_of_the_sitemaps_are_only_counted(tmp_path: Path) -> None:
+    """FR-CRW-21: a project keeps one section of a site whose sitemaps name many more pages."""
+    crawl, path = offline(tmp_path, scope="prefix", exclude=["/old/"], max_pages=5)
+    frontier = crawl.frontier = Frontier(path)
+    crawl.prefixes = {("site.test", "/news/")}
+    others: Counter[str] = Counter()
+
+    def read(first: int, last: int) -> None:
+        for part in range(first, last):
+            pages = [f"{SITE}/{'old' if n % 2 else 'other'}/{part}/{n}" for n in range(500)]
+            assert crawl._kept_pages([*pages, f"{SITE}/news/{part}"], 5, others) == (
+                [f"{SITE}/news/{part}"],
+                True,
+            )
+
+    read(0, 2)  # what is made once, and all addresses that the log lists
+    assert peak_of(lambda: read(2, 60)) < MB
+    frontier.set_meta(OTHERS, others)
+    assert frontier.skipped() == {"exclude": 15_000, "out_of_scope": 15_000}
+    assert sum(1 for _ in frontier.skipped_log()) == OTHERS_LISTED == 1000
     frontier.close()
 
 
