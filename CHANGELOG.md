@@ -127,8 +127,11 @@ them here.
   several start URLs a page of the first one may link to a host that only the redirect of another one
   brings into the scope. Such a link was found before the redirect and left out as `out_of_scope`; when no
   other page had it, the page was missing, and the capture looked complete. Now these links are queued
-  after the other pages, under all rules of the project. Make a new capture of such a site; an interrupted
-  one takes the links back when it is resumed.
+  after the other pages, under all rules of the project. So are the pages at that host that only scripts
+  name, the files there that `external_requisites: false` left out, and the links of pages there that were
+  read before the redirect, as the target of another redirect, in a frame or with `external_links: depth1`.
+  `web.site.browser` does the same. Make a new capture of such a site; an interrupted one takes the links
+  back when it is resumed.
 - `telegram.channel.mtproto` with `max_messages` lost media and comments when it was interrupted and new messages
   came before it was resumed (FR-JOB-06). The messages that the capture has get what they miss now, also when
   the history does not show them again. A file whose message was deleted in between is reported as failed, and

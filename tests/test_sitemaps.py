@@ -38,7 +38,13 @@ class Site(BaseHTTPRequestHandler):
         self.hits[self.path] += 1
         body = page("home") if self.path == "/" else type(self).answers(self.path)
         self.send_response(404 if body is None else 200)
-        kinds = {".xml": "application/xml", ".gz": "application/x-gzip", ".txt": "text/plain"}
+        kinds = {
+            ".xml": "application/xml",
+            ".gz": "application/x-gzip",
+            ".txt": "text/plain",
+            ".js": "text/javascript",
+            ".png": "image/png",
+        }
         self.send_header("Content-Type", kinds.get(Path(self.path).suffix, "text/html"))
         self.send_header("Content-Length", str(len(body or b"")))
         self.end_headers()
@@ -104,6 +110,7 @@ def sections(url: str, *parts: tuple[str, int]) -> None:
 
 def run(tmp_path: Path, url: str, options: str = "", start: str = "/", **kwargs: Any) -> RunResult:
     path = tmp_path / "site.yaml"
+    path.parent.mkdir(exist_ok=True)
     path.write_text(
         'maruvan: "1.0"\nkind: project\nname: large-site\ntitle: Site\n'
         f"description: A site with many sitemaps.\ntarget:\n  url: {url}{start}\n"
@@ -975,6 +982,289 @@ def test_fr_crw_01_continued_capture_does_not_ask_for_linked_pages_again(
     assert pages_asked() == ALL_THREE and Old.hits["/docs/"] == 1
     assert coverage(result)["complete"] and coverage(result)["skipped"] == []
     assert result.manifest and result.manifest["stats"]["pages"] == 6
+
+
+def busy_start(url: str, old: str, there: str) -> None:
+    """The second start URL answers at the second try only, after the links of the first page.
+    ``/go`` of its host leads to a page at the new host."""
+    leads = {"/docs/": f"{there}/docs/", "/go": f"{there}/docs/early", "/pic": f"{there}/moved.png"}
+    Old.leads, Old.busy = staticmethod(leads.get), 1
+
+
+def written_down(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The links that a capture still holds at its end."""
+    kept: list[str] = []
+    close = Frontier.close
+
+    def closing(self: Frontier) -> None:
+        kept.extend(row[0] for row in self.db.execute("SELECT url FROM held ORDER BY id"))
+        close(self)
+
+    monkeypatch.setattr(Frontier, "close", closing)
+    return kept
+
+
+BY_SCRIPT = {
+    "handler": "<button onclick=\"window.open('{link}')\">open</button>",
+    "inline": "<script>const next = '{link}';</script>",
+    "file": "<script src='/app.js'></script>",
+}
+
+
+@pytest.mark.parametrize("place", sorted(BY_SCRIPT))
+@pytest.mark.parametrize("scope", ["host", "prefix", "domain"])
+def test_fr_crw_01_script_names_a_page_at_the_host_of_a_later_start_url(
+    tmp_path: Path, url: str, old: str, there: str, scope: str, place: str
+) -> None:
+    """What scripts name outside the scope is often no page: it is not in the coverage."""
+    named = [f"{there}/docs/by-script", f"{there}/news", "http://a.test/share"]
+    start = "".join(BY_SCRIPT[place].format(link=link) for link in named)
+    files = {
+        "/docs/": page("docs"),
+        "/docs/by-script": links("by-script", "/docs/deeper"),
+        "/docs/deeper": page("deeper"),
+        "/news": page("news"),
+    }
+    script = "".join(f"open('{link}');" for link in named)
+    answer({"/start/": page("start") + start.encode(), "/app.js": script.encode(), **files})
+    result = run(tmp_path, f"{url}/start", later(old, f"    scope: {scope}\n"))
+    assert result.exit_code == 0, result.message
+    if scope == "prefix":
+        del files["/news"]
+    wanted = ["/start/", *files, *(["/app.js"] if place == "file" else [])]
+    assert pages_asked() == dict.fromkeys(wanted, 1)
+    assert coverage(result)["complete"] and coverage(result)["skipped"] == []
+
+
+@pytest.mark.parametrize("scope", ["host", "prefix", "domain"])
+def test_fr_crw_01_files_at_the_host_of_a_later_start_url(
+    tmp_path: Path, url: str, old: str, there: str, scope: str
+) -> None:
+    """With ``external_requisites: false`` they are left out until the host is of the site. One
+    is linked too, outside the prefix, one is named by a script before a page has it, and one
+    comes by a redirect at the last allowed hop."""
+    busy_start(url, old, there)
+    Old.busy = 2  # the file of its host comes first in the queue
+
+    def images(*links: str) -> bytes:
+        return "".join(f"<img src='{link}'>" for link in links).encode()
+
+    start = links("start", f"{there}/both.png", f"{url}/start/more")
+    start += images(f"{there}/pic.png", f"{there}/both.png", f"{old}/pic", "http://a.test/b.png")
+    start += f"<script>open('{there}/named.png')</script>".encode()
+    pictures = {f"/{name}.png": b"png" for name in ("pic", "both", "named", "moved")}
+    more = page("more") + images(f"{there}/named.png")
+    answer({"/start/": start, "/start/more": more, "/docs/": page("docs"), **pictures})
+    options = f"    scope: {scope}\n    external_requisites: false\n    requisites_depth: 1\n"
+    result = run(tmp_path, f"{url}/start", later(old, options))
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == dict.fromkeys(["/start/", "/start/more", "/docs/", *pictures], 1)
+    assert left_out(result) == {
+        "http://a.test/b.png": (f"{url}/start/", "external_requisites"),
+    }
+
+
+EARLY = {
+    "redirect": ("<a href='{old}/go'>go</a>", ""),
+    "frame": ("<iframe src='{there}/docs/early'></iframe>", ""),
+    "external": ("<a href='{there}/docs/early'>early</a>", "    external_links: depth1\n"),
+}
+
+
+@pytest.mark.parametrize("way", sorted(EARLY))
+def test_fr_crw_01_page_that_was_read_before_its_host_belonged_to_the_site(
+    tmp_path: Path, url: str, old: str, there: str, way: str
+) -> None:
+    """The links of a page outside the scope are not followed, until it is inside."""
+    busy_start(url, old, there)
+    html, options = EARLY[way]
+    far = there.replace("new.test", "hop.test") + "/far"
+    early = links("early", "/docs/deep", far) + (
+        b"<button onclick=\"window.open('/docs/by-script.html')\">open</button>"
+        b"<button onclick=\"window.open('http://a.test/share')\">share</button>"
+    )
+    answer(
+        {
+            "/start/": page("start") + html.format(old=old, there=there).encode(),
+            "/docs/": page("docs"),
+            "/docs/early": early,
+            "/docs/deep": page("deep"),
+            "/docs/by-script.html": page("by-script"),
+            "/far": links("far", "/farther"),
+        }
+    )
+    result = run(tmp_path, f"{url}/start", later(old, options))
+    assert result.exit_code == 0, result.message
+    names = ["/start/", "/docs/", "/docs/early", "/docs/deep", "/docs/by-script.html"]
+    outside = [far] if way == "external" else []
+    assert pages_asked() == dict.fromkeys([*names, *(["/far"] if outside else [])], 1)
+    if not outside:
+        assert left_out(result) == {far: (f"{there}/docs/early", "out_of_scope")}
+    assert result.capture_dir
+    lines = (result.capture_dir / "data/web/pages/pages.jsonl").read_text(encoding="utf-8")
+    rows = map(json.loads, lines.splitlines())
+    assert [row["url"] for row in rows if row.get("external")] == outside
+
+
+def test_fr_crw_01_links_of_a_page_that_stays_outside_are_not_followed(
+    tmp_path: Path, url: str, old: str, there: str
+) -> None:
+    """Also when they lead to the host that has become a part of the site."""
+    hop = there.replace("new.test", "hop.test")
+    busy_start(url, old, there)
+    foreign = links("foreign", f"{there}/theirs") + (
+        f"<button onclick=\"window.open('{there}/theirs-too')\">open</button>".encode()
+    )
+    answer(
+        {
+            "/start/": page("start") + f"<iframe src='{hop}/foreign'></iframe>".encode(),
+            "/foreign": foreign,
+            **{path: page(path[1:]) for path in ("/docs/", "/theirs", "/theirs-too")},
+        }
+    )
+    result = run(tmp_path, f"{url}/start", later(old))
+    assert result.exit_code == 0, result.message
+    # code in a frame is read wherever the frame is, as before
+    assert pages_asked() == dict.fromkeys(["/start/", "/docs/", "/foreign", "/theirs-too"], 1)
+    assert coverage(result)["skipped"] == []
+
+
+def all_kinds(url: str, old: str, there: str, *, www: str = "") -> str:
+    """A site with every kind of link that only the redirect of the second start URL brings into
+    the scope; gives the options of the project."""
+    busy_start(url, old, there)
+    named = there.replace("new.test", f"{www}new.test")
+    script = f"<button onclick=\"window.open('{named}/by-script')\">open</button>"
+    start = links("start", f"{old}/go") + f"{script}<img src='{there}/pic.png'>".encode()
+    answer(
+        {
+            "/start/": start,
+            "/docs/": page("docs"),
+            "/docs/early": links("early", "/deep"),
+            "/deep": links("deep", "/deeper"),
+            "/deeper": page("deeper"),
+            "/by-script": links("by-script", "/by-script/next"),
+            "/by-script/next": page("next"),
+            "/pic.png": b"png",
+        }
+    )
+    return later(old, "    external_requisites: false\n")
+
+
+KINDS = ("/start/", "/docs/", "/docs/early", "/deep", "/deeper", "/by-script", "/by-script/next")
+ALL_KINDS = dict.fromkeys([*KINDS, "/pic.png"], 1)
+
+
+@pytest.mark.parametrize("place", [*KINDS[1:], "/pic.png", None])
+def test_fr_crw_01_interrupted_with_links_that_are_held(
+    tmp_path: Path,
+    url: str,
+    old: str,
+    there: str,
+    monkeypatch: pytest.MonkeyPatch,
+    place: str | None,
+) -> None:
+    """``None``: while they are taken back."""
+    options = all_kinds(url, old, there)
+    with monkeypatch.context() as patch:
+        if place is not None:
+            stop_at(patch, there + place)
+        else:
+            release = Frontier.release
+
+            def stopping(self: Frontier, link: Any) -> None:
+                release(self, link)
+                if link.url == f"{there}/by-script":
+                    raise Stop
+
+            patch.setattr(Frontier, "release", stopping)
+        with pytest.raises(Stop):
+            run(tmp_path, f"{url}/start", options)
+    result = run(tmp_path, f"{url}/start", options)
+    assert result.exit_code == 0, result.message
+    # the answer that came last was lost with the first run
+    assert pages_asked() == ALL_KINDS | ({place: 2} if place else {})
+    assert coverage(result)["complete"] and coverage(result)["skipped"] == []
+
+
+@pytest.mark.parametrize("place", ["/docs/early", "/docs/"])
+def test_fr_crw_01_links_that_an_earlier_version_did_not_write_down(
+    tmp_path: Path, url: str, old: str, there: str, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    """All released versions have other link rules, so the saved pages are read again: before the
+    redirect, or after it."""
+    options = all_kinds(url, old, there)
+    with monkeypatch.context() as patch:
+        patch.setattr(Frontier, "hold", lambda *args, **more: None)
+        stop_at(patch, there + place)
+        with pytest.raises(Stop):
+            run(tmp_path, f"{url}/start", options)
+    with queue_of(tmp_path) as db:
+        db.execute("DROP TABLE held")
+        db.execute("DROP INDEX seeds_awaited")
+        db.execute("ALTER TABLE seeds DROP COLUMN opened")
+        db.execute("ALTER TABLE seeds DROP COLUMN target")
+        db.execute("DELETE FROM meta WHERE key = ?", (GROWN,))
+        db.execute("UPDATE meta SET value = json_set(value, '$.rules', 3) WHERE key = 'links'")
+    result = run(tmp_path, f"{url}/start", options)
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == ALL_KINDS | {place: 2}
+    assert coverage(result)["complete"] and coverage(result)["skipped"] == []
+
+
+@pytest.mark.parametrize("www", ["", "www."], ids=["as-linked", "www"])
+@pytest.mark.parametrize("limit", [3, 5, 6, 7, 8])
+def test_fr_crw_01_continued_capture_does_not_ask_for_held_links_again(
+    tmp_path: Path, url: str, old: str, there: str, limit: int, www: str
+) -> None:
+    options = all_kinds(url, old, there, www=www)
+    first = run(tmp_path, f"{url}/start", f"{options}    max_pages: {limit}\n")
+    assert first.exit_code == 3, first.message
+    assert coverage(first)["queued_left"] > 0
+
+    result = run(tmp_path, f"{url}/start", f"{options}    continue_partial: true\n")
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == ALL_KINDS
+    assert coverage(result)["complete"] and coverage(result)["skipped"] == []
+    assert result.manifest and result.manifest["stats"]["pages"] == 9  # with two redirects
+
+
+def test_fr_crw_01_links_are_held_only_while_the_scope_may_grow(
+    tmp_path: Path, url: str, there: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The usual captures write nothing down: one start URL, and several that all open."""
+    kept = written_down(monkeypatch)
+    names = "".join(f"open('http://a.test/{n}');" for n in range(5))
+    body = f"<script>{names}</script><img src='http://a.test/pic.png'>".encode()
+    more = links("more", f"{there}/outside") + body
+    answer({"/start/": links("start", "/more") + body, "/more": more, "/two": page("two") + body})
+    options = "    external_requisites: false\n    external_links: depth1\n"
+    assert run(tmp_path / "one", f"{url}/start", options).exit_code == 0
+    assert kept == []
+    assert run(tmp_path / "two", f"{url}/start", f"{options}    seeds: ['{url}/two']\n").capture_dir
+    # what the first page has: the second start URL was still to come
+    assert len(kept) == 6 and all(link.startswith("http://a.test/") for link in kept)
+
+
+def test_fr_crw_01_held_links_that_stay_outside_are_not_in_the_coverage(
+    tmp_path: Path, url: str, old: str, there: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when there are more of them than one part of the table."""
+    kept = written_down(monkeypatch)
+    junk = [f"http://a.test/{n}" for n in range(1200)]
+    script = "".join(f"open('{link}');" for link in [*junk, f"{there}/last"])
+    answer(
+        {
+            "/start/": page("start") + f"<script>{script}</script>".encode(),
+            "/docs/": page("docs"),
+            "/last": page("last"),
+        }
+    )
+    result = run(tmp_path, f"{url}/start", later(old))
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == {"/start/": 1, "/docs/": 1, "/last": 1}
+    assert coverage(result)["skipped"] == [] and left_out(result) == {}
+    assert kept == junk
 
 
 def test_packed_sitemap(monkeypatch: pytest.MonkeyPatch) -> None:
