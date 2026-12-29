@@ -30,6 +30,10 @@ with one version.
   (FR-PRJ-06). The title of a draft is now cut at a word.
 - The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,
   `exclude`). Before, one section of a site was estimated as all of it.
+- The rules that find links have the number 4 (`web.site.http`, FR-CRW-14), as they should have had in 0.5.0. A
+  crawl that a development version between 0.4.1 and 0.5.0 began and that was interrupted could miss links.
+  An interrupted capture of 0.5.0 misses nothing, but when it is resumed, its saved pages are read once
+  more. Nothing is downloaded again for that.
 
 ## [0.5.0] - 2026-12-29
 
