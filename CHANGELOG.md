@@ -17,6 +17,9 @@ with one version.
 
 ### Fixed
 
+- **Captures work on Windows** (NFR-REL-01). Every run there failed at its start with `OSError: [Errno 9]
+  Bad file descriptor`, before the first request: Windows flushes only a file that is open for writing to the
+  disk, and Maruvan opened it for reading.
 - **Rules with wildcards in `robots.txt` are followed** (FR-NET-06, ADR-0006). `web.site.http`,
   `web.page.browser` and `telegram.channel.preview` took `*` and `$` for letters of a path, so
   `Disallow: /*/tree/` closed nothing. Now the rules are read as RFC 9309 says: the longest rule that
