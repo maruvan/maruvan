@@ -48,6 +48,17 @@ with one version.
 - **Captures work on Windows** (NFR-REL-01). Every run there failed at its start with `OSError: [Errno 9]
   Bad file descriptor`, before the first request: Windows flushes only a file that is open for writing to the
   disk, and Maruvan opened it for reading.
+- **A capture that cannot write its files fails** (NFR-REL-01). `web.site.http` and `web.site.browser` took
+  a WARC file that could not be written for a page that they cannot read. They went on, and the capture was
+  `complete` with exit code 0: empty on Windows when the path of the file had more than 259
+  characters, and without a part of the pages when a disk got full. `storage.ftp` blamed the network, and the
+  other strategies stopped with `unexpected error`. Now every strategy that writes WARC stops with exit code 1 and
+  `cannot write …`, which names the file and the reason. When the file cannot be made at all, that is before the first request. After
+  a disk that got full the partial capture is kept, and the same command continues it without losing a page.
+  Look at the captures that were made on a full disk or with a long path on Windows: a `complete` one with
+  `errors` in `stats` may miss pages. Make a new one.
+- On Windows the message about a path that is too long says how long it is and what helps: a storage with a
+  shorter path, or [long paths turned on](docs/reference/storage-and-environment.md#long-paths-on-windows).
 - **A page such as `/#/about` is saved as itself** (FR-DET-01, ADR-0056). `maruvan project new
   'https://example.org/#/about' --scope page` saved the home page without a word, because the part of the
   address after the `#` was dropped, in `web.page.browser` too. Now such a link is found as a page of the site,

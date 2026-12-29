@@ -51,6 +51,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `storage.py` | Storage layout (collections, projects, captures), project registration and the per-project lock |
 | `package.py` | `PackageWriter`: the BagIt package, written into `.partial` and finalized with an atomic rename |
 | `warc.py` | `WarcRecorder` (WARC 1.1, rotation, revisit records), secret masking of headers and URLs, `repair_warc` |
+| `writing.py` | `WriteFailed`: a file of the capture cannot be written. The recorder and the session remember the first failure, and the runner ends the run with it, whatever the strategy made of it |
 | `web.py` | WACZ layout inside `data/web/`: SURT, CDXJ index, `pages.jsonl`, `datapackage.json` |
 | `http.py` | `HttpSession` over httpx: retries, `Retry-After`, redirects, size limits, proxy, client certificates, cookies, host overrides, recording of every exchange to WARC |
 | `context.py` | `JobContext`, the object a strategy receives |

@@ -14,6 +14,7 @@ from .pacing import HostPacer
 from .package import PackageWriter, sha256_file
 from .previous import Previous
 from .warc import MASKED_HEADERS, WarcRecorder, repair_warc
+from .writing import WriteFailed
 
 
 @dataclass
@@ -58,8 +59,17 @@ class JobContext:
         FR-NET-15)."""
         await self.pacer.wait(target, interval)
 
+    @property
+    def write_failure(self) -> WriteFailed | None:
+        """Why the capture could not write a file: the run fails with it, also when the strategy
+        took it for an error of one page and went on."""
+        recorder = self.recorder.writes.failure if self.recorder is not None else None
+        return recorder or self.http.writes.failure
+
     def start_warc(self, subdir: str, prefix: str = "maruvan") -> WarcRecorder:
-        """Open the WARC recorder in ``data/<subdir>/`` and attach it to the HTTP session."""
+        """Open the WARC recorder in ``data/<subdir>/`` and attach it to the HTTP session.
+
+        Raises :class:`~.writing.WriteFailed` when no file can be written there."""
         if self.recorder is None:
             package = self.require_package()
             directory = package.path(f"{subdir}/.keep").parent
@@ -79,6 +89,7 @@ class JobContext:
                 on_close=self._segment_closed,
             )
             self.http.recorder = self.recorder
+            self.recorder.try_out()
         return self.recorder
 
     def _segment_closed(self, path: Path) -> None:

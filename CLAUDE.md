@@ -379,6 +379,12 @@ Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, inte
 Free disk space (`diskspace.py`, FR-JOB-09): `DiskGuard` pauses a capture below a reserve of
 max(5 GB, 5%) (`MARUVAN_MIN_FREE_SPACE`, `0` in tests); `HttpSession`, tools and
 `ctx.disk_guard` wait on it, and the dry run warns when the estimate does not fit.
+A file that cannot be written (`writing.py`, NFR-REL-01): `Writes` of the recorder and of `HttpSession`
+turns the first `OSError` into a `WriteFailed`, which is neither a `MaruvanError` nor an `OSError`, and
+refuses every write after it. `start_warc` tries the file out before the first request, because
+only the system knows how long a path may be. `_while_there` of the runner looks at `ctx.write_failure`
+while a strategy runs and when it ends, so none can hide it; one with an `except Exception` lets it
+pass (`Crawl.fatal`), or a resumed capture misses the page. Tests in `tests/test_write_failure.py`.
 Progress (`events.ProgressKeeper`, FR-STR-17): the runner repeats the last progress of a
 strategy every 2 s while it is quiet (`data.repeat`), not during a `wait` or `waiting`.
 Limits (`limits.py`, FR-JOB-16): the runner maps `limits` onto the strategy's own options
