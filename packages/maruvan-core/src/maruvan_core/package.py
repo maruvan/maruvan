@@ -382,9 +382,17 @@ def delete_tree(path: Path) -> None:
 
 
 def fsync_file(path: Path) -> None:
-    """Flush a file to the disk."""
-    with path.open("rb") as handle:
-        os.fsync(handle.fileno())
+    """Flush a file to the disk.
+
+    Windows does that only for a file open for writing, which a read-only one cannot be. Such a
+    file is a hard link to one of a finished capture (FR-STO-07), which was flushed with it."""
+    windows = os.name == "nt"
+    try:
+        with path.open("r+b" if windows else "rb") as handle:
+            os.fsync(handle.fileno())
+    except PermissionError:
+        if not windows or path.stat().st_mode & stat.S_IWRITE:
+            raise
 
 
 def fsync_dir(path: Path) -> None:

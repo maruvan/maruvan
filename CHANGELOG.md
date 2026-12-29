@@ -8,7 +8,17 @@ with one version.
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-28
+## [0.5.1] - 2026-12-29
+
+A fix for Windows, where no capture worked. On Linux and macOS nothing changes.
+
+### Fixed
+
+- **Captures work on Windows** (NFR-REL-01). Every run there failed at its start with `OSError: [Errno 9]
+  Bad file descriptor`, before the first request: Windows flushes only a file that is open for writing to the
+  disk, and Maruvan opened it for reading.
+
+## [0.5.0] - 2026-12-29
 
 Projects that run by themselves and tell what changed at the source, captures of only what changed,
 and the settings of a project in the interface. **When a project file has a section `schedule`, read
@@ -909,7 +919,8 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/maruvan/maruvan/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/maruvan/maruvan/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/maruvan/maruvan/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/maruvan/maruvan/compare/v0.3.0...v0.4.0

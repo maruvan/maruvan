@@ -84,6 +84,54 @@ def test_nfr_rel_01_finalize_syncs_every_file_before_the_rename(
     assert ("dir", "captures") in steps[rename:]
 
 
+def test_nfr_rel_01_windows_syncs_a_file_open_for_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "a.json"
+    path.write_bytes(b"{}")
+    synced: list[int] = []
+    real_fsync = os.fsync
+
+    def fsync(fd: int) -> None:
+        os.write(fd, b"")  # as Windows does: EBADF when the file is open only for reading
+        real_fsync(fd)
+        synced.append(fd)
+
+    with monkeypatch.context() as windows:
+        windows.setattr(package_module.os, "name", "nt")
+        windows.setattr(package_module.os, "fsync", fsync)
+        package_module.fsync_file(path)
+    assert synced
+    assert path.read_bytes() == b"{}"
+
+
+def test_nfr_rel_01_windows_leaves_out_only_read_only_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "a.json"
+    path.write_bytes(b"{}")
+
+    def refused(self: Path, mode: str = "r") -> None:
+        raise PermissionError(13, "Permission denied", str(self))
+
+    with monkeypatch.context() as windows:
+        windows.setattr(package_module.os, "name", "nt")
+        windows.setattr(Path, "open", refused)
+        with pytest.raises(PermissionError):  # another program holds the file
+            package_module.fsync_file(path)
+        path.chmod(0o444)
+        package_module.fsync_file(path)
+    path.chmod(0o644)
+
+
+def test_nfr_rel_01_a_read_only_file_can_be_synced(tmp_path: Path) -> None:
+    path = tmp_path / "a.json"
+    path.write_bytes(b"{}")
+    path.chmod(0o444)
+    package_module.fsync_file(path)
+    path.chmod(0o644)
+
+
 def test_nfr_rel_01_resume_state_is_replaced_atomically(tmp_path: Path) -> None:
     writer = PackageWriter(tmp_path / "cap")
     writer.write_resume_state({"step": 1})
