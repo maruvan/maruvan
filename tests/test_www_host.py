@@ -221,6 +221,23 @@ def test_fr_crw_20_sitemap_that_has_moved(tmp_path: Path, port: int) -> None:
     assert not [key for key in Site.hits if key[0] == WWW]
 
 
+def test_fr_crw_20_start_url_redirects_to_the_other_host(tmp_path: Path, port: int) -> None:
+    """Then both forms are known, and the pages of the sitemap are asked for where they are."""
+    here, there = f"http://{BARE}:{port}", f"http://{WWW}:{port}"
+    paths = ("/", "/sitemap.xml", "/listed")
+    Site.pages |= {(BARE, path): (301, there + path) for path in paths}
+    Site.pages |= {
+        (WWW, "/"): page("home"),
+        (WWW, "/sitemap.xml"): sitemap(f"{there}/listed"),
+        (WWW, "/listed"): page("listed"),
+    }
+    capture = crawl(tmp_path, f"{here}/")
+    pages = saved(capture)
+    assert pages[f"{here}/"] == "301" and pages[f"{there}/listed"] == "200"
+    assert f"{here}/listed" not in pages and left_out(capture) == {}
+    assert Site.hits[WWW, "/listed"] == Site.hits[WWW, "/sitemap.xml"] == 1
+
+
 def test_fr_crw_20_interrupted_capture_of_an_earlier_version(
     tmp_path: Path, port: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

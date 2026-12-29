@@ -59,7 +59,8 @@ maruvan run project.yaml
 `--dry-run` downloads no pages. It reads `robots.txt` and sitemaps and prints the plan as
 JSON: the crawl rules after expansion (scope, hosts, ignore sets, limits) and warnings such
 as a long `Crawl-delay`. It reads sitemaps for a minute at most, at the rate of the project, and
-warns when that was not enough to count all pages (since 0.5).
+warns when that was not enough to count all pages (since 0.5). To know where the site is, it also asks
+for the start URL and follows its redirects, but reads only the headers of the answers (since 0.6).
 
 ### A project file
 
@@ -148,6 +149,13 @@ have many parts: a capture reads up to 1000 sitemaps (10 before 0.5). When a sit
 warns with their number, and `logs/skipped.tsv` of the web copy lists them with the reason
 `sitemap_limit`. To save the pages that only they name, put the addresses into `seeds_file`. Another
 warning names the sitemaps that could not be read.
+
+The crawl follows the redirects of the first start URL before it reads the sitemaps, because the targets
+belong to the scope (since 0.6). When the site has moved to another host, the sitemaps of both addresses
+are read: of the start URL and of the last address. Before 0.6 the pages that only the sitemaps of the
+new host name were left out without a warning. The sitemaps of the other start URLs are not read, but
+when one of them redirects to a new host, those of the first one are read again: they may name pages
+there.
 
 `external_links: depth1` also saves the pages of other sites that the crawled pages link
 to, one hop away. Requisites from other hosts (CDN images, fonts) are saved by default
