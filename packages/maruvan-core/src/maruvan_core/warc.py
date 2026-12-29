@@ -222,11 +222,13 @@ class WarcRecorder:
         truncated: str | None = None,
         ip_address: str | None = None,
         request_body: bytes | None = None,
+        date: str | None = None,
     ) -> dict[str, str]:
         """Write a response record (with payload) and its request record.
 
         ``request_body`` is the payload of a POST or PUT request (a GraphQL or JSON-RPC
-        call), kept for replay. Returns record ids plus ``offset``/``length`` of the response
+        call), kept for replay. ``date`` is the WARC-Date of both records when the answer came
+        earlier than they are written. Returns record ids plus ``offset``/``length`` of the response
         record in ``file``, its ``date`` and ``payload_digest`` (for CDXJ indexes).
         """
         writer = self._ensure_open()
@@ -242,6 +244,8 @@ class WarcRecorder:
         extra = {"WARC-Truncated": truncated} if truncated else {}
         if ip_address:
             extra["WARC-IP-Address"] = ip_address
+        if date:
+            extra["WARC-Date"] = date
         response = writer.create_warc_record(
             target,
             "response",
@@ -253,7 +257,7 @@ class WarcRecorder:
         offset, length = self._write(writer, response)
         response_id = str(response.rec_headers.get_header("WARC-Record-ID"))
         request_id = self._write_request(
-            writer, method, target, request_headers, response_id, request_body
+            writer, method, target, request_headers, response_id, request_body, date
         )
         return {
             "response": response_id,
@@ -282,12 +286,13 @@ class WarcRecorder:
         not_modified: bool = False,
         ip_address: str | None = None,
         request_body: bytes | None = None,
+        date: str | None = None,
     ) -> dict[str, str]:
         """Identical payload seen before: write a revisit record instead of the body.
 
         ``refers_to`` is the id of the record that has it. ``not_modified``: the server did not
         send the payload, because the request named the version that was saved before (304);
-        ``payload_digest`` is that of the saved one.
+        ``payload_digest`` is that of the saved one. ``date`` is as for :meth:`write_exchange`.
         """
         writer = self._ensure_open()
         target = mask_url(url)
@@ -302,6 +307,8 @@ class WarcRecorder:
         extra = {"WARC-IP-Address": ip_address} if ip_address else {}
         if refers_to:
             extra["WARC-Refers-To"] = refers_to
+        if date:
+            extra["WARC-Date"] = date
         record = writer.create_revisit_record(
             target,
             payload_digest,
@@ -315,7 +322,7 @@ class WarcRecorder:
         offset, length = self._write(writer, record)
         record_id = str(record.rec_headers.get_header("WARC-Record-ID"))
         request_id = self._write_request(
-            writer, method, target, request_headers, record_id, request_body
+            writer, method, target, request_headers, record_id, request_body, date
         )
         return {
             "revisit": record_id,

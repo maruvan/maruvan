@@ -325,7 +325,7 @@ def saved(result: RunResult) -> set[str]:
 def test_fr_job_06_a_start_that_was_cut_short_is_finished(
     tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch, place: str
 ) -> None:
-    async def listed(self: Crawl, seed: str) -> AsyncIterator[list[str]]:
+    async def listed(self: Crawl, start: str, end: str) -> AsyncIterator[list[str]]:
         yield [f"{base_url}/var/item?id=7"]
         if cut and place == "sitemaps":
             raise Stop
