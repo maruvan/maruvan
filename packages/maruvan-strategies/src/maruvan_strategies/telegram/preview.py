@@ -596,8 +596,8 @@ class PreviewCapture:
                 if page is None:
                     raise self._no_answer(cursor)
                 raise MaruvanError(f"the web preview {cursor} does not answer (HTTP {status})")
-            # rules that close the feed since the capture was begun end it, as a limit does: an
-            # error would delete what is saved
+            # rules that close the feed since the capture was begun end it, as a limit does: with
+            # an error every later run would end the same way, and the capture never be finished
             self.state.put("stopped_by", ROBOTS if self.closed else f"http_{status}")
             return
         feed = parse_feed(page.body.decode("utf-8", errors="replace"), page.url)

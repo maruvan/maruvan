@@ -8,6 +8,7 @@ paths:
   - "tests/test_listed_wiki*.py"
   - "tests/test_listed_xwiki.py"
   - "tests/test_incremental_wikis.py"
+  - "tests/test_refused_requests.py"
 ---
 
 # Wiki strategies
@@ -15,6 +16,10 @@ paths:
 ## The framework
 
 Wiki strategies `wiki.*` on the shared framework in `wiki/` (ADR-0019).
+
+An error that ends a run keeps the capture once the wiki has named a page (`WikiCapture.run`).
+`queue_refused` queues the pages again that the wiki did not give in that run: what made it refuse a
+list may have made it refuse them too, and the next run would finish without them.
 
 ## What the lists prove
 

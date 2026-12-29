@@ -230,6 +230,9 @@ does not delete those without it. See
   page, the run exits with code 4. A site that refuses its API altogether, with a page
   instead of an answer of the API, blocks your network: exit code 7, see
   [Sites that block your network](websites.md#sites-that-block-your-network).
+- When the wiki refuses one of its lists in the middle (HTTP 4xx), the run ends with exit code 1, 4 or 8.
+  The pages that were found stay, and the same command goes on. It asks again for the pages
+  that the wiki refused in that run.
 - The look of pages (skins, rendered HTML) is not saved, except the rendered HTML of
   Wiki.js. Crawl the wiki with `web.site.http` for it.
 - Other wiki engines and documentation platforms are described in the

@@ -637,6 +637,15 @@ class WikiState:
             f"SELECT key, state, reason FROM pages WHERE state NOT IN {READ} ORDER BY seq"
         )
 
+    def queue_refused(self) -> None:
+        """Queue the pages again that the wiki did not give. One that it says is deleted stays."""
+        with self.db:
+            self.db.execute(
+                "UPDATE pages SET state = 'queued', reason = NULL, data = NULL "
+                "WHERE state = 'failed' OR (state = 'missing' AND reason != ?)",
+                (DELETED,),
+            )
+
     def unchanged(self) -> Iterator[tuple[str, str, str, str | None, dict[str, Any]]]:
         """What an earlier capture has: ``(kind, key, capture, page of a file, about)``."""
         for kind, table, page in (("page", "pages", "NULL"), ("file", "files", "o.page")):
@@ -992,6 +1001,14 @@ class WikiCapture:
                 stop = await self._files(state, package) or stop
             entities = self._write(package, state)
             output = self._output(state, entities, stop)
+        except MaruvanError as exc:
+            # an answer that ends the run says nothing about the pages that were found before
+            # (FR-JOB-07); without a page there is nothing to continue. What made the wiki
+            # refuse a list may have made it refuse pages too: the next run asks for them again
+            state.queue_refused()
+            if state.count_pages():
+                exc.nothing_saved = False
+            raise
         finally:
             state.close()
         return output

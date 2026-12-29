@@ -11,6 +11,7 @@ paths:
   - "tests/test_shared_pacing.py"
   - "tests/test_blocks.py"
   - "tests/test_broken_answers.py"
+  - "tests/test_refused_requests.py"
   - "tests/test_unreachable.py"
   - "tests/test_tls_verify.py"
 ---
@@ -32,6 +33,11 @@ Refusals (FR-JOB-15): raise `ctx.http.refusal(url, status)` for 401, 403, 429 an
 are `Blocked` with a proxy hint, 401 and a 403 to a login `AccessDenied`; an API that names the
 missing right is `AccessDenied` with its words, a used-up API quota `QuotaExceeded`.
 `Blocked.nothing_saved` drops the partial capture when the first request is refused.
+
+No other error of a resumed run drops it, whatever the class: the source may be gone, and the capture
+its only copy. In a new run a 4xx that ends it drops nothing either once something is saved:
+`nothing_saved` is `False` for the rest of a file (`_raise_for_status`), for a wiki that has named a
+page and for a Telegram account that is `started`. Tests in `tests/test_refused_requests.py`.
 
 `error_class` of the exception goes into the result, the `finished` event and the job. Tests in
 `tests/test_blocks.py`.
