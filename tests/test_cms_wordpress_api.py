@@ -58,12 +58,12 @@ RAW = "data/raw/wparc/blog.example.test/data"
 
 
 @pytest.fixture(autouse=True)
-def _reset_site() -> Iterator[None]:
-    wp.Handler.rest_api = True
-    wp.Handler.users_need_login = True
-    wp.Handler.languages = None
-    wp.Handler.requests = []
-    yield
+def _reset_site(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The site as it is at first; what a test changes is undone for the tests of other files."""
+    monkeypatch.setattr(wp.Handler, "rest_api", True)
+    monkeypatch.setattr(wp.Handler, "users_need_login", True)
+    monkeypatch.setattr(wp.Handler, "languages", None)
+    monkeypatch.setattr(wp.Handler, "requests", [])
 
 
 @pytest.fixture
