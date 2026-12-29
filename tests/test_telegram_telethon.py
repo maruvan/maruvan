@@ -361,6 +361,161 @@ def test_fr_job_07_a_file_is_given_up_only_when_telegram_refuses_it(
     assert not (tmp_path / "photo").exists()
 
 
+class Shelf:
+    """Files that Telegram gives only for a reference that has not expired: ``lasts`` has how many
+    requests each new reference answers, and after these no reference is good any more."""
+
+    CHUNK = adapter.CHUNK
+
+    def __init__(self, content: bytes, *lasts: int, error: Exception | None = None) -> None:
+        self.content = content
+        self.lasts = list(lasts)
+        self.error = error or errors.FileReferenceExpiredError(None)
+        self.left: dict[int, int] = {}
+        self.file_id = 7
+        self.asked: list[Any] = []
+        self.offsets: list[int] = []
+
+    def message(self, kind: str = "document") -> Any:
+        reference = len(self.left)
+        self.left[reference] = self.lasts[reference] if reference < len(self.lasts) else 0
+        file = SimpleNamespace(id=self.file_id, size=len(self.content), reference=reference)
+
+        async def chat() -> str:
+            return "the chat"
+
+        return SimpleNamespace(
+            id=5,
+            media=file,
+            document=file if kind == "document" else None,
+            photo=file if kind == "photo" else None,
+            get_input_chat=chat,
+        )
+
+    def _use(self, file: Any) -> None:
+        if not self.left[file.reference]:
+            raise self.error
+        self.left[file.reference] -= 1
+
+    async def iter_download(
+        self, document: Any, *, offset: int, **options: Any
+    ) -> AsyncIterator[bytes]:
+        self.offsets.append(offset)
+        for start in range(offset, len(self.content), self.CHUNK):
+            self._use(document)
+            yield self.content[start : start + self.CHUNK]
+
+    async def download_media(self, handle: Any, file: Any) -> bytes:
+        self._use(handle.photo)
+        return self.content
+
+
+def fetch(
+    client: adapter.TelethonClient, shelf: Shelf, kind: str, dest: Path, **options: Any
+) -> int:
+    """Download the file of a message whose reference is the first of the shelf."""
+
+    async def get_messages(chat: Any, ids: int) -> Any:
+        shelf.asked.append((chat, ids))
+        return shelf.message(kind)
+
+    client._client = SimpleNamespace(
+        iter_download=shelf.iter_download,
+        download_media=shelf.download_media,
+        get_messages=get_messages,
+    )
+    message = port.RawMessage(5, 1, None, {}, handle=shelf.message(kind))
+    return asyncio.run(client.download_media(message, dest, **options))
+
+
+STALE = [
+    errors.FileReferenceExpiredError(None),
+    errors.FileReferenceInvalidError(None),
+    errors.FileReferenceEmptyError(None),
+    errors.BadRequestError(None, "FILE_REFERENCE_0_EXPIRED", 400),
+    errors.FilerefUpgradeNeededError(None),
+]
+CONTENT = os.urandom(3 * adapter.CHUNK + 100)
+
+
+@pytest.mark.parametrize("kind", ["document", "photo"])
+@pytest.mark.parametrize("error", STALE, ids=lambda error: type(error).__name__)
+def test_a_file_whose_reference_expired_is_asked_for_again(
+    client: adapter.TelethonClient, tmp_path: Path, error: Exception, kind: str
+) -> None:
+    shelf = Shelf(CONTENT, 0, 9, error=error)
+    assert fetch(client, shelf, kind, tmp_path / "file") == len(CONTENT)
+    assert (tmp_path / "file").read_bytes() == CONTENT
+    assert shelf.asked == [("the chat", 5)]
+
+
+@pytest.mark.parametrize("resume", [True, False])
+def test_a_download_goes_on_with_a_new_reference(
+    client: adapter.TelethonClient, tmp_path: Path, resume: bool
+) -> None:
+    """A large file takes longer than a reference lasts, and more than one may expire."""
+    shelf = Shelf(CONTENT, 1, 2, 9)
+    (tmp_path / "file").write_bytes(b"" if resume else b"another")
+    assert fetch(client, shelf, "document", tmp_path / "file", resume=resume) == len(CONTENT)
+    assert (tmp_path / "file").read_bytes() == CONTENT
+    assert shelf.offsets == [0, adapter.CHUNK, 3 * adapter.CHUNK]
+
+
+@pytest.mark.parametrize("kind", ["document", "photo"])
+def test_a_reference_that_is_never_good_ends(
+    client: adapter.TelethonClient, tmp_path: Path, kind: str
+) -> None:
+    shelf = Shelf(CONTENT)
+    with pytest.raises(port.MediaUnavailable, match="reference"):
+        fetch(client, shelf, kind, tmp_path / "file")
+    assert len(shelf.asked) == 1
+
+
+@pytest.mark.parametrize("kind", ["document", "photo"])
+def test_the_file_of_an_edited_message_is_not_mixed_with_the_old_one(
+    client: adapter.TelethonClient, tmp_path: Path, kind: str
+) -> None:
+    shelf = Shelf(CONTENT, 1 if kind == "document" else 0, 9)
+    given = shelf.message
+
+    def edited(kind: str = "document") -> Any:
+        message = given(kind)
+        shelf.file_id += 1
+        return message
+
+    shelf.message = edited  # type: ignore[method-assign]
+    with pytest.raises(port.MediaUnavailable, match="another file"):
+        fetch(client, shelf, kind, tmp_path / "file")
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (None, port.MediaUnavailable),
+        (SimpleNamespace(media=None), port.MediaUnavailable),
+        (errors.FloodWaitError(None, capture=42), port.RateLimited),
+        (errors.ChannelPrivateError(None), port.ChatPrivate),
+        (ConnectionError("Connection to Telegram failed 4 time(s)"), Unreachable),
+    ],
+)
+def test_a_new_reference_is_not_given(
+    client: adapter.TelethonClient, tmp_path: Path, answer: Any, expected: type[Exception]
+) -> None:
+    shelf = Shelf(CONTENT, 1)
+
+    def given(kind: str = "document") -> Any:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    first = shelf.message()
+    calls = iter([lambda kind: first, given])
+    shelf.message = lambda kind="document": next(calls)(kind)  # type: ignore[method-assign]
+    with pytest.raises(expected):
+        fetch(client, shelf, "document", tmp_path / "file")
+    assert (tmp_path / "file").read_bytes() == CONTENT[: adapter.CHUNK]
+
+
 def test_a_full_disk_is_no_error_of_telegram(
     client: adapter.TelethonClient, tmp_path: Path
 ) -> None:

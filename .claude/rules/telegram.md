@@ -55,6 +55,9 @@ Telegram answers (`TelegramError`, `MediaUnavailable`) apart from a connection t
 ends a request with its connection, because Telethon never answers one that comes while it connects
 again.
 
+A file reference that expired is a `StaleReference`, which stays inside `download_media`: it asks
+for the message again as long as every new one gives a part.
+
 `nothing_saved` of a `MaruvanError` is `True` unless a strategy says that the error came in the
 middle: this one does for every error once it is `started`, so a chat that is gone (`ChatNotFound`)
 does not delete what may be its only copy, and `_same_chat` refuses to go on with another one that
