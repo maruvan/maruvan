@@ -19,7 +19,7 @@ import pytest
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies import htmlparse, web_site_http
 from maruvan_strategies.htmlparse import parse_sitemap
-from maruvan_strategies.web_site_http import STARTED, Crawl, Frontier, HostLimiter
+from maruvan_strategies.web_site_http import GROWN, STARTED, Crawl, Frontier, HostLimiter
 
 NAMES = ("old.test", "hop.test", "new.test")  # hosts of other names, on this computer
 PARTS = 141  # the index of a real site had as many
@@ -507,6 +507,212 @@ def test_fr_crw_21_continued_capture_after_a_redirect(
     assert saved(result) == numbers(8)
     assert set(pages_asked().values()) == {1} and Old.hits["/"] == 1
     assert coverage(result)["complete"] and coverage(result)["skipped"] == []
+
+
+# --- a later start URL redirects to a host that links were left out of (FR-CRW-01) ----------
+
+
+def links(title: str, *urls: str) -> bytes:
+    named = "".join(f'<a href="{url}">{url}</a>' for url in urls)
+    return page(title).replace(b"</body>", f"{named}</body>".encode())
+
+
+@pytest.fixture
+def there(url: str, old: str) -> str:
+    """The site by another name, where the start URL ``old`` leads."""
+    there = url.replace("127.0.0.1", "new.test")
+    moved(there, "/docs/")
+    return there
+
+
+def later(old: str, options: str = "", *, sitemaps: bool = False) -> str:
+    """The options of a project whose second start URL redirects."""
+    use = "" if sitemaps else "    use_sitemaps: false\n"
+    return f"    seeds: ['{old}/docs/']\n{use}{options}"
+
+
+@pytest.mark.parametrize("sitemaps", [True, False], ids=["sitemaps", "links-only"])
+@pytest.mark.parametrize("scope", ["host", "prefix", "domain"])
+def test_fr_crw_01_link_to_the_host_of_a_later_start_url(
+    tmp_path: Path, url: str, old: str, there: str, scope: str, sitemaps: bool
+) -> None:
+    """The first page names a page at the host that only the redirect brings into the scope."""
+    files = {
+        "/docs/": page("docs"),
+        "/docs/linked": links("linked", "/docs/deeper"),
+        "/docs/deeper": page("deeper"),
+        "/news": page("news"),
+    }
+    start = links("start", f"{there}/docs/linked", f"{there}/news", "http://a.test/")
+    answer({"/start/": start, **files})
+    options = later(old, f"    scope: {scope}\n", sitemaps=sitemaps)
+    result = run(tmp_path, f"{url}/start", options)
+    assert result.exit_code == 0, result.message
+    if scope == "prefix":
+        del files["/news"]
+    assert pages_asked() == dict.fromkeys(["/start/", *files], 1)
+    outside = {"http://a.test/"} | ({f"{there}/news"} if scope == "prefix" else set())
+    assert left_out(result) == {name: (f"{url}/start/", "out_of_scope") for name in outside}
+    assert coverage(result)["complete"] and warnings(result) == []
+
+
+def test_fr_crw_01_other_rules_hold_for_links_taken_back(
+    tmp_path: Path, url: str, old: str, there: str
+) -> None:
+    names = ("open", "closed", "excluded", "other")
+    answer(
+        {
+            "/": links("home"),
+            "/start/": links("start", *(f"{there}/docs/{name}" for name in names)),
+            "/robots.txt": b"User-agent: *\nDisallow: /docs/closed\n",
+            "/docs/": page("docs"),
+            "/docs/open": links("open", "/docs/open/deeper"),
+            **{f"/docs/{name}": page(name) for name in (*names[1:], "open/deeper")},
+        }
+    )
+    rules = "    include: ['/start/', 'open', 'closed', 'excluded']\n    exclude: ['excluded']\n"
+    result = run(tmp_path, f"{url}/start", later(old, f"{rules}    max_depth: 1\n"))
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == {"/start/": 1, "/docs/": 1, "/docs/open": 1}
+    reasons = {name.rpartition("/docs/")[2]: why for name, (_, why) in left_out(result).items()}
+    assert reasons == {
+        "closed": "robots.txt",
+        "excluded": "exclude",
+        "open/deeper": "max_depth",
+    }
+
+
+def test_fr_crw_01_links_are_taken_back_once_for_all_redirects(
+    tmp_path: Path, url: str, old: str, there: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Many start URLs may lead to new hosts, and many links may be left out."""
+    second = there.replace("new.test", "hop.test")
+    leads = {"/docs/": f"{there}/docs/", "/second": f"{second}/second", "/third": f"{url}/third"}
+    Old.leads = staticmethod(leads.get)
+    far = [f"http://a.test/{n}" for n in range(1200)]
+    answer(
+        {
+            "/start/": links("start", *far, f"{there}/linked", f"{second}/linked-too"),
+            **{path: page(path[1:]) for path in ("/second", "/third", "/linked", "/linked-too")},
+            "/docs/": links("docs", "http://a.test/later"),
+        }
+    )
+    looked: list[str] = []
+    judge = Crawl._in_area_now
+
+    def counted(self: Crawl, link: str) -> bool:
+        looked.append(link)
+        return judge(self, link)
+
+    monkeypatch.setattr(Crawl, "_in_area_now", counted)
+    seeds = f"    seeds: ['{old}/docs/', '{old}/second', '{old}/third']\n"
+    result = run(tmp_path, f"{url}/start", seeds + "    use_sitemaps: false\n")
+    assert result.exit_code == 0, result.message
+    assert {"/linked", "/linked-too"} < set(pages_asked())
+    assert coverage(result)["skipped"] == [{"reason": "out_of_scope", "count": len(far) + 1}]
+    assert len(looked) == len(set(looked)) == len(far) + 2  # not what was judged after them
+
+
+def test_fr_crw_01_first_start_url_that_redirects_leaves_nothing_to_look_at(
+    tmp_path: Path, url: str, old: str, there: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The usual case: the links are judged after the redirect."""
+    monkeypatch.setattr(Frontier, "take_offsite", None)
+    answer({"/docs/": links("docs", "http://a.test/", "/linked"), "/linked": page("linked")})
+    result = run(tmp_path, f"{old}/docs")
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == {"/docs/": 1, "/linked": 1}
+
+
+def three_pages(url: str, there: str) -> None:
+    """The start page names the first of three pages in a row at the other host."""
+    answer(
+        {
+            "/start/": links("start", f"{there}/linked"),
+            "/docs/": page("docs"),
+            "/linked": links("linked", "/second"),
+            "/second": links("second", "/third"),
+            "/third": page("third"),
+        }
+    )
+
+
+ALL_THREE = dict.fromkeys(["/start/", "/docs/", "/linked", "/second", "/third"], 1)
+
+
+@pytest.mark.parametrize("sitemaps", [True, False], ids=["sitemaps", "links-only"])
+@pytest.mark.parametrize("place", ["/docs/", "/linked", "/second", None])
+def test_fr_crw_01_interrupted_before_or_after_links_are_taken_back(
+    tmp_path: Path,
+    url: str,
+    old: str,
+    there: str,
+    monkeypatch: pytest.MonkeyPatch,
+    place: str | None,
+    sitemaps: bool,
+) -> None:
+    """``None``: while they are taken back."""
+    three_pages(url, there)
+    options = later(old, sitemaps=sitemaps)
+    with monkeypatch.context() as patch:
+        if place is not None:
+            stop_at(patch, there + place)
+        else:
+            enqueue = Crawl._enqueue
+
+            def stopping(
+                self: Crawl, frontier: Frontier, raw: str, *args: Any, **more: Any
+            ) -> None:
+                enqueue(self, frontier, raw, *args, **more)
+                if raw == f"{there}/linked" and frontier.knows(raw):
+                    raise Stop
+
+            patch.setattr(Crawl, "_enqueue", stopping)
+        with pytest.raises(Stop):
+            run(tmp_path, f"{url}/start", options)
+    result = run(tmp_path, f"{url}/start", options)
+    assert result.exit_code == 0, result.message
+    # the answer that came last was lost with the first run
+    assert pages_asked() == ALL_THREE | ({place: 2} if place else {})
+    assert Old.hits["/docs/"] == 1 and coverage(result)["skipped"] == []
+
+
+def test_fr_crw_01_links_that_an_earlier_version_left_out(
+    tmp_path: Path, url: str, old: str, there: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its interrupted capture has no mark that they are due."""
+    three_pages(url, there)
+    with monkeypatch.context() as patch:
+        stop_at(patch, f"{there}/docs/")
+        with pytest.raises(Stop):
+            run(tmp_path, f"{url}/start", later(old))
+    [partial] = (tmp_path / "storage").glob("collections/*/projects/*/captures/*.partial")
+    with sqlite3.connect(partial / ".tmp/frontier.sqlite") as db:
+        db.execute("ALTER TABLE seeds DROP COLUMN target")
+        db.execute("DELETE FROM meta WHERE key = ?", (GROWN,))
+    result = run(tmp_path, f"{url}/start", later(old))
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == ALL_THREE | {"/docs/": 2}
+
+
+@pytest.mark.parametrize("www", [False, True], ids=["as-linked", "www"])
+@pytest.mark.parametrize("limit", [3, 4, 5])
+def test_fr_crw_01_continued_capture_does_not_ask_for_linked_pages_again(
+    tmp_path: Path, url: str, old: str, there: str, limit: int, www: bool
+) -> None:
+    """The records of the pages taken back come after the redirect, their link before it."""
+    three_pages(url, there.replace("new.test", "www.new.test") if www else there)
+    first = run(tmp_path, f"{url}/start", later(old, f"    max_pages: {limit}\n"))
+    assert first.exit_code == 3, first.message
+    # the start page, the redirect and its target are the first three
+    assert len(pages_asked()) == limit - 1
+    assert coverage(first)["queued_left"] == 1 and coverage(first)["skipped"] == []
+
+    result = run(tmp_path, f"{url}/start", later(old, "    continue_partial: true\n"))
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == ALL_THREE and Old.hits["/docs/"] == 1
+    assert coverage(result)["complete"] and coverage(result)["skipped"] == []
+    assert result.manifest and result.manifest["stats"]["pages"] == 6
 
 
 def test_packed_sitemap(monkeypatch: pytest.MonkeyPatch) -> None:

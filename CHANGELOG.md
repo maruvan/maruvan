@@ -48,6 +48,12 @@ with one version.
   such a site; an interrupted one reads the sitemaps again when it is resumed.
 - When the start URL redirects from `example.org` to `www.example.org` or back, the pages of the sitemap
   are asked for at the address it names, without a redirect for each (`web.site.http`, FR-CRW-20).
+- **Links to the host of a later start URL are followed** (`web.site.http`, FR-CRW-01). In a project with
+  several start URLs a page of the first one may link to a host that only the redirect of another one
+  brings into the scope. Such a link was found before the redirect and left out as `out_of_scope`; when no
+  other page had it, the page was missing, and the capture looked complete. Now these links are queued
+  after the other pages, under all rules of the project. Make a new capture of such a site; an interrupted
+  one takes the links back when it is resumed.
 
 ## [0.5.0] - 2026-12-29
 

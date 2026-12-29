@@ -423,7 +423,10 @@ captures (`site_absent.py`) stay as they are. Tests in
 `tests/test_www_host.py`. The redirects of the first start URL are followed before the sitemaps are read
 (`_begin`), because the scope grows with them; the page where they end waits for them (`_open_start`), so its links
 come after the pages of the sitemaps, and is recorded with the date of its answer (`Captured.date`). `add_seed` sets
-the mark `STARTED` back when a redirect makes the scope grow later, and `_crawl` reads the sitemaps again.
+the mark `STARTED` back when a redirect makes the scope grow later, and `_crawl` reads the sitemaps again. The mark
+`GROWN` has the number of the last link in `offsite` that was judged before: when the queue is empty, `_take_back`
+judges the links up to it again, once for all redirects, and `_take_saved_back` does it for one link when a continued
+capture reads its saved page.
 `seeds.target` of the frontier has where a start URL leads, `end_of` the last address; a dry run asks with
 `follow_start`.
 `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);

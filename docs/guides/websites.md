@@ -93,7 +93,8 @@ All options with their defaults: [strategy reference](../reference/strategies.md
 ### Scope
 
 `scope` decides which URLs belong to the crawl. The start URL, extra `seeds` and the
-targets of their redirects define it.
+targets of their redirects define it. When a start URL redirects to another host, the links that pages
+had to that host before are followed too, after the other pages (since 0.6).
 
 | `scope` | What is crawled |
 |---|---|
