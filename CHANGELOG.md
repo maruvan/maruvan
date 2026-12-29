@@ -8,6 +8,20 @@ with one version.
 
 ## [Unreleased]
 
+### Added
+
+- **One section of a site** (FR-CRW-22): `maruvan project new URL --scope section` drafts a project that
+  saves the page at the address and the pages under it, such as `https://example.org/news/` or one project on a
+  code hosting site, and nothing beside them. It works in a list (`--from-file`) and in the tool
+  `create_project` of the MCP server too.
+
+### Fixed
+
+- A page with a title of more than 300 characters gave a project file that did not pass its own check
+  (FR-PRJ-06). The title of a draft is now cut at a word.
+- The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,
+  `exclude`). Before, one section of a site was estimated as all of it.
+
 ## [0.5.0] - 2026-12-29
 
 Projects that run by themselves and tell what changed at the source, captures of only what changed,

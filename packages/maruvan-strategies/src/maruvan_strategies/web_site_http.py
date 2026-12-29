@@ -504,15 +504,24 @@ class WebSiteHttp:
                 "per minute to this host"
             )
         pages: int | None = None
+        outside = False
         if opts.use_sitemaps and crawl.scope != "page":
             crawl.sitemaps_until = time.monotonic() + DRY_RUN_SITEMAPS_TIME
-            pages = sum([len(urls) async for urls in crawl.sitemap_urls(seed)]) or None
+            named = 0
+            inside = 0
+            async for urls in crawl.sitemap_urls(seed):
+                named += len(urls)
+                inside += sum(map(crawl.keeps, urls))
+            pages = inside or None
+            outside = named > 0 and not inside
             warnings.extend(crawl.sitemap_warnings)
         if crawl.sitemaps_left:
             warnings.append(
                 "the site has more pages than counted: not all of its sitemaps were read "
                 f"(a dry run reads them for {DRY_RUN_SITEMAPS_TIME:.0f} s, {MAX_SITEMAPS} at most)"
             )
+        elif outside:
+            warnings.append("page count is unknown: the sitemaps name no pages inside the scope")
         elif pages is None:
             warnings.append("page count is unknown: no sitemap")
         plan: dict[str, Any] = {
@@ -1548,6 +1557,11 @@ class Crawl:
         if self.include and not _found(self.include, url):
             return False
         return not _found(self.exclude, url)
+
+    def keeps(self, raw: str) -> bool:
+        """The scope of the project takes a page that a sitemap names."""
+        url = self.canonical(raw)
+        return url is not None and self.in_scope(self.home(url))
 
     def _guarded(self, url: str) -> bool:
         """The user did not name the host: it must not be one of the user's own network,

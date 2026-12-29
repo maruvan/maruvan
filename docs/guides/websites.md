@@ -107,8 +107,32 @@ a sitemap that names the other one is followed at the host of your project, so a
 once. If they are two different sites, exclude the other one: `exclude: ['//www\.example\.org/']`.
 To save both hosts, each at its own address, add the second one to `seeds`.
 
+#### One section of a site
+
+Since 0.6, `--scope section` drafts such a project from the address of the section:
+
+```bash
+maruvan project new https://example.org/owner/project --scope section -o project.yaml
+```
+
+It saves the page at the address and the pages under it, with their images and styles, and nothing
+beside them. The draft says how:
+
+- For `https://example.org/news/`, and for a page in that folder such as `/news/index.html`, it is
+  `scope: prefix`.
+- An address without a slash at the end, such as `/owner/project`, needs more: its folder is all of
+  `/owner/`. The draft adds an `include` with the address itself, so `/owner/project/issues` is saved and
+  `/owner/project-two` is not.
+
+Write the address as the site writes it in its links: a crawl takes `/Owner/Project` and
+`/owner/project` for two addresses. A section that only the query names, such as
+`viewforum.php?f=3`, is refused: write `include` for it yourself.
+
+#### Rules of your own
+
 Narrow the scope further with `include` and `exclude`: Python regular expressions searched
-in the URL. `max_depth` limits the link depth from the start URLs (`0` means unlimited).
+in the URL. `include` is asked about pages only, `exclude` about images, styles and other files of
+a page too. `max_depth` limits the link depth from the start URLs (`0` means unlimited).
 
 More start URLs:
 

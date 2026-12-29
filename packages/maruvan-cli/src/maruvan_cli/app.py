@@ -845,7 +845,7 @@ def project_new(
         typer.Option(
             "--scope",
             help="Pick a candidate by scope; page: only what is at the address (a page, a file "
-            "or a post), never the site around it.",
+            "or a post), never the site around it; section: that page and the pages under it.",
         ),
     ] = None,
     set_options: Annotated[
@@ -878,6 +878,8 @@ def project_new(
     With --from-file, create one project file per link of a list in the folder given by
     -o (FR-PRJ-09). Links with several strategies get no file unless --policy picks one.
     With --scope page, a link to a home page is saved as that page, not as the whole site.
+    With --scope section, a link to a part of a site, such as https://example.org/news/ or a
+    project on a code hosting site, is saved with the pages under it (FR-CRW-22).
     With --template, the project gets the sections of a template, such as a schedule
     (FR-PRJ-11); --set, --collection and --strategy go before what is written there.
     With --no-tls-verify, a site whose certificate fails the check is detected without it

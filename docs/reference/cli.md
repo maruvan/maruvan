@@ -179,7 +179,7 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 | `--collection NAME` | Collection of the project |
 | `--strategy ID` | Use this strategy |
 | `--template NAME` | Since 0.5: fill in the sections of a [template](#maruvan-templates-list), such as `telegram-daily`, or of a file with one. Your own `--set`, `--collection` and `--scope` win |
-| `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page`. `page` is what the address itself shows, a page, a file or a post, never the site or the channel around it: the home page of a site is saved as one page |
+| `--scope SCOPE` | Pick the candidate with this scope, such as `site` or `page`. `page` is what the address itself shows, a page, a file or a post, never the site or the channel around it: the home page of a site is saved as one page. `section` (since 0.6) is a page of a website and the pages under it: see [one section of a site](../guides/websites.md#one-section-of-a-site) |
 | `--set KEY=VALUE` | A strategy option; repeat for several. Values are parsed as YAML: `--set max_pages=200`, `--set 'skip_types=[video]'` |
 | `--policy POLICY` | When several strategies apply: `recommended` takes the recommended one; `warc-only` takes a plain web capture (a `web.*` strategy, or `file.http` with `payload_policy: warc-only`); `ask`, like no policy, asks in a terminal and stops with the list elsewhere; see [Choosing in the terminal](#choosing-in-the-terminal) |
 | `-o`, `--output FILE` | Write the file here, creating missing folders; without it the YAML goes to stdout. With `--from-file`, the folder for the project files |

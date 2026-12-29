@@ -738,11 +738,13 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
         With `url` the link is detected, a strategy chosen and a project file drafted:
         when several strategies apply, pass `strategy` (ask the user) or `policy`.
-        `options` are strategy options (see describe with strategy=ID). With `text` the
-        given project file is checked and stored as it is. `template` with `url` gives the
-        project the sections of a template, such as a schedule: telegram-daily, site-weekly,
-        folder-daily, page-daily or one of the user (an unknown name gets the list). An
-        existing project is kept unless `replace` is true; its captures stay either way.
+        `scope` page saves only what is at the address, section that page of a website and
+        the pages under it. `options` are strategy options (see describe with strategy=ID).
+        With `text` the given project file is checked and stored as it is. `template` with
+        `url` gives the project the sections of a template, such as a schedule:
+        telegram-daily, site-weekly, folder-daily, page-daily or one of the user (an unknown
+        name gets the list). An existing project is kept unless `replace` is true; its
+        captures stay either way.
         Nothing is downloaded, and a new schedule stays paused until the user says yes to it
         in the question of run_project, or resumes it."""
 

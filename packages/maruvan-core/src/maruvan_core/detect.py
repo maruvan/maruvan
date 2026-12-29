@@ -655,6 +655,26 @@ def page_candidate(url: str, title: str | None, language: str) -> dict[str, Any]
     return _candidate_doc(candidate, strategies, language, per_host_rps({}))
 
 
+def section_candidate(url: str, title: str | None, language: str) -> dict[str, Any]:
+    """The section of a website at an address (FR-CRW-22). Only ``web.site.http`` keeps a
+    crawl in a part of a site; the others save a page or all of it."""
+    strategies = {
+        entry.strategy.id: entry.strategy
+        for entry in discover_strategies()
+        if entry.strategy.id == "web.site.http"
+    }
+    candidate = make_candidate(
+        "website",
+        "site",
+        url,
+        confidence=0.5,
+        title=title,
+        evidence=["the section of the site at this address"],
+        access={"level": "public"},
+    )
+    return _candidate_doc(candidate, strategies, language, per_host_rps({}))
+
+
 def _candidate_doc(
     candidate: ResourceCandidate,
     strategies: Mapping[str, type[Strategy]],
