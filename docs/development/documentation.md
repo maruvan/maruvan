@@ -120,7 +120,8 @@ Update the documentation in the same change.
 | Installation or dependencies | [installation](../getting-started/installation.md); for a runtime dependency, run `scripts/check_licenses.py --write` (its license must be on the allow-list of [ADR-0001](../adr/0001-license.md)) |
 | A screen of the interface | [the interface in the browser](../guides/interface.md), all languages of `ui/src/locales/`, and the build in `ui/` ([architecture](architecture.md#the-pages)) |
 | The package structure or the run flow | [architecture](architecture.md); for coding agents the rule of the subject in `.claude/rules/`, and `CLAUDE.md` when a folder or a rule comes or goes |
-| A release | The [changelog](../../CHANGELOG.md), the [roadmap](../roadmap.md) (move items from planned to built), the version line at the top of [`docs/README.md`](../README.md), **Planned** markers that are now done; the steps are in [releasing](releasing.md) |
+| Anything that a user notices | A file of its own in [`changes/`](../../changes/README.md), not `CHANGELOG.md` |
+| A release | The [changelog](../../CHANGELOG.md) (`scripts/changelog.py --release`), the [roadmap](../roadmap.md) (move items from planned to built), the version line at the top of [`docs/README.md`](../README.md), **Planned** markers that are now done; the steps are in [releasing](releasing.md) |
 
 ## Adding a page
 
@@ -142,7 +143,7 @@ Update the documentation in the same change.
 `tests/test_docs.py` runs with the rest of the tests:
 
 - the generated strategy reference matches the installed strategies;
-- every relative link in `README.md`, `CONTRIBUTING.md`, `CLAUDE.md` and `docs/` points to
+- every relative link in `README.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `changes/` and `docs/` points to
   a file that exists, and a link to a heading (`page.md#anchor`) points to a heading that
   exists. Links inside code blocks and inline code are skipped;
 - the links of `.claude/rules/`, the rules for coding agents, do too. Every pattern in the `paths`

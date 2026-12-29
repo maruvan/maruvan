@@ -5,6 +5,8 @@ paths:
   - "README.md"
   - "README.ru.md"
   - "CONTRIBUTING.md"
+  - "changes/*.md"
+  - "tests/test_changelog.py"
   - "tests/test_docs.py"
   - "tests/test_packaging.py"
 ---

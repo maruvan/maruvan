@@ -6,6 +6,9 @@ All notable changes to Maruvan are recorded here. The format follows
 `maruvan-strategies`, `maruvan-schemas` and, since 0.3, `maruvan-replay` are released together
 with one version.
 
+Changes after the last release are in [`changes/`](changes/README.md), one file for each; a release puts
+them here.
+
 ## [Unreleased]
 
 ### Added
