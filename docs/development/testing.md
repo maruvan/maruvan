@@ -9,8 +9,23 @@ and never touch real sites.
 ## Running the tests
 
 ```bash
-uv run pytest
+uv run python scripts/run_tests.py
 ```
+
+The script runs every file of tests in a process of its own, several at a time, the slowest
+first, and takes several minutes. It needs macOS or Linux; `uv run pytest` runs the same tests
+one after another on any system.
+
+- **All checkouts on a computer share its slots.** A process of tests starts when one of them
+  is free, so two runs in two worktrees do not overload the computer: they take turns.
+  `MARUVAN_TEST_SLOTS` sets the number, by default a little less than half of the cores (6 of
+  14). A higher number is not always faster: many tests measure seconds and fail on a busy
+  computer.
+- **Files that failed run once more**, one at a time. What fails again makes the exit code 1.
+  What failed only the first time is listed with its output: such a test depends on time or on
+  chance.
+- Name files, folders or tests to run only those, and options of pytest after them:
+  `uv run python scripts/run_tests.py tests/test_serve.py tests/test_view.py -k token`.
 
 Run one file or one test while you work:
 

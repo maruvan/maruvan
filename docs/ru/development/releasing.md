@@ -96,15 +96,16 @@ ReplayWeb.page, человек скачивает его архив npm и за�
    ```
 
    ```bash
-   uv run pytest
+   uv run python scripts/run_tests.py
    ```
 
    ```bash
    uv run ruff check . && uv run ruff format --check . && uv run mypy
    ```
 
-   `uv run pytest` включает проверку лицензий. После изменения зависимости запустите её
-   отдельно; с `--write` она обновляет `THIRD_PARTY_LICENSES`:
+   `run_tests.py` запускает [все тесты](testing.md#запуск-тестов). Он называет тесты, которые
+   упали только в первый раз: выясните причину до релиза. Проверка лицензий входит в тесты.
+   После изменения зависимости запустите её отдельно; с `--write` она обновляет `THIRD_PARTY_LICENSES`:
 
    ```bash
    uv run python scripts/check_licenses.py

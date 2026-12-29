@@ -96,15 +96,16 @@ Do these steps in one pull request from `main`.
    ```
 
    ```bash
-   uv run pytest
+   uv run python scripts/run_tests.py
    ```
 
    ```bash
    uv run ruff check . && uv run ruff format --check . && uv run mypy
    ```
 
-   `uv run pytest` includes the license check. Run it on its own after a dependency
-   changed; with `--write` it updates `THIRD_PARTY_LICENSES`:
+   `run_tests.py` runs [all tests](testing.md#running-the-tests). It names tests that failed only
+   the first time: find out why before you release. The tests include the license check.
+   Run it on its own after a dependency changed; with `--write` it updates `THIRD_PARTY_LICENSES`:
 
    ```bash
    uv run python scripts/check_licenses.py

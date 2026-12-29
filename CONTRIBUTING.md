@@ -19,8 +19,12 @@ uv sync
 ```
 
 ```bash
-uv run pytest
+uv run python scripts/run_tests.py
 ```
+
+This runs all tests, several files at a time, on macOS and Linux
+([how it works](docs/development/testing.md#running-the-tests)). `uv run pytest` runs them one
+after another on any system.
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy
