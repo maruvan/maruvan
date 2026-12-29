@@ -23,14 +23,12 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar, Literal
 from urllib.parse import urldefrag, urlsplit
-from urllib.robotparser import RobotFileParser
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core import __version__
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import BROWSER_PROFILE, NAME_PATTERN, BrowserProfile
-from maruvan_core.encoding import decode
 from maruvan_core.errors import Blocked, MaruvanError, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import Captured, describe_error, proxy_hint
@@ -53,11 +51,11 @@ from maruvan_core.web import WebIndex, index_entry
 
 from . import browser as browsers
 from .formats import BROWSER_FORMATS, extra_schema
+from .robots import CLOSED, RobotsRules, read_robots
 from .saved_files import Owner
 from .web_site_http import (
     CRAWL_LOG_HEADER,
     MAX_CRAWL_DELAY,
-    ROBOTS_AGENT,
     SKIPPED_LOG_HEADER,
     HostLimiter,
     decoded_body,
@@ -304,7 +302,7 @@ class Robots:
         self.capture = capture
         network = capture.ctx.network or {}
         self.policy: str = network.get("robots_policy") or "pages"
-        self._parsers: dict[str, RobotFileParser | None] = {}
+        self._rules: dict[str, RobotsRules | None] = {}
         self.refused: dict[str, int] = {}
         """Origins that refuse their robots.txt itself, with the status (FR-JOB-15)."""
         self._lock = asyncio.Lock()
@@ -319,22 +317,15 @@ class Robots:
             return
         origin = self.origin(url)
         async with self._lock:
-            if origin in self._parsers:
+            if origin in self._rules:
                 return
             status, body = await self.capture.fetch_aux(origin + "/robots.txt")
-            parser: RobotFileParser | None = None
-            if status == 200:
-                parser = RobotFileParser()
-                parser.parse(decode(body, "utf-8").splitlines())
-            elif status in (401, 403):
+            rules = self._rules[origin] = read_robots(status, body)
+            if rules is CLOSED:
                 self.refused[origin] = status
-                parser = RobotFileParser()
-                parser.parse(["User-agent: *", "Disallow: /"])
-            self._parsers[origin] = parser
-            delay = parser.crawl_delay(ROBOTS_AGENT) if parser is not None else None
-            if delay:
+            if rules is not None and rules.crawl_delay:
                 host = urlsplit(url).netloc.lower()
-                self.capture.limiter.delays[host] = min(float(delay), MAX_CRAWL_DELAY)
+                self.capture.limiter.delays[host] = min(rules.crawl_delay, MAX_CRAWL_DELAY)
 
     def refusal(self, url: str) -> MaruvanError | None:
         """The error when the site refuses its robots.txt itself (FR-JOB-15)."""
@@ -344,8 +335,8 @@ class Robots:
     def allowed(self, url: str) -> bool:
         if self.policy == "ignore":
             return True
-        parser = self._parsers.get(self.origin(url))
-        return parser is None or parser.can_fetch(ROBOTS_AGENT, url)
+        rules = self._rules.get(self.origin(url))
+        return rules is None or rules.allows(url)
 
 
 @dataclass

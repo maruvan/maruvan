@@ -22,7 +22,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 from urllib.parse import quote, unquote, urldefrag, urlsplit, urlunsplit
-from urllib.robotparser import RobotFileParser
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
@@ -93,9 +92,9 @@ from .htmlparse import (
     parse_css,
     parse_html,
     parse_sitemap,
-    robots_sitemaps,
 )
 from .ignoresets import DEFAULT_SETS, IgnoreRules, IgnoreSet, available, is_file, load_file
+from .robots import CLOSED, RobotsRules, read_robots
 from .site_documents import document_entity, saved_document
 
 log = logging.getLogger(__name__)
@@ -177,7 +176,6 @@ MAX_HOOK_WAIT = 60.0
 MEMORY_CHECK_EVERY = 1.0  # seconds between checks of free memory (FR-CRW-17)
 MEMORY_PAUSE = 5.0
 MAX_HOOK_BODY = 20_000_000
-ROBOTS_AGENT = "Maruvan"
 
 
 class WebSiteHttpOptions(BaseModel):
@@ -481,11 +479,7 @@ class WebSiteHttp:
         warnings: list[str] = []
         seed = crawl.first_seed
         robots = await crawl.robots_for(seed)
-        if (
-            crawl.robots_policy != "ignore"
-            and robots is not None
-            and not robots.can_fetch(ROBOTS_AGENT, seed)
-        ):
+        if crawl.robots_policy != "ignore" and robots is not None and not robots.allows(seed):
             refused = crawl.robots_refusal(seed)
             warnings.append(
                 str(refused)
@@ -1337,8 +1331,7 @@ class Crawl:
         self.encoding = None if opts.remote_encoding == "auto" else opts.remote_encoding
         self.include = [re.compile(p) for p in opts.include]
         self.exclude = [re.compile(p) for p in opts.exclude]
-        self._robots: dict[str, RobotFileParser | None] = {}
-        self._robots_texts: dict[str, str] = {}
+        self._robots: dict[str, RobotsRules | None] = {}
         self._active = 0
         self._health: dict[str, HostHealth] = {}
         self.max_outage = parse_duration(opts.max_host_outage)
@@ -1638,13 +1631,13 @@ class Crawl:
 
     # --- robots.txt and sitemaps -----------------------------------------------------------
 
-    async def robots_for(self, url: str) -> RobotFileParser | None:
+    async def robots_for(self, url: str) -> RobotsRules | None:
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
         if origin in self._robots:
             return self._robots[origin]
         robots_url = origin + "/robots.txt"
-        parser: RobotFileParser | None = None
+        rules: RobotsRules | None = None
         try:
             if self.dry_run:
                 fetched = await self.ctx.http.fetch(robots_url, max_bytes=500_000)
@@ -1655,16 +1648,15 @@ class Crawl:
                 body = decoded_body(result[0]) if result else b""
                 if result:
                     result[0].body_path.unlink(missing_ok=True)
-            parser = self._read_robots(origin, status, body)
+            rules = self._read_robots(origin, status, body)
             if not self.dry_run:
                 self._robots_answered(origin, status)
         except Exception:
-            parser = None
-        self._robots[origin] = parser
-        delay = parser.crawl_delay(ROBOTS_AGENT) if parser is not None else None
-        if delay and self.robots_policy != "ignore":
-            self.limiter.delays[parts.netloc.lower()] = min(float(delay), MAX_CRAWL_DELAY)
-        return parser
+            rules = None
+        self._robots[origin] = rules
+        if rules is not None and rules.crawl_delay and self.robots_policy != "ignore":
+            self.limiter.delays[parts.netloc.lower()] = min(rules.crawl_delay, MAX_CRAWL_DELAY)
+        return rules
 
     def _robots_answered(self, origin: str, status: int) -> None:
         """Note a robots.txt that the site refuses now and did not refuse before (FR-JOB-15).
@@ -1682,21 +1674,13 @@ class Crawl:
         before = self.frontier.meta(ROBOTS + origin)
         return status in (401, 403) and before is not None and before not in (401, 403)
 
-    def _read_robots(self, origin: str, status: int, body: bytes) -> RobotFileParser | None:
+    def _read_robots(self, origin: str, status: int, body: bytes) -> RobotsRules | None:
         """The rules of a robots.txt response; ``None`` when the site has none."""
         self._robots_refused.pop(origin, None)
-        if status == 200:
-            text = decode(body, "utf-8")
-            parser = RobotFileParser()
-            parser.parse(text.splitlines())
-            self._robots_texts[origin] = text
-            return parser
-        if status in (401, 403):
+        rules = read_robots(status, body)
+        if rules is CLOSED:
             self._robots_refused[origin] = status
-            parser = RobotFileParser()
-            parser.parse(["User-agent: *", "Disallow: /"])
-            return parser
-        return None
+        return rules
 
     def robots_refusal(self, url: str) -> MaruvanError | None:
         """The error when the site refuses its robots.txt itself (FR-JOB-15)."""
@@ -1706,17 +1690,21 @@ class Crawl:
         return robots_refusal(self.ctx.http, origin, status) if status else None
 
     def crawl_delay(self, url: str) -> float:
-        parser = self._robots.get(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}")
-        value = parser.crawl_delay(ROBOTS_AGENT) if parser is not None else None
-        return float(value) if value else 0.0
+        rules = self._robots.get(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}")
+        return rules.crawl_delay if rules is not None else 0.0
 
     def allowed(self, url: str, kind: str) -> bool:
         if self.robots_policy == "ignore" or (
             self.robots_policy == "pages" and kind == "requisite"
         ):
             return True
-        parser = self._robots.get(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}")
-        return parser is None or parser.can_fetch(ROBOTS_AGENT, url)
+        rules = self._robots.get(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}")
+        return rules is None or rules.allows(url)
+
+    def _named_sitemaps(self, origin: str) -> tuple[str, ...]:
+        """The sitemaps that the robots.txt of a site names."""
+        rules = self._robots.get(origin)
+        return rules.sitemaps if rules is not None else ()
 
     async def sitemap_urls(self, seed: str) -> AsyncIterator[list[str]]:
         """The pages of the sitemaps of the site, up to ``max_pages``, one sitemap at a time.
@@ -1750,7 +1738,7 @@ class Crawl:
             if beyond:
                 self._leave_sitemaps(beyond, via)
 
-        listed = robots_sitemaps(self._robots_texts.get(origin, ""))
+        listed = self._named_sitemaps(origin)
         usual = origin + "/sitemap.xml"  # many sites have none and name none
         add([*listed, usual], origin + "/robots.txt")
         left = self.opts.max_pages
@@ -2848,7 +2836,6 @@ class Crawl:
             raise
         # the live crawl asks robots.txt again: the rules read back may be out of date
         self._robots.clear()
-        self._robots_texts.clear()
         self.stats = frontier.totals()
         self._note(
             f"capture {state['capture_id']} continued: {records} saved responses taken "
@@ -2956,7 +2943,6 @@ class Crawl:
             raise
         # the crawl asks robots.txt again: the rules read here may be out of date
         self._robots.clear()
-        self._robots_texts.clear()
         self._note(
             f"saved pages read again: {records} responses, "
             f"{frontier.queued() - queued} more URLs queued"
@@ -3020,7 +3006,7 @@ class Crawl:
         if url is None:
             return
         if url not in self._saved_nested:
-            listed = robots_sitemaps(self._robots_texts.get(site, ""))
+            listed = self._named_sitemaps(site)
             if url not in map(self._sitemap_address, (*listed, site + "/sitemap.xml")):
                 return
         if moved:

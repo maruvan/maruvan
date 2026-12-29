@@ -26,7 +26,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
-from urllib.robotparser import RobotFileParser
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, model_validator
 
@@ -59,7 +58,8 @@ from maruvan_core.web import WebIndex, index_entry, page_entry
 from ..file_http import store_body
 from ..formats import TELEGRAM_PREVIEW_FORMATS, extra_schema
 from ..htmlparse import parse_css, parse_html
-from ..web_site_http import CRAWL_LOG_HEADER, ROBOTS_AGENT, SKIPPED_LOG_HEADER, HostLimiter
+from ..robots import parse_robots
+from ..web_site_http import CRAWL_LOG_HEADER, SKIPPED_LOG_HEADER, HostLimiter
 from .absent import (
     GONE,
     NO_MESSAGE,
@@ -475,14 +475,14 @@ class PreviewCapture:
         if self.robots_policy != "ignore":
             robots = await self.fetch_text(f"{ref.origin}/robots.txt", "requisite")
             if robots is not None and robots.status == 200:
-                parser = RobotFileParser()
-                parser.parse(robots.body.decode("utf-8", errors="replace").splitlines())
-                if not parser.can_fetch(ROBOTS_AGENT, ref.feed_url):
-                    raise UsageError(
-                        f"robots.txt disallows {ref.feed_url}; "
-                        "set network.robots_policy: ignore to save it anyway (ADR-0006)"
-                    )
-                self.state.put("may_ask", parser.can_fetch(ROBOTS_AGENT, ref.post_url(1)))
+                rules = parse_robots(robots.body)
+                for url in (ref.feed_url, ref.before_url(1)):  # a rule may name the query only
+                    if not rules.allows(url):
+                        raise UsageError(
+                            f"robots.txt disallows {url}; "
+                            "set network.robots_policy: ignore to save it anyway (ADR-0006)"
+                        )
+                self.state.put("may_ask", rules.allows(ref.post_url(1)))
         page = await self.fetch_text(ref.page_url, "page")
         if page is None:
             raise self._no_answer(ref.page_url)
