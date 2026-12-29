@@ -44,6 +44,7 @@ uv run pytest -k resume
 | Модуль | Что имитирует |
 |---|---|
 | `tests/http_server.py` | Сайт для `file.http`, `web.site.http` и `web.page.browser`: файлы, перенаправления, ловушки обхода, cookie входа, которая никогда не должна попасть в WARC, страницы на JavaScript, превью Telegram и `/range/<id>/data.bin` с `Range`, валидаторами и обрывами соединения, которые задаёт `RangeRule` в `Handler.range_rules` (AC-11). `serve()` |
+| `tests/app_site.py` | Сайт, который строит JavaScript, для `web.site.browser`: по любому адресу приходит одна и та же пустая страница, а содержимое скрипт берёт из API. `AppSite().serve()` |
 | `tests/ftp_server.py` | FTP-сервер с деревом в памяти, который умеет вести себя как старые или трудные серверы: без `MLSD`, `LIST` в стиле DOS, имена в cp1251, без `REST`, обрывы соединения. `serve_ftp(config)` |
 | `tests/s3_server.py` | S3-совместимый бакет: адресация по пути и по виртуальному хосту, только `ListObjectsV2` или только V1, ETag в виде MD5, отказ в листинге, один ответ 503, объекты Glacier. `serve_s3(config)` |
 | `tests/yandex_disk_server.py` | Поддельный публичный API Яндекс Диска и поддельный `ydiskarc` |

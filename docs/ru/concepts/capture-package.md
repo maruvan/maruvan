@@ -78,7 +78,7 @@ URL в манифесте проходят маскирование секрет
 
 | Папка | Содержимое | Кто пишет |
 |---|---|---|
-| `web/` | Веб-снимок в структуре WACZ (см. ниже) | `web.site.http`, `web.page.browser`, `telegram.channel.preview` |
+| `web/` | Веб-снимок в структуре WACZ (см. ниже) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview` |
 | `api/` | Файлы WARC с запросами и ответами стратегий API и протоколов | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
 | `files/` | Скачанные или импортированные файлы в структуре папок источника | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (медиафайлы), `wiki.*` (загруженные файлы), `import.google.takeout` (по сервисам), `web.page.browser` (PDF и слепок DOM) |
 | `screenshots/` | PNG всей страницы и миниатюра WebP каждой страницы | `web.page.browser` |
@@ -89,7 +89,7 @@ URL в манифесте проходят маскирование секрет
 | `source/` | Файлы mbox и PST целиком | `import.mail` (с `keep_source`) |
 | `raw/<tool>/` | Собственный вывод внешнего инструмента | стратегии, которые запускают внешние инструменты |
 | `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: каждый файл из списка с результатом проверки его контрольной суммы | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
-| `raw/browser/` | `pages.jsonl`: что показал браузер, по страницам: заголовок, язык и текст с экрана | `web.page.browser` |
+| `raw/browser/` | `pages.jsonl`: что показал браузер, по страницам: заголовок, язык и текст с экрана | `web.page.browser`, `web.site.browser` |
 | `raw/takeout/` | `files.jsonl`: архив и исходный путь каждого импортированного файла | `import.google.takeout` |
 | `raw/mail/` | `folders.jsonl` и `messages.jsonl`: где папка и письмо были в источнике | `import.mail` |
 | `logs/` | `maruvan.jsonl`, журнал задания: события запусков с замаскированными секретами; журналы стратегий, например `skipped.tsv`, и `<tool>.log` каждого запуска внешнего инструмента | каждый снимок (`maruvan.jsonl`); `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, стратегии, которые запускают внешние инструменты |
@@ -270,7 +270,7 @@ Maruvan читает цепочку вместе: просмотр показы�
 | `urn:maruvan:format:gdrive-inventory:1.0` | `raw/gdrive/inventory.jsonl` | `cloud.gdrive.public` | По строке на элемент списка с результатом его скачивания и проверки контрольной суммы |
 | `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public` | То же для Яндекс Диска |
 | `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public` | `_metadata.json` от ydiskarc: ответ API для папки |
-| `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser` | По строке на страницу: запрошенный и конечный URL, статус, заголовок, язык, текст с экрана, сохранённые файлы, запись WARC |
+| `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser`, `web.site.browser` | По строке на страницу: запрошенный и конечный URL, статус, заголовок, язык, текст с экрана, сохранённые файлы, запись WARC |
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | По строке на файл: его архив (`part`), путь в выгрузке и копия в пакете |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | По строке на почтовую папку: её путь в почте, название и папка в пакете |
 | `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | По строке на письмо: где оно было в источнике, его файл EML, флаги Maildir и строка `From` из mbox |

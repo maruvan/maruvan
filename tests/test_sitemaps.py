@@ -1,10 +1,12 @@
 """The sitemaps of a large site (FR-CRW-21): all parts of an index are read, also packed ones,
-an index without an end is not, and what is left unread is named."""
+an index without an end is not, and what is left unread is named. When the start URL redirects to
+another host, the sitemaps of that host are read, with the scope that the redirect gives."""
 
 from __future__ import annotations
 
 import gzip
 import json
+import sqlite3
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -17,8 +19,9 @@ import pytest
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies import htmlparse, web_site_http
 from maruvan_strategies.htmlparse import parse_sitemap
-from maruvan_strategies.web_site_http import HostLimiter
+from maruvan_strategies.web_site_http import STARTED, Crawl, Frontier, HostLimiter
 
+NAMES = ("old.test", "hop.test", "new.test")  # hosts of other names, on this computer
 PARTS = 141  # the index of a real site had as many
 MAP = '<?xml version="1.0"?><{kind} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</{kind}>'
 
@@ -86,8 +89,9 @@ def run(tmp_path: Path, url: str, options: str = "", **kwargs: Any) -> RunResult
     path.write_text(
         'maruvan: "1.0"\nkind: project\nname: large-site\ntitle: Site\n'
         f"description: A site with many sitemaps.\ntarget:\n  url: {url}/\n"
-        "network:\n  per_host_rps: 1000\n"
-        f"strategy:\n  id: web.site.http\n  options:\n    concurrency: 1\n{options}",
+        "network:\n  per_host_rps: 1000\n  host_overrides:\n"
+        + "".join(f"    {host}: 127.0.0.1\n" for host in NAMES)
+        + f"strategy:\n  id: web.site.http\n  options:\n    concurrency: 1\n{options}",
         encoding="utf-8",
     )
     storage = tmp_path / "storage"
@@ -214,7 +218,7 @@ def test_fr_crw_21_dry_run(tmp_path: Path, url: str, monkeypatch: pytest.MonkeyP
     result = run(tmp_path, url, dry_run=True)
     assert result.exit_code == 0 and result.plan, result.message
     assert result.plan["estimate"]["pages"] == 30 and result.plan["warnings"] == []
-    assert len(turns) == 31
+    assert len(turns) == 32  # the start URL, which may lead to another host, and the sitemaps
 
     monkeypatch.setattr(web_site_http, "MAX_SITEMAPS", 11)
     result = run(tmp_path, url, dry_run=True)
@@ -245,6 +249,264 @@ def test_fr_crw_22_dry_run_counts_the_pages_of_a_section(tmp_path: Path, url: st
     assert pages("    exclude: ['/owner/']\n") == (1, [])
     count, [warning] = pages("    include: ['/news/']\n")
     assert count is None and "no pages inside the scope" in warning
+
+
+# --- the start URL redirects to another host ------------------------------------------------
+
+
+class Old(BaseHTTPRequestHandler):
+    """The address before a site moved: what ``leads`` says for a path, else 404.
+
+    ``busy`` is how many times it cannot answer for a page at first."""
+
+    leads: Callable[[str], str | None]
+    hits: Counter[str]
+    busy: int
+
+    def do_GET(self) -> None:
+        self.hits[self.path] += 1
+        target = type(self).leads(self.path)
+        if type(self).busy and not self.path.endswith((".txt", ".xml")):
+            type(self).busy -= 1
+            self.send_response(503)
+            target = None
+        else:
+            self.send_response(404 if target is None else 301)
+        if target is not None:
+            self.send_header("Location", target)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args: Any) -> None:
+        pass
+
+
+@pytest.fixture
+def old() -> Iterator[str]:
+    """Another host than that of ``url``, by its name too."""
+    Old.leads, Old.hits, Old.busy = staticmethod(lambda path: None), Counter(), 0
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Old)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://old.test:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def moved(url: str, start: str = "/", *, all_paths: bool = False) -> None:
+    Old.leads = staticmethod(lambda path: url + path if all_paths or path == start else None)
+
+
+def answer(files: dict[str, bytes]) -> None:
+    Site.answers = staticmethod(files.get)
+
+
+def pages_asked() -> dict[str, int]:
+    """How often each page of the site was asked for."""
+    aside = ("/robots.txt", ".xml")
+    return {path: count for path, count in Site.hits.items() if not path.endswith(aside)}
+
+
+class Stop(BaseException):
+    """Ends a run in the middle, as a kill does."""
+
+
+def stop_at(patch: pytest.MonkeyPatch, path: str) -> None:
+    """The next run is killed when the answer for ``path`` has come."""
+    follow = Crawl._follow
+
+    def stopping(self: Crawl, frontier: Frontier, item: Any, *args: Any) -> None:
+        if item.url.endswith(path):
+            raise Stop
+        follow(self, frontier, item, *args)
+
+    patch.setattr(Crawl, "_follow", stopping)
+
+
+@pytest.mark.parametrize("all_paths", [True, False], ids=["whole-site", "start-only"])
+@pytest.mark.parametrize("scope", ["host", "prefix", "domain"])
+def test_fr_crw_21_start_url_redirects_to_another_host(
+    tmp_path: Path, url: str, old: str, scope: str, all_paths: bool
+) -> None:
+    """Also when the old host leads only the visitors of the start URL to the new one."""
+    moved(url, "/docs/", all_paths=all_paths)
+    listed = sitemap(f"{url}/docs/only", f"{url}/news", "http://other.test/")
+    files = {"/docs/": page("docs"), "/docs/only": page("only"), "/news": page("news")}
+    answer({"/sitemap.xml": listed, **files})
+    wanted = {"/docs/", "/docs/only"} | (set() if scope == "prefix" else {"/news"})
+
+    dry = run(tmp_path, f"{old}/docs", f"    scope: {scope}\n", dry_run=True)
+    assert dry.exit_code == 0 and dry.plan, dry.message
+    assert dry.plan["estimate"]["pages"] == len(wanted) - 1  # the sitemap has no start page
+    assert url.partition("://")[2] in dry.plan["rules"]["hosts"]
+    assert pages_asked() == {"/docs/": 1}  # its headers say that it is no redirect
+
+    Site.hits.clear()
+    Old.hits.clear()
+    result = run(tmp_path, f"{old}/docs", f"    scope: {scope}\n")
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == dict.fromkeys(wanted, 1)
+    assert Old.hits["/docs/"] == 1 and Site.hits["/sitemap.xml"] == 1
+    assert coverage(result)["complete"]
+    outside = {"http://other.test/"} | ({f"{url}/news"} if scope == "prefix" else set())
+    assert left_out(result) == {name: ("sitemap", "out_of_scope") for name in outside}
+    assert warnings(result) == []
+
+
+def test_fr_crw_21_robots_txt_of_the_new_host(tmp_path: Path, url: str, old: str) -> None:
+    """It names the sitemap, and its rules apply to the pages there."""
+    moved(url)
+    answer(
+        {
+            "/robots.txt": f"User-agent: *\nDisallow: /closed\nSitemap: {url}/map.xml\n".encode(),
+            "/map.xml": sitemap(f"{url}/open", f"{url}/closed"),
+            **{f"/{name}": page(name) for name in ("open", "closed")},
+        }
+    )
+    result = run(tmp_path, old)
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == {"/": 1, "/open": 1}
+    assert left_out(result) == {f"{url}/closed": ("sitemap", "robots.txt")}
+    assert warnings(result) == []
+
+
+def test_fr_crw_21_hosts_on_the_way_have_no_say(tmp_path: Path, url: str, old: str) -> None:
+    """The sitemaps are those of the first and of the last address, not of a host between."""
+    between = old.replace("old.test", "hop.test")
+    leads = {"/": f"{between}/hop", "/hop": f"{url}/"}
+    Old.leads = staticmethod(leads.get)
+    in_parts(url, 2)
+    result = run(tmp_path, old)
+    assert result.exit_code == 0, result.message
+    assert saved(result) == numbers(2)
+    assert Old.hits["/sitemap.xml"] == 1  # the first host was asked, by its name
+    result = run(tmp_path, old, dry_run=True)
+    assert result.plan and result.plan["estimate"]["pages"] == 2
+
+
+@pytest.mark.parametrize(("host", "times"), [("new.test", 2), ("127.0.0.1", 1)])
+def test_fr_crw_21_another_start_url_redirects(
+    tmp_path: Path, url: str, old: str, host: str, times: int
+) -> None:
+    """The sitemap of the first start URL names a page at the host where the second one leads.
+    It is read again only when that host was not in the scope."""
+    there = url.replace("127.0.0.1", host)
+    moved(there, "/second")
+    files = {"/second": page("second"), "/only": page("only")}
+    answer({"/sitemap.xml": sitemap(f"{there}/only"), **files})
+    result = run(tmp_path, url, f"    seeds: ['{old}/second']\n")
+    assert result.exit_code == 0, result.message
+    assert pages_asked() == {"/": 1, "/second": 1, "/only": 1}
+    assert coverage(result)["skipped"] == [] and Site.hits["/sitemap.xml"] == times
+
+
+def test_fr_crw_21_start_url_that_redirects_at_the_second_try(
+    tmp_path: Path, url: str, old: str
+) -> None:
+    """The sitemaps are read without waiting for it, and again when it has answered."""
+    moved(url)
+    Old.busy = 1
+    in_parts(url, 2)
+    result = run(tmp_path, old)
+    assert result.exit_code == 0, result.message
+    assert saved(result) == numbers(2) and Old.hits["/"] == 2
+    assert coverage(result)["complete"] and coverage(result)["skipped"] == []
+
+
+def test_fr_crw_21_limits_hold_on_the_way(tmp_path: Path, url: str, old: str) -> None:
+    moved(url)
+    in_parts(url, 2)
+    result = run(tmp_path, old, "    max_pages: 1\n")
+    assert result.exit_code == 3 and coverage(result)["stopped_by"] == "max_pages"
+    assert result.manifest and result.manifest["stats"]["pages"] == 1
+    assert pages_asked() == {}
+
+
+def test_fr_crw_21_the_start_page_has_the_date_of_its_answer(
+    tmp_path: Path, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is recorded after the sitemaps, which may take hours on a slow site."""
+    in_parts(url, 2)
+    monkeypatch.setattr(web_site_http, "utc_now", lambda: "2026-01-02T03:04:05Z")
+    result = run(tmp_path, url)
+    assert result.capture_dir, result.message
+    lines = (result.capture_dir / "data/web/indexes/index.cdxj").read_text(encoding="utf-8")
+    dates = {
+        json.loads(row[2])["url"]: row[1] for row in (x.split(" ", 2) for x in lines.splitlines())
+    }
+    assert dates.pop(f"{url}/") == "20260102030405"
+    assert dates and "20260102030405" not in dates.values()
+
+
+@pytest.mark.parametrize("place", ["/", "/only-in-part-1"])
+def test_fr_crw_21_interrupted_after_the_redirect(
+    tmp_path: Path, url: str, old: str, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    """Before the sitemaps are read, and while their pages are fetched."""
+    moved(url)
+    in_parts(url, 4)
+    with monkeypatch.context() as patch:
+        stop_at(patch, url + place)
+        with pytest.raises(Stop):
+            run(tmp_path, old)
+    result = run(tmp_path, old)
+    assert result.exit_code == 0, result.message
+    assert saved(result) == numbers(4)
+    asked = pages_asked()
+    assert asked.pop(place) == 2  # its answer was lost with the first run
+    assert set(asked.values()) == {1} and Old.hits["/"] == 1
+    assert Site.hits["/sitemap.xml"] == 1
+
+
+@pytest.mark.parametrize("all_paths", [True, False], ids=["whole-site", "start-only"])
+def test_fr_crw_21_interrupted_capture_of_an_earlier_version(
+    tmp_path: Path, url: str, old: str, monkeypatch: pytest.MonkeyPatch, all_paths: bool
+) -> None:
+    """It read the sitemaps before the start URL: the resumed capture reads them again, once."""
+    moved(url, all_paths=all_paths)
+    in_parts(url, 3)
+    home, last = Site.answers, page("last")
+    Site.answers = staticmethod(lambda path: last if path == "/last" else home(path))
+    options = f"    seeds: ['{url}/last']\n    scope: prefix\n"
+
+    async def not_first(*args: Any) -> None:
+        return None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Crawl, "_open_start", not_first)
+        stop_at(patch, "/last")
+        with pytest.raises(Stop):
+            run(tmp_path, old, options)
+    [partial] = (tmp_path / "storage").glob("collections/*/projects/*/captures/*.partial")
+    with sqlite3.connect(partial / ".tmp/frontier.sqlite") as db:
+        db.execute("ALTER TABLE seeds DROP COLUMN target")
+        db.execute("UPDATE meta SET value = 'true' WHERE key = ?", (STARTED,))
+
+    result = run(tmp_path, old, options)
+    assert result.exit_code == 0, result.message
+    assert saved(result) == numbers(3)
+    asked = pages_asked()
+    assert asked.pop("/last") == 2 and set(asked.values()) == {1}
+    assert Old.hits["/"] == 1
+
+
+@pytest.mark.parametrize("all_paths", [True, False], ids=["whole-site", "start-only"])
+def test_fr_crw_21_continued_capture_after_a_redirect(
+    tmp_path: Path, url: str, old: str, all_paths: bool
+) -> None:
+    """The pages that only the sitemap of the new host names are taken from the capture that
+    is continued, not downloaded again."""
+    moved(url, all_paths=all_paths)
+    in_parts(url, 8)
+    first = run(tmp_path, old, "    max_pages: 5\n")
+    assert first.exit_code == 3 and len(saved(first)) == 3  # and the start URL with its target
+
+    result = run(tmp_path, old, "    continue_partial: true\n")
+    assert result.exit_code == 0, result.message
+    assert saved(result) == numbers(8)
+    assert set(pages_asked().values()) == {1} and Old.hits["/"] == 1
+    assert coverage(result)["complete"] and coverage(result)["skipped"] == []
 
 
 def test_packed_sitemap(monkeypatch: pytest.MonkeyPatch) -> None:

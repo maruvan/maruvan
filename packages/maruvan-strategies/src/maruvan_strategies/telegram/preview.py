@@ -7,7 +7,8 @@ opens as a web copy too. The messages read from the pages go to
 ``data/raw/telegram_preview/``; media files to ``data/media/<message id>/``.
 
 The state lives in ``.tmp/telegram.sqlite``: an interrupted capture continues from the
-page it stopped at (FR-JOB-06).
+page it stopped at (FR-JOB-06). Every run asks for ``robots.txt`` first (FR-NET-06): rules that
+close the feed since then end the capture with what it has.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ from maruvan_core.web import WebIndex, index_entry, page_entry
 from ..file_http import store_body
 from ..formats import TELEGRAM_PREVIEW_FORMATS, extra_schema
 from ..htmlparse import parse_css, parse_html
-from ..robots import parse_robots
+from ..robots import RobotsRules, parse_robots
 from ..web_site_http import CRAWL_LOG_HEADER, SKIPPED_LOG_HEADER, HostLimiter
 from .absent import (
     GONE,
@@ -85,6 +86,8 @@ MAX_REDIRECTS = 5
 STREAM_LIMIT = 60.0
 ASKED_AT_MOST = 200
 """Messages asked about in one capture, each with a page of its own; the next capture goes on."""
+ROBOTS = "robots.txt"
+"""Why a page was not opened, and why a capture stopped: the site closes it (ADR-0006)."""
 MEDIA_EXTENSIONS = {"photo": ".jpg", "video": ".mp4", "round_video": ".mp4", "voice": ".ogg"}
 MTPROTO_HINT = (
     "the web preview does not give them (large files, documents, new formats); "
@@ -327,6 +330,10 @@ class PreviewCapture:
         self.errors = 0
         self.failure: MaruvanError | None = None
         """Why the last :meth:`fetch` returned ``None``, if a request failed."""
+        self.closed: str | None = None
+        """The page that the last :meth:`fetch` did not open, because robots.txt disallows it."""
+        self.rules: RobotsRules | None = None
+        """What robots.txt says now; ``None`` when there is none or the project ignores it."""
 
     # --- recording ------------------------------------------------------------------------
 
@@ -420,8 +427,12 @@ class PreviewCapture:
     ) -> tuple[Captured, dict[str, str]] | None:
         """GET with redirects, every hop recorded. The caller removes the body file."""
         current = url
-        self.failure = None
+        self.failure = self.closed = None
         for _ in range(MAX_REDIRECTS + 1):
+            if kind in ("page", "check") and not self.allows(current):
+                self.closed = current
+                self.skip(current, ROBOTS, via)
+                return None
             try:
                 captured = await self._capture(current, max_bytes)
             except StorageUnavailable:
@@ -466,15 +477,19 @@ class PreviewCapture:
         package = self.ctx.require_package()
         self.state = State(package.tmp / "telegram.sqlite")
         try:
-            resuming = self.state.get("cursor") is not None
+            # there is no cursor any more when the feed was read to its end
+            resuming = any(self.state.get(key) is not None for key in ("cursor", "newest_id"))
             self.ctx.warc_info["maruvan-robots-policy"] = self.robots_policy
             self.ctx.start_warc("web/archive", prefix="maruvan")
+            await self._read_robots()
             if resuming:
                 self.ctx.events.emit(
                     "log",
                     level="info",
                     message=f"resuming: {self.state.count('messages')} messages saved",
                 )
+                if self.state.get("stopped_by") == ROBOTS:
+                    self.state.put("stopped_by", None)  # it may be open now
             else:
                 await self._start()
             while (cursor := self.state.get("cursor")) and not self.state.get("stopped_by"):
@@ -485,26 +500,50 @@ class PreviewCapture:
         finally:
             self.state.close()
 
+    async def _read_robots(self) -> None:
+        """Ask for robots.txt, in every run: it may have changed since the capture was begun.
+
+        When a resumed run gets no answer, or an error, the rules that are known stay."""
+        if self.robots_policy == "ignore":
+            return
+        robots = await self.fetch_text(f"{self.ref.origin}/robots.txt", "requisite")
+        if robots is not None and robots.status == 200:
+            self.state.put("robots", robots.body.decode("latin-1"))  # the bytes as they are
+        elif robots is not None and robots.status in (404, 410):
+            self.state.put("robots", None)
+        known = self.state.get("robots")
+        self.rules = parse_robots(known.encode("latin-1")) if known is not None else None
+
+    def allows(self, url: str) -> bool:
+        """Whether a page may be opened; the rules say nothing of other sites."""
+        if self.rules is None or not url.startswith(f"{self.ref.origin}/"):
+            return True
+        return self.rules.allows(url)
+
+    @staticmethod
+    def _disallowed(url: str) -> UsageError:
+        return UsageError(
+            f"robots.txt disallows {url}; "
+            "set network.robots_policy: ignore to save it anyway (ADR-0006)"
+        )
+
     async def _start(self) -> None:
         ref = self.ref
-        if self.robots_policy != "ignore":
-            robots = await self.fetch_text(f"{ref.origin}/robots.txt", "requisite")
-            if robots is not None and robots.status == 200:
-                rules = parse_robots(robots.body)
-                for url in (ref.feed_url, ref.before_url(1)):  # a rule may name the query only
-                    if not rules.allows(url):
-                        raise UsageError(
-                            f"robots.txt disallows {url}; "
-                            "set network.robots_policy: ignore to save it anyway (ADR-0006)"
-                        )
-                self.state.put("may_ask", rules.allows(ref.post_url(1)))
-        page = await self.fetch_text(ref.page_url, "page")
-        if page is None:
-            raise self._no_answer(ref.page_url)
-        if page.status == 404:
-            raise Unavailable(f"no channel {ref.name!r}: {ref.page_url} is not found")
+        for url in (ref.feed_url, ref.before_url(1)):  # a rule may name the query only
+            if not self.allows(url):
+                raise self._disallowed(url)
         channel = {"username": ref.name, "url": ref.public_url, "captured_at": utc_now()}
-        if page.status == 200:
+        page = await self.fetch_text(ref.page_url, "page")
+        if self.closed is not None:
+            self.ctx.events.warning(
+                f"robots.txt disallows {self.closed}: what the channel says of itself is taken "
+                "from the feed, without the exact number of subscribers"
+            )
+        elif page is None:
+            raise self._no_answer(ref.page_url)
+        elif page.status == 404:
+            raise Unavailable(f"no channel {ref.name!r}: {ref.page_url} is not found")
+        elif page.status == 200:
             channel.update(parse_channel_page(page.body.decode("utf-8", errors="replace")))
             self._add_page(page, channel.get("title"))
         self.state.put("channel", channel)
@@ -518,11 +557,21 @@ class PreviewCapture:
 
     def _no_answer(self, url: str) -> MaruvanError:
         """The error of a page that did not come before any message was saved."""
+        if self.closed == url:
+            return self._disallowed(url)
+        if self.closed is not None:  # a feed that Telegram does not show leads to t.me/<name>
+            return self._no_messages()
         if isinstance(self.failure, Unreachable):
             # the server does not answer at all: nothing to save (exit code 8)
             return Unreachable(f"{self.failure}; nothing was saved")
         reason = f": {describe_error(self.failure)}" if self.failure else ""
         return MaruvanError(f"{url} does not answer{reason}")
+
+    def _no_messages(self) -> AccessDenied:
+        return AccessDenied(
+            f"{self.ref.feed_url} shows no messages: the channel is private or has the "
+            "web preview turned off; telegram.channel.mtproto needs an account"
+        )
 
     def _add_page(self, page: Fetched, title: str | None) -> None:
         entry = page_entry(
@@ -547,16 +596,15 @@ class PreviewCapture:
                 if page is None:
                     raise self._no_answer(cursor)
                 raise MaruvanError(f"the web preview {cursor} does not answer (HTTP {status})")
-            self.state.put("stopped_by", f"http_{status}")
+            # rules that close the feed since the capture was begun end it, as a limit does: an
+            # error would delete what is saved
+            self.state.put("stopped_by", ROBOTS if self.closed else f"http_{status}")
             return
         feed = parse_feed(page.body.decode("utf-8", errors="replace"), page.url)
         first = self.state.get("newest_id") is None
         if first:
             if not feed.messages:
-                raise AccessDenied(
-                    f"{self.ref.feed_url} shows no messages: the channel is private or has the "
-                    "web preview turned off; telegram.channel.mtproto needs an account"
-                )
+                raise self._no_messages()
             channel = self.state.get("channel")
             channel["preview"] = feed.channel
             self.state.put("channel", channel)
@@ -744,7 +792,7 @@ class PreviewCapture:
         asked = [one for one in absent if one > after]
         if not asked:
             return not (absent or known.elsewhere)
-        if self.state.get("may_ask") is False:
+        if not self.allows(self.ref.post_url(1)):
             raise NoAnswer("robots.txt disallows the pages of single messages")
         saved = {int(message["id"]): message for message in self.state.rows("messages")}
         if await asyncio.to_thread(other_channel, self.ctx.captures_dir, saved):
@@ -839,9 +887,8 @@ class PreviewCapture:
             for key, ts, data in self.state.db.execute("SELECT surt, ts, data FROM cdx ORDER BY id")
         ]
         index.pages = self.state.rows("pages")
-        written = index.write(
-            title=channel.get("title") or f"@{self.ref.name}", main_page=self.ref.feed_url
-        )
+        title = channel.get("title") or (channel.get("preview") or {}).get("title")
+        written = index.write(title=title or f"@{self.ref.name}", main_page=self.ref.feed_url)
         roles = {"pages.jsonl": "pages", "index.cdxj": "cdxj"}
         for path in written:
             package.register(path.relative_to(package.data).as_posix(), roles.get(path.name, "raw"))
@@ -868,6 +915,11 @@ class PreviewCapture:
         if stopped_by == "max_messages":
             notes.append(
                 f"stopped at max_messages ({self.opts.max_messages}); older messages are left"
+            )
+        elif stopped_by == ROBOTS:
+            notes.append(
+                "stopped: robots.txt disallows the older pages of the feed now; "
+                "network.robots_policy: ignore saves them in a new capture (ADR-0006)"
             )
         elif stopped_by:
             notes.append(f"stopped: {stopped_by}")

@@ -40,7 +40,7 @@ Maruvan сохраняет сайты, Telegram-каналы, вики, файл
 
 - [Интерфейс в браузере](guides/interface.md) — `maruvan serve`: от ссылки до снимка, который
   можно открыть, без команд (новое в 0.3)
-- [Сайты и веб-страницы](guides/websites.md) — `web.site.http`, `web.page.browser`,
+- [Сайты и веб-страницы](guides/websites.md) — `web.site.http`, `web.site.browser`, `web.page.browser`,
   `cms.wordpress.api`
 - [Telegram-каналы](guides/telegram.md) — `telegram.channel.preview`
 - [Вики](guides/wikis.md) — MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js

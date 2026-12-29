@@ -224,9 +224,35 @@ def test_detection_picks_crawl_for_website(tmp_path: Path, base_url: str) -> Non
     path = project(tmp_path, f"{base_url}/site/", strategy=False)
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("/site/\n", "/site/\n  scope: site\n", 1), encoding="utf-8")
-    result = run(path, tmp_path, dry_run=True)
+    # the browser can do it too, so the user chooses (FR-STR-03)
+    asked = run(path, tmp_path, dry_run=True)
+    assert asked.exit_code == ExitCode.USAGE
+    assert "web.site.http (recommended), web.site.browser" in (asked.message or "")
+    result = run(path, tmp_path, dry_run=True, policy="recommended")
     assert result.exit_code == 0, result.message
     assert result.plan and result.plan["strategy"] == "web.site.http"
+
+
+def test_fr_str_03_a_project_goes_on_with_the_strategy_it_has(
+    tmp_path: Path, base_url: str
+) -> None:
+    """A file that names no strategy ran before a second one could save its site."""
+    path = project(tmp_path, f"{base_url}/site/", strategy=False)
+    first = run(path, tmp_path, policy="recommended")
+    assert first.exit_code == 0 and first.project_dir, first.message
+    chosen = f"\nstrategy:\n  id: {first.manifest['strategy']['id']}\n"  # type: ignore[index]
+    stored = first.project_dir / "project.yaml"
+    assert chosen in stored.read_text(encoding="utf-8")
+    assert "strategy" not in path.read_text(encoding="utf-8")
+    before = stored.read_bytes()
+    for options in ({"dry_run": True}, {}):
+        again = run(path, tmp_path, **options)
+        assert again.exit_code == 0, again.message
+    assert stored.read_bytes() == before
+    # another address is another choice
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("/site/\n", "/site/other\n", 1), encoding="utf-8")
+    assert run(path, tmp_path, dry_run=True).exit_code == ExitCode.USAGE
 
 
 def test_fr_str_03_a_page_needs_a_choice(tmp_path: Path, base_url: str) -> None:

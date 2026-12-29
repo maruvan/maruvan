@@ -124,7 +124,7 @@ maruvan detect --from-file links.txt --json
 
 ```bash
 maruvan detect old.example.org --no-tls-verify
-maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml
+maruvan project new old.example.org --no-tls-verify --policy recommended -o old-site/project.yaml
 ```
 
 ### Через прокси
@@ -141,7 +141,7 @@ maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml
 
 ```bash
 maruvan detect example.org --proxy socks5://127.0.0.1:1080
-maruvan project new example.org --proxy socks5://127.0.0.1:1080 -o example/project.yaml
+maruvan project new example.org --proxy socks5://127.0.0.1:1080 --policy recommended -o example/project.yaml
 ```
 
 Без `--proxy` распознавание использует стандартные переменные прокси (`HTTPS_PROXY`
@@ -168,7 +168,7 @@ maruvan project new example.org --proxy socks5://127.0.0.1:1080 -o example/proje
 черновик `project.yaml`.
 
 ```bash
-maruvan project new https://example.org/ --name example-org -o project.yaml
+maruvan project new https://example.org/ --policy recommended --name example-org -o project.yaml
 maruvan project new --from-file links.csv --policy recommended -o projects/
 ```
 
@@ -193,7 +193,9 @@ maruvan project new --from-file links.csv --policy recommended -o projects/
 
 Если подходят несколько стратегий и не задан ни `--strategy`, ни `--policy`, команда
 в терминале спрашивает, как показано ниже. В остальных случаях она перечисляет их
-и завершается с кодом 2. Существующий выходной файл без `--force` — код выхода 6.
+и завершается с кодом 2. С версии 0.6 так с каждым сайтом, потому что его можно обойти по HTTP или
+в браузере: в скрипте задайте один из двух флагов. Существующий выходной файл без `--force` — код
+выхода 6.
 
 ### Выбор в терминале
 
@@ -227,7 +229,8 @@ Choose a strategy, 1-2 or q to choose none [1]:
 Команда никогда не спрашивает с `--json`, `--strategy` или `--policy recommended|warc-only`
 и без терминала: скрипты и агенты, как и раньше, получают код выхода 2 и список
 (FR-CLI-02). `maruvan run` проекта без `strategy.id` тоже не спрашивает: передайте
-`--policy` или задайте `strategy.id` в проекте.
+`--policy` или задайте `strategy.id` в проекте. Проект, который уже сохранялся, продолжает стратегией
+последнего запуска, пока его `target` тот же.
 
 ### Проекты из списка ссылок
 

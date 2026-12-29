@@ -1,28 +1,48 @@
 # Websites and web pages
 
-Two built-in strategies save web content, and `cms.wordpress.api` saves the data of a
+Three built-in strategies save web content, and `cms.wordpress.api` saves the data of a
 WordPress site. Check that they are installed in `maruvan describe --json` and read their
 `options_schema` for the exact options.
 
 | Strategy | What it does | Choose it for |
 |---|---|---|
 | `web.site.http` | HTTP crawl without JavaScript; follows links within a scope; resumable | Sites, blogs, documentation, news sections, anything that renders without scripts |
+| `web.site.browser` | The same crawl in a real browser: every page is opened, runs its scripts and is scrolled; resumable; about ten times slower | Sites that JavaScript builds, whole sites behind the user's own login that need JavaScript |
 | `web.page.browser` | Records pages in a real browser: JavaScript content, lazy loading, scrolling, a screenshot, optionally PDF; does not follow links | Single pages built by scripts, pages behind the user's own login, when the user wants a screenshot |
 
-Both write WARC with a WACZ layout under `data/web/`; export with `--format wacz` to open the
+All three write WARC with a WACZ layout under `data/web/`; export with `--format wacz` to open the
 capture in ReplayWeb.page.
 
 ## What detection returns
 
-- A root URL (`https://example.org/`) gives a `website` candidate with scope `site`.
+- A root URL (`https://example.org/`) gives a `website` candidate with scope `site`. Two strategies
+  apply to every website: see [HTTP or browser](#http-or-browser).
 - A deep link (`https://example.org/news/2024/item`) gives a `web.page` candidate with scope
   `page` first, then the site. Both strategies may apply to the page. Ask the user two things:
-  the page only, the section under it (`--scope section`) or the whole site, and for a page, HTTP
-  copy or browser recording.
+  the page only, the section under it (`--scope section`) or the whole site, and HTTP copy or
+  browser.
 - A recognized platform gives a more specific type, such as `website.wordpress` or
   `website.mediawiki`. Generic web strategies still apply to it, and a platform strategy may
   apply too when it is installed: show both and ask (see [wikis.md](wikis.md)). If the
   candidate lists a strategy that is not installed, say so; offer the web copy instead.
+
+## HTTP or browser
+
+`web.site.http` and `web.site.browser` apply to every website, so ask which one to use, with
+the recommended one first:
+
+- Usually `web.site.http` is recommended. It saves a site that shows its content without JavaScript
+  just as well, in a tenth of the time.
+- When the candidate has `rendering: javascript` in `attributes`, `web.site.browser` is recommended:
+  over HTTP the pages would be saved without text and links. `evidence` says how it was recognized.
+- The browser takes 2 to 5 seconds for a page. Name the time of both from `duration_s`, or for a
+  site of more than about 10,000 pages say that the browser needs days.
+- The user's words may settle it: "fast", "only the texts" and "all the PDFs" of an ordinary site
+  need no browser; "it is empty without JavaScript" or "scroll everything" does. Say which one
+  follows and why.
+
+The rules of a crawl (scope, caps, `goal`, robots.txt) are the same for both. `web.site.browser` has no
+`continue_partial` and makes no incremental captures.
 
 ## Broken certificates
 
@@ -125,7 +145,7 @@ is unknown, say so, write caps into the project and name them in the plan. Typic
 site: a news portal, a forum, an online shop, a catalog with filters, a site with archives
 by date.
 
-Choose the caps for the whole job; a crawl that a cap stopped can still go on:
+Choose the caps for the whole job; a `web.site.http` crawl that a cap stopped can still go on:
 
 - A crawl stopped by a cap is finished as `partial` (exit code 3). A new run starts a new
   capture from the first page, unless the project sets `continue_partial: true` and a
@@ -202,14 +222,14 @@ raise `max_query_variants` and run the same command: the option is adjustable, s
 interrupted crawl continues and queues the URLs it had skipped. A finished capture is not
 reopened; there a new run is a new capture.
 
-## Browser recording
+## In a browser
 
-- `web.page.browser` needs the optional browser extra (Playwright) and an installed Google
-  Chrome or Microsoft Edge. If `requires` is not met, the strategy warns in detection and
+- `web.page.browser` and `web.site.browser` need the optional browser extra (Playwright) and an
+  installed Google Chrome or Microsoft Edge. If `requires` is not met, the strategy warns in detection and
   the run exits with code 4 and an install hint. Pass the hint to the user; do not install
   packages or browsers yourself unless the user asks.
-- More pages for the same capture go into the `urls` option.
-- A page behind the user's own login uses a browser profile in the `profile` option and in
+- More pages for the same capture of `web.page.browser` go into the `urls` option.
+- A page or a site behind the user's own login uses a browser profile in the `profile` option and in
   `credentials`: see [credentials.md](credentials.md).
 - A visible browser window (`headful`) is useful only when the user wants to watch.
 

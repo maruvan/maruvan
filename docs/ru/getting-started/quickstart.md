@@ -22,7 +22,11 @@ Maruvan делает несколько лёгких запросов и печ�
 https://example.org/  [available]
   1. website (site) — Example Domain  confidence 0.50
      strategy: web.site.http (recommended)
+     strategy: web.site.browser
 ```
+
+Сайт можно сохранить двумя способами: по HTTP, это быстро, или в браузере, который выполняет
+скрипты страниц ([что выбрать](../guides/websites.md#что-выбрать)).
 
 Для вики, Telegram-канала, FTP-сервера или бакета S3 кандидаты и стратегии будут другими.
 `maruvan detect` принимает сразу несколько ссылок, просто имена доменов и
@@ -30,11 +34,14 @@ https://example.org/  [available]
 
 ## 2. Создайте проект
 
-Проект описывает один экспорт. Составьте его черновик по ссылке:
+Проект описывает один экспорт. Составьте его черновик по ссылке, с рекомендованной
+стратегией:
 
 ```bash
-maruvan project new https://example.org/ --name example-org -o project.yaml
+maruvan project new https://example.org/ --policy recommended --name example-org -o project.yaml
 ```
+
+Без `--policy` команда показывает стратегии с их плюсами и минусами и спрашивает.
 
 Файл выглядит так:
 

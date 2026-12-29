@@ -25,7 +25,7 @@ flowchart TB
 |---|---|---|
 | `maruvan-schemas` | `schemas/` | JSON Schema публичных форматов: проект, манифест, сущность, распознавание, событие, describe. `maruvan_schemas.load(name)` возвращает схему. |
 | `maruvan-core` | `packages/maruvan-core/` | Модель данных, формат проекта, распознавание, модуль запуска, хранилище, пакет снимка, запись WARC и WACZ, HTTP-слой, учётные данные, события, API плагинов. Без стратегий и без CLI. |
-| `maruvan-strategies` | `packages/maruvan-strategies/` | Встроенные стратегии и детекторы, зарегистрированные через точки входа, как любой плагин. Необязательное дополнение `browser` добавляет Playwright для `web.page.browser`. |
+| `maruvan-strategies` | `packages/maruvan-strategies/` | Встроенные стратегии и детекторы, зарегистрированные через точки входа, как любой плагин. Необязательное дополнение `browser` добавляет Playwright для `web.page.browser` и `web.site.browser`. |
 | `maruvan` | `packages/maruvan-cli/` | Команда `maruvan` (Typer). Тонкий слой над ядром: разбирает аргументы, печатает результаты и события, переводит ошибки в коды выхода. Модуль `mcp` этого пакета — MCP-сервер `maruvan mcp` с необязательным дополнением `mcp` ([ADR-0028](../../adr/0028-mcp-server.md)); он запускает снимки процессами `maruvan run`. Модуль `serve` — сервер интерфейса (см. ниже). |
 | `maruvan-replay` | `packages/maruvan-replay/` | ReplayWeb.page и его сервис-воркер без изменений, под AGPL-3.0-or-later. Кода на Python нет: `maruvan_core.viewer` находит папку и отдаёт файлы браузеру, никто её не импортирует. Пакет ставит дополнение `view` пакета `maruvan` ([ADR-0038](../../adr/0038-local-view.md)). |
 

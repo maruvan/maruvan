@@ -68,7 +68,9 @@ The result is a list of *candidates*. Each candidate has:
   `storage.s3` or `cloud.nextcloud`;
 - `scope`, such as `site`, `page`, `channel`, `post`, `folder` or `file`;
 - `canonical_url`, a `title` when one was found and a `confidence` from 0 to 1;
-- evidence, access level and a size estimate when the source tells it.
+- evidence, access level and a size estimate when the source tells it;
+- `attributes`, such as `rendering: javascript` for a site that
+  [JavaScript builds](../guides/websites.md#is-it-a-javascript-site) (since 0.6).
 
 The full document follows the `detection` JSON Schema; `maruvan detect --json` prints it.
 

@@ -13,12 +13,24 @@ maruvan detect https://example.org/ --json
 ```json
 {"availability": "available",
  "candidates": [{"resource_type": "website", "scope": "site", "title": "Example",
-   "strategies": [{"strategy_id": "web.site.http", "recommended": true}]}]}
+   "attributes": {},
+   "strategies": [{"strategy_id": "web.site.http", "recommended": true},
+                  {"strategy_id": "web.site.browser", "recommended": false}]}]}
 ```
 
-**Agent:** example.org is a regular website. One strategy applies: an HTTP crawl
-(`web.site.http`), which saves pages and their resources into WARC without running
-JavaScript. I will write the project and estimate the size first.
+**Agent:** example.org is a regular website, and there are two ways to save all of it:
+
+- **Over HTTP** (`web.site.http`, recommended): pages and their images and styles, without running
+  JavaScript. The page shows its content without it, so nothing would be lost, and it is about ten
+  times faster.
+- **In a browser** (`web.site.browser`): every page is opened, runs its scripts and is scrolled. It is
+  for sites whose pages are empty without JavaScript, and takes 2 to 5 seconds for a page.
+
+Which one should I use?
+
+**User:** HTTP.
+
+**Agent** writes the project and estimates the size:
 
 ```bash
 mkdir -p ~/maruvan-projects/example-org

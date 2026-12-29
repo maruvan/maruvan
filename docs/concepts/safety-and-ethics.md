@@ -53,10 +53,10 @@ The groups for the `Maruvan` user agent are used; without one, those for `*`. Wi
 ([examples](../guides/websites.md#robotstxt-and-politeness)).
 
 When `robots.txt` disallows the start URL, the run stops with exit code 2 and saves
-nothing. The strategy option `save_disallowed_seeds: true` of `web.site.http` and
-`web.page.browser` saves it anyway; it is an explicit decision of the user.
+nothing. The strategy option `save_disallowed_seeds: true` of `web.site.http`,
+`web.site.browser` and `web.page.browser` saves it anyway; it is an explicit decision of the user.
 
-The policy applies to the web strategies: `web.site.http`, `web.page.browser` and
+The policy applies to the web strategies: `web.site.http`, `web.site.browser`, `web.page.browser` and
 `telegram.channel.preview`. API and protocol strategies (wikis, FTP, S3, Nextcloud) and
 local imports do not use `robots.txt`; their manifest records `robots_policy: "n/a"`.
 

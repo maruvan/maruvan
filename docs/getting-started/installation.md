@@ -74,8 +74,8 @@ maruvan version
 maruvan describe
 ```
 
-`maruvan describe` lists the installed strategies. All 18 built-in strategies are part of
-the base install. `web.page.browser` needs the optional browser support below,
+`maruvan describe` lists the installed strategies. All 19 built-in strategies are part of
+the base install. `web.page.browser` and `web.site.browser` need the optional browser support below,
 `telegram.channel.mtproto` the [Telegram library](#optional-telegram-with-an-account);
 `import.mail` for PST files, `cms.wordpress.api` and `cloud.yandex_disk.public` need
 [external tools](#external-tools).
@@ -97,7 +97,7 @@ See [Development](../development/README.md) for the rest of the developer setup.
 
 ## Optional: browser recording
 
-The `web.page.browser` strategy and `maruvan auth login browser` drive a real browser
+The strategies `web.page.browser` and `web.site.browser` and `maruvan auth login browser` drive a real browser
 through [Playwright](https://playwright.dev/python/). Install it with the `browser` extra:
 
 ```bash

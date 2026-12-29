@@ -19,16 +19,14 @@ import time
 from collections import Counter
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from http import HTTPStatus
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar, Literal
 from urllib.parse import urldefrag, urlsplit
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
-from maruvan_core import __version__
 from maruvan_core.context import JobContext
-from maruvan_core.credentials import BROWSER_PROFILE, NAME_PATTERN, BrowserProfile
+from maruvan_core.credentials import BROWSER_PROFILE, NAME_PATTERN
 from maruvan_core.errors import Blocked, MaruvanError, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import Captured, describe_error, proxy_hint
@@ -46,10 +44,24 @@ from maruvan_core.plugin_api import (
     RunOutput,
     Text,
 )
-from maruvan_core.warc import COOKIE_HEADERS, mask_url
+from maruvan_core.warc import mask_url
 from maruvan_core.web import WebIndex, index_entry
 
 from . import browser as browsers
+from .browser_page import (
+    PROFILE_RISK,
+    SETTLE_TIMEOUT,
+    Answer,
+    Session,
+    Traffic,
+    behave,
+    blocked,
+    clean,
+    first_line,
+    header,
+    mime_of,
+    phrase,
+)
 from .formats import BROWSER_FORMATS, extra_schema
 from .robots import CLOSED, RobotsRules, read_robots
 from .saved_files import Owner
@@ -69,40 +81,18 @@ if TYPE_CHECKING:
         FloatRect,
         Page,
         Playwright,
-        Request,
-        Response,
         Route,
     )
 
 log = logging.getLogger(__name__)
 
 MAX_PAGES = 1000
-MAX_BROWSER_BODY = 50_000_000
-"""Larger bodies are not taken from the browser's memory but fetched over HTTP to disk."""
 MAX_REDIRECTS = 10
 MAX_SCREENSHOT_HEIGHT = 20_000
-MAX_EXPAND_ROUNDS = 20
 DRAIN_TIMEOUT = 15.0
 """Seconds to wait for responses still loading when a page is done (streams never end)."""
-SETTLE_TIMEOUT = 5.0
-QUIET_PERIOD = 0.5
-"""A quiet network: no request in flight for this long, as Playwright's networkidle."""
 STREAM_LIMIT = 60.0
-MEDIA_PLAY_SECONDS = 1.0
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
-WARC_NOTE = (
-    "browser recording: responses as the browser received them, HTTP/2 stored as HTTP/1.1; "
-    "payloads are decoded by the browser, so Content-Encoding is removed and Content-Length "
-    "is the stored size; bodies the browser cannot return are fetched again over HTTP/1.1 "
-    "with Accept-Encoding: identity"
-)
-
-
-PROFILE_RISK = (
-    "web.page.browser with a browser profile acts as the logged-in account of the user: a "
-    "site may limit or close an account that automation uses, so log in with a separate "
-    "account made for archiving (FR-AUTH-08). The terms of use of the site apply (FR-STR-12)"
-)
 
 
 class WebPageBrowserOptions(BaseModel):
@@ -250,10 +240,10 @@ class WebPageBrowser:
         opts = WebPageBrowserOptions.model_validate(options.model_dump())
         capture = BrowserCapture(ctx, candidate, opts)
         warnings: list[str] = []
-        if capture.profile is not None:
+        if capture.session.profile is not None:
             warnings.append(PROFILE_RISK)
             warnings.append(
-                f"{capture.profile.ref}: the capture is made with a login and contains "
+                f"{capture.session.profile.ref}: the capture is made with a login and contains "
                 "personal data; cookies are masked in WARC"
             )
         for url in capture.pages:
@@ -272,7 +262,7 @@ class WebPageBrowser:
 
             async with async_playwright() as playwright:
                 browser, channel = await browsers.launch(
-                    playwright, capture.browser_choice, headless=True, proxy=None
+                    playwright, capture.session.choice, headless=True, proxy=None
                 )
                 browser_info = f"{channel} {browser.version}"
                 await browser.close()
@@ -372,7 +362,6 @@ class BrowserCapture:
         self.ctx = ctx
         self.opts = opts
         network = ctx.network or {}
-        self.proxy: str | None = network.get("proxy") or None
         self.limiter = HostLimiter(
             float(network.get("per_host_rps") or 2.0), 1, pacer=self.ctx.pacer
         )
@@ -385,19 +374,18 @@ class BrowserCapture:
         """Latest GET response record of each URL: record ids plus ``status``."""
         self.fetch_later: dict[str, str] = {}
         """URLs to fetch over HTTP after the page, with the reason."""
-        self.pending: dict[asyncio.Task[None], str] = {}
-        self.inflight: set[Request] = set()
         self.crawl_log: list[tuple[Any, ...]] = []
         self.skipped_log: list[tuple[Any, ...]] = []
         self.stats = Stats()
         self.current: str | None = None
-        self.user_agent = ""
-        self.profile: BrowserProfile | None = None
-        """The user's browser profile with a login (FR-AUTH-05), only if listed in credentials."""
-        self.browser_choice: str = opts.browser
-        if opts.profile is not None:
-            self.profile = ctx.credentials.browser_profile(opts.profile)
-            self.browser_choice = browsers.profile_channel(self.profile, opts.browser)
+        self.session = Session(
+            ctx,
+            choice=opts.browser,
+            viewport=opts.viewport,
+            headful=opts.headful,
+            profile=opts.profile,
+        )
+        self.traffic = Traffic(self, proxied=self.session.proxy is not None)
 
     # --- recording ------------------------------------------------------------------------
 
@@ -425,7 +413,7 @@ class BrowserCapture:
         recorder = self.ctx.recorder
         assert recorder is not None
         digest = "sha1:" + base64.b32encode(bytes.fromhex(sha1)).decode()
-        reason = reason or _phrase(status)
+        reason = reason or phrase(status)
         previous = self.digests.get(digest)
         repeat = method == "GET" and status == 200 and size > 0 and not truncated
         if repeat and previous is not None:
@@ -463,7 +451,7 @@ class BrowserCapture:
             record_type = "response"
             if repeat:
                 self.digests[digest] = (url, ids["date"])
-        mime = _mime(response_headers)
+        mime = mime_of(response_headers)
         shown = mask_url(url)  # WARC masks secret URL parameters: so do the index and logs
         self.entries.append(
             index_entry(
@@ -477,7 +465,7 @@ class BrowserCapture:
                 filename=ids["file"],
                 record_type=record_type,
                 method=method,
-                request_type=_header(request_headers, "content-type"),
+                request_type=header(request_headers, "content-type"),
                 request_body=request_body,
             )
         )
@@ -499,116 +487,41 @@ class BrowserCapture:
         )
         return ids
 
-    def _on_request(self, request: Request) -> None:
-        self.inflight.add(request)
+    def keep(self, answer: Answer) -> None:
+        """Write what the browser got, or note to fetch it over HTTP after the page."""
+        if answer.missing is not None:
+            if answer.method == "GET":
+                self.fetch_later.setdefault(answer.url, answer.missing)
+            else:
+                self.skip(answer.url, f"{answer.missing}:{answer.method}")
+            return
+        self._write(
+            method=answer.method,
+            url=answer.url,
+            request_headers=answer.request_headers,
+            request_body=answer.request_body,
+            status=answer.status,
+            reason=answer.reason,
+            response_headers=answer.headers,
+            payload=io.BytesIO(answer.body),
+            size=len(answer.body),
+            sha1=hashlib.sha1(answer.body).hexdigest(),
+            ip=answer.ip,
+            kind="page" if answer.main else "requisite",
+        )
 
-    def _on_finished(self, request: Request) -> None:
-        self.inflight.discard(request)
-
-    def _on_failed(self, request: Request) -> None:
-        self.inflight.discard(request)
-        if request.url.startswith(("http://", "https://")):
-            self.skip(request.url, f"failed:{request.failure or 'unknown'}")
-
-    def _on_response(self, response: Response) -> None:
-        if not response.url.startswith(("http://", "https://")):
-            return  # data:, blob: and the like are not network exchanges
-        task = asyncio.ensure_future(self._record_response(response))
-        self.pending[task] = response.url
-        task.add_done_callback(lambda done: self.pending.pop(done, None))
-
-    async def _record_response(self, response: Response) -> None:
-        from playwright.async_api import Error
-
-        url = response.url
-        request = response.request
-        method = request.method
-        try:
-            status = response.status
-            headers = _clean(await response.headers_array())
-            length = _header(headers, "content-length")
-            large = length is not None and length.isdigit() and int(length) > MAX_BROWSER_BODY
-            if method == "GET" and (status == 206 or large or _is_stream(headers)):
-                # a range of a video, or a body too large to hold in memory: the whole
-                # file is fetched over HTTP after the page
-                self.fetch_later.setdefault(url, "partial" if status == 206 else "large")
-                return
-            body = b""
-            if status not in REDIRECT_STATUSES and status not in (204, 304) and method != "HEAD":
-                try:
-                    body = await response.body()
-                except Error as exc:
-                    if method == "GET":
-                        self.fetch_later.setdefault(url, "body_unavailable")
-                    else:
-                        self.skip(url, f"body_unavailable:{method}")
-                    log.debug("no body for %s: %s", url, exc)
-                    return
-            request_headers = _clean(await request.headers_array())
-            if _header(request_headers, "host") is None:
-                request_headers.insert(0, ("Host", urlsplit(url).netloc))
-            ip = None
-            if self.proxy is None:
-                address = await response.server_addr()
-                ip = address["ipAddress"] if address else None
-            kind = "page" if _is_main_navigation(response) else "requisite"
-            self._write(
-                method=method,
-                url=url,
-                request_headers=request_headers,
-                request_body=request.post_data_buffer,
-                status=status,
-                reason=response.status_text,
-                response_headers=_stored_headers(headers, len(body)),
-                payload=io.BytesIO(body),
-                size=len(body),
-                sha1=hashlib.sha1(body).hexdigest(),
-                ip=ip,
-                kind=kind,
-            )
-        except Error as exc:  # the page or the browser went away
-            self.skip(url, "unfinished")
-            log.debug("response of %s lost: %s", url, exc)
-        except Exception as exc:  # one response must not break the capture
-            self.stats.errors += 1
-            self.skip(url, "record_error")
-            self.ctx.events.warning(f"{mask_url(url)}: not recorded: {describe_error(exc)}")
-
-    async def quiet(self, timeout: float) -> bool:
-        """Wait for a quiet network, at most ``timeout`` seconds: feeds and trackers may
-        never stop. Playwright's ``networkidle`` fires once per page, so requests in flight
-        are counted here, also after scrolling and clicks."""
-        deadline = time.monotonic() + timeout
-        idle_since: float | None = None
-        while time.monotonic() < deadline:
-            now = time.monotonic()
-            if self.inflight:
-                idle_since = None
-            elif idle_since is None:
-                idle_since = now
-            elif now - idle_since >= QUIET_PERIOD:
-                return True
-            await asyncio.sleep(0.1)
-        return False
+    def broken(self, url: str, error: Exception) -> None:
+        self.stats.errors += 1
+        self.skip(url, "record_error")
+        self.ctx.events.warning(f"{mask_url(url)}: not recorded: {describe_error(error)}")
 
     async def drain(self, timeout: float) -> None:
         """Wait for responses being recorded; those still loading are given up."""
-        deadline = time.monotonic() + timeout
-        while self.pending:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            await asyncio.wait(set(self.pending), timeout=remaining)
-        left = dict(self.pending)
-        for task, url in left.items():
-            task.cancel()
-            self.skip(url, "unfinished")
-        if left:
-            await asyncio.gather(*left, return_exceptions=True)
+        if left := await self.traffic.drain(timeout):
             self.ctx.events.emit(
                 "log",
                 level="debug",
-                message=f"{len(left)} responses still loading were not recorded",
+                message=f"{left} responses still loading were not recorded",
             )
 
     # --- HTTP fetches outside the browser -------------------------------------------------
@@ -704,139 +617,40 @@ class BrowserCapture:
                 return
         await route.continue_()
 
-    async def _new_context(
-        self, browser: Browser, viewport: dict[str, Any], network: dict[str, Any]
+    async def _window(
+        self, playwright: Playwright, browser: Browser, stack: AsyncExitStack
     ) -> BrowserContext:
-        context = await browser.new_context(**self._context_options(viewport, network))
-        await self._listen(context)
-        return context
-
-    def _context_options(self, viewport: dict[str, Any], network: dict[str, Any]) -> dict[str, Any]:
-        return {
-            **viewport,
-            "user_agent": self.user_agent,
-            "extra_http_headers": {
-                str(k): str(v) for k, v in (network.get("headers") or {}).items()
-            },
-            "ignore_https_errors": network.get("tls_verify", True) is False,
-            "service_workers": "block",  # a service worker would answer from its own cache
-            "accept_downloads": False,
-        }
-
-    async def _listen(self, context: BrowserContext) -> None:
-        context.on("request", self._on_request)
-        context.on("requestfinished", self._on_finished)
-        context.on("requestfailed", self._on_failed)
-        context.on("response", self._on_response)
+        context = await self.session.window(playwright, browser, stack)
+        self.traffic.listen(context)
         if self.robots.policy == "all":
             await context.route("**/*", self._robots_route)
-
-    async def _profile_context(
-        self,
-        playwright: Playwright,
-        channel: str,
-        viewport: dict[str, Any],
-        network: dict[str, Any],
-        stack: AsyncExitStack,
-    ) -> BrowserContext:
-        """The user's profile in the browser of the capture (FR-AUTH-05, ADR-0018)."""
-        assert self.profile is not None
-        self.ctx.events.warning(PROFILE_RISK)  # before the browser opens (FR-STR-12)
-        if not self.ctx.masked_headers >= COOKIE_HEADERS:
-            # the runner masks cookies of a capture with credentials (ADR-0016); a profile
-            # holds the user's session, which must never reach WARC (FR-AUTH-04)
-            raise UsageError(
-                f"{self.profile.ref} needs Cookie and Set-Cookie masked in WARC; "
-                f"list it in the project's credentials"
-            )
-        opened = await stack.enter_async_context(
-            browsers.open_profile(
-                playwright,
-                self.profile,
-                channel,
-                headless=not self.opts.headful,
-                proxy=browsers.proxy_settings(self.proxy),
-                args=browsers.host_resolver_args(network.get("host_overrides")),
-                **self._context_options(viewport, network),
-            )
-        )
-        context = opened.context
-        # the first blank window stays open: closing the last window of a visible browser
-        # may quit it; pages the browser restored from an earlier session are closed
-        for page in context.pages[1:]:
-            await page.close()
-        await self._listen(context)
-        self.profile.update_info(last_used_at=utc_now())
-        self.ctx.events.emit(
-            "log",
-            level="info",
-            message=f"browser profile {self.profile.ref}: cookies are masked in WARC",
-        )
         return context
-
-    async def _default_user_agent(self, browser: Browser, viewport: dict[str, Any]) -> str:
-        if viewport.get("user_agent"):
-            return str(viewport["user_agent"])
-        probe = await browser.new_context()
-        try:
-            page = await probe.new_page()
-            return str(await page.evaluate("navigator.userAgent"))
-        finally:
-            await probe.close()
 
     async def run(self) -> RunOutput:
         from playwright.async_api import async_playwright
 
         package = self.ctx.require_package()
-        network = self.ctx.network or {}
-        if network.get("ca_bundle"):
-            self.ctx.events.warning(
-                "network.ca_bundle does not apply to the browser: it uses the system "
-                "certificate store"
-            )
+        session = self.session
+        session.warn()
         if self.opts.pdf and self.opts.headful:
             self.ctx.events.warning("pdf needs a headless browser: no PDF with headful: true")
         async with async_playwright() as playwright:
-            browser, channel = await browsers.launch(
-                playwright,
-                self.browser_choice,
-                headless=not self.opts.headful,
-                proxy=browsers.proxy_settings(self.proxy),
-                args=browsers.host_resolver_args(network.get("host_overrides")),
-            )
+            browser = await session.launch(playwright)
             try:
-                viewport = browsers.viewport_options(playwright, self.opts.viewport)
-                base_agent = await self._default_user_agent(browser, viewport)
-                self.user_agent = network.get("user_agent") or f"{base_agent} Maruvan/{__version__}"
-                viewport.pop("user_agent", None)
-                browser_name = f"{channel} {browser.version}"
-                self.ctx.warc_info.update(
-                    {
-                        "maruvan-http": WARC_NOTE,
-                        "maruvan-browser": browser_name,
-                        "http-header-user-agent": self.user_agent,
-                        "maruvan-robots-policy": self.robots.policy,
-                    }
-                )
+                self.ctx.warc_info.update(session.warc_info(self.robots.policy))
                 self.ctx.start_warc("web/archive", prefix="maruvan")
                 self.ctx.events.emit(
                     "log",
                     level="info",
                     message=(
-                        f"browser {browser_name}"
+                        f"browser {session.name}"
                         f"{'' if self.opts.headful else ' (headless)'}: "
                         f"{len(self.pages)} page(s), robots {self.robots.policy}"
                     ),
                 )
                 await self._check_robots()
                 async with AsyncExitStack() as stack:
-                    if self.profile is None:
-                        context = await self._new_context(browser, viewport, network)
-                        stack.push_async_callback(context.close)
-                    else:
-                        context = await self._profile_context(
-                            playwright, channel, viewport, network, stack
-                        )
+                    context = await self._window(playwright, browser, stack)
                     tools = await browser.new_context()  # thumbnails; nothing here is recorded
                     stack.push_async_callback(tools.close)
                     tools_page = await tools.new_page()
@@ -853,7 +667,7 @@ class BrowserCapture:
                         )
             finally:
                 await browser.close()
-        return self._finish(package, results, channel, browser_name)
+        return self._finish(package, results)
 
     async def _check_robots(self) -> None:
         refused = []
@@ -878,7 +692,7 @@ class BrowserCapture:
 
         result = PageResult(n=n, url=url)
         self.current = url
-        self.inflight.clear()  # requests of closed pages may never report their end
+        self.traffic.inflight.clear()  # requests of closed pages may never report their end
         host = urlsplit(url).netloc.lower()
         async with self.limiter.semaphore(host):
             await self.limiter.wait_turn(host)  # per_host_rps and Crawl-delay between pages
@@ -902,12 +716,12 @@ class BrowserCapture:
                 await page.wait_for_load_state("load", timeout=timeout_ms)
             except Error:
                 result.notes.append("wait_timeout")  # go on with what has loaded
-            if not await self.quiet(max(0.0, deadline - time.monotonic())):
+            if not await self.traffic.quiet(max(0.0, deadline - time.monotonic())):
                 result.notes.append("wait_timeout")
             result.final_url = response.url
             result.status = response.status
-            result.mime = _mime(_clean(await response.headers_array()))
-            if refusal := _blocked(response.status, await response.all_headers()):
+            result.mime = mime_of(clean(await response.headers_array()))
+            if refusal := blocked(response.status, await response.all_headers()):
                 result.blocked = True
                 result.error = refusal
                 self.ctx.events.warning(f"{mask_url(url)}: {refusal}")
@@ -915,13 +729,25 @@ class BrowserCapture:
                 return result
             # a page whose scripts hang must not hang the capture: evaluate has no timeout
             limit = self.opts.scroll_timeout + self.opts.wait_timeout + 60
-            await asyncio.wait_for(self._behave(page, result), limit)
+            media = await asyncio.wait_for(
+                behave(
+                    page,
+                    self.opts,
+                    self.traffic,
+                    result.notes,
+                    shown=mask_url(url),
+                    events=self.ctx.events,
+                ),
+                limit,
+            )
+            for media_url in media:
+                self.fetch_later.setdefault(media_url, "media")
             info = await asyncio.wait_for(page.evaluate(browsers.PAGE_INFO_JS), timeout_ms / 1000)
             result.title = info.get("title")
             result.text = str(info.get("text") or "")
             result.lang = info.get("lang")
             await self._artifacts(page, tools, package, result, int(info.get("height") or 0))
-            await self.quiet(SETTLE_TIMEOUT)
+            await self.traffic.quiet(SETTLE_TIMEOUT)
             await self.drain(DRAIN_TIMEOUT)
         except (Error, TimeoutError) as exc:
             result.error = result.error or _navigation_error(exc)
@@ -941,46 +767,6 @@ class BrowserCapture:
         )
         return result
 
-    async def _behave(self, page: Page, result: PageResult) -> None:
-        from playwright.async_api import Error
-
-        if self.opts.autoscroll:
-            scroll = {"timeout": self.opts.scroll_timeout * 1000}
-            try:
-                outcome = await asyncio.wait_for(
-                    page.evaluate(browsers.AUTOSCROLL_JS, scroll), self.opts.scroll_timeout + 30
-                )
-            except TimeoutError:
-                outcome = {"timedOut": True}
-            if outcome.get("timedOut"):
-                result.notes.append("scroll_timeout")
-            await self.quiet(SETTLE_TIMEOUT)
-        await page.evaluate(browsers.OPEN_DETAILS_JS)
-        for selector in self.opts.expand_selectors:
-            try:
-                clicks = await page.evaluate(
-                    browsers.EXPAND_JS, {"selector": selector, "rounds": MAX_EXPAND_ROUNDS}
-                )
-            except Error as exc:
-                self.ctx.events.warning(
-                    f"{mask_url(result.url)}: expanding {selector!r} stopped: {_first_line(exc)}"
-                )
-                continue
-            if clicks:
-                self.ctx.events.emit(
-                    "log",
-                    level="debug",
-                    message=f"{selector}: {clicks} clicks on {mask_url(result.url)}",
-                )
-                await self.quiet(SETTLE_TIMEOUT)
-        if self.opts.play_media:
-            media = await page.evaluate(browsers.MEDIA_JS)
-            if media:
-                await asyncio.sleep(MEDIA_PLAY_SECONDS)
-                await page.evaluate(browsers.PAUSE_MEDIA_JS)
-                for media_url in media:
-                    self.fetch_later.setdefault(str(media_url), "media")
-
     async def _artifacts(
         self, page: Page, tools: Page, package: PackageWriter, result: PageResult, height: int
     ) -> None:
@@ -998,7 +784,7 @@ class BrowserCapture:
                 png = await page.screenshot(full_page=True, type="png", clip=clip)
             except Error as exc:
                 self.ctx.events.warning(
-                    f"{mask_url(result.url)}: no full-page screenshot: {_first_line(exc)}"
+                    f"{mask_url(result.url)}: no full-page screenshot: {first_line(exc)}"
                 )
                 png = await page.screenshot(type="png")
                 result.notes.append("screenshot_viewport_only")
@@ -1020,7 +806,7 @@ class BrowserCapture:
             try:
                 pdf = await page.pdf(print_background=True)
             except Error as exc:
-                self.ctx.events.warning(f"{mask_url(result.url)}: no PDF: {_first_line(exc)}")
+                self.ctx.events.warning(f"{mask_url(result.url)}: no PDF: {first_line(exc)}")
             else:
                 relpath = f"files/{n}.pdf"
                 package.path(relpath).write_bytes(pdf)
@@ -1073,16 +859,14 @@ class BrowserCapture:
 
     # --- results --------------------------------------------------------------------------
 
-    def _finish(
-        self, package: PackageWriter, results: list[PageResult], channel: str, browser_name: str
-    ) -> RunOutput:
+    def _finish(self, package: PackageWriter, results: list[PageResult]) -> RunOutput:
         saved = [r for r in results if r.error is None and r.final_url is not None]
         if not saved:
             reasons = "; ".join(f"{mask_url(r.url)}: {r.error}" for r in results)
             if results and all(r.blocked for r in results):
                 hint = proxy_hint(self.ctx.http.proxied(results[0].url))
-                if self.profile is not None:
-                    hint = f"check that the login of {self.profile.ref} has not ended, or {hint}"
+                if (profile := self.session.profile) is not None:
+                    hint = f"check that the login of {profile.ref} has not ended, or {hint}"
                 raise Blocked(f"the site blocks the browser: {reasons}; {hint}")
             raise MaruvanError(f"no page could be loaded: {reasons}")
         index = WebIndex(package.data / "web")
@@ -1108,7 +892,9 @@ class BrowserCapture:
             fh.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
         package.register(PAGES, "raw", "application/jsonl")
         entities = [
-            page_entity(self.ctx, new_id("ent"), row, browser_name) for row in rows if row["record"]
+            page_entity(self.ctx, new_id("ent"), row, self.session.name)
+            for row in rows
+            if row["record"]
         ]
         logs = self._write_logs(package.data / "web" / "logs")
         recorder = self.ctx.recorder
@@ -1146,16 +932,8 @@ class BrowserCapture:
             coverage=coverage,
             status="complete" if coverage["complete"] else "partial",
             robots_policy=self.robots.policy,
-            software=[
-                {"name": "playwright", "version": browsers.playwright_version() or "unknown"},
-                {"name": channel, "version": browser_name.split(" ", 1)[1]},
-            ],
-            environment={
-                "user_agent": self.user_agent,
-                "browser": browser_name,
-                "viewport": self.opts.viewport,
-                **({"browser_profile": self.profile.ref} if self.profile else {}),
-            },
+            software=self.session.software(),
+            environment=self.session.environment(),
         )
         problems = []
         if failed:
@@ -1172,13 +950,13 @@ class BrowserCapture:
         """``logs/crawl.log.tsv`` and ``logs/skipped.tsv`` as in ``web.site.http``."""
         directory.mkdir(parents=True, exist_ok=True)
         written = []
-        for name, header, rows in (
+        for name, titles, rows in (
             ("crawl.log.tsv", CRAWL_LOG_HEADER, self.crawl_log),
             ("skipped.tsv", SKIPPED_LOG_HEADER, self.skipped_log),
         ):
             path = directory / name
             with path.open("w", encoding="utf-8", newline="") as fh:
-                for row in (header, *rows):
+                for row in (titles, *rows):
                     cells = ("" if v is None else str(v) for v in row)
                     fh.write("\t".join(c.replace("\t", " ").replace("\n", " ") for c in cells))
                     fh.write("\n")
@@ -1212,6 +990,27 @@ def _page_row(result: PageResult, record: dict[str, str] | None) -> dict[str, An
         "text": result.text,
         "files": {kind: f"data/{path}" for kind, path in result.files.items()},
         "record": {"file": record["file"], "offset": int(record["offset"])} if record else None,
+    }
+
+
+def row_of(entity: dict[str, Any]) -> dict[str, Any]:
+    """The line of a page that has an entity."""
+    extra, place = entity["extra"], entity["raw_ref"]
+    return {
+        "url": extra.get("requested_url") or entity["url"],
+        "final_url": entity["url"],
+        "status": extra["status"],
+        "mime": extra["mime"],
+        "error": None,
+        "notes": extra.get("notes") or [],
+        "title": entity["title"],
+        "lang": entity["lang"],
+        "text": entity["text"] or "",
+        "files": {kind: extra[name] for kind, name in FILE_FIELDS.items() if name in extra},
+        "record": {
+            "file": place["artifact"].removeprefix("data/web/archive/"),
+            "offset": int(place["locator"].removeprefix("offset:")),
+        },
     }
 
 
@@ -1252,87 +1051,8 @@ def page_entity(owner: Owner, entity_id: str, row: dict[str, Any], browser: str)
     }
 
 
-def _clean(headers: list[Any]) -> list[tuple[str, str]]:
-    """Header list of Playwright without HTTP/2 pseudo-headers such as ``:authority``."""
-    return [
-        (str(item["name"]), str(item["value"]))
-        for item in headers
-        if not str(item["name"]).startswith(":")
-    ]
-
-
-def _header(headers: list[tuple[str, str]], name: str) -> str | None:
-    lower = name.lower()
-    for key, value in headers:
-        if key.lower() == lower:
-            return value
-    return None
-
-
-def _mime(headers: list[tuple[str, str]]) -> str:
-    value = _header(headers, "content-type") or ""
-    return value.split(";", 1)[0].strip().lower()
-
-
-def _stored_headers(headers: list[tuple[str, str]], size: int) -> list[tuple[str, str]]:
-    """Headers that describe the stored payload: the browser hands bodies back decoded."""
-    result = []
-    for name, value in headers:
-        lower = name.lower()
-        if lower == "content-encoding" and value.strip().lower() not in ("", "identity"):
-            continue
-        if lower == "content-length":
-            value = str(size)
-        result.append((name, value))
-    return result
-
-
-def _is_stream(headers: list[tuple[str, str]]) -> bool:
-    if _header(headers, "content-length") is not None:
-        return False
-    if any(name.lower().startswith("icy-") for name, _ in headers):
-        return True
-    return _mime(headers).startswith(("audio/", "video/"))
-
-
-def _is_main_navigation(response: Response) -> bool:
-    request = response.request
-    try:
-        return request.is_navigation_request() and request.frame.parent_frame is None
-    except Exception:  # requests of workers have no frame
-        return False
-
-
-def _blocked(status: int, headers: dict[str, str]) -> str | None:
-    """Why the answer is a refusal of this client instead of the page (FR-JOB-15)."""
-    if headers.get("cf-mitigated", "").lower() == "challenge":
-        return (
-            f"the site shows a bot check (HTTP {status}); "
-            "Maruvan does not bypass protections (FR-AGT-07)"
-        )
-    if status == 429:
-        return "the site limits requests (HTTP 429)"
-    if status == 451:
-        return "closed for legal reasons, often only in some countries (HTTP 451)"
-    if status == 403:
-        return "the site refuses it: it may block this network, or want a login (HTTP 403)"
-    return None
-
-
-def _phrase(status: int) -> str:
-    try:
-        return HTTPStatus(status).phrase
-    except ValueError:
-        return ""
-
-
-def _first_line(exc: BaseException) -> str:
-    text = str(exc).strip()
-    return text.splitlines()[0] if text else type(exc).__name__
-
-
 def _navigation_error(exc: BaseException) -> str:
-    text = _first_line(exc)
+    text = first_line(exc)
     if "Download is starting" in text:
         return "the URL is a file download; use the file.http strategy"
     for code in (
@@ -1359,4 +1079,4 @@ def _page_coverage(result: PageResult) -> dict[str, Any]:
     return entry
 
 
-__all__ = ["PAGES", "WebPageBrowser", "WebPageBrowserOptions", "page_entity"]
+__all__ = ["PAGES", "WebPageBrowser", "WebPageBrowserOptions", "page_entity", "row_of"]
