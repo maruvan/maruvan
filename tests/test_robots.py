@@ -13,11 +13,12 @@ from typing import Any
 
 import pytest
 
-from chats_fixture import Preview
+from chats_fixture import NAME, Preview
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies import web_site_http
 from maruvan_strategies.robots import CLOSED, parse_robots, read_robots
+from maruvan_strategies.telegram.preview import PreviewCapture
 from maruvan_strategies.web_site_http import Crawl
 from pages_fixture import Website
 
@@ -433,3 +434,151 @@ def test_fr_net_06_the_preview_of_a_channel(
             assert f"{closed}; set network.robots_policy" in (result.message or "")
         web.robots = "User-agent: *\nDisallow: /*?q=\n"
         assert web.run().exit_code == 0
+
+
+@pytest.fixture
+def web(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Preview]:
+    source = Preview(tmp_path)
+    with source.serve(monkeypatch):
+        source.put(*range(1, 31))  # two pages of the feed
+        yield source
+
+
+def closing(rule: str) -> str:
+    return f"User-agent: *\nDisallow: {rule}\n"
+
+
+def interrupted(web: Preview, monkeypatch: pytest.MonkeyPatch, step: str, after: int = 0) -> Path:
+    """The capture of a run that is killed at a step, when it was done ``after`` times."""
+    whole = getattr(PreviewCapture, step)
+    done: list[int] = []
+
+    def stopping(*args: Any) -> Any:
+        if len(done) == after:
+            raise Stop
+        done.append(1)
+        return whole(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PreviewCapture, step, stopping)
+        with pytest.raises(Stop):
+            web.run()
+    web.opened.clear()
+    [partial] = web.project_dir.glob("captures/*.partial")
+    return partial
+
+
+def test_fr_net_06_a_closed_page_of_a_channel_is_not_opened(web: Preview) -> None:
+    """The feed is open: the page that only tells of the channel is left out."""
+    web.robots = closing(f"/{NAME}$")
+    result = web.run()
+    assert result.exit_code == 0, result.message
+    assert f"/{NAME}" not in web.opened and web.there() - {NAME} == web.there_now()
+    skipped = (web.capture_dir / "data/web/logs/skipped.tsv").read_text(encoding="utf-8")
+    [row] = [line.split("\t") for line in skipped.splitlines() if "robots.txt" in line]
+    assert row[1:] == [web.url, "", "robots.txt"]
+    raw = web.capture_dir / "data/raw/telegram_preview/channel.json"
+    channel = json.loads(raw.read_text(encoding="utf-8"))
+    assert "title" not in channel and channel["preview"]["description"] == "What is new"
+    package = json.loads((web.capture_dir / "data/web/datapackage.json").read_text("utf-8"))
+    assert package["title"] == "News"
+
+    web.network += "  robots_policy: ignore\n"
+    web.opened.clear()
+    assert web.run().exit_code == 0
+    assert f"/{NAME}" in web.opened and "/robots.txt" not in web.opened
+
+
+def test_fr_net_06_a_feed_that_leads_to_a_closed_page(
+    web: Preview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Telegram sends the feed of a channel without the web preview to the page of the channel."""
+    answer = web.answer
+
+    def without_feed(target: str) -> tuple[int, str]:
+        reply = answer(target)
+        return (302, f"/{NAME}") if target.startswith("/s/") else reply
+
+    monkeypatch.setattr(web, "answer", without_feed)
+    web.robots = closing(f"/{NAME}$")
+    result = web.run()
+    assert result.exit_code == ExitCode.NEEDS_ACCESS
+    assert "telegram.channel.mtproto" in (result.message or "")
+    assert web.opened == ["/robots.txt", f"/s/{NAME}"]
+
+
+def test_fr_net_06_a_resumed_preview_whose_feed_is_closed_now(
+    web: Preview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is saved is kept, nothing more is opened, and nothing is called deleted."""
+    partial = interrupted(web, monkeypatch, "_page", after=1)
+    web.robots = closing("/s/")
+    result = web.run()
+    assert result.exit_code == ExitCode.PARTIAL, result.message
+    assert web.opened == ["/robots.txt"]
+    assert web.capture_dir.name == partial.name.removesuffix(".partial")
+    assert web.manifest["coverage"]["stopped_by"] == "robots.txt"
+    assert "robots.txt disallows the older pages" in (result.message or "")
+    first = {str(number) for number in range(11, 31)}
+    assert web.there() - {NAME} == first
+
+    web.robots = None
+    assert web.run().exit_code == 0
+    assert web.events() == {"new": web.there_now() - first}
+
+
+def test_fr_net_06_a_resumed_preview_that_has_read_its_feed(
+    web: Preview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There is nothing more to open, so the rules of today change nothing."""
+    interrupted(web, monkeypatch, "_finish")
+    web.robots = closing("/s/")
+    result = web.run()
+    assert result.exit_code == 0, result.message
+    assert web.opened == ["/robots.txt"] and web.there() - {NAME} == web.there_now()
+
+
+@pytest.mark.parametrize("rules", [None, "ignore"])
+def test_fr_net_06_a_resumed_preview_whose_feed_is_open_again(
+    web: Preview, monkeypatch: pytest.MonkeyPatch, rules: str | None
+) -> None:
+    """The run that found the feed closed was killed before it closed the package."""
+    interrupted(web, monkeypatch, "_page", after=1)
+    web.robots = closing("/s/")
+    interrupted(web, monkeypatch, "_finish")
+    if rules is None:
+        web.robots = None
+    else:
+        web.network += f"  robots_policy: {rules}\n"
+    result = web.run()
+    assert result.exit_code == 0, result.message
+    assert web.there() - {NAME} == web.there_now()
+
+
+def test_fr_net_06_a_resumed_preview_that_has_nothing_yet(
+    web: Preview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    interrupted(web, monkeypatch, "_page")
+    web.robots = closing("/s/")
+    result = web.run()
+    assert result.exit_code == ExitCode.USAGE
+    assert f"robots.txt disallows {web.url.removesuffix(NAME)}s/{NAME};" in (result.message or "")
+    assert web.opened == ["/robots.txt"]
+
+
+@pytest.mark.parametrize(("status", "asks"), [(500, False), (403, False), (404, True)])
+def test_fr_net_06_a_resumed_preview_and_a_robots_txt_that_fails(
+    web: Preview, monkeypatch: pytest.MonkeyPatch, status: int, asks: bool
+) -> None:
+    """The rules that are known count, until the site says that it has none."""
+    web.run()
+    web.drop(30)
+    web.robots = closing(f"/{NAME}/")
+    interrupted(web, monkeypatch, "_page", after=1)
+    answer = web.answer
+    monkeypatch.setattr(
+        web, "answer", lambda one: (status, "") if one == "/robots.txt" else answer(one)
+    )
+    assert web.run().exit_code == 0
+    assert bool(web.asked) is asks
+    assert web.events() == ({"gone": {"30"}} if asks else {})
