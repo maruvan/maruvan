@@ -11,8 +11,9 @@ API layer and the data center go to the manifest (never the phone number, NFR-PR
 FloodWait is honoured: the job waits as long as Telegram asks, reporting ``wait`` events;
 a wait longer than ``max_flood_wait`` stops the job with exit code 7 and keeps the partial
 capture, which the same command continues later. So does a connection that goes away at any
-request, a login that ends and an error 5xx of Telegram (FR-JOB-07); for one file or one thread
-that error only leaves it out (:meth:`MtprotoCapture._lose`). The state lives in
+request, a login that ends, a chat that is not there any more and an error of Telegram
+(FR-JOB-07); for one file or one thread an error only leaves it out, a 5xx until there are too many
+(:meth:`MtprotoCapture._lose`). The state lives in
 ``.tmp/telegram-mtproto.sqlite`` (``resumable``); ``incremental`` saves only messages newer
 than the previous capture of the same chat.
 """
@@ -364,9 +365,10 @@ class TelegramChannelMtproto:
             client = port.open_client(session)
             capture = MtprotoCapture(ctx, ref, opts, client, session)
             try:
-                await capture.call(client.connect)
                 return await capture.run()
-            except (AccessDenied, ConnectionLost, Unreachable) as exc:
+            except Blocked:
+                raise
+            except MaruvanError as exc:
                 exc.nothing_saved = not capture.started  # else the runner keeps the capture
                 raise
             finally:
@@ -676,8 +678,10 @@ class MtprotoCapture:
         try:
             # the last of what _start writes: without it an earlier run was killed in between
             self.started = resuming = self.state.get("cursor") is not None
+            await self.call(self.client.connect)
             self.chat = await self._open_chat()
             if resuming:
+                self._same_chat()
                 self.ctx.events.emit(
                     "log",
                     level="info",
@@ -711,6 +715,16 @@ class MtprotoCapture:
             "the members of the chat see the account join"
         )
         return await self.call(lambda: self.client.join_by_invite(self.ref.value))
+
+    def _same_chat(self) -> None:
+        """Whether the address still leads to the chat that the capture was begun with: the name of
+        one that is gone may belong to another now, and their messages have the same numbers."""
+        begun = int(self.state.get("chat")["id"])
+        if self.chat.id != begun:
+            raise ChatNotFound(
+                f"{self.ref} is another chat now ({self.chat.id}) than the one of the interrupted "
+                f"capture ({begun}); --fresh sets that capture aside and saves this chat"
+            )
 
     async def _start(self) -> None:
         """Write down the chat and where its history begins. A run that is killed here leaves no
