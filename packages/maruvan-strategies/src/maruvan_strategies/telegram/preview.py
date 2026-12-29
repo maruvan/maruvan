@@ -623,7 +623,7 @@ class PreviewCapture:
         self.state.put("read_to_end", next_cursor is None and not reached)
         self.state.put("cursor", next_cursor)
         total = self.state.count("messages")
-        if self.opts.max_messages and total >= self.opts.max_messages and next_cursor:
+        if self._is_limited(total, older=next_cursor is not None):
             self.state.put("stopped_by", "max_messages")
         self.ctx.events.progress(
             "telegram",
@@ -632,6 +632,16 @@ class PreviewCapture:
             bytes_=self.bytes,
             current=cursor,
         )
+
+    def _is_limited(self, total: int, *, older: bool) -> bool:
+        """Whether ``max_messages`` leaves messages out: some of the pages that were read, or
+        those of the ``older`` pages. With ``date_from`` these may all be too old, and only the
+        next page tells."""
+        if not self.opts.max_messages or total < self.opts.max_messages:
+            return False
+        if older and not self.opts.date_from:
+            return True
+        return any(reason == "max_messages" for *_, reason in self.state.checked())
 
     def _outside(self, message: dict[str, Any]) -> str | None:
         """The option that leaves out a message of another day."""

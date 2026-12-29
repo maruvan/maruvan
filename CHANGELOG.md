@@ -92,6 +92,12 @@ with one version.
   such a site; an interrupted one reads the sitemaps again when it is resumed.
 - When the start URL redirects from `example.org` to `www.example.org` or back, the pages of the sitemap
   are asked for at the address it names, without a redirect for each (`web.site.http`, FR-CRW-20).
+- `telegram.channel.mtproto` with `max_messages` lost media and comments when it was interrupted and new messages
+  came before it was resumed (FR-JOB-06). The messages that the capture has get what they miss now, also when
+  the history does not show them again. A file whose message was deleted in between is reported as failed, and
+  the capture is partial. Before, it was `complete` without the file.
+- `telegram.channel.preview` with `max_messages` was `complete`, with exit code 0, when it reached the limit on the
+  last page and left messages out (FR-JOB-16). It is partial now, as with `telegram.channel.mtproto`.
 
 ## [0.5.0] - 2026-12-29
 

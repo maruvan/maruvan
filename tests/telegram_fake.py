@@ -10,6 +10,7 @@ The login of the fake accepts the phone ``PHONE``, the code ``CODE`` and the 2FA
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import hashlib
 from collections.abc import AsyncIterator
@@ -398,6 +399,7 @@ class FakeClient:
     ) -> int:
         key = f"{message.chat_id}/{message.id}"
         self.world.check("download_media")
+        await asyncio.sleep(0)  # like a request: a failure cancels the downloads next to it
         assert message.media is not None and message.media.size is not None
         if key in self.world.unavailable:
             raise port.MediaUnavailable("FILE_REFERENCE_EXPIRED twice")
