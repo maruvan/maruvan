@@ -94,7 +94,7 @@ maruvan export example-news --format bagit -o exports/example-news.zip
 maruvan export example-news --format wacz -o example-news.wacz
 ```
 
-WACZ доступен для снимков с веб-частью: `web.site.http`, `web.page.browser`
+WACZ доступен для снимков с веб-частью: `web.site.http`, `web.site.browser`, `web.page.browser`
 и `telegram.channel.preview`. Веб-часть пакета уже разложена как WACZ (`archive/`,
 `indexes/index.cdxj`, `pages/pages.jsonl`, `datapackage.json`), поэтому экспорт только
 упаковывает её в ZIP. Файлы WARC и индексы лежат внутри ZIP без сжатия, как требует

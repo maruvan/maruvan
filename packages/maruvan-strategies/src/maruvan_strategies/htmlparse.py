@@ -174,8 +174,9 @@ class ParsedPage:
 
 
 class _Extractor(HTMLParser):
-    def __init__(self, base_url: str, encoding: str) -> None:
+    def __init__(self, base_url: str, encoding: str, routes: bool = False) -> None:
         super().__init__(convert_charrefs=True)
+        self._places = ("#!", "#/") if routes else ("#!",)
         self.base = base_url
         self.encoding = encoding
         self.page = ParsedPage()
@@ -200,7 +201,8 @@ class _Extractor(HTMLParser):
             return
         value = value.strip()
         # "#!state" is a page of an AJAX site, not an anchor (FR-CRW-16)
-        if not value or (value.lower().startswith(_SKIP_SCHEMES) and not value.startswith("#!")):
+        place = value.startswith(self._places)
+        if not value or (value.lower().startswith(_SKIP_SCHEMES) and not place):
             return
         joined = join(self.base, value)
         if joined is None:
@@ -347,13 +349,16 @@ def _link_hint(rels: set[str], attrs: dict[str, str]) -> str | None:
     return None
 
 
-def parse_html(text: str, base_url: str, encoding: str = "utf-8") -> ParsedPage:
+def parse_html(
+    text: str, base_url: str, encoding: str = "utf-8", *, routes: bool = False
+) -> ParsedPage:
     """Links, title, language and text of a page.
 
     ``encoding`` is the encoding of the document: query strings of its links are
-    percent-encoded in it (FR-CRW-03).
+    percent-encoded in it (FR-CRW-03). ``routes``: a link such as ``#/about`` leads to a page
+    too, which only a browser can open (ADR-0056).
     """
-    extractor = _Extractor(base_url, encoding)
+    extractor = _Extractor(base_url, encoding, routes)
     try:
         extractor.feed(text)
         extractor.close()

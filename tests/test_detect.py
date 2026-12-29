@@ -223,8 +223,75 @@ def test_generic_website() -> None:
     assert [(c["resource_type"], c["title"]) for c in result["candidates"]] == [
         ("website", "Example")
     ]
-    [strategy] = result["candidates"][0]["strategies"]
-    assert strategy["strategy_id"] == "web.site.http" and strategy["recommended"]
+    crawl, browser = result["candidates"][0]["strategies"]
+    assert crawl["strategy_id"] == "web.site.http" and crawl["recommended"]
+    assert browser["strategy_id"] == "web.site.browser"  # it can, and takes ten times longer
+    assert result["candidates"][0]["attributes"] == {}
+
+
+SHELLS = {
+    "react": '<div id="root"></div><script src="/static/js/main.4f2a9b1c.js"></script>',
+    "vue": "<div id=app></div><script type=module src=/assets/index-DkQ2x1aB.js></script>",
+    "angular": "<app-root></app-root><script src=runtime.1f0c2d3e4b5a6978.js></script>",
+    "next": '<div id="__next"><div class="spinner">Loading…</div></div>',
+    "asks": "<noscript>You need to enable JavaScript to run this app.</noscript><div></div>",
+    "asks in russian": "<noscript>Включите JavaScript в браузере</noscript><p>Загрузка</p>",
+    "bundle": '<div class="wrap"></div><script src="/js/chunk-vendors.8e1f22aa.js"></script>',
+}
+TEXT = "<p>" + "The keeper lit the lamp every evening. " * 10 + "</p>"
+PAGES = {
+    "a page with a script": f'{TEXT}<script src="/js/main.min.js"></script>',
+    # Next.js and others may send the whole page in the container that they fill
+    "a container with the page": f'<div id="__next">{TEXT}</div><script src="/_next/static/a.js">',
+    "a page that asks for more": f"{TEXT}<noscript>Enable JavaScript to comment</noscript>",
+    "a short page": '<h1>Hello</h1><a href="/about">about</a><script src="/js/main.js"></script>',
+    "a counter": '<h1>Soon</h1><noscript><img src="//count.example/1.gif"></noscript>',
+    "frames": '<frameset><frame src="/menu.html"></frameset><noframes>no frames</noframes>',
+}
+
+
+@pytest.mark.parametrize("name", sorted(SHELLS))
+def test_fr_det_13_a_site_built_by_javascript_needs_a_browser(name: str) -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return html(f"<html><head><title>App</title></head><body>{SHELLS[name]}</body></html>")
+
+    result = run_detect("https://example.org/news/one", handler)
+    check_schema(result)
+    assert [c["resource_type"] for c in result["candidates"]] == ["web.page", "website"]
+    for found, best in zip(
+        result["candidates"], ("web.page.browser", "web.site.browser"), strict=True
+    ):
+        assert found["attributes"] == {"rendering": "javascript"}
+        assert found["evidence"][1].startswith("almost no text without JavaScript: ")
+        first = found["strategies"][0]
+        assert first["strategy_id"] == best and first["recommended"]
+        http = next(s for s in found["strategies"] if s["strategy_id"] == "web.site.http")
+        assert "almost without text" in http["warnings"][0]
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_fr_det_13_a_page_with_its_text_needs_no_browser(name: str) -> None:
+    body = f"<html><head><title>Lamp</title></head><body>{PAGES[name]}</body></html>"
+    [found] = run_detect("https://example.org/", lambda r: html(body))["candidates"]
+    assert found["attributes"] == {} and found["evidence"] == ["HTML page"]
+    assert found["strategies"][0]["strategy_id"] == "web.site.http"
+
+
+def test_fr_det_13_the_check_asks_for_no_page_of_its_own() -> None:
+    def count(body: str) -> list[str]:
+        asked: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            asked.append(str(request.url))
+            return html(body)
+
+        run_detect("https://example.org/", handler)
+        return asked
+
+    assert count(SHELLS["react"]) == count(PAGES["a short page"])
 
 
 TITLE_RU = 'ФЭБ: Фундаментальная электронная библиотека "Русская литература"'

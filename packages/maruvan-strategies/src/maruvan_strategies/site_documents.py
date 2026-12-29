@@ -98,7 +98,7 @@ def _with_letters(name: str) -> str:
 def saved_document(captured: Captured) -> str | None:
     """The name of the document that a recorded response is; ``None`` for anything else. A part
     of a document is none."""
-    if captured.status != 200 or captured.truncated:
+    if captured.status != 200 or captured.truncated or captured.method != "GET":
         return None
     # as the WARC file has the address
     url = mask_url(captured.url)

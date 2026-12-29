@@ -13,6 +13,7 @@ New to Maruvan? Start with the [quickstart](../getting-started/quickstart.md).
 | I want to save… | Guide | Strategy |
 |---|---|---|
 | A whole website, a section of it or a few pages without JavaScript | [Websites and web pages](websites.md) | `web.site.http` |
+| A website that JavaScript builds | [Websites and web pages](websites.md#crawl-a-website-in-a-browser-websitebrowser) | `web.site.browser` |
 | A page that needs JavaScript, scrolling or a login | [Websites and web pages](websites.md) | `web.page.browser` |
 | The posts, pages, comments and media of a WordPress site as data | [Websites and web pages](websites.md#a-wordpress-site-as-data-cmswordpressapi) | `cms.wordpress.api` |
 | A public Telegram channel | [Telegram](telegram.md) | `telegram.channel.preview` |
@@ -70,15 +71,16 @@ coming.
 ### 2. Draft a project file
 
 ```bash
-maruvan project new https://example.org/ -o project.yaml
+maruvan project new https://example.org/ --policy recommended -o project.yaml
 ```
 
 `maruvan project new` runs detection, picks a strategy and writes a draft `project.yaml`.
 Without `-o` it prints the YAML to stdout. Check the `title` and `description` it drafts
 before the first run.
 
-When only one strategy applies, it is chosen. When several apply, the command stops with
-exit code 2 and lists them. Then choose one of two ways:
+When only one strategy applies, it is chosen. When several apply, as for every website, the
+command asks in a terminal; in a script it stops with exit code 2 and lists them. Choose in one of
+two ways:
 
 ```bash
 maruvan project new https://wiki.example.org/ --strategy wiki.mediawiki.api -o project.yaml

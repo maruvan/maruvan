@@ -23,7 +23,7 @@ flowchart TB
 |---|---|---|
 | `maruvan-schemas` | `schemas/` | JSON Schemas of the public formats: project, manifest, entity, detection, event, describe. `maruvan_schemas.load(name)` returns a schema. |
 | `maruvan-core` | `packages/maruvan-core/` | Data model, project format, detection, the runner, storage, the capture package, WARC and WACZ writing, the HTTP layer, credentials, events, the plugin API. No strategies and no CLI. |
-| `maruvan-strategies` | `packages/maruvan-strategies/` | Built-in strategies and detectors, registered through entry points like any plugin. The optional `browser` extra adds Playwright for `web.page.browser`. |
+| `maruvan-strategies` | `packages/maruvan-strategies/` | Built-in strategies and detectors, registered through entry points like any plugin. The optional `browser` extra adds Playwright for `web.page.browser` and `web.site.browser`. |
 | `maruvan` | `packages/maruvan-cli/` | The `maruvan` command (Typer). A thin layer over the core: parses arguments, prints results and events, maps errors to exit codes. Its `mcp` module is the MCP server `maruvan mcp` with the optional `mcp` extra ([ADR-0028](../adr/0028-mcp-server.md)); it runs captures as `maruvan run` processes. Its `serve` module is the server of the interface (below). |
 | `maruvan-replay` | `packages/maruvan-replay/` | ReplayWeb.page and its service worker, unmodified, under AGPL-3.0-or-later. No Python code: `maruvan_core.viewer` finds the folder and sends the files to the browser, nothing imports it. The `view` extra of `maruvan` installs it ([ADR-0038](../adr/0038-local-view.md)). |
 

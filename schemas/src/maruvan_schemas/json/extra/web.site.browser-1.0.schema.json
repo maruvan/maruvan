@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:web.site.browser:1.0",
+  "title": "extra of the entities of web.site.browser",
+  "description": "Pages and documents of a site crawled in a browser. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A page of the site as the browser showed it.",
+      "properties": {
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "HTTP status of the main response."
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type of the main response."
+        },
+        "browser": {
+          "type": "string",
+          "description": "Browser and its version."
+        },
+        "notes": {
+          "type": "array",
+          "description": "Problems met while loading the page.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A saved document, such as a PDF, a letter or a table. Its content is in the WARC record of raw_ref.",
+      "properties": {
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "HTTP status of the response."
+        },
+        "mime_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type of the response."
+        },
+        "size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Bytes of the response as the server sent them, compressed or not."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

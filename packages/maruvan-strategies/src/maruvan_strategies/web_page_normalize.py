@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
 
-from .web_page_browser import FILE_FIELDS, PAGES, page_entity
+from .web_page_browser import PAGES, page_entity, row_of
 
 
 class WebPageNormalizer:
@@ -24,38 +24,28 @@ class WebPageNormalizer:
     handles: ClassVar[frozenset[str]] = frozenset({"web.page.browser"})
 
     def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
-        browser = str(capture.manifest["environment"]["browser"])
-        # two addresses may lead to the same page
-        seen: Counter[str] = Counter()
-        for row in _rows(capture):
-            if row["record"] is None:
-                continue  # it did not open
-            url = row["final_url"]
-            yield page_entity(capture, capture.ids.of("page", url, seen[url]), row, browser)
-            seen[url] += 1
+        yield from shown_pages(capture)
+
+
+def shown_pages(capture: CaptureReader) -> Iterator[dict[str, Any]]:
+    """The entities of the pages that a browser showed."""
+    browser = str(capture.manifest["environment"]["browser"])
+    # two addresses may lead to the same page
+    seen: Counter[str] = Counter()
+    for row in _rows(capture):
+        if row["record"] is None:
+            continue  # it did not open
+        url = row["final_url"]
+        entity_id = capture.ids.of("page", url, seen[url])
+        yield page_entity(capture, entity_id, row, str(row.get("browser") or browser))
+        seen[url] += 1
 
 
 def _rows(capture: CaptureReader) -> Iterator[dict[str, Any]]:
     if capture.path(PAGES).is_file():
         yield from (row for _, row in capture.rows(PAGES))
         return
-    for entity in capture.package_entities():
-        extra, place = entity["extra"], entity["raw_ref"]
-        yield {
-            "url": extra.get("requested_url") or entity["url"],
-            "final_url": entity["url"],
-            "status": extra["status"],
-            "mime": extra["mime"],
-            "notes": extra.get("notes") or [],
-            "title": entity["title"],
-            "lang": entity["lang"],
-            "text": entity["text"] or "",
-            "files": {kind: extra[name] for kind, name in FILE_FIELDS.items() if name in extra},
-            "record": {
-                "file": place["artifact"].removeprefix("data/web/archive/"),
-                "offset": place["locator"].removeprefix("offset:"),
-            },
-        }
+    yield from map(row_of, capture.package_entities())
 
 
-__all__ = ["WebPageNormalizer"]
+__all__ = ["WebPageNormalizer", "shown_pages"]

@@ -182,7 +182,7 @@ credentials:
 
 | Вид | Как создаются | Кто использует |
 |---|---|---|
-| `browser_profile:NAME` | `maruvan auth login browser --label NAME` | `web.page.browser` (параметр `profile`) |
+| `browser_profile:NAME` | `maruvan auth login browser --label NAME` | `web.page.browser`, `web.site.browser` (параметр `profile`) |
 | `client_cert:NAME` | `maruvan auth add client_cert --label NAME …` | Запросы HTTP(S) к хостам сертификата; не используются браузерными стратегиями и `storage.ftp` |
 | `cookies:NAME` | `maruvan auth add cookies --label NAME --file cookies.txt --host HOST` | `web.site.http`, `file.http` и стратегии вики, в запросах к сайтам, для которых добавлены cookies (с версии 0.2) |
 | `app_password:NAME` | `maruvan auth add app_password --label NAME --host HOST`; или `LOGIN:PASSWORD` в `MARUVAN_CRED_<NAME>` (или в файле, названном в `MARUVAN_CRED_<NAME>_FILE`) во время запуска | `cms.wordpress.api` (параметр `app_password`), только через HTTPS |

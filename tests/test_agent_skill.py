@@ -42,6 +42,7 @@ runner = CliRunner()
 REQUIRED_STRATEGIES = {
     "file.http",
     "web.site.http",
+    "web.site.browser",
     "web.page.browser",
     "cms.wordpress.api",
     "telegram.channel.preview",

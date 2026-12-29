@@ -134,6 +134,7 @@ HOST_PAUSE_MAX = 300.0
 BLOCK_SIGNS = 10  # URLs refused in a row before the crawl checks for a block (FR-JOB-15)
 BLOCKED = "blocked"  # skipped: the site refuses this client, the next run asks again
 COOKIE_SAVE_EVERY = 20
+IDLE_WAIT = 0.05  # seconds before a worker without work looks into the queue again
 CONTINUED = "continued"  # frontier state of a capture that continues another (FR-JOB-08)
 REPLAY_BATCH = 500  # saved responses read back between two checkpoints
 QUERY_TRAP = "trap:query_variants"  # skipped: its path has max_query_variants queries
@@ -178,6 +179,17 @@ MAX_HOOK_WAIT = 60.0
 MEMORY_CHECK_EVERY = 1.0  # seconds between checks of free memory (FR-CRW-17)
 MEMORY_PAUSE = 5.0
 MAX_HOOK_BODY = 20_000_000
+
+
+PLATFORM_NOTE: Text = {
+    "ru": "Для этой платформы может подойти стратегия через API",
+    "en": "A strategy through the API may fit this platform better",
+}
+
+
+def needs_browser(candidate: ResourceCandidate) -> bool:
+    """Whether detection saw that JavaScript builds the pages of a site (FR-DET-13)."""
+    return candidate.attributes.get("rendering") == "javascript"
 
 
 class WebSiteHttpOptions(BaseModel):
@@ -332,7 +344,7 @@ class WebSiteHttpOptions(BaseModel):
     )
     concurrency: int = Field(default=4, ge=1, le=16)
 
-    @field_validator("remote_encoding")
+    @field_validator("remote_encoding", check_fields=False)  # web.site.browser has no such one
     @classmethod
     def _known_encoding(cls, value: str) -> str:
         if value != "auto" and normalize(value) is None:
@@ -427,18 +439,28 @@ class WebSiteHttp:
         cons: list[Text] = []
         warnings: list[Text] = []
         estimate: dict[str, Any] = {}
-        if candidate.resource_type == "website":
+        if needs_browser(candidate):
+            speed = 0.5 if candidate.resource_type == "website" else 0.9
+            rating = Rating(completeness=0.3, speed=speed, reliability=0.8)
+            warnings.append(
+                {
+                    "ru": (
+                        "Страницы этого сайта строит JavaScript: HTTP-обход сохранит их почти "
+                        "без текста и ссылок"
+                    ),
+                    "en": (
+                        "JavaScript builds the pages of this site: a crawl over HTTP saves them "
+                        "almost without text and links"
+                    ),
+                }
+            )
+        elif candidate.resource_type == "website":
             rating = Rating(completeness=0.7, speed=0.5, reliability=0.8)
         elif candidate.resource_type == "web.page":
             rating = Rating(completeness=0.5, speed=0.9, reliability=0.8)
         else:  # a platform: archives and service pages repeat the content, sources are lost
             rating = Rating(completeness=0.5, speed=0.3, reliability=0.7)
-            cons.append(
-                {
-                    "ru": "Для этой платформы может подойти стратегия через API",
-                    "en": "A strategy through the API may fit this platform better",
-                }
-            )
+            cons.append(PLATFORM_NOTE)
             limit = WebSiteHttpOptions().max_pages
             pages = _known(candidate, "posts", "pages")
             if pages is not None:
@@ -476,8 +498,8 @@ class WebSiteHttp:
     async def estimate(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> dict[str, Any]:
-        opts = WebSiteHttpOptions.model_validate(options.model_dump())
-        crawl = Crawl(ctx, candidate, opts, dry_run=True)
+        crawl = self.crawl(ctx, candidate, options, dry_run=True)
+        opts = crawl.opts
         warnings: list[str] = []
         seed = crawl.first_seed
         robots = await crawl.robots_for(seed)
@@ -540,9 +562,18 @@ class WebSiteHttp:
     async def run(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> RunOutput:
+        return await self.crawl(ctx, candidate, options).run()
+
+    def crawl(
+        self,
+        ctx: JobContext,
+        candidate: ResourceCandidate,
+        options: BaseModel,
+        *,
+        dry_run: bool = False,
+    ) -> Crawl:
         opts = WebSiteHttpOptions.model_validate(options.model_dump())
-        crawl = Crawl(ctx, candidate, opts)
-        return await crawl.run()
+        return Crawl(ctx, candidate, opts, dry_run=dry_run)
 
 
 @dataclass
@@ -631,6 +662,8 @@ class Frontier:
         # the trap guard: how many URLs of a path with a query were queued (FR-JOB-17)
         "CREATE TABLE IF NOT EXISTS variants (host TEXT, path TEXT, taken INTEGER,"
         " PRIMARY KEY (host, path)) WITHOUT ROWID",
+        # the answers that a browser got for the resources of its pages (:mod:`.web_site_browser`)
+        "CREATE TABLE IF NOT EXISTS loaded (key TEXT PRIMARY KEY) WITHOUT ROWID",
         *absent.SCHEMA,
         *unchanged.SCHEMA,
     )
@@ -1157,6 +1190,26 @@ class Frontier:
             row[7] or ("page" if row[2] == "page" else "other"),
         )
 
+    def first_time(self, key: str) -> bool:
+        """Whether an answer to a browser is new to this capture."""
+        cursor = self.db.execute("INSERT OR IGNORE INTO loaded (key) VALUES (?)", (key,))
+        return cursor.rowcount > 0
+
+    def has_answer(self, key: str) -> bool:
+        """:meth:`first_time` was asked about this answer before."""
+        row = self.db.execute("SELECT 1 FROM loaded WHERE key = ?", (key,)).fetchone()
+        return row is not None
+
+    def loaded(self, url: str, cls: str, depth: int, via: str, hops: int) -> None:
+        """A page loaded a requisite itself: it is not asked for once more."""
+        self.db.execute(
+            "INSERT INTO urls (url, kind, depth, via, hops, cls, state, ts)"
+            " VALUES (?, 'requisite', ?, ?, ?, ?, 'done', ?)"
+            " ON CONFLICT (url) DO UPDATE SET state = 'done', reason = NULL, ts = excluded.ts"
+            " WHERE kind = 'requisite' AND state = 'queued'",
+            (url, depth, via, hops, cls, utc_now()),
+        )
+
     def take_out_of_turn(self, url: str, now: float) -> Item | None:
         """Take one URL before those that were queued earlier; ``None`` when it does not wait
         in the queue, or waits for a retry."""
@@ -1317,6 +1370,9 @@ class Stats:
 
 
 class Crawl:
+    fatal: ClassVar[tuple[type[MaruvanError], ...]] = ()
+    """Errors of an address that end the crawl instead: without a browser no page opens."""
+
     def __init__(
         self,
         ctx: JobContext,
@@ -2161,11 +2217,7 @@ class Crawl:
     def _refusal_note(self, blocked: list[str], left: int) -> str:
         """Why the crawl of a site that refuses this client stopped, and what to do."""
         shown = ", ".join(f"{host} (HTTP {self.blocked_hosts[host]})" for host in blocked)
-        login = (
-            "check that the login has not ended, or "
-            if self.ctx.http.has_login(self.first_seed)
-            else ""
-        )
+        login = "check that the login has not ended, or " if self.logged_in(self.first_seed) else ""
         proxy = proxy_hint(self.ctx.http.proxied(self.first_seed))
         return (
             f"the site started to refuse requests: {shown}; {left} URLs are left. Run the same "
@@ -2226,6 +2278,8 @@ class Crawl:
             except InternalAddress:
                 frontier.done(url, "skipped", INTERNAL)
                 return None
+            except self.fatal:
+                raise
             except Exception as exc:
                 error = error_class(exc)
                 for name, hook in self.hooks:
@@ -2306,6 +2360,7 @@ class Crawl:
         previous = self.frontier.digest(digest)
         if (
             previous is not None
+            and captured.method == "GET"
             and captured.status == 200
             and not captured.truncated
             and captured.size > 0
@@ -2328,7 +2383,7 @@ class Crawl:
         else:
             with captured.body_path.open("rb") as payload:
                 ids = recorder.write_exchange(
-                    method="GET",
+                    method=captured.method,
                     url=captured.url,
                     request_headers=captured.request_headers,
                     status=captured.status,
@@ -2339,6 +2394,7 @@ class Crawl:
                     payload_length=captured.size,
                     truncated=captured.truncated,
                     ip_address=captured.ip,
+                    request_body=captured.request_body,
                     date=captured.date,
                 )
             record_type = "response"
@@ -2375,7 +2431,8 @@ class Crawl:
         """Enter a recorded response into the index, the crawl log and the totals."""
         came = unchanged.came(captured)  # a content that the site did not send is not counted
         earlier = captured.earlier if isinstance(captured, unchanged.Unchanged) else None
-        if record_type == "response" and captured.status == 200 and captured.size > 0:
+        original = record_type == "response" and captured.method == "GET"
+        if original and captured.status == 200 and captured.size > 0:
             self.frontier.add_digest(digest, captured.url, ids["date"])
         self.stats.bytes += came.size
         self.frontier.add_cdx(
@@ -2390,6 +2447,12 @@ class Crawl:
                 offset=ids["offset"],
                 filename=ids["file"],
                 record_type=record_type,
+                method=captured.method,
+                request_type=next(
+                    (v for name, v in captured.request_headers if name.lower() == "content-type"),
+                    None,
+                ),
+                request_body=captured.request_body,
                 earlier=(
                     earlier_line(earlier.capture_id, earlier.records)
                     if earlier is not None
@@ -2398,7 +2461,7 @@ class Crawl:
             )
         )
         self.frontier.add_result(
-            captured.url,
+            self._address(captured),
             kind,
             came.status,
             came.size,
@@ -2410,6 +2473,10 @@ class Crawl:
         )
         ids["record_type"] = record_type
         self._document(captured, ids, digest)
+
+    def _address(self, captured: Captured) -> str:
+        """The address that a response answers, as the queue has it."""
+        return captured.url
 
     def _document(self, captured: Captured, ids: dict[str, str], digest: str) -> None:
         """A saved document becomes an entity, so the search finds it (FR-SRCH-02)."""
@@ -2603,6 +2670,7 @@ class Crawl:
                 )
             whole = learned and await self._settle_known(frontier)
             entities = frontier.entity_counts()
+            self._write_raw(frontier, package)
             # logs are written first: the datapackage of the WACZ lists them (FR-CRW-10),
             # with the closed WARC files
             logs = write_logs(frontier, package.data / "web" / "logs")
@@ -2684,19 +2752,25 @@ class Crawl:
         if blocked:
             messages.append(self._refusal_note(blocked, skipped.get(BLOCKED, 0)))
         if limits.stop_reason is not None:
-            again = (
-                "the next run goes on from this capture (continue_partial)"
-                if self.opts.continue_partial
-                else "with continue_partial: true the next run goes on from this capture "
-                "instead of downloading it again"
-            )
             messages.append(
                 f"stopped: {limits.stop_reason} reached, {queued_left} URLs left in the queue; "
-                f"raise the limit in the strategy options to save more; {again}"
+                f"raise the limit in the strategy options to save more; {self._next_run()}"
             )
         if messages:
             output.message = "; ".join(messages)
         return output
+
+    def _next_run(self) -> str:
+        """What the next run does with a capture that a limit stopped."""
+        if self.opts.continue_partial:
+            return "the next run goes on from this capture (continue_partial)"
+        return (
+            "with continue_partial: true the next run goes on from this capture "
+            "instead of downloading it again"
+        )
+
+    def _write_raw(self, frontier: Frontier, package: PackageWriter) -> None:
+        """What only the crawl knows and its normalizer needs: here the WARC files have all."""
 
     async def _know_earlier(self, package: PackageWriter) -> None:
         """Learn what the captures before have, for a capture of only what changed."""
@@ -3136,11 +3210,13 @@ class Crawl:
             await self._read_sitemaps(frontier, limits)
             return
         item, captured = opened
-        captured.date = utc_now()  # the sitemaps may take long
+        captured.date = captured.date or utc_now()  # the sitemaps may take long
         try:
             await self._read_sitemaps(frontier, limits)
             try:
                 await self._keep(frontier, item, captured)
+            except self.fatal:
+                raise
             except Exception as exc:
                 self._broken(frontier, item, exc)
         finally:
@@ -3164,6 +3240,8 @@ class Crawl:
                 if not (300 <= captured.status < 400 and captured.location):
                     return item, captured
                 await self._keep(frontier, item, captured)
+            except self.fatal:
+                raise
             except Exception as exc:
                 self._broken(frontier, item, exc)
         return None
@@ -3213,7 +3291,14 @@ class Crawl:
             asyncio.create_task(self._worker(frontier, limits))
             for _ in range(self.opts.concurrency)
         ]
-        await asyncio.gather(*workers)
+        try:
+            await asyncio.gather(*workers)
+        except BaseException:
+            # the others would go on with a queue that is closed
+            for worker in workers:
+                worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+            raise
 
     def _at_limit(self, limits: Limits) -> bool:
         """Whether a limit of the capture is reached; ``limits`` keeps which one."""
@@ -3227,7 +3312,6 @@ class Crawl:
         return limits.stop_reason is not None
 
     async def _worker(self, frontier: Frontier, limits: Limits) -> None:
-        idle_rounds = 0
         while True:
             if self._at_limit(limits):
                 return
@@ -3240,24 +3324,28 @@ class Crawl:
                     # deferred retries are waiting (FR-CRW-09)
                     await asyncio.sleep(min(max(retry_at - time.time(), 0.01), 1.0))
                     continue
-                # other workers may still add URLs: wait a little before giving up
-                idle_rounds += 1
-                if idle_rounds > 20 or self._active == 0:
+                if self._active == 0:
                     return
-                await asyncio.sleep(0.05)
+                # a page that another worker has, however slow it is, may lead to more
+                await asyncio.sleep(IDLE_WAIT)
                 continue
-            idle_rounds = 0
             self._active += 1
             try:
-                await self._process(frontier, item)
-            except Exception as exc:
-                self._broken(frontier, item, exc)
+                await self._attempt(frontier, item)
             finally:
                 self._active -= 1
                 self._since_cookie_save += 1
                 if self._since_cookie_save >= COOKIE_SAVE_EVERY:
                     self._since_cookie_save = 0
                     self.ctx.http.save_cookies(self.cookie_path)
+
+    async def _attempt(self, frontier: Frontier, item: Item) -> None:
+        try:
+            await self._process(frontier, item)
+        except self.fatal:
+            raise
+        except Exception as exc:
+            self._broken(frontier, item, exc)
 
     def _broken(self, frontier: Frontier, item: Item, exc: Exception) -> None:
         """A page the parser or the recorder cannot handle: note it and go on."""
@@ -3285,6 +3373,10 @@ class Crawl:
         self._memory_checked = 0.0
         return True
 
+    def logged_in(self, url: str) -> bool:
+        """This page is opened with the login of the user."""
+        return self.ctx.http.has_login(url)
+
     async def _process(self, frontier: Frontier, item: Item) -> None:
         captured = await self._answer(frontier, item)
         if captured is not None:
@@ -3293,7 +3385,7 @@ class Crawl:
     async def _answer(self, frontier: Frontier, item: Item) -> Captured | None:
         """Ask for a URL of the queue. ``None``: it is settled, or waits for a retry."""
         url, kind = item.url, item.kind
-        if self.ctx.http.has_login(url) and ends_session(url):
+        if self.logged_in(url) and ends_session(url):
             # opening it would log the user out on the site, in the browser too (FR-AUTH-12)
             frontier.done(url, "skipped", "logout")
             return None
@@ -3412,7 +3504,7 @@ class Crawl:
         Without ``ids`` the page is not added to the lists of the capture: it is a saved
         page read again for its links.
         """
-        text, parsed = parse_page(captured, self.encoding)
+        text, parsed = self._read_page(captured)
         # outside the scope (redirect targets, external pages, requisites such as frames)
         # only requisites are taken, links to pages are not followed (FR-CRW-01, 02, 06)
         follow = self.in_area(item.url)
@@ -3433,7 +3525,10 @@ class Crawl:
                 note = f"dupe:{mask_url(first)}"  # the note goes to the crawl log
         if item.kind == "page" and ids is not None:
             page = page_entry(
-                url=mask_url(captured.url), warc_date=ids["date"], title=parsed.title, status=200
+                url=mask_url(self._address(captured)),
+                warc_date=ids["date"],
+                title=parsed.title,
+                status=200,
             )
             if not follow and note is None:
                 page["external"] = True
@@ -3441,9 +3536,7 @@ class Crawl:
             if isinstance(captured, unchanged.Unchanged):
                 unchanged.add(frontier.db, "page", captured, parsed.title)
             else:
-                frontier.add_entity(
-                    page_entity(captured, parsed, **self._origin(new_id("ent"), ids))
-                )
+                frontier.add_entity(self._page_entity(captured, parsed, ids))
         for link, link_kind in parsed.links:
             hint = parsed.hints.get(link)
             if link_kind == "page":
@@ -3468,6 +3561,15 @@ class Crawl:
             snapshot = f"{item.url}{joiner}_escaped_fragment_="
             self._enqueue(frontier, snapshot, "page", item.depth, item.url)
         return note
+
+    def _read_page(self, captured: Captured) -> tuple[str, ParsedPage]:
+        """The HTML of a page and what is in it."""
+        return parse_page(captured, self.encoding)
+
+    def _page_entity(
+        self, captured: Captured, parsed: ParsedPage, ids: dict[str, str]
+    ) -> dict[str, Any]:
+        return page_entity(captured, parsed, **self._origin(new_id("ent"), ids))
 
     def _redirect(self, frontier: Frontier, item: Item, location: str) -> None:
         target = self.canonical(location)

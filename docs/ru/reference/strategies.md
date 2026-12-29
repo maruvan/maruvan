@@ -50,6 +50,7 @@
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram с аккаунтом (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram-канал без аккаунта (веб-превью) | `telegram.channel` | `resumable`, `warc_output` | — |
 | [`web.page.browser`](#webpagebrowser) | Веб-страница (браузерная запись) | `web.page` | `needs_browser`, `warc_output` | `browser` |
+| [`web.site.browser`](#websitebrowser) | Веб-копия сайта (обход в браузере) | `website` | `needs_browser`, `resumable`, `warc_output` | `browser` |
 | [`web.site.http`](#websitehttp) | Веб-копия сайта (HTTP-обход) | `web.page`, `website` | `incremental`, `resumable`, `warc_output` | — |
 | [`wiki.confluence.api`](#wikiconfluenceapi) | Confluence: публичные пространства (API) | `website.confluence` | `incremental`, `resumable`, `warc_output` | — |
 | [`wiki.dokuwiki.api`](#wikidokuwikiapi) | Вики на DokuWiki (экспорт исходников) | `website.dokuwiki` | `incremental`, `resumable`, `warc_output` | — |
@@ -459,6 +460,75 @@
 | `expand_selectors` | список string | — | CSS selectors of 'show more' buttons, clicked until nothing new appears. |
 | `max_file_bytes` | размер \| integer | `500000000` | Media and large files fetched over HTTP are cut at this size. |
 | `save_disallowed_seeds` | boolean | `false` | Save pages that robots.txt disallows (ADR-0006). |
+| `profile` | string \| null | `null` | Browser profile with a login: browser_profile:NAME, created by `maruvan auth login browser` and listed in the project's credentials, so that cookies are masked in WARC (ADR-0016, ADR-0018). |
+
+## web.site.browser
+
+**Веб-копия сайта (обход в браузере).** Обход сайта в браузере: каждая страница открывается, выполняет свои скрипты и прокручивается; WARC в раскладке WACZ.
+
+Плюсы:
+
+- Сохраняет сайты, содержимое которых строит JavaScript
+- Находит ссылки, которые появляются после загрузки и прокрутки
+
+Минусы:
+
+- Медленнее HTTP-обхода на порядок: страница занимает несколько секунд
+
+- Версия: `0.1.0`
+- Типы ресурсов: `website`
+- Возможности: `needs_browser`, `resumable`, `warc_output`
+- Требует: `browser`
+- Разрешения: `browser`, `credentials:browser_profile`, `credentials:client_cert`, `network`
+- Параметры, которые можно изменить у прерванного снимка: `concurrency`, `max_bytes`, `max_duration`, `max_query_variants`
+- Сущности: `file`, `page`; платформа нет (открытый веб)
+- Схема `extra`: `urn:maruvan:schema:extra:web.site.browser:1.0`
+- Исходные форматы: `raw/browser/pages.jsonl` (`urn:maruvan:format:browser-pages:1.0`)
+
+| Параметр | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `scope` | `auto` \| `page` \| `prefix` \| `host` \| `domain` | `"auto"` | page, prefix, host, domain; auto follows the target scope |
+| `seeds` | список string | — | Additional start URLs. |
+| `include` | список string | — | Regular expressions of URLs to keep. |
+| `exclude` | список string | — | Regular expressions of URLs to skip. |
+| `max_depth` | integer | `0` | Link depth from the seeds; 0 means unlimited. |
+| `max_pages` | integer | `10000` | — |
+| `max_bytes` | размер \| integer | `5000000000` | — |
+| `max_duration` | string | `"12h"` | — |
+| `max_file_bytes` | размер \| integer | `500000000` | — |
+| `max_query_variants` | integer | `100` | Trap guard: the URLs of one path that differ only in the query. The crawl takes this many, the next ones are skipped. Raise it for a site that serves its pages from one script; a resumed capture then queues the skipped URLs. |
+| `use_sitemaps` | boolean | `true` | — |
+| `external_requisites` | boolean | `true` | — |
+| `requisites_depth` | integer | `5` | Hops from a page to its requisites: CSS imports, fonts, frames (FR-CRW-02). |
+| `max_redirects` | integer | `20` | Longest redirect chain (FR-CRW-01). |
+| `ignore_sets` | список string | `["global", "nosortedindex"]` | Named sets of URL patterns to skip (FR-CRW-04); [] turns them off. |
+| `external_links` | `none` \| `depth1` | `"none"` | depth1: also save pages of other sites linked from the scope (FR-CRW-06). |
+| `skip_types` | список string | — | Types to skip: a category (video, audio, archive, disk_image, executable, document, image, stylesheet, font, script), a MIME type such as image/* or an extension such as .iso (FR-CRW-07). |
+| `accept_types` | список string | — | If set, only these types are saved besides HTML pages (FR-CRW-07). |
+| `goal` | `replay` \| `content` \| `text` \| `pages` | `"replay"` | What the capture is for: replay (the site as it looks), content (all of it, pages and documents first), text (pages, frames and documents only), pages (HTML only); sets priority and an empty accept_types (FR-CRW-19). |
+| `priority` | string \| список string \| null | `null` | Queue order: replay (requisites of a page before the next pages), content (pages, frames, documents, then images, media, styles, scripts) or a list of URL classes such as [page, document]; unlisted classes go last. Classes: page, frame, document, archive, image, audio, video, stylesheet, font, script, disk_image, executable, other. Default: from goal (FR-CRW-18). |
+| `stream_limit` | string | `"60s"` | Endless audio and video streams are cut after this time (FR-CRW-07). |
+| `strip_session_ids` | boolean | `true` | Remove session ids such as ;jsessionid= (FR-CRW-08). |
+| `max_retries` | integer | `2` | Deferred retries of timeouts, network errors, retry_statuses (FR-CRW-09). |
+| `retry_statuses` | список integer | — | HTTP statuses retried later in the crawl (FR-CRW-09). |
+| `max_host_outage` | string | `"15m"` | How long a host that answered before may stay silent before it is given up; its URLs wait meanwhile (FR-CRW-09). |
+| `dupe_detection` | boolean | `true` | Do not follow links of a page whose content repeats an earlier page (FR-CRW-13); directory listings are never treated as copies. |
+| `js_link_extraction` | boolean | `true` | Take URL-like strings of JavaScript that fall inside the scope (FR-CRW-14). |
+| `hooks` | список string | — | Crawl hooks to use, by entry point name (FR-CRW-15). |
+| `min_free_memory` | размер \| integer | `200000000` | Pause the crawl while free memory is below this; 0 turns it off (FR-CRW-17). |
+| `seeds_file` | string \| null | `null` | File of start URLs next to project.yaml, one per line (FR-CRW-11). |
+| `strip_params` | список string | — | — |
+| `save_disallowed_seeds` | boolean | `false` | Save start URLs that robots.txt disallows (ADR-0006). |
+| `concurrency` | integer | `2` | Pages open at the same time. |
+| `wait_timeout` | integer | `30` | Seconds to wait for load and a quiet network. |
+| `autoscroll` | boolean | `true` | Scroll each page until it stops growing (lazy loading). |
+| `scroll_timeout` | integer | `20` | Seconds of scrolling on each page. |
+| `expand_selectors` | список string | — | CSS selectors of 'show more' buttons, clicked until nothing new appears. |
+| `play_media` | boolean | `true` | Start video and audio and save their files whole. |
+| `hash_routes` | boolean | `true` | Take addresses such as /#/about and /#!/news as pages of their own: some sites built with JavaScript keep the address of a page after the #. |
+| `viewport` | string | `"desktop"` | desktop (1366x768), mobile, or WIDTHxHEIGHT such as 1920x1080. |
+| `headful` | boolean | `false` | Show the browser window. |
+| `browser` | `auto` \| `chrome` \| `msedge` \| `chromium` | `"auto"` | auto: installed Chrome, then Edge, then Chromium for Playwright. |
 | `profile` | string \| null | `null` | Browser profile with a login: browser_profile:NAME, created by `maruvan auth login browser` and listed in the project's credentials, so that cookies are masked in WARC (ADR-0016, ADR-0018). |
 
 ## web.site.http

@@ -2,19 +2,21 @@
 
 [Русская версия](../ru/guides/websites.md)
 
-Two strategies save the web, and a third saves the data of WordPress sites:
+Three strategies save the web, and a fourth saves the data of WordPress sites:
 
 - `web.site.http` crawls a website over HTTP, without JavaScript. It follows links and
   saves pages with their styles, scripts, images and fonts. It is fast and polite and works
   for most sites.
-- `web.page.browser` records pages in a real browser (an installed Chrome, Edge or
-  Chromium). It saves what JavaScript builds, lazy loading and media, takes a full-page
-  screenshot and can log in with a browser profile. It saves only the pages you list and
-  does not follow links.
+- `web.site.browser` crawls a website in a real browser (an installed Chrome, Edge or
+  Chromium; since 0.6). It opens every page, runs its scripts and scrolls it, so it saves sites
+  that JavaScript builds. It is about ten times slower.
+- `web.page.browser` records single pages in the same browser. It takes a full-page
+  screenshot too, and a PDF if you like. It saves only the pages you list and does not follow
+  links.
 - `cms.wordpress.api` saves posts, pages, comments and media of a WordPress site through
   its REST API, as data rather than as pages.
 
-The first two write WARC files in the WACZ layout, so a capture opens in any web archive player and
+The first three write WARC files in the WACZ layout, so a capture opens in any web archive player and
 exports to WACZ without repacking.
 
 ## Which one to choose
@@ -23,16 +25,23 @@ exports to WACZ without repacking.
 |---|---|
 | A site, a section or a blog; pages are plain HTML | `web.site.http` |
 | A big site: thousands of pages, resume after a stop | `web.site.http` |
-| Content appears only after scripts run, or on scroll | `web.page.browser` |
+| A site whose content appears only after scripts run, or on scroll | `web.site.browser` |
+| One page or a few of such a site | `web.page.browser` |
 | You need a screenshot or a PDF of the page | `web.page.browser` |
 | The page needs your login | `web.page.browser` with a [browser profile](logins-and-certificates.md) |
+| A site that JavaScript builds needs your login | `web.site.browser` with the same profile |
 | A whole site needs your login, such as a forum | `web.site.http` with [the cookies of your login](logins-and-certificates.md#cookies-from-your-browser) (since 0.2) |
 | The posts, pages and comments of a WordPress site as data | `cms.wordpress.api` |
 
-For a link to a site, detection offers `web.site.http`. For a link to a single page, both
-apply; `web.page.browser` is recommended when Playwright is installed.
+For a link to a site, detection offers `web.site.http` and `web.site.browser` (since 0.6), so
+`maruvan project new` asks which one to take: name it with `--strategy`, or pass
+`--policy recommended`. Usually `web.site.http` is recommended. When the page has almost no text
+and only a script can fill it, `web.site.browser` is, and the evidence of `maruvan detect --json`
+says why ([how it is found](#is-it-a-javascript-site)). For a link to a single page,
+`web.page.browser` and `web.site.http` apply; the first is recommended when Playwright is
+installed.
 
-For a WordPress site, detection offers `web.site.http` and `cms.wordpress.api`; see
+For a WordPress site, detection offers `cms.wordpress.api` besides these; see
 [a WordPress site as data](#a-wordpress-site-as-data-cmswordpressapi). Wikis have their own
 strategies: see [wikis](wikis.md).
 
@@ -45,7 +54,7 @@ maruvan detect https://example.org/
 ```
 
 ```bash
-maruvan project new https://example.org/ -o project.yaml
+maruvan project new https://example.org/ --strategy web.site.http -o project.yaml
 ```
 
 ```bash
@@ -113,7 +122,7 @@ To save both hosts, each at its own address, add the second one to `seeds`.
 Since 0.6, `--scope section` drafts such a project from the address of the section:
 
 ```bash
-maruvan project new https://example.org/owner/project --scope section -o project.yaml
+maruvan project new https://example.org/owner/project --scope section --policy recommended -o project.yaml
 ```
 
 It saves the page at the address and the pages under it, with their images and styles, and nothing
@@ -406,8 +415,8 @@ the storage, its pages are "not found" in the view, and `maruvan view` says so. 
 
 ### Limits
 
-- No JavaScript: content that scripts build is not saved. Use `web.page.browser` for such
-  pages.
+- No JavaScript: content that scripts build is not saved. Use
+  [`web.site.browser`](#crawl-a-website-in-a-browser-websitebrowser) for such sites.
 - It does not fill in login forms. With a login it works through
   [the cookies of your browser](logins-and-certificates.md#cookies-from-your-browser)
   (since 0.2) or a
@@ -445,7 +454,7 @@ https://old.example.org/  [tls_error]
 To save the site anyway, make the project with `--no-tls-verify`:
 
 ```bash
-maruvan project new old.example.org --no-tls-verify -o old-site/project.yaml
+maruvan project new old.example.org --no-tls-verify --policy recommended -o old-site/project.yaml
 ```
 
 The project gets `network.tls_verify: false` with a comment that names the problem and the
@@ -467,7 +476,7 @@ way: the project keeps the proxy in `network.proxy`, and the capture goes throug
 
 ```bash
 maruvan detect example.org --proxy socks5://127.0.0.1:1080
-maruvan project new example.org --proxy socks5://127.0.0.1:1080 -o example/project.yaml
+maruvan project new example.org --proxy socks5://127.0.0.1:1080 --policy recommended -o example/project.yaml
 ```
 
 A proxy URL with a password does not go into the project: it gets
@@ -490,6 +499,102 @@ the site. A page that asks for a login (401) as the first page is exit code 4.
 
 Use a proxy only where you may. Maruvan never looks for one and never changes the network by
 itself.
+
+## Crawl a website in a browser: `web.site.browser`
+
+Since 0.6. Some sites send an almost empty page, and a script fills it. A crawl over HTTP saves
+such pages without text and finds no links on them. `web.site.browser` opens every page in a tab
+of a real browser, waits until it is quiet, scrolls it and follows the links that it shows then.
+
+It needs the optional `browser` extra (Playwright) and a browser, as
+[`web.page.browser`](#record-pages-in-a-browser-webpagebrowser) does.
+
+### Is it a JavaScript site?
+
+`maruvan detect` tells by the page that it reads anyway, without more requests. A page counts as
+built by JavaScript when it has less than 250 characters of text and one of these signs:
+
+- a container that a framework fills, such as `<div id="root">` or `<app-root>`;
+- a `<noscript>` that asks to turn JavaScript on;
+- scripts of a bundler and no links at all.
+
+Then the candidate has `rendering: javascript` in `attributes`. The check may be wrong: when the pages of
+a saved site have no text in `maruvan view --static`, crawl it in the browser.
+
+### A project file
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-app
+title: Example application
+description: The public part of app.example.org, built by JavaScript.
+target:
+  url: https://app.example.org/
+  type: website
+  scope: site
+strategy:
+  id: web.site.browser
+  options:
+    max_pages: 500
+    expand_selectors: ["button.show-more"]
+```
+
+The rules of the crawl are those of `web.site.http`: [scope](#scope), `include` and `exclude`,
+sitemaps, [robots.txt](#robotstxt-and-politeness), [guards against traps](#traps-and-noise),
+[`goal`](#content-first-goal-and-priority) and limits. All options:
+[strategy reference](../reference/strategies.md#websitebrowser).
+
+### Options that matter
+
+- `concurrency` (default 2, up to 4): tabs open at the same time.
+- `wait_timeout` (30 s), `autoscroll`, `scroll_timeout` (20 s), `expand_selectors`, `play_media`,
+  `viewport`, `headful`, `browser` and `profile` do what they do in
+  [`web.page.browser`](#options-that-matter-1), for every page. Without `autoscroll` a crawl is
+  faster and misses what appears on scroll.
+- `hash_routes` (on by default): addresses such as `/#/about` and `/#!/news` are pages of their
+  own. An ordinary anchor, such as `/about#team`, never is.
+- `remote_encoding`, `escaped_fragment` and `continue_partial` of `web.site.http` do not exist here.
+
+### How it goes
+
+- **Pages come from the browser, files over HTTP.** Documents, archives, large files, sitemaps and
+  `robots.txt` are downloaded as in `web.site.http`, with the cookies that the browser got.
+- **`per_host_rps` counts pages**, not the images and scripts that a page loads: the browser asks for
+  those as for any visitor, and takes what it has from its cache. `robots_policy: all` applies the
+  rules to them too, but turns this cache off, so the site gets more requests.
+- **A page loads what it wants**, also what the project excludes. Such a file is requested but not
+  saved, and `logs/skipped.tsv` names it.
+- Images for other screens and fonts that the browser did not need are fetched over HTTP, so that the copy
+  also works in a window of another size. `requisites_depth: 0` turns this off.
+- A redirect, also by a script, is judged by the rules of the project. When they do not let its target in, the
+  target is not saved, although the browser has opened it.
+- An answer is written once, however many pages use it.
+
+An interrupted crawl continues: the pages that were open at that moment are opened again. When the
+browser crashes, it is started again.
+
+### What you get
+
+The same as [over HTTP](#what-you-get), and `raw/browser/pages.jsonl` with the title, language and
+text that each page showed. The search, `maruvan view` and the comparison of captures use that text. In
+`maruvan view` the scripts of a page run again and get their answers from the capture, also those to
+a POST request.
+
+The `notes` of a page (`extra.notes` of its entity) say what went wrong: `wait_timeout` (it did not become
+quiet in time), `scroll_timeout`, `not_shown` (its script left it at once: the text is that of the HTML),
+`keeps_moving`, `stopped`, `crashed`.
+
+### Limits
+
+- A page takes 2 to 5 seconds in a tab: 10,000 pages are three to seven hours with two tabs. For a site
+  that shows its content without JavaScript, `web.site.http` saves the same much faster.
+- A crawl that a limit stopped is finished as `partial`, and the next run starts from the beginning.
+- Every capture is a full one. A run with `--incremental` says so and makes a full capture too.
+- What appears only after typing, after a click that is not in `expand_selectors`, or in a closed
+  shadow tree is not saved. An endless feed is scrolled for `scroll_timeout` seconds.
+- It does not solve a CAPTCHA or pass a bot check. It warns when a site shows one.
+- Integration with Browsertrix Crawler is **Planned (0.6)**.
 
 ## Record pages in a browser: `web.page.browser`
 
@@ -562,11 +667,12 @@ data/
 
 ### Limits
 
-- It saves the listed pages only and follows no links. For a whole site, crawl it with
-  `web.site.http` and record the key pages in the browser as a second project.
+- It saves the listed pages only and follows no links. For a whole site, use
+  [`web.site.browser`](#crawl-a-website-in-a-browser-websitebrowser), or `web.site.http` with the key
+  pages recorded in the browser as a second project.
 - It is not resumable: an interrupted capture starts again.
-- Browser crawling of whole sites and Browsertrix Crawler integration are
-  **Planned (0.6)**.
+- The part of an address after `#` is dropped, so `/#/about` is saved as `/`. To save such a page, use
+  `web.site.browser` with `scope: page` and the address in `seeds`.
 
 ## A WordPress site as data: `cms.wordpress.api`
 

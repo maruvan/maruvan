@@ -65,7 +65,7 @@ How it works:
 - A capture resumes only with the same strategy and the same options. If you changed the
   options, the interrupted capture is kept as `<capture>.abandoned/` and a new one starts.
 - The exception is the options a strategy declares adjustable: an interrupted capture
-  takes their new values and goes on. For `web.site.http` they are `concurrency`,
+  takes their new values and goes on. For `web.site.http` and `web.site.browser` they are `concurrency`,
   `max_bytes`, `max_duration` and `max_query_variants`, so you can stop a crawl, raise a
   cap and run the same command. `maruvan describe` and the
   [strategy reference](../reference/strategies.md) list them for each strategy, and the
@@ -128,6 +128,7 @@ nothing is saved.
 | Strategy | Limits (defaults) |
 |---|---|
 | `web.site.http` | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_depth` (0, unlimited), `max_file_bytes` (500 MB) |
+| `web.site.browser` | The same as `web.site.http`; a page takes seconds, so `max_duration` comes first on a large site |
 | Wiki strategies | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_revisions` (0, all) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (no limit by default), `max_depth` (30, not for S3) |
 | `telegram.channel.preview` | `max_messages`, `date_from`, `date_to` |

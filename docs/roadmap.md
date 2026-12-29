@@ -257,8 +257,9 @@ Released as 0.5.0 on 2026-12-29.
 
 ## 0.6 — new sources
 
-- Browser crawling of whole sites (`web.site.browser`) and Browsertrix Crawler integration,
-  crawl profiles for CMS.
+- [Browser crawling of whole sites](guides/websites.md#crawl-a-website-in-a-browser-websitebrowser)
+  (`web.site.browser`), recommended for sites that JavaScript builds (done).
+- Browsertrix Crawler integration, crawl profiles for CMS.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - **Video** through yt-dlp; RSS and Atom feeds.
 - Imports of WARC/WACZ, Telegram Desktop exports, the output of wparc and ydiskarc.
