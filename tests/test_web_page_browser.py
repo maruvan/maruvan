@@ -32,6 +32,7 @@ from maruvan_core.viewer import page_thumbnails
 from maruvan_core.wacz import search_pages
 from maruvan_strategies.web_page_browser import PAGES, WebPageBrowser, WebPageBrowserOptions
 from maruvan_strategies.web_site_http import WebSiteHttp
+from pages_fixture import Website
 
 pytest.importorskip("playwright")
 
@@ -293,6 +294,27 @@ def test_robots_disallowed_page_needs_consent(tmp_path: Path, base_url: str) -> 
     result = run(project(tmp_path, f"{base_url}/site/private/secret"), tmp_path)
     assert result.exit_code == ExitCode.USAGE
     assert "save_disallowed_seeds" in (result.message or "")
+
+
+def test_fr_net_06_wildcards_of_robots_txt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    site = Website(tmp_path)
+    site.strategy, site.options = "web.page.browser", {"autoscroll": False, "screenshot": False}
+    with site.serve(monkeypatch):
+        site.put("/a/tree/main", "/a/b", "/parts/a.css")
+        site.within["/a/b"] = '<link rel="stylesheet" href="/parts/a.css">'
+        site.robots = "User-agent: *\nDisallow: /*/tree/\nDisallow: /*.css$\n"
+        site.url = f"{site.origin}/a/tree/main"
+        result = site.run()
+        assert result.exit_code == ExitCode.USAGE and "robots.txt disallows" in str(result.message)
+        assert site.asked == []
+        # the parts of a page follow the rules only with the policy ``all``
+        site.url = f"{site.origin}/a/b"
+        for policy in ("pages", "all"):
+            site.asked.clear()
+            site.network = f"  per_host_rps: 1000\n  robots_policy: {policy}\n"
+            result = site.run()
+            assert result.exit_code == 0, result.message
+            assert ("/parts/a.css" in site.asked) is (policy == "pages")
 
 
 def test_bot_check_is_not_bypassed(tmp_path: Path, base_url: str) -> None:

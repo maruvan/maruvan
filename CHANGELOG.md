@@ -17,6 +17,15 @@ with one version.
 
 ### Fixed
 
+- **Rules with wildcards in `robots.txt` are followed** (FR-NET-06, ADR-0006). `web.site.http`,
+  `web.page.browser` and `telegram.channel.preview` took `*` and `$` for letters of a path, so
+  `Disallow: /*/tree/` closed nothing. Now the rules are read as RFC 9309 says: the longest rule that
+  fits decides, `Allow` when two are equally long, all groups for `Maruvan` (or for `*`) count together,
+  and a blank line does not end a group. **A new capture may have fewer pages than the one before**, and
+  the run stops with exit code 2 when such a rule closes the start URL; the comparison of captures does
+  not call the pages left out gone. `save_disallowed_seeds: true` or `network.robots_policy: ignore` saves
+  them, when you decide so.
+- A `Crawl-delay` with a fraction, such as `1.5`, is honored. It was ignored.
 - A page with a title of more than 300 characters gave a project file that did not pass its own check
   (FR-PRJ-06). The title of a draft is now cut at a word.
 - The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,

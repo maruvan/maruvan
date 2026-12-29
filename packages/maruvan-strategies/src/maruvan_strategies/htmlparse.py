@@ -463,11 +463,3 @@ def parse_sitemap(data: bytes) -> tuple[list[str], list[str]]:
     if not (pages or sitemaps or root.tag.endswith(("urlset", "sitemapindex"))):
         raise ValueError(f"not a sitemap: <{root.tag}>")
     return pages, sitemaps
-
-
-def robots_sitemaps(text: str) -> list[str]:
-    return [
-        line.split(":", 1)[1].strip()
-        for line in text.splitlines()
-        if line.lower().startswith("sitemap:") and ":" in line
-    ]
