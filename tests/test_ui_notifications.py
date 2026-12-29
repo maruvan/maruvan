@@ -100,8 +100,9 @@ def test_fr_sch_04_the_list_and_its_mark(page: Any, storage: Path, source: Sourc
     wait_for(lambda: left.count() == 1, "the list knows it too")
     left.click()
     wait_for(lambda: menu.inner_text() == "Monitoring", "all are read")
+    # the page asks for the number in the menu and for the list separately
+    wait_for(lambda: news.get_by_role("button").count() == 0, "the list knows it too")
     assert news.get_by_role("listitem").count() == 2
-    assert news.get_by_role("button").count() == 0
 
 
 def test_failed_runs_and_damage_in_the_list(page: Any, storage: Path) -> None:
