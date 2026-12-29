@@ -154,6 +154,15 @@ def texts(capture: Path) -> dict[tuple[str, str], Any]:
     }
 
 
+def by_name(document: dict[str, Any]) -> Any:
+    """:func:`plain` with the objects by their names. The commands list them in the order in which
+    the history met them, and that is the order of the answers to parallel requests: it may be
+    another one in every storage."""
+    found = plain(document)
+    found["items"].sort(key=lambda one: (one["kind"], one["native_id"]))
+    return found
+
+
 # --- AC-25 -------------------------------------------------------------------------------
 
 
@@ -234,13 +243,14 @@ def test_ac_25_a_chain_is_the_same_as_full_captures(
             for project, folder in zip(projects, pair, strict=True)
             for state in (None, "gone")
         ]
-        assert plain(states[:2]) == plain(states[2:]) and not states[2]["errors"]
+        listed_by_name = [by_name(state) for state in states]
+        assert listed_by_name[:2] == listed_by_name[2:] and not states[2]["errors"]
         for before_ in range(n):
             differences = [
                 compare_captures(*project, [str(made[before_]), str(made[n])], limit=1000)
                 for project, made in zip(projects, (ours, theirs), strict=True)
             ]
-            assert plain(differences[0]) == plain(differences[1])
+            assert by_name(differences[0]) == by_name(differences[1])
     listed = {(one["kind"], one["native_id"]) for one in states[0]["items"]}
     for kind, native_id in listed:
         lives = [object_history(*project, native_id, kind=kind) for project in projects]
