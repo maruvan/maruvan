@@ -44,7 +44,7 @@ This also works in other cases:
   command later");
 - after the connection to a wiki, a bucket, a shared folder, an FTP server or Telegram broke off or
   timed out and the retries ran out (exit code 1), or the server went away (exit code 8);
-- after a Telegram login ended in the middle (exit code 4): log in again first;
+- after a Telegram login ended in the middle (exit code 4): log in again first, under the same label;
 - after Telegram refused a request in the middle (exit code 1).
 
 How it works:
@@ -77,6 +77,18 @@ How it works:
   the new address, and the address of another chat stops the run.
 - A capture that Maruvan 0.5 or earlier began does not say what its address was. It is
   resumed as before, whatever the address in the project is. If you changed the address since, use `--fresh`.
+- A capture resumes only with the `credentials` it was begun with, because two accounts do not see
+  the same. When the list in the project is another one, or empty, the run stops with exit code 6 before
+  it asks the source for anything, and the interrupted capture stays as it is. The message names the
+  old and the new credentials, and you decide:
+  - to continue, put the old ones back into the project. Maruvan knows a login by its label, such as
+    `cookies:forum`, not by the account. A new login of the same account can therefore have the same
+    label: log in again under it, or add the cookies with `--replace`, and run the same command;
+  - to save the source with the new ones, run with `--fresh`.
+
+  A header that the project masks with `mask_headers` counts as a credential too; its value does not. Do not
+  put another account under the label of an interrupted capture: Maruvan cannot notice that. A
+  capture that Maruvan 0.5 or earlier began does not say what its credentials were, and is resumed as before.
 - The exception is the options a strategy declares adjustable: an interrupted capture
   takes their new values and goes on. For `web.site.http` and `web.site.browser` they are `concurrency`,
   `max_bytes`, `max_duration` and `max_query_variants`, so you can stop a crawl, raise a
@@ -213,8 +225,8 @@ The run makes a new capture that takes what the latest capture of the project sa
 `continues`, with its pages, bytes and the URLs left in its queue.
 
 The option may stay in the project. It applies only when the latest capture of the project
-is a `partial` capture of `web.site.http` with the same start URL: a limit stopped it, or
-the site was given up. Otherwise a new capture starts, and the log says why. When the
+is a `partial` capture of `web.site.http` with the same start URL and the same `credentials`: a limit
+stopped it, or the site was given up. Otherwise a new capture starts, and the log says why. When the
 capture that continues another is stopped by a limit as well, the next run continues that
 one.
 

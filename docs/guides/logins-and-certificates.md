@@ -145,6 +145,7 @@ What Maruvan does with them:
   browser. When all of them have expired, a run exits with code 4: export them again and add
   them with `--replace`. When the site ends the login earlier, Maruvan does not notice and
   saves what the site shows without it, so look at the first pages of the capture.
+- **An interrupted capture** goes on only with the [same label](large-captures.md#stop-and-resume).
 
 Detection works without the login: name the strategy in the project yourself when the site
 shows nothing to strangers.

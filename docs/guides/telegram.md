@@ -205,7 +205,8 @@ A run that loses its connection stops, and the partial capture is kept: run the 
 continues, also in the middle of a file. The exit code is 8 when Telegram cannot be reached and 1 when the
 connection breaks off or Telegram has an error of its own. The same happens when the session is ended in the
 Telegram app or the account loses its access to the chat (exit code 4). Log in again with
-`maruvan auth login telegram --label main` first; the label is the one in the project.
+`maruvan auth login telegram --label main` first; the label is the one in the project. With another label the
+run stops, because another account may see something else.
 
 The partial capture is also kept when Telegram refuses to give the history (exit code 1), and when the chat
 is not found any more, because it was deleted or has another name (exit code 8). It may be the only copy, so no

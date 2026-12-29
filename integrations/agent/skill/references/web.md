@@ -158,6 +158,8 @@ Choose the caps for the whole job; a `web.site.http` crawl that a cap stopped ca
   and `max_duration`: stop the crawl, change the option and run the same command. After a
   change of the address or of any other option (`max_pages`, `exclude`, `goal`) the next run keeps the
   interrupted capture as `.abandoned` and starts a new one from the first page.
+- A change of `credentials` stops the next run with exit code 6, and the interrupted capture stays. Ask the
+  user: with the old ones back in the project it continues, with `--fresh` a new capture starts.
 
 Before you change an option of an interrupted crawl, read `adjustable_options` of its
 strategy. Promise "raise the cap and continue" only for an option listed there. For any

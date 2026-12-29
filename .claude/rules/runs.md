@@ -82,6 +82,11 @@ strategy lets the address change: its `run` must then compare the source itself,
 even when the capture only was not closed; so far only `telegram.channel.mtproto` has it
 (`_same_chat`). Tests in `tests/test_resume_address.py`.
 
+`access` there has what `access_of` of `history.py` says of the credentials of the project. When only
+they differ, `_open_capture` raises a `ConflictError` (exit 6) and leaves the capture as it is, because
+only the user knows whether a new label is the same account; `checks_source` does not matter here, and
+a state without `access` goes on. Tests in `tests/test_resume_credentials.py`.
+
 The exception for options is `adjustable_options` of a strategy (FR-JOB-17,
 `plugin_api.adjustable_options_of`): options it reads again in every run and that do not change what
 is saved; the runner lets them differ, logs the change and writes the new values into

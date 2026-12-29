@@ -92,7 +92,7 @@ Both strategies wait between requests and are resumable.
   Telegram says (`wait` events; the progress line shows it) up to `max_flood_wait`. A longer
   wait stops the run with exit code 7: the partial capture is kept, and the same command
   after the given time continues it. Tell the user the time; do not retry in a loop.
-- Exit code 4: no login, the login was ended (log in again), the account cannot read the
+- Exit code 4: no login, the login was ended (log in again, with the same label), the account cannot read the
   chat, or an invite needs `join_invite`. Exit code 8: no such chat.
 - For the preview, exit code 4 means the preview shows no messages (closed channel,
   preview turned off). Exit code 7 means Telegram rate limited the requests: the partial

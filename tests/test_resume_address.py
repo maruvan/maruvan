@@ -80,17 +80,25 @@ class Knows(Notes):
 
 
 class Runs:
-    """Runs of one project whose address changes."""
+    """Runs of one project whose address or another part of the file (``more``) changes."""
 
     def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.folder, self.patch = tmp_path, monkeypatch
         self.said: list[str] = []
 
-    def __call__(self, cls: type[Notes], address: str, *, blocked: bool = False) -> RunResult:
+    def __call__(
+        self,
+        cls: type[Notes],
+        address: str,
+        *,
+        blocked: bool = False,
+        more: str = "",
+        **request: Any,
+    ) -> RunResult:
         path = self.folder / "notes.yaml"
         path.write_text(
-            'maruvan: "1.0"\nkind: project\nname: notes\ntitle: Notes\ndescription: Test.\n'
-            f"target:\n  url: {json.dumps(address)}\nstrategy:\n  id: {cls.id}\n",
+            'maruvan: "1.2"\nkind: project\nname: notes\ntitle: Notes\ndescription: Test.\n'
+            f"target:\n  url: {json.dumps(address)}\nstrategy:\n  id: {cls.id}\n{more}",
             encoding="utf-8",
         )
         self.said.clear()
@@ -101,11 +109,12 @@ class Runs:
                 storage_root=self.folder / "storage",
                 events=Emitter(lambda event: self.said.append(str(event.get("message")))),
                 strategies={cls.id: cls},  # type: ignore[dict-item]
+                **request,
             )
         )
 
-    def interrupt(self, cls: type[Notes], address: str) -> Path:
-        assert self(cls, address, blocked=True).exit_code == ExitCode.BLOCKED
+    def interrupt(self, cls: type[Notes], address: str, more: str = "") -> Path:
+        assert self(cls, address, blocked=True, more=more).exit_code == ExitCode.BLOCKED
         [partial] = kept(self.folder / "storage", "partial")
         return partial
 
