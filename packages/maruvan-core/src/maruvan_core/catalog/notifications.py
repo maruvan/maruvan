@@ -152,9 +152,10 @@ def page_notifications(
     project_id: str | None = None,
     limit: int = 50,
     cursor: str | None = None,
-) -> tuple[list[dict[str, Any]], str | None]:
-    """Notifications, the newest first, and the cursor of the next page. ``every`` adds the
-    captures that found a change which no rule names, with ``notification_id`` None."""
+) -> tuple[list[dict[str, Any]], str | None, int]:
+    """Notifications, the newest first; the cursor of the next page; and how many are not read
+    in the whole storage, at the moment of the list. ``every`` adds the captures that found a
+    change which no rule names, with ``notification_id`` None."""
     after = None if cursor is None else _read_cursor(cursor)
     with catalog.read() as conn:
         sources = [_told(conn, unread, project_id, after)]
@@ -169,9 +170,11 @@ def page_notifications(
         for item in shown:
             if item["kind"] == CHANGES:
                 item["before"] = _capture_before(conn, item)
+        count = _count_unread(conn)
     if len(found) <= limit:
-        return shown, None
-    return shown, f"{shown[-1]['at']}|{shown[-1]['notification_id'] or shown[-1]['capture_id']}"
+        return shown, None, count
+    last = shown[-1]
+    return shown, f"{last['at']}|{last['notification_id'] or last['capture_id']}", count
 
 
 def notifications_of(catalog: Catalog, job_id: str) -> list[dict[str, Any]]:
@@ -201,15 +204,10 @@ def notices_state(catalog: Catalog) -> tuple[Any, ...]:
 
 
 def count_unread(catalog: Catalog) -> int:
+    """How many are not read. For an answer that has the list too, take the number of
+    :func:`page_notifications`: one may be told between two transactions."""
     with catalog.read() as conn:
-        return int(
-            conn.execute(
-                select(func.count())
-                .select_from(notifications)
-                .join(projects, projects.c.id == notifications.c.project_id)
-                .where(notifications.c.read_at.is_(None))
-            ).scalar_one()
-        )
+        return _count_unread(conn)
 
 
 def read_notifications(catalog: Catalog, ids: Sequence[str] | None = None) -> int:
@@ -229,6 +227,17 @@ def read_notifications(catalog: Catalog, ids: Sequence[str] | None = None) -> in
 
 
 Placed = tuple[tuple[dt.datetime, str], dict[str, Any]]
+
+
+def _count_unread(conn: Connection) -> int:
+    return int(
+        conn.execute(
+            select(func.count())
+            .select_from(notifications)
+            .join(projects, projects.c.id == notifications.c.project_id)
+            .where(notifications.c.read_at.is_(None))
+        ).scalar_one()
+    )
 
 
 def _select() -> Any:

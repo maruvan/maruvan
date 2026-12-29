@@ -44,7 +44,6 @@ from maruvan_core.catalog import (
     Catalog,
     add_annotation,
     change_annotation,
-    count_unread,
     damaged_captures,
     delete_annotations,
     events_after,
@@ -3049,7 +3048,7 @@ def notifications_list(
             project_id = _project_id(find_project(Storage(root), project, collection))
         with _existing(root) as catalog:
             if catalog is not None:
-                items, after = page_notifications(
+                items, after, count = page_notifications(
                     catalog,
                     unread=unread,
                     every=everything,
@@ -3057,7 +3056,6 @@ def notifications_list(
                     limit=limit,
                     cursor=cursor,
                 )
-                count = count_unread(catalog)
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     if json_output:
