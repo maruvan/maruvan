@@ -135,7 +135,9 @@ AC-04).
   uv run python scripts/gen_strategy_reference.py
   ```
 
-- relative links in `README.md`, `CONTRIBUTING.md`, `CLAUDE.md` and `docs/` must point to
-  files and headings that exist.
+- relative links in `README.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `.claude/rules/` and `docs/` must
+  point to files and headings that exist;
+- every pattern in the `paths` of a rule in `.claude/rules/` must match a file, and `CLAUDE.md`
+  must stay under 200 lines.
 
 See [documentation](documentation.md).
