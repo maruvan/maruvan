@@ -59,7 +59,6 @@ from .drafts import Policy, choose
 from .errors import (
     Blocked,
     ConflictError,
-    ConnectionLost,
     MaruvanError,
     StorageUnavailable,
     Unavailable,
@@ -941,20 +940,18 @@ async def _run(
                 # than the strategy waits, exit code 7), a connection that broke off
                 # (AC-11) or a server or a disk that went away (FR-STO-14) keeps
                 # the partial capture of a resumable strategy: the next run continues it
-                # (FR-JOB-06, FR-JOB-07); other expected failures (MaruvanError) leave
-                # nothing worth continuing, unless the strategy says that something is saved:
-                # a login that ended in the middle, a chat that is not there any more
-                keep = not isinstance(exc, MaruvanError) or isinstance(
-                    exc, Blocked | ConnectionLost | StorageUnavailable | Unreachable
+                # (FR-JOB-06, FR-JOB-07). Other expected failures (MaruvanError) of a new
+                # capture leave nothing worth continuing, unless the strategy says that
+                # something is saved: a login that ended in the middle, a wiki that refuses
+                # its list of pages. And no failure of this run says anything about what an
+                # earlier one saved: when the source is gone, that may be the only copy. Only
+                # a block with ``nothing_saved`` speaks for both
+                keep = (
+                    not isinstance(exc, MaruvanError)
+                    or isinstance(exc, StorageUnavailable)
+                    or not exc.nothing_saved
+                    or (opened.resume and not isinstance(exc, Blocked))
                 )
-                keep = keep or (isinstance(exc, MaruvanError) and not exc.nothing_saved)
-                if opened.resume and isinstance(exc, MaruvanError):
-                    # a login that has ended, a browser that is not there, a profile that is
-                    # open in another window: nothing is wrong with what is saved
-                    keep = keep or exc.exit_code in (ExitCode.NEEDS_ACCESS, ExitCode.CONFLICT)
-                if isinstance(exc, Blocked | ConnectionLost | Unreachable) and exc.nothing_saved:
-                    # a server that is away says nothing about what an earlier run saved
-                    keep = opened.resume and not isinstance(exc, Blocked)
                 if isinstance(exc, WriteFailed):
                     # a full disk leaves what came; when not even the first WARC file could
                     # be made, nothing was asked for

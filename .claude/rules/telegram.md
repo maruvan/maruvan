@@ -31,7 +31,8 @@ never arguments); a lock file lets one job use a session at a time.
 `robots.py` reads robots.txt (the rule `crawl.md`).
 
 The preview asks for it in every run, and a feed that is closed in a resumed run ends the capture as
-partial: a `UsageError` there would delete what is saved.
+partial: with a `UsageError` there every later run would end the same way, and the capture would
+never be finished.
 
 ## Messages that a capture does not have
 

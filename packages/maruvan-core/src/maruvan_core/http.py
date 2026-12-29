@@ -303,12 +303,12 @@ class HttpSession:
             return
         if status == 401 or status in REFUSALS:
             error = self.refusal(url, status)
-            if isinstance(error, Blocked):
-                error.nothing_saved = first
-            raise error
-        if status in (404, 410):
-            raise Unavailable(f"HTTP {status} for {mask_url(url)}: the resource is not available")
-        raise MaruvanError(f"HTTP {status} for {mask_url(url)}")
+        elif status in (404, 410):
+            error = Unavailable(f"HTTP {status} for {mask_url(url)}: the resource is not available")
+        else:
+            error = MaruvanError(f"HTTP {status} for {mask_url(url)}")
+        error.nothing_saved = first  # else there is the beginning of the file (FR-JOB-06)
+        raise error
 
     def _build_request(self, method: str, url: str, **options: Any) -> httpx.Request:
         request = self._client.build_request(method, url, **options)

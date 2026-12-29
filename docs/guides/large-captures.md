@@ -45,7 +45,11 @@ This also works in other cases:
 - after the connection to a wiki, a bucket, a shared folder, an FTP server or Telegram broke off or
   timed out and the retries ran out (exit code 1), or the server went away (exit code 8);
 - after a Telegram login ended in the middle (exit code 4): log in again first, under the same label;
-- after Telegram refused a request in the middle (exit code 1).
+- after the source refused a request in the middle: Telegram the history, a wiki one of its lists, a server
+  the rest of a file (HTTP 4xx, exit codes 1, 4 and 8).
+
+When the source is gone at a resume, the command ends with exit code 8 and the interrupted capture stays:
+it may be the only copy. The same is true for every other failure of a resumed run.
 
 How it works:
 
