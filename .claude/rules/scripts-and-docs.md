@@ -9,6 +9,7 @@ paths:
   - "tests/test_changelog.py"
   - "tests/test_docs.py"
   - "tests/test_packaging.py"
+  - "tests/test_run_tests.py"
 ---
 
 # Scripts and documentation
@@ -20,7 +21,9 @@ paths:
 Claude API, ADR-0031; `description` there is `metadata.short-description`, up to 200 characters;
 tests in `tests/test_skill_archive.py`), `measure_crawl_memory.py` (the memory of `web.site.http`
 with a million URLs, NFR-PERF-06, run before a release), `measure_search.py` (the search in millions
-of documents, NFR-PERF-08, the same) and `check_licenses.py`, which checks the licenses of the
+of documents, NFR-PERF-08, the same), `run_tests.py` (the tests in parts; the rule for it is in
+`CLAUDE.md`, its lock files and the times of the files are in `maruvan-tests` of the user cache;
+tests in `tests/test_run_tests.py`) and `check_licenses.py`, which checks the licenses of the
 runtime dependencies against the ADR-0001 allow-list and writes
 `packages/maruvan-cli/THIRD_PARTY_LICENSES` (`--write`).
 

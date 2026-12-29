@@ -71,7 +71,8 @@ lives in `packages/maruvan-cli/src/maruvan_cli/mcp/`.
 
 ```bash
 uv sync
-uv run pytest
+uv run python scripts/run_tests.py
+uv run pytest tests/test_cli.py
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 uv run maruvan describe --json
 uv run python scripts/gen_strategy_reference.py
@@ -98,6 +99,12 @@ cd ui && npm run check && npm test && npm run build
   edits its file. Only a release writes the changelog: `scripts/changelog.py --release`
   (`tests/test_changelog.py`).
 - Python 3.12+, `mypy --strict` must pass, ruff must pass. Do not run ruff on `docs/`.
+- Run the full suite, and any large part of it, only with `uv run python scripts/run_tests.py
+  [FILES] [OPTIONS OF PYTEST]`, never with `uv run pytest` alone or a parallel runner of your own.
+  All worktrees share its slots (`MARUVAN_TEST_SLOTS`, 6 on 14 cores), so a run may wait for those of
+  other sessions: let it wait, do not raise the number and do not stop their processes. It takes
+  several minutes, so run it in the background. It runs failed files once more, alone; name in the
+  pull request what it says failed only the first time. `uv run pytest FILE` is for a file or two.
 - Reference requirement IDs (`FR-PRJ-05`, `FR-AGT-01`) in commits and test names where useful.
 - Schemas in `schemas/` are contracts: keep examples in `tests/fixtures/` valid, bump the
   schema version for breaking changes.
