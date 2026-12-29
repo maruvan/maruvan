@@ -215,6 +215,10 @@ class Account(Channel):
         """The comments of a post, by their numbers in the discussion group."""
         self.unthreaded: set[int] = set()
         """Comments that the group has and the thread of the post does not show."""
+        self.pictured: set[int] = set()
+        """Comments with a photo."""
+        self.sizes: dict[int, int] = {}
+        """The sizes of the photos that were replaced, by the numbers of their messages."""
         self.info = ChatInfo(CHANNEL_ID, "channel", "News", NAME)
         self.group: int | None = GROUP_ID
         self.hidden: dict[int, int] = {}
@@ -259,15 +263,19 @@ class Account(Channel):
         group_id = self.group or GROUP_ID
         self.world.member = {self.info.id, group_id}
         found = {}
+
+        def photo(number: int, there: set[int]) -> MediaInfo | None:
+            size = self.sizes.get(number, 30 + number)
+            return MediaInfo("photo", True, size, "image/jpeg") if number in there else None
+
         for number, text in self.messages.items():
-            photo = MediaInfo("photo", True, size=30 + number, mime="image/jpeg")
             there = self.comments.get(number)
             found[number] = fake.message(
                 self.info.id,
                 number,
                 text,
                 date=self.date(number),
-                media=photo if number in self.photos else None,
+                media=photo(number, self.photos),
                 comments=there is not None,
                 replies=None if there is None else len(there),
             )
@@ -278,7 +286,10 @@ class Account(Channel):
         )
         threads: dict[int, list[RawMessage]] = {}
         for post, texts in self.comments.items():
-            threads[post] = [fake.message(group_id, one, text) for one, text in texts.items()]
+            threads[post] = [
+                fake.message(group_id, one, text, media=photo(one, self.pictured))
+                for one, text in texts.items()
+            ]
         group = {one.id: one for thread in threads.values() for one in thread}
         group[999] = fake.message(group_id, 999, "The newest message of the group")
         shown = {
