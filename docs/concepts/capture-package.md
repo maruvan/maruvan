@@ -349,7 +349,7 @@ strategy that cannot resume.
 A folder without `.partial` is always a finished package. If a run of a resumable strategy
 is interrupted or blocked by the source (exit code 7), the `.partial` folder stays and the
 next run continues it. Other strategies discard an interrupted capture. A `.partial` folder that cannot be resumed (another
-strategy or other options, apart from the ones the strategy declares adjustable), or a run
+address, another strategy or other options, apart from the ones the strategy declares adjustable), or a run
 with `--fresh`, makes Maruvan rename the folder to `.abandoned` and start a new capture. Details:
 [interrupted and large captures](../guides/large-captures.md).
 

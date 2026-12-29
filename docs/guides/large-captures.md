@@ -66,6 +66,17 @@ How it works:
   command only closes the package. This works for every strategy, and nothing is downloaded.
 - A capture resumes only with the same strategy and the same options. If you changed the
   options, the interrupted capture is kept as `<capture>.abandoned/` and a new one starts.
+- The same happens when `target` leads somewhere else, so that a capture never has the address of
+  one source and the content of another. A warning names both addresses. Another way to
+  write the same address changes nothing: capitals in the host, the usual port, letters or percent
+  codes, an anchor such as `#team`, another password. Everything else counts as another address:
+  `http` or `https`, `www.`, a slash at the end, and a new token or key in the link, because such a
+  link may open something else. For `target.path` the place of the file or folder counts, not
+  how it is written. `telegram.channel.mtproto` knows a chat by its number, not by its address: the
+  capture of a [chat with a new name](telegram.md#when-the-connection-or-the-login-ends) goes on under
+  the new address, and the address of another chat stops the run.
+- A capture that Maruvan 0.5 or earlier began does not say what its address was. It is
+  resumed as before, whatever the address in the project is. If you changed the address since, use `--fresh`.
 - The exception is the options a strategy declares adjustable: an interrupted capture
   takes their new values and goes on. For `web.site.http` and `web.site.browser` they are `concurrency`,
   `max_bytes`, `max_duration` and `max_query_variants`, so you can stop a crawl, raise a

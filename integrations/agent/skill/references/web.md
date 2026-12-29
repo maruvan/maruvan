@@ -156,7 +156,7 @@ Choose the caps for the whole job; a `web.site.http` crawl that a cap stopped ca
 - An interrupted crawl continues with the same options, or with new values of the options
   that `describe` lists under `adjustable_options` of the strategy, such as `max_bytes`
   and `max_duration`: stop the crawl, change the option and run the same command. After a
-  change of any other option (`max_pages`, `exclude`, `goal`) the next run keeps the
+  change of the address or of any other option (`max_pages`, `exclude`, `goal`) the next run keeps the
   interrupted capture as `.abandoned` and starts a new one from the first page.
 
 Before you change an option of an interrupted crawl, read `adjustable_options` of its

@@ -130,6 +130,14 @@ with one version.
 - `telegram.channel.mtproto` lost the photo of the chat without a word when it was interrupted while it downloaded it,
   and a process that was killed at the very start could turn an incremental capture into a full one
   (FR-JOB-06). A resumed capture gets both right, also one that an earlier version began.
+- **An interrupted capture no longer goes on under another address** (FR-JOB-06). When the address in the project
+  was changed before the capture was resumed, it ended as a complete capture of the new address with the
+  content of the old one, for every strategy that can be resumed. Now the interrupted capture is kept as
+  `.abandoned`, a warning names both addresses, and a new capture starts. Another way to write the same address,
+  or another password, changes nothing. A capture that an earlier version began does not say what its address
+  was and is resumed as before: use `--fresh` if you changed the address since. `telegram.channel.mtproto` knows
+  a chat by its number, so the capture of a chat with a new name still goes on under its new address. Another
+  strategy that checks its source itself can say so with `checks_source`.
 
 ## [0.5.0] - 2026-12-29
 
