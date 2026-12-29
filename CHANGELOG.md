@@ -8,22 +8,42 @@ with one version.
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- **A crawl of one part of a site takes its pages from all sitemaps** (`web.site.http`, FR-CRW-21). Every
-  address of the sitemaps counted for `max_pages`, also those that `scope`, `include` and `exclude` leave
-  out. When a large site named more than `max_pages` other pages first, the pages of the section that only
-  a later sitemap names were missing from a capture that looked complete. Only the pages that the
-  project keeps count now, in the capture and in `estimate.pages` of a dry run. Make a new capture of such
-  a project; an interrupted capture reads the sitemaps again when it is resumed.
-- A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
-  many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
+- **One section of a site** (FR-CRW-22): `maruvan project new URL --scope section` drafts a project that
+  saves the page at the address and the pages under it, such as `https://example.org/news/` or one project on a
+  code hosting site, and nothing beside them. It works in a list (`--from-file`) and in the tool
+  `create_project` of the MCP server too.
 
 ### Changed
 
 - `logs/skipped.tsv` lists the first 1000 addresses of the sitemaps that `scope` and `exclude` leave out. The
   others are only counted in `coverage.skipped`, so a small section of a site with millions of pages does not
   swell the capture (`web.site.http`, FR-CRW-21).
+
+### Fixed
+
+- **A crawl of one part of a site takes its pages from all sitemaps** (`web.site.http`, FR-CRW-21). Every
+  address of the sitemaps counted for `max_pages`, also those that `scope`, `include` and `exclude` leave
+  out. When a large site named more than `max_pages` other pages first, the pages of the section that only
+  a later sitemap names were missing from a capture that looked complete. Only the pages that the
+  project keeps count now, in the capture and in the dry run. Make a new capture of such
+  a project; an interrupted capture reads the sitemaps again when it is resumed.
+- A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
+  many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
+- **Rules with wildcards in `robots.txt` are followed** (FR-NET-06, ADR-0006). `web.site.http`,
+  `web.page.browser` and `telegram.channel.preview` took `*` and `$` for letters of a path, so
+  `Disallow: /*/tree/` closed nothing. Now the rules are read as RFC 9309 says: the longest rule that
+  fits decides, `Allow` when two are equally long, all groups for `Maruvan` (or for `*`) count together,
+  and a blank line does not end a group. **A new capture may have fewer pages than the one before**, and
+  the run stops with exit code 2 when such a rule closes the start URL; the comparison of captures does
+  not call the pages left out gone. `save_disallowed_seeds: true` or `network.robots_policy: ignore` saves
+  them, when you decide so.
+- A `Crawl-delay` with a fraction, such as `1.5`, is honored. It was ignored.
+- A page with a title of more than 300 characters gave a project file that did not pass its own check
+  (FR-PRJ-06). The title of a draft is now cut at a word.
+- The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,
+  `exclude`). Before, one section of a site was estimated as all of it.
 
 ## [0.5.0] - 2026-12-29
 

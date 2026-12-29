@@ -16,7 +16,8 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
-from .detect import page_candidate
+from .detect import page_candidate, section_candidate
+from .encoding import encode_url
 from .errors import UsageError
 from .exitcodes import ExitCode, combine
 from .languages import locale_language
@@ -102,6 +103,13 @@ _LABELS: dict[str, tuple[str, str]] = {
 }
 
 
+MAX_TITLE = 300
+"""The longest title that the schema of a project takes."""
+PAGE_ENDINGS = frozenset(
+    ["html", "htm", "xhtml", "shtml", "php", "asp", "aspx", "jsp", "cfm", "cgi", "do"]
+)
+"""Endings of an address that names a page in a folder, not a section of its own."""
+
 DRAFT_NOTE = {
     "en": "Draft description, please refine.",
     "ru": "Черновик описания — уточните его.",
@@ -113,7 +121,8 @@ class Choice:
     candidate: dict[str, Any]
     strategy_id: str
     options: dict[str, Any] = field(default_factory=dict)
-    """Strategy options the policy implies, such as ``payload_policy`` for ``warc-only``."""
+    """Strategy options the policy or the scope implies, such as ``payload_policy`` for
+    ``warc-only`` and the filter of a section."""
 
 
 class AmbiguousChoice(UsageError):
@@ -141,7 +150,8 @@ def choose(
     with the list (FR-CLI-02).
 
     The scope ``page`` is what the address itself shows, never the site around it: see
-    :func:`_at_address`.
+    :func:`_at_address`. The scope ``section`` is that page and the pages under it: see
+    :func:`section_options`.
 
     A ``template`` (FR-PRJ-11) picks among the candidates that it suits, and its strategy when
     it names one.
@@ -154,11 +164,17 @@ def choose(
                 f"{strategy}"
             )
         strategy = strategy or template.strategy
+    implied: dict[str, Any] = {}
+    if scope == "page":
+        found_there = _at_address(detection)
+    elif scope == "section":
+        found_there = _section_at(detection)
+        if found_there:
+            implied = section_options(found_there[0]["canonical_url"])
+    else:
+        found_there = [c for c in detection["candidates"] if scope in (None, c["scope"])]
     candidates = [
-        c
-        for c in (_at_address(detection) if scope == "page" else detection["candidates"])
-        if (scope is None or scope == "page" or c["scope"] == scope)
-        and (resource_type is None or c["resource_type"] == resource_type)
+        c for c in found_there if resource_type is None or c["resource_type"] == resource_type
     ]
     if not candidates:
         message = f"nothing matching was detected at {detection['normalized_url']}"
@@ -167,6 +183,13 @@ def choose(
             message = (
                 f"{detection['normalized_url']} is not one page but a whole "
                 f"{whole['scope']} ({whole['resource_type']}): save it as a project of its own"
+            )
+        if scope == "section" and detection["candidates"]:
+            whole = detection["candidates"][0]
+            message = (
+                f"{detection['normalized_url']} is not a section of a website but a "
+                f"{whole['scope']} ({whole['resource_type']}): create the project without "
+                "--scope section"
             )
         if detection.get("connection_lost"):
             message += ": the connection to the site broke off; try again"
@@ -188,16 +211,18 @@ def choose(
     if strategy is not None:
         for candidate in candidates:
             if any(s["strategy_id"] == strategy for s in candidate["strategies"]):
-                return Choice(candidate, strategy)
+                return Choice(candidate, strategy, implied)
+        if scope == "section":
+            raise UsageError(f"a section of a website is saved by web.site.http, not {strategy}")
         raise UsageError(f"strategy {strategy!r} does not apply to {detection['normalized_url']}")
-    if policy == "warc-only":
+    if policy == "warc-only" and scope != "section":  # a section is a plain web capture
         return _warc_only(detection, candidates)
     for candidate in candidates:
         options = candidate["strategies"]
         if not options:
             continue
         if len(options) == 1:
-            return Choice(candidate, options[0]["strategy_id"])
+            return Choice(candidate, options[0]["strategy_id"], implied)
         if policy == "recommended":
             best = next(s for s in options if s["recommended"])
             return Choice(candidate, best["strategy_id"])
@@ -242,6 +267,51 @@ def _at_address(detection: dict[str, Any]) -> list[dict[str, Any]]:
     return [page_candidate(address, around.get("title"), language)]
 
 
+def _section_at(detection: dict[str, Any]) -> list[dict[str, Any]]:
+    """The section of a website that begins at the address of the link, or nothing when the
+    link leads to a file, a channel, a folder of a cloud."""
+    found: list[dict[str, Any]] = detection["candidates"]
+    page = next((c for c in found if c["scope"] == "page"), None)
+    around = page or next((c for c in found if c["scope"] == "site"), None)
+    if around is None:
+        return []
+    address = (
+        page["canonical_url"] if page else detection.get("final_url") or detection["normalized_url"]
+    )
+    language = detection.get("language") or locale_language()
+    return [section_candidate(address, around.get("title"), language)]
+
+
+def section_options(url: str) -> dict[str, Any]:
+    """The options of ``web.site.http`` that keep a crawl in the section at ``url``
+    (FR-CRW-22).
+
+    The scope ``prefix`` takes the folder of the start URL. That is the section itself for
+    ``/news/`` and for a page in it, ``/news/index.html``. For ``/owner/project`` it is all of
+    ``/owner/``, so ``include`` names the address and what is under it. ``include`` is asked
+    about pages only: images and styles from elsewhere are saved as always.
+    """
+    parts = urlsplit(encode_url(url))
+    folder, _, last = parts.path.rpartition("/")
+    names_page = "." in last and last.rpartition(".")[2].lower() in PAGE_ENDINGS
+    if names_page and parts.query:
+        raise UsageError(
+            f"{url} names its section in the query, not in the path: create the project with "
+            "--scope page --strategy web.site.http --set scope=prefix and write the addresses "
+            "to keep into strategy.options.include"
+        )
+    if not last or names_page:
+        if not folder:
+            raise UsageError(
+                f"{url} is not in a section but at the top of the site: give the address of the "
+                "section, or save the whole site with --scope site"
+            )
+        return {"scope": "prefix"}
+    # a hyphen needs no escape outside of a set, and people read this line
+    address = re.escape(parts.netloc.lower() + parts.path).replace(r"\-", "-")
+    return {"scope": "prefix", "include": [f"^https?://{address}([/?]|$)"]}
+
+
 def _warc_only(detection: dict[str, Any], candidates: list[dict[str, Any]]) -> Choice:
     """A plain web capture: the first candidate with a ``web.*`` strategy or ``file.http``."""
     for candidate in candidates:
@@ -282,10 +352,26 @@ def default_name(candidate: dict[str, Any], title: str | None) -> str:
     return slugify(" ".join([host, *tail])) or "project"
 
 
+def shorten(text: str, limit: int = MAX_TITLE) -> str:
+    """The text, cut at a word when it is longer than ``limit``."""
+    if len(text) <= limit:
+        return text
+    head = text[: limit - 1]
+    if not text[limit - 1].isspace():
+        words = head.rpartition(" ")[0]
+        # a text without spaces, such as a Chinese one, is cut where it is
+        head = words if len(words) > limit // 2 else head
+    return head.rstrip(" ,.;:-–—") + "…"
+
+
 def draft_texts(
     candidate: dict[str, Any], *, title: str | None = None, language: str | None = None
 ) -> tuple[str, str]:
-    """Title and description of a new project, for a person to change."""
+    """Title and description of a new project, for a person to change.
+
+    The title of a page may be longer than a project takes: it is cut. A ``title`` that the
+    user gives stays as it is.
+    """
     known = _LABELS.get(candidate["resource_type"])
     label = (
         localized({"en": known[0], "ru": known[1]}, language or locale_language())
@@ -294,7 +380,7 @@ def draft_texts(
     )
     url = candidate["canonical_url"]
     return (
-        title or candidate.get("title") or f"{label}: {urlsplit(url).hostname}",
+        title or shorten(candidate.get("title") or "") or f"{label}: {urlsplit(url).hostname}",
         f"{label}: {url}.",
     )
 
@@ -495,9 +581,9 @@ def draft_projects(
                 code = _UNAVAILABLE.get(detection["availability"], ExitCode.USAGE)
             batch.failed.append({**where, "error": str(exc), "exit_code": int(code)})
             continue
-        base = (slugify(link.name) if link.name else "") or default_name(
-            choice.candidate, link.title
-        )
+        # in a file of bookmarks the titles are those of the pages, of any length
+        title = shorten(link.title) if link.title else None
+        base = (slugify(link.name) if link.name else "") or default_name(choice.candidate, title)
         name, number = base, 1
         while name in taken:
             number += 1
@@ -517,7 +603,7 @@ def draft_projects(
             detection,
             choice,
             name=name,
-            title=link.title,
+            title=title,
             collection=collection,
             options=choice.options or None,
             language=language,
@@ -538,7 +624,7 @@ def draft_projects(
                 **where,
                 "path": str(path),
                 "name": name,
-                "title": draft_texts(choice.candidate, title=link.title)[0],
+                "title": draft_texts(choice.candidate, title=title)[0],
                 "url": choice.candidate["canonical_url"],
                 "scope": choice.candidate["scope"],
                 "strategy": choice.strategy_id,

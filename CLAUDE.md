@@ -426,7 +426,9 @@ those beyond go into the table `offsite` as `sitemap_limit`, never into a list. 
 into `offsite`, the rest are counted in the mark `OTHERS`, which `Frontier.skipped` adds. `sitemaps_ended` is the
 limit that ended the reading, and `_sitemaps_due` says when a resumed capture reads them again. `parse_sitemap` raises
 `ValueError` for what is not a sitemap, and `sitemap_warnings` names those that were not read. Tests in
-`tests/test_sitemaps.py`. A resume
+`tests/test_sitemaps.py`. `robots.py` (FR-NET-06) reads robots.txt by RFC 9309 for `web.site.http`,
+`web.page.browser` and `telegram.channel.preview`; never use `urllib.robotparser`, which knows no
+wildcards in Python 3.12. Tests in `tests/test_robots.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
 captures of the version before `.abandoned`. The exception is `adjustable_options` of a
 strategy (FR-JOB-17, `plugin_api.adjustable_options_of`): options it reads again in every
@@ -459,7 +461,9 @@ FR-DET-17), then assesses installed strategies; `drafts.py` chooses a strategy (
 `--policy` is exit code 2) and drafts `project.yaml`. The scope `page` is what the address
 itself shows (`_at_address`, FR-AGT-09): a home page or a post without a strategy of its own
 becomes a `web.page`, a channel or folder is refused; `cite --collection` cites the result.
-Tests in `tests/test_save_sources.py`.
+Tests in `tests/test_save_sources.py`. The scope `section` (`_section_at`, FR-CRW-22) is that page and
+the pages under it: `section_options` gives `scope: prefix` and, for an address without a slash at the
+end, an exact `include`; the target stays `site` in the file. Tests in `tests/test_section_scope.py`.
 Recommendation (FR-STR-04, FR-STR-15, FR-STR-16): `assess` returns a `Rating` (completeness,
 speed, access, reliability; `RATING_WEIGHTS` make the score), warnings as `{"ru", "en"}` texts
 and `estimate.requests` counted from the numbers of the candidate, never by new requests; the

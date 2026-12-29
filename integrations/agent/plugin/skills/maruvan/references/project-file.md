@@ -15,7 +15,8 @@ maruvan project new URL --strategy ID --scope SCOPE --name NAME --title "Title" 
 
 - `--strategy` and `--scope` pin the choice the user made. Without them and with several
   options, the command exits with code 2 and lists the options. `--scope page` saves only what
-  is at the address, a home page too, never the site around it.
+  is at the address, a home page too, never the site around it. `--scope section` saves that page
+  of a website and the pages under it.
 - `--set KEY=VALUE` sets a strategy option; repeat it for several. Keys and value types come
   from `options_schema` of the strategy in `maruvan describe --json`.
 - `--collection NAME` groups projects (a campaign, a topic).

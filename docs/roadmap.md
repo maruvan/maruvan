@@ -263,6 +263,7 @@ Released as 0.5.0 on 2026-12-29.
 - **Video** through yt-dlp; RSS and Atom feeds.
 - Imports of WARC/WACZ, Telegram Desktop exports, the output of wparc and ydiskarc.
 - Lists of links in the interface.
+- [One section of a site](guides/websites.md#one-section-of-a-site) as a project (done).
 - Moved from 0.5: a page with the **disk space** that collections, projects and kinds of data take, a
   common **bandwidth limit**, the screenshots of two captures side by side, and a chart of how many items
   the captures of a project have.

@@ -108,8 +108,32 @@ a sitemap that names the other one is followed at the host of your project, so a
 once. If they are two different sites, exclude the other one: `exclude: ['//www\.example\.org/']`.
 To save both hosts, each at its own address, add the second one to `seeds`.
 
+#### One section of a site
+
+Since 0.6, `--scope section` drafts such a project from the address of the section:
+
+```bash
+maruvan project new https://example.org/owner/project --scope section -o project.yaml
+```
+
+It saves the page at the address and the pages under it, with their images and styles, and nothing
+beside them. The draft says how:
+
+- For `https://example.org/news/`, and for a page in that folder such as `/news/index.html`, it is
+  `scope: prefix`.
+- An address without a slash at the end, such as `/owner/project`, needs more: its folder is all of
+  `/owner/`. The draft adds an `include` with the address itself, so `/owner/project/issues` is saved and
+  `/owner/project-two` is not.
+
+Write the address as the site writes it in its links: a crawl takes `/Owner/Project` and
+`/owner/project` for two addresses. A section that only the query names, such as
+`viewforum.php?f=3`, is refused: write `include` for it yourself.
+
+#### Rules of your own
+
 Narrow the scope further with `include` and `exclude`: Python regular expressions searched
-in the URL. `max_depth` limits the link depth from the start URLs (`0` means unlimited).
+in the URL. `include` is asked about pages only, `exclude` about images, styles and other files of
+a page too. `max_depth` limits the link depth from the start URLs (`0` means unlimited).
 
 More start URLs:
 
@@ -163,6 +187,20 @@ address of a name, so it checks only the addresses written in links.
 With `pages` and `all`, `Crawl-delay` is honored, capped at 30 seconds. When `robots.txt`
 disallows a start URL, the run stops with exit code 2 and saves nothing; set
 `save_disallowed_seeds: true` (or `network.robots_policy: ignore`) to save it.
+
+The rules are read as [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) says:
+
+- `*` in a rule stands for any text, and `$` at its end for the end of the address:
+  `Disallow: /*/tree/` closes `/owner/project/tree/main`, and `Disallow: /*.pdf$` closes
+  `/files/report.pdf`, but not `/files/report.pdf?page=2`;
+- the longest rule that fits decides, wherever it stands in the file. When an `Allow` and a
+  `Disallow` are equally long, the page is allowed;
+- the groups that name `Maruvan` count. Without one, those for `*` do.
+
+What the rules leave out is in `logs/skipped.tsv` with the reason `robots.txt`. A capture that
+is resumed or continued follows the `robots.txt` that the site has now: pages that wait in its
+queue are checked again before they are asked for. It does not come back to a page that it
+left out before.
 
 Requests to one host are limited: by default 2 requests per second and 2 connections
 (`network.per_host_rps`, `network.per_host_connections`). Responses with the statuses of
