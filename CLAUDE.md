@@ -666,6 +666,7 @@ uv run python scripts/sync_plugin_skill.py
 uv run python scripts/build_skill_archive.py
 uv run python scripts/check_licenses.py --write
 uv run python scripts/gen_api_types.py
+uv run python scripts/changelog.py
 cd ui && npm run check && npm test && npm run build
 ```
 
@@ -679,6 +680,10 @@ cd ui && npm run check && npm test && npm run build
   a CLI change updates `docs/reference/cli.md`. Every docs page changes together with its
   Russian translation in `docs/ru/`, and `README.md` with `README.ru.md`. Mark unreleased
   features "Planned (0.x)".
+- What a user notices gets a file of its own, `changes/<what-changed>.md` (`changes/README.md`), never an
+  entry in `CHANGELOG.md`, because sessions work at the same time. A change of something not released yet
+  edits its file. Only a release writes the changelog: `scripts/changelog.py --release`
+  (`tests/test_changelog.py`).
 - Python 3.12+, `mypy --strict` must pass, ruff must pass. Do not run ruff on `docs/`.
 - Reference requirement IDs (`FR-PRJ-05`, `FR-AGT-01`) in commits and test names where useful.
 - Schemas in `schemas/` are contracts: keep examples in `tests/fixtures/` valid, bump the

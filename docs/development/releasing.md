@@ -69,9 +69,20 @@ Do these steps in one pull request from `main`.
    uv lock
    ```
 
-2. In [`CHANGELOG.md`](../../CHANGELOG.md), rename `Unreleased` to the version and the
-   date, for example `## [0.1.1] - 2027-01-15`, and start a new empty `Unreleased`
-   section above it. Update the link references at the end of the file.
+2. Make the section of the version in [`CHANGELOG.md`](../../CHANGELOG.md):
+
+   ```bash
+   uv run python scripts/changelog.py --release 0.1.1
+   ```
+
+   It takes the entries under `Unreleased` and the files of
+   [`changes/`](../../changes/README.md), deletes these files, leaves `Unreleased` empty and
+   updates the link references at the end. The entries come in the order of the file names: put
+   the important ones first, join those about one thing, and write a sentence or two under the
+   heading about what the release is for.
+
+   When a release is made from another branch, such as `release-0.5`, `main` gets its section too:
+   copy it there and delete the files of its changes, or the next release names them again.
 
 3. Update the documentation as the release row of the
    [documentation checklist](documentation.md#when-you-change-the-code) says: the
