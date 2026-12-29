@@ -303,6 +303,12 @@ class ConfluenceCapture(WikiCapture):
             found["types"] = ["page"]
         return found
 
+    async def still_answers(self) -> None:
+        """One space is enough: a large Confluence lists thousands."""
+        await self.api.get_json(
+            urljoin(self.rest, "spaces" if self.cloud else "space"), {"limit": 1}
+        )
+
     async def list_pages(self, state: WikiState) -> bool:
         listing = Listing()
         if not self.wanted() and not self.site.get("spaces_whole"):
@@ -317,17 +323,18 @@ class ConfluenceCapture(WikiCapture):
                     path = "content"
                     params = {"spaceKey": space["key"], "type": kind, "status": "current"}
                 items = self.paged(path, params, listing)
-                async for item in items:
-                    if not item.get("id"):
-                        continue
-                    if not self.queue_page(
-                        state,
-                        str(item["id"]),
-                        str(item.get("title") or item["id"]),
-                        {"space": space["key"], "type": kind},
-                    ):
-                        return False
-                    count += 1
+                async with self.reading(f"space {space['key']}: {kind}s", listing):
+                    async for item in items:
+                        if not item.get("id"):
+                            continue
+                        if not self.queue_page(
+                            state,
+                            str(item["id"]),
+                            str(item.get("title") or item["id"]),
+                            {"space": space["key"], "type": kind},
+                        ):
+                            return False
+                        count += 1
                 state.commit()
             self._log(f"space {space['key']}: {count} pages", level="debug")
         return listing.whole

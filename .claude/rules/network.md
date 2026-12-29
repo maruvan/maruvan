@@ -11,6 +11,7 @@ paths:
   - "tests/test_shared_pacing.py"
   - "tests/test_blocks.py"
   - "tests/test_broken_answers.py"
+  - "tests/refusing.py"
   - "tests/test_refused_requests.py"
   - "tests/test_unreachable.py"
   - "tests/test_tls_verify.py"

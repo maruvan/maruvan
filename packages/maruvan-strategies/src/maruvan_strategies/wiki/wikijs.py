@@ -471,12 +471,17 @@ class WikiJsCapture(WikiCapture):
         while queue and visited < MAX_FOLDERS:
             folder, slugs = queue.pop(0)
             visited += 1
-            try:
-                listed = await self.gql(ASSETS, {"folder": folder})
-                children = await self.gql(FOLDERS, {"parent": folder})
-            except AccessDenied:
-                self.ctx.events.warning("guests of this wiki have no read:assets: no assets saved")
-                return False
+            listed: dict[str, Any] = {}
+            children: dict[str, Any] = {}
+            async with self.reading(f"assets of {'/'.join(slugs) or '(root)'}", listing):
+                try:
+                    listed = await self.gql(ASSETS, {"folder": folder})
+                    children = await self.gql(FOLDERS, {"parent": folder})
+                except AccessDenied:  # a right that guests do not have in the whole wiki
+                    self.ctx.events.warning(
+                        "guests of this wiki have no read:assets: no assets saved"
+                    )
+                    return False
             for asset in _listed(listed, "assets", "list", listing):
                 if asset.get("id") is None or not asset.get("filename"):
                     listing.doubt()

@@ -286,23 +286,24 @@ class XWikiCapture(WikiCapture):
         """Never as a whole: XWiki leaves pages that a guest may not view out of its windows
         without a word, so many closed pages in a row look like the end of the list."""
         pages = PageList(self.page_window)
-        async for item in pages.rows():
-            key = item.get("id") or item.get("fullName")
-            space = str(item.get("space") or "")
-            if not key or not self.wanted(space):
-                continue
-            if not self.queue_page(
-                state,
-                str(key),
-                str(item.get("fullName") or key),
-                {
-                    "href": page_link(item),
-                    "space": space,
-                    "name": item.get("name"),
-                    "title": item.get("title"),
-                },
-            ):
-                break
+        async with self.reading("pages"):
+            async for item in pages.rows():
+                key = item.get("id") or item.get("fullName")
+                space = str(item.get("space") or "")
+                if not key or not self.wanted(space):
+                    continue
+                if not self.queue_page(
+                    state,
+                    str(key),
+                    str(item.get("fullName") or key),
+                    {
+                        "href": page_link(item),
+                        "space": space,
+                        "name": item.get("name"),
+                        "title": item.get("title"),
+                    },
+                ):
+                    break
         state.commit()
         if pages.has_gaps:
             self.ctx.events.warning(
