@@ -48,7 +48,9 @@ The `network.robots_policy` field of a project decides how `robots.txt` is appli
 | `all` | Rules apply to every request, page resources included. `Crawl-delay` is respected |
 | `ignore` | `robots.txt` is not applied. The choice is recorded in `warcinfo` and `maruvan.json` |
 
-Rules for the `Maruvan` user agent are used first, then those for `*`.
+The groups for the `Maruvan` user agent are used; without one, those for `*`. Wildcards (`*`,
+`$`) work, and the longest rule that fits decides, as RFC 9309 says
+([examples](../guides/websites.md#robotstxt-and-politeness)).
 
 When `robots.txt` disallows the start URL, the run stops with exit code 2 and saves
 nothing. The strategy option `save_disallowed_seeds: true` of `web.site.http` and

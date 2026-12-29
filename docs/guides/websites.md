@@ -150,6 +150,20 @@ With `pages` and `all`, `Crawl-delay` is honored, capped at 30 seconds. When `ro
 disallows a start URL, the run stops with exit code 2 and saves nothing; set
 `save_disallowed_seeds: true` (or `network.robots_policy: ignore`) to save it.
 
+The rules are read as [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) says:
+
+- `*` in a rule stands for any text, and `$` at its end for the end of the address:
+  `Disallow: /*/tree/` closes `/owner/project/tree/main`, and `Disallow: /*.pdf$` closes
+  `/files/report.pdf`, but not `/files/report.pdf?page=2`;
+- the longest rule that fits decides, wherever it stands in the file. When an `Allow` and a
+  `Disallow` are equally long, the page is allowed;
+- the groups that name `Maruvan` count. Without one, those for `*` do.
+
+What the rules leave out is in `logs/skipped.tsv` with the reason `robots.txt`. A capture that
+is resumed or continued follows the `robots.txt` that the site has now: pages that wait in its
+queue are checked again before they are asked for. It does not come back to a page that it
+left out before.
+
 Requests to one host are limited: by default 2 requests per second and 2 connections
 (`network.per_host_rps`, `network.per_host_connections`). Responses with the statuses of
 `retry_statuses` (default 429, 500, 502, 503, 504) are retried later in the crawl, after

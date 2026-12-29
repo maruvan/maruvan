@@ -423,7 +423,9 @@ captures (`site_absent.py`) stay as they are. Tests in
 `tests/test_www_host.py`. `Crawl.sitemap_urls` reads up to `MAX_SITEMAPS` sitemaps, each once (FR-CRW-21);
 those beyond go into the table `offsite` as `sitemap_limit`, never into a list; `parse_sitemap` raises
 `ValueError` for what is not a sitemap, and `sitemap_warnings` names those that were not read. Tests in
-`tests/test_sitemaps.py`. A resume
+`tests/test_sitemaps.py`. `robots.py` (FR-NET-06) reads robots.txt by RFC 9309 for `web.site.http`,
+`web.page.browser` and `telegram.channel.preview`; never use `urllib.robotparser`, which knows no
+wildcards in Python 3.12. Tests in `tests/test_robots.py`. A resume
 compares all options, defaults included, so a new option of a strategy makes the interrupted
 captures of the version before `.abandoned`. The exception is `adjustable_options` of a
 strategy (FR-JOB-17, `plugin_api.adjustable_options_of`): options it reads again in every
