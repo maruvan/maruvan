@@ -710,7 +710,7 @@ async def _run(
                 credentials=credentials,
                 pacer=pacer,
                 captures_dir=stored,
-                previous=Previous(chain=chain),
+                previous=Previous(None, None, *view, chain=chain),
             )
             plan = await strategy.estimate(ctx, candidate, options)
         # FR-JOB-09: the estimate against the free space of the disk the capture goes to
@@ -901,7 +901,7 @@ async def _run(
                         chain=opened.chain,
                     )
                     if request.register
-                    else Previous()
+                    else Previous(None, None, *view)
                 ),
                 pacer=pacer,
                 disk_guard=guard,
@@ -1275,7 +1275,12 @@ def _open_capture(
     """Resume the latest interrupted capture of this strategy and source, or start a new one.
 
     A capture that has everything and only was not closed is finished whatever the strategy
-    can do: it does not run again."""
+    can do: it does not run again.
+
+    :class:`ConflictError` when only the credentials are others. Nobody but the user knows
+    whether a new label is the same account, and a capture of days that was set aside cannot
+    go on, so nothing changes until the user has decided."""
+    access = view[1]
     partials = sorted(captures_dir.glob("*.partial")) if captures_dir.exists() else []
     clear_leftovers(captures_dir)
     # FR-JOB-17: the options a strategy declares adjustable may differ, the others may not
@@ -1296,6 +1301,8 @@ def _open_capture(
             and _fixed(stored, adjustable) == _fixed(options, adjustable)
             and (checks or not moved)
         )
+        # as with the address: an earlier version did not note the credentials
+        begun_as: str | None = state.get("access")
         begun = Base()
         if state.get("mode") == INCREMENTAL and OUTPUT not in state:
             # it goes on in its own mode, for what it left out is in the captures before
@@ -1307,6 +1314,8 @@ def _open_capture(
             )
             resumable = resumable and bool(begun.chain) and request.mode != FULL
         if resumable and not request.fresh:
+            if begun_as is not None and begun_as != access:
+                raise ConflictError(_other_access(state["capture_id"], begun_as, access))
             request.events.emit(
                 "log", level="info", message=f"resuming interrupted capture {state['capture_id']}"
             )
@@ -1336,13 +1345,22 @@ def _open_capture(
                     message="the address changed since the capture was interrupted: "
                     f"{begun_with['address']} -> {source['address']}",
                 )
+            if begun_as is None:
+                request.events.emit(
+                    "log",
+                    level="info",
+                    message="an earlier version began this capture and did not note its "
+                    f"credentials; it goes on with {_named(access)}",
+                )
             if changed or moved:
                 # what the run before ended with was made under the options before: a crawl
                 # that stopped at its limit goes on under a higher one. And a strategy that
                 # checks its source has to see the new address
                 state.pop(OUTPUT, None)
-            if changed or begun_with != source:
-                package.write_resume_state({**state, "options": options, "target": source})
+            if changed or begun_with != source or begun_as != access:
+                package.write_resume_state(
+                    {**state, "options": options, "target": source, "access": access}
+                )
             return _Opened(package, state["capture_id"], state["started_at"], True, begun.chain)
         abandoned = partial.with_name(partial.name.removesuffix(".partial") + ".abandoned")
         partial.rename(abandoned)
@@ -1375,6 +1393,7 @@ def _open_capture(
             "strategy_version": cls.version,
             "options": options,
             "target": source,
+            "access": access,
             "mode": INCREMENTAL if base.chain else FULL,
             "parent_capture_id": base.chain[0].capture_id if base.chain else None,
             NAMES_CHECKED: True,
@@ -1441,6 +1460,26 @@ def _moved(begun: str, now: str) -> str:
         what = "has another key or token" if "://" in now else "leads to another place"
         return f"its address {what} now"
     return f"its address was {begun} and is {now} now"
+
+
+def _other_access(capture_id: str, begun: str, now: str) -> str:
+    """Why a capture does not go on with other credentials, and what the user can do."""
+    back = (
+        f"put {_named(begun)} back into the project (a new login of the same account can have "
+        "the same label)"
+        if begun
+        else f"take {_named(now)} out of the project"
+    )
+    return (
+        f"the interrupted capture {capture_id} was begun with {_named(begun)}, and the project "
+        f"has {_named(now)} now: another account may see something else, so it does not go on. "
+        f"To continue it, {back}; to keep it as .abandoned and start a new one, use --fresh"
+    )
+
+
+def _named(access: str) -> str:
+    """The credentials that :func:`~maruvan_core.history.access_of` gives, for a message."""
+    return ", ".join(access.split()) or "no credentials"
 
 
 def _fixed(options: Mapping[str, Any], adjustable: frozenset[str]) -> dict[str, Any]:

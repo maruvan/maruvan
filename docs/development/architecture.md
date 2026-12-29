@@ -100,8 +100,9 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 5. **Register.** Copy the project into the storage (`storage.py`), assign the project id,
    detect conflicts with a changed stored copy. `--no-register --output DIR` skips this.
 6. **Lock and open a capture.** Take the project lock. Resume the latest `.partial` capture
-   if it belongs to a resumable strategy with the same options, else start a new
-   `PackageWriter` with `maruvan-resume.json`.
+   if it belongs to a resumable strategy with the same options and address, else start a new
+   `PackageWriter` with `maruvan-resume.json`. A capture that differs only in its credentials
+   stops the run.
 7. **Run the strategy.** Build a `JobContext` (HTTP session, WARC `warcinfo` fields,
    events, credentials, `resume` flag) and await `strategy.run`. The strategy writes
    payload into the package and returns a `RunOutput`.

@@ -131,7 +131,9 @@ in one transaction (`Frontier.batch`).
 
 A finished capture is never reopened: `continue_partial` of `web.site.http` (FR-JOB-08) makes a new
 capture that copies the WARC files of the latest `partial` one and reads them back through the crawl
-(`warcread.py`, `Crawl._replay`) instead of downloading, then crawls the rest.
+(`warcread.py`, `Crawl._replay`) instead of downloading, then crawls the rest. `Crawl.earlier_capture` takes
+only one made with the same credentials (`ctx.previous.access`, which a dry run and a run without a
+storage have too).
 
 ## Memory
 

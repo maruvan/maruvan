@@ -40,7 +40,8 @@ from maruvan_core.errors import (
     UsageError,
 )
 from maruvan_core.events import utc_now
-from maruvan_core.history import HistoryUnavailable
+from maruvan_core.export import stored_project
+from maruvan_core.history import HistoryUnavailable, access_of
 from maruvan_core.hosts import ascii_host, readable_url
 from maruvan_core.http import (
     DEFAULT_TIMEOUTS,
@@ -3111,6 +3112,8 @@ class Crawl:
             reason = "has only what changed since the one before"
         elif (manifest.get("project") or {}).get("canonical_url") != mask_url(self.target_url):
             reason = "has another start URL"
+        elif access_of(stored_project(path)) != self.ctx.previous.access:
+            reason = "was made with other credentials"  # another account may see something else
         elif not any((path / "data" / "web" / "archive").glob("*.warc.gz")):
             reason = "has no WARC files"
         else:

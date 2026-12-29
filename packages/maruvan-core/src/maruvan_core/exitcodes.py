@@ -33,8 +33,8 @@ MEANINGS: dict[ExitCode, str] = {
     ExitCode.NEEDS_ACCESS: "Authorization or user input needed",
     ExitCode.INVALID: "Validation failed: project file or verify",
     ExitCode.CONFLICT: (
-        "Conflict: the project is already running, the external file differs, or another "
-        "process is changing the search index"
+        "Conflict: the project is already running, the external file differs, the interrupted "
+        "capture was begun with other credentials, or another process is changing the search index"
     ),
     ExitCode.BLOCKED: (
         "The source blocks requests or rate limits hard; a resumable capture keeps its "
