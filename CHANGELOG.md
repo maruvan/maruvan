@@ -34,6 +34,9 @@ with one version.
 
 ### Fixed
 
+- **Captures work on Windows** (NFR-REL-01). Every run there failed at its start with `OSError: [Errno 9]
+  Bad file descriptor`, before the first request: Windows flushes only a file that is open for writing to the
+  disk, and Maruvan opened it for reading.
 - A crawl over HTTP kept its speed only until the first slow page: requests that found the queue empty for
   a second did not come back, and the rest was downloaded with fewer at a time than `concurrency` allows.
 - An interrupted capture is kept when the run that continues it cannot start, for example because its
@@ -51,6 +54,10 @@ with one version.
   (FR-PRJ-06). The title of a draft is now cut at a word.
 - The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,
   `exclude`). Before, one section of a site was estimated as all of it.
+- The rules that find links have the number 4 (`web.site.http`, FR-CRW-14), as they should have had in 0.5.0. A
+  crawl that a development version between 0.4.1 and 0.5.0 began and that was interrupted could miss links.
+  An interrupted capture of 0.5.0 misses nothing, but when it is resumed, its saved pages are read once
+  more. Nothing is downloaded again for that.
 
 ## [0.5.0] - 2026-12-29
 
