@@ -44,7 +44,8 @@ This also works in other cases:
   command later");
 - after the connection to a wiki, a bucket, a shared folder, an FTP server or Telegram broke off or
   timed out and the retries ran out (exit code 1), or the server went away (exit code 8);
-- after a Telegram login ended in the middle (exit code 4): log in again first.
+- after a Telegram login ended in the middle (exit code 4): log in again first;
+- after Telegram refused a request in the middle (exit code 1).
 
 How it works:
 

@@ -450,8 +450,9 @@ Raise the exceptions of `maruvan_core.errors`; the CLI maps them to exit codes:
 An expected error (`MaruvanError` and subclasses) discards the capture. `Blocked`, an
 interruption or an unexpected exception keeps the `.partial` capture of a `resumable`
 strategy for the next run. When the very first request is refused there is nothing to keep:
-set `nothing_saved` of the `Blocked` error. `AccessDenied` is the other way round: a login that ends in the
-middle keeps the capture when the strategy sets `nothing_saved` of the error to `False`.
+set `nothing_saved` of the `Blocked` error. The other expected errors are the other way round: one that comes in
+the middle, such as a login that ends or a source that is not there any more, keeps the capture when the strategy
+sets `nothing_saved` of the error to `False`.
 
 `ctx.http` repeats a request whose answer breaks off, also in its body, and then raises
 `ConnectionLost` or `Unreachable`, never an error of httpx. The runner keeps the `.partial`

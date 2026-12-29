@@ -111,6 +111,11 @@ with one version.
   connection, and a run no longer hangs when a request comes while the connection is being restored. The capture is
   also kept when Telegram has an error of its own (5xx), and when the login or the access to the chat ends in
   the middle (exit code 4): log in again and run the same command.
+- **An unfinished capture of `telegram.channel.mtproto` stays when Telegram refuses a request or the chat is gone**
+  (FR-JOB-07). An error 4xx in the middle of a run (exit code 1), or a chat that was deleted or renamed
+  before the capture was resumed (exit code 8), deleted all that was saved, which may have been the only copy.
+  A resumed capture also stops when its address leads to another chat now: the messages of both came into
+  one capture before.
 - `telegram.channel.mtproto` lost the photo of the chat without a word when it was interrupted while it downloaded it,
   and a process that was killed at the very start could turn an incremental capture into a full one
   (FR-JOB-06). A resumed capture gets both right, also one that an earlier version began.

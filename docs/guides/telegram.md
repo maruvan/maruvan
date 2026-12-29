@@ -207,6 +207,12 @@ connection breaks off or Telegram has an error of its own. The same happens when
 Telegram app or the account loses its access to the chat (exit code 4). Log in again with
 `maruvan auth login telegram --label main` first; the label is the one in the project.
 
+The partial capture is also kept when Telegram refuses to give the history (exit code 1), and when the chat
+is not found any more, because it was deleted or has another name (exit code 8). It may be the only copy, so no
+later run deletes it. If the chat has another name, write the new address into the project file, and the same
+capture continues. If the old name belongs to another chat by then, the run stops instead of mixing the two;
+`--fresh` sets the old capture aside and saves the new chat.
+
 A single file or comment thread that Telegram fails to give is left out instead, and the capture is partial
 (exit code 3). After five in a row the run stops, and the next one asks for them again.
 

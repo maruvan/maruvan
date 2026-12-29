@@ -57,7 +57,6 @@ from .detect import detect
 from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
 from .errors import (
-    AccessDenied,
     Blocked,
     ConflictError,
     ConnectionLost,
@@ -927,12 +926,12 @@ async def _run(
                 # (AC-11) or a server or a disk that went away (FR-STO-14) keeps
                 # the partial capture of a resumable strategy: the next run continues it
                 # (FR-JOB-06, FR-JOB-07); other expected failures (MaruvanError) leave
-                # nothing worth continuing
+                # nothing worth continuing, unless the strategy says that something is saved:
+                # a login that ended in the middle, a chat that is not there any more
                 keep = not isinstance(exc, MaruvanError) or isinstance(
                     exc, Blocked | ConnectionLost | StorageUnavailable | Unreachable
                 )
-                # a login that has ended in the middle: it goes on when the user logs in again
-                keep = keep or (isinstance(exc, AccessDenied) and not exc.nothing_saved)
+                keep = keep or (isinstance(exc, MaruvanError) and not exc.nothing_saved)
                 if opened.resume and isinstance(exc, MaruvanError):
                     # a login that has ended, a browser that is not there, a profile that is
                     # open in another window: nothing is wrong with what is saved

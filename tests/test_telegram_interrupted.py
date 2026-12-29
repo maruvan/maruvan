@@ -1,6 +1,6 @@
 """A capture of ``telegram.channel.mtproto`` that ends early and is continued: the connection goes
-away at any request (FR-JOB-07), or the run is killed at any step (FR-JOB-06, AC-04). Either way
-the same command gives the capture that a run without a break gives.
+away or Telegram refuses at any request (FR-JOB-07), or the run is killed at any step (FR-JOB-06,
+AC-04). Either way the same command gives the capture that a run without a break gives.
 
 Nothing talks to Telegram: the client is the fake one of ``telegram_fake``.
 """
@@ -45,6 +45,8 @@ AWAY = mapped(ConnectionError("Connection to Telegram failed 4 time(s)"))
 FAILED = mapped(errors.TimedOutError(None, "Timeout", -503))
 ENDED = mapped(errors.SessionRevokedError(None))
 BANNED = mapped(errors.ChannelPrivateError(None))
+REFUSED = mapped(errors.LocationInvalidError(None))
+NOT_FOUND = mapped(errors.ChannelInvalidError(None))
 CHAT_PHOTO = "data/media/_channel/photo.jpg"
 
 
@@ -84,12 +86,18 @@ Capture = Callable[..., RunResult]
 def capture(tmp_path: Path, world: World) -> Capture:
     """Runs the project in a storage of its own; the same name is the same storage."""
 
-    def run(name: str = "storage", *, events: list[Any] | None = None, **options: Any) -> RunResult:
+    def run(
+        name: str = "storage",
+        *,
+        address: str = f"https://t.me/{fake.CHANNEL}",
+        events: list[Any] | None = None,
+        **options: Any,
+    ) -> RunResult:
         chosen = {"batch_delay": 0, "comments": True, **options}
         project = tmp_path / f"{name}.yaml"
         project.write_text(
             'maruvan: "1.0"\nkind: project\nname: channel\ntitle: Channel\ndescription: Test.\n'
-            f"target:\n  url: https://t.me/{fake.CHANNEL}\n  type: telegram.channel\n"
+            f"target:\n  url: {address}\n  type: telegram.channel\n"
             "credentials: [telegram:main]\nstrategy:\n  id: telegram.channel.mtproto\n"
             f"  options: {json.dumps(chosen)}\n",
             encoding="utf-8",
@@ -298,11 +306,81 @@ def test_fr_job_07_an_access_that_ends_in_the_middle_keeps_what_is_saved(
     assert saved(capture()) == saved(capture("whole"))
 
 
-def test_an_access_that_was_never_there_leaves_nothing(
+@pytest.mark.parametrize("error", [REFUSED, NOT_FOUND], ids=["refused", "not_found"])
+def test_fr_job_07_an_answer_4xx_in_the_middle_keeps_what_is_saved(
+    tmp_path: Path, world: World, capture: Capture, error: MaruvanError
+) -> None:
+    """Also when it comes again in the next run, at the login, at the chat or at the history."""
+    world.fail("iter_messages", None, error)
+    first = capture()
+    assert first.exit_code == error.exit_code and first.error_class == error.error_class
+    [kept] = partials(tmp_path)
+    for method in ("connect", "resolve", "iter_messages"):
+        world.fail(method, error)
+        assert capture().exit_code == error.exit_code, method
+        assert partials(tmp_path) == [kept], method
+    result = capture()
+    assert result.capture_dir == kept.with_suffix("")
+    assert saved(result) == saved(capture("whole"))
+
+
+def test_fr_job_07_a_channel_that_is_deleted_before_a_resume(
     tmp_path: Path, world: World, capture: Capture
 ) -> None:
-    world.fail("full_info", BANNED)
-    assert capture().exit_code == ExitCode.NEEDS_ACCESS
+    """The capture may be the only copy, so no number of runs deletes it."""
+    world.fail("iter_messages", None, LOST)
+    capture()
+    [kept] = partials(tmp_path)
+    media = {path: path.read_bytes() for path in (kept / "data/media").rglob("*.*")}
+    assert media
+    del world.usernames[fake.CHANNEL]
+    for _ in range(2):
+        gone = capture()
+        assert gone.exit_code == ExitCode.UNAVAILABLE and gone.error_class == "unavailable"
+        assert partials(tmp_path) == [kept]
+    assert {path: path.read_bytes() for path in (kept / "data/media").rglob("*.*")} == media
+
+
+@pytest.mark.parametrize("address", ["https://t.me/renamed", f"https://t.me/c/{fake.CHANNEL_ID}"])
+def test_fr_job_07_a_channel_that_has_another_name(
+    tmp_path: Path, world: World, capture: Capture, address: str
+) -> None:
+    """With its new address in the project the same capture goes on."""
+    whole = saved(capture("whole"))
+    world.fail("iter_messages", None, LOST)
+    capture()
+    [kept] = partials(tmp_path)
+    world.usernames["renamed"] = world.usernames.pop(fake.CHANNEL)
+    assert capture().exit_code == ExitCode.UNAVAILABLE
+    result = capture(address=address)
+    assert result.capture_dir == kept.with_suffix("")
+    assert saved(result) == whole
+
+
+def test_fr_job_07_a_name_that_belongs_to_another_chat_now(
+    tmp_path: Path, world: World, capture: Capture
+) -> None:
+    """The messages of two chats never come into one capture."""
+    whole = saved(capture("whole"))
+    world.fail("iter_messages", None, LOST)
+    capture()
+    [kept] = partials(tmp_path)
+    world.usernames[fake.CHANNEL] = fake.GROUP_ID
+    other = capture()
+    assert other.exit_code == ExitCode.UNAVAILABLE
+    assert "another chat" in str(other.message) and "--fresh" in str(other.message)
+    assert partials(tmp_path) == [kept]
+    world.usernames[fake.CHANNEL] = fake.CHANNEL_ID
+    assert saved(capture()) == whole
+
+
+@pytest.mark.parametrize("error", [BANNED, REFUSED, NOT_FOUND])
+@pytest.mark.parametrize("method", ["connect", "resolve", "full_info"])
+def test_a_chat_that_was_never_there_leaves_nothing(
+    tmp_path: Path, world: World, capture: Capture, method: str, error: MaruvanError
+) -> None:
+    world.fail(method, error)
+    assert capture().exit_code == error.exit_code
     assert not partials(tmp_path)
 
 
@@ -410,8 +488,7 @@ def test_fr_job_06_the_photo_is_asked_for_once(world: World, capture: Capture) -
 def test_a_photo_of_the_chat_that_telegram_does_not_give_is_told(
     world: World, capture: Capture
 ) -> None:
-    refused = mapped(errors.LocationInvalidError(None))
-    for error in (FAILED, refused, BANNED):
+    for error in (FAILED, REFUSED, BANNED):
         world.fail("download_chat_photo", error)
         events: list[Any] = []
         result = capture(events=events, media_types=[])

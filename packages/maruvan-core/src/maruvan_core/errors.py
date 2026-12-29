@@ -11,6 +11,10 @@ class MaruvanError(Exception):
     exit_code: ClassVar[ExitCode] = ExitCode.ERROR
     error_class: ClassVar[str] = "error"
     """What went wrong, for a program (FR-JOB-07): some classes share an exit code."""
+    nothing_saved: bool = True
+    """There is nothing to continue. A strategy sets it to ``False`` for an error that came in the
+    middle, such as a login that ended or a chat that was deleted: the runner keeps the partial
+    capture of a resumable strategy then. Some classes have a default of their own."""
 
 
 class UsageError(MaruvanError):
@@ -21,9 +25,6 @@ class UsageError(MaruvanError):
 class AccessDenied(MaruvanError):
     """A login, a right or something only the user can give is missing."""
 
-    nothing_saved: bool = True
-    """There is nothing to continue: the access was missing from the start. A strategy sets it to
-    ``False`` for one that ended in the middle: the runner keeps the partial capture then."""
     exit_code = ExitCode.NEEDS_ACCESS
     error_class = "access"
 
