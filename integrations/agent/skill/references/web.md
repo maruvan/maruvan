@@ -17,7 +17,8 @@ capture in ReplayWeb.page.
 - A root URL (`https://example.org/`) gives a `website` candidate with scope `site`.
 - A deep link (`https://example.org/news/2024/item`) gives a `web.page` candidate with scope
   `page` first, then the site. Both strategies may apply to the page. Ask the user two things:
-  the page only or the whole site, and for a page, HTTP copy or browser recording.
+  the page only, the section under it (`--scope section`) or the whole site, and for a page, HTTP
+  copy or browser recording.
 - A recognized platform gives a more specific type, such as `website.wordpress` or
   `website.mediawiki`. Generic web strategies still apply to it, and a platform strategy may
   apply too when it is installed: show both and ask (see [wikis.md](wikis.md)). If the
@@ -115,7 +116,9 @@ Things to know:
 `web.site.http` has a `scope` option (page, prefix, host, domain, or auto from the target)
 and caps such as `max_pages`, `max_bytes`, `max_duration` and `max_depth`, plus `include` and
 `exclude` URL patterns. Use them to keep a crawl to what the user wants: one section of a
-site is a `prefix` scope with the section URL as the target.
+site is a `prefix` scope with the section URL as the target. `maruvan project new URL --scope section`
+writes it, with an exact `include` for an address without a slash at the end, such as
+`https://example.org/owner/project`.
 
 The dry run of a crawl cannot know the final page count. When the site is large or the size
 is unknown, say so, write caps into the project and name them in the plan. Typical signs of a big

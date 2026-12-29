@@ -228,6 +228,25 @@ def test_fr_crw_21_dry_run(tmp_path: Path, url: str, monkeypatch: pytest.MonkeyP
     assert any("sitemaps" in warning for warning in result.plan["warnings"])
 
 
+def test_fr_crw_22_dry_run_counts_the_pages_of_a_section(tmp_path: Path, url: str) -> None:
+    """The sitemaps are those of the whole site: only what the project keeps is counted."""
+    paths = ["/owner/project/1", "/owner/project/2", "/owner/project-two", "/owner/other", "/about"]
+    items = "".join(f"<url><loc>{url}{path}</loc></url>" for path in paths)
+    sitemap = MAP.format(kind="urlset", items=items).encode()
+    Site.answers = staticmethod(lambda path: sitemap if path == "/sitemap.xml" else page(path))
+
+    def pages(options: str) -> tuple[int | None, list[str]]:
+        result = run(tmp_path, url, options, dry_run=True)
+        assert result.exit_code == 0 and result.plan, result.message
+        return result.plan["estimate"]["pages"], result.plan["warnings"]
+
+    assert pages("    max_pages: 100\n") == (5, [])
+    assert pages("    include: ['/owner/project([/?]|$)']\n") == (2, [])
+    assert pages("    exclude: ['/owner/']\n") == (1, [])
+    count, [warning] = pages("    include: ['/news/']\n")
+    assert count is None and "no pages inside the scope" in warning
+
+
 def test_packed_sitemap(monkeypatch: pytest.MonkeyPatch) -> None:
     urls = [f"https://example.org/{n}" for n in range(50)]
     packed = gzip.compress(sitemap(*urls))

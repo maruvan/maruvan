@@ -91,7 +91,8 @@ maruvan project new https://wiki.example.org/ --policy recommended -o project.ya
 Другие полезные флаги:
 
 - `--scope SCOPE` выбирает кандидата по охвату, когда стратегии есть у нескольких
-  кандидатов, например `--scope page` для одной страницы сайта.
+  кандидатов, например `--scope page` для одной страницы сайта. С версии 0.6
+  `--scope section` сохраняет [один раздел сайта](websites.md#один-раздел-сайта).
 - `--set KEY=VALUE` задаёт параметр стратегии; для нескольких параметров повторите флаг.
   Значения читаются как YAML: `--set max_pages=500`, `--set history=false`.
 - `--name`, `--title`, `--description`, `--collection` заполняют поля проекта.

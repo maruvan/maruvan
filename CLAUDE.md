@@ -458,7 +458,9 @@ FR-DET-17), then assesses installed strategies; `drafts.py` chooses a strategy (
 `--policy` is exit code 2) and drafts `project.yaml`. The scope `page` is what the address
 itself shows (`_at_address`, FR-AGT-09): a home page or a post without a strategy of its own
 becomes a `web.page`, a channel or folder is refused; `cite --collection` cites the result.
-Tests in `tests/test_save_sources.py`.
+Tests in `tests/test_save_sources.py`. The scope `section` (`_section_at`, FR-CRW-22) is that page and
+the pages under it: `section_options` gives `scope: prefix` and, for an address without a slash at the
+end, an exact `include`; the target stays `site` in the file. Tests in `tests/test_section_scope.py`.
 Recommendation (FR-STR-04, FR-STR-15, FR-STR-16): `assess` returns a `Rating` (completeness,
 speed, access, reliability; `RATING_WEIGHTS` make the score), warnings as `{"ru", "en"}` texts
 and `estimate.requests` counted from the numbers of the candidate, never by new requests; the
