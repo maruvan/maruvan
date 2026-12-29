@@ -119,7 +119,7 @@ Update the documentation in the same change.
 | Storage folders or environment variables | [`reference/storage-and-environment.md`](../reference/storage-and-environment.md) |
 | Installation or dependencies | [installation](../getting-started/installation.md); for a runtime dependency, run `scripts/check_licenses.py --write` (its license must be on the allow-list of [ADR-0001](../adr/0001-license.md)) |
 | A screen of the interface | [the interface in the browser](../guides/interface.md), all languages of `ui/src/locales/`, and the build in `ui/` ([architecture](architecture.md#the-pages)) |
-| The package structure or the run flow | [architecture](architecture.md), and `CLAUDE.md` for coding agents |
+| The package structure or the run flow | [architecture](architecture.md); for coding agents the rule of the subject in `.claude/rules/`, and `CLAUDE.md` when a folder or a rule comes or goes |
 | Anything that a user notices | A file of its own in [`changes/`](../../changes/README.md), not `CHANGELOG.md` |
 | A release | The [changelog](../../CHANGELOG.md) (`scripts/changelog.py --release`), the [roadmap](../roadmap.md) (move items from planned to built), the version line at the top of [`docs/README.md`](../README.md), **Planned** markers that are now done; the steps are in [releasing](releasing.md) |
 
@@ -145,7 +145,10 @@ Update the documentation in the same change.
 - the generated strategy reference matches the installed strategies;
 - every relative link in `README.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `changes/` and `docs/` points to
   a file that exists, and a link to a heading (`page.md#anchor`) points to a heading that
-  exists. Links inside code blocks and inline code are skipped.
+  exists. Links inside code blocks and inline code are skipped;
+- the links of `.claude/rules/`, the rules for coding agents, do too. Every pattern in the `paths`
+  of a rule matches a file, a rule has at most 40,000 characters, and `CLAUDE.md` names every rule
+  and stays under 200 lines.
 
 Links to external sites are not checked by tests.
 
