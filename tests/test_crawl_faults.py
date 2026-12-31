@@ -6,6 +6,7 @@ from __future__ import annotations
 import gzip
 import json
 import socket
+import sys
 import threading
 from collections import Counter
 from collections.abc import Iterator
@@ -397,6 +398,8 @@ def test_fr_crw_02_public_site_does_not_reach_the_network_of_the_user(
         assert not router.hits
         assert {skipped(result)[url] for url in [*inside, named]} == {"internal_address"}
     else:  # an intranet: its files may be on any of its hosts
+        if sys.platform == "win32":
+            inside.pop()  # it does not take 127.1 for an address
         assert {*inside, named} <= saved(result)
 
 

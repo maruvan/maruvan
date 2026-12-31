@@ -116,6 +116,8 @@ def page(chromium: Any, interface: Interface) -> Iterator[Any]:
     asked: list[str] = []
     page.on("request", lambda request: asked.append(request.url))
     page.goto(interface.server.browser_url())
+    # The page has its token now. A test that goes to another address before that loses it.
+    page.get_by_role("heading", name="Save").wait_for()
     yield page
     context.close()
     assert broken == []
@@ -421,7 +423,9 @@ def test_fr_ui_10_errors_say_what_to_do(page: Any, interface: Interface, site: S
         page.keyboard.press("Enter")
         return page.get_by_role("alert")
 
-    expect(recognize("http://127.0.0.1:1/")).to_contain_text("The site cannot be reached")
+    # Windows takes two seconds to refuse a connection, every time
+    refused = recognize("http://127.0.0.1:1/")
+    expect(refused).to_contain_text("The site cannot be reached", timeout=30_000)
     expect(recognize(f"{site.url}none")).to_contain_text("there is no such page")
     expect(recognize("ftp//nonsense")).to_contain_text("This is not a link")
 

@@ -11,6 +11,7 @@ import sqlite3
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from databases import database
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_strategies import htmlparse, web_site_http
 from maruvan_strategies.htmlparse import parse_sitemap
@@ -283,9 +285,9 @@ def stop_at(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
     monkeypatch.setattr(Crawl, "_follow", stopping)
 
 
-def queue_of(tmp_path: Path) -> sqlite3.Connection:
+def queue_of(tmp_path: Path) -> AbstractContextManager[sqlite3.Connection]:
     [partial] = (tmp_path / "storage").glob("collections/*/projects/*/captures/*.partial")
-    return sqlite3.connect(partial / ".tmp/frontier.sqlite")
+    return database(partial / ".tmp/frontier.sqlite")
 
 
 @pytest.mark.parametrize(
@@ -748,7 +750,7 @@ def test_fr_crw_21_interrupted_capture_of_an_earlier_version(
         with pytest.raises(Stop):
             run(tmp_path, old, options)
     [partial] = (tmp_path / "storage").glob("collections/*/projects/*/captures/*.partial")
-    with sqlite3.connect(partial / ".tmp/frontier.sqlite") as db:
+    with database(partial / ".tmp/frontier.sqlite") as db:
         db.execute("ALTER TABLE seeds DROP COLUMN target")
         db.execute("UPDATE meta SET value = 'true' WHERE key = ?", (STARTED,))
 
@@ -956,7 +958,7 @@ def test_fr_crw_01_links_that_an_earlier_version_left_out(
         with pytest.raises(Stop):
             run(tmp_path, f"{url}/start", later(old))
     [partial] = (tmp_path / "storage").glob("collections/*/projects/*/captures/*.partial")
-    with sqlite3.connect(partial / ".tmp/frontier.sqlite") as db:
+    with database(partial / ".tmp/frontier.sqlite") as db:
         db.execute("ALTER TABLE seeds DROP COLUMN target")
         db.execute("DELETE FROM meta WHERE key = ?", (GROWN,))
     result = run(tmp_path, f"{url}/start", later(old))

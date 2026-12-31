@@ -7,7 +7,6 @@ from __future__ import annotations
 import ast
 import json
 import re
-import sqlite3
 from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from databases import database
 from http_server import Handler, serve
 from maruvan_core.events import Emitter
 from maruvan_core.runner import RunRequest, RunResult, run_project
@@ -62,7 +62,7 @@ def saved(capture: Path) -> set[str]:
 
 
 def meta(capture: Path, key: str) -> Any:
-    with sqlite3.connect(capture / ".tmp/frontier.sqlite") as db:
+    with database(capture / ".tmp/frontier.sqlite") as db:
         row = db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
     return json.loads(row[0]) if row else None
 
@@ -195,7 +195,7 @@ def test_fr_crw_14_resume_reads_the_saved_pages_again(
     path, storage, partial = interrupted(tmp_path, base_url, monkeypatch, earlier=True)
     assert meta(partial, LINKS) == {"rules": LINK_RULES - 1, "done": True}
     # a capture of a version that did not keep the rules it was read with
-    with sqlite3.connect(partial / ".tmp/frontier.sqlite") as db:
+    with database(partial / ".tmp/frontier.sqlite") as db:
         db.execute("DELETE FROM meta WHERE key = ?", (LINKS,))
     finished = [f"/hid/{name}" for name in ("", "a.htm", "b.htm")]
     assert [Handler.hits[name] for name in finished] == [1, 1, 1]

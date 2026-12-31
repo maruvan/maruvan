@@ -73,7 +73,7 @@ def test_fr_job_14_a_running_job_pauses_and_is_queued_again(tmp_path: Path) -> N
 
         resumed = request_resume(catalog, run.job_id, tmp_path)
         assert resumed["state"] == "queued" and resumed["origin"] == "queue"
-        assert resumed["options"]["target"].endswith("projects/p/project.yaml")
+        assert Path(resumed["options"]["target"]).parts[-3:] == ("projects", "p", "project.yaml")
         assert resumed["cancel_requested_at"] is None and resumed["stop_mode"] is None
         with pytest.raises(ConflictError):
             request_resume(catalog, run.job_id, tmp_path)  # not paused any more

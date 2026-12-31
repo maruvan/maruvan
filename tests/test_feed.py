@@ -31,6 +31,12 @@ def runs(html: str) -> list[tuple[str, tuple[str, ...], str | None]]:
     return [(run.text, run.marks, run.href) for block in from_html(html) for run in block.runs]
 
 
+needs_utc = pytest.mark.skipif(
+    not hasattr(time, "tzset") and time.localtime().tm_gmtoff != 0,
+    reason="Windows: the days are those of another time zone (run it with TZ=UTC)",
+)
+
+
 def text_of(item: dict[str, Any]) -> str:
     return "\n".join("".join(run["text"] for run in block["runs"]) for block in item["text"])
 
@@ -38,6 +44,9 @@ def text_of(item: dict[str, Any]) -> str:
 @pytest.fixture(autouse=True)
 def _here(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Days are those of the clock of the user; here it is UTC."""
+    if not hasattr(time, "tzset"):  # Windows: the clock is that of the computer
+        yield
+        return
     monkeypatch.setenv("TZ", "UTC")
     time.tzset()
     yield
@@ -163,6 +172,7 @@ def test_fr_view_21_pages_from_any_place_in_both_orders(feed: Feed) -> None:
     assert feed.page(offset=1000) == {"total": 298, "offset": 1000, "items": []}
 
 
+@needs_utc
 def test_fr_view_21_go_to_a_day(feed: Feed) -> None:
     for newest in (False, True):
         for day in ("2025-01-05", "2025-02-10"):
@@ -266,6 +276,7 @@ def test_fr_view_23_comments_are_a_thread_of_their_message(feed: Feed) -> None:
     assert thread["items"][1]["reply"]["item"] == "ent_c101"
 
 
+@needs_utc
 def test_fr_view_25_filters_together(feed: Feed) -> None:
     def ids(**filters: Any) -> list[str]:
         return [item["id"] for item in feed.page(filters=Filters(**filters))["items"]]

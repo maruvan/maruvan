@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import mailbox
+import os
 import sys
 from email.message import EmailMessage
 from pathlib import Path
@@ -141,6 +142,7 @@ def test_mbox_reader_matches_the_standard_library(tmp_path: Path) -> None:
     std = mailbox.mbox(str(path))
     expected = [std.get_bytes(key) for key in std.iterkeys()]
     std.close()
+    expected = [m.replace(b"\n", os.linesep.encode()) for m in expected]  # as it is in the file
     found = []
     with path.open("rb") as fh:
         reader = MboxReader(fh)
@@ -321,6 +323,8 @@ def test_other_layouts(tmp_path: Path, layout: str) -> None:
     source = tmp_path / "source"
     expected: dict[str, int]
     if layout == "maildir":
+        if sys.platform == "win32":
+            pytest.skip("Windows has no file names with a colon")
         write_maildir(source)
         expected = {"": 2, "Sent": 1, "Archive/2024": 1}
     elif layout == "thunderbird":
@@ -586,6 +590,7 @@ def rows(capture: Path, name: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in (capture / "data" / name).read_text("utf-8").splitlines()]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no file names with a colon")
 def test_fr_ent_07_the_places_of_messages_are_in_the_raw_layer(tmp_path: Path) -> None:
     write_maildir(tmp_path / "source")
     result = run(write_project(tmp_path, "source"), tmp_path / "storage")
@@ -628,8 +633,9 @@ def test_fr_ent_07_a_better_parser_reaches_imported_mail(
     monkeypatch.undo()
     assert result.capture_dir, result.message
     if older:  # a capture of Maruvan 0.1 has no raw/mail/
-        (result.capture_dir / "data" / mail_storage.FOLDERS).unlink()
-        (result.capture_dir / "data" / mail_storage.MESSAGES).unlink()
+        for name in (mail_storage.FOLDERS, mail_storage.MESSAGES):
+            (result.capture_dir / "data" / name).chmod(0o644)  # Windows keeps a read-only file
+            (result.capture_dir / "data" / name).unlink()
     before = messages_of(result.capture_dir)
     check = normalize_capture(result.capture_dir, discover_normalizers())
     assert (check.status, check.changed, check.added, check.removed) == ("rebuilt", 2, 0, 0)

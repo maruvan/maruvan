@@ -13,6 +13,7 @@ import gzip
 import io
 import os
 import re
+import sys
 import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -38,6 +39,7 @@ from maruvan_strategies.file_http import store_body
 from test_broken_answers import files_of, lines, run, write_project
 from test_write_failure import Careless
 from wiki_servers import LOGO, FakeMediaWiki, serve_app
+from windows import unplugs
 
 FULL = os.strerror(errno.ENOSPC)
 MISSING = os.strerror(errno.ENOENT)
@@ -128,8 +130,10 @@ def disk(monkeypatch: pytest.MonkeyPatch) -> Iterator[Disk]:
 def failed(result: RunResult, name: str, reason: str) -> None:
     """The run says which file it cannot write, and why."""
     assert (result.exit_code, result.error_class) == (ExitCode.ERROR, "error"), result.message
-    message = result.message or ""
-    assert re.search(rf"^cannot write \S*{name}: {reason}$", message), message
+    message = (result.message or "").replace("\\", "/")
+    # Windows also says how long the path is, when it is long
+    long = r"(\. The path has .+)?" if reason == MISSING else ""
+    assert re.search(rf"^cannot write \S*{name}: {reason}{long}$", message), message
     assert result.manifest is None
 
 
@@ -306,6 +310,7 @@ def test_a_name_that_is_too_long_for_windows(
         assert files_of(whole(folder.run())) == {"a.txt": b"a" * 3000, path: b"x"}
 
 
+@unplugs
 def test_the_disk_that_went_away_is_not_full(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -365,6 +370,7 @@ def test_a_body_that_is_not_packed_is_no_failure_of_the_disk(tmp_path: Path) -> 
     assert package.writes.failure is None and not (package.data / "files" / "a").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake wparc is a script")
 def test_a_file_of_a_blog(tmp_path: Path, disk: Disk, monkeypatch: pytest.MonkeyPatch) -> None:
     """wparc downloads the files, and they are moved to their names in the capture."""
     blog = Blog(tmp_path)

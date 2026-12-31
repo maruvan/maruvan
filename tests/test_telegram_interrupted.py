@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 import telegram_fake as fake
+from databases import database
 from maruvan_core.credentials import CREDENTIALS_ENV, CredentialStore
 from maruvan_core.errors import MaruvanError
 from maruvan_core.events import Emitter
@@ -546,7 +547,7 @@ def test_fr_job_06_a_capture_of_an_earlier_version_gets_the_photo(
     capture()
     [kept] = partials(tmp_path)
     (kept / CHAT_PHOTO).unlink()
-    with sqlite3.connect(kept / ".tmp" / mtproto.STATE_FILE) as db:
+    with database(kept / ".tmp" / mtproto.STATE_FILE) as db:
         db.execute("DELETE FROM kv WHERE key = 'photo_asked'")
         db.execute("DELETE FROM media WHERE key = 'chat_photo'")
     db.close()

@@ -21,6 +21,7 @@ from maruvan_core.package_files import PackageFiles
 from maruvan_core.records import Records
 from maruvan_core.storage import Storage
 from package_fixture import ENTITIES, FILM, LOG, NOTES, PAGE, SITE, WARC, Package
+from windows import make_link
 
 
 @pytest.fixture(scope="module")
@@ -176,7 +177,7 @@ def test_nfr_sec_02_a_manifest_names_no_file_outside_the_package(
     copy: Path, opened: Callable[[Path], PackageFiles]
 ) -> None:
     (copy.parent / "secret.txt").write_text("secret")
-    (copy / "data/raw/link.txt").symlink_to(copy.parent / "secret.txt")
+    make_link(copy / "data/raw/link.txt", copy.parent / "secret.txt")
     manifest = json.loads((copy / "maruvan.json").read_text())
     for path in ("../secret.txt", "data/../../secret.txt", "/etc/passwd", "secret.txt"):
         manifest["artifacts"].append({"path": path, "role": "file", "bytes": 6})

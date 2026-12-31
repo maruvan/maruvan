@@ -133,7 +133,8 @@ def test_cli_project_new_creates_the_output_folder(
         app, ["project", "new", f"{base_url}/file.bin", "-o", "blocker/project.yaml", "--json"]
     )
     assert result.exit_code == 2, result.output
-    assert json.loads(result.stdout)["error"].startswith("cannot write blocker/project.yaml")
+    refused = f"cannot write {Path('blocker/project.yaml')}"
+    assert json.loads(result.stdout)["error"].startswith(refused)
 
 
 def test_cli_project_name_beside_a_project_folder(

@@ -34,6 +34,7 @@ from maruvan_core.search import (
 )
 from maruvan_core.storage import Storage
 from search_fixture import capture, entity, entity_ids
+from windows import set_clock
 
 runner = CliRunner()
 
@@ -213,7 +214,7 @@ def test_fr_srch_04_the_period_is_in_days_of_this_computer(
     storage: Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TZ", "Asia/Tokyo")
-    time.tzset()
+    set_clock()
     try:
         capture(
             storage.root,
@@ -449,7 +450,7 @@ def test_years_are_those_of_the_clock_here(
 ) -> None:
     """The first and the last second of a year, the years before 1990 and the ones to come."""
     monkeypatch.setenv("TZ", zone)
-    time.tzset()
+    set_clock()
     try:
         moments = [
             datetime(1969, 7, 20, 12),

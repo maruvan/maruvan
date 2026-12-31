@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import copy
 import random
-import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from databases import database
 from folders_fixture import S3, SOURCES, Drive, Ftp, Nextcloud, Source, Tree, Yandex, paths_of
 from ftp_server import Link
 from gdrive_server import Node
@@ -236,7 +236,7 @@ def test_fr_ver_04_a_resumed_capture(
         state.write_text(state.read_text(encoding="utf-8").replace('"partial": []', '"x": []'))
     elif older:
         [state] = (partial / ".tmp").glob("*.sqlite")
-        with sqlite3.connect(state) as db:
+        with database(state) as db:
             assert db.execute("DELETE FROM meta WHERE key = ?", (listed.NOTES_UNREAD,)).rowcount
         db.close()
     result = source.run()

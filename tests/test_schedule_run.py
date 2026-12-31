@@ -7,6 +7,7 @@ The runs are processes against a server of the test. The rules of the clock, one
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import json
 import socket
 import threading
@@ -244,7 +245,7 @@ def test_the_network_is_told_without_a_word_to_it(monkeypatch: pytest.MonkeyPatc
             raise OSError(self.error, "no route")
 
     monkeypatch.setattr("maruvan_core.connection.socket.socket", Socket)
-    Socket.error = 51 if hasattr(socket, "AF_SYSTEM") else 101  # type: ignore[attr-defined]
+    Socket.error = errno.ENETUNREACH  # type: ignore[attr-defined]
     assert online() is False and asked == ["192.0.2.1", "2001:db8::1"]
     Socket.error = 13  # type: ignore[attr-defined]  # not allowed to ask
     assert online() is True

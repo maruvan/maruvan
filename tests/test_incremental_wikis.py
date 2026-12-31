@@ -6,7 +6,6 @@ import gzip
 import json
 import random
 import shutil
-import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -14,6 +13,7 @@ from typing import Any
 import pytest
 
 from chain_fixture import captures, plain, warnings
+from databases import database
 from maruvan_core.chain import HELD, whole_entities
 from maruvan_core.checked import CHECKED, read_checked
 from maruvan_core.compare import compare_captures
@@ -730,7 +730,7 @@ def test_an_incremental_capture_begun_by_an_earlier_version(
     engine.mode = None
     interrupt(engine, monkeypatch)
     [partial] = engine.project_dir.glob("captures/*.partial")
-    with sqlite3.connect(partial / ".tmp/wiki.sqlite") as db:
+    with database(partial / ".tmp/wiki.sqlite") as db:
         db.execute("DROP TABLE same")
     assert engine.run().exit_code == 0
     assert saved(engine) == EVERYTHING and engine.manifest["mode"] == "full"
@@ -751,6 +751,8 @@ def test_a_damaged_earlier_capture_is_named_and_not_needed(engine: Any) -> None:
 def test_pages_without_their_revisions_are_saved_again(engine: Any) -> None:
     """The texts of the old versions are only there."""
     engine.run()
-    (engine.capture_dir / "data/wiki/revisions.jsonl.gz").unlink()
+    revisions = engine.capture_dir / "data/wiki/revisions.jsonl.gz"
+    revisions.chmod(0o644)  # Windows does not delete a read-only file
+    revisions.unlink()
     engine.run()
     assert saved(engine) == set(PAGES) and set(same(engine)) == set(FILES)

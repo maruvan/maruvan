@@ -298,6 +298,7 @@ def test_a_damaged_capture_keeps_its_entities(old: Path, storage: Path) -> None:
     warc.write_bytes(b"")
     (item,) = document(storage, "normalize", "site", code=1)["captures"]
     assert item["status"] == "failed" and "no saved record of http" in item["message"]
+    (old / "data/web/pages/pages.jsonl").chmod(0o644)  # Windows keeps a read-only file
     (old / "data/web/pages/pages.jsonl").unlink()
     (item,) = document(storage, "normalize", "site", code=1)["captures"]
     assert item["status"] == "failed" and "cannot read data/web/pages" in item["message"]
@@ -356,7 +357,7 @@ def test_files_of_a_killed_process_are_removed(old: Path, storage: Path) -> None
     for folder in (left, running):
         folder.mkdir(parents=True)
     document(storage, "normalize", "site")
-    assert running.is_dir() and left.is_dir() == (os.name == "nt")
+    assert running.is_dir() and not left.exists()
 
 
 # --- plugins ------------------------------------------------------------------------------

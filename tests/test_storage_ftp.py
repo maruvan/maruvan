@@ -5,6 +5,7 @@ from __future__ import annotations
 import ftplib
 import gzip
 import json
+import re
 import socket
 from collections.abc import Iterator
 from pathlib import Path
@@ -467,7 +468,8 @@ def test_refused_connection_is_unavailable(tmp_path: Path, refused_port: int) ->
     storage = tmp_path / "storage"
     result = run(project, storage)
     assert result.exit_code == 8
-    assert result.message and "Connection refused" in result.message
+    # Windows: "the target machine actively refused it"
+    assert result.message and re.search("Connection ?refused", result.message)
     captures = Storage(storage).project_dir("default", "mirror") / "captures"
     assert not captures.exists() or not any(captures.iterdir())
     assert run(project, storage, dry_run=True).exit_code == 8

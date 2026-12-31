@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import gzip
 import json
-import sqlite3
 import threading
 from collections import Counter
 from collections.abc import Iterator
@@ -15,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from databases import database
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.wacz import saved_address
 from maruvan_strategies import web_site_http
@@ -268,7 +268,7 @@ def test_fr_crw_20_interrupted_capture_of_an_earlier_version(
         with pytest.raises(Stop):
             run(path, tmp_path)
     [partial] = (tmp_path / "storage").glob("collections/*/projects/*/captures/*.partial")
-    with sqlite3.connect(partial / ".tmp/frontier.sqlite") as db:
+    with database(partial / ".tmp/frontier.sqlite") as db:
         lost = {row[0] for row in db.execute("SELECT url FROM offsite")}
     assert lost == {f"{there}/listed", f"{there}/linked"}
 

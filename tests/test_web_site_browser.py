@@ -442,7 +442,8 @@ def test_the_index_and_the_log_have_every_record(saved: Saved) -> None:
     assert Counter(row["url"].partition("#")[0] for row in log) == answers
     # a record has the time when its answer came: a page before what it loaded
     dates = {saved.path(r["uri"]): r["date"] for r in saved.records if r["type"] == "response"}
-    assert dates["/"] < dates["/static/app.js"] < dates["/api/page?path=%2F"]
+    # (the clock of Windows makes steps of 16 ms)
+    assert dates["/"] <= dates["/static/app.js"] <= dates["/api/page?path=%2F"]
     # no body of a visit is left behind
     assert not (saved.dir / TMP_DIR).exists()
 
