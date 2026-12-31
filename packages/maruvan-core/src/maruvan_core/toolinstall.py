@@ -219,7 +219,8 @@ def _uv(command: str, args: list[str]) -> None:
         done = subprocess.run(
             [command, *args],
             capture_output=True,
-            text=True,
+            encoding="utf-8",  # not that of the system: a path may have any letters
+            errors="replace",
             timeout=TIMEOUT,
             env=environment,
             check=False,

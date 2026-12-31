@@ -11,7 +11,7 @@ them here.
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-31
+## [0.6.0] - 2027-01-01
 
 Websites that JavaScript builds are saved whole, in a browser, and one section of a site can be a project. An
 interrupted capture keeps what it has when the source refuses a request, the connection breaks or the disk gets
@@ -53,6 +53,20 @@ give fewer pages than before, see "Fixed".
   - `wiki.*`: the pages that were found stay when the wiki begins to refuse everything. The next run also asks
     again for the pages that the wiki refused in that run.
   - `file.http`: the received part stays when the server refuses the rest of the file.
+- **On Windows a project can be run again after its run was killed** (FR-PRJ-14, FR-JOB-06). After a crash, a power
+  cut or a restart of the computer every run of the project, also a scheduled one, stopped with `is already
+  running` until `.lock` was deleted by hand. Maruvan asks Windows now whether that process still runs, as on
+  Linux and macOS, and goes on with the interrupted capture. The same holds for a killed `maruvan storage move`.
+- **A project imported from a package that was made on Windows runs without `--force`** (FR-IMP-06, FR-PRJ-03). The
+  next `maruvan run` with the user's own project file stopped with `was changed since the last run`, although nobody
+  had edited the project: only the line endings differed. On Windows the stored project also got empty lines between
+  its lines.
+- **On Windows `file_sha256` of a manifest is the checksum of `project.yaml` in the package** (FR-PRJ-08). The two
+  differed, because the file got other line endings than the text that was measured. `maruvan verify` and the checksums
+  of BagIt were right. The archive that `maruvan view` and `maruvan serve` give to the player had the same fault in its
+  description; an exported WACZ did not.
+- **On Windows a capture of `wiki.*` that cannot create its archive leaves no `.partial` folder**, and the reason why
+  `maruvan tools install` failed is shown also when it has letters outside the code page of the system.
 - **A lost connection no longer deletes an unfinished capture of `telegram.channel.mtproto`** (FR-JOB-07). The
   capture is kept, and the same command continues it (exit code 1, or 8 when Telegram cannot be reached); a
   scheduled run is tried again by itself. A file or a comment thread is no longer given up because of the

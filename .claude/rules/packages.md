@@ -26,6 +26,13 @@ except in a partial capture without `names_checked` in its `maruvan-resume.json`
 version began; `settle_names` renames what an external tool wrote. Tests in
 `tests/test_safe_names.py`.
 
+## Line ends on Windows
+
+`write_text` writes `\r\n` there, which the formats allow. A text whose checksum is kept somewhere is
+written with `write_bytes` (`project.yaml`, `datapackage.json` for the player), or the checksum is
+taken from the file. A text that was read as bytes has the line ends of the computer that made the
+package: `Storage.register` makes them `\n` before it compares.
+
 ## Files that a run registered
 
 What `PackageWriter.register` says about a file is kept in `.tmp/registered.jsonl` for a resumed

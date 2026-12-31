@@ -2,3 +2,6 @@
 packages/maruvan-cli/src/maruvan_cli/serve/ui/** linguist-generated=true -diff
 ui/src/api/schema.ts linguist-generated=true
 ui/package-lock.json linguist-generated=true
+# Unmodified files of ReplayWeb.page with their checksums (ADR-0038): git for Windows would
+# change the ends of their lines.
+packages/maruvan-replay/src/maruvan_replay/** -text
