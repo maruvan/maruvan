@@ -65,8 +65,8 @@ give fewer pages than before, see "Fixed".
   differed, because the file got other line endings than the text that was measured. `maruvan verify` and the checksums
   of BagIt were right. The archive that `maruvan view` and `maruvan serve` give to the player had the same fault in its
   description; an exported WACZ did not.
-- **On Windows a capture of `wiki.*` that cannot create its archive leaves no `.partial` folder**, and the reason why
-  `maruvan tools install` failed is shown also when it has letters outside the code page of the system.
+- **On Windows a capture of `web.site.*` or `wiki.*` that cannot create its archive leaves no `.partial` folder**, and
+  the reason why `maruvan tools install` failed is shown also when it has letters outside the code page of the system.
 - **A lost connection no longer deletes an unfinished capture of `telegram.channel.mtproto`** (FR-JOB-07). The
   capture is kept, and the same command continues it (exit code 1, or 8 when Telegram cannot be reached); a
   scheduled run is tried again by itself. A file or a comment thread is no longer given up because of the

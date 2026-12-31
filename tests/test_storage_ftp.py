@@ -469,7 +469,7 @@ def test_refused_connection_is_unavailable(tmp_path: Path, refused_port: int) ->
     result = run(project, storage)
     assert result.exit_code == 8
     # Windows: "the target machine actively refused it"
-    assert result.message and re.search("Connection ?refused", result.message)
+    assert result.message and re.search("(?i)connection ?refused", result.message)
     captures = Storage(storage).project_dir("default", "mirror") / "captures"
     assert not captures.exists() or not any(captures.iterdir())
     assert run(project, storage, dry_run=True).exit_code == 8
