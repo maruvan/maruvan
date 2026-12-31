@@ -308,10 +308,11 @@ decision records — is written in Russian and listed on the
 | **0.3** | An interface in the browser on your own computer: from a link to a saved capture you can open |
 | **0.4** | Viewers for feeds, files and posts; search in the text of pages and PDF |
 | **0.5** | Schedules, incremental captures, comparison of captures |
-| **0.6** | New sources: browser crawling, video, RSS, WARC and Telegram Desktop imports |
-| **0.7** | Desktop app with an installer, Docker image |
-| **0.8** | Optional LLM features with your own key |
-| **0.9** | Social networks and more clouds |
+| **0.6** | Websites that JavaScript builds, crawled in a browser; captures that keep what is saved when something fails |
+| **0.7** | New sources: video, RSS, WARC and Telegram Desktop imports, WordPress with a web copy |
+| **0.8** | Desktop app with an installer, Docker image |
+| **0.9** | Optional LLM features with your own key |
+| **0.10** | Social networks and more clouds |
 | **1.0** | Stable plugin API, multi-user server mode, signed WACZ and timestamps |
 
 Details: [roadmap](docs/roadmap.md).

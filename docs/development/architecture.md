@@ -35,7 +35,7 @@ references per kind of resource, examples) and its test requests (`evals/evals.y
 skill drives the CLI and reads strategies from `maruvan describe --json`;
 `tests/test_agent_skill.py` keeps it in step with the CLI.
 
-`ui/` has the sources of the pages of the interface (below). **Planned:** `desktop/` (0.7), see the
+`ui/` has the sources of the pages of the interface (below). **Planned:** `desktop/` (0.8), see the
 [roadmap](../roadmap.md).
 
 ## Modules of the core

@@ -611,7 +611,7 @@ quiet in time), `scroll_timeout`, `not_shown` (its script left it at once: the t
 - What appears only after typing, after a click that is not in `expand_selectors`, or in a closed
   shadow tree is not saved. An endless feed is scrolled for `scroll_timeout` seconds.
 - It does not solve a CAPTCHA or pass a bot check. It warns when a site shows one.
-- Integration with Browsertrix Crawler is **Planned (0.6)**.
+- Integration with Browsertrix Crawler is **Planned (0.7)**.
 
 ## Record pages in a browser: `web.page.browser`
 
