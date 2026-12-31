@@ -5,7 +5,6 @@ capture queues the URLs it skipped when ``max_query_variants`` has room for them
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar
@@ -13,6 +12,7 @@ from typing import Any, ClassVar
 import pytest
 from pydantic import BaseModel
 
+from databases import database
 from http_server import Handler, serve
 from maruvan_core.context import JobContext
 from maruvan_core.describe import describe
@@ -81,7 +81,7 @@ def trapped(capture: Path) -> list[int]:
 
 
 def skipped_in_queue(partial: Path) -> list[int]:
-    with sqlite3.connect(partial / ".tmp/frontier.sqlite") as db:
+    with database(partial / ".tmp/frontier.sqlite") as db:
         rows = db.execute(
             "SELECT url FROM urls WHERE state = 'skipped' AND reason = ?", (QUERY_TRAP,)
         ).fetchall()
@@ -143,7 +143,7 @@ def test_fr_job_17_resume_takes_a_higher_trap_limit(
     assert skipped_in_queue(partial) == [3, 4, 5, 6, 7]
     if earlier_version:
         # a resume of an earlier version gave a class to the URLs it had skipped
-        with sqlite3.connect(partial / ".tmp/frontier.sqlite") as db:
+        with database(partial / ".tmp/frontier.sqlite") as db:
             db.execute("UPDATE urls SET cls = 'page' WHERE state = 'skipped'")
 
     project(tmp_path, base_url, ONE + "    max_query_variants: 6\n")

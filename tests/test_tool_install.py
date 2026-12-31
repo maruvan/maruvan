@@ -29,30 +29,35 @@ with open(os.environ["FAKE_UV_LOG"], "a", encoding="utf-8") as log:
 if os.environ.get("FAKE_UV_FAIL"):
     print("error: No solution found when resolving dependencies", file=sys.stderr)
     sys.exit(1)
+windows = sys.platform == "win32"
 python = f"python{sys.version_info.major}.{sys.version_info.minor}"
+packages_folder = "Lib/site-packages" if windows else f"lib/{python}/site-packages"
 if args[0] == "venv":
     env = Path(args[-1])
-    (env / "bin").mkdir(parents=True)
-    (env / "lib" / python / "site-packages").mkdir(parents=True)
+    (env / ("Scripts" if windows else "bin")).mkdir(parents=True)
+    (env / packages_folder).mkdir(parents=True)
     (env / "pyvenv.cfg").write_text("home = /usr\n")
     sys.exit(0)
 if args[:2] == ["pip", "install"]:
     env = Path(args[args.index("--python") + 1])
     packages = args[args.index("--python") + 2 :]
     for extra in packages[1:]:
-        info = env / "lib" / python / "site-packages" / f"{extra}-4.0.dist-info"
+        info = env / packages_folder / f"{extra}-4.0.dist-info"
         info.mkdir(parents=True)
         (info / "METADATA").write_text(f"Name: {extra}\nVersion: 4.0\n")
     name, _, version = packages[0].partition("==")
     if os.environ.get("FAKE_UV_VERSION"):
         version = os.environ["FAKE_UV_VERSION"]
-    info = env / "lib" / python / "site-packages" / f"{name}-{version}.dist-info"
+    info = env / packages_folder / f"{name}-{version}.dist-info"
     info.mkdir(parents=True)
     (info / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n")
-    script = env / "bin" / name
-    script.write_text(f"#!{sys.executable}\nprint('{name} {version}')\n")
-    script.chmod(0o755)
-    (env / "lib" / python / "site-packages" / "payload.bin").write_bytes(b"x" * 50_000)
+    if windows:
+        (env / "Scripts" / f"{name}.cmd").write_text(f"@echo {name} {version}\n")
+    else:
+        script = env / "bin" / name
+        script.write_text(f"#!{sys.executable}\nprint('{name} {version}')\n")
+        script.chmod(0o755)
+    (env / packages_folder / "payload.bin").write_bytes(b"x" * 50_000)
     sys.exit(0)
 print(f"unexpected arguments {args}", file=sys.stderr)
 sys.exit(2)
@@ -67,6 +72,10 @@ def fake_uv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     script.parent.mkdir()
     script.write_text(f"#!{sys.executable}\n{FAKE_UV}", encoding="utf-8")
     script.chmod(0o755)
+    if sys.platform == "win32":
+        command = script.with_name("uv.cmd")
+        command.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+        script = command
     log = tmp_path / "uv.log"
     log.touch()
     monkeypatch.setenv(UV_ENV, str(script))
@@ -104,7 +113,8 @@ def test_fr_tool_09_a_python_tool_gets_its_own_uv_environment(
     assert result.exit_code == 0, result.output
     [installed] = json.loads(result.stdout)["installed"]
     env = tmp_path / "tools" / "wparc" / "1.0.10"
-    assert installed["executable"] == str(env / "bin" / "wparc")
+    executable = env / ("Scripts/wparc.cmd" if sys.platform == "win32" else "bin/wparc")
+    assert Path(installed["executable"].lower()) == Path(str(executable).lower())
     assert installed["bytes"] > 50_000
     record = json.loads((env / MARKER).read_text(encoding="utf-8"))
     assert record["installer"] == "uv" and record["version"] == "1.0.10"
@@ -141,7 +151,7 @@ def test_fr_tool_03_a_dependency_that_the_tool_does_not_declare(
 
     # an environment of an earlier Maruvan has the right version but no tqdm: made again
     env = tmp_path / "tools" / "ydiskarc" / "1.1.0"
-    [tqdm] = env.glob("lib/python*/site-packages/tqdm-*.dist-info")
+    [tqdm] = env.glob("**/site-packages/tqdm-*.dist-info")
     shutil.rmtree(tqdm)
     repaired = cli("tools", "install", "ydiskarc", "--yes", "--json")
     assert repaired.exit_code == 0, repaired.output

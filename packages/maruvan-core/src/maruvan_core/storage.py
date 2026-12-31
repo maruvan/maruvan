@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -19,6 +20,7 @@ from .errors import ConflictError, StorageUnavailable
 from .ids import new_id
 from .package import PackageWriter
 from .settings import storage_setting
+from .system import windows_process_runs
 
 DEFAULT_COLLECTION = "default"
 _KIND_LINE = re.compile(r"^kind:[ \t]*[\"']?project[\"']?[ \t]*(#.*)?$", re.MULTILINE)
@@ -77,6 +79,9 @@ class Storage:
         ``source`` is where the text was read. The stored copy itself brings nothing new: it is
         left alone, with what is known of the user's own file. An edit that the interface made
         would be lost otherwise when that file runs after a run from the storage."""
+        # the package of an import holds the lines of Windows when it was made there. The stored
+        # copy is read with "\n": another ending would look like an edit of the user
+        text = text.replace("\r\n", "\n")
         collection = str(data.get("collection") or DEFAULT_COLLECTION)
         name = str(data["name"])
         directory = self.project_dir(collection, name)
@@ -241,9 +246,9 @@ def write_text(path: Path, text: str) -> None:
 
 
 def pid_alive(pid: int) -> bool:
-    if os.name == "nt":
-        # os.kill(pid, 0) sends CTRL_C_EVENT on Windows; treat the lock as held instead.
-        return True
+    """Whether a process with this number runs. Another one may have got the number since."""
+    if sys.platform == "win32":
+        return windows_process_runs(pid)  # os.kill(pid, 0) sends CTRL_C_EVENT there
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

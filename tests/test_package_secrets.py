@@ -74,7 +74,8 @@ def test_literal_token_in_the_project_file(tmp_path: Path, base_url: str) -> Non
     copy = (capture / "project.yaml").read_text(encoding="utf-8")
     assert f"url: {shown}\n" in copy and f"Copy of {shown}" in copy
     # FR-PRJ-08: the hash describes the copy in the package
-    assert manifest["project"]["file_sha256"] == hashlib.sha256(copy.encode()).hexdigest()
+    saved = (capture / "project.yaml").read_bytes()
+    assert manifest["project"]["file_sha256"] == hashlib.sha256(saved).hexdigest()
     assert f"Source: {shown}" in (capture / "README.txt").read_text(encoding="utf-8")
     # the project in the storage keeps the link: the next run needs the token
     stored = next((tmp_path / "storage").rglob("projects/report/project.yaml"))

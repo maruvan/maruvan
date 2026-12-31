@@ -229,7 +229,6 @@ def test_fr_job_13_an_expired_lease_is_an_interrupted_job(
     assert job["lease_owner"] is None and "lease expired" in job["message"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not say who is gone")
 def test_fr_job_13_a_killed_process_loses_its_job(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -394,7 +393,8 @@ def test_fr_job_05_maruvan_jobs_cancel_stops_a_run(
 
 def test_maruvan_jobs_list_and_show(tmp_path: Path, base_url: str) -> None:
     storage = tmp_path / "storage"
-    assert cli("jobs", "list", "--storage", str(storage)).output.strip() == "no jobs yet"
+    # not `output`: a server of an earlier test may still write its error to stderr
+    assert cli("jobs", "list", "--storage", str(storage)).stdout.strip() == "no jobs yet"
     for name in ("first", "second"):
         path = write_project(tmp_path, f"{base_url}/file.bin", name=name)
         assert cli("run", str(path), "--storage", str(storage)).exit_code == 0

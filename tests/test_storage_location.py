@@ -50,6 +50,7 @@ from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.settings import set_storage_setting, settings_path, storage_setting
 from maruvan_core.storage import Storage, default_storage_root
 from maruvan_core.verify import verify_capture
+from windows import unplugs
 
 needs_permissions = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
 
@@ -359,6 +360,7 @@ class Stubborn:
         return RunOutput()
 
 
+@unplugs
 def test_fr_sto_14_a_run_stops_when_its_disk_goes_away(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -396,6 +398,7 @@ def test_fr_sto_14_a_run_stops_when_its_disk_goes_away(
     assert Stubborn.resumed == [False, True]
 
 
+@unplugs
 def test_fr_sto_14_a_crawl_goes_on_after_the_disk_is_back(
     tmp_path: Path, base_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -427,6 +430,7 @@ def test_fr_sto_14_a_crawl_goes_on_after_the_disk_is_back(
     assert done.capture_dir is not None and verify_capture(done.capture_dir).valid
 
 
+@unplugs
 def test_fr_sto_14_the_worker_waits_for_the_disk(tmp_path: Path, base_url: str) -> None:
     root, away = tmp_path / "disk", tmp_path / "unplugged"
     project = write_project(
@@ -687,11 +691,10 @@ def test_fr_sto_14_nothing_works_in_a_storage_that_moves(tmp_path: Path, base_ur
     for args in (["run", str(project)], ["captures", "list", "report"], ["jobs", "list"]):
         refused = document(*args, "--storage", str(root), code=ExitCode.CONFLICT)
         assert "is being moved to /new" in refused["message"]
-    if sys.platform != "win32":  # the state of a process is not known there
-        ended = subprocess.Popen([sys.executable, "-c", ""])
-        ended.wait()
-        (root / MOVING).write_text(json.dumps({**record, "pid": ended.pid}), encoding="utf-8")
-        assert document("run", str(project), "--storage", str(root))["exit_code"] == 0
+    ended = subprocess.Popen([sys.executable, "-c", ""])
+    ended.wait()
+    (root / MOVING).write_text(json.dumps({**record, "pid": ended.pid}), encoding="utf-8")
+    assert document("run", str(project), "--storage", str(root))["exit_code"] == 0
 
 
 def test_fr_sto_14_where_a_storage_cannot_move(
@@ -728,7 +731,7 @@ def test_fr_sto_14_move_asks_in_a_terminal(
     assert str(old) in no.stderr and "the folder is renamed" in no.stderr
     yes = cli("storage", "move", str(new), stdin="y\n")
     assert yes.exit_code == 0 and f"storage: {new}" in yes.stdout
-    shutil.rmtree(new)
+    delete_tree(new)
 
 
 # --- a disk without file attributes, such as ExFAT, on macOS -------------------------------

@@ -40,6 +40,19 @@ uv run pytest -k resume
 The full set of checks that CI runs, including lint and types, is in the
 [contributor guide](README.md#checks).
 
+### On Windows
+
+Run the tests there with `uv run pytest`, or file by file. Turn on long paths first
+(`LongPathsEnabled`), and set `TZ=UTC` for `tests/test_feed.py`, or two of its tests are skipped.
+
+- The fakes of external tools are scripts, which Windows does not start: the tests of Yandex Disk,
+  WordPress and PST files are skipped.
+- A test closes every file and database that it opens: Windows does not rename or delete a file that is
+  open. `database()` in `tests/databases.py` closes a SQLite file, `with sqlite3.connect()` does not.
+- A file of a finished capture is read-only, and Windows does not delete it before `chmod`.
+- Compare paths as `Path`, not as text with `/`. `tests/windows.py` has the rest: links, the clock, and
+  the mark for tests that take the disk away.
+
 ## Layout
 
 | Path | Contents |

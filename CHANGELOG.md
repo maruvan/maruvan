@@ -11,12 +11,16 @@ them here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+Websites that JavaScript builds are saved whole, in a browser, and one section of a site can be a project. An
+interrupted capture keeps what it has when the source refuses a request, the connection breaks or the disk gets
+full, and the same command goes on with it. **When a script creates projects of websites, read "Changed" before
+you update**: it must name the strategy now. A site that closes addresses with wildcards in `robots.txt` may
+give fewer pages than before, see "Fixed".
+
 ### Added
 
-- **One section of a site** (FR-CRW-22): `maruvan project new URL --scope section` drafts a project that
-  saves the page at the address and the pages under it, such as `https://example.org/news/` or one project on a
-  code hosting site, and nothing beside them. It works in a list (`--from-file`) and in the tool
-  `create_project` of the MCP server too.
 - **Websites that JavaScript builds are saved whole** (`web.site.browser`, ADR-0005, ADR-0056): the crawl of
   `web.site.http` in an installed Chrome or Edge. Every page is opened in a tab, runs its scripts and is
   scrolled, and the links that it shows then are followed, also addresses such as `/#/about`. Documents and
@@ -26,6 +30,10 @@ them here.
 - **Detection knows a site built by JavaScript** (FR-DET-13): when the page has almost no text and only a script
   can fill it, the candidate has `rendering: javascript` in `attributes`, `evidence` says why, and
   `web.site.browser` is recommended. `web.site.http` warns that such pages would be saved empty.
+- **One section of a site** (FR-CRW-22): `maruvan project new URL --scope section` drafts a project that
+  saves the page at the address and the pages under it, such as `https://example.org/news/` or one project on a
+  code hosting site, and nothing beside them. It works in a list (`--from-file`) and in the tool
+  `create_project` of the MCP server too.
 
 ### Changed
 
@@ -40,16 +48,58 @@ them here.
 
 ### Fixed
 
-- **A crawl of one part of a site takes its pages from all sitemaps** (`web.site.http`, FR-CRW-21). Every
-  address of the sitemaps counted for `max_pages`, also those that `scope`, `include` and `exclude` leave
-  out. When a large site named more than `max_pages` other pages first, the pages of the section that only
-  a later sitemap names were missing from a capture that looked complete. Only the pages that the
-  project keeps count now, in the capture and in the dry run. Make a new capture of such
-  a project; an interrupted capture reads the sitemaps again when it is resumed.
-- A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
-  many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
-- **A capture that cannot write its files fails** (NFR-REL-01). `web.site.http` and `web.site.browser` took
-  a WARC file that could not be written for a page that they cannot read. They went on, and the capture was
+- **A source that answers HTTP 4xx in the middle no longer deletes what is saved** (FR-JOB-06, FR-JOB-07). The
+  same command goes on with the interrupted capture:
+  - `wiki.*`: the pages that were found stay when the wiki begins to refuse everything. The next run also asks
+    again for the pages that the wiki refused in that run.
+  - `file.http`: the received part stays when the server refuses the rest of the file.
+- **On Windows a project can be run again after its run was killed** (FR-PRJ-14, FR-JOB-06). After a crash, a power
+  cut or a restart of the computer every run of the project, also a scheduled one, stopped with `is already
+  running` until `.lock` was deleted by hand. Maruvan asks Windows now whether that process still runs, as on
+  Linux and macOS, and goes on with the interrupted capture. The same holds for a killed `maruvan storage move`.
+- **A project imported from a package that was made on Windows runs without `--force`** (FR-IMP-06, FR-PRJ-03). The
+  next `maruvan run` with the user's own project file stopped with `was changed since the last run`, although nobody
+  had edited the project: only the line endings differed. On Windows the stored project also got empty lines between
+  its lines.
+- **On Windows `file_sha256` of a manifest is the checksum of `project.yaml` in the package** (FR-PRJ-08). The two
+  differed, because the file got other line endings than the text that was measured. `maruvan verify` and the checksums
+  of BagIt were right. The archive that `maruvan view` and `maruvan serve` give to the player had the same fault in its
+  description; an exported WACZ did not.
+- **On Windows a capture of `web.site.*` or `wiki.*` that cannot create its archive leaves no `.partial` folder**, and
+  the reason why `maruvan tools install` failed is shown also when it has letters outside the code page of the system.
+- **A lost connection no longer deletes an unfinished capture of `telegram.channel.mtproto`** (FR-JOB-07). The
+  capture is kept, and the same command continues it (exit code 1, or 8 when Telegram cannot be reached); a
+  scheduled run is tried again by itself. A file or a comment thread is no longer given up because of the
+  connection, and a run no longer hangs when a request comes while the connection is being restored. The capture is
+  also kept when Telegram has an error of its own (5xx), and when the login or the access to the chat ends in
+  the middle (exit code 4): log in again and run the same command.
+- **An unfinished capture of `telegram.channel.mtproto` stays when Telegram refuses a request or the chat is gone**
+  (FR-JOB-07). An error 4xx in the middle of a run (exit code 1), or a chat that was deleted or renamed
+  before the capture was resumed (exit code 8), deleted all that was saved, which may have been the only copy.
+  A resumed capture also stops when its address leads to another chat now: the messages of both came into
+  one capture before.
+- **An interrupted capture stays when it cannot be resumed** (FR-JOB-06), for example because the source is gone
+  (HTTP 404), or because its browser or its login is missing (exit code 4). It may be the only copy, and one more
+  run deleted it. `--fresh` starts a new capture.
+- **An interrupted capture no longer goes on under another address** (FR-JOB-06). When the address in the project
+  was changed before the capture was resumed, it ended as a complete capture of the new address with the
+  content of the old one, for every strategy that can be resumed. Now the interrupted capture is kept as
+  `.abandoned`, a warning names both addresses, and a new capture starts. Another way to write the same address,
+  or another password, changes nothing. A capture that an earlier version began does not say what its address
+  was and is resumed as before: use `--fresh` if you changed the address since. `telegram.channel.mtproto` knows
+  a chat by its number, so the capture of a chat with a new name still goes on under its new address. Another
+  strategy that checks its source itself can say so with `checks_source`.
+- **An interrupted capture no longer goes on with another login** (FR-JOB-06). When `credentials` of the project were
+  changed before the capture was resumed, one capture got what two accounts see and named only the second. Without
+  any credentials it even lost the warning about personal data before an export. Now the run stops with exit code 6,
+  before it asks the source for anything, and the interrupted capture stays as it is: put the old credentials back into the
+  project to continue it, or use `--fresh` to start a new one. A login that ended is no change: log in again under the same
+  label and run the same command. A capture that an earlier version began does not say what its credentials were
+  and is resumed as before.
+- `continue_partial` of `web.site.http` no longer takes the saved pages of a capture that was made with other
+  credentials (FR-JOB-08): a new capture starts, and the log says why.
+- **A capture that cannot write its files fails** (NFR-REL-01). `web.site.http` took
+  a WARC file that could not be written for a page that it cannot read. It went on, and the capture was
   `complete` with exit code 0: empty on Windows when the path of the file had more than 259
   characters, and without a part of the pages when a disk got full. `storage.ftp` blamed the network, and the
   other strategies stopped with `unexpected error`. Now every strategy that writes WARC stops with exit code 1 and
@@ -65,10 +115,40 @@ them here.
   partial capture is kept, and the same command continues it without losing a file. `file.http` goes on
   from the bytes that came. A `partial` capture of `storage.ftp` whose `logs/skipped.tsv` says `network` may
   come from a full disk: make a new one.
-- An interrupted capture of `file.http` that had saved its file already could have it twice after the resume,
-  as `report.pdf` and `report-1.pdf`. Now it has one (FR-JOB-06).
 - On Windows the message about a path that is too long says how long it is and what helps: a storage with a
   shorter path, or [long paths turned on](docs/reference/storage-and-environment.md#long-paths-on-windows).
+- An interrupted capture of `file.http` that had saved its file already could have it twice after the resume,
+  as `report.pdf` and `report-1.pdf`. Now it has one (FR-JOB-06).
+- **The sitemaps of a site that has moved to another host are taken** (`web.site.http`, FR-CRW-21). When
+  the start URL redirects to another host, the sitemaps were read before the crawl knew the new host. The
+  pages that only they name were left out as `out_of_scope`, and the capture looked complete. Now the
+  redirects of the first start URL come first. The crawl then reads the sitemaps of that URL and of the
+  address where its redirects end, with the `robots.txt` there; before, the second ones were read only
+  when the old host led to them. That also counts for a redirect from `http` to `https`. When another
+  start URL leads to a new host later, the sitemaps are read once more. A dry run follows the first start
+  URL too, so `estimate.pages` and the hosts of the plan are those of the capture. Make a new capture of
+  such a site; an interrupted one reads the sitemaps again when it is resumed.
+- **A crawl of one part of a site takes its pages from all sitemaps** (`web.site.http`, FR-CRW-21). Every
+  address of the sitemaps counted for `max_pages`, also those that `scope`, `include` and `exclude` leave
+  out. When a large site named more than `max_pages` other pages first, the pages of the section that only
+  a later sitemap names were missing from a capture that looked complete. Only the pages that the
+  project keeps count now, in the capture and in the dry run. Make a new capture of such
+  a project; an interrupted capture reads the sitemaps again when it is resumed.
+- A warning says when `max_pages`, `max_bytes` or `max_duration` ended the reading of the sitemaps, and how
+  many were not read to the end; a dry run warns about `max_pages` too (`web.site.http`, FR-CRW-21).
+- The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,
+  `exclude`). Before, one section of a site was estimated as all of it.
+- When the start URL redirects from `example.org` to `www.example.org` or back, the pages of the sitemap
+  are asked for at the address it names, without a redirect for each (`web.site.http`, FR-CRW-20).
+- **Links to the host of a later start URL are followed** (`web.site.http`, FR-CRW-01). In a project with
+  several start URLs a page of the first one may link to a host that only the redirect of another one
+  brings into the scope. Such a link was found before the redirect and left out as `out_of_scope`; when no
+  other page had it, the page was missing, and the capture looked complete. Now these links are queued
+  after the other pages, under all rules of the project. So are the pages at that host that only scripts
+  name, the files there that `external_requisites: false` left out, and the links of pages there that were
+  read before the redirect, as the target of another redirect, in a frame or with `external_links: depth1`.
+  `web.site.browser` does the same. Make a new capture of such a site; an interrupted one takes the links
+  back when it is resumed.
 - **A page such as `/#/about` is saved as itself** (FR-DET-01, ADR-0056). `maruvan project new
   'https://example.org/#/about' --scope page` saved the home page without a word, because the part of the
   address after the `#` was dropped, in `web.page.browser` too. Now such a link is found as a page of the site,
@@ -76,10 +156,6 @@ them here.
   `https://example.org/`, and an anchor such as `#team` is still dropped. Only a browser can open such a page:
   `web.site.http` says so in its assessment, and a project that uses it for one gets a warning. A secret in such
   an address, as in `#/reset?token=…`, is masked (FR-REC-02).
-- A crawl over HTTP kept its speed only until the first slow page: requests that found the queue empty for
-  a second did not come back, and the rest was downloaded with fewer at a time than `concurrency` allows.
-- An interrupted capture is kept when the run that continues it cannot start, for example because its
-  browser or its login is missing (exit code 4). It was deleted.
 - **Rules with wildcards in `robots.txt` are followed** (FR-NET-06, ADR-0006). `web.site.http`,
   `web.page.browser` and `telegram.channel.preview` took `*` and `$` for letters of a path, so
   `Disallow: /*/tree/` closed nothing. Now the rules are read as RFC 9309 says: the longest rule that
@@ -92,71 +168,41 @@ them here.
   `t.me/<name>` without asking; when only that page is closed, it is left out, and the title and the
   description come from the feed. A resumed capture reads `robots.txt` again, and one whose feed is closed by
   then ends as partial with the messages it has.
-- A capture of `telegram.channel.preview` that was interrupted after the last page of the feed does not read the
-  feed again when it is resumed (FR-JOB-06). It lost the counters of the channel, and all that it had when the
-  feed did not open any more.
 - A `Crawl-delay` with a fraction, such as `1.5`, is honored. It was ignored.
-- A page with a title of more than 300 characters gave a project file that did not pass its own check
-  (FR-PRJ-06). The title of a draft is now cut at a word.
+- **`wiki.*`: a list that the wiki keeps closed no longer ends every run** (FR-JOB-07), such as the pages of one
+  namespace or space, the files or the log of MediaWiki. The capture has the rest of the wiki and ends as `partial`
+  with exit code 3; `coverage.failed_lists` names the list and the reason.
+- `telegram.channel.mtproto` gave up a file when its reference had expired, which happens in long runs and with
+  large files. The message is asked for again now, as the documentation says, and the download goes on where it
+  stopped. Such files were reported as failed, and the capture was partial; a new full capture gets them.
+- `telegram.channel.mtproto` with `max_messages` lost media and comments when it was interrupted and new messages
+  came before it was resumed (FR-JOB-06). The messages that the capture has get what they miss now, also when
+  the history does not show them again. A file whose message was deleted in between is reported as failed, and
+  the capture is partial. Before, it was `complete` without the file.
+- `telegram.channel.mtproto` lost the photo of the chat without a word when it was interrupted while it downloaded it,
+  and a process that was killed at the very start could turn an incremental capture into a full one
+  (FR-JOB-06). A resumed capture gets both right, also one that an earlier version began.
 - `telegram.channel.preview` lost files without a word when it was interrupted while it downloaded the media of a
   page (FR-JOB-06): the resumed capture had the messages without them, was `complete`, and called the files
   `saved_elsewhere`. Now it downloads what is missing, and the fonts and images of a style too. An interrupted
   capture of an earlier version gets its media when it is resumed. A finished one stays as it is: a new full
   capture has the files.
-- The dry run of a website counts only the pages of its sitemaps that the project keeps (`scope`, `include`,
-  `exclude`). Before, one section of a site was estimated as all of it.
+- `telegram.channel.preview` with `max_messages` was `complete`, with exit code 0, when it reached the limit on the
+  last page and left messages out (FR-JOB-16). It is partial now, as with `telegram.channel.mtproto`.
+- A capture of `telegram.channel.preview` that was interrupted after the last page of the feed does not read the
+  feed again when it is resumed (FR-JOB-06). It lost the counters of the channel, and all that it had when the
+  feed did not open any more.
+- A crawl over HTTP kept its speed only until the first slow page: requests that found the queue empty for
+  a second did not come back, and the rest was downloaded with fewer at a time than `concurrency` allows.
 - The rules that find links have the number 4 (`web.site.http`, FR-CRW-14), as they should have had in 0.5.0. A
   crawl that a development version between 0.4.1 and 0.5.0 began and that was interrupted could miss links.
   An interrupted capture of 0.5.0 misses nothing, but when it is resumed, its saved pages are read once
   more. Nothing is downloaded again for that.
-- **The sitemaps of a site that has moved to another host are taken** (`web.site.http`, FR-CRW-21). When
-  the start URL redirects to another host, the sitemaps were read before the crawl knew the new host. The
-  pages that only they name were left out as `out_of_scope`, and the capture looked complete. Now the
-  redirects of the first start URL come first. The crawl then reads the sitemaps of that URL and of the
-  address where its redirects end, with the `robots.txt` there; before, the second ones were read only
-  when the old host led to them. That also counts for a redirect from `http` to `https`. When another
-  start URL leads to a new host later, the sitemaps are read once more. A dry run follows the first start
-  URL too, so `estimate.pages` and the hosts of the plan are those of the capture. Make a new capture of
-  such a site; an interrupted one reads the sitemaps again when it is resumed.
-- When the start URL redirects from `example.org` to `www.example.org` or back, the pages of the sitemap
-  are asked for at the address it names, without a redirect for each (`web.site.http`, FR-CRW-20).
-- **Links to the host of a later start URL are followed** (`web.site.http`, FR-CRW-01). In a project with
-  several start URLs a page of the first one may link to a host that only the redirect of another one
-  brings into the scope. Such a link was found before the redirect and left out as `out_of_scope`; when no
-  other page had it, the page was missing, and the capture looked complete. Now these links are queued
-  after the other pages, under all rules of the project. So are the pages at that host that only scripts
-  name, the files there that `external_requisites: false` left out, and the links of pages there that were
-  read before the redirect, as the target of another redirect, in a frame or with `external_links: depth1`.
-  `web.site.browser` does the same. Make a new capture of such a site; an interrupted one takes the links
-  back when it is resumed.
-- `telegram.channel.mtproto` with `max_messages` lost media and comments when it was interrupted and new messages
-  came before it was resumed (FR-JOB-06). The messages that the capture has get what they miss now, also when
-  the history does not show them again. A file whose message was deleted in between is reported as failed, and
-  the capture is partial. Before, it was `complete` without the file.
-- `telegram.channel.preview` with `max_messages` was `complete`, with exit code 0, when it reached the limit on the
-  last page and left messages out (FR-JOB-16). It is partial now, as with `telegram.channel.mtproto`.
-- **A lost connection no longer deletes an unfinished capture of `telegram.channel.mtproto`** (FR-JOB-07). The
-  capture is kept, and the same command continues it (exit code 1, or 8 when Telegram cannot be reached); a
-  scheduled run is tried again by itself. A file or a comment thread is no longer given up because of the
-  connection, and a run no longer hangs when a request comes while the connection is being restored. The capture is
-  also kept when Telegram has an error of its own (5xx), and when the login or the access to the chat ends in
-  the middle (exit code 4): log in again and run the same command.
-- **An unfinished capture of `telegram.channel.mtproto` stays when Telegram refuses a request or the chat is gone**
-  (FR-JOB-07). An error 4xx in the middle of a run (exit code 1), or a chat that was deleted or renamed
-  before the capture was resumed (exit code 8), deleted all that was saved, which may have been the only copy.
-  A resumed capture also stops when its address leads to another chat now: the messages of both came into
-  one capture before.
-- `telegram.channel.mtproto` lost the photo of the chat without a word when it was interrupted while it downloaded it,
-  and a process that was killed at the very start could turn an incremental capture into a full one
-  (FR-JOB-06). A resumed capture gets both right, also one that an earlier version began.
-- **An interrupted capture no longer goes on under another address** (FR-JOB-06). When the address in the project
-  was changed before the capture was resumed, it ended as a complete capture of the new address with the
-  content of the old one, for every strategy that can be resumed. Now the interrupted capture is kept as
-  `.abandoned`, a warning names both addresses, and a new capture starts. Another way to write the same address,
-  or another password, changes nothing. A capture that an earlier version began does not say what its address
-  was and is resumed as before: use `--fresh` if you changed the address since. `telegram.channel.mtproto` knows
-  a chat by its number, so the capture of a chat with a new name still goes on under its new address. Another
-  strategy that checks its source itself can say so with `checks_source`.
+- A page with a title of more than 300 characters gave a project file that did not pass its own check
+  (FR-PRJ-06). The title of a draft is now cut at a word.
+- `maruvan notifications list --json` and the page Monitoring could give a number of unread notifications that did
+  not fit the list beside it, such as 1 with an empty list, when a run ended at that moment (FR-SCH-04). The list
+  and the number are read at one moment now.
 
 ## [0.5.1] - 2026-12-29
 
@@ -1069,7 +1115,8 @@ against a simulated Telegram only; the check on a real account comes after the r
   [ADR-0001](docs/adr/0001-license.md) by `scripts/check_licenses.py`. See
   [releasing](docs/development/releasing.md).
 
-[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/maruvan/maruvan/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/maruvan/maruvan/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/maruvan/maruvan/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/maruvan/maruvan/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/maruvan/maruvan/compare/v0.4.0...v0.4.1

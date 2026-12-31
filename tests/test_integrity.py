@@ -298,6 +298,7 @@ def test_an_unreadable_file_is_damage(
 def test_a_capture_without_its_manifest_is_damaged_not_absent(
     captures: list[Path], storage: Storage, catalog: Catalog
 ) -> None:
+    (captures[0] / "maruvan.json").chmod(0o644)  # Windows does not delete a read-only file
     (captures[0] / "maruvan.json").unlink()
     assert due_captures(storage, catalog) == [captures[0]]  # nothing says it is fresh
     result = check_due(storage, catalog)
@@ -316,7 +317,7 @@ def test_the_notice_follows_the_capture(
     check_due(storage, catalog, days=0)
     assert cli(storage, "project", "rename", "one", "uno").exit_code == 0
     note = damage_note(catalog, storage.root)
-    assert note is not None and "projects/uno/" in note
+    assert note is not None and "projects/uno/" in note.replace("\\", "/")
     assert cli(storage, "reindex").exit_code == 0
     assert damage_note(catalog, storage.root) == note  # history survives a rebuild
 

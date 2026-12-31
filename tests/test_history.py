@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import random
 import shutil
-import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from databases import database
 from history_fixture import Past, file, folder, line, listing, page, span
 from maruvan_core.errors import UsageError
 from maruvan_core.history import (
@@ -545,7 +545,7 @@ def test_a_damaged_history_is_built_again(past: Past) -> None:
     assert path.is_file()
     path.write_bytes(b"not a database" * 100)
     assert dump(past) == whole
-    with sqlite3.connect(path) as db:  # of an older format
+    with database(path) as db:  # of an older format
         db.execute("PRAGMA user_version = 99")
     db.close()
     assert dump(past) == whole

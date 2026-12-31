@@ -6,6 +6,7 @@ import hashlib
 import json
 import shutil
 import stat
+import sys
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -243,11 +244,12 @@ def test_nfr_sec_05_an_unsafe_package_is_refused(tmp_path: Path, first: Computer
         assert message in document["packages"][0]["message"], name
     assert not list(tmp_path.rglob("evil.txt")) and nothing_left(second)
 
-    copied = tmp_path / "copied"
-    shutil.copytree(first.capture, copied)
-    (copied / "data" / "files" / "link").symlink_to("/etc/passwd")
-    code, document = import_(second, copied)
-    assert code == 5 and "is a link" in document["packages"][0]["message"]
+    if sys.platform != "win32":  # links need a privilege there
+        copied = tmp_path / "copied"
+        shutil.copytree(first.capture, copied)
+        (copied / "data" / "files" / "link").symlink_to("/etc/passwd")
+        code, document = import_(second, copied)
+        assert code == 5 and "is a link" in document["packages"][0]["message"]
 
     # ids and names become paths: they are checked even when every checksum is right
     manifest = json.loads((first.capture / "maruvan.json").read_text(encoding="utf-8"))
@@ -316,6 +318,24 @@ def test_fr_imp_06_conflicts(tmp_path: Path, first: Computer, base_url: str) -> 
     assert code == 6 and "already running" in document["packages"][0]["message"]
     assert not list(third.glob(f"{STAGING}*"))
     assert import_(third, later.capture_dir)[0] == 0
+
+
+def test_fr_imp_06_the_project_of_a_windows_computer_was_not_edited(
+    tmp_path: Path, first: Computer
+) -> None:
+    """Text files of a package made there end their lines with ``\\r\\n``."""
+    text = (first.capture / "project.yaml").read_text(encoding="utf-8")
+    lines = text.replace("\n", "\r\n").encode()
+    package = rebuilt(first.zip, tmp_path / "windows.zip", {"project.yaml": lines})
+    second = tmp_path / "second"
+    code, document = import_(second, package)
+    assert code == 0, document
+    stored = second / "collections/gov/projects/report/project.yaml"
+    assert stored.read_text(encoding="utf-8") == text
+    own = tmp_path / "own.yaml"
+    own.write_text(text.replace("Annual report", "Annual report of 2026"), encoding="utf-8")
+    capture(own, second)  # not "was changed since the last run"
+    assert "Annual report of 2026" in stored.read_text(encoding="utf-8")
 
 
 def test_fr_imp_06_masked_secrets_and_a_full_disk(

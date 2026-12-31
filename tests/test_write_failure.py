@@ -120,7 +120,9 @@ def test_nothing_is_asked_when_the_warc_file_cannot_be_made(
         result = run(project, events)
     assert (result.exit_code, result.error_class) == (ExitCode.ERROR, "error"), result.message
     message = result.message or ""
-    assert re.search(r"^cannot write .+\.warc\.gz: No such file or directory$", message), message
+    # Windows also says how long the path is, when it is long
+    reason = r"^cannot write .+\.warc\.gz: No such file or directory(\. The path has .+)?$"
+    assert re.search(reason, message), message
     assert disk.opened == 1 and not front.requests
     assert not captures(project)  # nothing was saved: there is nothing to continue
     [finished] = [event for event in events if event["event"] == "finished"]
@@ -373,7 +375,9 @@ def test_a_path_that_is_too_long_for_windows_is_named(monkeypatch: pytest.Monkey
     missing = FileNotFoundError(errno.ENOENT, "No such file or directory")
     full = OSError(errno.ENOSPC, "No space left on device")
     longest, longer = Path("/" + "a" * 258), Path("/" + "a" * 259)
-    assert why_not_written(longer, missing) == f"cannot write {longer}: No such file or directory"
+    if os.name != "nt":
+        named = f"cannot write {longer}: No such file or directory"
+        assert why_not_written(longer, missing) == named
     with monkeypatch.context() as windows:
         windows.setattr(writing_module.os, "name", "nt")
         told = [

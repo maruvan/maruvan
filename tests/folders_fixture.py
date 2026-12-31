@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -268,6 +269,8 @@ class Yandex(Source):
 
     @contextmanager
     def serve(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+        if sys.platform == "win32":
+            pytest.skip("the fake ydiskarc is a script")
         tools = self.storage.parent / "tools"
         install_ydiskarc(tools / "bin")
         monkeypatch.setenv("PATH", f"{tools / 'bin'}{os.pathsep}{path_without('ydiskarc')}")

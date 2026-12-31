@@ -30,7 +30,8 @@ maruvan run project.yaml
 > **Status: early development.** The `maruvan` command line tool works today with
 > 19 built-in strategies, and so does the agent skill. The MCP server and the Claude Code
 > plugin came with 0.2, the interface in the browser with 0.3, its viewers and the search in
-> documents with 0.4, schedules and what changed at the source with 0.5. See the
+> documents with 0.4, schedules and what changed at the source with 0.5, websites that JavaScript
+> builds with 0.6. See the
 > [roadmap](docs/roadmap.md). Formats and options may still change before 1.0.
 
 ![The Save screen: a link to a wiki is recognized as MediaWiki, and two ways to save it are offered with their pros, cons and estimates; the API is recommended](docs/images/interface-save.png)

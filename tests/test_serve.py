@@ -45,6 +45,7 @@ from maruvan_core.export import iter_entities
 from maruvan_core.languages import LANGUAGES
 from maruvan_core.settings import settings_path
 from test_view import _Site
+from windows import make_link, unplugs
 
 runner = CliRunner()
 needs_browser = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
@@ -322,7 +323,7 @@ def test_pages_of_the_interface(tmp_path: Path) -> None:
     (pages / "index.html").write_text("<title>pages</title>", encoding="utf-8")
     (pages / "assets" / "app.js").write_text("1;", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
-    (pages / "link.txt").symlink_to(tmp_path / "secret.txt")
+    make_link(pages / "link.txt", tmp_path / "secret.txt")
     with Interface(tmp_path / "storage", pages=pages, verify_every=0) as interface:
         for path in ("/", "/index.html", "/jobs", "/library/x"):  # screens of the interface
             response, body = send(interface, "GET", path)
@@ -861,6 +862,7 @@ def test_the_library_is_searched_and_paged(storage: Path) -> None:
         assert sorted(seen) == sorted(titles) and len(seen) == 3
 
 
+@unplugs
 def test_fr_sto_14_the_storage_goes_away_and_comes_back(
     interface: Interface, storage: Path, base_url: str
 ) -> None:

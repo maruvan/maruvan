@@ -340,7 +340,7 @@ def test_a_failure_that_the_user_sees_or_that_passes_is_not_told(archive: Archiv
         sync_project(archive.catalog, archive.root, one)
 
     def take(name: str) -> dict[str, Any]:
-        job = archive.take(only=lambda options: f"/{name}/" in options["target"])
+        job = archive.take(only=lambda options: name in Path(options["target"]).parts)
         assert job is not None
         return job
 

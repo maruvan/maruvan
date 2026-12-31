@@ -400,7 +400,8 @@ def _describe(
     result = {}
     for name, text in described(datapackage, sums, removed).items():
         result[name] = workdir / name
-        result[name].write_text(text, encoding="utf-8")
+        # as bytes: the digest is that of this text, and Windows would write other line ends
+        result[name].write_bytes(text.encode("utf-8"))
     return result
 
 

@@ -4,12 +4,12 @@
 from __future__ import annotations
 
 import random
-import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from databases import database
 from maruvan_strategies.wiki.base import PageItem, PageResult, WikiCapture
 from maruvan_strategies.wiki.confluence import ConfluenceCapture
 from maruvan_strategies.wiki.dokuwiki import DokuWikiCapture
@@ -216,7 +216,7 @@ def test_fr_ver_04_a_capture_begun_by_an_earlier_version(
     with pytest.raises(KeyboardInterrupt):
         wiki.run()
     [partial] = wiki.project_dir.glob("captures/*.partial")
-    with sqlite3.connect(partial / ".tmp/wiki.sqlite") as db:
+    with database(partial / ".tmp/wiki.sqlite") as db:
         assert db.execute("DELETE FROM kv WHERE key = 'pages_whole'").rowcount == 1
     result = wiki.run()
     assert result.exit_code == 0 and "page" not in wiki.listed

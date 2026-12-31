@@ -2806,7 +2806,11 @@ class Crawl:
             )
         pages_before = self.stats.pages
         frontier.rerank(self.ranks)  # FR-CRW-18: a resumed queue follows this priority
-        self.ctx.start_warc("web/archive", prefix="maruvan")
+        try:
+            self.ctx.start_warc("web/archive", prefix="maruvan")
+        except BaseException:
+            frontier.close()  # Windows does not delete an empty capture with an open file
+            raise
         limits = Limits(
             max_pages=self.opts.max_pages,
             max_bytes=int(self.opts.max_bytes),

@@ -39,6 +39,26 @@ def peak_memory() -> int:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
+def windows_process_runs(pid: int) -> bool:
+    """Whether a process runs, on Windows. One that this user may not open does."""
+    synchronize, invalid_parameter, ended = 0x00100000, 87, 0
+    kernel = getattr(ctypes, "WinDLL")("kernel32", use_last_error=True)  # noqa: B009
+    kernel.OpenProcess.argtypes = (ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+    kernel.WaitForSingleObject.restype = ctypes.c_ulong
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    process = kernel.OpenProcess(synchronize, False, pid)
+    if not process:
+        no_such_process = getattr(ctypes, "get_last_error")() == invalid_parameter  # noqa: B009
+        return not no_such_process
+    try:
+        # a process that has ended can still be opened while somebody else has it open
+        return bool(kernel.WaitForSingleObject(process, 0) != ended)
+    finally:
+        kernel.CloseHandle(process)
+
+
 def _windows_peak() -> int:
     class Counters(ctypes.Structure):
         _fields_ = [

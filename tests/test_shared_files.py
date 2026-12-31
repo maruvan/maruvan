@@ -34,6 +34,7 @@ from maruvan_core.sharing import SHARE_ENV, SharedFiles, can_share
 from maruvan_core.storage import Storage
 from maruvan_core.trash import list_trash, purge, trash_capture
 from maruvan_core.verify import payload_checksums, verify_capture
+from windows import make_link
 
 HERE = ["clone", "link"] if sys.platform == "darwin" else ["link"]
 """What the disk of the tests can do, and the tests can see."""
@@ -62,7 +63,13 @@ def new_space(capture: Path, *earlier: Path) -> int:
     """The bytes on the disk that a capture takes and the earlier ones do not."""
     taken = {place(path) for one in earlier for path in payload(one).values()}
     files = [path for path in capture.rglob("*") if path.is_file()]
-    return sum(path.stat().st_blocks * 512 for path in files if place(path) not in taken)
+    return sum(on_disk(path) for path in files if place(path) not in taken)
+
+
+def on_disk(path: Path) -> int:
+    """Windows does not say how many blocks a file has."""
+    found = path.stat()
+    return found.st_size if sys.platform == "win32" else found.st_blocks * 512
 
 
 def whole(capture: Path) -> bool:
@@ -318,9 +325,10 @@ def test_fr_sto_07_the_same_file_under_another_name(tmp_path: Path, way: str) ->
     second = package(tmp_path / "2", {"files/moved/b": b"two" * 9000}, SharedFiles([first]))
     assert place(second / "data/files/moved/b") == place(first / "data/files/b")
     # what is not there any more, or is a link to somewhere, is not taken
-    (first / "data/files/a").unlink()
-    (first / "data/files/a").symlink_to(second / "data/files/moved/b")
-    (first / "data/files/b").unlink()
+    for name in ("a", "b"):
+        (first / "data/files" / name).chmod(0o644)  # Windows does not delete a read-only file
+        (first / "data/files" / name).unlink()
+    make_link(first / "data/files/a", second / "data/files/moved/b")
     third = package(
         tmp_path / "3", {"files/a": b"one" * 9000, "files/b": b"two" * 9000}, SharedFiles([first])
     )

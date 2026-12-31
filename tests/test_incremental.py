@@ -432,6 +432,7 @@ def test_a_file_that_is_gone_from_its_capture_is_saved_again(ftp: Source) -> Non
     ftp.run()
     [content] = [path for path in ftp.capture_dir.rglob("film.mp4*") if path.is_file()]
     content.parent.chmod(0o755)
+    content.chmod(0o644)  # Windows does not delete a read-only file
     content.unlink()
     assert ftp.run().exit_code == 0
     assert saved(ftp) == {"big/film.mp4"} and ftp.manifest["mode"] == "incremental"

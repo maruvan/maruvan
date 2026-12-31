@@ -288,7 +288,8 @@ class PackageWriter:
         (self.root / "maruvan.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-        (self.root / "project.yaml").write_text(project_text, encoding="utf-8")
+        # as bytes: the manifest has the SHA-256 of this text, and Windows would write "\r\n"
+        (self.root / "project.yaml").write_bytes(project_text.encode("utf-8"))
         (self.root / "README.txt").write_text(readme, encoding="utf-8")
         (self.root / "bagit.txt").write_text(
             "BagIt-Version: 1.0\nTag-File-Character-Encoding: UTF-8\n", encoding="utf-8"

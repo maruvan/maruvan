@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from databases import database
 from documents_fixture import document, docx, odt, pdf, with_documents
 from maruvan_cli.app import app
 from maruvan_core import doctext
@@ -254,7 +255,7 @@ def test_another_file_of_the_same_entity_is_another_version(storage: Storage) ->
 
 
 def texts(storage: Storage) -> int:
-    with sqlite3.connect(storage.root / "search/index.sqlite") as db:
+    with database(storage.root / "search/index.sqlite") as db:
         return int(db.execute("SELECT count(*) FROM texts").fetchone()[0])
 
 

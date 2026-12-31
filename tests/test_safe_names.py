@@ -118,6 +118,12 @@ def up_to_0_4() -> Iterator[None]:
         yield
 
 
+needs_spaces = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows takes the space off the end of a name"
+)
+"""Maruvan up to 0.4 gave such a name to a file."""
+
+
 # --- names ------------------------------------------------------------------------------
 
 
@@ -188,6 +194,8 @@ def seal(writer: PackageWriter) -> Path:
 
 @pytest.mark.parametrize("name", ["a\u2028b.txt", "a\x85", "end\u00a0", "end ", "end\t", "x\x0by"])
 def test_fr_sto_05_a_package_refuses_a_name_that_breaks_it(tmp_path: Path, name: str) -> None:
+    if sys.platform == "win32" and name in ("end ", "end\t", "x\x0by"):
+        pytest.skip("Windows has no such name")
     writer = PackageWriter(tmp_path / "capture")
     with pytest.raises(ValueError, match="manifest of a package cannot hold"):
         writer.path(f"files/{name}")
@@ -207,6 +215,8 @@ def test_fr_sto_05_a_package_refuses_a_name_that_breaks_it(tmp_path: Path, name:
 def test_fr_sto_05_names_that_a_package_can_hold(tmp_path: Path) -> None:
     writer = PackageWriter(tmp_path / "capture")
     for name in ("a\rb", "a\nb", "end\n", "a\tb", "\u00a0start", "dir\u00a0/x", "a\u3000b"):
+        if sys.platform == "win32" and any(char < " " for char in name):
+            continue  # it has no such name
         writer.path(f"files/{name}").write_bytes(name.encode())
     assert writer.settle_names() == []
     assert_whole(seal(writer))
@@ -330,6 +340,7 @@ def test_fr_ver_02_an_incremental_capture_knows_such_files(source: Source) -> No
     assert_whole(source.capture_dir)
 
 
+@needs_spaces
 def test_fr_sto_06_packages_up_to_0_4_with_such_names(source: Source) -> None:
     with up_to_0_4():
         assert source.run().exit_code == 0
@@ -366,6 +377,7 @@ def test_fr_sto_06_a_space_at_the_end_is_a_part_of_the_name(tmp_path: Path) -> N
         writer.path(f"files/{name}").write_bytes(b"the same")
     capture = seal(writer)
     assert verify_capture(capture).valid
+    (capture / "data/files/end\u00a0").chmod(0o644)  # Windows does not delete a read-only file
     (capture / "data/files/end\u00a0").unlink()
     assert [(p.kind, p.path) for p in verify_capture(capture).problems] == [
         ("missing", "data/files/end\u00a0")
@@ -572,6 +584,8 @@ def test_mail_attachments_and_folders(tmp_path: Path) -> None:
     [mail] = [e for e in entities(capture) if e["kind"] == "message"]
     assert mail["extra"]["folder"] == "In\u2028box\u00a0"
 
+    if sys.platform == "win32":
+        return  # as in needs_spaces
     with up_to_0_4():
         older = run_import(tmp_path, "import.mail", "mail", options)
     assert {name.split("/")[0] for name in files_of(older, "mail")} == {"In\u2028box\u00a0"}

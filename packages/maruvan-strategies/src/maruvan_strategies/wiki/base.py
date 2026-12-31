@@ -1004,8 +1004,8 @@ class WikiCapture:
 
     async def run(self) -> RunOutput:
         package = self.ctx.require_package()
+        self.ctx.start_warc("api", prefix="api")  # first: when it fails, nothing is left open
         state = WikiState(package.tmp / "wiki.sqlite")
-        self.ctx.start_warc("api", prefix="api")
         self.deadline = time.monotonic() + parse_duration(self.opts.max_duration)
         try:
             site = state.get("site")

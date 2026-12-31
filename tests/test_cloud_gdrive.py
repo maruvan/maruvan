@@ -395,7 +395,7 @@ def test_folder_without_a_key(tmp_path: Path, server: str, config: DriveConfig) 
     inventory = [
         json.loads(line)
         for line in (capture / "data" / "raw" / "gdrive" / "inventory.jsonl")
-        .read_text()
+        .read_text(encoding="utf-8")
         .split("\n")
         if line
     ]

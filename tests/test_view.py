@@ -38,11 +38,13 @@ from maruvan_core.errors import UsageError
 from maruvan_core.events import Emitter
 from maruvan_core.export import PACKAGE_ENTITIES
 from maruvan_core.languages import Language
+from maruvan_core.package import delete_tree
 from maruvan_core.runner import RunRequest, run_project
 from maruvan_core.view_texts import local_time
 from maruvan_core.viewer import Viewer, page_thumbnails, replay_assets
 from maruvan_core.wacz import VirtualWacz, main_page, saved_address, search_pages
 from maruvan_core.web import WebIndex
+from windows import make_link, set_clock
 
 runner = CliRunner()
 needs_browser = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
@@ -380,7 +382,7 @@ def test_fr_view_11_large_site_gets_index_blocks_and_extra_pages(
     with zipfile.ZipFile(Reader(wacz)) as archive:
         members = {name: stored(wacz, archive, name) for name in archive.namelist()}
     assert "indexes/index.cdxj" not in members
-    index = (folder / "indexes" / "index.cdxj").read_bytes()
+    index = (folder / "indexes" / "index.cdxj").read_bytes().replace(b"\r\n", b"\n")  # Windows
     blocks = members["indexes/index.cdx.gz"]
     assert gzip.decompress(blocks) == index
     meta, *entries = members["indexes/index.idx"].decode().splitlines()
@@ -651,7 +653,7 @@ def pictured(web: Path, tmp_path: Path) -> Path:
     (pictures / "1.thumb.webp").write_bytes(PICTURE)
     (pictures / "1.png").write_bytes(b"large")
     (tmp_path / "secret.webp").write_bytes(b"secret")
-    (pictures / "2.thumb.webp").symlink_to(tmp_path / "secret.webp")
+    make_link(pictures / "2.thumb.webp", tmp_path / "secret.webp")
     names = [
         (urls[0], "data/screenshots/1.thumb.webp"),
         (urls[1], "data/screenshots/1.png"),
@@ -695,7 +697,7 @@ def test_fr_view_12_a_capture_without_screenshots_is_not_read_for_them(
 def moscow(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The clock of a computer three hours ahead of UTC."""
     monkeypatch.setenv("TZ", "Europe/Moscow")
-    time.tzset()
+    set_clock()
     yield
     monkeypatch.undo()
     time.tzset()
@@ -743,7 +745,7 @@ def test_fr_exp_11_capture_that_goes_away(web: Path, tmp_path: Path) -> None:
     copy = tmp_path / web.name
     shutil.copytree(web, copy)
     with Viewer(copy) as viewer:
-        shutil.rmtree(copy)
+        delete_tree(copy)
         url = f"{viewer.replay.base_url}{viewer.replay.wacz_name}"
         assert get(viewer.url)[0].status == 404
         with pytest.raises(http.client.HTTPException):
@@ -882,8 +884,9 @@ def test_fr_view_12_a_thumbnail_is_shown_in_the_list(chromium: Any, pictured: Pa
             page.locator("#toggle").click()
             page.locator("#pages button").nth(2).wait_for()
             assert page.locator("#pages img").count() == 1
-            loaded = "document.querySelector('#pages img').naturalWidth > 0"
-            page.wait_for_function(loaded)
+            # Not wait_for_function: it asks again with eval, which the policy of the page forbids.
+            width = "image => image.decode().then(() => image.naturalWidth)"
+            assert page.locator("#pages img").evaluate(width) > 0
     finally:
         page.close()
 

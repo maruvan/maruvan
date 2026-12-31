@@ -688,7 +688,8 @@ def test_index_with_and_without_a_copy_of_the_columns(
         rows = db.execute("SELECT count(*) FROM fts").fetchone()[0]
     finally:
         db.close()
-    assert ("contentless_delete" in sql) is contentless
+    known = sqlite3.sqlite_version_info >= (3, 43)  # Debian 12 has 3.40
+    assert ("contentless_delete" in sql) is (contentless and known)
     assert rows == 1
 
 

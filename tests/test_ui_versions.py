@@ -157,6 +157,7 @@ def test_fr_view_24_the_posts_of_a_site(
     expect(about).to_contain_text("Record posts/1")
     screen.get_by_role("link", name="Back to the list").click()
     post.filter(has_text="posts/3").get_by_role("link").first.click()
+    expect(about).to_contain_text("Record posts/3")  # the one before stays until then
     about.get_by_role("button", name="History").click()
     assert events(about) == ["New"]
     expect(about.locator(".history")).to_contain_text("Last seen on")
