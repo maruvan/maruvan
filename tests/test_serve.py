@@ -45,7 +45,7 @@ from maruvan_core.export import iter_entities
 from maruvan_core.languages import LANGUAGES
 from maruvan_core.settings import settings_path
 from test_view import _Site
-from windows import make_link
+from windows import make_link, unplugs
 
 runner = CliRunner()
 needs_browser = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
@@ -862,6 +862,7 @@ def test_the_library_is_searched_and_paged(storage: Path) -> None:
         assert sorted(seen) == sorted(titles) and len(seen) == 3
 
 
+@unplugs
 def test_fr_sto_14_the_storage_goes_away_and_comes_back(
     interface: Interface, storage: Path, base_url: str
 ) -> None:
