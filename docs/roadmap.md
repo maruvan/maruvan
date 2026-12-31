@@ -9,11 +9,12 @@ line and AI agents first, the graphical interface later, one finished subject pe
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-31, release `0.5.1`.
+Last updated: 2026-12-31, release `0.6.0`.
 
 ## Built so far
 
-Release 0.5.1 (2026-12-29, see the [changelog](../CHANGELOG.md)). What 0.5 added is under
+Release 0.6.0 (2026-12-31, see the [changelog](../CHANGELOG.md)). What 0.6 added is under
+[0.6](#06--javascript-sites-and-reliable-captures), what 0.5 added under
 [0.5](#05--monitoring), what 0.4 added under [0.4](#04--viewers-and-search), what 0.3 added under
 [0.3](#03--an-interface-to-save-and-view), what 0.2 added under
 [0.2](#02--agents-and-the-archive); this is what the 0.1 releases brought:
@@ -258,7 +259,7 @@ Released as 0.5.0 on 2026-12-29; 0.5.1 of the same day has only a fix.
 
 ## 0.6 — JavaScript sites and reliable captures
 
-Built and not released yet; until the release only fixes are added. The other new sources moved to 0.7
+Released as 0.6.0 on 2026-12-31. The other new sources that were planned for it moved to 0.7
 ([ADR-0057](adr/0057-release-0-6-scope.md)), and every later release has the next number.
 
 - [Browser crawling of whole sites](guides/websites.md#crawl-a-website-in-a-browser-websitebrowser)

@@ -447,7 +447,7 @@ deletes data or touches credentials. Details: [MCP server](../reference/mcp.md).
 ### The Claude Code plugin
 
 The `maruvan` plugin for Claude Code (since 0.2) bundles the skill, the
-MCP server and three commands. It needs Maruvan 0.5 or newer with the `mcp` extra on `PATH`
+MCP server and three commands. It needs Maruvan 0.6 or newer with the `mcp` extra on `PATH`
 and does not install it. Install the plugin from the marketplace, in Claude Code:
 
 ```text

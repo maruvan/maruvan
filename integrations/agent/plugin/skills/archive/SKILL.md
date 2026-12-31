@@ -30,7 +30,7 @@ Save it with the tools of the `maruvan` MCP server of this plugin
 (`mcp__plugin_maruvan_maruvan__*`), not with the shell. Answer the user in their language.
 
 If these tools are not available, the server did not start. Tell the user that the plugin
-needs Maruvan 0.5 or newer with its MCP extra on `PATH`: `uv tool install "maruvan[mcp]>=0.5"`.
+needs Maruvan 0.6 or newer with its MCP extra on `PATH`: `uv tool install "maruvan[mcp]>=0.6"`.
 `/mcp` reconnects the server after the install. Then stop: never install anything
 yourself.
 
