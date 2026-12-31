@@ -158,7 +158,7 @@ The structure is meant to stay as it is while the product grows. These are ideas
 not commitments:
 
 - **More guides** for each new kind of source (video, social networks, CMS through their
-  APIs) and for new forms of the product, such as the desktop app (0.7).
+  APIs) and for new forms of the product, such as the desktop app (0.8).
 - **A static site.** A generator such as MkDocs can read this tree as it is: the folders
   become sections and `README.md` files become their index pages. Relative links keep
   working.

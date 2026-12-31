@@ -638,7 +638,7 @@ strategy:
   `scroll_timeout` секунд.
 - Стратегия не решает CAPTCHA и не проходит проверку на робота. Если сайт её показывает, она
   предупреждает.
-- Интеграция с Browsertrix Crawler — **Planned (0.6)**.
+- Интеграция с Browsertrix Crawler — **Planned (0.7)**.
 
 ## Запись страниц в браузере: `web.page.browser`
 

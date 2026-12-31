@@ -95,7 +95,7 @@ number in the menu says how many you have not read.
 
 Captures with changes that nobody asked to be told of are in the list too, without a mark. Maruvan sends no
 messages: the list is only here and in [`maruvan notifications list`](../reference/cli.md#maruvan-notifications-list).
-Notifications of the operating system are planned (0.7).
+Notifications of the operating system are planned (0.8).
 
 ## Open what was saved
 

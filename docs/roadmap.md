@@ -3,12 +3,13 @@
 [Русская версия](ru/roadmap.md)
 
 What Maruvan can do today and what comes next. The order of releases follows
-[ADR-0015](adr/0015-cli-first.md) and [ADR-0037](adr/0037-smaller-releases.md): the command
+[ADR-0015](adr/0015-cli-first.md), [ADR-0037](adr/0037-smaller-releases.md) and
+[ADR-0057](adr/0057-release-0-6-scope.md): the command
 line and AI agents first, the graphical interface later, one finished subject per release. The authoritative plan, with requirement IDs and priorities, is the
 [technical specification](02-technical-specification.md) and the
 [concept](01-concept.md#14-дорожная-карта) (both in Russian).
 
-Last updated: 2026-12-29, release `0.5.1`.
+Last updated: 2026-12-31, release `0.5.1`.
 
 ## Built so far
 
@@ -255,33 +256,42 @@ Released as 0.5.0 on 2026-12-29; 0.5.1 of the same day has only a fix.
 - **Settings of a project in the interface**. See
   [Change the settings of a project](guides/interface.md#change-the-settings-of-a-project).
 
-## 0.6 — new sources
+## 0.6 — JavaScript sites and reliable captures
+
+Built and not released yet; until the release only fixes are added. The other new sources moved to 0.7
+([ADR-0057](adr/0057-release-0-6-scope.md)), and every later release has the next number.
 
 - [Browser crawling of whole sites](guides/websites.md#crawl-a-website-in-a-browser-websitebrowser)
-  (`web.site.browser`), recommended for sites that JavaScript builds (done).
+  (`web.site.browser`), recommended for sites that JavaScript builds.
+- [One section of a site](guides/websites.md#one-section-of-a-site) as a project.
+- **Captures that keep what is saved**: an interrupted capture stays when the source refuses a request, the
+  connection breaks or the disk gets full, and the same command goes on with it. A capture that misses a part
+  is not called complete.
+
+## 0.7 — new sources
+
 - Browsertrix Crawler integration, crawl profiles for CMS.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - **Video** through yt-dlp; RSS and Atom feeds.
 - Imports of WARC/WACZ, Telegram Desktop exports, the output of wparc and ydiskarc.
 - Lists of links in the interface.
-- [One section of a site](guides/websites.md#one-section-of-a-site) as a project (done).
-- Moved from 0.5: a page with the **disk space** that collections, projects and kinds of data take, a
+- A page with the **disk space** that collections, projects and kinds of data take, a
   common **bandwidth limit**, the screenshots of two captures side by side, and a chart of how many items
   the captures of a project have.
 
-## 0.7 — desktop app
+## 0.8 — desktop app
 
 - An app with an installer for Windows, macOS and Linux, settings and strategy rules in the
   interface, notifications.
 - A **Docker image**, CI on three systems, messages of the CLI in **Russian**.
 
-## 0.8 — language models
+## 0.9 — language models
 
 - Optional **LLM features** with the user's own key (BYOK): describing projects, a project
   from a description in words, explaining errors, checking capture quality, summaries of
   changes ([ADR-0012](adr/0012-llm-byok.md)).
 
-## 0.9 — social networks and clouds
+## 0.10 — social networks and clouds
 
 - X/Twitter (import and browser recording), VK, Mastodon, Bluesky, gallery-dl.
 - OneDrive, Dropbox, Cloud Mail.ru, logins through OAuth.
