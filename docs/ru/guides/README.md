@@ -16,6 +16,7 @@
 | Сайт, который строит JavaScript | [Сайты и веб-страницы](websites.md#обход-сайта-в-браузере-websitebrowser) | `web.site.browser` |
 | Страницу, которой нужны JavaScript, прокрутка или вход | [Сайты и веб-страницы](websites.md) | `web.page.browser` |
 | Записи, страницы, комментарии и медиафайлы сайта на WordPress как данные | [Сайты и веб-страницы](websites.md#сайт-wordpress-как-данные-cmswordpressapi) | `cms.wordpress.api` |
+| Сайт WordPress и как данные, и в его настоящем виде | [Сайты и веб-страницы](websites.md#данные-и-веб-копия-cmswordpresshybrid) | `cms.wordpress.hybrid` |
 | Ленту RSS или Atom, подкаст с выпусками | [Ленты RSS и Atom, подкасты](feeds.md) | `feed.rss` |
 | Ролик, все ролики канала, плейлист: YouTube, VK Видео, RuTube | [Видео, каналы и плейлисты](video.md) | `video.ytdlp` |
 | Публичный Telegram-канал | [Telegram](telegram.md) | `telegram.channel.preview` |

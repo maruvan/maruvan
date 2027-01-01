@@ -809,6 +809,7 @@
     "failed_geo_blocked": "փակ են ձեր երկրում",
     "failed_tool_outdated": "yt-dlp-ն չկարողացավ կարդալ դրանք. թարմացրեք այն",
     "failed_no_format": "պահանջված որակով ֆայլ չկա",
+    "no_web_copy": "գրառումներ և էջեր առանց վեբ պատճենի",
     "failed_no_file": "կայքում դրանց ֆայլը չկա",
     "failed_unsupported": "yt-dlp-ն այս կայքը չի ճանաչում",
     "failed_refused": "կայքը մերժել է",

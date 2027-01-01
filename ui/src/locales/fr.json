@@ -841,6 +841,7 @@
     "failed_geo_blocked": "bloquées dans votre pays",
     "failed_tool_outdated": "yt-dlp n’a pas pu les lire : mettez-le à jour",
     "failed_no_format": "aucun fichier dans la qualité demandée",
+    "no_web_copy": "articles et pages sans copie web",
     "failed_no_file": "le site n’en a pas le fichier",
     "failed_unsupported": "yt-dlp ne connaît pas ce site",
     "failed_refused": "refusées par le site",

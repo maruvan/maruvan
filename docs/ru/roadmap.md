@@ -279,7 +279,7 @@
 
 - Интеграция с Browsertrix Crawler.
 - [Профили обхода](guides/websites.md#сайты-на-cms) для 23 CMS и форумов (`crawl_profile`) — готово.
-- **WordPress** как гибрид данных API и веб-копии (`cms.wordpress.hybrid`).
+- [WordPress как данные с веб-копией](guides/websites.md#данные-и-веб-копия-cmswordpresshybrid) в одном снимке (`cms.wordpress.hybrid`) — готово.
 - [Ленты RSS и Atom, подкасты](guides/feeds.md) с выпусками (`feed.rss`) — готово.
 - [Видео, каналы и плейлисты](guides/video.md) через yt-dlp (`video.ytdlp`) — готово.
 - [Импорт WARC и WACZ](guides/local-imports.md#веб-архивы-importwarc) (`import.warc`, `maruvan import`) — готово.

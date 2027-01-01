@@ -809,6 +809,7 @@
     "failed_geo_blocked": "in Ihrem Land gesperrt",
     "failed_tool_outdated": "yt-dlp konnte sie nicht lesen: Aktualisieren Sie es",
     "failed_no_format": "keine Datei in der gewünschten Qualität",
+    "no_web_copy": "Beiträge und Seiten ohne Webkopie",
     "failed_no_file": "die Website hat keine Datei davon",
     "failed_unsupported": "yt-dlp kennt die Website nicht",
     "failed_refused": "von der Website abgelehnt",

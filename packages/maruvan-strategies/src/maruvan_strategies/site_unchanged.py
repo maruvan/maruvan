@@ -167,7 +167,11 @@ def _encoding(capture: Path) -> str:
 class EarlierSite:
     """What the captures before have of a site, by address."""
 
-    def __init__(self, previous: Previous, db: sqlite3.Connection, tmp: Path) -> None:
+    def __init__(
+        self, previous: Previous, db: sqlite3.Connection, tmp: Path, *, entities: bool = True
+    ) -> None:
+        """Without ``entities`` the pages have none, in this capture and in those before."""
+        self._entities = entities
         self._webs = {one.capture_id: one.folder / "data" / "web" for one in previous.chain}
         self._db = db
         self._tmp = tmp
@@ -217,7 +221,7 @@ class EarlierSite:
             return None
         if any(one.captured.status != 200 or one.captured.truncated for one in (own, content)):
             return None
-        kind = _kind(own.captured, as_page)
+        kind = _kind(own.captured, as_page) if self._entities else None
         entity = None
         if kind is not None:
             row = self._db.execute(

@@ -183,3 +183,10 @@ request (`site_unchanged.py`: `EarlierSite.find` looks it up in the indexes of t
 gives the content behind a 304 or `None`, and then the page is asked for whole), and the answer is
 an `Unchanged`, whose `came` is what the site sent. It becomes a revisit record, a line of the index
 with `earlier`, and for a page or a document a line `same`.
+
+## The crawl as a step of another strategy
+
+`web_copy.py` (ADR-0064) subclasses `Crawl` and `BrowserCrawl` for a list of pages: `makes_entities = False` leaves
+out the entities of pages and documents, so `EarlierSite(entities=False)` compares pages by their content only,
+and `_disallowed_start` counts a start URL that robots.txt closes instead of stopping the crawl. A change of the
+crawl runs `tests/test_cms_wordpress_hybrid.py` too.

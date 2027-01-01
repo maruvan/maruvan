@@ -234,6 +234,19 @@ async def run(self, ctx: JobContext, candidate: ResourceCandidate, options: Base
 
 Never print. Emit `log` events instead; the CLI decides what people see.
 
+### A strategy of several steps
+
+A strategy may do the work of two in one capture (FR-STR-10,
+[ADR-0064](../adr/0064-combined-strategies.md)): `cms.wordpress.hybrid` reads the API and then saves the
+pages that it named.
+
+- Call `ctx.end_step()` when the files of a step are complete. It closes the WARC files of the step, and the
+  next step opens its own. A capture with a finished step is kept as partial when a later step is refused.
+- Decide which step makes the entities. Two entities of one thing are two results in the search.
+- `maruvan_strategies.web_copy` saves a list of pages with their pictures and styles, with the limits, the
+  rate and the robots policy of `web.site.http`: `listed_crawl` makes the crawl, `joined` puts the two results
+  together, and `web_copy_of` gives the address that shows a page.
+
 ## What a strategy returns
 
 `RunOutput` (`maruvan_core.plugin_api`):

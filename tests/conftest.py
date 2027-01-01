@@ -31,7 +31,7 @@ class DummyOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     download_media: bool = True
-    max_media_bytes: str = "500MB"
+    max_file_bytes: str = "500MB"
     web_include: list[str] = ["posts", "pages"]
 
 

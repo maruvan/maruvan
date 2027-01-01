@@ -79,7 +79,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 |---|---|---|
 | `web/` | Web capture in WACZ layout (see below) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview`, `import.warc` |
 | `api/` | WARC files with the exchanges of API and protocol strategies | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
-| `files/` | Downloaded or imported files in the source folder structure | `file.http`, `feed.rss`, `video.ytdlp`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (media), `wiki.*` (uploads), `import.google.takeout` (by service), `web.page.browser` (PDF and DOM snapshot) |
+| `files/` | Downloaded or imported files in the source folder structure | `file.http`, `feed.rss`, `video.ytdlp`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.*` (media), `wiki.*` (uploads), `import.google.takeout` (by service), `web.page.browser` (PDF and DOM snapshot) |
 | `screenshots/` | Full-page PNG and a WebP thumbnail of each page | `web.page.browser` |
 | `media/<message id>/` | Photos, videos, voice messages and stickers | `telegram.channel.preview` |
 | `raw/telegram_preview/` | Channel info and messages as JSON | `telegram.channel.preview` |
@@ -142,7 +142,7 @@ Since 0.5 (manifest version 1.2) a capture can say what it checked at the source
 it saved. Without that, "not checked" cannot be told from "deleted". The strategies that list
 folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public` and `cloud.gdrive.public`), those for wikis (`wiki.*`),
-`cms.wordpress.api`, those for Telegram (`telegram.*`), `web.site.http` and `feed.rss`. There are two parts:
+`cms.wordpress.*`, those for Telegram (`telegram.*`), `web.site.http` and `feed.rss`. There are two parts:
 
 - `data/normalized/checked.jsonl.gz` has a line for every object that the source named or
   answered about and that the capture did not save: `kind`, `native_id`, `state` (`same`: it did
@@ -156,7 +156,7 @@ folders report it (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
   of numbers (`by: range`). `only` says what the project chose, such as the namespaces of a wiki.
   `by: part` is an area that was not looked through as a whole: nothing is deleted because of it. An
   empty list means that no area was looked through as a whole, for example because a limit stopped the
-  capture before all folders were listed. `cms.wordpress.api` always gives an empty list, because the
+  capture before all folders were listed. `cms.wordpress.*` always give an empty list, because the
   lists of WordPress leave out records without a word: it asks the site about each missing record
   instead, and the answers are lines of `checked.jsonl.gz`. Without the field the capture could not ask
   about all of them. `telegram.*` asks about each missing message in the same way: the list is empty when
@@ -288,7 +288,7 @@ Formats of raw files:
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | One line per file: its archive (`part`), its path in the export and its copy in the package |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | One line per mail folder: its path in the mail, its title and its folder in the package |
 | `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | One line per message: where it was in the source, its EML file, the flags of Maildir and the `From` line of mbox |
-| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api`, `import.wparc` | Native output of `wparc dump`: JSONL per REST API route; the wparc version is in `software` |
+| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api`, `cms.wordpress.hybrid`, `import.wparc` | Native output of `wparc dump`: JSONL per REST API route; the wparc version is in `software` |
 
 A change of the structure of a format or a schema gets a new version in its id; a reader
 that does not know a version should fall back to showing the file as it is.

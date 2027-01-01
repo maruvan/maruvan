@@ -92,6 +92,7 @@ over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
 | XWiki | `wiki.xwiki.api` | Pages with source and versions, attachments, objects |
 | Wiki.js | `wiki.wikijs.graphql` | Pages, comments and assets through GraphQL |
 | WordPress | `cms.wordpress.api` | Posts, pages, comments, media, authors and taxonomies through the REST API, with the wparc tool |
+| WordPress, data and pages | `cms.wordpress.hybrid` | The same data and a web copy of every post and page in one capture (since 0.7) |
 | RSS or Atom feed, podcast | `feed.rss` | Entries with their text, episodes and other attached files, older pages of the feed (since 0.7) |
 | Video, channel, playlist: YouTube, VK Video, RuTube and other sites | `video.ytdlp` | Videos with covers, subtitles, descriptions and comments, through yt-dlp (since 0.7) |
 | Anonymous FTP | `storage.ftp` | Listings and files in WARC with `ftp://` addresses, legacy file name encodings |

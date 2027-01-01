@@ -12,6 +12,8 @@ again gives the same entities (FR-ENT-03). Each entity points to its JSONL line
   (:mod:`.content`). Fields of the platform go to ``extra`` (FR-ENT-06), except the API
   links and the fields WordPress gives only to editors, such as e-mail addresses and IP
   addresses of commenters: the capture keeps what the site shows to everyone.
+- A post or a page whose page is in the web copy of ``cms.wordpress.hybrid`` has its address
+  there in ``extra.web_copy``.
 - An incremental capture leaves the entities that did not change to those before it
   (:mod:`.unchanged`).
 """
@@ -32,7 +34,9 @@ from maruvan_core.errors import MaruvanError
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.package import sha256_file
 from maruvan_core.plugin_api import PLUGIN_API_VERSION
+from maruvan_core.wacz import INDEX
 
+from ..web_copy import web_copy_of
 from .content import MediaIndex, media_path, plain, render, wparc_path
 from .unchanged import Key, NotedRecords, UnchangedRecords
 from .wparc import Site
@@ -87,12 +91,13 @@ class SavedFile:
 
 
 class WordPressNormalizer:
-    """``cms.wordpress.api``: the REST API records in the native output of wparc."""
+    """The REST API records in the native output of wparc, which ``cms.wordpress.api`` and
+    ``cms.wordpress.hybrid`` save."""
 
     id: ClassVar[str] = "wordpress"
     version: ClassVar[str] = "1.1"
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
-    handles: ClassVar[frozenset[str]] = frozenset({"cms.wordpress.api"})
+    handles: ClassVar[frozenset[str]] = frozenset({"cms.wordpress.api", "cms.wordpress.hybrid"})
 
     def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
         noted = NotedRecords(capture.data) if (capture.data / CHECKED).exists() else None
@@ -118,6 +123,8 @@ class WordPressEntities:
     _files: dict[int, SavedFile] = field(default_factory=dict)
     _held: dict[int, str] = field(default_factory=dict)
     """Media files that did not change and are in an earlier capture, by their paths there."""
+    _web: Path | None = None
+    """The web copy of the same capture, when it has one."""
 
     @property
     def artifact_dir(self) -> str:
@@ -199,6 +206,8 @@ class WordPressEntities:
     def entities(self) -> Iterator[dict[str, Any]]:
         """All entities, a generator: a site with many records is never held in memory."""
         self.prepare()
+        web = self.capture.data / "web"
+        self._web = web if (web / INDEX).is_file() else None
         builders = {
             "account": self._account,
             "taxonomy": self._taxonomy,
@@ -343,6 +352,10 @@ class WordPressEntities:
         )
         if protected:
             entity["extra"]["protected"] = True
+        if self._web is not None and entity["url"]:
+            copy = web_copy_of(self._web, entity["url"])
+            if copy is not None:
+                entity["extra"]["web_copy"] = copy
         return entity
 
     def _media(self, kind: str, item: dict[str, Any]) -> dict[str, Any]:

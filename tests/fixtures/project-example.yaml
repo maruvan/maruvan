@@ -21,7 +21,7 @@ strategy:
   version: ">=0.1,<0.2"
   options:
     download_media: true
-    max_media_bytes: 500MB
+    max_file_bytes: 500MB
     web_include: [posts, pages, home]
 
 network:

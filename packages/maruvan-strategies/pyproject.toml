@@ -50,6 +50,7 @@ telegram = ["telethon>=1.40,<2"]
 "web.site.browser" = "maruvan_strategies.web_site_browser:WebSiteBrowser"
 "telegram.channel.preview" = "maruvan_strategies.telegram.preview:TelegramChannelPreview"
 "cms.wordpress.api" = "maruvan_strategies.wordpress.api:CmsWordpressApi"
+"cms.wordpress.hybrid" = "maruvan_strategies.wordpress.hybrid:CmsWordpressHybrid"
 "wiki.mediawiki.api" = "maruvan_strategies.wiki.mediawiki:MediaWikiApi"
 "wiki.confluence.api" = "maruvan_strategies.wiki.confluence:ConfluenceApi"
 "wiki.dokuwiki.api" = "maruvan_strategies.wiki.dokuwiki:DokuWikiApi"

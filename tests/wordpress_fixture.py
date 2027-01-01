@@ -21,6 +21,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar
@@ -322,6 +323,8 @@ class Handler(BaseHTTPRequestHandler):
     ``pages`` for one that follows it."""
     answer: ClassVar[Callable[[str, dict[str, str]], tuple[int, Any, dict[str, str]] | None]]
     """What the site says instead of a list (status, JSON, headers), or ``None``."""
+    page: ClassVar[Callable[[str, Message], tuple[int, bytes, str, dict[str, str]] | None]]
+    """What the site shows at a path that is not of its API: status, body, type, headers."""
     requests: ClassVar[list[tuple[str, str | None]]] = []
     """``(path with query, Authorization)`` of every request."""
 
@@ -333,7 +336,10 @@ class Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization")
         Handler.requests.append((self.path, auth))
         path = parts.path
-        if path == "/":
+        shown = None if path.startswith("/wp-json") else Handler.page(self.path, self.headers)
+        if shown is not None:
+            self._send(*shown)
+        elif path == "/":
             link = f'<{PUBLIC}/wp-json/>; rel="https://api.w.org/"'
             self._send(200, HOME.encode(), "text/html; charset=utf-8", {"Link": link})
         elif path in FILES:
@@ -405,6 +411,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 Handler.answer = lambda route, query: None
+Handler.page = lambda path, headers: None
 
 
 @contextmanager

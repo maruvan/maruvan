@@ -418,7 +418,7 @@ maruvan run example-files --incremental
 - Так умеют стратегии с возможностью `incremental`: `web.site.http`
   ([как это работает](../guides/websites.md#только-то-что-изменилось)), стратегии `wiki.*`
   ([как каждая узнаёт, что страница не изменилась](../guides/wikis.md#только-то-что-изменилось)),
-  `cms.wordpress.api` ([что она сохраняет снова](../guides/websites.md#сохранить-только-изменения-блога)),
+  `cms.wordpress.*` ([что они сохраняют снова](../guides/websites.md#сохранить-только-изменения-блога)),
   `feed.rss` ([когда файл считается прежним](../guides/feeds.md#сохранить-ленту-ещё-раз)),
   а также `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`
   и `cloud.gdrive.public`

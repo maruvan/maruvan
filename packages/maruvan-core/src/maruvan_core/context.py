@@ -52,6 +52,9 @@ class JobContext:
     """Pauses the job while the disk of the package is below its reserve (FR-JOB-09); the
     HTTP session and external tools wait on it, and a strategy that writes much without
     them can ``await ctx.disk_guard.wait()`` too."""
+    step_ended: bool = False
+    """A step of a combined strategy is done (:meth:`end_step`): what it saved stays, also when
+    the next one is refused at once."""
 
     async def pace(self, target: str, interval: float) -> None:
         """Wait for the turn of the host of ``target`` (a URL or ``host[:port]``): at most
@@ -92,6 +95,24 @@ class JobContext:
             self.http.recorder = self.recorder
             self.recorder.try_out()
         return self.recorder
+
+    def end_step(self) -> None:
+        """Close what a step of a combined strategy wrote, so that the next one may open a WARC
+        recorder of its own (FR-STR-10, ADR-0064). In a resumed run it is called also when the
+        step was done before.
+
+        Raises :class:`~.writing.WriteFailed` when the step could not write a file."""
+        recorder = self.recorder
+        if recorder is not None:
+            recorder.close()
+            if recorder.writes.failure is not None:
+                raise recorder.writes.failure
+            package = self.require_package()
+            for path in recorder.files:
+                name = path.relative_to(package.data).as_posix()
+                package.register(name, "warc", "application/warc")
+            self.recorder = self.http.recorder = None
+        self.step_ended = True
 
     def _segment_closed(self, path: Path) -> None:
         """Announce a finished WARC file: an outside script may copy it away (D4)."""

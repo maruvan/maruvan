@@ -873,6 +873,7 @@
     "failed_geo_blocked": "закрыты в вашей стране",
     "failed_tool_outdated": "yt-dlp не смог их прочитать: обновите его",
     "failed_no_format": "нет файла в нужном качестве",
+    "no_web_copy": "записи и страницы без веб-копии",
     "failed_no_file": "на сайте нет их файла",
     "failed_unsupported": "yt-dlp не знает этот сайт",
     "failed_refused": "сайт отказал",

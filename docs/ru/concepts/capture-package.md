@@ -80,7 +80,7 @@ URL в манифесте проходят маскирование секрет
 |---|---|---|
 | `web/` | Веб-снимок в структуре WACZ (см. ниже) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview`, `import.warc` |
 | `api/` | Файлы WARC с запросами и ответами стратегий API и протоколов | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
-| `files/` | Скачанные или импортированные файлы в структуре папок источника | `file.http`, `feed.rss`, `video.ytdlp`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (медиафайлы), `wiki.*` (загруженные файлы), `import.google.takeout` (по сервисам), `web.page.browser` (PDF и слепок DOM) |
+| `files/` | Скачанные или импортированные файлы в структуре папок источника | `file.http`, `feed.rss`, `video.ytdlp`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.*` (медиафайлы), `wiki.*` (загруженные файлы), `import.google.takeout` (по сервисам), `web.page.browser` (PDF и слепок DOM) |
 | `screenshots/` | PNG всей страницы и миниатюра WebP каждой страницы | `web.page.browser` |
 | `media/<message id>/` | Фото, видео, голосовые сообщения и стикеры | `telegram.channel.preview` |
 | `raw/telegram_preview/` | Сведения о канале и сообщения в JSON | `telegram.channel.preview` |
@@ -144,7 +144,7 @@ gzip. Каждая сущность следует
 что сохранил. Без этого «не проверено» нельзя отличить от «удалено». Об этом сообщают стратегии,
 которые читают списки папок (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public` и `cloud.gdrive.public`), стратегии для вики (`wiki.*`),
-`cms.wordpress.api`, стратегии для Telegram (`telegram.*`), `web.site.http` и `feed.rss`. Две части:
+`cms.wordpress.*`, стратегии для Telegram (`telegram.*`), `web.site.http` и `feed.rss`. Две части:
 
 - `data/normalized/checked.jsonl.gz` — по строке на каждый объект, который источник назвал или про
   который ответил, а снимок его не сохранил. В строке `kind`, `native_id`, `state` (`same` —
@@ -158,7 +158,7 @@ gzip. Каждая сущность следует
   `only` называет, что выбрал проект, например пространства имён вики. `by: part` — область,
   просмотренная не целиком: из-за неё ничего не считается удалённым.
   Пустой список значит, что ни одна область не просмотрена целиком: например, лимит остановил снимок
-  раньше, чем были прочитаны все папки. У `cms.wordpress.api` список пуст всегда, потому что списки
+  раньше, чем были прочитаны все папки. У `cms.wordpress.*` список пуст всегда, потому что списки
   WordPress молча пропускают записи: вместо этого стратегия спрашивает сайт о каждой пропавшей записи,
   и ответы — строки `checked.jsonl.gz`. Если поля нет, спросить удалось не обо всех. Так же `telegram.*`
   спрашивает о каждом пропавшем сообщении: список пуст, если ответы есть на все, иначе в нём область
@@ -288,7 +288,7 @@ Maruvan читает цепочку вместе: просмотр показы�
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | По строке на файл: его архив (`part`), путь в выгрузке и копия в пакете |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | По строке на почтовую папку: её путь в почте, название и папка в пакете |
 | `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | По строке на письмо: где оно было в источнике, его файл EML, флаги Maildir и строка `From` из mbox |
-| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api`, `import.wparc` | Собственный вывод `wparc dump`: JSONL на каждый маршрут REST API; версия wparc — в `software` |
+| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api`, `cms.wordpress.hybrid`, `import.wparc` | Собственный вывод `wparc dump`: JSONL на каждый маршрут REST API; версия wparc — в `software` |
 
 Изменение структуры формата или схемы получает новую версию в идентификаторе. Программа,
 которая не знает версию, должна показать файл как есть.

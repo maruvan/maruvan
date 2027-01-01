@@ -13,7 +13,7 @@ Maruvan go further:
   ([ADR-0021](../adr/0021-client-certificates.md));
 - a **Telegram session** of your own account, for `telegram.channel.mtproto`
   ([ADR-0003](../adr/0003-telegram-client.md));
-- a **WordPress application password** for `cms.wordpress.api`;
+- a **WordPress application password** for `cms.wordpress.api` and `cms.wordpress.hybrid`;
 - an **API key**, such as a Google API key for `cloud.gdrive.public`.
 
 Profiles, cookies, certificates and Telegram sessions live on this computer, in folders that
@@ -223,8 +223,8 @@ See [Telegram](telegram.md#with-your-account-telegramchannelmtproto).
 
 ## WordPress application passwords
 
-`cms.wordpress.api` can read data that is closed to anonymous readers with an application
-password of a WordPress account (Users → Profile → Application Passwords in WordPress).
+`cms.wordpress.api` and `cms.wordpress.hybrid` can read data that is closed to anonymous readers with
+an application password of a WordPress account (Users → Profile → Application Passwords in WordPress).
 
 1. Create the application password for a separate account with the least role that can
    read what you need. The run warns about this, since wparc gets all the rights of the

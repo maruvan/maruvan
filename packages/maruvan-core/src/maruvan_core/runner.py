@@ -951,6 +951,7 @@ async def _run(
                     or isinstance(exc, StorageUnavailable)
                     or not exc.nothing_saved
                     or (opened.resume and not isinstance(exc, Blocked))
+                    or ctx.step_ended  # of a combined strategy: its data is there (ADR-0064)
                 )
                 if isinstance(exc, WriteFailed):
                     # a full disk leaves what came; when not even the first WARC file could
@@ -960,7 +961,7 @@ async def _run(
                         and ctx.recorder.writes.failure is not None
                         and not ctx.recorder.files
                     )
-                    keep = opened.resume or not nothing
+                    keep = opened.resume or ctx.step_ended or not nothing
                 # a capture that only is to be closed is continued for every strategy (AC-04)
                 keep = keep and ("resumable" in cls.capabilities or ended is not None)
                 discard = job.recorder is not None and job.recorder.stop_mode == "discard"

@@ -6,9 +6,11 @@ paths:
   - "tests/test_cms_wordpress_api.py"
   - "tests/test_listed_wordpress.py"
   - "tests/test_incremental_wordpress.py"
+  - "packages/maruvan-strategies/src/maruvan_strategies/web_copy.py"
+  - "tests/test_cms_wordpress_hybrid.py"
 ---
 
-# WordPress (`cms.wordpress.api`)
+# WordPress (`cms.wordpress.api`, `cms.wordpress.hybrid`)
 
 ## The strategy
 
@@ -37,3 +39,19 @@ capture does not have (`include=`, with a witness in every request), and each an
 medium only what tells its file, because plugins change the records of all files. `NotedRecords`
 does the same for the normalizer from the lines `same`; `author` in a line is the author of a held
 medium who is called otherwise now.
+
+## Data and a web copy (`cms.wordpress.hybrid`, ADR-0064)
+
+`wordpress/hybrid.py` runs the capture of `cms.wordpress.api`, calls `ctx.end_step()` and gives the crawl of
+`web_copy.py` the addresses of the records (`.tmp/web-pages.tsv`, so a resumed run does not read the API
+output again). `ListedCrawl` is `web.site.http` with `scope: page` and `makes_entities = False`: the entities are
+those of the API only, and `extra.web_copy` of a post is the address that shows it (`wacz.saved_page`, through
+redirects). The normalizer of both strategies is the same and reads `data/web/indexes/index.cdxj`.
+
+- An address of another site is never asked (`other_site`): a plugin may send a post anywhere, also into the
+  network of the user. Drafts are left out.
+- The first refusal of the pages marks the step (`web_refused`) and raises, so that the partial capture goes on with
+  the pages; the second one finishes the capture as partial with the data of the API.
+- A post without a page makes the capture partial, except when robots.txt closes it. `coverage.web` is the coverage
+  of the crawl, `no_web_copy` among the skipped is the number of records without a page.
+- `web_copy.py` knows nothing of WordPress: another strategy that has the addresses of its pages takes it too.
