@@ -166,6 +166,31 @@ def test_describe_summary_and_one_strategy(tmp_path: Path) -> None:
     anyio.run(scenario)
 
 
+@pytest.mark.parametrize("limit", [20_000, 60_000, server_module.MAX_RESULT_CHARS])
+def test_fr_agt_24_the_whole_description_comes_in_parts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int
+) -> None:
+    monkeypatch.setattr(server_module, "MAX_RESULT_CHARS", limit)
+    parts: list[dict[str, Any]] = []
+
+    async def scenario() -> None:
+        async with Client(build_server(config(tmp_path))) as client:
+            cursor: str | None = None
+            while cursor or not parts:
+                parts.append(await call(client, "describe", full=True, cursor=cursor))
+                cursor = parts[-1]["next_cursor"]
+            for wrong in ({"full": True, "cursor": "-1"}, {"cursor": "1"}):
+                refused = await failing(client, "describe", **wrong)
+                assert refused["exit_code"] == ExitCode.USAGE
+
+    anyio.run(scenario)
+    known = [one["id"] for one in describe_module.describe()["strategies"]]
+    assert [one["id"] for part in parts for one in part["strategies"]] == known
+    assert all(one["options_schema"] for part in parts for one in part["strategies"])
+    assert parts[0]["exit_codes"] and all("exit_codes" not in part for part in parts[1:])
+    assert all(len(json.dumps(part, ensure_ascii=False)) <= limit * 1.2 for part in parts)
+
+
 @pytest.mark.parametrize("mode", MODES)
 def test_describe_detect_project_dry_run_run(tmp_path: Path, base_url: str, mode: str) -> None:
     """AC-19: create and run a project after a dry run and the user's confirmation."""

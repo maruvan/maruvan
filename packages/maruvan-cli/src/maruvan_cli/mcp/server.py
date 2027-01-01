@@ -86,6 +86,8 @@ Ctx = Context[Any, Any]
 
 MAX_RESULT_CHARS = 100_000
 """Longest text of a tool result (FR-AGT-24); longer lists are paged."""
+DESCRIBE_SPARE = 10_000
+"""Left free in a part of `describe` with full=true: a client may have a limit of its own."""
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 500
 MAX_WAIT_SECONDS = 60.0
@@ -370,15 +372,20 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     # --- reading (FR-AGT-21) -------------------------------------------------------
 
     @tool("describe", "Describe Maruvan", read_only=True)
-    async def describe(strategy: str | None = None, full: bool = False) -> CallToolResult:
+    async def describe(
+        strategy: str | None = None, full: bool = False, cursor: str | None = None
+    ) -> CallToolResult:
         """Self-description: version, strategies, exit codes, event types, defaults.
 
         Without arguments the strategies come without their option schemas; pass
         `strategy` for one strategy with its `options_schema`, or `full=true` for the
-        whole `maruvan describe --json` document, without titles that repeat a name.
+        whole `maruvan describe --json` document, without titles that repeat a name. It may
+        come in parts: call again with `cursor` set to `next_cursor` for more strategies.
         """
 
         async def body() -> dict[str, Any]:
+            if cursor and (strategy is not None or not full):
+                raise UsageError("cursor goes with full=true")
             document = await anyio.to_thread.run_sync(build_describe)
             if strategy is not None:
                 found = [s for s in document["strategies"] if s["id"] == strategy]
@@ -394,9 +401,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                 ]
                 document["note"] = "options of a strategy: describe with strategy=ID"
                 return document
-            for item in document["strategies"]:
-                _drop_titles(item["options_schema"])
-            return document
+            return _full_description(document, _start(cursor))
 
         return await _call(body)
 
@@ -1115,9 +1120,30 @@ async def _call(
     return _result(document, error=failed)
 
 
+def _full_description(document: dict[str, Any], start: int) -> dict[str, Any]:
+    """The strategies with their option schemas from number ``start`` on, as many as fit in a
+    result; the first part has the rest of the document too."""
+    strategies = document["strategies"]
+    head = document if start == 0 else {"maruvan_version": document["maruvan_version"]}
+    found: list[dict[str, Any]] = []
+    room = MAX_RESULT_CHARS - DESCRIBE_SPARE - len(_compact({**head, "strategies": []}))
+    for item in strategies[start:]:
+        _drop_titles(item["options_schema"])
+        room -= len(_compact(item)) + 1
+        if room < 0 and found:
+            break
+        found.append(item)
+    end = start + len(found)
+    return {
+        **head,
+        "strategies": found,
+        "next_cursor": str(end) if end < len(strategies) else None,
+    }
+
+
 def _drop_titles(schema: dict[str, Any]) -> None:
     """Take out the titles that Pydantic makes from the names of the options, such as ``Max
-    Pages`` of ``max_pages``: the whole document has to fit in MAX_RESULT_CHARS."""
+    Pages`` of ``max_pages``: they say nothing new to an agent."""
     for name, option in schema.get("properties", {}).items():
         if str(option.get("title")).replace(" ", "_").lower() == name.lower():
             del option["title"]
@@ -1495,12 +1521,18 @@ def _sha256(path: Path) -> str:
 
 
 def _page(items: list[Any], limit: int, cursor: str | None) -> tuple[list[Any], str | None]:
-    try:
-        start = int(cursor) if cursor else 0
-    except ValueError:
-        raise UsageError(f"invalid cursor {cursor!r}") from None
+    start = _start(cursor)
     end = start + _limit(limit)
     return items[start:end], str(end) if end < len(items) else None
+
+
+def _start(cursor: str | None) -> int:
+    """The number of the first item after ``cursor``."""
+    if not cursor:
+        return 0
+    if not (cursor.isascii() and cursor.isdigit()):
+        raise UsageError(f"invalid cursor {cursor!r}")
+    return int(cursor)
 
 
 def _limit(limit: int) -> int:

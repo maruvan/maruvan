@@ -131,7 +131,7 @@ Tools that read:
 
 | Tool | Does | CLI |
 |---|---|---|
-| `describe` | Version, strategies, exit codes, events, defaults. Strategies come without option schemas; `strategy=ID` gives one strategy with its `options_schema`, `full=true` the whole document, without the titles of options that repeat their names (since 0.7) | `describe --json` |
+| `describe` | Version, strategies, exit codes, events, defaults. Strategies come without option schemas; `strategy=ID` gives one strategy with its `options_schema`, `full=true` the whole document, without the titles of options that repeat their names (since 0.7). Since 0.7 the whole document may come in parts: while `next_cursor` is not `null`, call again with `full=true` and `cursor` set to it. Only the first part has the exit codes, events, defaults and tools | `describe --json` |
 | `list_projects` | Projects of the storage: name, collection, id, title, number of captures | — |
 | `get_project` | The stored project file, its id and the latest capture | `project export` |
 | `list_captures` | Captures of a project, oldest first, with interrupted ones and the last integrity check of each (`integrity`) | `captures list` |
