@@ -55,6 +55,7 @@ the limit of a rule (40,000 characters), and that every pattern matches a file.
   - `browser.md` — `web.site.browser`, `web.page.browser`.
   - `telegram.md`, `wikis.md`, `wordpress.md` — `telegram.*`, `wiki.*`, `cms.wordpress.api`.
   - `feeds.md` — `feed.rss`: RSS, Atom, podcasts.
+  - `video.md` — `video.ytdlp`: videos, channels, playlists.
   - `file-storages.md` — `file.http`, `storage.*`, `cloud.*`.
   - `local-imports.md` — `import.mail`, `import.google.takeout`, `import.warc`, `import.telegram_desktop`,
     `import.wparc`, `import.ydiskarc`.

@@ -59,4 +59,37 @@ YDISKARC = ToolSpec(
     also_install=("tqdm",),
 )
 
-__all__ = ["READPST", "WPARC", "YDISKARC"]
+YT_DLP = ToolSpec(
+    name="yt-dlp",
+    title="yt-dlp: videos of YouTube, VK Video, RuTube and many other sites",
+    # --js-runtimes and --no-remote-components came with this version
+    versions=">=2025.11.12",
+    pinned="2026.12.12",
+    distribution="yt-dlp",
+    # YouTube needs yt-dlp-ejs, which is in "default", and a JavaScript runtime
+    extras=("default", "deno"),
+    rolling=True,
+    license="Unlicense",
+    homepage="https://github.com/yt-dlp/yt-dlp",
+    install_hint=(
+        'maruvan tools install yt-dlp, or uv tool install "yt-dlp[default,deno]" '
+        '(or pipx install "yt-dlp[default,deno]")'
+    ),
+    install_size="~150 MB, most of it the JavaScript runtime Deno",
+    # 1: an error, 2: wrong arguments; 100 and 101 come only with options Maruvan does not use
+    exit_codes={0: ExitCode.OK, 1: ExitCode.ERROR, 2: ExitCode.USAGE},
+)
+
+FFMPEG = ToolSpec(
+    name="ffmpeg",
+    title="FFmpeg: joins the picture and the sound that video sites give apart",
+    version_args=("-version",),
+    version_pattern=r"ffmpeg version n?(\d+(?:\.\d+)+)",
+    license="LGPL-2.1-or-later or GPL-2.0-or-later, as it was built",
+    copyleft=True,
+    homepage="https://ffmpeg.org/",
+    install_hint="brew install ffmpeg, apt install ffmpeg or winget install ffmpeg",
+    exit_codes={0: ExitCode.OK},
+)
+
+__all__ = ["FFMPEG", "READPST", "WPARC", "YDISKARC", "YT_DLP"]

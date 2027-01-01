@@ -45,7 +45,7 @@ maruvan run project.yaml
 `maruvan detect` looks at a link with a few light requests and tells what is behind it:
 a file, a website or a page, a WordPress site (with a size estimate from its REST API), a
 MediaWiki, DokuWiki, Confluence, XWiki or Wiki.js wiki, a public Telegram channel, post or
-account, an RSS or Atom feed, an FTP server, a public S3 bucket, a Nextcloud or ownCloud share, a public Yandex
+account, an RSS or Atom feed, a video, a channel or a playlist of a video site, an FTP server, a public S3 bucket, a Nextcloud or ownCloud share, a public Yandex
 Disk folder or a Google Drive link. For each candidate it lists the installed strategies
 that can save it and marks the recommended one. It never silently picks a strategy when
 several fit: without `--policy recommended` an ambiguous choice is an explicit error.
@@ -93,6 +93,7 @@ over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
 | Wiki.js | `wiki.wikijs.graphql` | Pages, comments and assets through GraphQL |
 | WordPress | `cms.wordpress.api` | Posts, pages, comments, media, authors and taxonomies through the REST API, with the wparc tool |
 | RSS or Atom feed, podcast | `feed.rss` | Entries with their text, episodes and other attached files, older pages of the feed (since 0.7) |
+| Video, channel, playlist: YouTube, VK Video, RuTube and other sites | `video.ytdlp` | Videos with covers, subtitles, descriptions and comments, through yt-dlp (since 0.7) |
 | Anonymous FTP | `storage.ftp` | Listings and files in WARC with `ftp://` addresses, legacy file name encodings |
 | Public S3 bucket | `storage.s3.public` | Objects of S3, MinIO or Yandex Object Storage, MD5 checked against the ETag |
 | Nextcloud or ownCloud share | `cloud.nextcloud.public` | Files of a public share over WebDAV, server checksums verified |
@@ -218,7 +219,7 @@ Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI and other agents:
 ### External tools
 
 Some strategies run proven tools as separate programs: `readpst` for Outlook PST files,
-`wparc` for the WordPress REST API, `ydiskarc` for Yandex Disk. `maruvan tools status`
+`wparc` for the WordPress REST API, `ydiskarc` for Yandex Disk, `yt-dlp` for videos. `maruvan tools status`
 shows which tools are installed, their versions and which strategies use them. Maruvan
 never installs a tool by itself; it prints how to install it, `maruvan tools install` installs
 a Python tool when you ask, and a strategy whose required tool is missing does not start.

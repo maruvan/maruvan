@@ -274,7 +274,7 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 - Browsertrix Crawler integration, crawl profiles for CMS.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
 - [RSS and Atom feeds, podcasts](guides/feeds.md) with their episodes (`feed.rss`) — done.
-- **Video** through yt-dlp.
+- [Videos, channels and playlists](guides/video.md) through yt-dlp (`video.ytdlp`) — done.
 - [Imports of WARC and WACZ](guides/local-imports.md#web-archives-importwarc) (`import.warc`, `maruvan import`) — done.
 - [Imports of Telegram Desktop exports](guides/local-imports.md#telegram-importtelegram_desktop) (`import.telegram_desktop`, `maruvan import`) — done.
 - [Imports of the output of wparc and ydiskarc](guides/local-imports.md#output-of-wparc-and-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — done.

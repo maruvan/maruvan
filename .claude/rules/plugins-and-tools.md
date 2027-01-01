@@ -35,4 +35,11 @@ manifest. Tests use the fake tool of `tests/tool_fixture.py`, never real tools.
 
 `toolinstall.py` (FR-TOOL-03): `maruvan tools install|update` puts a tool with `distribution` and
 `pinned` into a uv environment `<tools>/<name>/<version>/` with `maruvan-install.json`, only after
-the user's yes (`--yes` without a terminal); tests use a fake uv through `MARUVAN_UV`.
+the user's yes (`--yes` without a terminal); tests use a fake uv through `MARUVAN_UV`. A tool with
+`rolling` (yt-dlp, FR-TOOL-04) gets the newest version that the JSON API of PyPI names, asked for before the
+question to the user: an install without an answer takes the newest installed or the pinned version and says so, an update
+fails. `MARUVAN_PACKAGE_INDEX` names another index; `conftest.py` sets it to a closed port, so no test asks PyPI. `extras`
+are installed with the distribution.
+
+`Tool.run(output=PATH)` writes the standard output to a file, past the log and the masks, for a tool that answers there with a
+secret or with more than a line can hold. With `cwd` it works without a package, in a dry run, and has no log then.

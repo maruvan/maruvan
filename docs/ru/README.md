@@ -43,6 +43,7 @@ Maruvan сохраняет сайты, Telegram-каналы, вики, файл
 - [Сайты и веб-страницы](guides/websites.md) — `web.site.http`, `web.site.browser`, `web.page.browser`,
   `cms.wordpress.api`
 - [Ленты RSS и Atom, подкасты](guides/feeds.md) — `feed.rss` (новое в 0.7)
+- [Видео, каналы и плейлисты](guides/video.md) — `video.ytdlp` (новое в 0.7)
 - [Telegram-каналы](guides/telegram.md) — `telegram.channel.preview`
 - [Вики](guides/wikis.md) — MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js
 - [Файлы, FTP, S3 и облачные диски](guides/files-and-storage.md) — `file.http`, `storage.ftp`,

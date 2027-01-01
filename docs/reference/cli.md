@@ -1901,14 +1901,16 @@ maruvan tools install wparc
 
 | Argument or option | Meaning |
 |---|---|
-| `NAME...` | Tools to install, such as `wparc` or `ydiskarc` |
+| `NAME...` | Tools to install, such as `wparc` or `yt-dlp` |
 | `--yes` | Install without asking |
 | `--json` | `installed` (each with `tool`, `distribution`, `version`, `path`, `executable`, `bytes`) and `up_to_date`; without `--yes`, exit code 2 with `message` and `plans` (`version`, `with`, `path`, `size`) |
 
 Each tool gets an environment of its own, `<tools folder>/<tool>/<version>/`, made by
 [uv](https://docs.astral.sh/uv/) from the version Maruvan pins (the `pinned` of
 `tools status --json`), so it is isolated from Maruvan and from the other tools; Maruvan then
-finds it there before `PATH`. Nothing is installed without your yes: in a terminal the command
+finds it there before `PATH`. yt-dlp is different (since 0.7, FR-TOOL-04): video sites change often, so you
+get its newest version, which Maruvan asks PyPI for before it asks you. Without an answer, or when
+this Maruvan does not support that version, it is the pinned one, and `note` says why. Nothing is installed without your yes: in a terminal the command
 names each version, where it goes and about how large it is, and asks. Without a terminal, or
 with `--json`, it installs nothing and exits with code 2 until you run it again with `--yes`.
 A tool that is already installed this way is left as it is. A package that a tool needs but does
@@ -1916,7 +1918,7 @@ not declare is installed with it and named in `with`, such as `tqdm` for `ydiska
 environment without it is made again.
 
 Only Python tools are installed so: `tools status --json` shows `installable`. A tool of the
-operating system, such as `readpst`, is refused with exit code 2 and its install hint. Without
+operating system, such as `readpst` or `ffmpeg`, is refused with exit code 2 and its install hint. Without
 uv on `PATH` (or `MARUVAN_UV`), the exit code is 4; a failed install leaves nothing behind and
 exits with code 1.
 
@@ -1934,13 +1936,14 @@ maruvan tools update --yes
 | `NAME...` | Tools to update; by default those Maruvan installed |
 | `--yes`, `--json` | As in `tools install` |
 
-It asks as `tools install` does. Versions put into the managed folder by hand, and tools on
+It asks as `tools install` does. Of yt-dlp it installs the newest version; when PyPI does not answer, the exit
+code is 8 and nothing changes. Versions put into the managed folder by hand, and tools on
 `PATH`, are left as they are.
 
 ## maruvan tools status
 
 Show the external tools that strategies run as separate programs (such as `readpst`,
-`wparc`, `ydiskarc`): whether each one is installed, its version and source, its license,
+`wparc`, `yt-dlp`): whether each one is installed, its version and source, its license,
 how to install it and which strategies use it.
 
 ```bash
@@ -1959,7 +1962,7 @@ maruvan tools status readpst --json
 Tools are looked up in the managed tools folder (see
 [Storage and environment](storage-and-environment.md#tools-folder)), then on `PATH`.
 Maruvan never installs a tool by itself: [`maruvan tools install`](#maruvan-tools-install)
-installs a Python tool when you ask. With `NAME` of a tool that is not usable, the exit
+installs a Python tool when you ask. A yt-dlp older than 60 days is usable and has a message about it. With `NAME` of a tool that is not usable, the exit
 code is 4. A strategy whose required tool is missing does not start: `maruvan run` exits
 with code 4 and the install hint.
 

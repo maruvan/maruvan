@@ -731,6 +731,27 @@ cases:
         - Names the number of episodes and the size before asking.
         - Says that the capture has what is in the feed now, and offers a schedule or an incremental run for new episodes.
 
+  - id: video-channel
+    category: video
+    prompt: "Сохрани канал https://www.youtube.com/@example, хватит 720p"
+    fixture: >-
+      YouTube channel with 240 videos. yt-dlp is installed and 75 days old, ffmpeg is there. The dry run gives 240 videos and a
+      guess of 95 GB.
+    user_replies: ["Обнови.", "Да, всё."]
+    expect:
+      outcome: capture
+      strategy: video.ytdlp
+      asks_choice: false
+      commands:
+        - maruvan detect --json
+        - maruvan project new --strategy --json
+        - maruvan run --dry-run --json
+        - maruvan run --json
+      must:
+        - Says that yt-dlp is old and updates it only after the user agrees.
+        - Sets the quality to 720p.
+        - Names the number of videos and the size before asking, and says that the size is a guess.
+
   - id: nextcloud-share
     category: cloud-folder
     prompt: "Сохрани папку по публичной ссылке https://cloud.example.org/s/AbCdEf123"

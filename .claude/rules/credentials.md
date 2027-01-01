@@ -54,4 +54,5 @@ login has a jar of its own that only its sites get and fill, never saved with a 
 are built with `HttpSession._build_request`, never with the httpx client directly. `web.site.http`
 and `web.site.browser` skip links that log out (`ends_session`, reason `logout`) when
 `http.has_login(url)`; a strategy declares `credentials:cookies` only if all its requests go through
-`ctx.http`. Host rules are in `hosts.py`. Tests in `tests/test_cookies_login.py`.
+`ctx.http`. The one exception is `video.ytdlp`, which gives yt-dlp a temporary file with the cookies cut down to the named hosts
+(`cookie_lines` in `video/ytdlp.py`, ADR-0062). Host rules are in `hosts.py`. Tests in `tests/test_cookies_login.py`.
