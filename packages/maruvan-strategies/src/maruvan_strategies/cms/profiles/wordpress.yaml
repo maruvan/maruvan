@@ -1,0 +1,19 @@
+# The API strategy cms.wordpress.api saves the contents better. This profile is for the web copy.
+id: wordpress
+name: WordPress
+signs:
+  generator: ['^WordPress\b']
+  header: ['^link: .*rel="https://api\.w\.org/"']
+  file: ['/wp-(content|includes)/']
+sitemaps: [/wp-sitemap.xml, /sitemap_index.xml]
+ignore:
+  - '/wp-admin/'
+  - '/wp-json(/|$)'
+  - '/(wp-login|wp-signup|wp-comments-post|wp-cron|xmlrpc)\.php'
+  # the feed and the comments of each post; the feed of the site stays
+  - '^/.+/feed/?(\?|$)'
+  - '/(trackback|embed)/?$'
+  # the search, which is at the address of a page, never at one of a file
+  - '/[^/.?]*\?(.*&)?s='
+ignore_params: [like_comment, _wpnonce, add-to-cart, add_to_wishlist, rest_route]
+strip_params: [replytocom, share, nb]

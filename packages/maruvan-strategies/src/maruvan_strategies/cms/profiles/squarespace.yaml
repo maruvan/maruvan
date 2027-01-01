@@ -1,0 +1,10 @@
+id: squarespace
+name: Squarespace
+signs:
+  header: ['^server: squarespace']
+  html: ['<!-- This is Squarespace\.']
+  script: ['//static1\.squarespace\.com/']
+ignore:
+  - '^/(cart|checkout|account)(/|\?|$)'
+  - '[?&]format=(json|json-pretty|ical|rss|main-content|page-context)\b'
+  - '^/search\?'

@@ -297,7 +297,7 @@ class WebSiteBrowser(WebSiteHttp):
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> dict[str, Any]:
         plan = await super().estimate(ctx, candidate, options)
-        opts = WebSiteBrowserOptions.model_validate(options.model_dump())
+        opts = WebSiteBrowserOptions.model_validate(options.model_dump(exclude_unset=True))
         warnings: list[str] = plan["warnings"]
         if opts.profile is not None:
             warnings.append(PROFILE_RISK)
@@ -343,7 +343,7 @@ class WebSiteBrowser(WebSiteHttp):
         *,
         dry_run: bool = False,
     ) -> BrowserCrawl:
-        opts = WebSiteBrowserOptions.model_validate(options.model_dump())
+        opts = WebSiteBrowserOptions.model_validate(options.model_dump(exclude_unset=True))
         return BrowserCrawl(ctx, candidate, opts, dry_run=dry_run)
 
 
@@ -751,8 +751,8 @@ class BrowserCrawl(Crawl):
 
     # --- addresses ----------------------------------------------------------------------------
 
-    def canonical(self, url: str, *, sessions: bool = True) -> str | None:
-        found = super().canonical(url, sessions=sessions)
+    def canonical(self, url: str, *, sessions: bool = True, profile: bool = True) -> str | None:
+        found = super().canonical(url, sessions=sessions, profile=profile)
         if found is None or not self.opts.hash_routes:
             return found
         return at_route(found, route_of(url))

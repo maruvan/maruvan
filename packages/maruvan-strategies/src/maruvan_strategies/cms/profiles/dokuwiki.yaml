@@ -1,0 +1,13 @@
+# The API strategy wiki.dokuwiki.api saves the texts and their history better.
+id: dokuwiki
+name: DokuWiki
+signs:
+  generator: ['^DokuWiki\b']
+  file: ['/lib/exe/(js|css)\.php', '/lib/tpl/\w+/']
+ignore:
+  # not do=index: it leads to all pages
+  - '[?&]do=(?!index\b)\w+'
+  - '/lib/exe/(indexer|taskrunner)\.php'
+ignore_params: [rev, 'rev2*', tab_details, tab_files]
+strip_params: [sectok]
+max_query_variants: 10000

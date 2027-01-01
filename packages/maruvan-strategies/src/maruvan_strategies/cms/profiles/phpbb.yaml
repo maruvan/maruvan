@@ -1,0 +1,17 @@
+id: phpbb
+name: phpBB
+signs:
+  cookie: ['^phpbb3?_']
+  file: ['/styles/[\w-]+/(theme|template)/']
+  html: ['<body id="phpbb"', 'href="https?://www\.phpbb\.com/?"[^>]*>phpBB']
+ignore_sets: [forums]
+ignore:
+  - '/(posting|ucp|mcp|memberlist|search|viewonline|cron|report)\.php'
+  # a feed of each forum and topic
+  - '/app\.php/(feed/(forum|topic)|user|help)\b'
+  # the topic again, at one of its posts
+  - '/viewtopic\.php\?p=\d+'
+ignore_params: [view]
+strip_params: [sid, hilit]
+# all topics are at /viewtopic.php, and their pictures at /download/file.php
+max_query_variants: 100000

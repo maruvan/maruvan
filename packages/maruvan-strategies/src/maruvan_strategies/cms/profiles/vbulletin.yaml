@@ -1,0 +1,14 @@
+id: vbulletin
+name: vBulletin
+signs:
+  generator: ['^vBulletin']
+  file: ['/clientscript/vbulletin']
+  html: ['var (SESSIONURL|SECURITYTOKEN|vbphrase)\b']
+ignore_sets: [forums]
+ignore:
+  - '/(newreply|newthread|private|member|memberlist|search|printthread|showpost|online|calendar|report|sendmessage|usercp|profile|login|register)\.php'
+  # the thread again, at one of its posts
+  - '/showthread\.php\?(.*&)?(p|goto|mode)='
+  - '/forumdisplay\.php\?(.*&)?(sort|order|pp|daysprune)='
+strip_params: [s]
+max_query_variants: 100000

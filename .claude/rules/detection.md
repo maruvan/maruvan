@@ -41,5 +41,6 @@ strategy and who is recommended: add a new strategy to its `CANDIDATES`.
 
 FR-DET-13: `PageInfo.javascript` of `detectors.py` says why a page looks empty without scripts, the
 candidate gets `attributes.rendering`, and `needs_browser` of `web_site_http.py` reads it in
-`assess`. Every website has two strategies, so a choice is needed; `_kept_strategy` of the runner
+`assess`. `attributes.cms` is the crawl profile that `cms.recognize` finds (FR-DET-14, see `crawl.md`).
+Every website has two strategies, so a choice is needed; `_kept_strategy` of the runner
 lets a project file without `strategy.id` go on with the strategy of its stored copy.

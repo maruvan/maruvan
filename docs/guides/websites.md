@@ -268,6 +268,50 @@ maruvan captures queue example-news --group-by prefix
 
 See [interrupted and large captures](large-captures.md#look-inside-the-crawl-queue).
 
+### Sites of a content management system
+
+New in 0.7. Sites made with the same system have the same pages without content: logins, editing, search results,
+printed versions, sorted lists. Maruvan recognizes the system from the first page of the site and does not
+follow links to such pages. The profiles:
+
+| Kind | Profiles |
+|---|---|
+| Sites and blogs | `bitrix` (1C-Bitrix), `dle` (DataLife Engine), `drupal`, `ghost`, `hostcms`, `instantcms`, `joomla`, `livejournal` (also Dreamwidth), `netcat` (also Gosweb), `squarespace`, `tilda`, `ucoz`, `wix`, `wordpress` |
+| Forums | `discourse`, `invision`, `mybb`, `phpbb`, `smf` (Simple Machines Forum), `vbulletin`, `xenforo` |
+| Wikis | `dokuwiki`, `mediawiki` |
+
+`maruvan detect` gives the name as `cms` in `attributes`. `maruvan run --dry-run` names the profile and the signs
+it was chosen by. So do the log and, in `maruvan.json`,
+`coverage.crawl_profile`. Links that a profile left out are in `skipped.tsv` with the reason `profile:bitrix`.
+
+A profile never leaves out:
+
+- files of a page, such as its styles and pictures;
+- pages that a sitemap of the site names;
+- your start URLs, and the pages where they lead.
+
+The option `crawl_profile` changes the choice:
+
+| Value | What it does |
+|---|---|
+| `auto` (default) | The profile of the system that the first page shows |
+| `none` | No profile: every link in the scope is followed |
+| `bitrix`, `wordpress`, … | This profile, also when the site hides its system |
+| `my-profile.yaml` | Your own profile, a file next to `project.yaml` |
+
+```yaml
+# my-profile.yaml
+id: my-profile
+ignore:                     # regular expressions for the path and the query; ^ is the start of the path
+  - '^/calendar/'
+  - '/print/?$'
+ignore_params: [sort, 'filter*']  # links with these parameters are not followed
+strip_params: [from]        # these are taken off the address
+```
+
+An interrupted capture goes on with the profile that it started with. The pages that earlier captures of a
+project have, and its profile leaves out now, do not count as deleted from the site.
+
 ### Content options
 
 - `remote_encoding`: the encoding of HTML pages. `auto` follows the HTML standard: byte

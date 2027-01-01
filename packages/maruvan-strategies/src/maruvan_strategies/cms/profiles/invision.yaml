@@ -1,0 +1,12 @@
+id: invision
+name: Invision Community
+signs:
+  cookie: ['^ips4_']
+  html: ['data-ips(Hook|Template|Menu|Tooltip|Hover)\b', 'class="ipsLayout_', 'ipb\.vars\[']
+sitemaps: [/sitemap.php]
+ignore_sets: [forums]
+ignore:
+  - '[/?&=](profile|search|login|register|lostpassword)/'
+ignore_params: [do, sortby, sortdirection]
+strip_params: [csrfkey]
+max_query_variants: 100000

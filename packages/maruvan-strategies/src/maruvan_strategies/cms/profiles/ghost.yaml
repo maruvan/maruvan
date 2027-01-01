@@ -1,0 +1,10 @@
+id: ghost
+name: Ghost
+signs:
+  generator: ['^Ghost\b']
+  script: ['cdn\.jsdelivr\.net/ghost/']
+  html: ['data-ghost=']
+ignore:
+  - '^/ghost/'
+  - '^/members/'
+strip_params: [ref]

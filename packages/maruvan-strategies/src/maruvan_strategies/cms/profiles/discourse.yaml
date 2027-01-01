@@ -1,0 +1,11 @@
+id: discourse
+name: Discourse
+signs:
+  generator: ['^Discourse\b']
+  header: ['^x-discourse-route:']
+  html: ['id="data-discourse-setup"']
+ignore:
+  - '^/(u|users)/'
+  - '^/(search|login|signup|session|new-topic|new-message|raw)\b'
+  - '^/posts/\d+/(raw|revisions)'
+ignore_params: [order, ascending]

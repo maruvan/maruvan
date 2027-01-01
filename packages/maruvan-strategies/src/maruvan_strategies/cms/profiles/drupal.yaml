@@ -1,0 +1,16 @@
+id: drupal
+name: Drupal
+signs:
+  generator: ['^Drupal\b']
+  header: ['^x-generator: drupal', '^x-drupal-(cache|dynamic-cache):']
+  file: ['/core/(misc|themes|modules)/', '/sites/(default|all)/(files|themes|modules)/']
+  html: ['data-drupal-(selector|link-system-path)=', 'Drupal\.settings\b']
+ignore:
+  - '/user/(login|register|password|logout|reset)\b'
+  - '^/(index\.php)?\?q=(user|admin)\b'
+  - '^/([a-z-]{2,7}/)?admin(/|$)'
+  - '/node/\d+/(edit|delete|revisions)\b'
+  - '/comment/reply/'
+  - '/(printmail|printpdf)/'
+  - '/search/(node|user|content|site)\b'
+strip_params: [destination]

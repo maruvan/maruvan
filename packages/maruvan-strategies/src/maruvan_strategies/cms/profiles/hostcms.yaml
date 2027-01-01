@@ -1,0 +1,10 @@
+id: hostcms
+name: HostCMS
+signs:
+  file: ['/hostcmsfiles/']
+  header: ['^x-powered-by: hostcms']
+ignore:
+  - '^/admin(/|$)'
+  - '^/captcha\.php'
+  - '^/search/?\?'
+  - '^/users(/|$)'

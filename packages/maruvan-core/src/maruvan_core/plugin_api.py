@@ -44,6 +44,9 @@ NORMALIZER_ENTRY_POINT_GROUP = "maruvan.normalizers"
 IGNORE_SET_ENTRY_POINT_GROUP = "maruvan.ignore_sets"
 """Ignore sets of crawls (FR-CRW-04): a callable or iterable giving mappings with ``id``,
 ``description``, ``source`` and ``patterns``."""
+CRAWL_PROFILE_ENTRY_POINT_GROUP = "maruvan.crawl_profiles"
+"""Crawl profiles of content management systems (FR-DET-14): a callable or iterable giving mappings
+with the fields of the files in ``maruvan_strategies/cms/profiles``."""
 CRAWL_HOOK_ENTRY_POINT_GROUP = "maruvan.crawl_hooks"
 """Hooks of the built-in crawler (FR-CRW-15): subclasses of :class:`CrawlHook`."""
 TOOL_ENTRY_POINT_GROUP = "maruvan.tools"

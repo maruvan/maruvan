@@ -1,0 +1,13 @@
+id: ucoz
+name: uCoz
+signs:
+  header: ['^server: userv']
+  script: ['//s\d+\.ucoz\.net/', '//\w+\.ucoz\.net/src/']
+  file: ['^/\.s/(src|t|img)/']
+ignore:
+  - '^/panel/'
+  # modules of the accounts; pages of the owner are /index/NAME/0-N
+  - '^/index/(1|3|8|10|11|14|15|34|35)(-\d+)*$'
+  - '^/search/\?'
+  - '^/register\b'
+  - '^/go\?'

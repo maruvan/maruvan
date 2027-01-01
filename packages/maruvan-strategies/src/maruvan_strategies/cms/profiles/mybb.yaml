@@ -1,0 +1,11 @@
+id: mybb
+name: MyBB
+signs:
+  cookie: ['^mybb\[']
+  html: ['href="https?://(www\.)?mybb\.com/?"[^>]*>MyBB', 'var my_post_key\b']
+ignore_sets: [forums]
+ignore:
+  - '/(member|memberlist|search|newreply|newthread|printthread|sendthread|ratethread|usercp|private|reputation|online|calendar|report|stats)\.php'
+  - '/showthread\.php\?(.*&)?(action|mode|pid)='
+  - '/forumdisplay\.php\?(.*&)?(sortby|order|datecut|prefix)='
+max_query_variants: 100000

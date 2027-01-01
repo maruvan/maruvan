@@ -1,0 +1,16 @@
+id: dle
+name: DataLife Engine
+signs:
+  generator: ['^DataLife Engine']
+  file: ['/engine/(classes|editor|skins|ajax)/']
+  html: ['var dle_(root|admin|login_hash|skin)\b']
+ignore:
+  # the same page for the printer
+  - '/print:'
+  - '[?&]mod=print\b'
+  - '/user/'
+  - '/newposts(/|$)'
+  - '^/(statistics|addnews)\.html'
+  - '[?&]do=(register|lostpassword|pm|feedback|addnews|search|stats|favorites|lastcomments|auth-social)\b'
+  - '[?&]subaction=(userinfo|newposts)\b'
+max_query_variants: 10000
