@@ -531,3 +531,37 @@ def test_cli_tools_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     result = runner.invoke(app, ["tools", "status", "nope", "--json"])
     assert result.exit_code == int(ExitCode.USAGE)
     assert "unknown tool" in json.loads(result.stdout)["message"]
+
+
+# --- an answer on the standard output (ADR-0062, item 12) -------------------------------------
+
+
+@needs_posix
+def test_the_output_goes_to_a_file_and_not_to_the_log(tmp_path: Path, tool_path: Path) -> None:
+    package = PackageWriter(tmp_path / "capture")
+    ctx = JobContext(
+        project_id="p",
+        capture_id="c",
+        http=None,
+        events=Emitter(),
+        package=package,  # type: ignore[arg-type]
+    )
+    answer = tmp_path / "answer.txt"
+    tool = find_tool("faketool", registry=REGISTRY).tool()
+    result = asyncio.run(tool.run(["long-line"], ctx, cwd=tmp_path, output=answer))
+    assert result.returncode == 0
+    assert answer.stat().st_size == 3 * 1024 * 1024 + 7  # as it is, not cut into lines
+    assert "yyy" not in package.path("logs/faketool.log").read_text()
+    asyncio.run(tool.run(["fail", "1"], ctx, cwd=tmp_path, output=answer))
+    assert "something broke" in package.path("logs/faketool.log").read_text()
+
+
+@needs_posix
+def test_a_dry_run_has_no_package_and_no_log(tmp_path: Path, tool_path: Path) -> None:
+    ctx = JobContext(project_id="p", capture_id="c", http=None, events=Emitter())  # type: ignore[arg-type]
+    tool = find_tool("faketool", registry=REGISTRY).tool()
+    result = tool.run_sync(["fail", "1"], ctx, cwd=tmp_path)
+    assert result.log == "" and "something broke" in result.tail[-1]
+    with pytest.raises(ToolFailed) as failed:
+        result.check()
+    assert "see" not in str(failed.value)

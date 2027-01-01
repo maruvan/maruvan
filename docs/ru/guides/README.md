@@ -17,6 +17,7 @@
 | Страницу, которой нужны JavaScript, прокрутка или вход | [Сайты и веб-страницы](websites.md) | `web.page.browser` |
 | Записи, страницы, комментарии и медиафайлы сайта на WordPress как данные | [Сайты и веб-страницы](websites.md#сайт-wordpress-как-данные-cmswordpressapi) | `cms.wordpress.api` |
 | Ленту RSS или Atom, подкаст с выпусками | [Ленты RSS и Atom, подкасты](feeds.md) | `feed.rss` |
+| Ролик, все ролики канала, плейлист: YouTube, VK Видео, RuTube | [Видео, каналы и плейлисты](video.md) | `video.ytdlp` |
 | Публичный Telegram-канал | [Telegram](telegram.md) | `telegram.channel.preview` |
 | Telegram-канал, группу или чат через ваш аккаунт, с комментариями | [Telegram](telegram.md#через-ваш-аккаунт-telegramchannelmtproto) | `telegram.channel.mtproto` |
 | Вики на MediaWiki, DokuWiki, Confluence, XWiki или Wiki.js | [Вики](wikis.md) | `wiki.mediawiki.api`, `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql` |

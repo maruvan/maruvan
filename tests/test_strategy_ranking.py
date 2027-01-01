@@ -88,6 +88,9 @@ CANDIDATES = {
         scope="channel",
         estimate={"posts": 20, "files": 21},
     ),
+    "video": candidate("video", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", scope="file"),
+    "video channel": candidate("video.channel", "https://vkvideo.ru/@night", scope="channel"),
+    "video playlist": candidate("video.playlist", "https://rutube.ru/plst/1/", scope="playlist"),
     "ftp": candidate("ftp", "ftp://example.org/", access={"level": "needs_auth"}),
     "gdrive": candidate("cloud.gdrive"),
     "gdrive form": candidate(

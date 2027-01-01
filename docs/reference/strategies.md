@@ -51,6 +51,7 @@ Requirements:
 | [`storage.s3.public`](#storages3public) | Public S3 bucket | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram with an account (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram channel without an account (web preview) | `telegram.channel` | `resumable`, `warc_output` | — |
+| [`video.ytdlp`](#videoytdlp) | Video, channel or playlist with yt-dlp | `video` | `incremental`, `resumable` | `tool:yt-dlp`, `tool:ffmpeg` (optional) |
 | [`web.page.browser`](#webpagebrowser) | Web page (browser recording) | `web.page` | `needs_browser`, `warc_output` | `browser` |
 | [`web.site.browser`](#websitebrowser) | Website copy (browser crawl) | `website` | `needs_browser`, `resumable`, `warc_output` | `browser` |
 | [`web.site.http`](#websitehttp) | Website copy (HTTP crawl) | `web.page`, `website` | `incremental`, `resumable`, `warc_output` | — |
@@ -552,6 +553,43 @@ Cons:
 | `download_media` | boolean | `true` | Save photos, videos, voice and stickers of the messages. |
 | `page_delay` | number | `1.5` | Seconds between pages of the feed. |
 | `max_file_bytes` | size \| integer | `500000000` | Media files larger than this are cut. |
+
+## video.ytdlp
+
+**Video, channel or playlist with yt-dlp.** Videos with their cover, subtitles, description and comments: one video, a channel or a playlist of YouTube, VK Video, RuTube and the other sites that yt-dlp knows. Goes on after a stop with the same video.
+
+Pros:
+
+- Saves the videos themselves, not a page with a player
+- An incremental capture downloads only new videos
+
+Cons:
+
+- Sites change often: yt-dlp has to be updated regularly
+- Channels take a lot of space
+
+- Version: `0.1.0`
+- Resource types: `video`
+- Capabilities: `incremental`, `resumable`
+- Requires: `tool:yt-dlp`
+- Uses when installed: `tool:ffmpeg`
+- Permissions: `credentials:cookies`, `network`
+- Options an interrupted capture can be resumed with a new value of: `max_total_bytes`, `max_videos`
+- Entities: `channel`, `comment`, `media`, `playlist`, `video`; platform `video`
+- Schema of `extra`: `urn:maruvan:schema:extra:video.ytdlp:1.0`
+- Raw formats: `raw/yt-dlp/videos.jsonl` (`urn:maruvan:format:yt-dlp-videos:1.0`), `raw/yt-dlp/lists.jsonl` (`urn:maruvan:format:yt-dlp-lists:1.0`), `raw/yt-dlp/*.info.json` (`urn:maruvan:format:yt-dlp-info:1.0`)
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `quality` | `best` \| `2160p` \| `1440p` \| `1080p` \| `720p` \| `480p` \| `360p` \| `audio` | `"best"` | The best quality, the best up to this number of lines, or audio: only the sound. |
+| `subtitles` | boolean | `true` | Save the subtitles that somebody made, in all languages. |
+| `auto_subtitles` | boolean | `true` | Save the automatic subtitles in the language of the video when it has no others in that language. |
+| `max_comments` | integer \| null | `1000` | Save up to this many comments of a video; 0 saves none, null saves all. |
+| `date_from` | string \| null | `null` | Only videos published on or after this date (YYYY-MM-DD). |
+| `date_to` | string \| null | `null` | Only videos published on or before this date (YYYY-MM-DD). |
+| `max_videos` | integer \| null | `null` | Stop after this many videos, in the order of the list. |
+| `max_file_bytes` | size \| integer \| null | `null` | Skip videos larger than this. |
+| `max_total_bytes` | size \| integer \| null | `null` | Stop before the files take more than this. |
 
 ## web.page.browser
 

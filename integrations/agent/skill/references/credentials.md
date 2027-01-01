@@ -53,9 +53,9 @@ maruvan auth login browser --label NAME --url LOGIN_URL
 Exit code 4 with "no browser profile" means the login was not done yet: give the user the
 command above.
 
-## Cookies of a login (whole sites, files and wikis)
+## Cookies of a login (whole sites, files, videos and wikis)
 
-`web.site.http`, `file.http` and the wiki strategies can use a login the user already has in
+`web.site.http`, `file.http`, `video.ytdlp` and the wiki strategies can use a login the user already has in
 their own browser. Use it when a whole site is behind a login; for a few pages prefer
 `web.page.browser` with a browser profile, and for a site that JavaScript builds
 `web.site.browser` with one.

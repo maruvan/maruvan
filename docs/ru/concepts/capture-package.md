@@ -80,7 +80,7 @@ URL в манифесте проходят маскирование секрет
 |---|---|---|
 | `web/` | Веб-снимок в структуре WACZ (см. ниже) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview`, `import.warc` |
 | `api/` | Файлы WARC с запросами и ответами стратегий API и протоколов | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
-| `files/` | Скачанные или импортированные файлы в структуре папок источника | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (медиафайлы), `wiki.*` (загруженные файлы), `import.google.takeout` (по сервисам), `web.page.browser` (PDF и слепок DOM) |
+| `files/` | Скачанные или импортированные файлы в структуре папок источника | `file.http`, `feed.rss`, `video.ytdlp`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (медиафайлы), `wiki.*` (загруженные файлы), `import.google.takeout` (по сервисам), `web.page.browser` (PDF и слепок DOM) |
 | `screenshots/` | PNG всей страницы и миниатюра WebP каждой страницы | `web.page.browser` |
 | `media/<message id>/` | Фото, видео, голосовые сообщения и стикеры | `telegram.channel.preview` |
 | `raw/telegram_preview/` | Сведения о канале и сообщения в JSON | `telegram.channel.preview` |
@@ -90,6 +90,7 @@ URL в манифесте проходят маскирование секрет
 | `raw/<tool>/` | Собственный вывод внешнего инструмента | стратегии, которые запускают внешние инструменты |
 | `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: каждый файл из списка с результатом проверки его контрольной суммы | `cloud.yandex_disk.public`, `import.ydiskarc`, `cloud.gdrive.public` |
 | `raw/feed/` | `page-0001.xml`, …: страницы ленты, как они пришли; `pages.jsonl` и `media.jsonl`: по строке на страницу и на вложенный файл (с версии 0.7) | `feed.rss` |
+| `raw/yt-dlp/` | `videos.jsonl` и `lists.jsonl`: по строке на ролик и на список; `videos/` и `lists/`: что о них сообщил yt-dlp, без cookies и временных адресов (с версии 0.7) | `video.ytdlp` |
 | `raw/browser/` | `pages.jsonl`: что показал браузер, по страницам: заголовок, язык и текст с экрана | `web.page.browser`, `web.site.browser` |
 | `raw/warc/` | `files.jsonl`: откуда взят каждый файл WARC и его контрольная сумма там; остальные файлы WACZ (с 0.7) | `import.warc` |
 | `raw/telegram_desktop/` | `result.json`: чат, каким его выгрузил Telegram Desktop; `files.jsonl`: файлы, которые называют сообщения; `import.json`: источник и его контрольная сумма (с 0.7) | `import.telegram_desktop` |
@@ -280,6 +281,9 @@ Maruvan читает цепочку вместе: просмотр показы�
 | `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser`, `web.site.browser` | По строке на страницу: запрошенный и конечный URL, статус, заголовок, язык, текст с экрана, сохранённые файлы, запись WARC |
 | `urn:maruvan:format:feed-pages:1.0` | `raw/feed/pages.jsonl` | `feed.rss` | По строке на страницу ленты: адрес, файл, что с ней не так |
 | `urn:maruvan:format:feed-media:1.0` | `raw/feed/media.jsonl` | `feed.rss` | По строке на файл, который назвала лента: что она о нём говорит и что с ним стало |
+| `urn:maruvan:format:yt-dlp-videos:1.0` | `raw/yt-dlp/videos.jsonl` | `video.ytdlp` | По строке на ролик: его файлы или почему его нет |
+| `urn:maruvan:format:yt-dlp-lists:1.0` | `raw/yt-dlp/lists.jsonl` | `video.ytdlp` | По строке на канал или плейлист: ролики по порядку |
+| `urn:maruvan:format:yt-dlp-info:1.0` | `raw/yt-dlp/*.info.json` | `video.ytdlp` | Что yt-dlp сообщил о ролике или списке, без cookies и временных адресов |
 | `urn:maruvan:format:warc-files:1.0` | `raw/warc/files.jsonl` | `import.warc` | По строке на файл WARC: файл, из которого он взят (`source`, в WACZ ещё `member`), его размер и контрольная сумма там и число записей каждого типа |
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | По строке на файл: его архив (`part`), путь в выгрузке и копия в пакете |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | По строке на почтовую папку: её путь в почте, название и папка в пакете |

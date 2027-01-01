@@ -139,6 +139,24 @@ FEED_FORMATS = (
     ),
 )
 
+VIDEO_FORMATS = (
+    ArtifactFormat(
+        "raw/yt-dlp/videos.jsonl",
+        format_id("yt-dlp-videos"),
+        "One line per video: its files, or why it is not there.",
+    ),
+    ArtifactFormat(
+        "raw/yt-dlp/lists.jsonl",
+        format_id("yt-dlp-lists"),
+        "One line per channel or playlist: its videos in their order.",
+    ),
+    ArtifactFormat(
+        "raw/yt-dlp/*.info.json",
+        format_id("yt-dlp-info"),
+        "What yt-dlp says of a video or a list, without cookies and short-lived addresses.",
+    ),
+)
+
 WEB_ARCHIVE_FORMATS = (
     ArtifactFormat(
         "raw/warc/files.jsonl",
@@ -203,6 +221,7 @@ __all__ = [
     "TAKEOUT_FORMATS",
     "TELEGRAM_MTPROTO_FORMATS",
     "TELEGRAM_PREVIEW_FORMATS",
+    "VIDEO_FORMATS",
     "WEB_ARCHIVE_FORMATS",
     "WIKI_FORMATS",
     "WPARC_FORMATS",

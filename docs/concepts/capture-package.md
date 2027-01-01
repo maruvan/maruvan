@@ -79,7 +79,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 |---|---|---|
 | `web/` | Web capture in WACZ layout (see below) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview`, `import.warc` |
 | `api/` | WARC files with the exchanges of API and protocol strategies | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
-| `files/` | Downloaded or imported files in the source folder structure | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (media), `wiki.*` (uploads), `import.google.takeout` (by service), `web.page.browser` (PDF and DOM snapshot) |
+| `files/` | Downloaded or imported files in the source folder structure | `file.http`, `feed.rss`, `video.ytdlp`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (media), `wiki.*` (uploads), `import.google.takeout` (by service), `web.page.browser` (PDF and DOM snapshot) |
 | `screenshots/` | Full-page PNG and a WebP thumbnail of each page | `web.page.browser` |
 | `media/<message id>/` | Photos, videos, voice messages and stickers | `telegram.channel.preview` |
 | `raw/telegram_preview/` | Channel info and messages as JSON | `telegram.channel.preview` |
@@ -89,6 +89,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `raw/<tool>/` | Native output of an external tool | strategies that run external tools |
 | `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: every listed file with the result of its checksum check | `cloud.yandex_disk.public`, `import.ydiskarc`, `cloud.gdrive.public` |
 | `raw/feed/` | `page-0001.xml`, …: the pages of the feed as they came; `pages.jsonl` and `media.jsonl`: one line per page and per attached file (since 0.7) | `feed.rss` |
+| `raw/yt-dlp/` | `videos.jsonl` and `lists.jsonl`: one line per video and per list; `videos/` and `lists/`: what yt-dlp says of them, without cookies and short-lived addresses (since 0.7) | `video.ytdlp` |
 | `raw/browser/` | `pages.jsonl`: what the browser showed, page by page: title, language and text of the screen | `web.page.browser`, `web.site.browser` |
 | `raw/warc/` | `files.jsonl`: where each WARC file came from, and its checksum there; the other files of a WACZ (since 0.7) | `import.warc` |
 | `raw/telegram_desktop/` | `result.json`: the chat as Telegram Desktop exported it; `files.jsonl`: the files that its messages name; `import.json`: the source and its checksum (since 0.7) | `import.telegram_desktop` |
@@ -280,6 +281,9 @@ Formats of raw files:
 | `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser`, `web.site.browser` | One line per page: requested and final URL, status, title, language, text of the screen, saved files, its WARC record |
 | `urn:maruvan:format:feed-pages:1.0` | `raw/feed/pages.jsonl` | `feed.rss` | One line per page of the feed: its address, its file, what is wrong with it |
 | `urn:maruvan:format:feed-media:1.0` | `raw/feed/media.jsonl` | `feed.rss` | One line per file that the feed names: what it says of it and what became of it |
+| `urn:maruvan:format:yt-dlp-videos:1.0` | `raw/yt-dlp/videos.jsonl` | `video.ytdlp` | One line per video: its files, or why it is not there |
+| `urn:maruvan:format:yt-dlp-lists:1.0` | `raw/yt-dlp/lists.jsonl` | `video.ytdlp` | One line per channel or playlist: its videos in their order |
+| `urn:maruvan:format:yt-dlp-info:1.0` | `raw/yt-dlp/*.info.json` | `video.ytdlp` | What yt-dlp says of a video or a list, without cookies and short-lived addresses |
 | `urn:maruvan:format:warc-files:1.0` | `raw/warc/files.jsonl` | `import.warc` | One line per WARC file: the file it came from (`source`, `member` in a WACZ), its size and checksum there, and how many records of each type it has |
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | One line per file: its archive (`part`), its path in the export and its copy in the package |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | One line per mail folder: its path in the mail, its title and its folder in the package |

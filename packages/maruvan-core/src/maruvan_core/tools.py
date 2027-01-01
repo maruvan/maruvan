@@ -26,6 +26,7 @@ The adapter:
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import json
 import os
 import queue
@@ -69,6 +70,8 @@ WATCH_INTERVAL = 5.0
 """Seconds between checks of the output folder and of the time limit."""
 VERSION_TIMEOUT = 30.0
 TAIL_LINES = 20
+OLD_AFTER_DAYS = 60
+"""A tool that follows platforms is called old after this time (FR-TOOL-04)."""
 MAX_EVENT_TEXT = 500
 TOOL_REF_PREFIX = "tool:"
 
@@ -105,6 +108,15 @@ def parse_version(text: str) -> tuple[int, ...] | None:
     """The leading dotted number of a version, ``"1.0.8rc1"`` as ``(1, 0, 8)``."""
     match = _VERSION_NUMBER.match(text.strip().lstrip("vV"))
     return tuple(int(part) for part in match.group(0).split(".")) if match else None
+
+
+def version_day(version: str) -> dt.date | None:
+    """The day that a version such as ``2026.12.12`` names."""
+    parts = (parse_version(version) or ())[:3]
+    try:
+        return dt.date(*parts) if len(parts) == 3 and parts[0] >= 2000 else None
+    except ValueError:
+        return None
 
 
 def _clauses(constraint: str) -> list[tuple[str, tuple[int, ...]]]:
@@ -181,6 +193,11 @@ class ToolSpec:
     """Exit code of the tool to the Maruvan exit code; other non-zero codes are errors."""
     json_progress: bool = False
     """The tool writes Ruarxive JSON Lines events (``--progress json``)."""
+    extras: tuple[str, ...] = ()
+    """Extras of the distribution that ``maruvan tools install`` asks for."""
+    rolling: bool = False
+    """The tool follows platforms that change, and an old version stops working: ``maruvan tools
+    install`` and ``update`` take the newest version, not :attr:`pinned` (FR-TOOL-04)."""
     also_install: tuple[str, ...] = ()
     """Names of Python distributions that the pinned version imports but does not declare;
     ``maruvan tools install`` puts them into its environment too."""
@@ -193,6 +210,24 @@ class ToolSpec:
     @property
     def command(self) -> str:
         return self.executable or self.name
+
+    @property
+    def requirement(self) -> str | None:
+        """The distribution with its extras, as an installer takes it."""
+        extras = f"[{','.join(self.extras)}]" if self.extras else ""
+        return f"{self.distribution}{extras}" if self.distribution else None
+
+    def age_note(self, version: str | None, today: dt.date | None = None) -> str:
+        """What to say about an old version of a :attr:`rolling` tool whose version is the day
+        of its release; empty when there is nothing to say."""
+        day = version_day(version) if self.rolling and version else None
+        age = ((today or dt.date.today()) - day).days if day else 0
+        if age <= OLD_AFTER_DAYS:
+            return ""
+        return (
+            f"{self.name} {version} is {age} days old and platforms change often; update it: "
+            f"maruvan tools update {self.name}"
+        )
 
 
 def discover_tools() -> dict[str, ToolSpec]:
@@ -343,7 +378,7 @@ def find_tool(
                 ),
             )
         else:
-            note = ""
+            note = spec.age_note(version)
             if version is None and spec.versions:
                 note = f"version unknown; Maruvan expects {spec.versions}"
             return ToolStatus(spec.name, "ok", spec, executable, version, source, message=note)
@@ -596,13 +631,19 @@ _ERRORS: dict[ExitCode, type[ToolError]] = {
 }
 
 
+def _see(log: str) -> str:
+    """Where to read more; a dry run has no log."""
+    return f"; see {log}" if log else ""
+
+
 @dataclass(frozen=True)
 class ToolResult:
     tool: str
     returncode: int
     exit_code: ExitCode
     log: str
-    """The log file, relative to the package root (``data/logs/<tool>.log``)."""
+    """The log file, relative to the package root (``data/logs/<tool>.log``); empty without a
+    package."""
     tail: tuple[str, ...] = ()
     """Last output lines, masked, for messages."""
     finished: dict[str, Any] | None = None
@@ -630,7 +671,7 @@ class ToolResult:
             if self.meaningful and self.exit_code in TOOL_EXIT_MEANINGS:
                 what += f" ({TOOL_EXIT_MEANINGS[self.exit_code]})"
         last = next((line for line in reversed(self.tail) if line.strip()), "")
-        message = f"{self.tool} {what}" + (f": {last}" if last else "") + f"; see {self.log}"
+        message = f"{self.tool} {what}" + (f": {last}" if last else "") + _see(self.log)
         cls = _ERRORS.get(self.exit_code, ToolFailed)
         return cls(message, tool=self.tool, returncode=self.returncode)
 
@@ -678,18 +719,21 @@ class Tool:
         watch: Path | None = None,
         timeout: float | None = None,
         log: str | None = None,
+        output: Path | None = None,
     ) -> ToolResult:
         """Run the tool and wait for it; cancelling the task stops the tool.
 
         ``cwd`` defaults to ``data/raw/<tool>/``. ``secrets`` are masked in the log and in
         events. ``watch`` is a folder whose growth is reported as progress while the tool
-        has no JSON progress. A non-zero exit code is not raised: call
+        has no JSON progress. ``output`` is a file for the standard output of a tool that
+        answers there: it is not in the log and not masked. Without a package, in a dry run,
+        ``cwd`` is needed and there is no log. A non-zero exit code is not raised: call
         :meth:`ToolResult.check` or look at :attr:`ToolResult.exit_code`.
         """
         guard = getattr(ctx, "disk_guard", None)
         if guard is not None:
             await guard.wait(now=True)  # FR-JOB-09: a tool does not start on a full disk
-        run = self._prepare(args, ctx, cwd, env, secrets, on_line, watch, timeout, log)
+        run = self._prepare(args, ctx, cwd, env, secrets, on_line, watch, timeout, log, output)
         try:
             returncode = await run.wait_async()
         finally:
@@ -708,9 +752,10 @@ class Tool:
         watch: Path | None = None,
         timeout: float | None = None,
         log: str | None = None,
+        output: Path | None = None,
     ) -> ToolResult:
         """:meth:`run` for synchronous strategy code; Ctrl+C stops the tool."""
-        run = self._prepare(args, ctx, cwd, env, secrets, on_line, watch, timeout, log)
+        run = self._prepare(args, ctx, cwd, env, secrets, on_line, watch, timeout, log, output)
         try:
             returncode = run.wait_sync()
         finally:
@@ -728,16 +773,20 @@ class Tool:
         watch: Path | None,
         timeout: float | None,
         log: str | None,
+        output: Path | None,
     ) -> _Run:
-        package = ctx.require_package()
+        package = ctx.package if cwd is not None else ctx.require_package()
         log_rel = log or f"logs/{self.name}.log"
-        log_path = package.path(log_rel)
-        package.register(log_rel, "log", "text/plain")
+        if package is None:
+            log_path, log_rel = Path(os.devnull), ""
+        else:
+            log_path = package.path(log_rel)
+            package.register(log_rel, "log", "text/plain")
         directory = cwd if cwd is not None else self.raw_dir(ctx)
         directory.mkdir(parents=True, exist_ok=True)
         if self.software() not in ctx.software:
             ctx.software.append(self.software())
-        masker = LogMasker(secrets, package.root)
+        masker = LogMasker(secrets, directory if package is None else package.root)
         command = [self.executable, *(os.fspath(a) for a in args)]
         shown = " ".join([self.name, *(masker(os.fspath(a)) for a in args)])
         ctx.events.emit("log", level="info", message=f"running {shown}")
@@ -748,12 +797,13 @@ class Tool:
             env=tool_environment(ctx.network, env),
             events=ctx.events,
             log_path=log_path,
-            log_rel=f"data/{Path(log_rel).as_posix()}",
+            log_rel=f"data/{Path(log_rel).as_posix()}" if log_rel else "",
             shown=shown,
             masker=masker,
             on_line=on_line,
             watch=watch,
             timeout=timeout,
+            output=output,
         )
 
 
@@ -796,6 +846,7 @@ class _Run:
         on_line: LineHandler | None,
         watch: Path | None,
         timeout: float | None,
+        output: Path | None,
     ) -> None:
         self.tool = tool
         self.command = command
@@ -813,6 +864,7 @@ class _Run:
         self.started = time.monotonic()
         self.last_growth: tuple[int, int] | None = None
         self.timed_out = False
+        self.output: IO[bytes] | None = None if output is None else output.open("wb")
         self.log: IO[bytes] = log_path.open("ab")
         self.log.write(f"$ {shown}\n".encode())
         self.log.flush()
@@ -915,7 +967,7 @@ class _Run:
             cwd=self.cwd,
             env=self.env,
             stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
+            stdout=self.output or asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
 
@@ -966,7 +1018,7 @@ class _Run:
             cwd=self.cwd,
             env=self.env,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
+            stdout=self.output or subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
         chunks: queue.Queue[tuple[str, bytes | None]] = queue.Queue()
@@ -1031,14 +1083,16 @@ class _Run:
 
     def _timeout_error(self) -> ToolFailed:
         return ToolFailed(
-            f"{self.tool.name} did not finish in {self.timeout:.0f} s and was stopped; "
-            f"see {self.log_rel}",
+            f"{self.tool.name} did not finish in {self.timeout:.0f} s and was stopped"
+            + _see(self.log_rel),
             tool=self.tool.name,
         )
 
     def close(self) -> None:
         self.flush()
         self.log.close()
+        if self.output is not None:
+            self.output.close()
 
     def result(self, returncode: int) -> ToolResult:
         known = self.tool.spec.exit_codes
@@ -1098,5 +1152,6 @@ __all__ = [
     "tool_environment",
     "tool_statuses",
     "unusable_tools",
+    "version_day",
     "version_matches",
 ]

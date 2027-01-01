@@ -75,6 +75,7 @@ a context manager that yields its base URL.
 | `tests/ftp_server.py` | An FTP server with an in-memory tree that can act like old or difficult servers: no `MLSD`, DOS-style `LIST`, cp1251 names, no `REST`, dropped connections. `serve_ftp(config)` |
 | `tests/s3_server.py` | An S3-compatible bucket: path and virtual-host addressing, `ListObjectsV2` or V1 only, MD5 ETags, refused listing, a 503 once, Glacier objects. `serve_s3(config)` |
 | `tests/feed_fixture.py` | A site with an RSS feed of several pages, made from its entries, and the files that they attach. `FeedSite(pages).serve()` |
+| `tests/video_fixture.py` | A video site behind a fake `yt-dlp`, which answers from a file and notes what it was asked. `VideoSite(folder, monkeypatch)` |
 | `tests/yandex_disk_server.py` | A fake public Yandex Disk API and a fake `ydiskarc` |
 | `tests/wordpress_fixture.py` | A local WordPress REST API site and a fake `wparc` |
 | `tests/nextcloud_server.py` | Nextcloud and ownCloud public shares over both WebDAV forms, with passwords, download bans, server checksums and prefixes. `serve_nextcloud(config)` |
@@ -147,9 +148,9 @@ AC-04).
   pages are up to date. `tests/test_ui_browser.py` goes the way of the user in a browser, from a
   link to a capture that opens when its source is switched off (AC-23), and runs axe-core on
   every screen. The checks that need npm packages skip themselves without `ui/node_modules`.
-- **External tools are faked.** Tests never run real `readpst`, `wparc` or `ydiskarc`: they
+- **External tools are faked.** Tests never run real `readpst`, `wparc`, `ydiskarc` or `yt-dlp`: they
   use fake tools (`tests/tool_fixture.py`, `tests/mail_fixture.py`,
-  `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`).
+  `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`, `tests/video_fixture.py`).
 - **Name tests after requirements** where it helps: `test_fr_cli_11_queue_errors`,
   `test_fr_net_11_cookies_survive_a_resume`, `test_ac_05_content_from_javascript_and_lazy_loading`.
   The IDs come from the [technical specification](../02-technical-specification.md).

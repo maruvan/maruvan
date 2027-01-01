@@ -18,6 +18,7 @@ Project files in [projects/](projects/), all valid for `maruvan project validate
 | `telegram.yaml` | A public channel, one year, text only | `telegram.channel.preview` |
 | `mediawiki.yaml` | A MediaWiki, current revisions | `wiki.mediawiki.api` |
 | `podcast.yaml` | A podcast from its feed, capped | `feed.rss` |
+| `video-channel.yaml` | The videos of a channel since a date, capped | `video.ytdlp` |
 | `s3-bucket.yaml` | A public bucket, filtered and capped | `storage.s3.public` |
 | `takeout.yaml` | A Google Takeout export next to the project | `import.google.takeout` |
 | `mail.yaml` | A Thunderbird mail folder | `import.mail` |

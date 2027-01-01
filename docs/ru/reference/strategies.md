@@ -54,6 +54,7 @@
 | [`storage.s3.public`](#storages3public) | Открытый бакет S3 | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram с аккаунтом (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
 | [`telegram.channel.preview`](#telegramchannelpreview) | Telegram-канал без аккаунта (веб-превью) | `telegram.channel` | `resumable`, `warc_output` | — |
+| [`video.ytdlp`](#videoytdlp) | Видео, канал или плейлист через yt-dlp | `video` | `incremental`, `resumable` | `tool:yt-dlp`, `tool:ffmpeg` (необязательно) |
 | [`web.page.browser`](#webpagebrowser) | Веб-страница (браузерная запись) | `web.page` | `needs_browser`, `warc_output` | `browser` |
 | [`web.site.browser`](#websitebrowser) | Веб-копия сайта (обход в браузере) | `website` | `needs_browser`, `resumable`, `warc_output` | `browser` |
 | [`web.site.http`](#websitehttp) | Веб-копия сайта (HTTP-обход) | `web.page`, `website` | `incremental`, `resumable`, `warc_output` | — |
@@ -555,6 +556,43 @@
 | `download_media` | boolean | `true` | Save photos, videos, voice and stickers of the messages. |
 | `page_delay` | number | `1.5` | Seconds between pages of the feed. |
 | `max_file_bytes` | размер \| integer | `500000000` | Media files larger than this are cut. |
+
+## video.ytdlp
+
+**Видео, канал или плейлист через yt-dlp.** Видео с обложкой, субтитрами, описанием и комментариями: один ролик, канал или плейлист YouTube, VK Видео, RuTube и других площадок, которые знает yt-dlp. Продолжает после остановки с того же ролика.
+
+Плюсы:
+
+- Сохраняет сами видео, а не страницу с проигрывателем
+- Инкрементальный снимок скачивает только новые ролики
+
+Минусы:
+
+- Площадки часто меняются: yt-dlp нужно регулярно обновлять
+- Каналы занимают много места
+
+- Версия: `0.1.0`
+- Типы ресурсов: `video`
+- Возможности: `incremental`, `resumable`
+- Требует: `tool:yt-dlp`
+- Использует, если установлено: `tool:ffmpeg`
+- Разрешения: `credentials:cookies`, `network`
+- Параметры, которые можно изменить у прерванного снимка: `max_total_bytes`, `max_videos`
+- Сущности: `channel`, `comment`, `media`, `playlist`, `video`; платформа `video`
+- Схема `extra`: `urn:maruvan:schema:extra:video.ytdlp:1.0`
+- Исходные форматы: `raw/yt-dlp/videos.jsonl` (`urn:maruvan:format:yt-dlp-videos:1.0`), `raw/yt-dlp/lists.jsonl` (`urn:maruvan:format:yt-dlp-lists:1.0`), `raw/yt-dlp/*.info.json` (`urn:maruvan:format:yt-dlp-info:1.0`)
+
+| Параметр | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `quality` | `best` \| `2160p` \| `1440p` \| `1080p` \| `720p` \| `480p` \| `360p` \| `audio` | `"best"` | The best quality, the best up to this number of lines, or audio: only the sound. |
+| `subtitles` | boolean | `true` | Save the subtitles that somebody made, in all languages. |
+| `auto_subtitles` | boolean | `true` | Save the automatic subtitles in the language of the video when it has no others in that language. |
+| `max_comments` | integer \| null | `1000` | Save up to this many comments of a video; 0 saves none, null saves all. |
+| `date_from` | string \| null | `null` | Only videos published on or after this date (YYYY-MM-DD). |
+| `date_to` | string \| null | `null` | Only videos published on or before this date (YYYY-MM-DD). |
+| `max_videos` | integer \| null | `null` | Stop after this many videos, in the order of the list. |
+| `max_file_bytes` | размер \| integer \| null | `null` | Skip videos larger than this. |
+| `max_total_bytes` | размер \| integer \| null | `null` | Stop before the files take more than this. |
 
 ## web.page.browser
 

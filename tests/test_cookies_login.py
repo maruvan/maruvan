@@ -169,11 +169,13 @@ def test_fr_auth_12_only_the_cookies_of_the_named_sites_are_kept(
 
 
 def test_fr_auth_12_strategies_that_take_a_login() -> None:
-    """Only those whose requests all go through the HTTP session of the capture."""
+    """Only those whose requests all go through the HTTP session of the capture, and
+    video.ytdlp, which gives yt-dlp the cookies of the named hosts only
+    (test_fr_auth_11_cookies_go_only_to_their_sites)."""
     installed = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     taking = {name for name, cls in installed.items() if "cookies" in credential_kinds(cls)}
     wikis = {name for name in installed if name.startswith("wiki.")}
-    assert wikis and taking == {"web.site.http", "file.http", *wikis}
+    assert wikis and taking == {"web.site.http", "file.http", "video.ytdlp", *wikis}
 
 
 def login_of(store: CredentialStore, folder: Path, name: str, host: str, *lines: str) -> str:

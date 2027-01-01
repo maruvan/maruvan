@@ -21,6 +21,7 @@ const FIRST = [
   "max_files",
   "max_messages",
   "max_entries",
+  "max_videos",
   "max_total_bytes",
   "max_bytes",
   "max_duration",

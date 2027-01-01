@@ -17,6 +17,7 @@ New to Maruvan? Start with the [quickstart](../getting-started/quickstart.md).
 | A page that needs JavaScript, scrolling or a login | [Websites and web pages](websites.md) | `web.page.browser` |
 | The posts, pages, comments and media of a WordPress site as data | [Websites and web pages](websites.md#a-wordpress-site-as-data-cmswordpressapi) | `cms.wordpress.api` |
 | An RSS or Atom feed, a podcast with its episodes | [RSS and Atom feeds, podcasts](feeds.md) | `feed.rss` |
+| A video, all videos of a channel, a playlist: YouTube, VK Video, RuTube | [Videos, channels and playlists](video.md) | `video.ytdlp` |
 | A public Telegram channel | [Telegram](telegram.md) | `telegram.channel.preview` |
 | A Telegram channel, group or chat through your account, with comments | [Telegram](telegram.md#with-your-account-telegramchannelmtproto) | `telegram.channel.mtproto` |
 | A MediaWiki, DokuWiki, Confluence, XWiki or Wiki.js wiki | [Wikis](wikis.md) | `wiki.mediawiki.api`, `wiki.dokuwiki.api`, `wiki.confluence.api`, `wiki.xwiki.api`, `wiki.wikijs.graphql` |

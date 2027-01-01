@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:video.ytdlp:1.0",
+  "title": "extra of the entities of video.ytdlp",
+  "description": "Videos, their files and comments, channels and playlists, as yt-dlp gives them. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "channel": {
+      "type": "object",
+      "description": "All that somebody published on a video site.",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "The part of yt-dlp that read it, such as YoutubeTab: it names the site."
+        },
+        "items": {
+          "type": "array",
+          "description": "native_id of the videos and lists that it names, in its order.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "description": "Its tags.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "availability": {
+          "type": "string",
+          "description": "Who may see it, as the site says: public, unlisted and the like."
+        }
+      },
+      "additionalProperties": false
+    },
+    "playlist": {
+      "type": "object",
+      "description": "A list of videos.",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "The part of yt-dlp that read it, such as YoutubeTab: it names the site."
+        },
+        "items": {
+          "type": "array",
+          "description": "native_id of the videos and lists that it names, in its order.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "description": "Its tags.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "availability": {
+          "type": "string",
+          "description": "Who may see it, as the site says: public, unlisted and the like."
+        }
+      },
+      "additionalProperties": false
+    },
+    "video": {
+      "type": "object",
+      "description": "A video.",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "The part of yt-dlp that read it, such as Youtube: it names the site."
+        },
+        "duration": {
+          "type": "number",
+          "description": "Length in seconds."
+        },
+        "upload_date": {
+          "type": "string",
+          "description": "The day of publication, YYYYMMDD, as the site gives it."
+        },
+        "availability": {
+          "type": "string",
+          "description": "Who may see it, as the site says: public, unlisted and the like."
+        },
+        "live_status": {
+          "type": "string",
+          "description": "not_live, or was_live for the record of a broadcast."
+        },
+        "license": {
+          "type": "string",
+          "description": "License of the video."
+        },
+        "location": {
+          "type": "string",
+          "description": "Where it was made."
+        },
+        "series": {
+          "type": "string",
+          "description": "Series that it is a part of."
+        },
+        "season": {
+          "type": "string",
+          "description": "Season of the series."
+        },
+        "episode": {
+          "type": "string",
+          "description": "Episode of the series."
+        },
+        "track": {
+          "type": "string",
+          "description": "Title of the music."
+        },
+        "album": {
+          "type": "string",
+          "description": "Album of the music."
+        },
+        "age_limit": {
+          "type": "integer",
+          "description": "From what age it may be seen."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Tags of the author.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "categories": {
+          "type": "array",
+          "description": "Categories of the site.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "artists": {
+          "type": "array",
+          "description": "Who made the music.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "chapters": {
+          "type": "array",
+          "description": "Parts of the video.",
+          "items": {
+            "type": "object",
+            "description": "A part.",
+            "properties": {
+              "start": {
+                "type": "number",
+                "description": "Beginning in seconds."
+              },
+              "end": {
+                "type": "number",
+                "description": "End in seconds."
+              },
+              "title": {
+                "type": "string",
+                "description": "Its title."
+              }
+            },
+            "required": [
+              "start"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "description": "A file of a video.",
+      "properties": {
+        "role": {
+          "enum": [
+            "video",
+            "thumbnail",
+            "subtitles",
+            "captions"
+          ],
+          "description": "video: the video or its sound; thumbnail: the cover; subtitles: somebody made them; captions: automatic subtitles."
+        },
+        "format": {
+          "type": "object",
+          "description": "What the site gave, of the video only.",
+          "properties": {
+            "format_id": {
+              "type": "string",
+              "description": "Name of the format, or of two that were joined."
+            },
+            "width": {
+              "type": "integer",
+              "description": "Width of the picture."
+            },
+            "height": {
+              "type": "integer",
+              "description": "Height of the picture."
+            },
+            "fps": {
+              "type": "number",
+              "description": "Pictures in a second."
+            },
+            "vcodec": {
+              "type": "string",
+              "description": "Coding of the picture."
+            },
+            "acodec": {
+              "type": "string",
+              "description": "Coding of the sound."
+            },
+            "dynamic_range": {
+              "type": "string",
+              "description": "SDR, HDR10 and the like."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "additionalProperties": false
+    },
+    "comment": {
+      "type": "object",
+      "description": "A comment on a video.",
+      "properties": {
+        "pinned": {
+          "type": "boolean",
+          "description": "The author of the video put it first."
+        },
+        "favorited": {
+          "type": "boolean",
+          "description": "The author of the video marked it."
+        },
+        "by_uploader": {
+          "type": "boolean",
+          "description": "The author of the video wrote it."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

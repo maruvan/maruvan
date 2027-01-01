@@ -8,7 +8,7 @@ Maruvan go further:
 - a **browser profile** with your login to a site, for `web.page.browser` and `web.site.browser`
   ([ADR-0018](../adr/0018-browser-profiles.md));
 - the **cookies of a login**, exported from your own browser, for `web.site.http`,
-  `file.http` and the wikis ([ADR-0035](../adr/0035-cookies-import.md), in Russian);
+  `file.http`, `video.ytdlp` and the wikis ([ADR-0035](../adr/0035-cookies-import.md), in Russian);
 - a **TLS client certificate** for sites that ask for one
   ([ADR-0021](../adr/0021-client-certificates.md));
 - a **Telegram session** of your own account, for `telegram.channel.mtproto`
@@ -101,7 +101,7 @@ whole site with your login. A site that works without JavaScript is saved faster
 ## Cookies from your browser
 
 A whole forum, a private wiki or a file for members needs a login too, and `web.site.http`,
-`file.http` and the wiki strategies do not open a browser. They can use the cookies of a login
+`file.http`, [`video.ytdlp`](video.md#videos-that-need-a-login) and the wiki strategies do not open a browser. They can use the cookies of a login
 you already have in your own browser (since 0.2, FR-AUTH-12).
 
 1. Log in to the site in your browser, best with a separate account made for archiving that

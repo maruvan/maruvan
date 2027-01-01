@@ -310,7 +310,7 @@ auth_app = typer.Typer(
 )
 app.add_typer(auth_app, name="auth")
 tools_app = typer.Typer(
-    help="External tools that strategies run as separate programs (wparc, ydiskarc, readpst).",
+    help="External tools that strategies run as separate programs (yt-dlp, wparc, readpst).",
     no_args_is_help=True,
 )
 app.add_typer(tools_app, name="tools")
@@ -5377,7 +5377,8 @@ def tools_install(
     json_output: JsonOption = False,
 ) -> None:
     """Install Python tools into the managed folder, each into an environment of its own
-    made by uv from the pinned version (FR-TOOL-03, FR-TOOL-09).
+    made by uv from the pinned version (FR-TOOL-03, FR-TOOL-09). yt-dlp gets its newest
+    version, which PyPI names, because video platforms change often (FR-TOOL-04).
 
     Nothing is installed without your yes: in a terminal the command names the version,
     the folder and about how large it is, and asks; without a terminal, or with --json, it
@@ -5401,6 +5402,8 @@ def tools_update(
 ) -> None:
     """Install the pinned version of tools into the managed folder and remove the other
     versions Maruvan installed there (FR-TOOL-03). Asks as `maruvan tools install` does.
+    yt-dlp gets its newest version, which PyPI names (FR-TOOL-04): update it once a month, or
+    when videos cannot be saved any more.
     """
     _install_tools(names, yes=yes, update=True, json_output=json_output)
 
@@ -5421,7 +5424,7 @@ def _install_tools(names: list[str] | None, *, yes: bool, update: bool, json_out
                 for spec in registered.values()
                 if not_installable(spec) is None and managed_installs(spec, root)
             ]
-        plans = [plan_install(spec, root) for spec in specs]
+        plans = [plan_install(spec, root, update=update) for spec in specs]
     except MaruvanError as exc:
         raise _fail(exc, json_output) from None
     if update:
@@ -5443,6 +5446,8 @@ def _install_tools(names: list[str] | None, *, yes: bool, update: bool, json_out
             return
         for plan in done:
             typer.echo(f"{plan.spec.name} {plan.version} is installed: {plan.target}")
+            if plan.note:
+                typer.echo(plan.note, err=True)
         if not plans:
             typer.echo("no tool installed by Maruvan to update", err=True)
         return
@@ -5469,6 +5474,8 @@ def _install_tools(names: list[str] | None, *, yes: bool, update: bool, json_out
         for plan in todo:
             if not json_output:
                 typer.echo(f"installing {plan.spec.name} {plan.version}", err=True)
+                if plan.note and yes:  # else the question showed it
+                    typer.echo(f"  {plan.note}", err=True)
             results.append(install(plan, replace_older=update, say=say))
     except MaruvanError as exc:
         if json_output:
@@ -5522,6 +5529,8 @@ def _confirm_install(plans: list[InstallPlan], json_output: bool) -> bool:
             f"{_with(plan)}{size}) into {plan.target}",
             err=True,
         )
+        if plan.note:
+            typer.echo(f"  {plan.note}", err=True)
     return bool(
         typer.confirm(
             "Install them? Each runs with your rights as a separate program",

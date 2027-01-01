@@ -6,9 +6,12 @@ environment and the ``dist-info`` of the requested version, and logs its argumen
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import shutil
 import sys
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +19,10 @@ import pytest
 from typer.testing import CliRunner
 
 from maruvan_cli.app import app
-from maruvan_core.toolinstall import MARKER, UV_ENV
+from maruvan_core.toolinstall import INDEX_ENV, MARKER, UV_ENV, plan_install
 from maruvan_core.tools import find_tool
+from maruvan_strategies.external_tools import WPARC, YT_DLP
+from wiki_servers import Reply, serve_app
 
 FAKE_UV = r"""
 import json, os, sys
@@ -46,9 +51,10 @@ if args[:2] == ["pip", "install"]:
         info.mkdir(parents=True)
         (info / "METADATA").write_text(f"Name: {extra}\nVersion: 4.0\n")
     name, _, version = packages[0].partition("==")
+    name = name.partition("[")[0]
     if os.environ.get("FAKE_UV_VERSION"):
         version = os.environ["FAKE_UV_VERSION"]
-    info = env / packages_folder / f"{name}-{version}.dist-info"
+    info = env / packages_folder / f"{name.replace('-', '_')}-{version}.dist-info"
     info.mkdir(parents=True)
     (info / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n")
     if windows:
@@ -208,3 +214,91 @@ def test_fr_tool_03_update_replaces_older_versions_maruvan_installed(
     nothing = cli("tools", "update", "--json")
     assert nothing.exit_code == 0
     assert [p["tool"] for p in json.loads(nothing.stdout)["up_to_date"]] == ["wparc"]
+
+
+# --- a tool that follows platforms (FR-TOOL-04) ----------------------------------------------
+
+
+@pytest.fixture
+def index(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
+    """An index of packages with one version of yt-dlp."""
+    found: dict[str, Any] = {"version": "2026.12.30", "status": 200}
+
+    def answer(method: str, path: str, query: dict[str, str], body: bytes) -> Reply:
+        assert path == "/yt-dlp/json"
+        document = json.dumps({"info": {"version": found["version"]}})
+        return found["status"], {"Content-Type": "application/json"}, document.encode()
+
+    with serve_app(answer) as (url, log):
+        found["log"] = log
+        monkeypatch.setenv(INDEX_ENV, url)
+        yield found
+
+
+def test_fr_tool_04_the_newest_version_is_installed(
+    tmp_path: Path, fake_uv: Path, index: dict[str, Any]
+) -> None:
+    refused = cli("tools", "install", "yt-dlp", "--json")
+    assert refused.exit_code == 2
+    [plan] = json.loads(refused.stdout)["plans"]
+    assert plan["version"] == "2026.12.30" and "note" not in plan  # seen before the yes
+    assert cli("tools", "install", "yt-dlp", "--yes").exit_code == 0
+    assert calls(fake_uv)[-1][-1] == "yt-dlp[default,deno]==2026.12.30"
+    env = tmp_path / "tools" / "yt-dlp" / "2026.12.30"
+    assert json.loads((env / MARKER).read_text())["extras"] == ["default", "deno"]
+    assert json.loads(cli("tools", "update", "--json").stdout)["up_to_date"]
+
+    index["version"] = "2027.1.5"
+    updated = cli("tools", "update", "--yes", "--json")
+    assert updated.exit_code == 0, updated.output
+    [done] = json.loads(updated.stdout)["installed"]
+    assert done["version"] == "2027.1.5" and done["removed"] == [str(env)]
+
+
+def test_fr_tool_04_without_the_index(tmp_path: Path, fake_uv: Path, index: dict[str, Any]) -> None:
+    pinned = YT_DLP.pinned
+    index["status"] = 503
+    installed = cli("tools", "install", "yt-dlp", "--yes")
+    assert installed.exit_code == 0 and "did not answer as expected" in installed.stderr
+    assert calls(fake_uv)[-1][-1] == f"yt-dlp[default,deno]=={pinned}"
+    failed = cli("tools", "update", "yt-dlp", "--yes")
+    assert failed.exit_code == 8 and "newest version of yt-dlp is not known" in failed.stderr
+
+    index["status"] = 200
+    newer = cli("tools", "update", "yt-dlp", "--yes")
+    assert newer.exit_code == 0, newer.output
+    index["status"] = 503
+    count = len(calls(fake_uv))
+    # no step back to the version of this Maruvan
+    again = cli("tools", "install", "yt-dlp", "--json")
+    assert again.exit_code == 0
+    [known] = json.loads(again.stdout)["up_to_date"]
+    assert known["version"] == "2026.12.30" and len(calls(fake_uv)) == count
+
+
+@pytest.mark.parametrize("version", ["../../x", "", "latest"])
+def test_fr_tool_04_the_index_names_no_folder(
+    fake_uv: Path, index: dict[str, Any], version: str
+) -> None:
+    index["version"] = version
+    assert cli("tools", "update", "yt-dlp", "--yes").exit_code in (2, 8)
+    plan = plan_install(YT_DLP, Path("tools"))
+    assert plan.version == YT_DLP.pinned and "gives no version" in plan.note
+
+
+def test_fr_tool_04_a_version_that_is_not_supported(
+    monkeypatch: pytest.MonkeyPatch, index: dict[str, Any]
+) -> None:
+    index["version"] = "2099.1.1"
+    spec = replace(YT_DLP, versions=">=2025.11.12,<2099")
+    plan = plan_install(spec, Path("tools"))
+    assert plan.version == spec.pinned and "2099.1.1 is not supported" in plan.note
+
+
+def test_fr_tool_04_an_old_version_is_told() -> None:
+    day = dt.date(2027, 1, 1)
+    assert YT_DLP.age_note("2026.12.12", day) == ""
+    assert "92 days old" in YT_DLP.age_note("2026.10.1", day)
+    assert "maruvan tools update yt-dlp" in YT_DLP.age_note("2026.9.1.232", day)
+    assert YT_DLP.age_note("nightly", day) == "" and YT_DLP.age_note(None, day) == ""
+    assert WPARC.age_note("1.0.1", day) == ""

@@ -63,7 +63,7 @@ Claude.ai lets the user download files up to 30 MB.
   sandbox you may install one that the hint installs from PyPI (`wparc`, `ydiskarc`) into
   the same environment, with the version of the hint:
   `/tmp/maruvan-env/bin/pip install TOOL==VERSION`. Others (`readpst`) need the user's
-  computer.
+  computer, and so do videos (`yt-dlp`): video sites often refuse the addresses of data centers.
 - **Telegram through an account** (`telegram.channel.mtproto`) needs the user's login. The
   public web preview (`telegram.channel.preview`) works when the sandbox reaches t.me.
 - **Continuing later.** An interrupted capture cannot be continued in another

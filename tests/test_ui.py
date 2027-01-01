@@ -20,6 +20,8 @@ from maruvan_core.limits import LIMIT_OPTIONS
 from maruvan_core.registry import discover_strategies
 from maruvan_core.view_texts import RU
 from maruvan_schemas import load
+from maruvan_strategies.video.strategy import NOT_GIVEN
+from maruvan_strategies.video.ytdlp import REASONS
 
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui"
@@ -152,6 +154,19 @@ def test_nfr_i18n_01_names_from_the_server_have_a_text() -> None:
         *(f"medium.{name}" for name in {*feed.KINDS, *feed.KINDS.values(), "other"}),
     ]
     assert [name for name in wanted if name not in named] == []
+
+
+def test_nfr_i18n_01_why_a_video_did_not_come_has_a_text() -> None:
+    named = texts("en")
+    fatal = {"bot_check", "disk_full", "rate_limited"}  # these end the run
+    failed = {name for name, _ in REASONS} - NOT_GIVEN - fatal - {"gone"}
+    wanted = {
+        *NOT_GIVEN,
+        "gone",
+        "live",
+        *(f"failed_{name}" for name in {*failed, "failed", "no_file"}),
+    }
+    assert {name for name in wanted if f"skipped.{name}" not in named} == set()
 
 
 def test_nfr_i18n_01_the_plain_view_is_translated() -> None:

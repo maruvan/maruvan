@@ -8,6 +8,10 @@ pinned version: isolated from Maruvan and from the other tools, and found there 
 :func:`~maruvan_core.tools.find_tool`. A tool packaged by the operating system, such as
 readpst, is not installed by Maruvan; its install hint says how.
 
+A tool that follows platforms, such as yt-dlp, is ``rolling`` (FR-TOOL-04): its newest version
+is installed, which the index of Python packages names (:func:`newest_version`). Nobody asks the
+index before the user runs ``maruvan tools install`` or ``maruvan tools update``.
+
 ``maruvan-install.json`` in the environment marks it as installed by Maruvan: only such
 environments are removed when ``maruvan tools update`` replaces a version. Downloaded
 binaries with checksums are not part of this yet.
@@ -18,6 +22,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,12 +31,25 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .errors import MaruvanError, UsageError
-from .tools import ToolMissing, ToolSpec, distribution_version, parse_version
+import httpx
+
+from .errors import MaruvanError, Unreachable, UsageError
+from .tools import (
+    ToolMissing,
+    ToolSpec,
+    distribution_version,
+    parse_version,
+    version_matches,
+)
 
 UV_ENV = "MARUVAN_UV"
 """The uv executable to use; by default ``uv`` on ``PATH``."""
+INDEX_ENV = "MARUVAN_PACKAGE_INDEX"
+"""Where the newest version of a tool is asked for, by default :data:`INDEX`."""
+INDEX = "https://pypi.org/pypi"
+INDEX_TIMEOUT = 30.0
 MARKER = "maruvan-install.json"
+_VERSION = re.compile(r"\d+(\.\d+)*((\.?(post|dev)|a|b|rc)\d+)*")
 TIMEOUT = 900.0
 """Seconds one uv command may take: a slow mirror, a large dependency."""
 
@@ -44,7 +62,9 @@ class InstallPlan:
     version: str
     target: Path
     installed: bool
-    """The pinned version is already in the managed folder, installed by Maruvan."""
+    """This version is already in the managed folder, installed by Maruvan."""
+    note: str = ""
+    """Why it is not the newest version, when it should be."""
 
     @property
     def size(self) -> str | None:
@@ -59,6 +79,7 @@ class InstallPlan:
             "path": str(self.target),
             "size": self.size,
             "installed": self.installed,
+            **({"note": self.note} if self.note else {}),
         }
 
 
@@ -89,14 +110,59 @@ def not_installable(spec: ToolSpec) -> str | None:
     return f"{spec.name} is not a Python tool that Maruvan installs; install it yourself{hint}"
 
 
-def plan_install(spec: ToolSpec, root: Path) -> InstallPlan:
-    """The install of the pinned version of a Python tool into ``root``."""
+def plan_install(spec: ToolSpec, root: Path, *, update: bool = False) -> InstallPlan:
+    """The install of a Python tool into ``root``: of the pinned version, or of the newest one of
+    a ``rolling`` tool. Without an answer of the index an install takes the pinned version, and
+    an ``update`` fails: it would change nothing and look as if it did."""
     reason = not_installable(spec)
     if reason is not None:
         raise UsageError(reason)
     assert spec.pinned is not None
-    target = root / spec.name / spec.pinned
-    return InstallPlan(spec, spec.pinned, target, _usable(spec, target, spec.pinned))
+    version, note = spec.pinned, ""
+    if spec.rolling:
+        try:
+            version, note = newest_version(spec)
+        except Unreachable as exc:
+            if update:
+                raise
+            newer = _newest_installed(spec, root)
+            if newer is not None:
+                return InstallPlan(spec, newer, root / spec.name / newer, True, str(exc))
+            note = f"{exc}; {version} is the version this Maruvan was made with"
+    target = root / spec.name / version
+    return InstallPlan(spec, version, target, _usable(spec, target, version), note)
+
+
+def _newest_installed(spec: ToolSpec, root: Path) -> str | None:
+    """The newest version that Maruvan installed here, if it is newer than the pinned one."""
+    folders = (root / spec.name).iterdir() if (root / spec.name).is_dir() else ()
+    found = [one.name for one in folders if _usable(spec, one, one.name)]
+    newest = max(found, key=lambda one: parse_version(one) or (), default=None)
+    pinned = parse_version(spec.pinned or "") or ()
+    return newest if newest is not None and (parse_version(newest) or ()) > pinned else None
+
+
+def newest_version(spec: ToolSpec) -> tuple[str, str]:
+    """The newest release of a tool that Maruvan supports, and why it is not the newest of all.
+
+    The index names it; a version outside ``spec.versions`` is not taken."""
+    assert spec.distribution is not None and spec.pinned is not None
+    index = (os.environ.get(INDEX_ENV, "").strip() or INDEX).rstrip("/")
+    url = f"{index}/{spec.distribution}/json"
+    try:
+        answer = httpx.get(url, timeout=INDEX_TIMEOUT, follow_redirects=True)
+        answer.raise_for_status()
+        newest = str(answer.json()["info"]["version"])
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise Unreachable(
+            f"the newest version of {spec.name} is not known: {url} did not answer as expected "
+            f"({type(exc).__name__})"
+        ) from None
+    if _VERSION.fullmatch(newest) is None:  # it becomes the name of a folder
+        raise Unreachable(f"{url} gives no version of {spec.name}")
+    if spec.versions and not version_matches(newest, spec.versions):
+        return spec.pinned, f"{newest} is not supported by this Maruvan ({spec.versions})"
+    return newest, ""
 
 
 def managed_installs(spec: ToolSpec, root: Path) -> list[Path]:
@@ -145,7 +211,7 @@ def install(
             say(f"making the environment {target}")
         _uv(command, ["venv", "--quiet", "--python", sys.executable, str(target)])
         if say is not None:
-            packages = " and ".join([f"{spec.distribution}=={plan.version}", *spec.also_install])
+            packages = " and ".join([f"{spec.requirement}=={plan.version}", *spec.also_install])
             say(f"installing {packages} with uv")
         _uv(
             command,
@@ -155,7 +221,7 @@ def install(
                 "--quiet",
                 "--python",
                 str(target),
-                f"{spec.distribution}=={plan.version}",
+                f"{spec.requirement}=={plan.version}",
                 *spec.also_install,
             ],
         )
@@ -170,6 +236,7 @@ def install(
             "tool": spec.name,
             "distribution": spec.distribution,
             "version": plan.version,
+            **({"extras": list(spec.extras)} if spec.extras else {}),
             "installer": "uv",
             "installed_at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }

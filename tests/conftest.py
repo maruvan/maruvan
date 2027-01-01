@@ -22,6 +22,7 @@ from maruvan_core.pacing import PACING_ENV
 from maruvan_core.package import PackageWriter
 from maruvan_core.plugin_api import Assessment, Capability, ResourceCandidate, RunOutput
 from maruvan_core.settings import SETTINGS_ENV
+from maruvan_core.toolinstall import INDEX_ENV
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -70,6 +71,8 @@ def _keep_away(patch: pytest.MonkeyPatch, folder: Path) -> None:
     patch.setenv(SETTINGS_ENV, str(folder / "maruvan" / "config.yaml"))
     # the log of ``maruvan serve`` (NFR-MAINT-07)
     patch.setenv(LOG_ENV, str(folder / "log"))
+    # a tool whose newest version is asked for: never at PyPI (FR-TOOL-04)
+    patch.setenv(INDEX_ENV, "http://127.0.0.1:9")
     # never the keyring of the user (FR-AUTH-02)
     patch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
     # captures do not pause on a nearly full disk of the machine; the tests of FR-JOB-09

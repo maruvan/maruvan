@@ -1,0 +1,18 @@
+# The videos of a channel since 2026, in 720p, up to 50 GB.
+# Needs the yt-dlp tool (`maruvan tools status yt-dlp --json`).
+maruvan: "1.0"
+kind: project
+name: example-channel
+title: "Example channel"
+description: "Talks of the Example channel since 2026, in 720p."
+target:
+  url: https://www.youtube.com/@example/videos
+  type: video.channel
+  scope: channel
+strategy:
+  id: video.ytdlp
+  options:
+    quality: 720p
+    date_from: 2026-01-01
+    max_comments: 100
+    max_total_bytes: 50GB

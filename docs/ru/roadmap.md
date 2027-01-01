@@ -280,7 +280,7 @@
 - Интеграция с Browsertrix Crawler, профили обхода для CMS.
 - **WordPress** как гибрид данных API и веб-копии (`cms.wordpress.hybrid`).
 - [Ленты RSS и Atom, подкасты](guides/feeds.md) с выпусками (`feed.rss`) — готово.
-- **Видео** через yt-dlp.
+- [Видео, каналы и плейлисты](guides/video.md) через yt-dlp (`video.ytdlp`) — готово.
 - [Импорт WARC и WACZ](guides/local-imports.md#веб-архивы-importwarc) (`import.warc`, `maruvan import`) — готово.
 - [Импорт выгрузок Telegram Desktop](guides/local-imports.md#telegram-importtelegram_desktop) (`import.telegram_desktop`, `maruvan import`) — готово.
 - [Импорт вывода wparc и ydiskarc](guides/local-imports.md#вывод-wparc-и-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — готово.
