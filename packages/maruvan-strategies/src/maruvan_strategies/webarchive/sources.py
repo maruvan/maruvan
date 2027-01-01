@@ -8,6 +8,7 @@ what is not as the format says counts as not there.
 from __future__ import annotations
 
 import json
+import lzma
 import os
 import re
 import zipfile
@@ -22,12 +23,15 @@ from maruvan_core.errors import MaruvanError, UsageError
 from maruvan_core.exitcodes import ExitCode
 
 from ..takeout.archive import safe_member_path
+from .records import is_xz, xz_decoder
 
 Kind = Literal["warc", "wacz", "unread"]
 
 WACZ = ".wacz"
 _WARC = re.compile(r"\.warc(\.gz)?(\.open)?$", re.IGNORECASE)
 """``.open`` is the file that Heritrix was writing when it stopped."""
+_XZ = re.compile(r"\.warc\.xz$", re.IGNORECASE)
+"""Compressed once more to take less room; a WACZ has none (FR-IMP-08)."""
 _UNREAD = re.compile(r"(\.arc(\.gz)?|\.warc\.(zst|bz2|xz))$", re.IGNORECASE)
 """Web archives in forms that this version does not read."""
 _GZIP = b"\x1f\x8b"
@@ -68,7 +72,7 @@ class ListedPage:
 def kind_of(path: Path) -> Kind | None:
     """What a file is by its name; ``None`` when it is no web archive."""
     name = path.name.lower()
-    if _WARC.search(name):
+    if _WARC.search(name) or _XZ.search(name):
         return "warc"
     if name.endswith(WACZ):
         return "wacz"
@@ -99,8 +103,8 @@ def sources_at(path: Path) -> list[Source]:
     if all(source.kind == "unread" for source in sources):
         what = "no WARC or WACZ files" if not sources else "no web archive that Maruvan reads"
         raise UsageError(
-            f"{path} has {what}: import.warc takes .warc, .warc.gz and .wacz files, and folders "
-            "with them; convert ARC and .warc.zst files to .warc.gz first"
+            f"{path} has {what}: import.warc takes .warc, .warc.gz, .warc.xz and .wacz files, and "
+            "folders with them; convert ARC and .warc.zst files to .warc.gz first"
         )
     return sources
 
@@ -118,6 +122,11 @@ def _kind_by_content(path: Path) -> Kind | None:
         try:
             head = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(head, 16)
         except zlib.error:
+            return None
+    elif is_xz(path):
+        try:
+            head = xz_decoder().decompress(head, 16)
+        except lzma.LZMAError:
             return None
     return "warc" if head.startswith(b"WARC/") else None
 

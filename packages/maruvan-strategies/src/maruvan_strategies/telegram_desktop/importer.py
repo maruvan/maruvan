@@ -1,6 +1,7 @@
 """Strategy ``import.telegram_desktop``: a chat of an export (FR-IMP-03, ADR-0060).
 
-The source is ``target.path``: the folder that Telegram Desktop exported or its ``result.json``.
+The source is ``target.path``: the folder that Telegram Desktop exported, its ``result.json`` or a
+ZIP file with the folder (FR-IMP-09).
 One capture has one chat; of the export of an account the option ``chat`` names it, and nothing else
 of the account goes into the package. The chat stays byte for byte as Telegram Desktop wrote it, and
 the files that its messages name go to ``files/``. Nothing is sent over the network. An interrupted
@@ -16,6 +17,8 @@ import json
 import re
 import shutil
 import sqlite3
+import zipfile
+import zlib
 import zoneinfo
 from collections import Counter
 from collections.abc import Iterator
@@ -46,7 +49,7 @@ from ..formats import TELEGRAM_DESKTOP_FORMATS, extra_schema
 from ..takeout.archive import safe_member_path
 from ..webarchive.records import Hashing
 from .entities import EXPORT, FILES, IMPORT, TelegramDesktopNormalizer, unsaved_files
-from .export import CHUNK, Chat, Messages, chats_of, export_at
+from .export import CHUNK, Chat, Messages, chats_of
 from .messages import (
     Clock,
     FileRef,
@@ -59,13 +62,12 @@ from .messages import (
     old_numbers,
     sender,
 )
+from .sources import SPACE_MARGIN, Export, export_at
 
-SPACE_MARGIN = 1_000_000_000
-"""Free space kept on the disk besides the files themselves (FR-JOB-09)."""
 LISTED_DAMAGE = 100
 LISTED_CHATS = 30
 MISSING = "missing"
-"""The reason of a file that a message names and the folder does not have."""
+"""The reason of a file that a message names and the export does not have."""
 _OFFSET = re.compile(r"([+-])(\d\d):(\d\d)")
 
 Row = dict[str, Any]
@@ -153,9 +155,9 @@ class ImportTelegramDesktop:
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> dict[str, Any]:
         opts = ImportTelegramDesktopOptions.model_validate(options.model_dump())
-        file = export_at(_path(candidate))
-        chat = choose(chats_of(file), opts.chat)
-        found = Survey.of(file, chat)
+        with export_at(_path(candidate)) as export:
+            chat = choose(chats_of(export.file), opts.chat)
+            found = Survey.of(export, chat)
         return {
             "chat": {"title": chat.title, "type": chat.type, "id": chat.number},
             "estimate": {
@@ -171,9 +173,8 @@ class ImportTelegramDesktop:
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> RunOutput:
         opts = ImportTelegramDesktopOptions.model_validate(options.model_dump())
-        file = export_at(_path(candidate))
-        chats = chats_of(file)
-        return DesktopImport(ctx, opts, candidate, file, chats).run()
+        with export_at(_path(candidate), ctx.require_package().tmp) as export:
+            return DesktopImport(ctx, opts, candidate, export, chats_of(export.file)).run()
 
 
 def _path(candidate: ResourceCandidate) -> Path:
@@ -181,7 +182,7 @@ def _path(candidate: ResourceCandidate) -> Path:
     if not path:
         raise UsageError(
             'import.telegram_desktop reads local files: set target.path (maruvan: "1.1") to the '
-            "folder that Telegram Desktop exported"
+            "folder that Telegram Desktop exported, or to a ZIP file with it"
         )
     return Path(str(path))
 
@@ -264,6 +265,10 @@ def clock_between(first: dt.datetime, last: dt.datetime, zone: dt.tzinfo | None)
     return Clock(changes)
 
 
+def _about(file: Path) -> dict[str, Any]:
+    return {"name": file.name, "bytes": file.stat().st_size, "sha256": sha256_file(file)}
+
+
 # --- a first look ----------------------------------------------------------------------------
 
 
@@ -277,7 +282,7 @@ class Survey:
     files: int = 0
     bytes: int = 0
     lost: int = 0
-    """Files that a message names and the folder does not have."""
+    """Files that a message names and the export does not have."""
     left_out: Counter[str] = field(default_factory=Counter)
     damage: list[int] = field(default_factory=list)
     end: int | None = None
@@ -286,12 +291,12 @@ class Survey:
     """The first and the last time without a time zone."""
 
     @classmethod
-    def of(cls, file: Path, chat: Chat) -> Survey:
+    def of(cls, export: Export, chat: Chat) -> Survey:
         found = cls()
         seen: set[int] = set()
         accounts: set[str] = set()
         sources: set[str] = set()
-        with file.open("rb") as stream:
+        with export.file.open("rb") as stream:
             messages = Messages(stream, chat)
             for _, message in messages:
                 number = message_number(message)
@@ -299,14 +304,16 @@ class Survey:
                     found.repeated += 1
                     continue
                 seen.add(number)
-                found._look(message, file.parent, accounts, sources)
+                found._look(message, export, accounts, sources)
             found.end, found.damage = messages.end, messages.damage
         own = chat.info(old=found.old_numbers)
         found.messages = len(seen)
         found.accounts = len(accounts - {f"channel/{own.id}", f"group/{own.id}"})
         return found
 
-    def _look(self, message: Message, folder: Path, accounts: set[str], sources: set[str]) -> None:
+    def _look(
+        self, message: Message, export: Export, accounts: set[str], sources: set[str]
+    ) -> None:
         self.old_numbers = self.old_numbers or old_numbers(message)
         peer, _ = sender(message)
         if peer is not None:
@@ -322,12 +329,12 @@ class Survey:
                     self.left_out[str(ref.reason)] += 1
             elif ref.source not in sources:
                 sources.add(ref.source)
-                path = packed_file(folder, ref.source)
-                if path is None:
+                size = export.size_of(ref.source)
+                if size is None:
                     self.lost += 1
                 else:
                     self.files += 1
-                    self.bytes += path.stat().st_size
+                    self.bytes += size
 
     def problems(self) -> list[str]:
         """What makes a capture partial."""
@@ -363,20 +370,6 @@ class Survey:
                 "files and a higher size limit"
             )
         return found
-
-
-def packed_file(folder: Path, source: str) -> Path | None:
-    """A file of the export by the path that a message names. Nothing outside the folder is
-    taken, whatever the path or a link in the folder says."""
-    name = safe_member_path(source)
-    if name is None:
-        return None
-    path = folder / name
-    try:
-        inside = path.resolve().is_relative_to(folder.resolve())
-        return path if inside and path.is_file() else None
-    except (OSError, ValueError):
-        return None
 
 
 # --- the import ------------------------------------------------------------------------------
@@ -430,13 +423,14 @@ class DesktopImport:
         ctx: JobContext,
         opts: ImportTelegramDesktopOptions,
         candidate: ResourceCandidate,
-        file: Path,
+        export: Export,
         chats: list[Chat],
     ) -> None:
         self.ctx = ctx
         self.opts = opts
         self.candidate = candidate
-        self.file = file
+        self.export = export
+        self.file = export.file
         self.chats = chats
         self.chat = choose(chats, opts.chat)
         self.package = ctx.require_package()
@@ -449,7 +443,7 @@ class DesktopImport:
         self.ctx.events.emit(
             "log", level="info", message=f"reading the chat {self.chat.title} of {self.file.name}"
         )
-        survey = Survey.of(self.file, self.chat)
+        survey = Survey.of(self.export, self.chat)
         for warning in survey.warnings(self.opts.timezone):
             self.ctx.events.warning(warning)
         begin, end = self._part(survey)
@@ -500,7 +494,7 @@ class DesktopImport:
 
     def _save_files(self, survey: Survey, begin: int, clock: Clock, copied: CopiedFiles) -> int:
         """Copy what the messages name, and write a line for each. Returns how many of those
-        files the folder does not have."""
+        files the export does not have."""
         lost: set[str] = set()
         seen: set[int] = set()
         emoji: set[str] = set()
@@ -552,18 +546,18 @@ class DesktopImport:
 
     def _copy(self, ref: FileRef, copied: CopiedFiles) -> Row | None:
         source = str(ref.source)
-        path = packed_file(self.file.parent, source)
-        if path is None:
+        stream = self.export.open(source)
+        if stream is None:
             return None
         parts = str(safe_member_path(source)).split("/")
         local = copied.free_name("/".join(["files", *(safe_filename(part) for part in parts)]))
+        hashed = Hashing(stream)
         try:
-            stream = path.open("rb")
-        except OSError:
+            with stream:
+                self.package.save_file(local, hashed.chunks())
+        except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+            self.ctx.events.warning(f"{source} is damaged in the ZIP file: {exc}")
             return None
-        with stream:
-            hashed = Hashing(stream)
-            self.package.save_file(local, hashed.chunks())
         self.package.register(local, "file", mime_of(ref, source), sha256=hashed.sha256)
         self.bytes += hashed.size
         return copied.add(source, f"data/{local}", hashed.size, hashed.sha256)
@@ -571,14 +565,14 @@ class DesktopImport:
     # --- what is written at the end ------------------------------------------------------------
 
     def _save_about(self, survey: Survey, begin: int, clock: Clock) -> None:
+        archive = self.export.archive
         doc = {
             "source": {
-                "name": self.file.name,
-                "bytes": self.file.stat().st_size,
-                "sha256": sha256_file(self.file),
+                **_about(self.file),
                 "chats": len(self.chats),
                 "offset": begin,
             },
+            **({"archive": _about(archive)} if archive is not None else {}),
             "chat": {
                 "name": self.chat.name,
                 "type": self.chat.type or None,

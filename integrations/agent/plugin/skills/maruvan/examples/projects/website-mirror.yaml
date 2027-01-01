@@ -1,0 +1,13 @@
+# A folder that HTTrack or wget wrote: the files of a website (format 1.1, target.path).
+maruvan: "1.1"
+kind: project
+name: example-2012
+title: "Example.org in 2012"
+description: "The site as HTTrack saved it in 2012, before it was closed."
+target:
+  path: ./example.org/
+  url: https://example.org/
+  type: export.mirror
+  scope: folder
+strategy:
+  id: import.mirror

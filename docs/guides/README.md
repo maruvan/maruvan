@@ -29,6 +29,7 @@ New to Maruvan? Start with the [quickstart](../getting-started/quickstart.md).
 | A public Yandex Disk file or folder | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `cloud.yandex_disk.public` |
 | A Google Drive folder, file or document shared by link | [Files, FTP, S3 and cloud drives](files-and-storage.md) | `cloud.gdrive.public` |
 | A WARC or WACZ file of another program | [Local imports](local-imports.md#web-archives-importwarc) | `import.warc` |
+| A website that HTTrack or wget saved as files | [Local imports](local-imports.md#mirrors-of-httrack-and-wget-importmirror) | `import.mirror` |
 | A chat or an account that Telegram Desktop exported | [Local imports](local-imports.md#telegram-importtelegram_desktop) | `import.telegram_desktop` |
 | What wparc or ydiskarc saved without Maruvan | [Local imports](local-imports.md#output-of-wparc-and-ydiskarc-importwparc-importydiskarc) | `import.wparc`, `import.ydiskarc` |
 | A Google Takeout export | [Local imports](local-imports.md) | `import.google.takeout` |

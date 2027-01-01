@@ -29,6 +29,7 @@
 | Публичный файл или папку на Яндекс Диске | [Файлы, FTP, S3 и облачные диски](files-and-storage.md) | `cloud.yandex_disk.public` |
 | Папку, файл или документ Google Drive, открытые по ссылке | [Файлы, FTP, S3 и облачные диски](files-and-storage.md) | `cloud.gdrive.public` |
 | Файл WARC или WACZ другой программы | [Локальный импорт](local-imports.md#веб-архивы-importwarc) | `import.warc` |
+| Сайт, который HTTrack или wget сохранили как файлы | [Локальный импорт](local-imports.md#зеркала-httrack-и-wget-importmirror) | `import.mirror` |
 | Чат или аккаунт, выгруженный из Telegram Desktop | [Локальный импорт](local-imports.md#telegram-importtelegram_desktop) | `import.telegram_desktop` |
 | То, что wparc или ydiskarc сохранили без Maruvan | [Локальный импорт](local-imports.md#вывод-wparc-и-ydiskarc-importwparc-importydiskarc) | `import.wparc`, `import.ydiskarc` |
 | Выгрузку Google Takeout | [Локальный импорт](local-imports.md) | `import.google.takeout` |

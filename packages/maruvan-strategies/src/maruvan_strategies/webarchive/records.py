@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import lzma
 import re
 import zlib
 from collections.abc import Iterator
@@ -28,6 +29,9 @@ MAX_BODY = 1 << 20
 """As much of the body of a request is kept for its key in the index."""
 LEVEL = 6
 _GZIP = b"\x1f\x8b\x08"
+_XZ = b"\xfd7zXZ\x00"
+XZ_MEMORY = 1 << 30
+"""A file that needs more memory to be unpacked is refused: a foreign one can ask for any."""
 _START = re.compile(rb"WARC/\d")
 
 
@@ -69,6 +73,56 @@ class Hashing(io.RawIOBase):
 def is_gzip(path: Path) -> bool:
     with path.open("rb") as file:
         return file.read(3) == _GZIP
+
+
+def is_xz(path: Path) -> bool:
+    with path.open("rb") as file:
+        return file.read(len(_XZ)) == _XZ
+
+
+class Unxz(io.RawIOBase):
+    """The content of an XZ file, up to its first damaged place (FR-IMP-08)."""
+
+    def __init__(self, stream: IO[bytes]) -> None:
+        self.stream = stream
+        self.problem = ""
+        """What is wrong with the file; empty for one that was read to its end."""
+        self._decoder = xz_decoder()
+        self._ahead = b""
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        try:
+            while not self.problem and (not self._decoder.eof or self._next_part()):
+                packed = b""
+                if self._decoder.needs_input:
+                    packed = self._ahead or self.stream.read(PIECE)
+                    self._ahead = b""
+                    if not packed:
+                        raise lzma.LZMAError("the file ends early")
+                data = self._decoder.decompress(packed, len(buffer))
+                if data:
+                    buffer[: len(data)] = data
+                    return len(data)
+        except lzma.LZMAError as exc:
+            self.problem = str(exc)
+        return 0
+
+    def _next_part(self) -> bool:
+        """Whether something follows a part that ended, other than the zeros that fill it up."""
+        rest = self._decoder.unused_data
+        while not (rest := rest.lstrip(b"\0")):
+            if not (rest := self.stream.read(PIECE)):
+                return False
+        self._ahead = rest
+        self._decoder = xz_decoder()
+        return True
+
+
+def xz_decoder() -> lzma.LZMADecompressor:
+    return lzma.LZMADecompressor(lzma.FORMAT_XZ, memlimit=XZ_MEMORY)
 
 
 class Unpacked(io.RawIOBase):
@@ -338,7 +392,10 @@ __all__ = [
     "NotByRecord",
     "Record",
     "Unpacked",
+    "Unxz",
     "is_gzip",
+    "is_xz",
     "per_record",
     "scan",
+    "xz_decoder",
 ]

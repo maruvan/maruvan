@@ -5,6 +5,9 @@ paths:
   - "packages/maruvan-strategies/src/maruvan_strategies/webarchive/*.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/telegram_desktop/*.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/tool_output/*.py"
+  - "packages/maruvan-strategies/src/maruvan_strategies/mirror/*.py"
+  - "tests/mirror_fixture.py"
+  - "tests/test_import_mirror*.py"
   - "tests/tool_output_fixture.py"
   - "tests/test_import_tool_output*.py"
   - "tests/takeout_fixture.py"
@@ -37,7 +40,8 @@ paths:
 - `records.py` reads them. `scan` finds the pieces of a compressed file with `zlib`, which checks their
   CRC, and gives warcio one piece at a time. Never run `ArchiveIterator` over a whole foreign file: on a damaged one it
   may take the file for one without compression and never end. `per_record` packs a file again that has no
-  pieces by record, with the same content.
+  pieces by record, with the same content. `Unxz` gives the content of a `.warc.xz` as a stream with a limit of memory (ADR-0065):
+  the index cannot name a record in such a file, so it is always packed again. A damaged one is kept in `raw/warc/` too.
 - `state.py` has the index in `.tmp/warc.sqlite`, one transaction per file. Requests are kept only when they change
   something: a form (its body goes into the key) or an answer that is no page (`Sec-Fetch-Dest`).
 - `entities.py` is both the last step of the import and the normalizer, from the files of the package only. It has an
@@ -53,6 +57,9 @@ too: records of Maruvan never have that header.
 `import.telegram_desktop` in `telegram_desktop/` (ADR-0060). One capture has one chat, and nothing else of an account goes
 into the package, its logs or its messages: contacts, sessions and IP addresses stay out.
 
+- `sources.py` opens the export, a folder or a ZIP file (`PackedExport`, ADR-0065). `Messages` needs any place of
+  `result.json`, so that one file is unpacked into a temporary folder; the others are read from the ZIP. Names without the mark
+  of UTF-8 are tried in several encodings.
 - `export.py` reads `result.json` as a stream, because it may have gigabytes. `chats_in` finds the chats by the literal
   `"messages": [` and the head before it, so it does not parse what is not a chat. `Messages` gives one message at a time with
   its offset, goes on after a damaged place and names it. Never `json.load` the file.
@@ -68,6 +75,22 @@ into the package, its logs or its messages: contacts, sessions and IP addresses 
 
 Exports before Telegram Desktop 4.0 (June 2022) have only local times without a zone. `Clock` turns them into UTC with the option `timezone`, or
 with the zone of this computer.
+
+## Mirrors of HTTrack and wget
+
+`import.mirror` in `mirror/` (ADR-0065). A capture of files, never a WARC made from them: the site did not send what is in the files.
+
+- `sources.py` knows a mirror. In `maruvan import` a mirror of HTTrack comes right after the outputs of tools, because a site may have any
+  other file; a mirror of wget comes last, because only the names of its folders tell it.
+- `httrack.py` reads what HTTrack wrote. The headers of `hts-cache/new.zip` are in the extra field of the **local** header of an
+  entry, and `zipfile` shows only that of the central directory. `X-Save` may have the folders of another computer before the name.
+- `addresses.py` makes an address from a path. It is a guess, and `address_from` says so.
+- `survey.py` lists the files and their addresses once, for the run, the estimate and the draft of the project.
+- `TOOL_FILES` and the cache have cookies and the command line with a password of a proxy: never copy them, except `new.zip`.
+- What HTTrack could not save is a warning and no `partial`: the import lost nothing. `gone` is never told.
+
+The format of the cache is from the source code of HTTrack, which is under the GPL: use it for facts, never copy code. No real mirror of
+HTTrack was at hand, so the fixture is made from the description.
 
 ## Output of wparc and ydiskarc
 

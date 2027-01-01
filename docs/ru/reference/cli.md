@@ -1499,25 +1499,26 @@ maruvan view example-org
 
 ## maruvan import
 
-Переносит в хранилище снимки с другого компьютера, веб-архивы других программ, чаты, которые выгрузил
-Telegram Desktop, и вывод wparc и ydiskarc. Новое в версии 0.2 (FR-IMP-06); веб-архивы (FR-IMP-02), Telegram (FR-IMP-03) и
-вывод инструментов (FR-IMP-04) — с версии 0.7.
+Переносит в хранилище снимки с другого компьютера, веб-архивы других программ, зеркала сайтов, чаты, которые выгрузил
+Telegram Desktop, и вывод wparc и ydiskarc. Новое в версии 0.2 (FR-IMP-06); веб-архивы (FR-IMP-02), Telegram (FR-IMP-03),
+вывод инструментов (FR-IMP-04) и зеркала (FR-IMP-07) — с версии 0.7.
 
 ```bash
 maruvan import example-org.zip
 maruvan import /media/usb/exports --storage ~/archive
 maruvan import old-site.wacz
 maruvan import ChatExport_2026-12-30
+maruvan import ~/mirrors/example.org
 maruvan import ~/archive/blog.example.org
 ```
 
 | Аргумент или параметр | Значение |
 |---|---|
-| `PATHS…` | Пакеты Maruvan: ZIP-файлы [`maruvan export --format bagit`](#maruvan-export), папки снимков, скопированные как есть, или папки с ними (в том числе папка проекта с его `captures/`). С версии 0.7 ещё и [веб-архивы](#веб-архивы): файлы `.warc`, `.warc.gz` и `.wacz` или папки с ними; [экспорты Telegram Desktop](#экспорты-telegram): папка или её `result.json`; и [вывод wparc и ydiskarc](#вывод-wparc-и-ydiskarc): его папка или папка, где их несколько |
+| `PATHS…` | Пакеты Maruvan: ZIP-файлы [`maruvan export --format bagit`](#maruvan-export), папки снимков, скопированные как есть, или папки с ними (в том числе папка проекта с его `captures/`). С версии 0.7 ещё и [веб-архивы](#веб-архивы): файлы `.warc`, `.warc.gz`, `.warc.xz` и `.wacz` или папки с ними; [зеркала сайтов](#зеркала-сайтов): папка, которую сделал HTTrack или wget, или папка с несколькими зеркалами HTTrack; [экспорты Telegram Desktop](#экспорты-telegram): папка, её `result.json` или ZIP с папкой; и [вывод wparc и ydiskarc](#вывод-wparc-и-ydiskarc): его папка или папка, где их несколько |
 | `--chat CHAT` | Номер или точное название чата в экспорте аккаунта Telegram. Можно указать несколько раз. Новое в 0.7 |
 | `--all-chats` | Все чаты такого экспорта, каждый отдельным проектом. Не вместе с `--chat`. Новое в 0.7 |
 | `--storage DIR` | Корень хранилища; создаётся, если его нет |
-| `--json` | `exit_code`, `storage` и `packages`: у каждого `source`, `state` (`imported`, `present`, `failed`) и `exit_code`; затем `capture_id`, `capture` (его папка), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` и `warnings` либо `message` и `problems`. У веб-архива, чата Telegram и вывода инструмента есть и `status` снимка (`complete` или `partial`). Если нужно выбрать чат, у неудавшейся записи есть `chats`: у каждого `id`, `title`, `type` и `bytes` |
+| `--json` | `exit_code`, `storage` и `packages`: у каждого `source`, `state` (`imported`, `present`, `failed`) и `exit_code`; затем `capture_id`, `capture` (его папка), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` и `warnings` либо `message` и `problems`. У веб-архива, зеркала, чата Telegram и вывода инструмента есть и `status` снимка (`complete` или `partial`). Если нужно выбрать чат, у неудавшейся записи есть `chats`: у каждого `id`, `title`, `type` и `bytes` |
 
 Снимок попадает в проект с тем же `id`, как бы этот проект здесь ни назывался. Если такого
 проекта нет, он создаётся по `project.yaml` из пакета, а если пакетов несколько — из самого
@@ -1558,9 +1559,20 @@ maruvan import ~/archive/blog.example.org
 Прерванный импорт продолжает `maruvan run NAME`. См. раздел
 [Веб-архивы](../guides/local-imports.md#веб-архивы-importwarc) в руководстве.
 
+### Зеркала сайтов
+
+Папка, которую сделал HTTrack или wget, становится новым проектом со снимком её файлов; его делает стратегия
+[`import.mirror`](strategies.md#importmirror). Зеркало HTTrack узнаётся по `hts-cache/` или `hts-log.txt`; если в папке таких несколько,
+у каждого будет свой проект. Зеркало wget узнаётся только по именам: все папки в нём названы как сайты и в них есть страницы, или
+так названа оно само. Файлы WARC рядом с этими папками идут первыми.
+
+Проект получает имя сайта. То, что HTTrack не смог сохранить, названо в `warnings` и не меняет код выхода. Код выхода 6 — в хранилище
+уже есть проект с таким именем. См.
+[руководство](../guides/local-imports.md#зеркала-httrack-и-wget-importmirror).
+
 ### Экспорты Telegram
 
-Папка, которую Telegram Desktop выгрузил в формате JSON, становится новым проектом со снимком для каждого чата; его делает
+Папка, которую Telegram Desktop выгрузил в формате JSON, или ZIP с ней становится новым проектом со снимком для каждого чата; его делает
 стратегия [`import.telegram_desktop`](strategies.md#importtelegram_desktop). Для экспорта одного чата параметры не нужны.
 
 Для экспорта всего аккаунта нужен `--chat` или `--all-chats`. Без них ничего не импортируется: команда

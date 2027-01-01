@@ -276,12 +276,10 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 - [WordPress as data with a web copy](guides/websites.md#data-and-a-web-copy-cmswordpresshybrid) in one capture (`cms.wordpress.hybrid`) — done.
 - [RSS and Atom feeds, podcasts](guides/feeds.md) with their episodes (`feed.rss`) — done.
 - [Videos, channels and playlists](guides/video.md) through yt-dlp (`video.ytdlp`) — done.
-- [Imports of WARC and WACZ](guides/local-imports.md#web-archives-importwarc) (`import.warc`, `maruvan import`) — done.
-- [Imports of Telegram Desktop exports](guides/local-imports.md#telegram-importtelegram_desktop) (`import.telegram_desktop`, `maruvan import`) — done.
+- [Imports of WARC and WACZ](guides/local-imports.md#web-archives-importwarc), also of WARC files packed with xz (`import.warc`, `maruvan import`) — done.
+- [Imports of mirrors of websites](guides/local-imports.md#mirrors-of-httrack-and-wget-importmirror) that HTTrack and wget made (`import.mirror`, `maruvan import`) — done.
+- [Imports of Telegram Desktop exports](guides/local-imports.md#telegram-importtelegram_desktop), a folder or a ZIP file (`import.telegram_desktop`, `maruvan import`) — done.
 - [Imports of the output of wparc and ydiskarc](guides/local-imports.md#output-of-wparc-and-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — done.
-- Imports of **WARC files packed with xz** (`.warc.xz`).
-- Imports of **mirrors of websites** that HTTrack and wget made.
-- Imports of **Telegram Desktop exports in a ZIP file**, without unpacking it first.
 - Lists of links in the interface.
 - A page with the **disk space** that collections, projects and kinds of data take, a
   common **bandwidth limit**, the screenshots of two captures side by side, and a chart of how many items

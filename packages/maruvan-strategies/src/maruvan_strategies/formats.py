@@ -165,6 +165,24 @@ WEB_ARCHIVE_FORMATS = (
     ),
 )
 
+MIRROR_FORMATS = (
+    ArtifactFormat(
+        "raw/mirror/files.jsonl",
+        format_id("mirror-files"),
+        "One line per file of the mirror: its path, its address and what the address comes from.",
+    ),
+    ArtifactFormat(
+        "raw/mirror/mirror.json",
+        format_id("mirror-import"),
+        "The folder of the mirror, what made it, and what was left out.",
+    ),
+    ArtifactFormat(
+        "raw/mirror/new.zip",
+        format_id("httrack-cache"),
+        "hts-cache/new.zip of HTTrack: the pages as the site sent them, with their headers.",
+    ),
+)
+
 TELEGRAM_DESKTOP_FORMATS = (
     ArtifactFormat(
         "raw/telegram_desktop/result.json",
@@ -218,6 +236,7 @@ __all__ = [
     "GDRIVE_FORMATS",
     "MAIL_FORMATS",
     "MEDIAWIKI_FORMATS",
+    "MIRROR_FORMATS",
     "TAKEOUT_FORMATS",
     "TELEGRAM_MTPROTO_FORMATS",
     "TELEGRAM_PREVIEW_FORMATS",

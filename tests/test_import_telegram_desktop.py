@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import time
+import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -22,7 +23,7 @@ from maruvan_core.export import personal_data_reasons
 from maruvan_core.feed import Feed
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.storage import Storage
-from maruvan_strategies.telegram_desktop import importer
+from maruvan_strategies.telegram_desktop import importer, sources
 from maruvan_strategies.telegram_desktop.export import Messages, chats_of
 from maruvan_strategies.telegram_desktop.messages import files_of, text_of
 from telegram_desktop_fixture import (
@@ -40,6 +41,7 @@ from telegram_desktop_fixture import (
     dump,
     message,
     old_chat,
+    pack,
     person,
     service,
     write_export,
@@ -609,6 +611,122 @@ def test_fr_imp_03_what_is_no_export_is_refused(tmp_path: Path) -> None:
         result = run(tmp_path, name)
         assert (result.exit_code, result.capture_dir) == (code, None), result.message
         assert text in str(result.message)
+
+
+# --- a ZIP file (FR-IMP-09) -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("prefix", "encoding"),
+    [
+        ("", None),
+        ("ChatExport_2026-12-30/", None),
+        ("Архив/ChatExport/", "cp866"),
+        ("Архив/", "utf-8"),
+    ],
+)
+def test_fr_imp_09_a_zip_gives_what_the_folder_gives(
+    tmp_path: Path, prefix: str, encoding: str | None
+) -> None:
+    export = channel_export(tmp_path / "ChatExport")
+    folder = capture_of(run(tmp_path, "ChatExport"))
+    pack(export, tmp_path / "chat.zip", prefix, encoding)
+    (tmp_path / "other").mkdir()
+    shutil.move(tmp_path / "chat.zip", tmp_path / "other")
+    result = run(tmp_path / "other", "chat.zip")
+    packed = capture_of(result)
+    for name in ("result.json", "files.jsonl"):
+        assert (packed / RAW / name).read_bytes() == (folder / RAW / name).read_bytes()
+    for name in CHANNEL_FILES:
+        safe = {"files/Отчёт: итоги?.pdf": "files/Отчёт_ итоги_.pdf"}.get(name, name)
+        found = packed / "data/files" / safe
+        assert found.read_bytes() == CHANNEL_FILES[name], name
+    for kind in ("channel", "message", "media"):
+        one, other = entities(folder, kind), entities(packed, kind)
+        assert one.keys() == other.keys()
+        for key, entity in one.items():
+            for field in ("text", "file", "created_at", "extra"):
+                assert entity.get(field) == other[key].get(field), (key, field)
+    about = json.loads((packed / RAW / "import.json").read_text(encoding="utf-8"))
+    original = json.loads((folder / RAW / "import.json").read_text(encoding="utf-8"))
+    data = (tmp_path / "other/chat.zip").read_bytes()
+    assert about.pop("archive") == {
+        "name": "chat.zip",
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    assert about == original
+    bagit.Bag(str(packed)).validate()
+
+
+def test_fr_imp_09_a_chat_of_an_account_in_a_zip(tmp_path: Path) -> None:
+    export = write_export(tmp_path / "DataExport", account(), ACCOUNT_FILES)
+    pack(export, tmp_path / "data.zip", "DataExport/")
+    capture = capture_of(run(tmp_path, "data.zip", "chat: 100"))
+    assert [row["state"] for row in rows(capture)] == ["saved"]
+    plan = run(tmp_path, "data.zip", "chat: 100", dry_run=True).plan
+    assert plan is not None
+    assert (plan["estimate"]["messages"], plan["estimate"]["files"]) == (2, 1)
+
+
+def test_fr_imp_09_a_damaged_file_of_a_zip_is_told(tmp_path: Path) -> None:
+    export = channel_export(tmp_path / "ChatExport")
+    path = pack(export, tmp_path / "chat.zip")
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo("voice_messages/audio_1.ogg")
+        at = info.header_offset + 30 + len(info.filename)
+    data = bytearray(path.read_bytes())
+    data[at + 2 : at + 8] = b"\xff" * 6
+    path.write_bytes(data)
+    events, said = warnings()
+    result = run(tmp_path, "chat.zip", events=events)
+    capture = capture_of(result, 3)
+    assert coverage(result)["complete"] is False
+    assert any("voice_messages/audio_1.ogg is damaged" in line for line in said), said
+    assert len(entities(capture, "message")) == len(CHANNEL_MESSAGES)
+    assert not (capture / "data/files/voice_messages/audio_1.ogg").exists()
+
+
+def test_fr_imp_09_what_cannot_be_read_says_what_to_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    export = channel_export(tmp_path / "ChatExport")
+
+    def write(name: str, files: dict[str, bytes]) -> None:
+        with zipfile.ZipFile(tmp_path / name, "w") as archive:
+            for path, content in files.items():
+                archive.writestr(path, content)
+
+    document = (export / "result.json").read_bytes()
+    write("nothing.zip", {"notes.txt": b"x"})
+    write("html.zip", {"ChatExport/messages.html": b"<html>"})
+    write("two.zip", {"one/result.json": document, "two/result.json": document})
+    write("deep.zip", {"a/b/c/result.json": document})
+    write("outside.zip", {"../result.json": document})
+    write("other.zip", {"result.json": b'{"messages": [{"id": 1}]}'})
+    data = bytearray(pack(export, tmp_path / "password.zip").read_bytes())
+    for mark, flags in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        at = -1
+        while (at := data.find(mark, at + 1)) >= 0:
+            data[at + flags] |= 1
+    (tmp_path / "password.zip").write_bytes(data)
+    for name, code, text in (
+        ("nothing.zip", 2, "has no result.json"),
+        ("html.zip", 2, "Machine-readable JSON"),
+        ("two.zip", 2, "has 2 exports"),
+        ("deep.zip", 2, "too deep"),
+        ("outside.zip", 2, "has no result.json"),
+        ("other.zip", 5, "has no chats"),
+        ("password.zip", 2, "unpack it"),
+    ):
+        result = run(tmp_path, name)
+        assert (name, result.exit_code, result.capture_dir) == (name, code, None), result.message
+        assert text in str(result.message), name
+    usage = shutil.disk_usage(tmp_path)._replace(free=sources.SPACE_MARGIN + 100)
+    monkeypatch.setattr(sources.shutil, "disk_usage", lambda _: usage)
+    pack(export, tmp_path / "chat.zip")
+    result = run(tmp_path, "chat.zip")
+    assert result.exit_code == 2 and "FR-JOB-09" in str(result.message)
 
 
 # --- running -------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 - Связанные решения: [ADR-0003](0003-telegram-client.md) (Telegram), [ADR-0020](0020-local-import-target.md)
   (`target.path`), [ADR-0036](0036-normalizers.md) (нормализаторы), [ADR-0041](0041-feed-viewer.md) (лента),
   [ADR-0049](0049-versions-and-deletions.md) (версии и удаления), [ADR-0059](0059-web-archive-import.md) (`maruvan import`)
+- Дополнено: [ADR-0065](0065-mirror-import.md) — экспорт одним ZIP (FR-IMP-09)
 - Связанные требования: FR-IMP-03, FR-VIEW-20…26, FR-ENT-04, FR-ENT-07, FR-JOB-06, FR-EXP-08, FR-STO-12
 
 ## Контекст

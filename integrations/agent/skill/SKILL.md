@@ -380,8 +380,8 @@ Load the one that matches the resource, when you need it:
 - [references/sources.md](references/sources.md): the sources of a text, saved as one
   collection with a citation for each.
 - [references/local-imports.md](references/local-imports.md): Google Takeout exports,
-  mailboxes, WARC and WACZ files of other programs, chats that Telegram Desktop exported, and folders
-  that wparc and ydiskarc wrote.
+  mailboxes, WARC and WACZ files of other programs, websites that HTTrack or wget saved as files, chats
+  that Telegram Desktop exported, and folders that wparc and ydiskarc wrote.
 - [references/sandbox.md](references/sandbox.md): running in a hosted sandbox such as
   Claude.ai or Claude Managed Agents: installing Maruvan there, what it can reach, size,
   and handing the result to the user.

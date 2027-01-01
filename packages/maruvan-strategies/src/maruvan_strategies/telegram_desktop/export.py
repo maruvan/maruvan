@@ -15,14 +15,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO, Any
 
-from maruvan_core.errors import MaruvanError, UsageError
+from maruvan_core.errors import MaruvanError
 from maruvan_core.exitcodes import ExitCode
 
 from ..telegram.client import ChatInfo
 
-RESULT = "result.json"
-HTML_PAGES = ("messages.html", "export_results.html")
-"""What the same export has when only HTML was chosen."""
 CHUNK = 1 << 20
 BLOCK = 4 << 20
 OVERLAP = 64 << 10
@@ -106,43 +103,6 @@ def words(value: Any) -> str:
     return value
 
 
-def find_export(path: Path) -> Path | None:
-    """The JSON file of the export at ``path``, a folder or the file itself; ``None`` when there
-    is none. An export that has only HTML is an error that says what to do."""
-    if path.is_dir():
-        file = path / RESULT
-        if file.is_file():
-            return file if _has_chats(file) else None
-        if any((path / name).is_file() for name in HTML_PAGES):
-            raise UsageError(
-                f"{path} has only the HTML pages of a Telegram export: export it again in "
-                "Telegram Desktop with the format “Machine-readable JSON”"
-            )
-        return None
-    if path.suffix.lower() != ".json" or not path.is_file():
-        return None
-    return path if _has_chats(path) else None
-
-
-def _has_chats(file: Path) -> bool:
-    with file.open("rb") as stream:
-        return next(chats_in(stream), None) is not None
-
-
-def export_at(path: Path) -> Path:
-    """:func:`find_export`, and an error when there is none."""
-    file = find_export(path)
-    if file is None:
-        there = path / RESULT if path.is_dir() else path
-        if there.is_file():
-            raise DamagedExport(f"{there} has no chats that Telegram Desktop exported")
-        raise UsageError(
-            f"{path} has no {RESULT}: import.telegram_desktop takes the folder that Telegram "
-            "Desktop exported with the format “Machine-readable JSON”, or that file in it"
-        )
-    return file
-
-
 def chats_of(file: Path) -> list[Chat]:
     """Every chat of an export, in the order of the file."""
     with file.open("rb") as stream:
@@ -152,9 +112,10 @@ def chats_of(file: Path) -> list[Chat]:
     return found
 
 
-def chats_in(stream: IO[bytes]) -> Iterator[Chat]:
-    """The chats of an open file."""
-    size = stream.seek(0, 2)
+def chats_in(stream: IO[bytes], size: int | None = None) -> Iterator[Chat]:
+    """The chats of an open file. ``size``: that of a file in an archive, where the end is far."""
+    if size is None:
+        size = stream.seek(0, 2)
     before: Chat | None = None
     for at, match in _find(stream, _MESSAGES, 0, size):
         stream.seek(max(0, at - OVERLAP))
@@ -278,13 +239,10 @@ def _bytes(text: str) -> int:
 
 
 __all__ = [
-    "RESULT",
     "Chat",
     "DamagedExport",
     "Messages",
     "chats_in",
     "chats_of",
-    "export_at",
-    "find_export",
     "words",
 ]

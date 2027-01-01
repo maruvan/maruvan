@@ -523,7 +523,7 @@ flowchart LR
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp, по желанию ffmpeg ([ADR-0062](adr/0062-video-ytdlp.md)) | Опционально cookies | 0.7 |
 | `feed.rss` | RSS/Atom, подкаст | Встроенная ([ADR-0058](adr/0058-feeds.md)) | Нет | 0.7 |
 | `import.*` | WARC/WACZ, в том числе `.warc.xz`, экспорт Telegram Desktop папкой или ZIP, вывод wparc и ydiskarc | Встроенная | — | 0.7 |
-| `import.mirror` | Зеркало сайта, которое сделали HTTrack или wget | Встроенная | — | 0.7 |
+| `import.mirror` | Зеркало сайта, которое сделали HTTrack или wget ([ADR-0065](adr/0065-mirror-import.md)) | Встроенная | — | 0.7 |
 | `social.x.archive_import` | Аккаунт X | Импорт официального архива | — | 0.10 |
 | `social.x.browser` | Профиль X | Браузерная запись с прокруткой | Профиль браузера | 0.10 |
 | `social.x.twscrape` | Аккаунт X | twscrape, экспериментальная | Аккаунты X | 0.10 |

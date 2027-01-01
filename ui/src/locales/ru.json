@@ -129,6 +129,7 @@
     "export_google_takeout": "Google Takeout",
     "export_mail": "Почта",
     "export_warc": "Веб-архив",
+    "export_mirror": "Зеркало сайта (HTTrack, wget)",
     "export_telegram_desktop": "Экспорт Telegram Desktop",
     "export_wparc": "Вывод wparc",
     "export_ydiskarc": "Вывод ydiskarc",

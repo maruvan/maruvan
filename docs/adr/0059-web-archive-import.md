@@ -5,6 +5,7 @@
 - Связанные решения: [ADR-0020](0020-local-import-target.md) (`target.path`), [ADR-0036](0036-normalizers.md)
   (нормализаторы), [ADR-0038](0038-local-view.md) (просмотр), [ADR-0047](0047-documents-of-websites.md)
   (документы сайтов), [ADR-0049](0049-versions-and-deletions.md) (версии и удаления)
+- Дополнено: [ADR-0065](0065-mirror-import.md) — файлы `.warc.xz` (FR-IMP-08)
 - Связанные требования: FR-IMP-02, FR-VIEW-11, FR-ENT-07, FR-SRCH-02, FR-CLI-10, FR-JOB-06, FR-AUTH-04
 
 ## Контекст

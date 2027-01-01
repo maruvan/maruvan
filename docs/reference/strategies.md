@@ -44,6 +44,7 @@ Requirements:
 | [`file.http`](#filehttp) | File by URL | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
+| [`import.mirror`](#importmirror) | Website mirror import | `export.mirror` | `resumable` | — |
 | [`import.telegram_desktop`](#importtelegram_desktop) | Telegram Desktop import | `export.telegram_desktop` | `resumable` | — |
 | [`import.warc`](#importwarc) | WARC and WACZ import | `export.warc` | `resumable` | — |
 | [`import.wparc`](#importwparc) | Import of wparc output | `export.wparc` | `resumable` | — |
@@ -363,6 +364,28 @@ Cons:
 | `exclude` | list of string | — | Glob patterns (fnmatch) for file paths inside the source folder, such as 'Trash*' or '*/Junk': matching files are skipped. |
 | `keep_source` | boolean | `true` | Keep mbox and PST files whole in source/ besides the EML of each message. Off halves the size of the package; the sha256 of the files stays in the manifest. |
 | `extract_attachments` | boolean | `false` | Save attachments as separate files next to each message, with file entities. They stay inside the EML in any case. |
+
+## import.mirror
+
+**Website mirror import.** Import a website that HTTrack or wget saved as a folder with files: the files with checksums, their original addresses, pages and documents for the search.
+
+Pros:
+
+- Works without the network, for sites that are gone too
+
+Cons:
+
+- These are files and no web archive: the answers of the server are not there, and HTTrack changed the links in the pages
+
+- Version: `0.1.0`
+- Resource types: `export.mirror`
+- Capabilities: `resumable`
+- Permissions: none (works offline)
+- Entities: `file`, `page`; platform none (open web)
+- Schema of `extra`: `urn:maruvan:schema:extra:import.mirror:1.0`
+- Raw formats: `raw/mirror/files.jsonl` (`urn:maruvan:format:mirror-files:1.0`), `raw/mirror/mirror.json` (`urn:maruvan:format:mirror-import:1.0`), `raw/mirror/new.zip` (`urn:maruvan:format:httrack-cache:1.0`)
+
+No options.
 
 ## import.telegram_desktop
 

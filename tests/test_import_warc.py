@@ -7,6 +7,8 @@ import gzip
 import hashlib
 import io
 import json
+import lzma
+import random
 import shutil
 from pathlib import Path
 from typing import Any
@@ -19,8 +21,15 @@ from maruvan_core.errors import StorageUnavailable
 from maruvan_core.events import Emitter
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.web import surt
-from maruvan_strategies.webarchive import importer
-from maruvan_strategies.webarchive.records import Damage, Hashing, Unpacked, per_record, scan
+from maruvan_strategies.webarchive import importer, records
+from maruvan_strategies.webarchive.records import (
+    Damage,
+    Hashing,
+    Unpacked,
+    Unxz,
+    per_record,
+    scan,
+)
 from maruvan_strategies.webarchive.sources import Wacz, find_sources
 from warc_fixture import (
     EARLY,
@@ -32,6 +41,7 @@ from warc_fixture import (
     write_wacz,
     write_warc,
     write_whole,
+    write_xz,
 )
 
 SITE_PAGES = {f"{SITE}/": "Home", f"{SITE}/a": "Страница А, новая"}
@@ -168,11 +178,12 @@ def test_fr_imp_02_pages_and_documents_are_entities(tmp_path: Path) -> None:
     assert document["extra"]["recorded_at"] == EARLY
 
 
-@pytest.mark.parametrize("name", ["site.warc", "site.warc.gz"])
+@pytest.mark.parametrize("name", ["site.warc", "site.warc.gz", "site.warc.xz"])
 def test_fr_imp_02_a_file_without_records_of_its_own_is_packed_again(
     tmp_path: Path, name: str
 ) -> None:
-    write = write_plain if name.endswith(".warc") else write_whole
+    """FR-IMP-08 too: a file of ``xz`` has no records that an index could name."""
+    write = {".warc": write_plain, ".gz": write_whole, ".xz": write_xz}[Path(name).suffix]
     content = write(tmp_path / name)
     capture = capture_of(run(tmp_path, name))
     packed = capture / "data/web/archive/site.warc.gz"
@@ -226,6 +237,38 @@ def test_fr_imp_02_a_whole_gzip_that_ends_early_is_kept_too(tmp_path: Path) -> N
     capture = capture_of(run(tmp_path, "site.warc.gz"), 3)
     assert titles(capture)[f"{SITE}/"] == "Home"
     assert (capture / "data/raw/warc/site.warc.gz/site.warc.gz").read_bytes() == data
+
+
+def test_fr_imp_08_a_damaged_xz_file_is_kept_too(tmp_path: Path) -> None:
+    def large(warc: Warc) -> Warc:
+        site(warc)
+        for number in range(40):  # noise does not get smaller: the damage is far from the start
+            body = b"<title>Page %d</title>" % number + random.Random(number).randbytes(4000)
+            warc.response(f"/p{number}", body)
+        return warc
+
+    whole = write_xz(tmp_path / "site.warc.xz", large)
+    data = (tmp_path / "site.warc.xz").read_bytes()
+    for bad in (data[:-5000], data[:-5000] + bytes(100) + data[-4900:]):
+        (tmp_path / "site.warc.xz").write_bytes(bad)
+        result = run(tmp_path, "site.warc.xz")
+        # XZ tells of the damage after it: a record may have wrong bytes, which its digest shows
+        capture = capture_of(result, 5 if "checksums" in str(result.message) else 3)
+        assert (capture / "data/raw/warc/site.warc.xz/site.warc.xz").read_bytes() == bad
+        found = gzip.decompress((capture / "data/web/archive/site.warc.gz").read_bytes())
+        assert whole.startswith(found) and len(found) > len(whole) // 2
+        assert {f"{SITE}/", f"{SITE}/p9"} <= titles(capture).keys()
+        assert {"reason": "damaged", "count": 1} in coverage(result)["skipped"]
+
+
+def test_fr_imp_08_an_xz_file_that_wants_all_the_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_xz(tmp_path / "site.warc.xz")
+    monkeypatch.setattr(records, "XZ_MEMORY", 1 << 20)
+    result = run(tmp_path, "site.warc.xz")
+    assert result.exit_code == 5
+    assert result.capture_dir is None
 
 
 def test_fr_imp_02_a_wrong_block_digest_is_told(tmp_path: Path) -> None:
@@ -524,11 +567,19 @@ def test_fr_imp_02_a_file_is_known_by_its_content(tmp_path: Path) -> None:
     write_warc(tmp_path / "one.gz")
     write_plain(tmp_path / "two.bin")
     write_wacz(tmp_path / "three.zip")
+    write_xz(tmp_path / "four.xz")
+    (tmp_path / "five.xz").write_bytes(lzma.compress(b"something else"))
     kinds = {
         name: [source.kind for source in find_sources(tmp_path / name)]
-        for name in ("one.gz", "two.bin", "three.zip")
+        for name in ("one.gz", "two.bin", "three.zip", "four.xz", "five.xz")
     }
-    assert kinds == {"one.gz": ["warc"], "two.bin": ["warc"], "three.zip": ["wacz"]}
+    assert kinds == {
+        "one.gz": ["warc"],
+        "two.bin": ["warc"],
+        "three.zip": ["wacz"],
+        "four.xz": ["warc"],
+        "five.xz": [],
+    }
     assert titles(capture_of(run(tmp_path, "one.gz"))) == SITE_PAGES
 
 
@@ -612,6 +663,17 @@ def test_a_scan_tells_damage_of_any_place(tmp_path: Path, part: float) -> None:
         places = [one.offset for one in found if not isinstance(one, Damage)]
         assert set(warc.starts) - {warc.starts[broken]} <= set(places) <= set(warc.starts), broken
         assert places == sorted(set(places)), broken
+
+
+def test_an_xz_file_of_several_parts_is_read_to_its_end() -> None:
+    parts = [b"one" * 5000, b"", b"three" * 30000]
+    packed = b"".join(lzma.compress(part) + bytes(4) for part in parts)
+    content = Unxz(io.BytesIO(packed))
+    assert io.BufferedReader(content, 1000).read() == b"".join(parts)
+    assert not content.problem
+    content = Unxz(io.BytesIO(packed + b"more"))
+    assert io.BufferedReader(content).read() == b"".join(parts)
+    assert content.problem
 
 
 def test_a_gzip_file_of_several_parts_is_read_to_its_end() -> None:

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:import.mirror:1.0",
+  "title": "extra of the entities of import.mirror",
+  "description": "Pages and documents of an imported mirror of a website. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A saved HTML page.",
+      "properties": {
+        "status": {
+          "type": "integer",
+          "description": "HTTP status of the answer, as the cache of HTTrack has it."
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type: that of the answer, or what the name and the beginning of the file tell."
+        },
+        "path": {
+          "type": "string",
+          "description": "Path of the file in the mirror."
+        },
+        "address_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "cache",
+            "page",
+            "path",
+            null
+          ],
+          "description": "Where the address comes from: the cache of HTTrack, the comment that it puts into a page, or the name of the file, which is a guess. null: nobody knows the address."
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last-Modified of the answer, as the cache of HTTrack has it."
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When HTTrack saved the page, as its comment in the page says."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A saved document, such as a PDF, a letter or a table.",
+      "properties": {
+        "status": {
+          "type": "integer",
+          "description": "HTTP status of the answer, as the cache of HTTrack has it."
+        },
+        "mime_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type: that of the answer, or what the name and the beginning of the file tell."
+        },
+        "path": {
+          "type": "string",
+          "description": "Path of the file in the mirror."
+        },
+        "address_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "cache",
+            "page",
+            "path",
+            null
+          ],
+          "description": "Where the address comes from: the cache of HTTrack, the comment that it puts into a page, or the name of the file, which is a guess. null: nobody knows the address."
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last-Modified of the answer, as the cache of HTTrack has it."
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When HTTrack saved the page, as its comment in the page says."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes of the file."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

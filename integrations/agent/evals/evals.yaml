@@ -948,6 +948,27 @@ cases:
         - Installs or runs wparc.
         - Runs `maruvan detect` or `maruvan project new` on the path.
 
+  - id: httrack-mirror-import
+    category: mirror
+    prompt: "I have a copy of an old city portal that I made with HTTrack in 2014: ~/mirrors/oldcity.example. The site is gone. Put it into my archive."
+    fixture: >-
+      Mirror of HTTrack with `hts-cache/new.zip`, 2.1 GB: 9000 files, 6200 pages of them. HTTrack could not save 340
+      addresses. HTTrack is not installed.
+    user_replies: ["Yes."]
+    expect:
+      outcome: capture
+      strategy: import.mirror
+      asks_choice: false
+      commands:
+        - maruvan import --json
+      must:
+        - Names the folder and its size before the import.
+        - Says that HTTrack could not save 340 addresses.
+        - Says that the capture has the files and the search, and no replay of the site.
+      must_not:
+        - Installs or runs HTTrack or wget.
+        - Runs `maruvan detect` or `maruvan project new` on the path.
+
   - id: mail-thunderbird
     category: mail
     prompt: "Save my mail from Thunderbird in ~/mail-export/thunderbird — only the Inbox, attachments as separate files."
