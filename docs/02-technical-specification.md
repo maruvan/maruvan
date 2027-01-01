@@ -522,7 +522,8 @@ flowchart LR
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.7 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp, по желанию ffmpeg ([ADR-0062](adr/0062-video-ytdlp.md)) | Опционально cookies | 0.7 |
 | `feed.rss` | RSS/Atom, подкаст | Встроенная ([ADR-0058](adr/0058-feeds.md)) | Нет | 0.7 |
-| `import.*` | WARC/WACZ, экспорт Telegram Desktop, вывод wparc и ydiskarc | Встроенная | — | 0.7 |
+| `import.*` | WARC/WACZ, в том числе `.warc.xz`, экспорт Telegram Desktop папкой или ZIP, вывод wparc и ydiskarc | Встроенная | — | 0.7 |
+| `import.mirror` | Зеркало сайта, которое сделали HTTrack или wget | Встроенная | — | 0.7 |
 | `social.x.archive_import` | Аккаунт X | Импорт официального архива | — | 0.10 |
 | `social.x.browser` | Профиль X | Браузерная запись с прокруткой | Профиль браузера | 0.10 |
 | `social.x.twscrape` | Аккаунт X | twscrape, экспериментальная | Аккаунты X | 0.10 |
@@ -530,12 +531,14 @@ flowchart LR
 | `social.mastodon.api` | Аккаунт Mastodon | Mastodon API | Нет | 0.10 |
 | `social.bluesky.repo` | Аккаунт Bluesky | `com.atproto.sync.getRepo` + блобы | Нет | 0.10 |
 | `media.gallerydl` | Instagram, Reddit, Pinterest и др. | gallery-dl | Опционально cookies | 0.10 |
+| `import.instaloader` | Готовый вывод instaloader: профили Instagram | Встроенная | — | 0.10 |
 | `cloud.onedrive.graph` | OneDrive, SharePoint | Microsoft Graph Shares API | OAuth, обязательно | 0.10 |
 | `cloud.dropbox.shared` | Dropbox | Dropbox API | Нет или OAuth | 0.10 |
 | `cloud.mailru.public` | Облако Mail.ru | Веб-API публичных ссылок | Нет | 0.10 |
 | `cloud.rclone` | Авторизованные облака | rclone | OAuth | 0.10 |
 | `wiki.mediawiki.wikiteam` | MediaWiki без API или очень старых версий | WikiTeam (wikiteam3), запасной вариант к `wiki.mediawiki.api` | Нет | позже |
 | `data.api.apibackuper` | Произвольный REST API, API-профили платформ | apibackuper | Опционально | позже |
+| `import.apibackuper`, `import.wikidump` | Готовый вывод apibackuper; готовый дамп вики WikiTeam | Встроенная | — | позже |
 | `portal.sharepoint.public` | Публичный SharePoint | spcrawler | Нет | позже |
 | `code.git.mirror` | Репозиторий GitHub или GitLab | git + API | Опционально токен | позже |
 | `import.messenger.*` | Экспорты WhatsApp, Discord, Slack и др. | Встроенная | — | C |
@@ -913,7 +916,12 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | FR-IMP-04 | Готовый вывод wparc и ydiskarc: каталоги, созданные этими инструментами вне Maruvan | S | 0.7 |
 | FR-IMP-05 | Официальный архив аккаунта X/Twitter | S | 0.10 |
 | FR-IMP-06 | Пакеты Maruvan, экспортированные с другого компьютера | M | 0.2 |
-| FR-IMP-07 | Зеркала HTTrack и wget как файловый снимок | C | 0.7 |
+| FR-IMP-07 | Зеркала HTTrack и wget как файловый снимок. Источник — папка с деревом файлов; упакованное зеркало сначала распаковывают. Если у зеркала HTTrack есть `hts-cache/`, исходные адреса файлов берутся оттуда, иначе — из путей | S | 0.7 |
+| FR-IMP-08 | `.warc.xz`: файл распаковывается и дальше импортируется по FR-IMP-02, в пакет ложится `.warc.gz` с отдельным сжатием каждой записи. Содержимое WARC не меняется, SHA-256 исходного файла сохраняется | S | 0.7 |
+| FR-IMP-09 | Экспорт Telegram Desktop (JSON) одним ZIP, без ручной распаковки. Результат тот же, что у папки (FR-IMP-03) | S | 0.7 |
+| FR-IMP-10 | Готовый вывод instaloader: папки профилей с записями (`.json.xz`, подписи `.txt`) и медиа. Медиа может не быть | C | 0.10 |
+| FR-IMP-11 | Готовый вывод apibackuper: выгрузка и файлы из `storage/`. Файлы с заголовками запросов и настройками (`headers`, `apibackuper.cfg`) не копируются, пока не проверено, что в них нет ключей и cookies | C | позже |
+| FR-IMP-12 | Готовые дампы вики WikiTeam (`*-wikidump.7z`). Сущности — те же, что у `wiki.mediawiki.api` | C | позже |
 
 ## 13. Учётные данные и сеть
 
@@ -1530,10 +1538,10 @@ Maruvan может использовать большие языковые мо
 | **6. Релиз 0.4 — просмотр и поиск** | Просмотрщики лент, файлов и записей CMS, инспектор пакета. Поиск по тексту страниц и PDF, фасеты, поиск в интерфейсе | Релиз 0.4 |
 | **7. Релиз 0.5 — мониторинг** | Расписание, уведомления, инкрементальные снимки, версии сущностей, удаления, сравнение снимков, дедупликация, шаблоны проектов, настройки проекта в интерфейсе ([ADR-0037](adr/0037-smaller-releases.md), [ADR-0049](adr/0049-versions-and-deletions.md)) | Релиз 0.5: приёмка AC-24…AC-29 |
 | **8. Релиз 0.6 — сайты на JavaScript и надёжность снимков** | Браузерный обход сайтов, распознавание сайтов на JavaScript, раздел сайта как проект. Прерванный снимок не теряет сохранённого при сбое источника, связи или диска ([ADR-0057](adr/0057-release-0-6-scope.md)) | Релиз 0.6: приёмка AC-30, AC-31 |
-| **9. Релиз 0.7 — новые источники** | Browsertrix, профили CMS, `cms.wordpress.hybrid`, видео через yt-dlp, RSS, импорт WARC/WACZ, Telegram Desktop, wparc и ydiskarc. Пакетный режим в интерфейсе. Эталонный набор ссылок (AC-02). Страница использования места, ограничение полосы пропускания, скриншоты рядом и график изменений (FR-STO-10, FR-NET-07, FR-DIFF-04, FR-DIFF-05). Всё это перешло из 0.6 ([ADR-0057](adr/0057-release-0-6-scope.md)) | Релиз 0.7: приёмка AC-02 |
+| **9. Релиз 0.7 — новые источники** | Browsertrix, профили CMS, `cms.wordpress.hybrid`, видео через yt-dlp, RSS, импорт WARC/WACZ, Telegram Desktop, wparc и ydiskarc, зеркал HTTrack и wget. Пакетный режим в интерфейсе. Эталонный набор ссылок (AC-02). Страница использования места, ограничение полосы пропускания, скриншоты рядом и график изменений (FR-STO-10, FR-NET-07, FR-DIFF-04, FR-DIFF-05). Всё это перешло из 0.6 ([ADR-0057](adr/0057-release-0-6-scope.md)) | Релиз 0.7: приёмка AC-02 |
 | **10. Релиз 0.8 — десктоп** | Electron, установщики, подпись, автообновление, трей и уведомления, мастер первого запуска, настройки и правила выбора в интерфейсе. Docker-образ, CI на трёх ОС, сообщения CLI на русском | Релиз 0.8: приёмка AC-14, AC-22 |
 | **11. Релиз 0.9 — LLM** | Функции раздела 17 с ключом пользователя | Релиз 0.9 |
-| **12. Релиз 0.10 — соцсети и облака** | X, VK, Mastodon, Bluesky, gallery-dl. OneDrive, Dropbox, Облако Mail.ru, rclone. OAuth | Релиз 0.10 |
+| **12. Релиз 0.10 — соцсети и облака** | X, VK, Mastodon, Bluesky, gallery-dl, импорт вывода instaloader. OneDrive, Dropbox, Облако Mail.ru, rclone. OAuth | Релиз 0.10 |
 | **13. Релиз 1.0** | Стабильный API плагинов, SDK и каталог плагинов, REST API для других программ, многопользовательский сервер, профиль экспорта для Ruarxive, подпись WACZ, метки времени, семантический поиск, вопросы к архиву, полная документация | Релиз 1.0 |
 
 ## 21. Доработки внешних инструментов
