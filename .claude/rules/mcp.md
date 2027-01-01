@@ -36,3 +36,9 @@ a headers helper.
 Tests (`tests/test_mcp_server.py`, `tests/test_mcp_jobs.py`) use the SDK client in process, in both
 protocol eras, real capture processes against `tests/http_server.py`, and a real
 `maruvan mcp --transport http` process on a free port.
+
+## The size of `describe`
+
+`describe` with `full=true` has to fit in `MAX_RESULT_CHARS`, and every strategy adds 2,000 to 5,000 characters. With
+`import.warc` it had too many, so `_drop_titles` takes out the titles that only repeat the names of options: about 95,000 are
+left. The next strategies need another way, such as JSON without spaces or the option schemas in pages.

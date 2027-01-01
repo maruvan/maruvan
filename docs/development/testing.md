@@ -80,6 +80,7 @@ a context manager that yields its base URL.
 | `tests/nextcloud_server.py` | Nextcloud and ownCloud public shares over both WebDAV forms, with passwords, download bans, server checksums and prefixes. `serve_nextcloud(config)` |
 | `tests/wiki_servers.py` | Fake MediaWiki, DokuWiki, Confluence, XWiki and Wiki.js that answer like their APIs. `serve_app(app)` |
 | `tests/telegram_fixture.py` | The markup of a Telegram web preview (`t.me/s/`) with a test channel; served by `http_server.py` |
+| `tests/warc_fixture.py` | Web archives as other programs write them: WARC files compressed by record, as a whole or not at all, and WACZ files |
 | `tests/takeout_fixture.py` | Small Google Takeout exports: ZIP, multi-part ZIP, TGZ and unpacked folders |
 | `tests/mail_fixture.py` | Small mailboxes: mbox, Maildir, a Thunderbird profile, EML, EMLX and a fake PST with a fake `readpst` put first on `PATH` |
 

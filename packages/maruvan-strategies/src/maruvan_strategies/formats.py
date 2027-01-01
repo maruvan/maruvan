@@ -139,6 +139,14 @@ FEED_FORMATS = (
     ),
 )
 
+WEB_ARCHIVE_FORMATS = (
+    ArtifactFormat(
+        "raw/warc/files.jsonl",
+        format_id("warc-files"),
+        "One line per WARC file: the file it came from, its checksum there and its records.",
+    ),
+)
+
 TAKEOUT_FORMATS = (
     ArtifactFormat(
         "raw/takeout/files.jsonl",
@@ -177,6 +185,7 @@ __all__ = [
     "TAKEOUT_FORMATS",
     "TELEGRAM_MTPROTO_FORMATS",
     "TELEGRAM_PREVIEW_FORMATS",
+    "WEB_ARCHIVE_FORMATS",
     "WIKI_FORMATS",
     "WPARC_FORMATS",
     "YANDEX_DISK_FORMATS",

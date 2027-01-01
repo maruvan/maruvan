@@ -233,5 +233,11 @@
   "Website or wiki every week": "Website oder Wiki wöchentlich",
   "Saves only what is new or changed once a week. Such captures need the ones before them.": "Speichert einmal pro Woche nur, was neu oder geändert ist. Solche Snapshots brauchen die vorherigen.",
   "Telegram channel every day": "Telegram-Kanal täglich",
-  "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Speichert den Kanal einmal am Tag. Jeder Snapshot ist vollständig, deshalb werden auch bearbeitete und gelöschte Nachrichten gefunden."
+  "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Speichert den Kanal einmal am Tag. Jeder Snapshot ist vollständig, deshalb werden auch bearbeitete und gelöschte Nachrichten gefunden.",
+  "Web archive (WARC, WACZ)": "Webarchiv (WARC, WACZ)",
+  "WARC and WACZ import": "WARC- und WACZ-Import",
+  "Import the web archives of other programs: the records unchanged, a new index, pages and documents for the search, sha256 of the source files": "Importiert Webarchive anderer Programme: Datensätze unverändert, neuer Index, Seiten und Dokumente für die Suche, sha256 der Quelldateien",
+  "Archives of wget, grab-site, Heritrix, Browsertrix and ArchiveWeb.page, unchanged": "Archive von wget, grab-site, Heritrix, Browsertrix und ArchiveWeb.page, unverändert",
+  "Works without the network, and reads a damaged file to its end": "Arbeitet ohne Netz und liest eine beschädigte Datei bis zum Ende",
+  "Cookies and passwords that another program recorded stay in the archive": "Cookies und Passwörter, die ein anderes Programm aufgezeichnet hat, bleiben im Archiv"
 }

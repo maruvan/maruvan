@@ -126,6 +126,7 @@
     "cloud_yandex_disk": "Yandex Disk",
     "export_google_takeout": "Google Takeout",
     "export_mail": "Mail",
+    "export_warc": "Web archive",
     "feed": "RSS or Atom feed",
     "feed_podcast": "Podcast",
     "file": "File",
@@ -775,7 +776,12 @@
     "deferred": "left for another time: the source limits downloads",
     "no_export_formats": "no format for the export is set",
     "not_exportable_form": "the source does not give the content of forms",
-    "shortcut": "a link to a file elsewhere"
+    "shortcut": "a link to a file elsewhere",
+    "damaged": "damaged places in the files",
+    "cut": "records that end too early",
+    "digest": "records with a wrong checksum",
+    "checksum": "files with another checksum than the archive says",
+    "format": "files in a format that is not read"
   },
   "role": {
     "manifest": "About the capture",

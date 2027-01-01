@@ -102,6 +102,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "storage.s3": ("Public S3 bucket", "Публичный бакет S3"),
     "export.google_takeout": ("Google Takeout export", "Выгрузка Google Takeout"),
     "export.mail": ("Mail archive", "Архив почты"),
+    "export.warc": ("Web archive (WARC, WACZ)", "Веб-архив (WARC, WACZ)"),
 }
 
 

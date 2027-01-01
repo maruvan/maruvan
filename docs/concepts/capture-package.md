@@ -77,7 +77,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 
 | Folder | Contents | Written by |
 |---|---|---|
-| `web/` | Web capture in WACZ layout (see below) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview` |
+| `web/` | Web capture in WACZ layout (see below) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview`, `import.warc` |
 | `api/` | WARC files with the exchanges of API and protocol strategies | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
 | `files/` | Downloaded or imported files in the source folder structure | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (media), `wiki.*` (uploads), `import.google.takeout` (by service), `web.page.browser` (PDF and DOM snapshot) |
 | `screenshots/` | Full-page PNG and a WebP thumbnail of each page | `web.page.browser` |
@@ -90,9 +90,10 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: every listed file with the result of its checksum check | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
 | `raw/feed/` | `page-0001.xml`, …: the pages of the feed as they came; `pages.jsonl` and `media.jsonl`: one line per page and per attached file (since 0.7) | `feed.rss` |
 | `raw/browser/` | `pages.jsonl`: what the browser showed, page by page: title, language and text of the screen | `web.page.browser`, `web.site.browser` |
+| `raw/warc/` | `files.jsonl`: where each WARC file came from, and its checksum there; the other files of a WACZ (since 0.7) | `import.warc` |
 | `raw/takeout/` | `files.jsonl`: the archive and the original path of every imported file | `import.google.takeout` |
 | `raw/mail/` | `folders.jsonl` and `messages.jsonl`: where each folder and message was in the source | `import.mail` |
-| `logs/` | `maruvan.jsonl`, the job log: the events of the runs, secrets masked; strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | every capture (`maruvan.jsonl`); `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, strategies that run external tools |
+| `logs/` | `maruvan.jsonl`, the job log: the events of the runs, secrets masked; strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | every capture (`maruvan.jsonl`); `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, `import.warc`, strategies that run external tools |
 | `normalized/` | `entities.jsonl.gz`: normalized entities; `checked.jsonl.gz` (since 0.5): [what the capture checked and did not save](#what-a-capture-checked) | all strategies that produce entities; `checked.jsonl.gz`: strategies that report it |
 
 What each strategy saves, in detail: [guides](../guides/README.md).
@@ -275,6 +276,7 @@ Formats of raw files:
 | `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser`, `web.site.browser` | One line per page: requested and final URL, status, title, language, text of the screen, saved files, its WARC record |
 | `urn:maruvan:format:feed-pages:1.0` | `raw/feed/pages.jsonl` | `feed.rss` | One line per page of the feed: its address, its file, what is wrong with it |
 | `urn:maruvan:format:feed-media:1.0` | `raw/feed/media.jsonl` | `feed.rss` | One line per file that the feed names: what it says of it and what became of it |
+| `urn:maruvan:format:warc-files:1.0` | `raw/warc/files.jsonl` | `import.warc` | One line per WARC file: the file it came from (`source`, `member` in a WACZ), its size and checksum there, and how many records of each type it has |
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | One line per file: its archive (`part`), its path in the export and its copy in the package |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | One line per mail folder: its path in the mail, its title and its folder in the package |
 | `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | One line per message: where it was in the source, its EML file, the flags of Maildir and the `From` line of mbox |

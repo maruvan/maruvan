@@ -233,5 +233,11 @@
   "Website or wiki every week": "Կայք կամ վիքի ամեն շաբաթ",
   "Saves only what is new or changed once a week. Such captures need the ones before them.": "Շաբաթը մեկ անգամ պահում է միայն նորը և փոխվածը։ Այդպիսի պատճեններին պետք են նախորդները։",
   "Telegram channel every day": "Telegram ալիք ամեն օր",
-  "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Օրը մեկ անգամ պահում է ալիքը։ Յուրաքանչյուր պատճեն ամբողջական է, ուստի գտնվում են նաև խմբագրված և ջնջված հաղորդագրությունները։"
+  "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Օրը մեկ անգամ պահում է ալիքը։ Յուրաքանչյուր պատճեն ամբողջական է, ուստի գտնվում են նաև խմբագրված և ջնջված հաղորդագրությունները։",
+  "Web archive (WARC, WACZ)": "Վեբ արխիվ (WARC, WACZ)",
+  "WARC and WACZ import": "WARC-ի և WACZ-ի ներմուծում",
+  "Import the web archives of other programs: the records unchanged, a new index, pages and documents for the search, sha256 of the source files": "Ներմուծում է այլ ծրագրերի վեբ արխիվները. գրառումները՝ անփոփոխ, նոր ինդեքս, էջեր և փաստաթղթեր որոնման համար, սկզբնական ֆայլերի sha256",
+  "Archives of wget, grab-site, Heritrix, Browsertrix and ArchiveWeb.page, unchanged": "wget-ի, grab-site-ի, Heritrix-ի, Browsertrix-ի և ArchiveWeb.page-ի արխիվները՝ անփոփոխ",
+  "Works without the network, and reads a damaged file to its end": "Աշխատում է առանց ցանցի և վնասված ֆայլը կարդում է մինչև վերջ",
+  "Cookies and passwords that another program recorded stay in the archive": "Այլ ծրագրի գրանցած cookie-ներն ու գաղտնաբառերը մնում են արխիվում"
 }

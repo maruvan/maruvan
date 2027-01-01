@@ -281,7 +281,8 @@
 - **WordPress** как гибрид данных API и веб-копии (`cms.wordpress.hybrid`).
 - [Ленты RSS и Atom, подкасты](guides/feeds.md) с выпусками (`feed.rss`) — готово.
 - **Видео** через yt-dlp.
-- Импорт WARC/WACZ, выгрузок Telegram Desktop, результатов wparc и ydiskarc.
+- [Импорт WARC и WACZ](guides/local-imports.md#веб-архивы-importwarc) (`import.warc`, `maruvan import`) — готово.
+- Импорт выгрузок Telegram Desktop, результатов wparc и ydiskarc.
 - Списки ссылок в интерфейсе.
 - Страница о **месте на диске**, которое занимают коллекции, проекты и виды данных,
   общее **ограничение скорости загрузки**, скриншоты двух снимков рядом и график числа элементов в

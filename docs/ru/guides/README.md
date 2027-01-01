@@ -26,6 +26,7 @@
 | Публичную общую папку Nextcloud или ownCloud | [Файлы, FTP, S3 и облачные диски](files-and-storage.md) | `cloud.nextcloud.public` |
 | Публичный файл или папку на Яндекс Диске | [Файлы, FTP, S3 и облачные диски](files-and-storage.md) | `cloud.yandex_disk.public` |
 | Папку, файл или документ Google Drive, открытые по ссылке | [Файлы, FTP, S3 и облачные диски](files-and-storage.md) | `cloud.gdrive.public` |
+| Файл WARC или WACZ другой программы | [Локальный импорт](local-imports.md#веб-архивы-importwarc) | `import.warc` |
 | Выгрузку Google Takeout | [Локальный импорт](local-imports.md) | `import.google.takeout` |
 | Почтовые ящики: mbox, EML, EMLX, Maildir, PST | [Локальный импорт](local-imports.md) | `import.mail` |
 
@@ -113,7 +114,7 @@ maruvan run project.yaml
 `--policy recommended`, если могут подойти несколько стратегий.
 
 Локальный импорт (Google Takeout, почта) не распознаётся: в его файлах проектов стратегия
-указана явно. См. руководство [Локальный импорт](local-imports.md).
+указана явно. Для веб-архива проект напишет сама команда `maruvan import FILE`. См. руководство [Локальный импорт](local-imports.md).
 
 ## См. также
 

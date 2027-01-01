@@ -43,6 +43,7 @@ Requirements:
 | [`file.http`](#filehttp) | File by URL | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
+| [`import.warc`](#importwarc) | WARC and WACZ import | `export.warc` | `resumable` | — |
 | [`storage.ftp`](#storageftp) | FTP: folder or file | `ftp` | `incremental`, `resumable`, `warc_output` | — |
 | [`storage.s3.public`](#storages3public) | Public S3 bucket | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram with an account (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
@@ -315,6 +316,31 @@ Cons:
 | `exclude` | list of string | — | Glob patterns (fnmatch) for file paths inside the source folder, such as 'Trash*' or '*/Junk': matching files are skipped. |
 | `keep_source` | boolean | `true` | Keep mbox and PST files whole in source/ besides the EML of each message. Off halves the size of the package; the sha256 of the files stays in the manifest. |
 | `extract_attachments` | boolean | `false` | Save attachments as separate files next to each message, with file entities. They stay inside the EML in any case. |
+
+## import.warc
+
+**WARC and WACZ import.** Import the web archives of other programs: the records unchanged, a new index, pages and documents for the search, sha256 of the source files.
+
+Pros:
+
+- Archives of wget, grab-site, Heritrix, Browsertrix and ArchiveWeb.page, unchanged
+- Works without the network, and reads a damaged file to its end
+
+Cons:
+
+- Cookies and passwords that another program recorded stay in the archive
+
+- Version: `0.1.0`
+- Resource types: `export.warc`
+- Capabilities: `resumable`
+- Permissions: none (works offline)
+- Entities: `file`, `page`; platform none (open web)
+- Schema of `extra`: `urn:maruvan:schema:extra:import.warc:1.0`
+- Raw formats: `raw/warc/files.jsonl` (`urn:maruvan:format:warc-files:1.0`)
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `detect_pages` | boolean | `false` | Find pages among the records of a WACZ file too, besides those in its list. A WARC file has no list: its pages are always found. |
 
 ## storage.ftp
 

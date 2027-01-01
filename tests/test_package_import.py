@@ -276,8 +276,8 @@ def test_fr_imp_06_files_that_are_not_packages(tmp_path: Path, first: Computer) 
     code, document = import_(second, text, wacz)
     assert code == 5
     for item in document["packages"]:
-        assert "is not a package of Maruvan" in item["message"]
-        assert "WARC and WACZ files are not imported yet" in item["message"]
+        assert ("is not a package of Maruvan" in item["message"]) is (item["source"] == str(text))
+        assert ("has no WARC records" in item["message"]) is (item["source"] == str(wacz))
     empty = tmp_path / "empty"
     empty.mkdir()
     code, document = import_(second, empty)

@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from warcio.archiveiterator import ArchiveIterator
+from warcio.bufferedreaders import ChunkedDataReader
 from warcio.exceptions import ArchiveLoadFailed
 
 from .http import CHUNK, Captured
-from .warc import header_address
+from .warc import DROPPED_RESPONSE_HEADERS, header_address
 
 HTTP_RECORDS = ("response", "revisit")
 NO_BODY = "maruvan-no-body"
@@ -142,6 +143,16 @@ def head_at(path: Path, offset: int) -> Captured | None:
     return head.captured if head is not None else None
 
 
+def body_of(record: Any) -> Any:
+    """The body of a record as a stream, without the chunks of HTTP. Maruvan records a body
+    without them; other programs keep them, with their header (ADR-0059)."""
+    http = record.http_headers
+    coding = str(http.get_header("transfer-encoding") or "") if http is not None else ""
+    if "chunked" in coding.lower():
+        return ChunkedDataReader(record.raw_stream, decomp_type=None)
+    return record.raw_stream
+
+
 def warc_capture_id(path: Path) -> str | None:
     """``isPartOf`` of the warcinfo record a WARC file starts with."""
     with path.open("rb") as fh:
@@ -192,7 +203,11 @@ def _captured(record: Any, tmp: Path, bodies: BodyFilter | None) -> Captured:
         reason=reason,
         http_version=str(http.protocol or "HTTP/1.1"),
         request_headers=[],
-        response_headers=[(str(key), str(value)) for key, value in http.headers],
+        response_headers=[
+            (str(key), str(value))
+            for key, value in http.headers
+            if str(key).lower() not in DROPPED_RESPONSE_HEADERS
+        ],
         body_path=tmp / NO_BODY,
         size=0,
         sha256="",
@@ -205,8 +220,9 @@ def _captured(record: Any, tmp: Path, bodies: BodyFilter | None) -> Captured:
     sha1, sha256 = hashlib.sha1(usedforsecurity=False), hashlib.sha256()
     fd, name = tempfile.mkstemp(prefix="maruvan-", suffix=".body", dir=tmp)
     with os.fdopen(fd, "wb") as body:
-        # raw_stream is the payload after the HTTP headers: not decoded, as the crawl got it
-        while chunk := record.raw_stream.read(CHUNK):
+        # the payload after the HTTP headers: not decoded, as the crawl got it
+        payload = body_of(record)
+        while chunk := payload.read(CHUNK):
             body.write(chunk)
             sha1.update(chunk)
             sha256.update(chunk)
@@ -229,6 +245,7 @@ __all__ = [
     "BodyFilter",
     "Head",
     "Saved",
+    "body_of",
     "head_at",
     "read_head",
     "saved_at",

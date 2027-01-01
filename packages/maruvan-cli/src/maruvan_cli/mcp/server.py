@@ -375,7 +375,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
 
         Without arguments the strategies come without their option schemas; pass
         `strategy` for one strategy with its `options_schema`, or `full=true` for the
-        whole `maruvan describe --json` document.
+        whole `maruvan describe --json` document, without titles that repeat a name.
         """
 
         async def body() -> dict[str, Any]:
@@ -393,6 +393,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
                     for s in document["strategies"]
                 ]
                 document["note"] = "options of a strategy: describe with strategy=ID"
+                return document
+            for item in document["strategies"]:
+                _drop_titles(item["options_schema"])
             return document
 
         return await _call(body)
@@ -1110,6 +1113,14 @@ async def _call(
     document.setdefault("exit_code", int(ExitCode.OK))
     failed = document["exit_code"] not in (ExitCode.OK, ExitCode.PARTIAL) and not report
     return _result(document, error=failed)
+
+
+def _drop_titles(schema: dict[str, Any]) -> None:
+    """Take out the titles that Pydantic makes from the names of the options, such as ``Max
+    Pages`` of ``max_pages``: the whole document has to fit in MAX_RESULT_CHARS."""
+    for name, option in schema.get("properties", {}).items():
+        if str(option.get("title")).replace(" ", "_").lower() == name.lower():
+            del option["title"]
 
 
 def _result(document: dict[str, Any], *, error: bool = False) -> CallToolResult:

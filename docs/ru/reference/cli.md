@@ -1499,19 +1499,20 @@ maruvan view example-org
 
 ## maruvan import
 
-Переносит в хранилище снимки с другого компьютера. Новое в версии 0.2
-(FR-IMP-06).
+Переносит в хранилище снимки с другого компьютера и веб-архивы других программ. Новое в версии 0.2
+(FR-IMP-06), веб-архивы — с версии 0.7 (FR-IMP-02).
 
 ```bash
 maruvan import example-org.zip
 maruvan import /media/usb/exports --storage ~/archive
+maruvan import old-site.wacz
 ```
 
 | Аргумент или параметр | Значение |
 |---|---|
-| `PATHS…` | Пакеты Maruvan: ZIP-файлы [`maruvan export --format bagit`](#maruvan-export), папки снимков, скопированные как есть, или папки с ними (в том числе папка проекта с его `captures/`) |
+| `PATHS…` | Пакеты Maruvan: ZIP-файлы [`maruvan export --format bagit`](#maruvan-export), папки снимков, скопированные как есть, или папки с ними (в том числе папка проекта с его `captures/`). С версии 0.7 ещё и [веб-архивы](#веб-архивы): файлы `.warc`, `.warc.gz` и `.wacz` или папки с ними |
 | `--storage DIR` | Корень хранилища; создаётся, если его нет |
-| `--json` | `exit_code`, `storage` и `packages`: у каждого `source`, `state` (`imported`, `present`, `failed`) и `exit_code`; затем `capture_id`, `capture` (его папка), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` и `warnings` либо `message` и `problems` |
+| `--json` | `exit_code`, `storage` и `packages`: у каждого `source`, `state` (`imported`, `present`, `failed`) и `exit_code`; затем `capture_id`, `capture` (его папка), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` и `warnings` либо `message` и `problems`. У веб-архива есть и `status` его снимка (`complete` или `partial`) |
 
 Снимок попадает в проект с тем же `id`, как бы этот проект здесь ни назывался. Если такого
 проекта нет, он создаётся по `project.yaml` из пакета, а если пакетов несколько — из самого
@@ -1538,7 +1539,19 @@ maruvan import /media/usb/exports --storage ~/archive
 пакет или файл, который пакетом не является; 6 — имя занято другим проектом (переименуйте
 его через [`maruvan project rename`](#maruvan-project-rename)), в хранилище есть другой
 снимок с тем же идентификатором или проект сейчас идёт; 2 — по этому пути нет пакетов или
-мало места на диске. Файлы WARC и WACZ пока не импортируются.
+мало места на диске.
+
+### Веб-архивы
+
+Файл WARC или WACZ или папка с ними становится новым проектом со снимком, который делает стратегия
+[`import.warc`](strategies.md#importwarc). Каждый путь — отдельный проект, а папка — один снимок.
+Если в папке есть пакеты Maruvan, импортируются только они. Проект получает имя файла. Если
+в хранилище уже есть проект с таким именем, ничего не меняется, а код выхода 6: `maruvan run NAME`
+импортирует файл этого проекта ещё раз. Код выхода 3 — часть архива не удалось прочитать, 5 — контрольная
+сумма в нём неверна или в нём нет записей.
+
+Прерванный импорт продолжает `maruvan run NAME`. См. раздел
+[Веб-архивы](../guides/local-imports.md#веб-архивы-importwarc) в руководстве.
 
 ## maruvan cite
 
@@ -1570,7 +1583,9 @@ maruvan cite --collection my-article
 указан. Незавершённый снимок помечается `(partial capture)` или `(failed capture)`.
 У локального импорта адреса нет. В CSL-JSON дата снимка — `accessed`, оператор —
 `archive`, идентификатор снимка — `archive_location`. Цитируются только завершённые
-снимки. Строки пока на английском.
+снимки. Импортированный [веб-архив](#веб-архивы) говорит, когда его записали: «Recorded 2019-05-04 to
+2020-06-01, imported on …»; `urldate` и `accessed` тогда — последний день (с версии 0.7). Строки пока на
+английском.
 
 ## maruvan annotations add
 
