@@ -1,15 +1,16 @@
-# Local imports: Google Takeout and mail
+# Local imports: Google Takeout, mail and web archives
 
 [Русская версия](../ru/guides/local-imports.md)
 
-Two strategies read files you already have instead of a link:
+Three strategies read files you already have instead of a link:
 
 - `import.google.takeout` imports a Google account export (Google Takeout).
 - `import.mail` imports mailboxes: mbox, EML, Apple Mail EMLX, Maildir and PST.
+- `import.warc` imports the web archives of other programs: WARC and WACZ files (new in 0.7).
 
-Both send nothing over the network. They copy the data into a capture package with
-checksums, keep proof of what the package was made from and build entities for each file
-or message. Both are resumable: an interrupted import continues where it stopped and does
+They send nothing over the network. They copy the data into a capture package with
+checksums, keep proof of what the package was made from and build entities for each file,
+message or page. All are resumable: an interrupted import continues where it stopped and does
 not copy saved files again.
 
 ## Project files with `target.path`
@@ -21,7 +22,8 @@ field needs project format 1.1 ([ADR-0020](../adr/0020-local-import-target.md)):
 - a relative path is resolved against the folder of the project file, so the project
   folder can move to another machine together with the data; `~` is the home folder;
 - `strategy.id` is required: local files are not detected, and `maruvan project new`
-  takes only links. Write the project file by hand.
+  takes only links. Write the project file by hand, or let `maruvan import` write it for a
+  [web archive](#web-archives-importwarc).
 
 Check the file before the first run:
 
@@ -164,6 +166,80 @@ data/
 
 Options: [reference](../reference/strategies.md#importmail).
 
+## Web archives: `import.warc`
+
+New in 0.7. wget, grab-site, Heritrix, Browsertrix, ArchiveWeb.page and other programs write what they
+save into WARC files, or into WACZ files, which have WARC files and a list of pages in them. One command
+makes a project with a capture of such a file:
+
+```bash
+maruvan import old-site.wacz
+```
+
+It takes `.warc`, `.warc.gz` and `.wacz` files. A folder with them, at any depth, becomes one capture, because
+programs such as grab-site split one crawl into many files:
+
+```bash
+maruvan import ~/crawls/example.org-2019/
+```
+
+Then the archive is like a site that Maruvan crawled itself: open it with `maruvan view`, find its pages with
+`maruvan search`, export it, cite it, keep it checked.
+
+The project gets its name from the file, and its title and address from the archive when it has them. To set something
+yourself, write the project file by hand, or change the one that the command made and run `maruvan run NAME`:
+
+```yaml
+maruvan: "1.1"
+kind: project
+name: example-2019
+title: Example.org before the redesign
+description: "The crawl of example.org with grab-site, May 2019."
+target:
+  path: ~/crawls/example.org-2019/
+  url: https://example.org/
+strategy:
+  id: import.warc
+```
+
+What happens with the files:
+
+- **The records are not changed.** A file is copied as it is. Only a file that is not compressed, or is compressed as a
+  whole, is compressed again, each record on its own: a viewer could not open a page from it otherwise. Its unpacked
+  content stays the same to the byte. `raw/warc/files.jsonl` has the SHA-256 of the file you gave.
+- **The index is made from the records**, and not taken from the WACZ. The checksums in the archive are
+  compared. When one is wrong, the file is kept, and the run ends with exit code 5.
+- **A damaged file is read to its end**, over the damaged places. The capture is `partial` then, and
+  `logs/damaged.tsv` names the places.
+- **Pages** come from the list of the WACZ, with the title and the text that the browser showed. A WARC file has no such
+  list: every HTML page that was answered without an error is a page. Some programs list only a few pages of a
+  WACZ. The command says how many others there are, and the option `detect_pages: true` adds them.
+- A page or a document that was recorded several times is found in the search as it was last. The earlier ones are in
+  the capture too: the replay opens them by their date.
+
+`maruvan cite` says when the pages were recorded, and not only when you imported them.
+
+```
+data/
+├── web/archive/…                the WARC files
+├── web/indexes/, web/pages/     the index and the list of pages, made by Maruvan
+├── raw/warc/files.jsonl         where each WARC file came from, its size and its sha256
+├── raw/warc/<name>.wacz/…       what else the WACZ had: description, signature, lists, logs
+├── logs/damaged.tsv             damaged places, wrong checksums and files that are not read
+└── normalized/entities.jsonl.gz page and file entities
+```
+
+> [!WARNING]
+> Other programs record the cookies and passwords of the browser. Maruvan keeps the records as they are, so these stay in
+> the capture. The command says how many requests have them. Look at such an archive before you
+> give it or its export to somebody.
+
+Not read: ARC files and `.warc.zst` files. In a folder they make the capture `partial`; convert them to `.warc.gz` first, for
+example with `warcio recompress` for ARC. A page that was saved with the compression `br` or `zstd` opens in the replay, but
+has no text for the search unless the list of the WACZ has it.
+
+Options: [reference](../reference/strategies.md#importwarc).
+
 ## Limits
 
 - Imports read local files only. Downloading an export from the account itself is not
@@ -179,4 +255,5 @@ Options: [reference](../reference/strategies.md#importmail).
 - [Interrupted and large captures](large-captures.md)
 - [The capture package](../concepts/capture-package.md)
 - [ADR-0020: local import target](../adr/0020-local-import-target.md) (in Russian)
+- [ADR-0059: web archives](../adr/0059-web-archive-import.md) (in Russian)
 - [Strategy catalog, sections 1.14 and 1.15](../03-strategies.md) (in Russian)

@@ -127,6 +127,7 @@
     "cloud_yandex_disk": "Yandex Disk",
     "export_google_takeout": "Google Takeout",
     "export_mail": "Courrier",
+    "export_warc": "Archive web",
     "feed": "Flux RSS ou Atom",
     "feed_podcast": "Podcast",
     "file": "Fichier",
@@ -807,7 +808,12 @@
     "deferred": "remis à plus tard : la source limite les téléchargements",
     "no_export_formats": "aucun format d’exportation n’est choisi",
     "not_exportable_form": "la source ne donne pas le contenu des formulaires",
-    "shortcut": "un lien vers un fichier situé ailleurs"
+    "shortcut": "un lien vers un fichier situé ailleurs",
+    "damaged": "endroits endommagés dans les fichiers",
+    "cut": "enregistrements interrompus",
+    "digest": "enregistrements dont la somme de contrôle est fausse",
+    "checksum": "fichiers dont la somme de contrôle diffère de celle de l’archive",
+    "format": "fichiers dans un format non lu"
   },
   "role": {
     "manifest": "À propos de la capture",

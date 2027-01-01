@@ -1,0 +1,13 @@
+# WARC files of another program in one folder (format 1.1, target.path).
+maruvan: "1.1"
+kind: project
+name: example-2019
+title: "Example.org before the redesign"
+description: "The crawl of example.org with grab-site, May 2019."
+target:
+  path: ./example.org-2019/
+  url: https://example.org/
+  type: export.warc
+  scope: folder
+strategy:
+  id: import.warc

@@ -1479,19 +1479,20 @@ Exit codes: 0 after Ctrl+C, 2 when the target is not found or has no web copy fo
 
 ## maruvan import
 
-Bring captures of another computer into the storage. New in 0.2
-(FR-IMP-06).
+Bring captures of another computer into the storage, and the web archives of other programs. New in 0.2
+(FR-IMP-06), web archives since 0.7 (FR-IMP-02).
 
 ```bash
 maruvan import example-org.zip
 maruvan import /media/usb/exports --storage ~/archive
+maruvan import old-site.wacz
 ```
 
 | Argument or option | Meaning |
 |---|---|
-| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too) |
+| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too). Since 0.7 also [web archives](#web-archives): `.warc`, `.warc.gz` and `.wacz` files, or folders with them |
 | `--storage DIR` | Storage root; made when it does not exist |
-| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems` |
+| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems`. A web archive also has the `status` of its capture (`complete` or `partial`) |
 
 A capture goes into the project with the same `id`, whatever that project is called here.
 Without such a project, one is made from the `project.yaml` of the package, the newest one
@@ -1517,7 +1518,18 @@ storage, the common one when all failures share it, otherwise 1: 5 for a damaged
 a file that is not one, 6 when another project has the name (rename it with
 [`maruvan project rename`](#maruvan-project-rename)), the storage has another capture with
 the same id or the project runs now, 2 for a path without packages or too little disk space.
-WARC and WACZ files are not imported yet.
+
+### Web archives
+
+A WARC or WACZ file, or a folder with them, becomes a new project with a capture, made by the
+strategy [`import.warc`](strategies.md#importwarc). Each path is a project of its own, and a folder is one
+capture. In a folder with packages of Maruvan only these are imported. The project is named after the file. When
+the storage has a project with this name, nothing is changed, and the exit code is 6: `maruvan run NAME` imports
+the file of that project once more. Exit code 3 when a part of the archive could not be read, 5 when a
+checksum in it is wrong or it has no records.
+
+An import that was interrupted goes on with `maruvan run NAME`. See
+[Web archives](../guides/local-imports.md#web-archives-importwarc) in the guide.
 
 ## maruvan cite
 
@@ -1549,7 +1561,8 @@ The title is the project title. "Archived by" names the operator of the manifest
 there is one. A capture that is not complete says `(partial capture)` or
 `(failed capture)`. A local import has no address. In CSL-JSON, the capture date is
 `accessed`, the operator is `archive` and the capture id is `archive_location`. Only
-finished captures are cited. When a project of a cited collection has none yet, the command
+finished captures are cited. An imported [web archive](#web-archives) says when it was recorded: "Recorded
+2019-05-04 to 2020-06-01, imported on …"; the last day is `urldate` and `accessed` then (since 0.7). When a project of a cited collection has none yet, the command
 names it on stderr and exits with code 3.
 
 ## maruvan annotations add

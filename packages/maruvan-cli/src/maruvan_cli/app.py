@@ -20,7 +20,7 @@ import threading
 import time
 import traceback
 import webbrowser
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -168,7 +168,12 @@ from maruvan_core.netconfig import check_proxy
 from maruvan_core.normalize import NormalizeResult, normalize_capture
 from maruvan_core.notify import change_rules, stored_rules
 from maruvan_core.package_import import find_packages, import_package, newest_first
-from maruvan_core.plugin_api import OLDEST_PLUGIN_API, PLUGIN_API_VERSION, credential_kinds
+from maruvan_core.plugin_api import (
+    OLDEST_PLUGIN_API,
+    PLUGIN_API_VERSION,
+    Strategy,
+    credential_kinds,
+)
 from maruvan_core.project import (
     Problem,
     ProjectFileError,
@@ -218,7 +223,13 @@ from maruvan_core.toolinstall import (
     plan_install,
 )
 from maruvan_core.tools import default_tools_root, discover_tools, tool_statuses
-from maruvan_core.transfer import InvalidProject, export_project, import_project
+from maruvan_core.transfer import (
+    InvalidProject,
+    ProjectExists,
+    export_project,
+    import_project,
+    store_project,
+)
 from maruvan_core.trash import (
     TrashItem,
     find_items,
@@ -236,6 +247,8 @@ from maruvan_core.viewer import Viewer
 from maruvan_core.warc import mask_urls_in_text
 from maruvan_strategies import browser as browsers
 from maruvan_strategies.telegram import client as telegram
+from maruvan_strategies.webarchive.draft import archive_project
+from maruvan_strategies.webarchive.sources import find_sources
 
 from .choice import asker, can_ask
 from .console import (
@@ -3979,19 +3992,25 @@ def import_command(
         list[Path],
         typer.Argument(
             help="Packages: ZIP files of `maruvan export --format bagit`, capture folders, or "
-            "folders with them."
+            "folders with them. Web archives: WARC and WACZ files, or folders with them."
         ),
     ],
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Bring capture packages of another computer into the storage (FR-IMP-06).
+    """Bring capture packages of another computer, and web archives of other programs, into
+    the storage (FR-IMP-02, FR-IMP-06).
+
+    A WARC or WACZ file, or a folder with them, becomes a new project with a capture, made by
+    the strategy import.warc. Exit code 6 when a project has the name already: run it again
+    with `maruvan run NAME`.
 
     Each package is checked against its checksums before its capture appears in the storage.
     It goes into the project with the same id; without one the project is made from the
     package. A capture that is there already is skipped. Exit code 5 for a damaged package
     or a file that is not one, 6 when another project has the name or the project runs now.
     """
+    stop_when_stdin_closes()
     root = Storage(_first_root(storage, json_output))
     strategies = {entry.strategy.id: entry.strategy for entry in discover_strategies()}
     items: list[dict[str, Any]] = []
@@ -4014,11 +4033,18 @@ def import_command(
 
     changed: dict[Path, None] = {}
     sources: list[Path] = []
+    archives: list[Path] = []
     for path in paths:
         try:
+            if path.is_file() and find_sources(path):
+                archives.append(path)
+                continue
             sources += find_packages(path)
         except MaruvanError as exc:
-            failed(path, exc)
+            if path.is_dir() and find_sources(path):
+                archives.append(path)
+            else:
+                failed(path, exc)
     imported: list[tuple[Path, list[str]]] = []
     for source in newest_first(sources):
         try:
@@ -4048,10 +4074,70 @@ def import_command(
             if not json_output:
                 typer.echo(f"warning: {directory.name}: {needed}", err=True)
     _compare(root.root, changed, json_output)
+    for path in archives:
+        try:
+            items.append(_import_web_archive(root, path, strategies, json_output))
+        except MaruvanError as exc:
+            failed(path, exc)
     code = combine(item["exit_code"] for item in items)
     if json_output:
         _print_json({"exit_code": code, "storage": str(root.root), "packages": items})
     raise typer.Exit(code)
+
+
+def _import_web_archive(
+    root: Storage, path: Path, strategies: Mapping[str, type[Strategy]], json_output: bool
+) -> dict[str, Any]:
+    """A new project for a web archive, and its capture (ADR-0059)."""
+    try:
+        stored = store_project(root, archive_project(path), strategies)
+    except ProjectExists as exc:
+        raise ConflictError(
+            f"{path}: the storage has a project {exc.name} already. `maruvan run {exc.name}` "
+            "imports its file once more; to import another file, give that another name first"
+        ) from None
+    registered = stored.registered
+    _sync_catalog(root.root, project_dir=registered.directory)
+    level = OUTPUT.level(verbose=False, quiet=False, debug=False)
+    console = Console(verbosity=QUIET if json_output else level)
+    started = time.monotonic()
+    try:
+        result = run_project(
+            RunRequest(
+                path=registered.directory / "project.yaml",
+                storage_root=root.root,
+                events=Emitter(None if json_output else console),
+                on_cancel=stop_main,
+            )
+        )
+    except KeyboardInterrupt:
+        console.close()
+        typer.echo(f"interrupted; `maruvan run {registered.name}` goes on with it", err=True)
+        raise typer.Exit(130) from None
+    finally:
+        console.close()
+    if not json_output:
+        typer.echo(f"imported into {registered.collection}/{registered.name} (new project)")
+        _print_run(path, result, level, time.monotonic() - started)
+    manifest = result.manifest or {}
+    return {
+        "source": str(path),
+        "state": "imported" if result.capture_dir is not None else "failed",
+        "capture_id": manifest.get("capture_id"),
+        "capture": str(result.capture_dir) if result.capture_dir else None,
+        "project": {
+            "id": registered.id,
+            "name": registered.name,
+            "collection": registered.collection,
+            "new": True,
+        },
+        "status": manifest.get("status"),
+        "files": len(manifest.get("artifacts") or []),
+        "bytes": sum(item.get("bytes") or 0 for item in manifest.get("artifacts") or []),
+        "warnings": [],
+        "exit_code": result.exit_code,
+        "message": result.message,
+    }
 
 
 @app.command("cite")

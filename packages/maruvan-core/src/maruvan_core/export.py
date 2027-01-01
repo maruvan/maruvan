@@ -442,7 +442,7 @@ def personal_data_warnings(capture: Path) -> list[str]:
 def personal_data_reasons(capture: Path) -> list[Literal["credentials", "import"]]:
     """Why a capture may hold personal data, for an interface that says it in its own words."""
     reasons: list[Literal["credentials", "import"]] = []
-    if credentials_used(capture):
+    if credentials_used(capture) or _recorded_logins(capture):
         reasons.append("credentials")
     if _strategy_of(capture) in PERSONAL_DATA_STRATEGIES:
         reasons.append("import")
@@ -450,11 +450,21 @@ def personal_data_reasons(capture: Path) -> list[Literal["credentials", "import"
 
 
 def _strategy_of(capture: Path) -> str:
+    return str(_manifest(capture).get("strategy", {}).get("id", ""))
+
+
+def _recorded_logins(capture: Path) -> bool:
+    """True for a web archive of another program with cookies or passwords in its records
+    (ADR-0059): Maruvan masks those of its own captures."""
+    return bool((_manifest(capture).get("coverage") or {}).get("requests_with_logins"))
+
+
+def _manifest(capture: Path) -> dict[str, Any]:
     try:
-        manifest = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
+        found: dict[str, Any] = json.loads((capture / MANIFEST).read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return ""
-    return str(manifest.get("strategy", {}).get("id", ""))
+        return {}
+    return found
 
 
 class _atomic:

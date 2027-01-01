@@ -21,6 +21,7 @@ Project files in [projects/](projects/), all valid for `maruvan project validate
 | `s3-bucket.yaml` | A public bucket, filtered and capped | `storage.s3.public` |
 | `takeout.yaml` | A Google Takeout export next to the project | `import.google.takeout` |
 | `mail.yaml` | A Thunderbird mail folder | `import.mail` |
+| `web-archive.yaml` | A folder of WARC files from another program | `import.warc` |
 
 Option names in these files are valid for this version. For another version, check them
 against `options_schema` in `maruvan describe --json`.

@@ -3,8 +3,8 @@ name: maruvan
 description: >-
   Archive websites, web pages, WordPress sites, Telegram channels, wikis, RSS feeds and podcasts, files by
   URL, FTP servers, public S3 buckets, Nextcloud shares, public Yandex.Disk and Google Drive folders,
-  Google Takeout exports and mailboxes into open formats (WARC/WACZ, BagIt, JSON) with the
-  maruvan CLI. Use when the user asks to archive, save, preserve, back up, snapshot or make a
+  Google Takeout exports, mailboxes and WARC/WACZ files into open formats (WARC/WACZ, BagIt, JSON)
+  with the maruvan CLI. Use when the user asks to archive, save, preserve, back up, snapshot or make a
   web copy of a link, site, channel, folder or export, to save the sources a text cites, or
   asks about maruvan projects and captures.
 license: Apache-2.0 OR MIT
@@ -378,8 +378,8 @@ Load the one that matches the resource, when you need it:
   public Google Drive.
 - [references/sources.md](references/sources.md): the sources of a text, saved as one
   collection with a citation for each.
-- [references/local-imports.md](references/local-imports.md): Google Takeout exports and
-  mailboxes from local files.
+- [references/local-imports.md](references/local-imports.md): Google Takeout exports,
+  mailboxes, and WARC and WACZ files of other programs.
 - [references/sandbox.md](references/sandbox.md): running in a hosted sandbox such as
   Claude.ai or Claude Managed Agents: installing Maruvan there, what it can reach, size,
   and handing the result to the user.

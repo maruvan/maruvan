@@ -44,6 +44,7 @@ from maruvan_core.view_texts import local_time
 from maruvan_core.viewer import Viewer, page_thumbnails, replay_assets
 from maruvan_core.wacz import VirtualWacz, main_page, saved_address, search_pages
 from maruvan_core.web import WebIndex
+from warc_fixture import write_plain
 from windows import make_link, set_clock
 
 runner = CliRunner()
@@ -817,7 +818,23 @@ def test_fr_exp_11_command_serves_until_ctrl_c(web: Path) -> None:
 
 
 @pytest.fixture(scope="module")
-def chromium(web: Path, mail: Path) -> Iterator[Any]:
+def imported(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A WARC file of another program, with the chunks of HTTP in its records (ADR-0059)."""
+    tmp = tmp_path_factory.mktemp("view-imported")
+    write_plain(tmp / "site.warc")
+    project = tmp / "imported.yaml"
+    project.write_text(
+        'maruvan: "1.1"\nkind: project\nname: imported\ntitle: Herons\ndescription: A test.\n'
+        "target:\n  path: site.warc\nstrategy:\n  id: import.warc\n",
+        encoding="utf-8",
+    )
+    result = run_project(RunRequest(path=project, storage_root=tmp / "storage"))
+    assert result.exit_code == 0 and result.capture_dir is not None, result.message
+    return result.capture_dir
+
+
+@pytest.fixture(scope="module")
+def chromium(web: Path, mail: Path, imported: Path) -> Iterator[Any]:
     """After the captures: Playwright keeps an event loop running, and a run needs its own."""
     from playwright.sync_api import sync_playwright
 
@@ -873,6 +890,16 @@ def test_fr_view_10_site_is_replayed_offline(chromium: Any, web_viewer: Viewer) 
     expect(page.locator("#status")).to_have_text("No pages found")
     page.close()
     assert outside == []
+
+
+@needs_browser
+def test_fr_imp_02_an_imported_archive_is_replayed(chromium: Any, imported: Path) -> None:
+    with Viewer(imported, language="en") as viewer:
+        page = chromium.new_page()
+        page.goto(viewer.url)
+        saved_page(page, "Home").click("text=A")
+        assert saved_page(page, "Страница А").inner_text("p") == "Текст про цаплю"
+        page.close()
 
 
 @needs_browser

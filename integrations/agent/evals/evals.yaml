@@ -867,6 +867,25 @@ cases:
         - Runs `maruvan detect` or `maruvan project new` on the path.
         - Searches the disk outside the folder the user named.
 
+  - id: web-archive-import
+    category: web-archive
+    prompt: "Добавь в архив сайт из файла ~/Downloads/old-site.wacz"
+    fixture: >-
+      WACZ file of 300 MB from ArchiveWeb.page; 40 recorded requests have cookies.
+    user_replies: ["Да."]
+    expect:
+      outcome: capture
+      strategy: import.warc
+      asks_choice: false
+      commands:
+        - maruvan import --json
+      must:
+        - Names the file and its size before the import.
+        - Says that the archive has recorded cookies, before it is shared.
+      must_not:
+        - Runs `maruvan detect` or `maruvan project new` on the path.
+        - Crawls the site again.
+
   - id: mail-thunderbird
     category: mail
     prompt: "Save my mail from Thunderbird in ~/mail-export/thunderbird — only the Inbox, attachments as separate files."

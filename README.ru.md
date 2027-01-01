@@ -104,6 +104,7 @@ MediaWiki, DokuWiki, Confluence, XWiki или Wiki.js, публичный Telegr
 | Общая папка Nextcloud или ownCloud | `cloud.nextcloud.public` | Файлы публичной общей папки по WebDAV, контрольные суммы сервера проверены |
 | Публичный файл или папка Яндекс.Диска | `cloud.yandex_disk.public` | Файлы в их структуре папок, с инструментом ydiskarc; размер, MD5 и SHA-256 сверяются с API |
 | Google Drive по ссылке | `cloud.gdrive.public` | Папки, файлы и документы Google, выгруженные в DOCX, XLSX, PPTX и PDF; с API-ключом — полные списки и проверенные контрольные суммы |
+| Веб-архивы других программ: WARC, WACZ | `import.warc` | Записи без изменений, индекс, страницы и документы для поиска; `maruvan import site.wacz` (с 0.7) |
 | Выгрузка Google Takeout | `import.google.takeout` | Файлы по сервисам с контрольными суммами, метаданные Google Фото |
 | Почтовые архивы | `import.mail` | mbox, EML, EMLX, Maildir и PST: каждое письмо как EML, цепочки и вложения как сущности |
 

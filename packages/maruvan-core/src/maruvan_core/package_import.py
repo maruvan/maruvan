@@ -445,7 +445,7 @@ def _is_package(path: Path) -> bool:
 def _not_a_package(source: Path, missing: str = BAG) -> str:
     return (
         f"{source} is not a package of Maruvan ({missing} is missing): `maruvan import` takes "
-        "what `maruvan export --format bagit` makes; WARC and WACZ files are not imported yet"
+        "what `maruvan export --format bagit` makes, and web archives (.warc, .warc.gz, .wacz)"
     )
 
 

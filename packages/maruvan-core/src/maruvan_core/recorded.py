@@ -28,6 +28,7 @@ from warcio.exceptions import ArchiveLoadFailed
 from .errors import MaruvanError
 from .view import packaged_file
 from .warc import header_address, mask_url
+from .warcread import body_of
 
 WARC_NAMES = (".warc", ".warc.gz")
 API = "data/api"
@@ -167,7 +168,9 @@ class Contents:
 
     def _copy(self, root: Path, place: Place, target: Path, limit: int | None) -> None:
         with self._record(root, place) as record, target.open("wb") as out:
-            record.raw_stream = raw = _Hashed(record.raw_stream)
+            record.raw_stream = raw = _Hashed(body_of(record))
+            if record.http_headers is not None:
+                record.http_headers.remove_header("transfer-encoding")
             content = record.content_stream()
             written = 0
             try:

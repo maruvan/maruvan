@@ -99,6 +99,7 @@ CANDIDATES = {
     "s3": candidate("storage.s3", estimate={"files": 0}),
     "takeout": candidate("export.google_takeout"),
     "mail": candidate("export.mail"),
+    "web archive": candidate("export.warc"),
     "telegram": candidate(
         "telegram.channel",
         "https://t.me/example",

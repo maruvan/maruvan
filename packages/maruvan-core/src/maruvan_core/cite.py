@@ -53,6 +53,9 @@ class Citation:
     operator: str | None
     status: str
     path: Path
+    recorded: tuple[str, str] | None = None
+    """When another program made the first and the last record of an imported web archive
+    (ADR-0059): the resource looked so then, and not when it was imported."""
 
     @property
     def when(self) -> str:
@@ -62,12 +65,18 @@ class Citation:
 
     @property
     def date(self) -> dt.date:
-        return _parse_time(self.captured_at).date()
+        """The day when the resource was seen."""
+        return _parse_time(self.recorded[1] if self.recorded else self.captured_at).date()
 
     def archived(self) -> str:
-        """``Archived by OPERATOR on DATE with Maruvan VERSION (partial capture)``."""
+        """``Archived by OPERATOR on DATE with Maruvan VERSION (partial capture)``; an imported
+        web archive was ``Recorded`` before, by another program."""
         by = f" by {_no_end_dot(self.operator)}" if self.operator else ""
         line = f"Archived{by} on {self.when} with {self.software}"
+        if self.recorded:
+            first, last = (_parse_time(one).date().isoformat() for one in self.recorded)
+            days = first if first == last else f"{first} to {last}"
+            line = f"Recorded {days}, imported{by} on {self.when} with {self.software}"
         if self.status != "complete":
             line += f" ({self.status} capture)"
         return line
@@ -98,14 +107,31 @@ def citation(capture: Path) -> Citation:
         capture_id=str(manifest["capture_id"]),
         project=str(project["name"]) if project.get("name") else None,
         title=str(project.get("title") or project.get("name") or manifest["capture_id"]),
-        url=project.get("canonical_url") or project.get("input_url") or None,
+        # the files of a local import have a path, which is no address
+        url=None
+        if project.get("input_path")
+        else project.get("canonical_url") or project.get("input_url") or None,
         captured_at=str(manifest["started_at"]),
         manifest_sha256=hashlib.sha256(data).hexdigest(),
         software=f"Maruvan {version}" if version else "Maruvan",
         operator=str(operator) if operator else None,
         status=str(manifest.get("status") or "complete"),
         path=capture,
+        recorded=_recorded(manifest),
     )
+
+
+def _recorded(manifest: dict[str, Any]) -> tuple[str, str] | None:
+    """``coverage.recorded`` of an imported web archive, when it has two dates."""
+    period = (manifest.get("coverage") or {}).get("recorded")
+    if not isinstance(period, dict):
+        return None
+    try:
+        first, last = str(period["from"]), str(period["to"])
+        _parse_time(first), _parse_time(last)
+    except (KeyError, ValueError):
+        return None
+    return first, last
 
 
 def cite_collection(
@@ -156,7 +182,8 @@ def as_bibtex(item: Citation) -> str:
 
 
 def as_csl(item: Citation) -> dict[str, Any]:
-    """A CSL-JSON item: ``accessed`` is the capture date, ``archive_location`` the capture."""
+    """A CSL-JSON item: ``accessed`` is the day when the resource was seen,
+    ``archive_location`` the capture."""
     result: dict[str, Any] = {
         "id": item.capture_id,
         "type": "webpage" if item.url else "document",

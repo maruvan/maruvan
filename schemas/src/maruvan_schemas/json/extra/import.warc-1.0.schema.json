@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:import.warc:1.0",
+  "title": "extra of the entities of import.warc",
+  "description": "Pages and documents of an imported web archive. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A saved HTML page.",
+      "properties": {
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "HTTP status of the response."
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type of the response."
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the other program recorded it: the time of its WARC record."
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "A saved document, such as a PDF, a letter or a table. Its content is in the WARC record of raw_ref.",
+      "properties": {
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "HTTP status of the response."
+        },
+        "mime_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MIME type of the response."
+        },
+        "size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Bytes of the response as the server sent them, compressed or not."
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the other program recorded it: the time of its WARC record."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

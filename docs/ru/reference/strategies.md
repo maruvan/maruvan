@@ -46,6 +46,7 @@
 | [`file.http`](#filehttp) | Файл по ссылке | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Импорт Google Takeout | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Импорт почты | `export.mail` | `resumable` | `tool:readpst` (необязательно) |
+| [`import.warc`](#importwarc) | Импорт WARC и WACZ | `export.warc` | `resumable` | — |
 | [`storage.ftp`](#storageftp) | FTP: каталог или файл | `ftp` | `incremental`, `resumable`, `warc_output` | — |
 | [`storage.s3.public`](#storages3public) | Открытый бакет S3 | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram с аккаунтом (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
@@ -318,6 +319,31 @@
 | `exclude` | список string | — | Glob patterns (fnmatch) for file paths inside the source folder, such as 'Trash*' or '*/Junk': matching files are skipped. |
 | `keep_source` | boolean | `true` | Keep mbox and PST files whole in source/ besides the EML of each message. Off halves the size of the package; the sha256 of the files stays in the manifest. |
 | `extract_attachments` | boolean | `false` | Save attachments as separate files next to each message, with file entities. They stay inside the EML in any case. |
+
+## import.warc
+
+**Импорт WARC и WACZ.** Импорт веб-архивов других программ: записи без изменений, новый индекс, страницы и документы для поиска, SHA-256 исходных файлов.
+
+Плюсы:
+
+- Архивы wget, grab-site, Heritrix, Browsertrix и ArchiveWeb.page без изменений
+- Работает без сети, повреждённый файл читается до конца
+
+Минусы:
+
+- Cookies и пароли, которые записала другая программа, остаются в архиве
+
+- Версия: `0.1.0`
+- Типы ресурсов: `export.warc`
+- Возможности: `resumable`
+- Разрешения: нет (работает без сети)
+- Сущности: `file`, `page`; платформа нет (открытый веб)
+- Схема `extra`: `urn:maruvan:schema:extra:import.warc:1.0`
+- Исходные форматы: `raw/warc/files.jsonl` (`urn:maruvan:format:warc-files:1.0`)
+
+| Параметр | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `detect_pages` | boolean | `false` | Find pages among the records of a WACZ file too, besides those in its list. A WARC file has no list: its pages are always found. |
 
 ## storage.ftp
 

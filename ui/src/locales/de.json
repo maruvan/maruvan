@@ -126,6 +126,7 @@
     "cloud_yandex_disk": "Yandex Disk",
     "export_google_takeout": "Google Takeout",
     "export_mail": "E-Mail",
+    "export_warc": "Webarchiv",
     "feed": "RSS- oder Atom-Feed",
     "feed_podcast": "Podcast",
     "file": "Datei",
@@ -775,7 +776,12 @@
     "deferred": "auf später verschoben: Die Quelle begrenzt Downloads",
     "no_export_formats": "kein Format für den Export gewählt",
     "not_exportable_form": "die Quelle gibt den Inhalt von Formularen nicht heraus",
-    "shortcut": "ein Link zu einer Datei an anderer Stelle"
+    "shortcut": "ein Link zu einer Datei an anderer Stelle",
+    "damaged": "beschädigte Stellen in den Dateien",
+    "cut": "Datensätze, die zu früh enden",
+    "digest": "Datensätze mit falscher Prüfsumme",
+    "checksum": "Dateien mit anderer Prüfsumme als im Archiv angegeben",
+    "format": "Dateien in einem Format, das nicht gelesen wird"
   },
   "role": {
     "manifest": "Über den Snapshot",

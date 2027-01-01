@@ -158,6 +158,9 @@ def test_describe_summary_and_one_strategy(tmp_path: Path) -> None:
         assert all("options_schema" not in s for s in summary["strategies"])
         assert one["strategy"]["id"] == "file.http" and one["strategy"]["options_schema"]
         assert all("options_schema" in s for s in full["strategies"])
+        [crawl] = [s for s in full["strategies"] if s["id"] == "web.site.http"]
+        pages = crawl["options_schema"]["properties"]["max_pages"]
+        assert pages and "title" not in pages  # it says "Max Pages"
         assert missing["exit_code"] == ExitCode.USAGE
 
     anyio.run(scenario)
