@@ -1449,7 +1449,7 @@ maruvan export example-org --format wacz -o example-org.wacz
 | `--json` | `path`, `format`, `bytes`, `capture`, `warnings` |
 
 Before exporting a capture made with credentials, or an import of a personal archive
-(`import.mail`, `import.google.takeout`, `import.telegram_desktop` of a chat that is not public), the command warns that it may contain personal
+(`import.mail`, `import.google.takeout`, `import.telegram_desktop` of a chat that is not public, `import.wparc` of a dump with a login), the command warns that it may contain personal
 data of other people. What each format holds: [Export](../guides/export.md).
 
 ## maruvan view
@@ -1479,23 +1479,25 @@ Exit codes: 0 after Ctrl+C, 2 when the target is not found or has no web copy fo
 
 ## maruvan import
 
-Bring captures of another computer into the storage, the web archives of other programs, and chats that
-Telegram Desktop exported. New in 0.2 (FR-IMP-06), web archives (FR-IMP-02) and Telegram (FR-IMP-03) since 0.7.
+Bring captures of another computer into the storage, the web archives of other programs, chats that
+Telegram Desktop exported, and the output of wparc and ydiskarc. New in 0.2 (FR-IMP-06); web archives (FR-IMP-02), Telegram
+(FR-IMP-03) and the output of tools (FR-IMP-04) since 0.7.
 
 ```bash
 maruvan import example-org.zip
 maruvan import /media/usb/exports --storage ~/archive
 maruvan import old-site.wacz
 maruvan import ChatExport_2026-12-30
+maruvan import ~/archive/blog.example.org
 ```
 
 | Argument or option | Meaning |
 |---|---|
-| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too). Since 0.7 also [web archives](#web-archives): `.warc`, `.warc.gz` and `.wacz` files, or folders with them; and [exports of Telegram Desktop](#telegram-exports): the folder or its `result.json` |
+| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too). Since 0.7 also [web archives](#web-archives): `.warc`, `.warc.gz` and `.wacz` files, or folders with them; [exports of Telegram Desktop](#telegram-exports): the folder or its `result.json`; and the [output of wparc and ydiskarc](#output-of-wparc-and-ydiskarc): its folder, or a folder with several |
 | `--chat CHAT` | Number or exact name of a chat in the export of a Telegram account. Can be given several times. New in 0.7 |
 | `--all-chats` | Every chat of such an export, each as a project of its own. Not with `--chat`. New in 0.7 |
 | `--storage DIR` | Storage root; made when it does not exist |
-| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems`. A web archive and a Telegram chat also have the `status` of the capture (`complete` or `partial`). When a chat has to be chosen, the failed item has `chats`, each with `id`, `title`, `type` and `bytes` |
+| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems`. A web archive, a Telegram chat and the output of a tool also have the `status` of the capture (`complete` or `partial`). When a chat has to be chosen, the failed item has `chats`, each with `id`, `title`, `type` and `bytes` |
 
 A capture goes into the project with the same `id`, whatever that project is called here.
 Without such a project, one is made from the `project.yaml` of the package, the newest one
@@ -1547,6 +1549,18 @@ The project is named after the chat; when two chats of one export have the same 
 storage has a project with this name already, the exit code is 6, as with web archives. Exit code 3 when a file that a message
 names is not in the folder, or a part of `result.json` could not be read. See
 [Telegram](../guides/local-imports.md#telegram-importtelegram_desktop) in the guide.
+
+### Output of wparc and ydiskarc
+
+A folder that wparc or ydiskarc wrote becomes a new project with a capture, made by the strategy
+[`import.wparc`](strategies.md#importwparc) or [`import.ydiskarc`](strategies.md#importydiskarc). It is known by what is in
+it, not by its name. A folder that has several of them gives a project for each. Capture packages in a folder come first:
+when there are any, only they are imported.
+
+The project is named after the site, or after the folder or file of Yandex Disk; when two have the same name, the second
+gets a number. Exit code 2 when an output of wparc does not say which site it is of, 3 when the lists name something that the
+folder does not have, 5 when a file does not match the checksum of Yandex Disk, 6 when the storage has a project with this name already. See
+[the guide](../guides/local-imports.md#output-of-wparc-and-ydiskarc-importwparc-importydiskarc).
 
 ## maruvan cite
 

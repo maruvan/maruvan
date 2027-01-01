@@ -1,13 +1,14 @@
-# Local imports: Google Takeout, mail, web archives and Telegram
+# Local imports: Google Takeout, mail, web archives, Telegram, wparc and ydiskarc
 
 [Русская версия](../ru/guides/local-imports.md)
 
-Four strategies read files you already have instead of a link:
+Six strategies read files you already have instead of a link:
 
 - `import.google.takeout` imports a Google account export (Google Takeout).
 - `import.mail` imports mailboxes: mbox, EML, Apple Mail EMLX, Maildir and PST.
 - `import.warc` imports the web archives of other programs: WARC and WACZ files (new in 0.7).
 - `import.telegram_desktop` imports chats that Telegram Desktop exported (new in 0.7).
+- `import.wparc` and `import.ydiskarc` import what the tools wparc and ydiskarc saved without Maruvan (new in 0.7).
 
 They send nothing over the network. They copy the data into a capture package with
 checksums, keep proof of what the package was made from and build entities for each file,
@@ -24,7 +25,8 @@ field needs project format 1.1 ([ADR-0020](../adr/0020-local-import-target.md)):
   folder can move to another machine together with the data; `~` is the home folder;
 - `strategy.id` is required: local files are not detected, and `maruvan project new`
   takes only links. Write the project file by hand, or let `maruvan import` write it for a
-  [web archive](#web-archives-importwarc) or a [Telegram chat](#telegram-importtelegram_desktop).
+  [web archive](#web-archives-importwarc), a [Telegram chat](#telegram-importtelegram_desktop) or the
+  [output of wparc and ydiskarc](#output-of-wparc-and-ydiskarc-importwparc-importydiskarc).
 
 Check the file before the first run:
 
@@ -332,6 +334,98 @@ data/
 
 Options: [reference](../reference/strategies.md#importtelegram_desktop).
 
+## Output of wparc and ydiskarc: `import.wparc`, `import.ydiskarc`
+
+New in 0.7. [wparc](https://github.com/ruarxive/wparc) saves WordPress sites through their REST API, and
+[ydiskarc](https://github.com/ruarxive/ydiskarc) saves public folders of Yandex Disk. Maruvan runs both
+itself for [WordPress](websites.md) and [Yandex Disk](files-and-storage.md). When you ran them on your own, and the
+site or the folder is perhaps gone, import the folder that they wrote:
+
+```bash
+maruvan import ~/archive/blog.example.org
+```
+
+A folder with several such outputs side by side gives a project for each:
+
+```bash
+maruvan import ~/archive
+```
+
+Neither the network nor the tools are needed. The captures have the same entities as those of `cms.wordpress.api` and
+`cloud.yandex_disk.public`, so the viewer and the search work as with them.
+
+### A project file
+
+```yaml
+maruvan: "1.1"
+kind: project
+name: blog-2022
+title: Example blog
+description: "The blog as wparc saved it in 2022."
+target:
+  path: ~/archive/blog.example.org/
+  url: https://blog.example.org/
+strategy:
+  id: import.wparc
+```
+
+`target.url` is needed only when the output does not say where it is from. wparc saves the address in `data/wp-json.json`, and
+ydiskarc the link in `_metadata.json`. For Yandex Disk, a `target.url` in the project counts before the saved one.
+
+When the site or the folder is still there, one project can have both: import the old output first, then remove `path` from
+`target`, set the strategy to `cms.wordpress.api` or `cloud.yandex_disk.public`, and run the project again. The history shows what is new
+and what has changed since the output was made. It does not say what was deleted: a strategy tells that only of what it
+saw itself. For Yandex Disk, write the link of the folder into `target.url` before the import, and do not change it.
+
+Do not import an old output into a project that has newer captures. Its history goes by the time of the captures, so old texts would look
+like a new change.
+
+### What makes a capture partial
+
+Both tools are quiet about what they could not save. The import compares the files with the lists, and the capture is
+`partial` (exit code 3) when something is not there:
+
+| Output | What is missing |
+|---|---|
+| wparc | posts, pages, comments or another main list that the site has and the folder does not: wparc was stopped, or the site refused it |
+| wparc | a media file of the list; an error page in the place of a picture, which wparc of 2022 saved too |
+| ydiskarc | a file of the list |
+| ydiskarc | items of a folder with more than 1000: ydiskarc reads only the first 1000 |
+| ydiskarc | the list of a folder (`_metadata.json`), or it is damaged. The files that are there are saved |
+
+`logs/skipped.tsv` names each file. An output without any files is complete, because nobody asked for them: `wparc dump` without
+`wparc getfiles`, or `ydiskarc sync --nofiles`. The command says so.
+
+ydiskarc does not compare checksums, and Maruvan does: when a file is not the one that Yandex Disk listed, for example
+because the download was cut, it is saved and the run ends with exit code 5.
+
+### What is in the capture
+
+```
+data/
+├── raw/wparc/<host>/data/…        the files of data/, as wparc wrote them
+├── raw/ydiskarc/…/_metadata.json  the answers of Yandex Disk, as ydiskarc saved them
+├── raw/yadisk/inventory.jsonl     every file of Yandex Disk: its checksums and where it is
+├── files/…                        media and files, by their paths at the source
+├── logs/skipped.tsv               what the lists have and the output does not
+└── normalized/entities.jsonl.gz   the entities
+```
+
+- Files that no list names are saved too: the list may have changed between two runs of a tool. Only when the link
+  was to one file of Yandex Disk, other files in the folder are not imported, and the command says so.
+- `index.sqlite3` and `dump.warc.gz` of wparc are not copied: wparc makes them from `data/`. Hidden files are not copied
+  either, so the API key in `.ydiskarc` never gets into a capture.
+- `ydiskarc full` saves a folder as one ZIP file. It stays one file: its content is not listed.
+- The output does not say when it was made. The field `files_written` of the coverage has the times of its files on
+  your disk, which a copy may have changed.
+
+> [!WARNING]
+> wparc can run with a login. Then the records have drafts and the emails of authors, which stay in `raw/wparc/`. The import says how many
+> such records there are, and `maruvan export` warns about the capture.
+
+Options: none, see the reference of [`import.wparc`](../reference/strategies.md#importwparc) and
+[`import.ydiskarc`](../reference/strategies.md#importydiskarc).
+
 ## Limits
 
 - Imports read local files only. Downloading an export from the account itself is not
@@ -348,4 +442,5 @@ Options: [reference](../reference/strategies.md#importtelegram_desktop).
 - [ADR-0020: local import target](../adr/0020-local-import-target.md) (in Russian)
 - [ADR-0059: web archives](../adr/0059-web-archive-import.md) (in Russian)
 - [ADR-0060: Telegram Desktop](../adr/0060-telegram-desktop-import.md) (in Russian)
+- [ADR-0061: output of wparc and ydiskarc](../adr/0061-tool-output-import.md) (in Russian)
 - [Strategy catalog, sections 1.14 and 1.15](../03-strategies.md) (in Russian)

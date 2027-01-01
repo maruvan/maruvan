@@ -128,6 +128,8 @@
     "export_mail": "Փոստ",
     "export_warc": "Վեբ արխիվ",
     "export_telegram_desktop": "Telegram Desktop-ի արտահանում",
+    "export_wparc": "wparc-ի ելքը",
+    "export_ydiskarc": "ydiskarc-ի ելքը",
     "feed": "RSS կամ Atom հոսք",
     "feed_podcast": "Փոդքաստ",
     "file": "Ֆայլ",

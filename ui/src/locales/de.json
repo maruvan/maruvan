@@ -128,6 +128,8 @@
     "export_mail": "E-Mail",
     "export_warc": "Webarchiv",
     "export_telegram_desktop": "Telegram-Desktop-Export",
+    "export_wparc": "Ausgabe von wparc",
+    "export_ydiskarc": "Ausgabe von ydiskarc",
     "feed": "RSS- oder Atom-Feed",
     "feed_podcast": "Podcast",
     "file": "Datei",

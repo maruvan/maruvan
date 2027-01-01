@@ -101,6 +101,8 @@ CANDIDATES = {
     "mail": candidate("export.mail"),
     "web archive": candidate("export.warc"),
     "telegram export": candidate("export.telegram_desktop"),
+    "wparc output": candidate("export.wparc"),
+    "ydiskarc output": candidate("export.ydiskarc"),
     "telegram": candidate(
         "telegram.channel",
         "https://t.me/example",

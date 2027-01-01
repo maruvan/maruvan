@@ -48,8 +48,8 @@ Maruvan сохраняет сайты, Telegram-каналы, вики, файл
 - [Файлы, FTP, S3 и облачные диски](guides/files-and-storage.md) — `file.http`, `storage.ftp`,
   `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`,
   `cloud.gdrive.public`
-- [Локальный импорт: Google Takeout, почта, веб-архивы и Telegram](guides/local-imports.md) —
-  `import.google.takeout`, `import.mail`, `import.warc` и `import.telegram_desktop` (новое в 0.7)
+- [Локальный импорт: Google Takeout, почта, веб-архивы, Telegram, wparc и ydiskarc](guides/local-imports.md) —
+  `import.google.takeout`, `import.mail`, а также новые в 0.7 `import.warc`, `import.telegram_desktop`, `import.wparc` и `import.ydiskarc`
 - [Вход в аккаунты и клиентские сертификаты](guides/logins-and-certificates.md) — браузерные
   профили, клиентские сертификаты TLS, пароли приложений WordPress, API-ключи
 - [Прерванные и большие снимки](guides/large-captures.md) — продолжение, ограничения,

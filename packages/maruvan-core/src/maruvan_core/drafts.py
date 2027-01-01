@@ -104,6 +104,8 @@ _LABELS: dict[str, tuple[str, str]] = {
     "export.mail": ("Mail archive", "Архив почты"),
     "export.warc": ("Web archive (WARC, WACZ)", "Веб-архив (WARC, WACZ)"),
     "export.telegram_desktop": ("Telegram Desktop export", "Экспорт Telegram Desktop"),
+    "export.wparc": ("Output of wparc", "Вывод wparc"),
+    "export.ydiskarc": ("Output of ydiskarc", "Вывод ydiskarc"),
 }
 
 

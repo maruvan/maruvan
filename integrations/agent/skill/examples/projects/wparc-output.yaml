@@ -1,0 +1,13 @@
+# A folder that `wparc dump` and `wparc getfiles` wrote without Maruvan (format 1.1, target.path).
+maruvan: "1.1"
+kind: project
+name: example-blog-2022
+title: "Example blog in 2022"
+description: "The blog as wparc saved it in 2022, before it was closed."
+target:
+  path: ./blog.example.org/
+  url: https://blog.example.org/
+  type: export.wparc
+  scope: folder
+strategy:
+  id: import.wparc

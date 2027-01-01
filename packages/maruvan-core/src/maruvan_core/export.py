@@ -464,8 +464,10 @@ def _private_chat(capture: Path) -> bool:
 
 def _recorded_logins(capture: Path) -> bool:
     """True for a web archive of another program with cookies or passwords in its records
-    (ADR-0059): Maruvan masks those of its own captures."""
-    return bool((_manifest(capture).get("coverage") or {}).get("requests_with_logins"))
+    (ADR-0059), and for an output of wparc with records that only a login shows (ADR-0061):
+    Maruvan masks or leaves out those of its own captures."""
+    coverage = _manifest(capture).get("coverage") or {}
+    return bool(coverage.get("requests_with_logins") or coverage.get("private_records"))
 
 
 def _manifest(capture: Path) -> dict[str, Any]:

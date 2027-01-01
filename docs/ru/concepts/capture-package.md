@@ -88,7 +88,7 @@ URL в манифесте проходят маскирование секрет
 | `mail/<folder>/` | Один файл EML на письмо, в структуре почтовых папок | `import.mail` |
 | `source/` | Файлы mbox и PST целиком | `import.mail` (с `keep_source`) |
 | `raw/<tool>/` | Собственный вывод внешнего инструмента | стратегии, которые запускают внешние инструменты |
-| `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: каждый файл из списка с результатом проверки его контрольной суммы | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
+| `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: каждый файл из списка с результатом проверки его контрольной суммы | `cloud.yandex_disk.public`, `import.ydiskarc`, `cloud.gdrive.public` |
 | `raw/feed/` | `page-0001.xml`, …: страницы ленты, как они пришли; `pages.jsonl` и `media.jsonl`: по строке на страницу и на вложенный файл (с версии 0.7) | `feed.rss` |
 | `raw/browser/` | `pages.jsonl`: что показал браузер, по страницам: заголовок, язык и текст с экрана | `web.page.browser`, `web.site.browser` |
 | `raw/warc/` | `files.jsonl`: откуда взят каждый файл WARC и его контрольная сумма там; остальные файлы WACZ (с 0.7) | `import.warc` |
@@ -275,8 +275,8 @@ Maruvan читает цепочку вместе: просмотр показы�
 | `urn:maruvan:format:mediawiki-logs:1.0` | `wiki/logs.jsonl.gz` | `wiki.mediawiki.api` | События журналов вики в том виде, в каком их отдаёт API |
 | `urn:maruvan:format:mediawiki-export-xml:1.0` | `wiki/dump.xml.gz` | `wiki.mediawiki.api` | Страницы в XML `Special:Export`; корневой элемент называет свою версию |
 | `urn:maruvan:format:gdrive-inventory:1.0` | `raw/gdrive/inventory.jsonl` | `cloud.gdrive.public` | По строке на элемент списка с результатом его скачивания и проверки контрольной суммы |
-| `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public` | То же для Яндекс Диска |
-| `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public` | `_metadata.json` от ydiskarc: ответ API для папки |
+| `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public`, `import.ydiskarc` | То же для Яндекс Диска |
+| `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public`, `import.ydiskarc` | `_metadata.json` от ydiskarc: ответ API для папки |
 | `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser`, `web.site.browser` | По строке на страницу: запрошенный и конечный URL, статус, заголовок, язык, текст с экрана, сохранённые файлы, запись WARC |
 | `urn:maruvan:format:feed-pages:1.0` | `raw/feed/pages.jsonl` | `feed.rss` | По строке на страницу ленты: адрес, файл, что с ней не так |
 | `urn:maruvan:format:feed-media:1.0` | `raw/feed/media.jsonl` | `feed.rss` | По строке на файл, который назвала лента: что она о нём говорит и что с ним стало |
@@ -284,7 +284,7 @@ Maruvan читает цепочку вместе: просмотр показы�
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | По строке на файл: его архив (`part`), путь в выгрузке и копия в пакете |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | По строке на почтовую папку: её путь в почте, название и папка в пакете |
 | `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | По строке на письмо: где оно было в источнике, его файл EML, флаги Maildir и строка `From` из mbox |
-| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api` | Собственный вывод `wparc dump`: JSONL на каждый маршрут REST API; версия wparc — в `software` |
+| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api`, `import.wparc` | Собственный вывод `wparc dump`: JSONL на каждый маршрут REST API; версия wparc — в `software` |
 
 Изменение структуры формата или схемы получает новую версию в идентификаторе. Программа,
 которая не знает версию, должна показать файл как есть.

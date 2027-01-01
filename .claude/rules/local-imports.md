@@ -4,6 +4,9 @@ paths:
   - "packages/maruvan-strategies/src/maruvan_strategies/mail/*.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/webarchive/*.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/telegram_desktop/*.py"
+  - "packages/maruvan-strategies/src/maruvan_strategies/tool_output/*.py"
+  - "tests/tool_output_fixture.py"
+  - "tests/test_import_tool_output*.py"
   - "tests/takeout_fixture.py"
   - "tests/mail_fixture.py"
   - "tests/test_import_takeout.py"
@@ -65,3 +68,19 @@ into the package, its logs or its messages: contacts, sessions and IP addresses 
 
 Exports before Telegram Desktop 4.0 (June 2022) have only local times without a zone. `Clock` turns them into UTC with the option `timezone`, or
 with the zone of this computer.
+
+## Output of wparc and ydiskarc
+
+`import.wparc` and `import.ydiskarc` in `tool_output/` (ADR-0061). The raw layer and the entities are those of `cms.wordpress.api` and
+`cloud.yandex_disk.public`, made by the code of these strategies: a test for each compares a capture from the network with the
+import of the same source. So a change of their entities or raw files changes the imports too.
+
+- `sources.py` knows an output by what is in it. `output_at` comes first in `maruvan import`, because an output of wparc may have
+  a WARC file and one of ydiskarc any ZIP. `Tree` finds files only by listing folders, so no name from a list leads out of the
+  output, and no link is followed.
+- `copies.py` copies the files and knows them again after a stop.
+- `wparc.py`: wparc of 2022 saved error pages under the names of media (`is_error_page`). A dump with a login has drafts and emails:
+  `private_records` in the coverage, which `maruvan export` warns about.
+- `ydiskarc.py`: the inventory is the source of the normalizer, `_metadata.json` only adds what the API said of an item. `.ydiskarc`
+  has the API key of the user: never copy it.
+- `gone` is never told: an output may be older than the captures that the project has.

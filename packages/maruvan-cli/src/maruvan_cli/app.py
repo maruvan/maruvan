@@ -250,6 +250,8 @@ from maruvan_strategies.telegram import client as telegram
 from maruvan_strategies.telegram_desktop.draft import chat_projects
 from maruvan_strategies.telegram_desktop.export import find_export
 from maruvan_strategies.telegram_desktop.importer import ChooseChat
+from maruvan_strategies.tool_output.draft import output_project
+from maruvan_strategies.tool_output.sources import ToolOutput, output_at, outputs_in
 from maruvan_strategies.webarchive.draft import archive_project
 from maruvan_strategies.webarchive.sources import find_sources
 
@@ -3996,7 +3998,8 @@ def import_command(
         typer.Argument(
             help="Packages: ZIP files of `maruvan export --format bagit`, capture folders, or "
             "folders with them. Web archives: WARC and WACZ files, or folders with them. "
-            "Telegram: folders that Telegram Desktop exported as JSON."
+            "Telegram: folders that Telegram Desktop exported as JSON. Folders that wparc and "
+            "ydiskarc wrote, or folders with them."
         ),
     ],
     chat: Annotated[
@@ -4014,8 +4017,9 @@ def import_command(
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Bring capture packages of another computer, web archives of other programs and chats
-    exported by Telegram Desktop into the storage (FR-IMP-02, FR-IMP-03, FR-IMP-06).
+    """Bring capture packages of another computer, web archives of other programs, chats
+    exported by Telegram Desktop and the output of wparc and ydiskarc into the storage
+    (FR-IMP-02, FR-IMP-03, FR-IMP-04, FR-IMP-06).
 
     A WARC or WACZ file, or a folder with them, becomes a new project with a capture, made by
     the strategy import.warc. Exit code 6 when a project has the name already: run it again
@@ -4024,6 +4028,10 @@ def import_command(
     The folder of a Telegram Desktop export (format JSON) becomes a project with a capture for
     each chat. The export of a whole account needs --chat or --all-chats; without them nothing
     is imported, and the command lists the chats with exit code 2.
+
+    The folder that wparc or ydiskarc wrote becomes a project with a capture, and a folder that
+    has several of them a project for each. Exit code 5 when a file of Yandex Disk does not
+    match its checksum.
 
     Each package is checked against its checksums before its capture appears in the storage.
     It goes into the project with the same id; without one the project is made from the
@@ -4061,8 +4069,13 @@ def import_command(
     sources: list[Path] = []
     archives: list[Path] = []
     exports: list[Path] = []
+    outputs: list[ToolOutput] = []
     for path in paths:
         try:
+            output = output_at(path)  # first: it may have a WARC file, or a ZIP of any kind
+            if output is not None:
+                outputs.append(output)
+                continue
             if path.is_file() and find_sources(path):
                 archives.append(path)
                 continue
@@ -4071,14 +4084,16 @@ def import_command(
                 continue
             sources += find_packages(path)
         except MaruvanError as exc:
-            if path.is_dir() and find_sources(path):
+            if several := outputs_in(path):
+                outputs += several
+            elif path.is_dir() and find_sources(path):
                 archives.append(path)
             else:
                 failed(path, exc)
     if (chat or all_chats) and not exports:
         for path in paths:
             failed(path, UsageError(f"{path} is no export of Telegram Desktop with chats"))
-        sources, archives = [], []
+        sources, archives, outputs = [], [], []
     imported: list[tuple[Path, list[str]]] = []
     for source in newest_first(sources):
         try:
@@ -4125,6 +4140,13 @@ def import_command(
                 items.append(_import_as_project(root, path, text, strategies, json_output))
             except MaruvanError as exc:
                 failed(path, exc)
+    names: set[str] = set()
+    for output in outputs:
+        try:
+            text = output_project(output, names)
+            items.append(_import_as_project(root, output.folder, text, strategies, json_output))
+        except MaruvanError as exc:
+            failed(output.folder, exc)
     code = combine(item["exit_code"] for item in items)
     if json_output:
         _print_json({"exit_code": code, "storage": str(root.root), "packages": items})
@@ -4138,8 +4160,8 @@ def _import_as_project(
     strategies: Mapping[str, type[Strategy]],
     json_output: bool,
 ) -> dict[str, Any]:
-    """A new project from ``text`` for a web archive (ADR-0059) or a chat (ADR-0060), and its
-    capture."""
+    """A new project from ``text`` for a web archive (ADR-0059), a chat (ADR-0060) or the
+    output of a tool (ADR-0061), and its capture."""
     try:
         stored = store_project(root, text, strategies)
     except ProjectExists as exc:
