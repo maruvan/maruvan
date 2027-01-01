@@ -9,7 +9,7 @@ from pathlib import Path
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
-from maruvan_core.drafts import shorten, slugify
+from maruvan_core.drafts import portable_path, shorten, slugify
 from maruvan_core.warc import mask_url
 
 from ..filetypes import HTML_TYPES
@@ -40,7 +40,7 @@ def archive_project(path: Path) -> str:
     doc["title"] = shorten(title) or shorten(stem) or "Web archive"
     doc["description"] = f"Web archive imported from {path.name}."
     target = CommentedMap()
-    target["path"] = _portable(path)
+    target["path"] = portable_path(path)
     if url and mask_url(url) == url:  # an address with a key in it stays in the archive only
         target["url"] = url
     target["type"] = "export.warc"
@@ -101,14 +101,6 @@ def _stem(path: Path) -> str:
             if name.lower().endswith(ending):
                 name = name[: -len(ending)]
     return " ".join(name.split())
-
-
-def _portable(path: Path) -> str:
-    """A path in the home folder as ``~/…``: the name of the user belongs in no package."""
-    try:
-        return f"~/{path.relative_to(Path.home().resolve()).as_posix()}"
-    except ValueError:
-        return str(path)
 
 
 __all__ = ["archive_project"]

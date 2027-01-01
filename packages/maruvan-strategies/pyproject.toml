@@ -64,6 +64,7 @@ telegram = ["telethon>=1.40,<2"]
 "import.google.takeout" = "maruvan_strategies.takeout.storage:ImportGoogleTakeout"
 "import.mail" = "maruvan_strategies.mail.storage:ImportMail"
 "import.warc" = "maruvan_strategies.webarchive.importer:ImportWarc"
+"import.telegram_desktop" = "maruvan_strategies.telegram_desktop.importer:ImportTelegramDesktop"
 "telegram.channel.mtproto" = "maruvan_strategies.telegram.mtproto:TelegramChannelMtproto"
 
 [project.entry-points."maruvan.detectors"]
@@ -97,6 +98,7 @@ feed = "maruvan_strategies.feed.normalize:FeedNormalizer"
 takeout = "maruvan_strategies.takeout.normalize:TakeoutNormalizer"
 mail = "maruvan_strategies.mail.normalize:MailNormalizer"
 web_archive = "maruvan_strategies.webarchive.entities:WebArchiveNormalizer"
+telegram_desktop = "maruvan_strategies.telegram_desktop.entities:TelegramDesktopNormalizer"
 
 [project.entry-points."maruvan.tools"]
 readpst = "maruvan_strategies.external_tools:READPST"

@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:import.telegram_desktop:1.0",
+  "title": "extra of the entities of import.telegram_desktop",
+  "description": "A chat that Telegram Desktop exported. The fields are those of telegram.channel.mtproto where an export has them. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "channel": {
+      "type": "object",
+      "description": "The channel, group or chat.",
+      "properties": {
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Username, when the address of the project has it: an export does not."
+        },
+        "chat_id": {
+          "type": "integer",
+          "description": "Chat id of Telegram."
+        },
+        "chat_kind": {
+          "type": "string",
+          "description": "channel, supergroup, group or user."
+        },
+        "chat_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Type of the chat in the export, such as public_channel or saved_messages."
+        }
+      },
+      "additionalProperties": false
+    },
+    "account": {
+      "type": "object",
+      "description": "A user, bot or chat that wrote messages.",
+      "properties": {
+        "id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Peer id of Telegram."
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "user, channel or chat."
+        }
+      },
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "description": "A saved file of a message.",
+      "properties": {
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "photo, video, document, voice and the like."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "File name."
+        },
+        "duration": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Duration of audio or video in seconds."
+        },
+        "thumbnail": {
+          "type": "string",
+          "description": "Saved preview picture of the file. Path of a file inside the package, starting with data/."
+        }
+      },
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "description": "A message.",
+      "properties": {
+        "edited": {
+          "type": "boolean",
+          "description": "The message was edited."
+        },
+        "service": {
+          "type": "string",
+          "description": "Kind of a service message: pin, title change and the like."
+        },
+        "signature": {
+          "type": "string",
+          "description": "Author signature of the post."
+        },
+        "forwarded_from": {
+          "type": "object",
+          "description": "Source of a forwarded message: name, from_id, from_type."
+        },
+        "reply_to": {
+          "type": "object",
+          "description": "Replied message: id, and chat when it is in another one."
+        },
+        "via_bot": {
+          "type": "string",
+          "description": "Inline bot that made the message."
+        },
+        "poll": {
+          "type": "object",
+          "description": "Poll: question, options with voters."
+        },
+        "media": {
+          "type": "object",
+          "description": "Media without a file in the package: type, state, reason, details."
+        },
+        "unavailable_media": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "The same, when a message has several."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

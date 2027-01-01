@@ -1,0 +1,15 @@
+# One chat of an account that Telegram Desktop exported as JSON (format 1.1, target.path).
+maruvan: "1.1"
+kind: project
+name: open-data-channel
+title: "Open data channel"
+description: "The user's export of the channel, made before it was closed."
+target:
+  path: ./DataExport_2026-12-30/
+  url: https://t.me/opendata
+  type: export.telegram_desktop
+  scope: folder
+strategy:
+  id: import.telegram_desktop
+  options:
+    chat: 1234567890

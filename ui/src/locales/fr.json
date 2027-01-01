@@ -128,6 +128,7 @@
     "export_google_takeout": "Google Takeout",
     "export_mail": "Courrier",
     "export_warc": "Archive web",
+    "export_telegram_desktop": "Export de Telegram Desktop",
     "feed": "Flux RSS ou Atom",
     "feed_podcast": "Podcast",
     "file": "Fichier",
@@ -750,6 +751,7 @@
     "giveaway_results": "Un tirage au sort s’est terminé",
     "payment_sent": "Un paiement",
     "game_score": "Un résultat dans un jeu",
+    "phone_call": "Un appel",
     "custom_action": "Un message de service"
   },
   "capture": {
@@ -813,7 +815,11 @@
     "cut": "enregistrements interrompus",
     "digest": "enregistrements dont la somme de contrôle est fausse",
     "checksum": "fichiers dont la somme de contrôle diffère de celle de l’archive",
-    "format": "fichiers dans un format non lu"
+    "format": "fichiers dans un format non lu",
+    "file_type": "exclu par les réglages de l’export",
+    "file_size": "plus grand que la limite de l’export",
+    "unavailable": "Telegram n’a pas fourni le fichier",
+    "missing": "absent du dossier de l’export"
   },
   "role": {
     "manifest": "À propos de la capture",

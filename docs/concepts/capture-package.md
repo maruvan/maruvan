@@ -91,6 +91,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `raw/feed/` | `page-0001.xml`, …: the pages of the feed as they came; `pages.jsonl` and `media.jsonl`: one line per page and per attached file (since 0.7) | `feed.rss` |
 | `raw/browser/` | `pages.jsonl`: what the browser showed, page by page: title, language and text of the screen | `web.page.browser`, `web.site.browser` |
 | `raw/warc/` | `files.jsonl`: where each WARC file came from, and its checksum there; the other files of a WACZ (since 0.7) | `import.warc` |
+| `raw/telegram_desktop/` | `result.json`: the chat as Telegram Desktop exported it; `files.jsonl`: the files that its messages name; `import.json`: the source and its checksum (since 0.7) | `import.telegram_desktop` |
 | `raw/takeout/` | `files.jsonl`: the archive and the original path of every imported file | `import.google.takeout` |
 | `raw/mail/` | `folders.jsonl` and `messages.jsonl`: where each folder and message was in the source | `import.mail` |
 | `logs/` | `maruvan.jsonl`, the job log: the events of the runs, secrets masked; strategy logs, such as `skipped.tsv`, and `<tool>.log` of each external tool run | every capture (`maruvan.jsonl`); `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, `import.warc`, strategies that run external tools |
@@ -264,6 +265,9 @@ Formats of raw files:
 | `urn:maruvan:format:telegram-mtproto-messages:1.0` | `raw/telegram/messages.jsonl` | `telegram.channel.mtproto` | One line per message with its media and saved files |
 | `urn:maruvan:format:telegram-mtproto-comments:1.0` | `raw/telegram/comments.jsonl` | `telegram.channel.mtproto` | One line per comment: `post_id` and the fields of a message |
 | `urn:maruvan:format:telegram-mtproto-accounts:1.0` | `raw/telegram/accounts.jsonl` | `telegram.channel.mtproto` | One line per user, bot or chat that wrote messages |
+| `urn:maruvan:format:telegram-desktop-chat:1.0` | `raw/telegram_desktop/result.json` | `import.telegram_desktop` | The chat as Telegram Desktop exported it, byte for byte |
+| `urn:maruvan:format:telegram-desktop-files:1.0` | `raw/telegram_desktop/files.jsonl` | `import.telegram_desktop` | One line per file that a message names: where it is, or why it is not there |
+| `urn:maruvan:format:telegram-desktop-import:1.0` | `raw/telegram_desktop/import.json` | `import.telegram_desktop` | The file of the export, its checksum, the chat and the time zone of its times |
 | `urn:maruvan:format:wiki-site:1.0` | `wiki/site.json` | `wiki.*` | The wiki: name, version, language, limits |
 | `urn:maruvan:format:wiki-pages:1.0` | `wiki/pages.jsonl` | `wiki.*` | One line per page: its fields of the wiki and status |
 | `urn:maruvan:format:wiki-revisions:1.0` | `wiki/revisions.jsonl.gz` | `wiki.*` | One line per saved revision with its source |

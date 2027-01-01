@@ -40,5 +40,6 @@ protocol eras, real capture processes against `tests/http_server.py`, and a real
 ## The size of `describe`
 
 `describe` with `full=true` has to fit in `MAX_RESULT_CHARS`, and every strategy adds 2,000 to 5,000 characters. With
-`import.warc` it had too many, so `_drop_titles` takes out the titles that only repeat the names of options: about 95,000 are
-left. The next strategies need another way, such as JSON without spaces or the option schemas in pages.
+`import.warc` it had too many, so `_drop_titles` takes out the titles that only repeat the names of options. With
+`import.telegram_desktop` `_compact` writes the JSON of all results without spaces: about 93,500 are left. Measure a result
+with `_compact` too. One or two strategies more fit; then the option schemas need pages.

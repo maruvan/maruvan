@@ -46,6 +46,7 @@
 | [`file.http`](#filehttp) | Файл по ссылке | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Импорт Google Takeout | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Импорт почты | `export.mail` | `resumable` | `tool:readpst` (необязательно) |
+| [`import.telegram_desktop`](#importtelegram_desktop) | Импорт из Telegram Desktop | `export.telegram_desktop` | `resumable` | — |
 | [`import.warc`](#importwarc) | Импорт WARC и WACZ | `export.warc` | `resumable` | — |
 | [`storage.ftp`](#storageftp) | FTP: каталог или файл | `ftp` | `incremental`, `resumable`, `warc_output` | — |
 | [`storage.s3.public`](#storages3public) | Открытый бакет S3 | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
@@ -319,6 +320,32 @@
 | `exclude` | список string | — | Glob patterns (fnmatch) for file paths inside the source folder, such as 'Trash*' or '*/Junk': matching files are skipped. |
 | `keep_source` | boolean | `true` | Keep mbox and PST files whole in source/ besides the EML of each message. Off halves the size of the package; the sha256 of the files stays in the manifest. |
 | `extract_attachments` | boolean | `false` | Save attachments as separate files next to each message, with file entities. They stay inside the EML in any case. |
+
+## import.telegram_desktop
+
+**Импорт из Telegram Desktop.** Импорт чата, который Telegram Desktop сохранил в JSON: сообщения, файлы, авторы, исходный result.json без изменений.
+
+Плюсы:
+
+- Работает без аккаунта и без сети, в том числе для закрытых и удалённых каналов
+- Лента и поиск те же, что у каналов, сохранённых из Telegram
+
+Минусы:
+
+- Только то, что попало в экспорт: нет просмотров, комментариев и части файлов
+
+- Версия: `0.1.0`
+- Типы ресурсов: `export.telegram_desktop`
+- Возможности: `resumable`
+- Разрешения: нет (работает без сети)
+- Сущности: `account`, `channel`, `media`, `message`; платформа `telegram`
+- Схема `extra`: `urn:maruvan:schema:extra:import.telegram_desktop:1.0`
+- Исходные форматы: `raw/telegram_desktop/result.json` (`urn:maruvan:format:telegram-desktop-chat:1.0`), `raw/telegram_desktop/files.jsonl` (`urn:maruvan:format:telegram-desktop-files:1.0`), `raw/telegram_desktop/import.json` (`urn:maruvan:format:telegram-desktop-import:1.0`)
+
+| Параметр | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `chat` | integer \| string \| null | `null` | Number or exact name of the chat, for the export of a whole account. The export of one chat needs none. |
+| `timezone` | string \| null | `null` | Time zone of the computer that made an old export, such as Europe/Moscow or +03:00: its messages have no other time. Empty means that of this computer. |
 
 ## import.warc
 

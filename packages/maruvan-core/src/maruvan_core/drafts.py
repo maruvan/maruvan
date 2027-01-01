@@ -103,6 +103,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "export.google_takeout": ("Google Takeout export", "Выгрузка Google Takeout"),
     "export.mail": ("Mail archive", "Архив почты"),
     "export.warc": ("Web archive (WARC, WACZ)", "Веб-архив (WARC, WACZ)"),
+    "export.telegram_desktop": ("Telegram Desktop export", "Экспорт Telegram Desktop"),
 }
 
 
@@ -378,6 +379,14 @@ def shorten(text: str, limit: int = MAX_TITLE) -> str:
         # a text without spaces, such as a Chinese one, is cut where it is
         head = words if len(words) > limit // 2 else head
     return head.rstrip(" ,.;:-–—") + "…"
+
+
+def portable_path(path: Path) -> str:
+    """A path in the home folder as ``~/…``: the name of the user belongs in no package."""
+    try:
+        return f"~/{path.relative_to(Path.home().resolve()).as_posix()}"
+    except ValueError:
+        return str(path)
 
 
 def draft_texts(

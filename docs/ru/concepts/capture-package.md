@@ -92,6 +92,7 @@ URL в манифесте проходят маскирование секрет
 | `raw/feed/` | `page-0001.xml`, …: страницы ленты, как они пришли; `pages.jsonl` и `media.jsonl`: по строке на страницу и на вложенный файл (с версии 0.7) | `feed.rss` |
 | `raw/browser/` | `pages.jsonl`: что показал браузер, по страницам: заголовок, язык и текст с экрана | `web.page.browser`, `web.site.browser` |
 | `raw/warc/` | `files.jsonl`: откуда взят каждый файл WARC и его контрольная сумма там; остальные файлы WACZ (с 0.7) | `import.warc` |
+| `raw/telegram_desktop/` | `result.json`: чат, каким его выгрузил Telegram Desktop; `files.jsonl`: файлы, которые называют сообщения; `import.json`: источник и его контрольная сумма (с 0.7) | `import.telegram_desktop` |
 | `raw/takeout/` | `files.jsonl`: архив и исходный путь каждого импортированного файла | `import.google.takeout` |
 | `raw/mail/` | `folders.jsonl` и `messages.jsonl`: где папка и письмо были в источнике | `import.mail` |
 | `logs/` | `maruvan.jsonl`, журнал задания: события запусков с замаскированными секретами; журналы стратегий, например `skipped.tsv`, и `<tool>.log` каждого запуска внешнего инструмента | каждый снимок (`maruvan.jsonl`); `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, `import.warc`, стратегии, которые запускают внешние инструменты |
@@ -264,6 +265,9 @@ Maruvan читает цепочку вместе: просмотр показы�
 | `urn:maruvan:format:telegram-mtproto-messages:1.0` | `raw/telegram/messages.jsonl` | `telegram.channel.mtproto` | По строке на сообщение с его медиа и сохранёнными файлами |
 | `urn:maruvan:format:telegram-mtproto-comments:1.0` | `raw/telegram/comments.jsonl` | `telegram.channel.mtproto` | По строке на комментарий: `post_id` и поля сообщения |
 | `urn:maruvan:format:telegram-mtproto-accounts:1.0` | `raw/telegram/accounts.jsonl` | `telegram.channel.mtproto` | По строке на пользователя, бота или чат, которые писали сообщения |
+| `urn:maruvan:format:telegram-desktop-chat:1.0` | `raw/telegram_desktop/result.json` | `import.telegram_desktop` | Чат, каким его выгрузил Telegram Desktop, байт в байт |
+| `urn:maruvan:format:telegram-desktop-files:1.0` | `raw/telegram_desktop/files.jsonl` | `import.telegram_desktop` | По строке на файл, который называет сообщение: где он лежит или почему его нет |
+| `urn:maruvan:format:telegram-desktop-import:1.0` | `raw/telegram_desktop/import.json` | `import.telegram_desktop` | Файл экспорта, его контрольная сумма, чат и часовой пояс его времени |
 | `urn:maruvan:format:wiki-site:1.0` | `wiki/site.json` | `wiki.*` | Вики: название, версия, язык, ограничения |
 | `urn:maruvan:format:wiki-pages:1.0` | `wiki/pages.jsonl` | `wiki.*` | По строке на страницу: её поля в вики и статус |
 | `urn:maruvan:format:wiki-revisions:1.0` | `wiki/revisions.jsonl.gz` | `wiki.*` | По строке на сохранённую правку с её исходным текстом |

@@ -1123,8 +1123,13 @@ def _drop_titles(schema: dict[str, Any]) -> None:
             del option["title"]
 
 
+def _compact(document: dict[str, Any]) -> str:
+    """Without spaces between the parts: a tenth less to read for the agent."""
+    return json.dumps(document, ensure_ascii=False, separators=(",", ":"))
+
+
 def _result(document: dict[str, Any], *, error: bool = False) -> CallToolResult:
-    text = json.dumps(document, ensure_ascii=False)
+    text = _compact(document)
     if _SURROGATE.search(text):
         # from a package or file Maruvan did not write; the transport would fail on it
         text = _SURROGATE.sub("\ufffd", text)
@@ -1137,7 +1142,7 @@ def _result(document: dict[str, Any], *, error: bool = False) -> CallToolResult:
                 f"{MAX_RESULT_CHARS}; ask for less with limit, cursor or a narrower filter"
             ),
         }
-        text, error = json.dumps(document, ensure_ascii=False), True
+        text, error = _compact(document), True
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
         structured_content=document,
@@ -1270,7 +1275,7 @@ def _entity_document(
             **_untrusted_section(pieces),
         }
         # JSON escapes quotes and line breaks: measure the result as _result does
-        excess = len(json.dumps(result, ensure_ascii=False)) - MAX_RESULT_CHARS + 1_000
+        excess = len(_compact(result)) - MAX_RESULT_CHARS + 1_000
         if excess <= 0 or limit == 1:
             return result
         limit = max(1, limit - excess)

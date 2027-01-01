@@ -17,6 +17,9 @@ Telegram сохраняют две стратегии:
 Обе пишут сообщения в одном виде, поэтому [HTML-просмотр](export.md)
 и [интерфейс](interface.md#читать-канал) показывают их одинаково.
 
+Для экспорта, который сделал Telegram Desktop, не нужна ни та, ни другая: см.
+[импорт из Telegram Desktop](local-imports.md#telegram-importtelegram_desktop) (новое в 0.7).
+
 ## Когда что выбирать
 
 | | `telegram.channel.preview` | `telegram.channel.mtproto` |
