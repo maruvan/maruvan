@@ -1,0 +1,578 @@
+# Links to real public resources and what each of them is (AC-02).
+#
+# `scripts/measure_detection.py` recognizes them and compares: no test asks these sites. What a
+# link is was found out without Maruvan on 2027-01-01, as the comment of its group says;
+# what the address alone tells, as with Telegram and video sites, is known from the address.
+#
+# type   the type of the first candidate, the one that is offered first
+# scope  its scope, where the address alone does not tell it
+# site   the type of the site that a page belongs to, which must be offered too
+#
+# A link that is gone goes out of the list, and another one of its type comes in. Only what an
+# organization or a project published for everybody belongs here, no folders of private people.
+
+# WordPress: wp-content or the link to its API in the page.
+- type: website.wordpress
+  links:
+    - https://wordpress.org/news/
+    - https://techcrunch.com/
+    - https://blog.mozilla.org/
+    - https://www.whitehouse.gov/
+    - https://blogs.nvidia.com/
+    - https://variety.com/
+    - https://blog.playstation.com/
+    - https://torrentfreak.com/
+    - https://krebsonsecurity.com/
+    - https://www.schneier.com/
+    - https://blog.archive.org/
+    - https://netpreserveblog.wordpress.com/
+    - https://evnreport.com/
+    - https://openpreservation.org/
+    - https://blog.okfn.org/
+    - https://creativecommons.org/
+    - https://www.rollingstone.com/
+    - https://ma.tt/
+    - https://jetpack.com/
+    - https://woocommerce.com/
+    - https://buddypress.org/
+    - https://www.chaoss.community/
+    - https://hackaday.com/
+    - https://sdelano.media/
+    - https://css-tricks.com/
+    - https://wptavern.com/
+    - https://longreads.com/
+    - https://blog.flickr.net/
+    - https://blogs.microsoft.com/
+    - https://blog.openstreetmap.org/
+    - https://diff.wikimedia.org/
+    - https://wikimediafoundation.org/
+    - https://www.nasa.gov/
+    - https://jquery.com/
+    - https://home.cern/
+    - https://make.wordpress.org/
+    - https://pressbooks.com/
+    - https://www.quantamagazine.org/
+
+# Pages and posts of WordPress sites.
+- type: web.page
+  site: website.wordpress
+  links:
+    - https://wordpress.org/news/2024/11/rollins/
+    - https://torrentfreak.com/about/
+    - https://krebsonsecurity.com/about/
+    - https://www.schneier.com/blog/about/
+    - https://ma.tt/about/
+    - https://blog.archive.org/about/
+    - https://hackaday.com/about/
+    - https://creativecommons.org/about/
+    - https://openpreservation.org/about/
+    - https://techcrunch.com/about-techcrunch/
+    - https://netpreserveblog.wordpress.com/about/
+    - https://blogs.loc.gov/thesignal/about/
+    - https://css-tricks.com/about/
+    - https://wptavern.com/about
+    - https://longreads.com/about/
+    - https://blog.openstreetmap.org/about/
+    - https://wikimediafoundation.org/about/
+    - https://www.nasa.gov/about/
+    - https://jquery.com/download/
+    - https://diff.wikimedia.org/about/
+    - https://woocommerce.com/about/
+    - https://news.harvard.edu/gazette/
+
+# Sites of other engines, or of none. Some of them lead to /en/ or the like.
+- type: website
+  links:
+    - https://www.python.org/
+    - https://docs.python.org/
+    - https://www.gnu.org/
+    - https://www.debian.org/
+    - https://www.kernel.org/
+    - https://archive.org/
+    - https://www.loc.gov/
+    - https://www.w3.org/
+    - https://www.gov.uk/
+    - https://europa.eu/
+    - https://www.un.org/
+    - https://www.unesco.org/
+    - https://www.cba.am/
+    - https://armstat.am/
+    - https://www.gov.am/
+    - https://www.parliament.am/
+    - https://www.primeminister.am/
+    - https://hetq.am/
+    - https://www.nlr.ru/
+    - https://www.rsl.ru/
+    - https://www.prlib.ru/
+    - https://www.shpl.ru/
+    - https://www.ras.ru/
+    - https://www.cbr.ru/
+    - https://www.pushkinmuseum.art/
+    - https://www.tretyakovgallery.ru/
+    - https://cyberleninka.ru/
+    - https://lib.ru/
+    - https://www.opennet.ru/
+    - https://www.gutenberg.org/
+    - https://www.postgresql.org/
+    - https://www.sqlite.org/
+    - https://nginx.org/
+    - https://www.rust-lang.org/
+    - https://go.dev/
+    - https://www.haskell.org/
+    - https://www.joomla.org/
+    - https://ghost.org/
+    - https://www.djangoproject.com/
+    - https://lwn.net/
+    - https://news.ycombinator.com/
+    - https://www.louvre.fr/
+    - https://www.bnf.fr/
+    - https://www.dnb.de/
+    - https://www.bundesarchiv.de/
+    - https://www.nationalarchives.gov.uk/
+    - https://data.gov/
+    - https://arxiv.org/
+    - https://www.mozilla.org/
+    - https://www.postcrossing.com/
+    - https://berkshirehathaway.com/
+    - https://www.libreoffice.org/
+    - https://webrecorder.net/
+    - https://www.smashingmagazine.com/
+    - https://www.eff.org/
+    - https://www.dpconline.org/
+    - https://publicdomainreview.org/
+    - https://www.raspberrypi.org/
+    - https://time.com/
+    - https://sive.rs/
+
+# Pages of such sites.
+- type: web.page
+  site: website
+  links:
+    - https://www.python.org/about/
+    - https://docs.python.org/3/library/asyncio.html
+    - https://www.gnu.org/licenses/agpl-3.0.html
+    - https://www.sqlite.org/whentouse.html
+    - https://www.debian.org/intro/about
+    - https://www.rfc-editor.org/rfc/rfc9110.html
+    - https://www.rfc-editor.org/info/rfc9110
+    - https://www.w3.org/TR/PNG/
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP
+    - https://archive.org/about/
+    - https://archive.org/details/nasa
+    - https://github.com/webrecorder/browsertrix-crawler
+    - https://docs.github.com/en/get-started
+    - https://gitlab.com/gitlab-org/gitlab
+    - https://news.ycombinator.com/item?id=8863
+    - https://arxiv.org/abs/1706.03762
+    - https://doi.org/10.5281/zenodo.3509134
+    - https://zenodo.org/records/3509134
+    - https://www.gutenberg.org/ebooks/1342
+    - https://lwn.net/Articles/1/
+    - https://www.opennet.ru/docs/RUS/bash_scripting_guide/
+    - https://www.postgresql.org/docs/current/index.html
+    - https://nginx.org/en/docs/beginners_guide.html
+    - https://www.paulgraham.com/avg.html
+    - https://peps.python.org/pep-0008/
+    - https://go.dev/doc/effective_go
+    - https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/
+    - https://www.loc.gov/preservation/digital/formats/fdd/fdd000236.shtml
+    - https://www.gov.uk/browse/benefits
+    - https://lib.ru/POEZIQ/
+    - https://www.djangoproject.com/start/overview/
+    - https://datatracker.ietf.org/doc/html/rfc3986
+    - https://huggingface.co/datasets/rajpurkar/squad
+    - https://www.eff.org/about
+    - https://webrecorder.net/browsertrix/
+    - https://www.un.org/en/about-us
+    - https://www.nationalarchives.gov.uk/about/
+    - https://blog.rust-lang.org/2024/10/17/Rust-1.82.0/
+    - https://ghost.org/about/
+    - https://www.cbr.ru/press/event/
+
+# Files: by the name, by the type of the answer, and after a redirect.
+- type: file
+  links:
+    - https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf
+    - https://arxiv.org/pdf/1706.03762
+    - https://arxiv.org/pdf/2301.00001v1
+    - https://www.sqlite.org/2024/sqlite-amalgamation-3450100.zip
+    - https://www.sqlite.org/src/tarball/sqlite.tar.gz
+    - https://www.python.org/ftp/python/3.12.0/Python-3.12.0.tgz
+    - https://www.gnu.org/licenses/gpl-3.0.txt
+    - https://www.gutenberg.org/cache/epub/1342/pg1342.epub
+    - https://www.gutenberg.org/files/1342/1342-0.txt
+    - https://www.rfc-editor.org/rfc/rfc2616.txt
+    - https://www.rfc-editor.org/rfc/rfc9110.xml
+    - https://www.ietf.org/rfc/rfc2119.txt
+    - https://github.com/webrecorder/pywb/archive/refs/heads/main.zip
+    - https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS
+    - https://api.github.com/repos/webrecorder/pywb/tarball/main
+    - https://raw.githubusercontent.com/datasets/country-codes/main/data/country-codes.csv
+    - https://raw.githubusercontent.com/webrecorder/pywb/main/README.rst
+    - https://files.pythonhosted.org/packages/source/h/httpx/httpx-0.27.0.tar.gz
+    - https://registry.npmjs.org/react/-/react-18.2.0.tgz
+    - https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg
+    - https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg
+    - https://en.wikipedia.org/static/images/project-logos/enwiki.png
+    - https://dumps.wikimedia.org/hywiki/latest/hywiki-latest-all-titles-in-ns0.gz
+    - https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.6
+    - https://www.kernel.org/pub/linux/kernel/v1.0/linux-1.0.tar.gz
+    - https://www.debian.org/doc/manuals/debian-reference/debian-reference.en.pdf
+    - https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA256SUMS
+    - https://unicode.org/Public/UNIDATA/UnicodeData.txt
+    - https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson
+    - https://ftp.gnu.org/gnu/wget/wget-1.21.4.tar.gz
+    - https://archive.org/download/nasa/nasa_meta.xml
+    - https://archive.org/download/nasa/nasa_archive.torrent
+    - https://www.who.int/docs/default-source/coronaviruse/situation-reports/20200121-sitrep-1-2019-ncov.pdf
+    - https://api.worldbank.org/v2/en/indicator/SP.POP.TOTL?downloadformat=csv
+    - https://www.irs.gov/pub/irs-pdf/fw4.pdf
+    - https://archive.ics.uci.edu/static/public/53/iris.zip
+    - https://www.cs.cmu.edu/~enron/enron_mail_20150507.tar.gz
+
+# Folders of Yandex Disk, by the answer of its public API.
+- type: cloud.yandex_disk
+  scope: folder
+  links:
+    - https://disk.yandex.ru/d/-1kx0XUlRHNumQ
+    - https://disk.yandex.ru/d/-S_IseQoC2mOPg
+    - https://disk.yandex.ru/d/jz3k7pnzTpnTgw
+    - https://disk.yandex.ru/d/_PQyni3AhyLu5g
+    - https://disk.yandex.ru/d/--KIPMEJ-cB4MA
+    - https://disk.yandex.ru/d/jyR2Y-w1p6otwg
+    - https://disk.yandex.ru/d/uvB43D7ybMJPjA
+    - https://disk.yandex.ru/d/-jOq-HinO0h9wg
+    - https://yadi.sk/d/lEw8uRm140L_eQ
+    - https://yadi.sk/d/11eDCm7Dsn9GA
+
+# Single files of Yandex Disk.
+- type: cloud.yandex_disk
+  scope: file
+  links:
+    - https://yadi.sk/d/5sormJouqyuI4A
+    - https://disk.yandex.ru/d/-73LOGO5kOSYuA
+    - https://disk.yandex.ru/d/IwBcG2tpxMbDwg
+    - https://disk.yandex.ru/d/_SWvmXEhBZRPWQ
+    - https://disk.yandex.ru/d/XJ0k9-kQyHouwQ
+    - https://disk.yandex.ru/i/tUgkFRO7XAkiOQ
+    - https://yadi.sk/d/-8AWymOPyVZns
+    - https://yadi.sk/d/_91feeU21y3riA
+    - https://yadi.sk/d/-raqliq_ad6r_Q
+    - https://yadi.sk/d/_fJ3wsAYzW3ORA
+    - https://yadi.sk/d/-enD7Gesf7sMRA
+    - https://yadi.sk/d/GG-GvN-13UhzFw
+
+# Folders of Google Drive.
+- type: cloud.gdrive
+  scope: folder
+  links:
+    - https://drive.google.com/drive/u/2/folders/14E_R19lqIE9JgotGz09fLPQ4NVqlYbVc
+    - https://drive.google.com/drive/folders/128yBriW1IG_3NJ5Rp7APSTZsJqdJdfc1
+    - https://drive.google.com/drive/folders/16ekLy-4LTkYAavYrWaKk2qUpJ9TyMXlO?usp=sharing
+    - https://drive.google.com/drive/folders/1FwQoBd1ZrBJMrJE3ZzlNhK8xAe1OYGjX?usp=share_link
+    - https://drive.google.com/drive/folders/1d8V4aoHsDf5U0-SH_VY2MOZJdYvOG8TM
+    - https://drive.google.com/drive/folders/1XwjQ-eysmOb7JdmJAwfVOBZX-aMbHccC
+    - https://drive.google.com/drive/folders/1uQqNJo2iWoPtXlSsv2koAt2OPYHpuh1x?usp=sharing
+    - https://drive.google.com/drive/folders/1CbyFYDTUqWRneyuDlVznY4XG-8pLhoAS?usp=sharing
+    - https://drive.google.com/drive/folders/1iEuM-CO5JUgKa5-NHMXWjorAt2kBaSU3
+    - https://drive.google.com/drive/folders/18Q1WmFuLGP9WtUShgD0s4Th4aykHQGMT?usp=sharing
+    - https://drive.google.com/drive/folders/1wcyV2nzcibh3EoaTuJ67HoS6SqakeGB9?usp=drive_link
+    - https://drive.google.com/drive/folders/1NdvUeIUUL3mlS8QwwnqM628gCK7_0yPv?usp=sharing
+    - https://drive.google.com/drive/folders/1WiWjSteZ6sfkoVgvSeilGgOd3BDwlCNZ?usp=sharing
+    - https://drive.google.com/drive/folders/1thSxtAexbvOyjx-bJre8D4OyFKsBe1bK?usp=sharing
+    - https://drive.google.com/drive/folders/1PcfWIowjM0AVKhZrRwGChM-2VAcUwWrF?usp=sharing
+    - https://drive.google.com/drive/folders/1rPtOo9Uuhc59YfFVv4gBmkh0_oG0nCQb?usp=share_link
+    - https://drive.google.com/drive/folders/1f5VYMk0uos_YnuBshgmaTVioXbs7Kmz6?usp=sharing
+
+# Single files of Google Drive.
+- type: cloud.gdrive
+  scope: file
+  links:
+    - https://drive.google.com/file/d/1vf2CsD9QZstzrd6CJ4WFVHw0WKwwNLHf/view
+    - https://drive.google.com/file/d/1OR-2aEPHOxZKuoOV34DvQxreqGCSLcW9/view?usp=drive_link
+    - https://drive.google.com/file/d/1QANDMdctpacPAYgS04adDXqByGEq-Ret/view?usp=share_link
+    - https://drive.google.com/file/d/1wZynXUq91yECVRTFV8Tetvo271BXzxwI/view?usp=sharing
+    - https://drive.google.com/file/d/1EEFp7AE8ZX75ADztP74Mx7VZ6MOymneN/view
+    - https://drive.google.com/file/d/1oEjJraFr-3lxhX_OXduAGFWalWa6Xh3W/view?usp=sharing
+    - https://drive.google.com/file/d/1myjJ-surrO76ImnLd4MMJ0-527Ss2e0V/view?usp=sharing
+    - https://drive.google.com/file/d/1-oNthUKg4ysrbZ_sEjiylON9w93KCUT5/view?usp=drive_link
+    - https://drive.google.com/file/d/1PRx3Mj9IJ3eGwg2ZN-8ZXYzjObbhfwjf/view?usp=sharing
+    - https://drive.google.com/file/d/1VRBKFUFWJiG0or8VejM3fBjmsy74Aumc/view?usp=sharing
+    - https://drive.google.com/file/d/1OcvbBJN0jlPTEjE0lvcDfXRkzOjepMXH/view
+    - https://drive.google.com/file/d/1M544Y7Uc8FhTBbBb5JKHvCukBVJCyMkg/view?usp=sharing
+    - https://drive.google.com/file/d/1Sqf3XHCG3Vw85-7p_yWUMX3wZrlfLWjl/view?usp=sharing
+
+# Documents, spreadsheets and slides of Google.
+- type: cloud.gdrive
+  scope: document
+  links:
+    - https://docs.google.com/spreadsheets/d/1O3eyVuQ6M4F03MJSDs4Z71_XyNjXL5HFTZr1jsaAtRc/edit
+    - https://docs.google.com/spreadsheets/d/1U-xcXsGSrMkHg8WhmSpYOzQCqr7gwOK3Yz1lF5agYIM/edit
+    - https://docs.google.com/spreadsheets/d/1GG4Higis4n4GJBViVltjcbuNfyr31PzUY_ZY1zh2GuI/edit
+    - https://docs.google.com/spreadsheets/d/16eA6mSL8XkTcu9fSWkPSHfRIqyAKJbR1O99xnuGdCKY/edit
+    - https://docs.google.com/spreadsheets/d/1wgccmMvIImx30qVE9GhRKWWv3vmL2ZyUauuKx3IfRmA/edit
+    - https://docs.google.com/spreadsheets/d/1l0jujA7NeqoZIqLFWoQa9GS_q04f8Wfkya9Il5d2ubA/edit
+    - https://docs.google.com/spreadsheets/d/1VaWhbAj7hWNdiE73P-W-wrl5a0WNgzjofmZXe0Rh5sg
+    - https://docs.google.com/document/d/1oYX3uN6KxIX_StzTH0s0yFNNoHDnV8VgmVqU5WoeErc/edit
+    - https://docs.google.com/document/d/1U1RGAehQwRypUTovF1KRlpiOFze0b-_2gc6fAH0KY0k/edit
+    - https://docs.google.com/document/d/1Z1zUMOGzsBLOU1JoeY-CLFI9eSMajrnQraBvSybjP8I/edit
+    - https://docs.google.com/document/d/1xU7HyNsEsbXhTgt0ZnXDbeSXm5-m5FzkLJAT6LTizEI/edit
+    - https://docs.google.com/document/d/1KQn_saQurqgvxHiyuOZ7twK4K_w_VftBHrPKJolwEZ8/edit
+    - https://docs.google.com/document/d/1nw0i7EAehNnjEkbpx-I3BVjfZvRgetUFUZby4iMUSWU/edit
+    - https://docs.google.com/presentation/d/1JkAKJveYsNGtAWoaksU8ykTdrC0aX3FshiFJ13SU6o8/edit
+
+# Channels of Telegram, known by their names.
+- type: telegram.channel
+  links:
+    - https://t.me/durov
+    - https://t.me/telegram
+    - https://t.me/TelegramTips
+    - https://t.me/s/telegram
+    - https://t.me/tginfo
+    - https://t.me/meduzalive
+    - https://t.me/bbcrussian
+    - https://t.me/tass_agency
+    - https://t.me/rian_ru
+    - https://t.me/habr_com
+    - https://t.me/SmartTubeNewsEN
+    - https://t.me/s/itarmyofukraine2022
+    - https://t.me/s/v2raydailyupdate
+    - "@durov"
+    - t.me/telegram
+    - https://telegram.me/durov
+
+# Posts in them.
+- type: telegram.post
+  links:
+    - https://t.me/durov/100
+    - https://t.me/telegram/200
+    - https://t.me/tginfo/1000
+    - https://t.me/s/durov/150
+
+# Bots of Telegram.
+- type: telegram.account
+  links:
+    - https://t.me/BotFather
+    - https://t.me/gif
+    - https://t.me/Stickers
+
+# MediaWiki: the name of the engine in the page.
+- type: website.mediawiki
+  links:
+    - https://www.mediawiki.org/
+    - https://en.wikipedia.org/
+    - https://ru.wikipedia.org/
+    - https://hy.wikipedia.org/
+    - https://commons.wikimedia.org/
+    - https://www.wikidata.org/
+    - https://ru.wikisource.org/
+    - https://wiki.archlinux.org/
+    - https://wiki.archiveteam.org/
+    - https://wiki.gentoo.org/
+    - https://wiki.openstreetmap.org/
+    - https://wiki.postgresql.org/
+    - https://wiki.xiph.org/
+    - https://wiki.teamfortress.com/
+    - https://wiki.radxa.com/
+    - https://wiki.pine64.org/
+    - https://wiki.octave.org/
+    - https://wiki.lspace.org/
+    - https://rosettacode.org/
+    - https://wiki.selfhtml.org/
+    - https://wiki.fhem.de/
+    - https://wiki.tuflow.com/
+    - https://wiki.eclipse.org/
+
+# Pages of such wikis.
+- type: web.page
+  site: website.mediawiki
+  links:
+    - https://en.wikipedia.org/wiki/Web_archive
+    - https://ru.wikipedia.org/wiki/Архив_Интернета
+    - https://wiki.archlinux.org/title/Wget
+    - https://wiki.openstreetmap.org/wiki/Key:building
+    - https://www.wikidata.org/wiki/Q42
+    - https://wiki.postgresql.org/wiki/Don%27t_Do_This
+    - https://en.wiktionary.org/wiki/archive
+    - https://wiki.archiveteam.org/index.php/Telegram
+    - https://wiki.gentoo.org/wiki/Handbook:Main_Page
+
+# DokuWiki, the same way.
+- type: website.dokuwiki
+  links:
+    - https://wiki.php.net/
+    - https://www.splitbrain.org/
+    - https://wiki.cuvoodoo.info/
+
+# A page of a DokuWiki.
+- type: web.page
+  site: website.dokuwiki
+  links:
+    - https://wiki.php.net/rfc
+
+# Confluence, the server and the cloud.
+- type: website.confluence
+  links:
+    - https://cwiki.apache.org/confluence/
+    - https://lf-onap.atlassian.net/wiki/
+    - https://wiki.opendaylight.org/
+    - https://wiki.jasig.org/
+    - https://lf-hyperledger.atlassian.net/wiki
+    - https://lf-edge.atlassian.net/wiki
+    - https://folio-org.atlassian.net/wiki
+    - https://openmrs.atlassian.net/wiki
+    - https://wiki.openmrs.org/
+
+# A page of a Confluence.
+- type: web.page
+  site: website.confluence
+  links:
+    - https://cwiki.apache.org/confluence/display/KAFKA/Index
+
+# XWiki.
+- type: website.xwiki
+  links:
+    - https://wiki.helsinki.fi/
+
+# Wiki.js.
+- type: website.wikijs
+  links:
+    - https://docs.requarks.io/
+
+# A page of a Wiki.js.
+- type: web.page
+  site: website.wikijs
+  links:
+    - https://docs.requarks.io/install
+
+# Feeds.
+- type: feed
+  links:
+    - https://www.python.org/jobs/feed/rss/
+    - https://planet.debian.org/rss20.xml
+    - https://lwn.net/headlines/rss
+    - https://news.ycombinator.com/rss
+    - https://hnrss.org/frontpage
+    - https://www.opennet.ru/opennews/opennews_all_utf.rss
+    - https://xkcd.com/atom.xml
+    - https://xkcd.com/rss.xml
+    - https://krebsonsecurity.com/feed/
+    - https://github.com/webrecorder/pywb/releases.atom
+    - https://export.arxiv.org/rss/cs.DL
+    - https://www.nasa.gov/feed/
+    - https://www.schneier.com/feed/atom/
+    - https://pypi.org/rss/updates.xml
+    - https://blog.cloudflare.com/rss/
+    - https://lenta.ru/rss
+    - https://www.cbr.ru/rss/eventrss
+    - https://go.dev/blog/feed.atom
+    - https://blog.rust-lang.org/feed.xml
+    - https://www.postgresql.org/news.rss
+
+# Podcasts: feeds with sound.
+- type: feed.podcast
+  links:
+    - https://feeds.npr.org/510289/podcast.xml
+    - https://feeds.npr.org/500005/podcast.xml
+    - https://changelog.com/podcast/feed
+    - https://feeds.simplecast.com/54nAGcIl
+    - https://atp.fm/rss
+    - https://talkpython.fm/episodes/rss
+    - https://feeds.fireside.fm/linuxunplugged/rss
+    - https://feeds.99percentinvisible.org/99percentinvisible
+    - https://radio-t.com/podcast.rss
+    - https://feeds.twit.tv/sn.xml
+
+# Videos.
+- type: video
+  links:
+    - https://rutube.ru/video/0b50c7d0f71cf7d414548b0007e715c5/
+    - https://rutube.ru/video/e9cee88a113d378a88ce478d3a8daef0/
+    - https://rutube.ru/video/5331e0e7590ca0c3af2e4d59dd8dc575/
+    - https://rutube.ru/video/a07c58b61f3b5dcf27dc698bc364d9c4/
+    - https://rutube.ru/video/bc84eb7eaca894e3de6264ce8d47d61f/
+    - https://rutube.ru/video/ba1c64432d1a5b6cfd2335b83bf47071/
+    - https://rutube.ru/video/d50c975496e1857d3a24ca6cb76b3b82/
+    - https://rutube.ru/video/03d53de54054337a8c54b825f7fcc3fe/
+    - https://vimeo.com/143534786
+    - https://vimeo.com/146492001
+    - https://vimeo.com/43027679
+    - https://vimeo.com/432747455
+    - https://vimeo.com/49447841
+    - https://vimeo.com/22513786
+    - https://vimeo.com/52207488
+    - https://vkvideo.ru/video-219359576_456239024
+    - https://vkvideo.ru/video-227564222_456239245
+    - https://vkvideo.ru/video-227746634_456239034
+    - https://vkvideo.ru/video-235354700_456239238
+    - https://vkvideo.ru/video-200452713_456240502
+    - https://www.youtube.com/watch?v=jNQXAC9IVRw
+    - https://youtu.be/dQw4w9WgXcQ
+    - https://www.youtube.com/shorts/tPEE9ZwTmy0
+
+# Channels with videos.
+- type: video.channel
+  links:
+    - https://rutube.ru/channel/23704195/
+    - https://www.youtube.com/@YouTube
+    - https://www.youtube.com/@NASA/videos
+
+# Playlists.
+- type: video.playlist
+  links:
+    - https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI
+
+# Folders of Nextcloud and ownCloud.
+- type: cloud.nextcloud
+  scope: folder
+  links:
+    - https://amubox.univ-amu.fr/index.php/s/iNG0xc5Td1Nv4rR
+    - https://nextcloud.cit.tum.de/index.php/s/pMdMZdRZE3o7Tan
+    - https://nuage.lix.polytechnique.fr/index.php/s/xSRrTNmtgqgeLGa
+    - https://nextcloud.mpi-klsb.mpg.de/index.php/s/mGXYKpD8raQ8nMk
+    - https://cloud.tugraz.at/index.php/s/NA7icqiJ5SeNSA6
+    - https://nextcloud.mpi-klsb.mpg.de/index.php/s/xDqwRHiWKeSRyes
+    - https://nextcloud.readerbench.com/index.php/s/9pwymesT5sycxoM
+    - https://nextcloud.eurecom.fr/s/84zF6XEDsXFjWGo
+    - https://nextcloud.eurecom.fr/s/4DeWffZH6YG8enq
+    - https://nextcloud.fit.vutbr.cz/s/FWy5Px6PzzZfGt3
+    - https://arquivos.receitafederal.gov.br/index.php/s/YggdBLfdninEJX9
+
+# Single files there.
+- type: cloud.nextcloud
+  scope: file
+  links:
+    - https://polybox.ethz.ch/index.php/s/wKYWFsQOXHnkwcG
+    - https://polybox.ethz.ch/index.php/s/XK4oM1l6ZqSIXw9
+    - https://nextcloud.openstreetmap.fr/index.php/s/kYkqPmtbBKbX6Cy
+    - https://nextcloud.mpi-klsb.mpg.de/index.php/s/n4t9qAe2ZiSoCPi
+    - https://nextcloud.bev.gv.at/nextcloud/index.php/s/GmLRRRfK6E8k79P
+
+# Buckets that list their files.
+- type: storage.s3
+  links:
+    - https://noaa-ghcn-pds.s3.amazonaws.com/
+    - https://s3.amazonaws.com/noaa-goes16/
+    - https://sentinel-cogs.s3.us-west-2.amazonaws.com/
+    - https://ncbi-blast-databases.s3.amazonaws.com/
+    - https://openaq-data-archive.s3.amazonaws.com/
+    - https://storage.googleapis.com/gcp-public-data-landsat/
+    - https://storage.yandexcloud.net/natasha-navec/
+    - https://noaa-gefs-retrospective.s3.amazonaws.com/
+    - https://1000genomes.s3.amazonaws.com/
+    - https://gnomad-public-us-east-1.s3.amazonaws.com/
+    - https://elevation-tiles-prod.s3.amazonaws.com/
+
+# Folders of FTP servers.
+- type: ftp.folder
+  links:
+    - ftp://ftp.gnu.org/gnu/wget/
+    - ftp://ftp.funet.fi/pub/
+    - ftp://ftp.ncbi.nlm.nih.gov/blast/
+    - ftp://ftp.ebi.ac.uk/pub/databases/
+    - ftp://ftp.fu-berlin.de/
+    - ftp://ftp.cs.brown.edu/
+    - ftp://ftp.uni-kl.de/pub/
+    - ftp://ftp.acc.umu.se/
+    - ftp://ftp.ripe.net/ripe/
+    - ftp://ftp.task.gda.pl/

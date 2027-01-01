@@ -126,6 +126,15 @@ Do these steps in one pull request from `main`.
    uv run python scripts/measure_search.py --documents 5000000
    ```
 
+   Measure the recognition of the reference links (AC-02, NFR-PERF-03). It asks about 230 real
+   sites for two minutes, and fails when less than 95% of the links have the right type or when
+   10% of them take longer than 10 seconds. Look at each link that it calls `WRONG`, and replace
+   those that are gone in `tests/fixtures/reference-links.yaml`:
+
+   ```bash
+   uv run python scripts/measure_detection.py
+   ```
+
 5. Check the runtime dependencies for known vulnerabilities (NFR-SEC-04). Export them with
    their hashes from the lock file, extras included, and audit the list:
 

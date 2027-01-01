@@ -5,7 +5,10 @@ paths:
   - "packages/maruvan-core/src/maruvan_core/linklists.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/detectors.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/*/detectors.py"
+  - "scripts/measure_detection.py"
+  - "tests/fixtures/reference-links.yaml"
   - "tests/test_detect*.py"
+  - "tests/test_reference_links.py"
   - "tests/test_strategy_ranking.py"
   - "tests/test_save_sources.py"
   - "tests/test_section_scope.py"
@@ -28,6 +31,19 @@ without a strategy of its own becomes a `web.page`, a channel or folder is refus
 (`_section_at`, FR-CRW-22) is that page and the pages under it: `section_options` gives
 `scope: prefix` and, for an address without a slash at the end, an exact `include`; the target stays
 `site` in the file. Tests in `tests/test_section_scope.py`.
+
+The first candidate is what the link is called, and what the policy `recommended` takes (ADR-0067).
+`_is_site` tells the address of a site from that of a page: a home page wherever it leads, and the
+address that a detector with a `platform` gives its site (`attributes.base_url` when the canonical
+address is that of a page, as in Confluence). A link with a route after the `#` names a page. Tests in `tests/test_detect_order.py`.
+
+`tests/fixtures/reference-links.yaml` has real links with what they are, and
+`scripts/measure_detection.py` recognizes them (AC-02, NFR-PERF-03). After a change of a detector run it
+with `--type` of what it finds; a new type gets links there, and what they are is found out without
+Maruvan. An `HTTP_PROXY` that nobody serves makes links with `http://` unreachable.
+
+The first answer has the timeouts of a capture (`request_timeout`), what follows ends with
+`PROBE_DEADLINE_S`. `is_bot_check` takes a check that answers 200 for a refusal.
 
 ## Recommendation
 

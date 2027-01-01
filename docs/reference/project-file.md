@@ -159,7 +159,7 @@ Options of every strategy: [Strategy reference](strategies.md).
 | `headers` | none | Extra request headers, such as `Accept-Language`. Headers with secrets (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`) are not allowed. A header listed in `mask_headers` takes its value from the environment |
 | `host_overrides` | none | Host name to IP address, for a site whose domain has lapsed while the server lives. Only the TCP address changes; URLs, `Host`, TLS name checks and cookies keep the host name. Not usable with `proxy` |
 | `bind_address` | none | Local IP address to connect from |
-| `ip_family` | `auto` | `auto`, `ipv4` or `ipv6` |
+| `ip_family` | `auto` | `auto`, `ipv4` or `ipv6`. With `auto`, a site that drops the TLS connection over IPv6 is asked again over IPv4 (since 0.7) |
 | `mask_cookies` | `auto` | `auto`: mask `Cookie` and `Set-Cookie` in WARC only when the capture uses credentials or a URL with a secret; `always`: in every capture ([ADR-0016](../adr/0016-cookie-masking.md)) |
 | `mask_headers` | none | More request and response headers to mask in WARC and the package, as `Authorization` is (format `1.2`). When `headers` sets one, its value must be a `${VAR}` without a default, and cookies are masked as with credentials. See [Secret headers](../guides/logins-and-certificates.md#secret-headers) |
 

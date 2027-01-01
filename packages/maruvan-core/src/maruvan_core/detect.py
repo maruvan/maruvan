@@ -24,7 +24,7 @@ from .http import (
     retry_after,
 )
 from .ids import new_id
-from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
+from .netconfig import extra_headers, host_overrides, local_address, per_host_rps, request_timeout
 from .plugin_api import Detector, ResourceCandidate, Strategy, Text, localized, points_of
 from .registry import discover_detectors, discover_strategies
 from .routes import at_route, route_of
@@ -183,8 +183,12 @@ class ProbeContext:
         if cached is not None:
             return cached
         await self._turn(url)
+        # a slow site may take its time for the first answer, without which nothing is known;
+        # what is asked after that only adds to it, and ends with the time of the detection
+        ends = None if self.requests == 1 else max(self.deadline - time.monotonic(), 0.0)
         try:
-            response = await self.http.fetch(url, max_bytes=max_bytes)
+            async with asyncio.timeout(ends):
+                response = await self.http.fetch(url, max_bytes=max_bytes)
         except Exception as exc:
             self._cache[url] = exc
             raise
@@ -250,6 +254,7 @@ class _Sessions:
             retries=1,
             backoff=0.5,
             verify=verify,
+            timeout=request_timeout(self.network),
             max_retry_wait=PROBE_RETRY_WAIT,
         )
         self._own.append(session)
@@ -397,10 +402,13 @@ async def _detect(
 
     if not web and not candidates:
         availability = "unreachable"
-    deep = bool(route) or urlsplit(target or address).path not in ("", "/")
     candidates = _merge(candidates)
+    # a link with a route names a page, also when a redirect drops the route
+    links = [target or address] if route_of(normalized) else [address, target or address]
+    deep = bool(route) or not _is_site(links, candidates)
+    one = ("page", "post", "file")
     candidates.sort(
-        key=lambda c: (not (deep and c.scope in ("page", "post", "file")), -c.confidence)
+        key=lambda c: ((c.scope not in one) if deep else c.scope == "page", -c.confidence)
     )
     facts = {
         "input": value,
@@ -420,6 +428,24 @@ async def _detect(
         }
         for language in languages
     }
+
+
+def _is_site(links: Sequence[str], candidates: Sequence[ResourceCandidate]) -> bool:
+    """Whether the link, as given or where it leads, is that of a whole site, not of a page in it.
+
+    The home page of a site is, also when it leads to a page below (``/`` to ``/en/``), and so is
+    the address that a detector of a platform gives its site: WordPress in ``/blog/``, a wiki in
+    ``/wiki/``. A short link is what it leads to.
+    """
+    if any(urlsplit(url).path in ("", "/") for url in links):
+        return True
+    # Confluence keeps the address of a page, which names the space, and its own one apart
+    sites = {
+        str(c.attributes.get("base_url") or c.canonical_url).rstrip("/")
+        for c in candidates
+        if c.scope == "site" and c.platform
+    }
+    return any(url.rstrip("/") in sites for url in links)
 
 
 def _redirect_target(address: str, final_url: str | None) -> str | None:
@@ -599,16 +625,25 @@ async def _availability(ctx: ProbeContext, url: str) -> tuple[str, str | None, s
         return "blocked", response.url, None, False
     if response.status >= 500:
         return "unreachable", response.url, None, False
+    if is_bot_check(response.text):
+        return "blocked", response.url, None, False
     if response.redirects:
         return "redirected", response.url, None, False
     return "available", response.url, None, False
+
+
+def is_bot_check(text: str) -> bool:
+    """The page is the check of Anubis, which answers 200 in place of the site and lets a browser
+    through. Its text says nothing about the site, and a capture would save only that."""
+    return 'id="anubis_challenge"' in text
 
 
 AVAILABILITY_HINTS = {
     "not_found": "the address answers 404: the page does not exist",
     "gone": "the address answers 410: the resource was deleted",
     "blocked": (
-        "the site refuses access (HTTP 401, 403, 429 or 451): a login, a bot check or a rate limit"
+        "the site refuses access (HTTP 401, 403, 429 or 451, or a page that checks for bots): "
+        "a login, a bot check or a rate limit"
     ),
     "unreachable": "the server cannot be reached or answers with a server error (HTTP 5xx)",
     "tls_error": (

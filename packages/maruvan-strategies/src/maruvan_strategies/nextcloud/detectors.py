@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from typing import ClassVar
@@ -20,6 +21,8 @@ _PASSWORD_FORM = re.compile(rb"/s/[A-Za-z0-9]+/authenticate", re.IGNORECASE)
 """The password page of a protected share posts to ``/s/<token>/authenticate``."""
 _MIMETYPE = re.compile(rb'name="mimetype"[^>]*value="([^"]+)"|id="mimetype"[^>]*value="([^"]+)"')
 """The share page of older versions names the type of the shared item."""
+_STATE = re.compile(rb'initial-state-files_sharing-(view|filename)"\s+value="([A-Za-z0-9+/=]+)"')
+"""The share page of newer versions: what it shows and the name, each as JSON in base64."""
 
 
 class NextcloudDetector:
@@ -48,14 +51,15 @@ class NextcloudDetector:
         product = product or "Nextcloud"
         evidence = [f"{product} share link", f"status.php: {'yes' if status else 'no answer'}"]
         protected = bool(_PASSWORD_FORM.search(page.body))
-        scope = _scope(page.body)
+        state = _state(page.body)
+        scope = _scope(page.body, state)
         return [
             make_candidate(
                 "cloud.nextcloud",
                 scope,
                 url,
                 confidence=0.95,
-                title=share.token,
+                title=state.get("filename") or share.token,
                 platform="owncloud" if product.lower() == "owncloud" else "nextcloud",
                 evidence=evidence,
                 access={"level": "needs_auth" if protected else "public"},
@@ -64,8 +68,23 @@ class NextcloudDetector:
         ]
 
 
-def _scope(body: bytes) -> str:
+def _state(body: bytes) -> dict[str, str]:
+    """What the page of a share says for its own scripts."""
+    found = {}
+    for key, value in _STATE.findall(body):
+        try:
+            text = json.loads(base64.b64decode(value))
+        except ValueError:
+            continue
+        if isinstance(text, str):
+            found[key.decode()] = text
+    return found
+
+
+def _scope(body: bytes, state: dict[str, str]) -> str:
     """``file`` when the page says the share is one file, else ``folder``."""
+    if "view" in state:
+        return "file" if state["view"] == "public-file-share" else "folder"
     match = _MIMETYPE.search(body)
     mimetype = (match.group(1) or match.group(2)) if match else None
     return "file" if mimetype and mimetype != b"httpd/unix-directory" else "folder"

@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote, urlsplit, urlunsplit
 
-import httpx
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -75,7 +74,7 @@ from .joblog import JOB_LOG, JOB_LOG_MIME, JobLog
 from .keep import KeepRules, expired_note, move_out, plan_captures, told
 from .limits import apply_limits
 from .location import StorageWatch, require_storage
-from .netconfig import extra_headers, host_overrides, local_address, per_host_rps
+from .netconfig import extra_headers, host_overrides, local_address, per_host_rps, request_timeout
 from .notify import Rules, judge
 from .pacing import HostPacer, pacing_path
 from .package import (
@@ -677,9 +676,7 @@ async def _run(
             events=request.events,
             proxy=network.get("proxy") or None,
             verify=verify,
-            timeout=httpx.Timeout(
-                parse_duration(timeouts["read"]), connect=parse_duration(timeouts["connect"])
-            ),
+            timeout=request_timeout(network),
             response_timeout=parse_duration(timeouts["response"]),
             headers=headers,
             host_overrides=overrides,

@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit, urlunsplit
 
-from maruvan_core.detect import ProbeContext, make_candidate
+from maruvan_core.detect import ProbeContext, is_bot_check, make_candidate
 from maruvan_core.http import Fetched
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.routes import at_route, route_of
@@ -586,7 +586,7 @@ class WebDetector:
 
     async def probe(self, url: str, ctx: ProbeContext) -> list[ResourceCandidate]:
         page = await ctx.try_get(url)
-        if page is None or page.status >= 400 or not is_html(page):
+        if page is None or page.status >= 400 or not is_html(page) or is_bot_check(page.text):
             return []
         if looks_like_feed(page.body):
             return []  # some servers call a feed HTML
