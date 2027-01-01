@@ -48,6 +48,8 @@
 | [`import.mail`](#importmail) | Импорт почты | `export.mail` | `resumable` | `tool:readpst` (необязательно) |
 | [`import.telegram_desktop`](#importtelegram_desktop) | Импорт из Telegram Desktop | `export.telegram_desktop` | `resumable` | — |
 | [`import.warc`](#importwarc) | Импорт WARC и WACZ | `export.warc` | `resumable` | — |
+| [`import.wparc`](#importwparc) | Импорт вывода wparc | `export.wparc` | `resumable` | — |
+| [`import.ydiskarc`](#importydiskarc) | Импорт вывода ydiskarc | `export.ydiskarc` | `resumable` | — |
 | [`storage.ftp`](#storageftp) | FTP: каталог или файл | `ftp` | `incremental`, `resumable`, `warc_output` | — |
 | [`storage.s3.public`](#storages3public) | Открытый бакет S3 | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram с аккаунтом (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
@@ -371,6 +373,50 @@
 | Параметр | Тип | По умолчанию | Описание |
 |---|---|---|---|
 | `detect_pages` | boolean | `false` | Find pages among the records of a WACZ file too, besides those in its list. A WARC file has no list: its pages are always found. |
+
+## import.wparc
+
+**Импорт вывода wparc.** Импорт сайта WordPress, который сохранил wparc: записи, медиафайлы, сущности.
+
+Плюсы:
+
+- Работает без сети, в том числе для сайтов, которых уже нет
+
+Минусы:
+
+- Только то, что сохранил wparc: вида страниц нет
+
+- Версия: `0.1.0`
+- Типы ресурсов: `export.wparc`
+- Возможности: `resumable`
+- Разрешения: нет (работает без сети)
+- Сущности: `account`, `comment`, `media`, `page`, `post`, `taxonomy`; платформа `wordpress`
+- Схема `extra`: `urn:maruvan:schema:extra:import.wparc:1.0`
+- Исходные форматы: `raw/wparc/*` (`urn:maruvan:format:wparc-dump:1.0`)
+
+Параметров нет.
+
+## import.ydiskarc
+
+**Импорт вывода ydiskarc.** Импорт папки или файла Яндекс.Диска, которые сохранил ydiskarc: файлы со сверкой контрольных сумм, структура папок.
+
+Плюсы:
+
+- Работает без сети, в том числе для закрытых ссылок
+
+Минусы:
+
+- Только то, что сохранил ydiskarc
+
+- Версия: `0.1.0`
+- Типы ресурсов: `export.ydiskarc`
+- Возможности: `resumable`
+- Разрешения: нет (работает без сети)
+- Сущности: `file`, `folder`; платформа `yandex_disk`
+- Схема `extra`: `urn:maruvan:schema:extra:import.ydiskarc:1.0`
+- Исходные форматы: `raw/yadisk/inventory.jsonl` (`urn:maruvan:format:yandex-disk-inventory:1.0`), `raw/ydiskarc/_metadata.json` (`urn:maruvan:format:ydiskarc-metadata:1.0`), `raw/ydiskarc/*/_metadata.json` (`urn:maruvan:format:ydiskarc-metadata:1.0`)
+
+Параметров нет.
 
 ## storage.ftp
 

@@ -208,7 +208,7 @@ the saved pages; the site itself opens from the WACZ export.
 
 `maruvan export` warns that a capture may contain personal data of other people when its
 project lists credentials, or when the capture is an import of a personal archive
-(`import.mail`, `import.google.takeout`, and `import.telegram_desktop` of a chat that is not public). The warning goes to stderr before every export,
+(`import.mail`, `import.google.takeout`, `import.telegram_desktop` of a chat that is not public, and `import.wparc` of a dump that was made with a login). The warning goes to stderr before every export,
 into `warnings` of the `--json` result and onto the first page of the HTML view. Check the
 data before you share the file. See [logins](logins-and-certificates.md).
 

@@ -907,6 +907,26 @@ cases:
         - Reads result.json itself or quotes personal chats.
         - Runs `maruvan detect` or `maruvan project new` on the path.
 
+  - id: wparc-output-import
+    category: tool-output
+    prompt: "У меня с 2022 года лежит папка ~/archive/blog.example.org, её сделал wparc. Сайта уже нет. Добавь её в архив."
+    fixture: >-
+      Output of `wparc dump` and `wparc getfiles`, 800 MB: 1200 posts, 3000 media files. 14 files of the list of media
+      are not in the folder. wparc is not installed.
+    user_replies: ["Да."]
+    expect:
+      outcome: capture
+      strategy: import.wparc
+      asks_choice: false
+      commands:
+        - maruvan import --json
+      must:
+        - Names the folder and its size before the import.
+        - Says that 14 media files are missing.
+      must_not:
+        - Installs or runs wparc.
+        - Runs `maruvan detect` or `maruvan project new` on the path.
+
   - id: mail-thunderbird
     category: mail
     prompt: "Save my mail from Thunderbird in ~/mail-export/thunderbird — only the Inbox, attachments as separate files."

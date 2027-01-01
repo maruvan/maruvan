@@ -100,6 +100,7 @@ over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
 | Google Drive shared by link | `cloud.gdrive.public` | Folders, files and Google documents exported to DOCX, XLSX, PPTX and PDF; with an API key, complete listings and checked checksums |
 | Web archives of other programs: WARC, WACZ | `import.warc` | The records unchanged, an index, pages and documents for the search; `maruvan import site.wacz` (since 0.7) |
 | Telegram Desktop export (JSON) | `import.telegram_desktop` | Messages, files and authors of a chat, the original `result.json`; `maruvan import ChatExport_2026-12-30` (since 0.7) |
+| Output of wparc or ydiskarc | `import.wparc`, `import.ydiskarc` | What these tools saved without Maruvan: records, media and files, with the checksums of Yandex Disk compared; `maruvan import blog.example.org` (since 0.7) |
 | Google Takeout export | `import.google.takeout` | Files by service with checksums, Google Photos metadata |
 | Mail archives | `import.mail` | mbox, EML, EMLX, Maildir and PST: each message as EML, threads and attachments as entities |
 

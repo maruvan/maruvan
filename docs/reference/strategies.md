@@ -45,6 +45,8 @@ Requirements:
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
 | [`import.telegram_desktop`](#importtelegram_desktop) | Telegram Desktop import | `export.telegram_desktop` | `resumable` | — |
 | [`import.warc`](#importwarc) | WARC and WACZ import | `export.warc` | `resumable` | — |
+| [`import.wparc`](#importwparc) | Import of wparc output | `export.wparc` | `resumable` | — |
+| [`import.ydiskarc`](#importydiskarc) | Import of ydiskarc output | `export.ydiskarc` | `resumable` | — |
 | [`storage.ftp`](#storageftp) | FTP: folder or file | `ftp` | `incremental`, `resumable`, `warc_output` | — |
 | [`storage.s3.public`](#storages3public) | Public S3 bucket | `storage.s3` | `incremental`, `resumable`, `warc_output` | — |
 | [`telegram.channel.mtproto`](#telegramchannelmtproto) | Telegram with an account (MTProto) | `telegram.channel`, `telegram.chat`, `telegram.group` | `incremental`, `needs_auth`, `resumable` | `telethon`, `credential:telegram` |
@@ -368,6 +370,50 @@ Cons:
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `detect_pages` | boolean | `false` | Find pages among the records of a WACZ file too, besides those in its list. A WARC file has no list: its pages are always found. |
+
+## import.wparc
+
+**Import of wparc output.** Import a WordPress site that wparc saved: records, media files, entities.
+
+Pros:
+
+- Works without the network, for sites that are gone too
+
+Cons:
+
+- Only what wparc saved: not the look of the pages
+
+- Version: `0.1.0`
+- Resource types: `export.wparc`
+- Capabilities: `resumable`
+- Permissions: none (works offline)
+- Entities: `account`, `comment`, `media`, `page`, `post`, `taxonomy`; platform `wordpress`
+- Schema of `extra`: `urn:maruvan:schema:extra:import.wparc:1.0`
+- Raw formats: `raw/wparc/*` (`urn:maruvan:format:wparc-dump:1.0`)
+
+No options.
+
+## import.ydiskarc
+
+**Import of ydiskarc output.** Import a folder or file of Yandex Disk that ydiskarc saved: files with their checksums compared, the folder structure.
+
+Pros:
+
+- Works without the network, for links that are closed too
+
+Cons:
+
+- Only what ydiskarc saved
+
+- Version: `0.1.0`
+- Resource types: `export.ydiskarc`
+- Capabilities: `resumable`
+- Permissions: none (works offline)
+- Entities: `file`, `folder`; platform `yandex_disk`
+- Schema of `extra`: `urn:maruvan:schema:extra:import.ydiskarc:1.0`
+- Raw formats: `raw/yadisk/inventory.jsonl` (`urn:maruvan:format:yandex-disk-inventory:1.0`), `raw/ydiskarc/_metadata.json` (`urn:maruvan:format:ydiskarc-metadata:1.0`), `raw/ydiskarc/*/_metadata.json` (`urn:maruvan:format:ydiskarc-metadata:1.0`)
+
+No options.
 
 ## storage.ftp
 

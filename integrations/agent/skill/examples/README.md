@@ -23,6 +23,7 @@ Project files in [projects/](projects/), all valid for `maruvan project validate
 | `mail.yaml` | A Thunderbird mail folder | `import.mail` |
 | `web-archive.yaml` | A folder of WARC files from another program | `import.warc` |
 | `telegram-export.yaml` | One chat of a Telegram Desktop export | `import.telegram_desktop` |
+| `wparc-output.yaml` | A WordPress site that wparc saved without Maruvan | `import.wparc` |
 
 Option names in these files are valid for this version. For another version, check them
 against `options_schema` in `maruvan describe --json`.

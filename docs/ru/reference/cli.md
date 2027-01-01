@@ -1469,7 +1469,7 @@ maruvan export example-org --format wacz -o example-org.wacz
 | `--json` | `path`, `format`, `bytes`, `capture`, `warnings` |
 
 Перед экспортом снимка, сделанного с учётными данными, или импорта личного архива
-(`import.mail`, `import.google.takeout`, `import.telegram_desktop` чата, который не открыт для всех) команда предупреждает, что в нём могут быть
+(`import.mail`, `import.google.takeout`, `import.telegram_desktop` чата, который не открыт для всех, `import.wparc` выгрузки с логином) команда предупреждает, что в нём могут быть
 персональные данные других людей. Что содержит каждый формат: [Экспорт](../guides/export.md).
 
 ## maruvan view
@@ -1499,23 +1499,25 @@ maruvan view example-org
 
 ## maruvan import
 
-Переносит в хранилище снимки с другого компьютера, веб-архивы других программ и чаты, которые выгрузил
-Telegram Desktop. Новое в версии 0.2 (FR-IMP-06), веб-архивы (FR-IMP-02) и Telegram (FR-IMP-03) — с версии 0.7.
+Переносит в хранилище снимки с другого компьютера, веб-архивы других программ, чаты, которые выгрузил
+Telegram Desktop, и вывод wparc и ydiskarc. Новое в версии 0.2 (FR-IMP-06); веб-архивы (FR-IMP-02), Telegram (FR-IMP-03) и
+вывод инструментов (FR-IMP-04) — с версии 0.7.
 
 ```bash
 maruvan import example-org.zip
 maruvan import /media/usb/exports --storage ~/archive
 maruvan import old-site.wacz
 maruvan import ChatExport_2026-12-30
+maruvan import ~/archive/blog.example.org
 ```
 
 | Аргумент или параметр | Значение |
 |---|---|
-| `PATHS…` | Пакеты Maruvan: ZIP-файлы [`maruvan export --format bagit`](#maruvan-export), папки снимков, скопированные как есть, или папки с ними (в том числе папка проекта с его `captures/`). С версии 0.7 ещё и [веб-архивы](#веб-архивы): файлы `.warc`, `.warc.gz` и `.wacz` или папки с ними; и [экспорты Telegram Desktop](#экспорты-telegram): папка или её `result.json` |
+| `PATHS…` | Пакеты Maruvan: ZIP-файлы [`maruvan export --format bagit`](#maruvan-export), папки снимков, скопированные как есть, или папки с ними (в том числе папка проекта с его `captures/`). С версии 0.7 ещё и [веб-архивы](#веб-архивы): файлы `.warc`, `.warc.gz` и `.wacz` или папки с ними; [экспорты Telegram Desktop](#экспорты-telegram): папка или её `result.json`; и [вывод wparc и ydiskarc](#вывод-wparc-и-ydiskarc): его папка или папка, где их несколько |
 | `--chat CHAT` | Номер или точное название чата в экспорте аккаунта Telegram. Можно указать несколько раз. Новое в 0.7 |
 | `--all-chats` | Все чаты такого экспорта, каждый отдельным проектом. Не вместе с `--chat`. Новое в 0.7 |
 | `--storage DIR` | Корень хранилища; создаётся, если его нет |
-| `--json` | `exit_code`, `storage` и `packages`: у каждого `source`, `state` (`imported`, `present`, `failed`) и `exit_code`; затем `capture_id`, `capture` (его папка), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` и `warnings` либо `message` и `problems`. У веб-архива и чата Telegram есть и `status` снимка (`complete` или `partial`). Если нужно выбрать чат, у неудавшейся записи есть `chats`: у каждого `id`, `title`, `type` и `bytes` |
+| `--json` | `exit_code`, `storage` и `packages`: у каждого `source`, `state` (`imported`, `present`, `failed`) и `exit_code`; затем `capture_id`, `capture` (его папка), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` и `warnings` либо `message` и `problems`. У веб-архива, чата Telegram и вывода инструмента есть и `status` снимка (`complete` или `partial`). Если нужно выбрать чат, у неудавшейся записи есть `chats`: у каждого `id`, `title`, `type` и `bytes` |
 
 Снимок попадает в проект с тем же `id`, как бы этот проект здесь ни назывался. Если такого
 проекта нет, он создаётся по `project.yaml` из пакета, а если пакетов несколько — из самого
@@ -1569,6 +1571,18 @@ maruvan import ChatExport_2026-12-30
 есть проект с таким именем, код выхода 6, как у веб-архивов. Код выхода 3 — файла, который называет сообщение, нет
 в папке или часть `result.json` не удалось прочитать. См. раздел
 [Telegram](../guides/local-imports.md#telegram-importtelegram_desktop) в руководстве.
+
+### Вывод wparc и ydiskarc
+
+Папка, которую сделал wparc или ydiskarc, становится новым проектом со снимком; его делает стратегия
+[`import.wparc`](strategies.md#importwparc) или [`import.ydiskarc`](strategies.md#importydiskarc). Папка узнаётся по
+содержимому, а не по имени. Если в папке таких несколько, у каждой будет свой проект. Пакеты снимков в папке идут первыми:
+если они есть, импортируются только они.
+
+Проект получает имя сайта либо папки или файла Яндекс Диска; если имена совпали, ко второму добавляется
+номер. Код выхода 2 — в выводе wparc не сказано, какой это сайт; 3 — в списках есть то, чего нет в папке;
+5 — файл не совпал с контрольной суммой Яндекс Диска; 6 — в хранилище уже есть проект с таким именем. См.
+[руководство](../guides/local-imports.md#вывод-wparc-и-ydiskarc-importwparc-importydiskarc).
 
 ## maruvan cite
 

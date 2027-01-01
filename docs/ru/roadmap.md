@@ -283,7 +283,7 @@
 - **Видео** через yt-dlp.
 - [Импорт WARC и WACZ](guides/local-imports.md#веб-архивы-importwarc) (`import.warc`, `maruvan import`) — готово.
 - [Импорт выгрузок Telegram Desktop](guides/local-imports.md#telegram-importtelegram_desktop) (`import.telegram_desktop`, `maruvan import`) — готово.
-- Импорт результатов wparc и ydiskarc.
+- [Импорт вывода wparc и ydiskarc](guides/local-imports.md#вывод-wparc-и-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — готово.
 - Списки ссылок в интерфейсе.
 - Страница о **месте на диске**, которое занимают коллекции, проекты и виды данных,
   общее **ограничение скорости загрузки**, скриншоты двух снимков рядом и график числа элементов в

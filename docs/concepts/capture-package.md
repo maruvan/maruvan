@@ -87,7 +87,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `mail/<folder>/` | One EML file per message, in the mail folder structure | `import.mail` |
 | `source/` | mbox and PST files kept whole | `import.mail` (with `keep_source`) |
 | `raw/<tool>/` | Native output of an external tool | strategies that run external tools |
-| `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: every listed file with the result of its checksum check | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
+| `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: every listed file with the result of its checksum check | `cloud.yandex_disk.public`, `import.ydiskarc`, `cloud.gdrive.public` |
 | `raw/feed/` | `page-0001.xml`, …: the pages of the feed as they came; `pages.jsonl` and `media.jsonl`: one line per page and per attached file (since 0.7) | `feed.rss` |
 | `raw/browser/` | `pages.jsonl`: what the browser showed, page by page: title, language and text of the screen | `web.page.browser`, `web.site.browser` |
 | `raw/warc/` | `files.jsonl`: where each WARC file came from, and its checksum there; the other files of a WACZ (since 0.7) | `import.warc` |
@@ -275,8 +275,8 @@ Formats of raw files:
 | `urn:maruvan:format:mediawiki-logs:1.0` | `wiki/logs.jsonl.gz` | `wiki.mediawiki.api` | Log events of the wiki as the API gives them |
 | `urn:maruvan:format:mediawiki-export-xml:1.0` | `wiki/dump.xml.gz` | `wiki.mediawiki.api` | Pages in the XML of `Special:Export`; the root element names its version |
 | `urn:maruvan:format:gdrive-inventory:1.0` | `raw/gdrive/inventory.jsonl` | `cloud.gdrive.public` | One line per listed item with the result of its download and checksum check |
-| `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public` | The same for Yandex Disk |
-| `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public` | `_metadata.json` of ydiskarc: the API answer for a folder |
+| `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public`, `import.ydiskarc` | The same for Yandex Disk |
+| `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public`, `import.ydiskarc` | `_metadata.json` of ydiskarc: the API answer for a folder |
 | `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser`, `web.site.browser` | One line per page: requested and final URL, status, title, language, text of the screen, saved files, its WARC record |
 | `urn:maruvan:format:feed-pages:1.0` | `raw/feed/pages.jsonl` | `feed.rss` | One line per page of the feed: its address, its file, what is wrong with it |
 | `urn:maruvan:format:feed-media:1.0` | `raw/feed/media.jsonl` | `feed.rss` | One line per file that the feed names: what it says of it and what became of it |
@@ -284,7 +284,7 @@ Formats of raw files:
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | One line per file: its archive (`part`), its path in the export and its copy in the package |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | One line per mail folder: its path in the mail, its title and its folder in the package |
 | `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | One line per message: where it was in the source, its EML file, the flags of Maildir and the `From` line of mbox |
-| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api` | Native output of `wparc dump`: JSONL per REST API route; the wparc version is in `software` |
+| `urn:maruvan:format:wparc-dump:1.0` | `raw/wparc/*` | `cms.wordpress.api`, `import.wparc` | Native output of `wparc dump`: JSONL per REST API route; the wparc version is in `software` |
 
 A change of the structure of a format or a schema gets a new version in its id; a reader
 that does not know a version should fall back to showing the file as it is.

@@ -130,6 +130,8 @@
     "export_mail": "Почта",
     "export_warc": "Веб-архив",
     "export_telegram_desktop": "Экспорт Telegram Desktop",
+    "export_wparc": "Вывод wparc",
+    "export_ydiskarc": "Вывод ydiskarc",
     "feed": "Лента RSS или Atom",
     "feed_podcast": "Подкаст",
     "file": "Файл",
