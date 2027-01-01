@@ -59,7 +59,7 @@ FR-AGT-07): агент не может уговорить Maruvan их нару�
 `web.site.browser` и `web.page.browser` всё равно сохраняет его; это явное решение пользователя.
 
 Политика действует для веб-стратегий: `web.site.http`, `web.site.browser`, `web.page.browser`
-и `telegram.channel.preview`. Стратегии API и протоколов (вики, FTP, S3, Nextcloud)
+и `telegram.channel.preview`. Стратегии API и протоколов (вики, ленты, FTP, S3, Nextcloud)
 и локальный импорт не используют `robots.txt`; их манифест записывает
 `robots_policy: "n/a"`.
 

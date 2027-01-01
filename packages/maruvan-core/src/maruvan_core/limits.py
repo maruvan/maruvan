@@ -1,8 +1,8 @@
 """The ``limits`` section of a project, for every strategy (FR-JOB-16).
 
 A strategy has its own size options; the ``limits`` section names them once for any
-strategy. ``limits.max_items`` becomes the ``max_pages``, ``max_files`` or ``max_messages``
-of the strategy, ``limits.max_bytes`` its ``max_total_bytes`` or ``max_bytes``, and
+strategy. ``limits.max_items`` becomes the ``max_pages``, ``max_files``, ``max_messages`` or
+``max_entries`` of the strategy, ``limits.max_bytes`` its ``max_total_bytes`` or ``max_bytes``, and
 ``limits.max_duration`` its ``max_duration``. A limit replaces the default of the option;
 when ``strategy.options`` also sets the option, the stricter of the two applies. A limit the
 strategy has no option for is not applied, and validation says so.
@@ -25,7 +25,7 @@ from .project_edit import rewrite
 from .units import parse_duration
 
 LIMIT_OPTIONS: dict[str, tuple[str, ...]] = {
-    "max_items": ("max_pages", "max_files", "max_messages"),
+    "max_items": ("max_pages", "max_files", "max_messages", "max_entries"),
     "max_bytes": ("max_total_bytes", "max_bytes"),
     "max_duration": ("max_duration",),
 }

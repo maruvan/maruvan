@@ -126,6 +126,19 @@ BROWSER_FORMATS = (
     ),
 )
 
+FEED_FORMATS = (
+    ArtifactFormat(
+        "raw/feed/pages.jsonl",
+        format_id("feed-pages"),
+        "One line per page of the feed: its address, its file, what is wrong with it.",
+    ),
+    ArtifactFormat(
+        "raw/feed/media.jsonl",
+        format_id("feed-media"),
+        "One line per file that the feed names: what it says of it and what became of it.",
+    ),
+)
+
 TAKEOUT_FORMATS = (
     ArtifactFormat(
         "raw/takeout/files.jsonl",
@@ -157,6 +170,7 @@ WPARC_FORMATS = (
 
 __all__ = [
     "BROWSER_FORMATS",
+    "FEED_FORMATS",
     "GDRIVE_FORMATS",
     "MAIL_FORMATS",
     "MEDIAWIKI_FORMATS",

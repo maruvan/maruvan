@@ -521,7 +521,7 @@ flowchart LR
 | `web.site.browser` | Сайт на JS | Встроенный браузерный обход на Playwright ([ADR-0005](adr/0005-browser-crawling.md), [ADR-0056](adr/0056-browser-crawl.md)) | Опционально профиль | 0.6 |
 | `web.site.browsertrix` | Сайт | Browsertrix Crawler (Docker), профессиональный режим ([ADR-0005](adr/0005-browser-crawling.md)) | Опционально профиль | 0.7 |
 | `video.ytdlp` | Видео, канал, плейлист | yt-dlp | Опционально cookies | 0.7 |
-| `feed.rss` | RSS/Atom, подкаст | Встроенная | Нет | 0.7 |
+| `feed.rss` | RSS/Atom, подкаст | Встроенная ([ADR-0058](adr/0058-feeds.md)) | Нет | 0.7 |
 | `import.*` | WARC/WACZ, экспорт Telegram Desktop, вывод wparc и ydiskarc | Встроенная | — | 0.7 |
 | `social.x.archive_import` | Аккаунт X | Импорт официального архива | — | 0.10 |
 | `social.x.browser` | Профиль X | Браузерная запись с прокруткой | Профиль браузера | 0.10 |

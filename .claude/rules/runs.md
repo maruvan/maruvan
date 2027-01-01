@@ -36,7 +36,8 @@ Progress (`events.ProgressKeeper`, FR-STR-17): the runner repeats the last progr
 every 2 s while it is quiet (`data.repeat`), not during a `wait` or `waiting`.
 
 Limits (`limits.py`, FR-JOB-16): the runner maps `limits` onto the strategy's own options
-(`max_items` to `max_pages`/`max_files`/`max_messages`, the stricter of an explicit option wins); a
+(`max_items` to `max_pages`/`max_files`/`max_messages`/`max_entries`, the stricter of an explicit
+option wins); a
 capture whose `coverage.stopped_by` is a stop limit makes its job `awaiting_input`.
 
 ## Disk space and files that cannot be written

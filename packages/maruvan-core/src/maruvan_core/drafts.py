@@ -96,6 +96,8 @@ _LABELS: dict[str, tuple[str, str]] = {
     "cloud.yandex_disk": ("Yandex.Disk public resource", "Публичный ресурс Яндекс.Диска"),
     "cloud.gdrive": ("Google Drive resource", "Ресурс Google Drive"),
     "cloud.nextcloud": ("Nextcloud public share", "Публичная ссылка Nextcloud"),
+    "feed": ("RSS or Atom feed", "Лента RSS или Atom"),
+    "feed.podcast": ("Podcast", "Подкаст"),
     "ftp": ("FTP folder", "Папка на FTP-сервере"),
     "storage.s3": ("Public S3 bucket", "Публичный бакет S3"),
     "export.google_takeout": ("Google Takeout export", "Выгрузка Google Takeout"),

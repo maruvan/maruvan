@@ -273,7 +273,8 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 
 - Browsertrix Crawler integration, crawl profiles for CMS.
 - **WordPress** as a hybrid of API data and a web copy (`cms.wordpress.hybrid`).
-- **Video** through yt-dlp; RSS and Atom feeds.
+- [RSS and Atom feeds, podcasts](guides/feeds.md) with their episodes (`feed.rss`) — done.
+- **Video** through yt-dlp.
 - Imports of WARC/WACZ, Telegram Desktop exports, the output of wparc and ydiskarc.
 - Lists of links in the interface.
 - A page with the **disk space** that collections, projects and kinds of data take, a

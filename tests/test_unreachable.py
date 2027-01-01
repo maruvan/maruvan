@@ -28,6 +28,7 @@ from maruvan_core.runner import RunRequest, RunResult, run_project
 # strategy id, path of the target on the server, resource type
 TARGETS = [
     ("file.http", "http", "/files/report.pdf", "file"),
+    ("feed.rss", "http", "/feed.xml", "feed"),
     ("storage.s3.public", "http", "/bucket/", "storage.s3"),
     ("cloud.nextcloud.public", "http", "/s/Token1234567", "cloud.nextcloud"),
     ("wiki.mediawiki.api", "http", "/", "website.mediawiki"),

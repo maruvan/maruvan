@@ -335,7 +335,7 @@ maruvan run example-org
 | `--collection NAME` | Коллекция проекта, заданного по имени, если имя не уникально |
 | `--output DIR` | Записать пакет в эту папку, а не в хранилище; нужен `--no-register` |
 | `--no-register` | Не добавлять проект в хранилище |
-| `--dry-run` | Напечатать план и оценку в JSON; ничего не скачивать. `estimate.seconds` — нижняя граница: запросы (или страницы, или файлы) при `network.per_host_rps`, без времени передачи; `null`, если стратегия не может их сосчитать. `limits` перечисляет ограничения размера, заданные в параметрах (`max_pages`, `max_files`, `max_messages`, `max_bytes`, `max_total_bytes`, `max_duration`, `max_file_bytes`, `max_media_bytes`); снимок, остановленный одним из них, получает статус `partial` и не продолжается |
+| `--dry-run` | Напечатать план и оценку в JSON; ничего не скачивать. `estimate.seconds` — нижняя граница: запросы (или страницы, или файлы) при `network.per_host_rps`, без времени передачи; `null`, если стратегия не может их сосчитать. `limits` перечисляет ограничения размера, заданные в параметрах (`max_pages`, `max_files`, `max_messages`, `max_entries`, `max_bytes`, `max_total_bytes`, `max_duration`, `max_file_bytes`, `max_media_bytes`); снимок, остановленный одним из них, получает статус `partial` и не продолжается |
 | `--yes` | Запустить папку выше порогов подтверждения, не спрашивая (см. ниже) |
 | `--force` | Заменить сохранённую копию проекта, даже если её изменили после последнего запуска |
 | `--fresh` | Начать новый снимок вместо продолжения прерванного |
@@ -419,6 +419,7 @@ maruvan run example-files --incremental
   ([как это работает](../guides/websites.md#только-то-что-изменилось)), стратегии `wiki.*`
   ([как каждая узнаёт, что страница не изменилась](../guides/wikis.md#только-то-что-изменилось)),
   `cms.wordpress.api` ([что она сохраняет снова](../guides/websites.md#сохранить-только-изменения-блога)),
+  `feed.rss` ([когда файл считается прежним](../guides/feeds.md#сохранить-ленту-ещё-раз)),
   а также `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`
   и `cloud.gdrive.public`
   ([как каждая узнаёт, что файл не изменился](../guides/files-and-storage.md#только-то-что-изменилось)).

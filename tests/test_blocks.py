@@ -404,6 +404,7 @@ def test_fr_job_15_a_used_up_api_quota_keeps_the_capture(
         ("wiki.wikijs.graphql", "/"),
         ("wiki.xwiki.api", "/"),
         ("wiki.confluence.api", "/"),
+        ("feed.rss", "/feed.xml"),
         ("storage.s3.public", "/bucket/"),
         ("cloud.nextcloud.public", "/s/Share1234567"),
         ("telegram.channel.preview", "/channel"),

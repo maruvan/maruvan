@@ -74,6 +74,7 @@ a context manager that yields its base URL.
 | `tests/app_site.py` | A site that JavaScript builds, for `web.site.browser`: every address gives the same empty page, and a script asks an API for its content. `AppSite().serve()` |
 | `tests/ftp_server.py` | An FTP server with an in-memory tree that can act like old or difficult servers: no `MLSD`, DOS-style `LIST`, cp1251 names, no `REST`, dropped connections. `serve_ftp(config)` |
 | `tests/s3_server.py` | An S3-compatible bucket: path and virtual-host addressing, `ListObjectsV2` or V1 only, MD5 ETags, refused listing, a 503 once, Glacier objects. `serve_s3(config)` |
+| `tests/feed_fixture.py` | A site with an RSS feed of several pages, made from its entries, and the files that they attach. `FeedSite(pages).serve()` |
 | `tests/yandex_disk_server.py` | A fake public Yandex Disk API and a fake `ydiskarc` |
 | `tests/wordpress_fixture.py` | A local WordPress REST API site and a fake `wparc` |
 | `tests/nextcloud_server.py` | Nextcloud and ownCloud public shares over both WebDAV forms, with passwords, download bans, server checksums and prefixes. `serve_nextcloud(config)` |

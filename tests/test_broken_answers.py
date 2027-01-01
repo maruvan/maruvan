@@ -284,6 +284,7 @@ def files_of(capture: Path) -> dict[str, bytes]:
     ("strategy", "path", "kind", "code"),
     [
         ("file.http", "/report.pdf", "file", ExitCode.ERROR),
+        ("feed.rss", "/feed.xml", "feed", ExitCode.ERROR),
         ("storage.s3.public", "/bucket/", "storage.s3", ExitCode.ERROR),
         ("cloud.nextcloud.public", "/s/Token1234567", "cloud.nextcloud", ExitCode.ERROR),
         ("wiki.mediawiki.api", "/", "website.mediawiki", ExitCode.ERROR),

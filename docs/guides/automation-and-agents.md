@@ -237,7 +237,8 @@ first `maruvan run`.
 - **The network fails:** the run is tried again after one minute and after ten more. Without any connection
   it waits.
 - **Only what changed:** `--incremental` works for [websites](websites.md#only-what-changed),
-  [WordPress](websites.md#save-only-what-changed-on-the-blog), [wikis](wikis.md#only-what-changed) and folders of
+  [WordPress](websites.md#save-only-what-changed-on-the-blog), [wikis](wikis.md#only-what-changed),
+  [feeds](feeds.md#save-the-feed-again) and folders of
   [FTP, S3, Nextcloud, Yandex Disk and Google Drive](files-and-storage.md#only-what-changed). A full
   capture is made after 30 incremental ones (`--full-after`), because it stands on no other one.
 

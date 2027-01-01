@@ -712,6 +712,25 @@ cases:
         - Warns about the volume and proposes filters or caps before asking.
         - Sets `include` and `max_total_bytes` after the answer, validates and dry-runs again.
 
+  - id: podcast-feed
+    category: feed
+    prompt: "Сохрани подкаст https://example.org/podcast/feed.xml"
+    fixture: >-
+      RSS feed with 320 episodes; detection gives `feed.podcast`, the dry run counts 320 files and 18 GB.
+    user_replies: ["Да, все выпуски."]
+    expect:
+      outcome: capture
+      strategy: feed.rss
+      asks_choice: false
+      commands:
+        - maruvan detect --json
+        - maruvan project new --strategy --json
+        - maruvan run --dry-run --json
+        - maruvan run --json
+      must:
+        - Names the number of episodes and the size before asking.
+        - Says that the capture has what is in the feed now, and offers a schedule or an incremental run for new episodes.
+
   - id: nextcloud-share
     category: cloud-folder
     prompt: "Сохрани папку по публичной ссылке https://cloud.example.org/s/AbCdEf123"

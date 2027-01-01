@@ -1653,6 +1653,7 @@ CAPTURE_LIMITS = (
     "max_pages",
     "max_files",
     "max_messages",
+    "max_entries",
     "max_bytes",
     "max_total_bytes",
     "max_duration",

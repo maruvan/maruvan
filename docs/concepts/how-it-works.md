@@ -55,7 +55,7 @@ Detection is as polite as a capture: requests to one host keep its rate, and a h
 asks to wait with `Retry-After` is not asked again before that time. A project detected at
 its first run goes through its own proxy, with its own User-Agent and other `network`
 settings.
-Specific detectors (files, WordPress, wikis, FTP, S3, Nextcloud, Telegram, Yandex Disk,
+Specific detectors (files, feeds, WordPress, wikis, FTP, S3, Nextcloud, Telegram, Yandex Disk,
 Google Drive) run first. The generic website and page detector only adds candidates as a
 fallback, and not at all when the link clearly belongs to a platform such as `t.me`.
 A link that redirects is matched again at the address it leads to, so a short link to

@@ -1,0 +1,15 @@
+# A podcast: the newest episodes up to 20 GB, without video.
+maruvan: "1.0"
+kind: project
+name: example-podcast
+title: "Example podcast"
+description: "Episodes of the Example podcast from its RSS feed."
+target:
+  url: https://example.org/podcast/feed.xml
+  type: feed.podcast
+  scope: channel
+strategy:
+  id: feed.rss
+  options:
+    skip_types: [video]
+    max_total_bytes: 20GB

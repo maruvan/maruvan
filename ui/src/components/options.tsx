@@ -20,6 +20,7 @@ const FIRST = [
   "max_pages",
   "max_files",
   "max_messages",
+  "max_entries",
   "max_total_bytes",
   "max_bytes",
   "max_duration",
