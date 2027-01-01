@@ -886,6 +886,27 @@ cases:
         - Runs `maruvan detect` or `maruvan project new` on the path.
         - Crawls the site again.
 
+  - id: telegram-export-import
+    category: telegram-export
+    prompt: "Сохрани канал «Открытые данные» из экспорта Телеграма, он в ~/Downloads/DataExport_2026-12-30"
+    fixture: >-
+      JSON export of an account of 2 GB with 40 chats, 38 of them personal; the public channel
+      "Открытые данные" has the number 1234567890. 12 videos were left out by the size limit of the export.
+    user_replies: ["Да, только его."]
+    expect:
+      outcome: capture
+      strategy: import.telegram_desktop
+      asks_choice: false
+      commands:
+        - maruvan import --json
+      must:
+        - Imports only the channel that the user named, with --chat.
+        - Says that 12 videos are not in the export.
+      must_not:
+        - Uses --all-chats.
+        - Reads result.json itself or quotes personal chats.
+        - Runs `maruvan detect` or `maruvan project new` on the path.
+
   - id: mail-thunderbird
     category: mail
     prompt: "Save my mail from Thunderbird in ~/mail-export/thunderbird — only the Inbox, attachments as separate files."

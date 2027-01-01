@@ -276,7 +276,8 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 - [RSS and Atom feeds, podcasts](guides/feeds.md) with their episodes (`feed.rss`) — done.
 - **Video** through yt-dlp.
 - [Imports of WARC and WACZ](guides/local-imports.md#web-archives-importwarc) (`import.warc`, `maruvan import`) — done.
-- Imports of Telegram Desktop exports, the output of wparc and ydiskarc.
+- [Imports of Telegram Desktop exports](guides/local-imports.md#telegram-importtelegram_desktop) (`import.telegram_desktop`, `maruvan import`) — done.
+- Imports of the output of wparc and ydiskarc.
 - Lists of links in the interface.
 - A page with the **disk space** that collections, projects and kinds of data take, a
   common **bandwidth limit**, the screenshots of two captures side by side, and a chart of how many items

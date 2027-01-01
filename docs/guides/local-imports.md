@@ -1,12 +1,13 @@
-# Local imports: Google Takeout, mail and web archives
+# Local imports: Google Takeout, mail, web archives and Telegram
 
 [Русская версия](../ru/guides/local-imports.md)
 
-Three strategies read files you already have instead of a link:
+Four strategies read files you already have instead of a link:
 
 - `import.google.takeout` imports a Google account export (Google Takeout).
 - `import.mail` imports mailboxes: mbox, EML, Apple Mail EMLX, Maildir and PST.
 - `import.warc` imports the web archives of other programs: WARC and WACZ files (new in 0.7).
+- `import.telegram_desktop` imports chats that Telegram Desktop exported (new in 0.7).
 
 They send nothing over the network. They copy the data into a capture package with
 checksums, keep proof of what the package was made from and build entities for each file,
@@ -23,7 +24,7 @@ field needs project format 1.1 ([ADR-0020](../adr/0020-local-import-target.md)):
   folder can move to another machine together with the data; `~` is the home folder;
 - `strategy.id` is required: local files are not detected, and `maruvan project new`
   takes only links. Write the project file by hand, or let `maruvan import` write it for a
-  [web archive](#web-archives-importwarc).
+  [web archive](#web-archives-importwarc) or a [Telegram chat](#telegram-importtelegram_desktop).
 
 Check the file before the first run:
 
@@ -240,13 +241,103 @@ has no text for the search unless the list of the WACZ has it.
 
 Options: [reference](../reference/strategies.md#importwarc).
 
+## Telegram: `import.telegram_desktop`
+
+New in 0.7. Telegram Desktop can export one chat ("Export chat history" in the menu of the chat) or a whole account
+(Settings → Advanced → Export Telegram data). For a channel that was closed, or a chat that you left, such a
+folder is often the only copy. Choose the format **Machine-readable JSON** there: an export that has only HTML is not read.
+
+One command makes a project with a capture of an exported chat:
+
+```bash
+maruvan import "~/Downloads/Telegram Desktop/ChatExport_2026-12-30"
+```
+
+Then the chat is like a channel that Maruvan saved itself: open it with `maruvan view` or in the interface, find its
+messages with `maruvan search`, export it, keep it checked.
+
+### The export of an account
+
+Every chat becomes a project of its own. Without a choice the command imports nothing and lists the chats:
+
+```bash
+maruvan import ~/Downloads/DataExport_2026-12-30
+```
+
+Name those you want by number or by exact name, or take all of them, which may be hundreds of projects:
+
+```bash
+maruvan import ~/Downloads/DataExport_2026-12-30 --chat 1234567890 --chat "Open data"
+```
+
+```bash
+maruvan import ~/Downloads/DataExport_2026-12-30 --all-chats
+```
+
+Only the chosen chat goes into a capture. Contacts, sessions with their IP addresses, stories and profile pictures of the
+account are not imported.
+
+### A project file
+
+```yaml
+maruvan: "1.1"
+kind: project
+name: open-data-channel
+title: Open data channel
+description: "My export of the channel, made before it was closed."
+target:
+  path: ~/Downloads/ChatExport_2026-12-30/
+  url: https://t.me/opendata
+strategy:
+  id: import.telegram_desktop
+```
+
+- `target.url` is optional. An export does not have the public name of a channel. With it here the messages get their
+  addresses, and the history of the project compares the export with what
+  [the other Telegram strategies](telegram.md) saved of the channel. The channel itself is listed as changed then,
+  because an export does not have its description.
+- `chat`: the number or the exact name of the chat in the export of an account.
+- `timezone`: see below.
+
+To import a newer export of the same chat, write its path into the project file and run `maruvan run NAME`. The history shows
+what is new and what was edited. It never says that a message was deleted: an export may have only a period, and does not say so.
+
+### What is in the capture, and what is not
+
+An export has less than Telegram itself: no views, no comments of a channel, no sign that several photos are one album.
+
+**Files.** By default Telegram Desktop exports only photos up to 8 MB. In the place of any other file it writes why it
+left it out. The capture is complete all the same, because it has all that the export has; the command says how many files these
+are. To have them, export the chat again with all kinds of files and a higher size limit. A file that a message
+names and the folder does not have makes the capture `partial`.
+
+**Times.** Exports of Telegram Desktop before version 4.0 (June 2022) have only the local time of the computer that made them. They
+are read as times of your computer, and the command says so. If that was another time zone, set `timezone: Europe/Moscow`
+or `timezone: "+03:00"` in the options.
+
+**Damage.** An export that was interrupted, or has damaged places, is read over them. The capture is `partial` then.
+
+```
+data/
+├── raw/telegram_desktop/result.json   the chat, byte for byte as Telegram Desktop wrote it
+├── raw/telegram_desktop/files.jsonl   every file that a message names: where it is, or why it is not there
+├── raw/telegram_desktop/import.json   the source, its size and sha256, the chat, the time zone
+├── files/…                            photos, videos, documents and the rest, by their paths in the export
+└── normalized/entities.jsonl.gz       channel, account, message and media entities
+```
+
+> [!WARNING]
+> A chat is the words of other people, and a shared contact has a phone number, which stays in `result.json`. `maruvan export` warns
+> about a capture of a chat that is not public. Look at it before you give it to somebody.
+
+Options: [reference](../reference/strategies.md#importtelegram_desktop).
+
 ## Limits
 
 - Imports read local files only. Downloading an export from the account itself is not
   built.
-- Other account exports (Facebook, VK, Telegram Desktop and more) are described in the
-  [strategy catalog](../03-strategies.md) (in Russian); the import of Telegram Desktop
-  exports is **Planned (0.7)**, see the [roadmap](../roadmap.md).
+- Other account exports (Facebook, VK and more) are described in the
+  [strategy catalog](../03-strategies.md) (in Russian) and are not built, see the [roadmap](../roadmap.md).
 - An account export holds personal data of other people: correspondents, people in photos.
   Check a package before you share it.
 
@@ -256,4 +347,5 @@ Options: [reference](../reference/strategies.md#importwarc).
 - [The capture package](../concepts/capture-package.md)
 - [ADR-0020: local import target](../adr/0020-local-import-target.md) (in Russian)
 - [ADR-0059: web archives](../adr/0059-web-archive-import.md) (in Russian)
+- [ADR-0060: Telegram Desktop](../adr/0060-telegram-desktop-import.md) (in Russian)
 - [Strategy catalog, sections 1.14 and 1.15](../03-strategies.md) (in Russian)

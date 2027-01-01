@@ -210,7 +210,7 @@ maruvan export example-channel --format html -o example-channel-view.zip
 
 `maruvan export` предупреждает, что снимок может содержать персональные данные других
 людей, если его проект перечисляет учётные данные или если снимок — импорт личного архива
-(`import.mail`, `import.google.takeout`). Предупреждение выводится в stderr перед каждым
+(`import.mail`, `import.google.takeout`, а также `import.telegram_desktop` чата, который не открыт для всех). Предупреждение выводится в stderr перед каждым
 экспортом, попадает в `warnings` результата `--json` и на первую страницу HTML-просмотра.
 Проверьте данные, прежде чем делиться файлом. См.
 [вход в аккаунты](logins-and-certificates.md).

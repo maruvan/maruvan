@@ -34,6 +34,8 @@ EXTENSIONS = {"wacz": ".wacz", "bagit": ".zip", "jsonl": ".jsonl", "csv": ".csv"
 
 PERSONAL_DATA_STRATEGIES = frozenset({"import.mail", "import.google.takeout"})
 """Imports of personal archives: mail and Google accounts hold data of other people."""
+CHAT_IMPORTS = frozenset({"import.telegram_desktop"})
+"""Imports of a chat, which is personal unless everybody can read it in Telegram."""
 
 CSV_COLUMNS = (
     "id",
@@ -444,13 +446,20 @@ def personal_data_reasons(capture: Path) -> list[Literal["credentials", "import"
     reasons: list[Literal["credentials", "import"]] = []
     if credentials_used(capture) or _recorded_logins(capture):
         reasons.append("credentials")
-    if _strategy_of(capture) in PERSONAL_DATA_STRATEGIES:
+    if _strategy_of(capture) in PERSONAL_DATA_STRATEGIES or _private_chat(capture):
         reasons.append("import")
     return reasons
 
 
 def _strategy_of(capture: Path) -> str:
     return str(_manifest(capture).get("strategy", {}).get("id", ""))
+
+
+def _private_chat(capture: Path) -> bool:
+    if _strategy_of(capture) not in CHAT_IMPORTS:
+        return False
+    chat = (_manifest(capture).get("coverage") or {}).get("chat") or {}
+    return not str(chat.get("type") or "").startswith("public_")
 
 
 def _recorded_logins(capture: Path) -> bool:

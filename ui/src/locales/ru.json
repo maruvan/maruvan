@@ -129,6 +129,7 @@
     "export_google_takeout": "Google Takeout",
     "export_mail": "Почта",
     "export_warc": "Веб-архив",
+    "export_telegram_desktop": "Экспорт Telegram Desktop",
     "feed": "Лента RSS или Atom",
     "feed_podcast": "Подкаст",
     "file": "Файл",
@@ -781,6 +782,7 @@
     "giveaway_results": "Розыгрыш завершён",
     "payment_sent": "Платёж",
     "game_score": "Результат в игре",
+    "phone_call": "Звонок",
     "custom_action": "Служебное сообщение"
   },
   "capture": {
@@ -845,7 +847,11 @@
     "cut": "записи, которые обрываются",
     "digest": "записи с неверной контрольной суммой",
     "checksum": "файлы, чья контрольная сумма не та, что в архиве",
-    "format": "файлы в формате, который не читается"
+    "format": "файлы в формате, который не читается",
+    "file_type": "не вошло в экспорт по его настройкам",
+    "file_size": "больше предела экспорта",
+    "unavailable": "Telegram не отдал файл",
+    "missing": "нет в папке экспорта"
   },
   "role": {
     "manifest": "Описание снимка",

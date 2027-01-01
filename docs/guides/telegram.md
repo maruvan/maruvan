@@ -16,6 +16,9 @@ Two strategies save Telegram:
 Both write messages of the same shape, so the [HTML view](export.md) and the
 [interface](interface.md#read-a-channel) show them alike.
 
+An export that Telegram Desktop made needs neither: see
+[import of Telegram Desktop](local-imports.md#telegram-importtelegram_desktop) (new in 0.7).
+
 ## When to choose which
 
 | | `telegram.channel.preview` | `telegram.channel.mtproto` |

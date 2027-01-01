@@ -1449,7 +1449,7 @@ maruvan export example-org --format wacz -o example-org.wacz
 | `--json` | `path`, `format`, `bytes`, `capture`, `warnings` |
 
 Before exporting a capture made with credentials, or an import of a personal archive
-(`import.mail`, `import.google.takeout`), the command warns that it may contain personal
+(`import.mail`, `import.google.takeout`, `import.telegram_desktop` of a chat that is not public), the command warns that it may contain personal
 data of other people. What each format holds: [Export](../guides/export.md).
 
 ## maruvan view
@@ -1479,20 +1479,23 @@ Exit codes: 0 after Ctrl+C, 2 when the target is not found or has no web copy fo
 
 ## maruvan import
 
-Bring captures of another computer into the storage, and the web archives of other programs. New in 0.2
-(FR-IMP-06), web archives since 0.7 (FR-IMP-02).
+Bring captures of another computer into the storage, the web archives of other programs, and chats that
+Telegram Desktop exported. New in 0.2 (FR-IMP-06), web archives (FR-IMP-02) and Telegram (FR-IMP-03) since 0.7.
 
 ```bash
 maruvan import example-org.zip
 maruvan import /media/usb/exports --storage ~/archive
 maruvan import old-site.wacz
+maruvan import ChatExport_2026-12-30
 ```
 
 | Argument or option | Meaning |
 |---|---|
-| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too). Since 0.7 also [web archives](#web-archives): `.warc`, `.warc.gz` and `.wacz` files, or folders with them |
+| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too). Since 0.7 also [web archives](#web-archives): `.warc`, `.warc.gz` and `.wacz` files, or folders with them; and [exports of Telegram Desktop](#telegram-exports): the folder or its `result.json` |
+| `--chat CHAT` | Number or exact name of a chat in the export of a Telegram account. Can be given several times. New in 0.7 |
+| `--all-chats` | Every chat of such an export, each as a project of its own. Not with `--chat`. New in 0.7 |
 | `--storage DIR` | Storage root; made when it does not exist |
-| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems`. A web archive also has the `status` of its capture (`complete` or `partial`) |
+| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems`. A web archive and a Telegram chat also have the `status` of the capture (`complete` or `partial`). When a chat has to be chosen, the failed item has `chats`, each with `id`, `title`, `type` and `bytes` |
 
 A capture goes into the project with the same `id`, whatever that project is called here.
 Without such a project, one is made from the `project.yaml` of the package, the newest one
@@ -1530,6 +1533,20 @@ checksum in it is wrong or it has no records.
 
 An import that was interrupted goes on with `maruvan run NAME`. See
 [Web archives](../guides/local-imports.md#web-archives-importwarc) in the guide.
+
+### Telegram exports
+
+A folder that Telegram Desktop exported in the format JSON becomes a new project with a capture for each chat, made by the
+strategy [`import.telegram_desktop`](strategies.md#importtelegram_desktop). An export of one chat needs no option.
+
+The export of a whole account needs `--chat` or `--all-chats`. Without them nothing is imported: the
+command lists the chats with their numbers and ends with exit code 2. The same code is for a name that no chat or several
+chats have, and for an export that has only HTML.
+
+The project is named after the chat; when two chats of one export have the same title, the number is added to the second name. When the
+storage has a project with this name already, the exit code is 6, as with web archives. Exit code 3 when a file that a message
+names is not in the folder, or a part of `result.json` could not be read. See
+[Telegram](../guides/local-imports.md#telegram-importtelegram_desktop) in the guide.
 
 ## maruvan cite
 

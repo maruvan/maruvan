@@ -1469,7 +1469,7 @@ maruvan export example-org --format wacz -o example-org.wacz
 | `--json` | `path`, `format`, `bytes`, `capture`, `warnings` |
 
 Перед экспортом снимка, сделанного с учётными данными, или импорта личного архива
-(`import.mail`, `import.google.takeout`) команда предупреждает, что в нём могут быть
+(`import.mail`, `import.google.takeout`, `import.telegram_desktop` чата, который не открыт для всех) команда предупреждает, что в нём могут быть
 персональные данные других людей. Что содержит каждый формат: [Экспорт](../guides/export.md).
 
 ## maruvan view
@@ -1499,20 +1499,23 @@ maruvan view example-org
 
 ## maruvan import
 
-Переносит в хранилище снимки с другого компьютера и веб-архивы других программ. Новое в версии 0.2
-(FR-IMP-06), веб-архивы — с версии 0.7 (FR-IMP-02).
+Переносит в хранилище снимки с другого компьютера, веб-архивы других программ и чаты, которые выгрузил
+Telegram Desktop. Новое в версии 0.2 (FR-IMP-06), веб-архивы (FR-IMP-02) и Telegram (FR-IMP-03) — с версии 0.7.
 
 ```bash
 maruvan import example-org.zip
 maruvan import /media/usb/exports --storage ~/archive
 maruvan import old-site.wacz
+maruvan import ChatExport_2026-12-30
 ```
 
 | Аргумент или параметр | Значение |
 |---|---|
-| `PATHS…` | Пакеты Maruvan: ZIP-файлы [`maruvan export --format bagit`](#maruvan-export), папки снимков, скопированные как есть, или папки с ними (в том числе папка проекта с его `captures/`). С версии 0.7 ещё и [веб-архивы](#веб-архивы): файлы `.warc`, `.warc.gz` и `.wacz` или папки с ними |
+| `PATHS…` | Пакеты Maruvan: ZIP-файлы [`maruvan export --format bagit`](#maruvan-export), папки снимков, скопированные как есть, или папки с ними (в том числе папка проекта с его `captures/`). С версии 0.7 ещё и [веб-архивы](#веб-архивы): файлы `.warc`, `.warc.gz` и `.wacz` или папки с ними; и [экспорты Telegram Desktop](#экспорты-telegram): папка или её `result.json` |
+| `--chat CHAT` | Номер или точное название чата в экспорте аккаунта Telegram. Можно указать несколько раз. Новое в 0.7 |
+| `--all-chats` | Все чаты такого экспорта, каждый отдельным проектом. Не вместе с `--chat`. Новое в 0.7 |
 | `--storage DIR` | Корень хранилища; создаётся, если его нет |
-| `--json` | `exit_code`, `storage` и `packages`: у каждого `source`, `state` (`imported`, `present`, `failed`) и `exit_code`; затем `capture_id`, `capture` (его папка), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` и `warnings` либо `message` и `problems`. У веб-архива есть и `status` его снимка (`complete` или `partial`) |
+| `--json` | `exit_code`, `storage` и `packages`: у каждого `source`, `state` (`imported`, `present`, `failed`) и `exit_code`; затем `capture_id`, `capture` (его папка), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` и `warnings` либо `message` и `problems`. У веб-архива и чата Telegram есть и `status` снимка (`complete` или `partial`). Если нужно выбрать чат, у неудавшейся записи есть `chats`: у каждого `id`, `title`, `type` и `bytes` |
 
 Снимок попадает в проект с тем же `id`, как бы этот проект здесь ни назывался. Если такого
 проекта нет, он создаётся по `project.yaml` из пакета, а если пакетов несколько — из самого
@@ -1552,6 +1555,20 @@ maruvan import old-site.wacz
 
 Прерванный импорт продолжает `maruvan run NAME`. См. раздел
 [Веб-архивы](../guides/local-imports.md#веб-архивы-importwarc) в руководстве.
+
+### Экспорты Telegram
+
+Папка, которую Telegram Desktop выгрузил в формате JSON, становится новым проектом со снимком для каждого чата; его делает
+стратегия [`import.telegram_desktop`](strategies.md#importtelegram_desktop). Для экспорта одного чата параметры не нужны.
+
+Для экспорта всего аккаунта нужен `--chat` или `--all-chats`. Без них ничего не импортируется: команда
+показывает чаты с их номерами и заканчивается с кодом выхода 2. Тот же код — для названия, которого нет ни у одного чата
+или которое есть у нескольких, и для экспорта, где есть только HTML.
+
+Проект получает имя чата; если у двух чатов одного экспорта одно название, ко второму имени добавляется номер. Если в хранилище уже
+есть проект с таким именем, код выхода 6, как у веб-архивов. Код выхода 3 — файла, который называет сообщение, нет
+в папке или часть `result.json` не удалось прочитать. См. раздел
+[Telegram](../guides/local-imports.md#telegram-importtelegram_desktop) в руководстве.
 
 ## maruvan cite
 

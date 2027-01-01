@@ -127,6 +127,7 @@
     "export_google_takeout": "Google Takeout",
     "export_mail": "Mail",
     "export_warc": "Web archive",
+    "export_telegram_desktop": "Telegram Desktop export",
     "feed": "RSS or Atom feed",
     "feed_podcast": "Podcast",
     "file": "File",
@@ -719,6 +720,7 @@
     "giveaway_results": "A giveaway ended",
     "payment_sent": "A payment",
     "game_score": "A result in a game",
+    "phone_call": "A call",
     "custom_action": "A service message"
   },
   "capture": {
@@ -781,7 +783,11 @@
     "cut": "records that end too early",
     "digest": "records with a wrong checksum",
     "checksum": "files with another checksum than the archive says",
-    "format": "files in a format that is not read"
+    "format": "files in a format that is not read",
+    "file_type": "left out by the settings of the export",
+    "file_size": "larger than the limit of the export",
+    "unavailable": "Telegram did not give the file",
+    "missing": "not in the folder of the export"
   },
   "role": {
     "manifest": "About the capture",

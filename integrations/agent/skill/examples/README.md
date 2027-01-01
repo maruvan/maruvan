@@ -22,6 +22,7 @@ Project files in [projects/](projects/), all valid for `maruvan project validate
 | `takeout.yaml` | A Google Takeout export next to the project | `import.google.takeout` |
 | `mail.yaml` | A Thunderbird mail folder | `import.mail` |
 | `web-archive.yaml` | A folder of WARC files from another program | `import.warc` |
+| `telegram-export.yaml` | One chat of a Telegram Desktop export | `import.telegram_desktop` |
 
 Option names in these files are valid for this version. For another version, check them
 against `options_schema` in `maruvan describe --json`.

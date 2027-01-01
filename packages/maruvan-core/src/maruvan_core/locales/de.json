@@ -235,9 +235,15 @@
   "Telegram channel every day": "Telegram-Kanal täglich",
   "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Speichert den Kanal einmal am Tag. Jeder Snapshot ist vollständig, deshalb werden auch bearbeitete und gelöschte Nachrichten gefunden.",
   "Web archive (WARC, WACZ)": "Webarchiv (WARC, WACZ)",
+  "Telegram Desktop export": "Telegram-Desktop-Export",
   "WARC and WACZ import": "WARC- und WACZ-Import",
   "Import the web archives of other programs: the records unchanged, a new index, pages and documents for the search, sha256 of the source files": "Importiert Webarchive anderer Programme: Datensätze unverändert, neuer Index, Seiten und Dokumente für die Suche, sha256 der Quelldateien",
   "Archives of wget, grab-site, Heritrix, Browsertrix and ArchiveWeb.page, unchanged": "Archive von wget, grab-site, Heritrix, Browsertrix und ArchiveWeb.page, unverändert",
   "Works without the network, and reads a damaged file to its end": "Arbeitet ohne Netz und liest eine beschädigte Datei bis zum Ende",
-  "Cookies and passwords that another program recorded stay in the archive": "Cookies und Passwörter, die ein anderes Programm aufgezeichnet hat, bleiben im Archiv"
+  "Cookies and passwords that another program recorded stay in the archive": "Cookies und Passwörter, die ein anderes Programm aufgezeichnet hat, bleiben im Archiv",
+  "Telegram Desktop import": "Telegram-Desktop-Import",
+  "Import a chat that Telegram Desktop saved as JSON: messages, files, authors, the original result.json unchanged": "Importiert einen Chat, den Telegram Desktop als JSON gespeichert hat: Nachrichten, Dateien, Autoren, die originale result.json unverändert",
+  "Works without an account and the network, for closed and deleted channels too": "Arbeitet ohne Konto und ohne Netz, auch für geschlossene und gelöschte Kanäle",
+  "The same view and search as for channels saved from Telegram": "Dieselbe Ansicht und Suche wie bei Kanälen, die aus Telegram gesichert wurden",
+  "Only what the export has: no views, no comments, and not every file": "Nur was der Export enthält: keine Aufrufe, keine Kommentare und nicht jede Datei"
 }

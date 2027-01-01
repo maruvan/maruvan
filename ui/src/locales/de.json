@@ -127,6 +127,7 @@
     "export_google_takeout": "Google Takeout",
     "export_mail": "E-Mail",
     "export_warc": "Webarchiv",
+    "export_telegram_desktop": "Telegram-Desktop-Export",
     "feed": "RSS- oder Atom-Feed",
     "feed_podcast": "Podcast",
     "file": "Datei",
@@ -719,6 +720,7 @@
     "giveaway_results": "Eine Verlosung ist beendet",
     "payment_sent": "Eine Zahlung",
     "game_score": "Ein Ergebnis in einem Spiel",
+    "phone_call": "Ein Anruf",
     "custom_action": "Eine Dienstnachricht"
   },
   "capture": {
@@ -781,7 +783,11 @@
     "cut": "Datensätze, die zu früh enden",
     "digest": "Datensätze mit falscher Prüfsumme",
     "checksum": "Dateien mit anderer Prüfsumme als im Archiv angegeben",
-    "format": "Dateien in einem Format, das nicht gelesen wird"
+    "format": "Dateien in einem Format, das nicht gelesen wird",
+    "file_type": "durch die Einstellungen des Exports ausgelassen",
+    "file_size": "größer als die Grenze des Exports",
+    "unavailable": "Telegram hat die Datei nicht geliefert",
+    "missing": "nicht im Ordner des Exports"
   },
   "role": {
     "manifest": "Über den Snapshot",

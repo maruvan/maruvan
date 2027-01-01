@@ -235,9 +235,15 @@
   "Telegram channel every day": "Telegram ալիք ամեն օր",
   "Saves the channel once a day. Each capture is complete, so edited and deleted messages are found too.": "Օրը մեկ անգամ պահում է ալիքը։ Յուրաքանչյուր պատճեն ամբողջական է, ուստի գտնվում են նաև խմբագրված և ջնջված հաղորդագրությունները։",
   "Web archive (WARC, WACZ)": "Վեբ արխիվ (WARC, WACZ)",
+  "Telegram Desktop export": "Telegram Desktop-ի արտահանում",
   "WARC and WACZ import": "WARC-ի և WACZ-ի ներմուծում",
   "Import the web archives of other programs: the records unchanged, a new index, pages and documents for the search, sha256 of the source files": "Ներմուծում է այլ ծրագրերի վեբ արխիվները. գրառումները՝ անփոփոխ, նոր ինդեքս, էջեր և փաստաթղթեր որոնման համար, սկզբնական ֆայլերի sha256",
   "Archives of wget, grab-site, Heritrix, Browsertrix and ArchiveWeb.page, unchanged": "wget-ի, grab-site-ի, Heritrix-ի, Browsertrix-ի և ArchiveWeb.page-ի արխիվները՝ անփոփոխ",
   "Works without the network, and reads a damaged file to its end": "Աշխատում է առանց ցանցի և վնասված ֆայլը կարդում է մինչև վերջ",
-  "Cookies and passwords that another program recorded stay in the archive": "Այլ ծրագրի գրանցած cookie-ներն ու գաղտնաբառերը մնում են արխիվում"
+  "Cookies and passwords that another program recorded stay in the archive": "Այլ ծրագրի գրանցած cookie-ներն ու գաղտնաբառերը մնում են արխիվում",
+  "Telegram Desktop import": "Telegram Desktop-ի ներմուծում",
+  "Import a chat that Telegram Desktop saved as JSON: messages, files, authors, the original result.json unchanged": "Ներմուծում է զրույցը, որը Telegram Desktop-ը պահել է JSON-ով. հաղորդագրություններ, ֆայլեր, հեղինակներ, սկզբնական result.json-ը՝ անփոփոխ",
+  "Works without an account and the network, for closed and deleted channels too": "Աշխատում է առանց հաշվի և առանց ցանցի, նաև փակ և ջնջված ալիքների համար",
+  "The same view and search as for channels saved from Telegram": "Նույն դիտումն ու որոնումը, ինչ Telegram-ից պահված ալիքների համար",
+  "Only what the export has: no views, no comments, and not every file": "Միայն այն, ինչ կա արտահանման մեջ. չկան դիտումներ, մեկնաբանություններ և ֆայլերի մի մասը"
 }

@@ -29,9 +29,10 @@ MAX_TEXT = 1_000_000
 Entity = dict[str, Any]
 
 
-def _entity(
+def telegram_entity(
     capture: CaptureReader, entity_id: str, kind: str, native_id: str, **fields: Any
 ) -> Entity:
+    """An entity of any Telegram strategy."""
     content = json.dumps(fields.get("extra"), sort_keys=True, ensure_ascii=False)
     content += str(fields.get("text") or "") + str(fields.get("title") or "")
     return {
@@ -63,7 +64,7 @@ class PreviewNormalizer:
         channel = capture.json(f"{PREVIEW_RAW}/channel.json")
         preview = channel.get("preview") or {}
         channel_id = capture.ids.of("channel", ref.name)
-        yield _entity(
+        yield telegram_entity(
             capture,
             channel_id,
             "channel",
@@ -91,7 +92,7 @@ class PreviewNormalizer:
             ):
                 if row is None or row["state"] not in ("saved", "truncated"):
                     continue
-                media = _entity(
+                media = telegram_entity(
                     capture,
                     capture.ids.of("media", f"{native}/{n}"),
                     "media",
@@ -122,7 +123,7 @@ class PreviewNormalizer:
         parent: str,
     ) -> Entity:
         reply = message.get("reply_to") or {}
-        return _entity(
+        return telegram_entity(
             capture,
             by_id[int(message["id"])],
             "message",
@@ -218,7 +219,7 @@ class _ChatEntities:
         photo = doc.get("photo")
         if photo:
             native = f"{self.chat.prefix}/photo"
-            avatar = _entity(
+            avatar = telegram_entity(
                 self.capture,
                 self.capture.ids.of("media", native),
                 "media",
@@ -234,7 +235,7 @@ class _ChatEntities:
             )
             attachments.append({"entity_id": avatar["id"], "role": "photo"})
             yield avatar
-        yield _entity(
+        yield telegram_entity(
             self.capture,
             self.channel_id,
             "channel",
@@ -261,7 +262,7 @@ class _ChatEntities:
         key = f"{peer['kind']}/{peer['id']}"
         self.accounts.add(key)
         username = peer.get("username")
-        return _entity(
+        return telegram_entity(
             self.capture,
             self.capture.ids.of("account", key),
             "account",
@@ -300,7 +301,7 @@ class _ChatEntities:
                 if row and row.get("reason"):
                     state["reason"] = row["reason"]
             return [], [], state
-        media = _entity(
+        media = telegram_entity(
             self.capture,
             self.capture.ids.of("media", f"{native}/1"),
             "media",
@@ -363,7 +364,7 @@ class _ChatEntities:
         fields = self.fields(record)
         if media_state:
             fields["extra"]["media"] = media_state
-        yield _entity(
+        yield telegram_entity(
             self.capture,
             entity_id,
             "message",
@@ -389,7 +390,7 @@ class _ChatEntities:
             fields["extra"]["media"] = media_state
         fields["extra"]["post_id"] = post
         thread = self.message_id(post)
-        yield _entity(
+        yield telegram_entity(
             self.capture,
             entity_id,
             "comment",
@@ -414,4 +415,10 @@ def _file(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-__all__ = ["MTPROTO_RAW", "PREVIEW_RAW", "MtprotoNormalizer", "PreviewNormalizer"]
+__all__ = [
+    "MTPROTO_RAW",
+    "PREVIEW_RAW",
+    "MtprotoNormalizer",
+    "PreviewNormalizer",
+    "telegram_entity",
+]

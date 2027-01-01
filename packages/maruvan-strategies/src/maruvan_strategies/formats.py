@@ -147,6 +147,24 @@ WEB_ARCHIVE_FORMATS = (
     ),
 )
 
+TELEGRAM_DESKTOP_FORMATS = (
+    ArtifactFormat(
+        "raw/telegram_desktop/result.json",
+        format_id("telegram-desktop-chat"),
+        "The chat as Telegram Desktop exported it, byte for byte.",
+    ),
+    ArtifactFormat(
+        "raw/telegram_desktop/files.jsonl",
+        format_id("telegram-desktop-files"),
+        "One line per file that a message names: where it is, or why it is not there.",
+    ),
+    ArtifactFormat(
+        "raw/telegram_desktop/import.json",
+        format_id("telegram-desktop-import"),
+        "The file of the export, its checksum, the chat and the time zone of its times.",
+    ),
+)
+
 TAKEOUT_FORMATS = (
     ArtifactFormat(
         "raw/takeout/files.jsonl",

@@ -3,6 +3,7 @@ paths:
   - "packages/maruvan-strategies/src/maruvan_strategies/takeout/*.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/mail/*.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/webarchive/*.py"
+  - "packages/maruvan-strategies/src/maruvan_strategies/telegram_desktop/*.py"
   - "tests/takeout_fixture.py"
   - "tests/mail_fixture.py"
   - "tests/test_import_takeout.py"
@@ -10,6 +11,9 @@ paths:
   - "tests/warc_fixture.py"
   - "tests/test_import_warc.py"
   - "tests/test_import_warc_cli.py"
+  - "tests/telegram_desktop_fixture.py"
+  - "tests/test_import_telegram_desktop.py"
+  - "tests/test_import_telegram_desktop_cli.py"
 ---
 
 # Imports of exports and mail
@@ -40,3 +44,24 @@ paths:
 
 A body with `Transfer-Encoding: chunked` is put together by `body_of` of `warcread.py`, which `recorded.py` uses
 too: records of Maruvan never have that header.
+
+## Exports of Telegram Desktop
+
+`import.telegram_desktop` in `telegram_desktop/` (ADR-0060). One capture has one chat, and nothing else of an account goes
+into the package, its logs or its messages: contacts, sessions and IP addresses stay out.
+
+- `export.py` reads `result.json` as a stream, because it may have gigabytes. `chats_in` finds the chats by the literal
+  `"messages": [` and the head before it, so it does not parse what is not a chat. `Messages` gives one message at a time with
+  its offset, goes on after a damaged place and names it. Never `json.load` the file.
+- `messages.py` maps one message. The format has no version: fields were added and renamed since 2018, so
+  each reader takes the old and the new form. In the place of a file that was not exported is an English sentence, which
+  `unsaved_kind` knows. A new sentence of Telegram Desktop goes there.
+- `entities.py` is both the last step of the import and the normalizer. The entities are those of `telegram.channel.mtproto`, with
+  the same `native_id` when `target.url` gives the username, so the history compares both. `gone` is never told: an export
+  may have only a period.
+- `importer.py` copies the files of the messages. A path in the file is foreign: it passes `safe_member_path`, and a link out of the
+  folder is not followed. `ChooseChat` has the list of chats for the CLI.
+- `draft.py` writes the projects of `maruvan import`, with `portable_path` of `maruvan_core/drafts.py`.
+
+Exports before Telegram Desktop 4.0 (June 2022) have only local times without a zone. `Clock` turns them into UTC with the option `timezone`, or
+with the zone of this computer.
