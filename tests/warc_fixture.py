@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import io
 import json
+import lzma
 import zipfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -152,6 +153,13 @@ def write_whole(path: Path, fill: Callable[[Warc], Warc] = site) -> bytes:
     """A WARC file that somebody gave to ``gzip``. Returns its unpacked content."""
     data = fill(Warc(compressed=False)).data
     path.write_bytes(gzip.compress(data, mtime=0))
+    return data
+
+
+def write_xz(path: Path, fill: Callable[[Warc], Warc] = site) -> bytes:
+    """A WARC file that somebody gave to ``xz``. Returns its unpacked content."""
+    data = fill(Warc(compressed=False)).data
+    path.write_bytes(lzma.compress(data))
     return data
 
 

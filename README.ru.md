@@ -107,6 +107,7 @@ MediaWiki, DokuWiki, Confluence, XWiki или Wiki.js, публичный Telegr
 | Публичный файл или папка Яндекс.Диска | `cloud.yandex_disk.public` | Файлы в их структуре папок, с инструментом ydiskarc; размер, MD5 и SHA-256 сверяются с API |
 | Google Drive по ссылке | `cloud.gdrive.public` | Папки, файлы и документы Google, выгруженные в DOCX, XLSX, PPTX и PDF; с API-ключом — полные списки и проверенные контрольные суммы |
 | Веб-архивы других программ: WARC, WACZ | `import.warc` | Записи без изменений, индекс, страницы и документы для поиска; `maruvan import site.wacz` (с 0.7) |
+| Зеркало сайта от HTTrack или wget | `import.mirror` | Файлы с контрольными суммами и исходными адресами, страницы и документы для поиска; `maruvan import ~/mirrors/example.org` (с 0.7) |
 | Экспорт Telegram Desktop (JSON) | `import.telegram_desktop` | Сообщения, файлы и авторы чата, исходный `result.json`; `maruvan import ChatExport_2026-12-30` (с 0.7) |
 | Вывод wparc или ydiskarc | `import.wparc`, `import.ydiskarc` | То, что эти инструменты сохранили без Maruvan: записи, медиа и файлы, со сверкой контрольных сумм Яндекс Диска; `maruvan import blog.example.org` (с 0.7) |
 | Выгрузка Google Takeout | `import.google.takeout` | Файлы по сервисам с контрольными суммами, метаданные Google Фото |

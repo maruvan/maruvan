@@ -246,10 +246,12 @@ from maruvan_core.verify import VerifyReport, capture_targets
 from maruvan_core.viewer import Viewer
 from maruvan_core.warc import mask_urls_in_text
 from maruvan_strategies import browser as browsers
+from maruvan_strategies.mirror.draft import mirror_project
+from maruvan_strategies.mirror.sources import Mirror, httrack_in, is_httrack, mirror_at
 from maruvan_strategies.telegram import client as telegram
 from maruvan_strategies.telegram_desktop.draft import chat_projects
-from maruvan_strategies.telegram_desktop.export import find_export
 from maruvan_strategies.telegram_desktop.importer import ChooseChat
+from maruvan_strategies.telegram_desktop.sources import has_export
 from maruvan_strategies.tool_output.draft import output_project
 from maruvan_strategies.tool_output.sources import ToolOutput, output_at, outputs_in
 from maruvan_strategies.webarchive.draft import archive_project
@@ -3991,6 +3993,15 @@ def project_import(
         raise typer.Exit(int(ExitCode.CONFLICT))
 
 
+def _wget_mirror(path: Path) -> Mirror | None:
+    """A mirror that only the names of its folders tell. WARC files beside them are of the same
+    run of wget and have more; those of the site are files like others."""
+    found = mirror_at(path)
+    if found is None or any("/" not in source.name for source in find_sources(path)):
+        return None
+    return found
+
+
 @app.command("import")
 def import_command(
     paths: Annotated[
@@ -3998,7 +4009,8 @@ def import_command(
         typer.Argument(
             help="Packages: ZIP files of `maruvan export --format bagit`, capture folders, or "
             "folders with them. Web archives: WARC and WACZ files, or folders with them. "
-            "Telegram: folders that Telegram Desktop exported as JSON. Folders that wparc and "
+            "Telegram: folders that Telegram Desktop exported as JSON, or ZIP files with them. "
+            "Mirrors of websites that HTTrack or wget saved as folders. Folders that wparc and "
             "ydiskarc wrote, or folders with them."
         ),
     ],
@@ -4017,17 +4029,21 @@ def import_command(
     storage: StorageOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Bring capture packages of another computer, web archives of other programs, chats
-    exported by Telegram Desktop and the output of wparc and ydiskarc into the storage
-    (FR-IMP-02, FR-IMP-03, FR-IMP-04, FR-IMP-06).
+    """Bring capture packages of another computer, web archives and mirrors of other programs,
+    chats exported by Telegram Desktop and the output of wparc and ydiskarc into the storage
+    (FR-IMP-02, FR-IMP-03, FR-IMP-04, FR-IMP-06, FR-IMP-07, FR-IMP-09).
 
     A WARC or WACZ file, or a folder with them, becomes a new project with a capture, made by
     the strategy import.warc. Exit code 6 when a project has the name already: run it again
     with `maruvan run NAME`.
 
-    The folder of a Telegram Desktop export (format JSON) becomes a project with a capture for
-    each chat. The export of a whole account needs --chat or --all-chats; without them nothing
-    is imported, and the command lists the chats with exit code 2.
+    The folder of a Telegram Desktop export (format JSON), or a ZIP file with it, becomes a
+    project with a capture for each chat. The export of a whole account needs --chat or
+    --all-chats; without them nothing is imported, and the command lists the chats with exit
+    code 2.
+
+    The folder that HTTrack or wget wrote becomes a project with a capture of its files, and a
+    folder that has several mirrors of HTTrack a project for each.
 
     The folder that wparc or ydiskarc wrote becomes a project with a capture, and a folder that
     has several of them a project for each. Exit code 5 when a file of Yandex Disk does not
@@ -4070,22 +4086,30 @@ def import_command(
     archives: list[Path] = []
     exports: list[Path] = []
     outputs: list[ToolOutput] = []
+    mirrors: list[Mirror] = []
     for path in paths:
         try:
             output = output_at(path)  # first: it may have a WARC file, or a ZIP of any kind
             if output is not None:
                 outputs.append(output)
                 continue
+            if is_httrack(path):  # a site may have any of the files below
+                mirrors.append(Mirror("httrack", path))
+                continue
             if path.is_file() and find_sources(path):
                 archives.append(path)
                 continue
-            if find_export(path) is not None:
+            if has_export(path):
                 exports.append(path)
                 continue
             sources += find_packages(path)
         except MaruvanError as exc:
-            if several := outputs_in(path):
+            several, beside = outputs_in(path), httrack_in(path)
+            if several or beside:
                 outputs += several
+                mirrors += beside
+            elif (mirror := _wget_mirror(path)) is not None:
+                mirrors.append(mirror)
             elif path.is_dir() and find_sources(path):
                 archives.append(path)
             else:
@@ -4093,7 +4117,7 @@ def import_command(
     if (chat or all_chats) and not exports:
         for path in paths:
             failed(path, UsageError(f"{path} is no export of Telegram Desktop with chats"))
-        sources, archives, outputs = [], [], []
+        sources, archives, outputs, mirrors = [], [], [], []
     imported: list[tuple[Path, list[str]]] = []
     for source in newest_first(sources):
         try:
@@ -4147,6 +4171,12 @@ def import_command(
             items.append(_import_as_project(root, output.folder, text, strategies, json_output))
         except MaruvanError as exc:
             failed(output.folder, exc)
+    for one in mirrors:
+        try:
+            text = mirror_project(one, names)
+            items.append(_import_as_project(root, one.folder, text, strategies, json_output))
+        except MaruvanError as exc:
+            failed(one.folder, exc)
     code = combine(item["exit_code"] for item in items)
     if json_output:
         _print_json({"exit_code": code, "storage": str(root.root), "packages": items})

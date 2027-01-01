@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import unicodedata
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -150,6 +152,33 @@ def write_export(folder: Path, document: Document, files: dict[str, bytes] | Non
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     return folder
+
+
+class _Named(zipfile.ZipInfo):
+    """A file whose name is written as Windows and macOS do: nothing says its encoding."""
+
+    encoding = "cp866"
+
+    def _encodeFilenameFlags(self) -> tuple[bytes, int]:
+        name = self.filename
+        if self.encoding == "utf-8":
+            name = unicodedata.normalize("NFD", name)
+        return name.encode(self.encoding), self.flag_bits & ~0x800
+
+
+def pack(folder: Path, target: Path, prefix: str = "", encoding: str | None = None) -> Path:
+    """A ZIP file with the files of an export below ``prefix``. Without an ``encoding`` the names
+    are written as the standard says."""
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                name = prefix + path.relative_to(folder).as_posix()
+                info = _Named(name) if encoding else zipfile.ZipInfo(name)
+                if isinstance(info, _Named) and encoding:
+                    info.encoding = encoding
+                info.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(info, path.read_bytes())
+    return target
 
 
 def channel_export(folder: Path) -> Path:

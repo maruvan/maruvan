@@ -1,13 +1,14 @@
-# Локальный импорт: Google Takeout, почта, веб-архивы, Telegram, wparc и ydiskarc
+# Локальный импорт: Google Takeout, почта, веб-архивы, зеркала, Telegram, wparc и ydiskarc
 
 Это перевод английской страницы
-[Local imports: Google Takeout, mail, web archives, Telegram, wparc and ydiskarc](../../guides/local-imports.md), она — источник. Ссылки на другие страницы документации ведут на их переводы.
+[Local imports: Google Takeout, mail, web archives, mirrors, Telegram, wparc and ydiskarc](../../guides/local-imports.md), она — источник. Ссылки на другие страницы документации ведут на их переводы.
 
-Шесть стратегий читают не ссылку, а файлы, которые у вас уже есть:
+Семь стратегий читают не ссылку, а файлы, которые у вас уже есть:
 
 - `import.google.takeout` импортирует выгрузку аккаунта Google (Google Takeout).
 - `import.mail` импортирует почтовые ящики: mbox, EML, EMLX из Apple Mail, Maildir и PST.
 - `import.warc` импортирует веб-архивы других программ: файлы WARC и WACZ (новое в 0.7).
+- `import.mirror` импортирует сайты, которые HTTrack или wget сохранили как файлы (новое в 0.7).
 - `import.telegram_desktop` импортирует чаты, которые выгрузил Telegram Desktop (новое в 0.7).
 - `import.wparc` и `import.ydiskarc` импортируют то, что инструменты wparc и ydiskarc сохранили без Maruvan (новое в 0.7).
 
@@ -26,7 +27,8 @@
   перенести на другой компьютер вместе с данными; `~` — домашняя папка;
 - `strategy.id` обязателен: локальные файлы не распознаются, а `maruvan project new`
   принимает только ссылки. Напишите файл проекта вручную, а для
-  [веб-архива](#веб-архивы-importwarc), [чата Telegram](#telegram-importtelegram_desktop) и
+  [веб-архива](#веб-архивы-importwarc), [зеркала сайта](#зеркала-httrack-и-wget-importmirror),
+  [чата Telegram](#telegram-importtelegram_desktop) и
   [вывода wparc и ydiskarc](#вывод-wparc-и-ydiskarc-importwparc-importydiskarc) его напишет `maruvan import`.
 
 Проверьте файл перед первым запуском:
@@ -182,7 +184,7 @@ data/
 maruvan import old-site.wacz
 ```
 
-Она принимает файлы `.warc`, `.warc.gz` и `.wacz`. Папка с ними на любой глубине становится одним снимком, потому
+Она принимает файлы `.warc`, `.warc.gz`, `.warc.xz` и `.wacz`. Папка с ними на любой глубине становится одним снимком, потому
 что программы вроде grab-site делят один обход на много файлов:
 
 ```bash
@@ -213,6 +215,7 @@ strategy:
 - **Записи не меняются.** Файл копируется как есть. Только файл, который не сжат или сжат целиком, сжимается
   заново, каждая запись отдельно: иначе просмотрщик не смог бы открыть из него страницу. Распакованное
   содержимое остаётся тем же до байта. SHA-256 исходного файла записан в `raw/warc/files.jsonl`.
+  Файл `.warc.xz` сжимается так всегда, поэтому его копия в снимке больше.
 - **Индекс строится по записям**, а не берётся из WACZ. Контрольные суммы из архива
   сверяются. Если сумма не сошлась, файл остаётся, а запуск заканчивается с кодом выхода 5.
 - **Повреждённый файл читается до конца**, через повреждённые места. Снимок тогда `partial`, а места
@@ -246,6 +249,76 @@ ARC — командой `warcio recompress`. Страница, сохранён
 
 Параметры: [справка](../reference/strategies.md#importwarc).
 
+## Зеркала HTTrack и wget: `import.mirror`
+
+Новое в 0.7. HTTrack и `wget --mirror` сохраняют сайт как папку с файлами, которую браузер открывает с диска. Если сайта больше
+нет, такая папка часто единственная копия. Одна команда делает проект с её снимком:
+
+```bash
+maruvan import ~/mirrors/example.org
+```
+
+Нужна папка всего зеркала, а не одна из папок внутри: для HTTrack та, где лежат `hts-cache/` и `hts-log.txt`, для wget та,
+где лежат папки с именами сайтов. Если в папке несколько зеркал HTTrack, у каждого будет свой проект. Зеркало в архиве
+сначала распакуйте.
+
+У зеркала wget нет своих признаков. Команда считает папку таким зеркалом, если все папки в ней названы как сайты и в них есть
+страницы или если она сама названа как сайт и в ней есть страницы. Если рядом лежат файлы WARC (`wget --warc-file`), она [импортирует их](#веб-архивы-importwarc): в них есть и
+ответы сервера.
+
+### Файл проекта
+
+Напишите его вручную для папки, которую команда не узнаёт, например для части зеркала:
+
+```yaml
+maruvan: "1.1"
+kind: project
+name: example-2012
+title: Example.org in 2012
+description: "The site as I saved it with wget in 2012."
+target:
+  path: ~/mirrors/old-site/
+  url: https://example.org/
+strategy:
+  id: import.mirror
+```
+
+`target.url` нужен, только если ни HTTrack, ни имена папок не говорят, какой это сайт. Его `https` действует для файлов этого
+сайта: в именах файлов его нет.
+
+### Адреса файлов
+
+В `raw/mirror/files.jsonl` у каждого файла есть адрес, а в `address_from` сказано, откуда он взят:
+
+| `address_from` | Откуда адрес | Насколько он точен |
+|---|---|---|
+| `cache` | `hts-cache/` от HTTrack, где перечислен каждый запрошенный адрес | Сам адрес |
+| `page` | комментарий, который HTTrack пишет в страницу | Сам адрес, часто без `https` |
+| `path` | папка и имя файла | Догадка: `about.html` мог быть `/about` |
+
+### Что есть в снимке
+
+```
+data/
+├── files/…                       the files, in the folders of the mirror
+├── raw/mirror/files.jsonl        every file: its path in the mirror, address, type, size and sha256
+├── raw/mirror/mirror.json        the folder, the version of HTTrack, what was left out
+├── raw/mirror/new.zip            the cache of HTTrack: the pages as the site sent them
+└── normalized/entities.jsonl.gz  page and file entities
+```
+
+- **Страницы и документы** находит `maruvan search`, как у сайта, который обошёл Maruvan. Страницы, которые написал сам HTTrack, ответы
+  с ошибкой и файлы `.orig` от wget остаются только файлами.
+- **Это не веб-архив.** `maruvan view` показывает список страниц с их текстом и файлами, а не воспроизводит сайт. HTTrack
+  изменил ссылки в страницах, чтобы они вели на файлы. Имя, которое годится не для каждой системы, например
+  `index.html?p=2`, в снимке изменено, и ссылки на него там не открываются. Для чтения сохраните само зеркало.
+- **Не копируются** `cookies.txt`, журналы с командной строкой, где может быть пароль, и остальной кэш.
+  Их имена записаны в `mirror.json`.
+- **О пробелах сказано.** Команда говорит, какие адреса HTTrack не смог сохранить, каких файлов в папке уже нет и не остановили ли
+  HTTrack раньше конца. Снимок всё равно полный: в нём есть всё, что есть в папке.
+
+Параметров нет, см. [справочник](../reference/strategies.md#importmirror).
+
 ## Telegram: `import.telegram_desktop`
 
 Новое в 0.7. Telegram Desktop умеет выгрузить один чат («Экспорт истории чата» в меню чата) или весь аккаунт
@@ -257,6 +330,8 @@ ARC — командой `warcio recompress`. Страница, сохранён
 ```bash
 maruvan import "~/Downloads/Telegram Desktop/ChatExport_2026-12-30"
 ```
+
+ZIP с этой папкой тоже подходит, распаковывать его не нужно: `maruvan import ChatExport_2026-12-30.zip`.
 
 Дальше чат ничем не отличается от канала, который сохранил сам Maruvan: его можно открыть через `maruvan view` или
 в интерфейсе, искать сообщения через `maruvan search`, выгружать, проверять.
@@ -443,4 +518,5 @@ data/
 - [ADR-0059: веб-архивы](../../adr/0059-web-archive-import.md)
 - [ADR-0060: Telegram Desktop](../../adr/0060-telegram-desktop-import.md)
 - [ADR-0061: вывод wparc и ydiskarc](../../adr/0061-tool-output-import.md)
+- [ADR-0065: зеркала HTTrack и wget](../../adr/0065-mirror-import.md)
 - [Каталог стратегий, разделы 1.14 и 1.15](../../03-strategies.md)

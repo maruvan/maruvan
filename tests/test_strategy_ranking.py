@@ -105,6 +105,7 @@ CANDIDATES = {
     "web archive": candidate("export.warc"),
     "telegram export": candidate("export.telegram_desktop"),
     "wparc output": candidate("export.wparc"),
+    "website mirror": candidate("export.mirror"),
     "ydiskarc output": candidate("export.ydiskarc"),
     "telegram": candidate(
         "telegram.channel",

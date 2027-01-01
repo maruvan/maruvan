@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import io
 from pathlib import Path
+from typing import IO
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
@@ -13,7 +14,7 @@ from maruvan_core.drafts import portable_path, shorten, slugify
 from maruvan_core.warc import mask_url
 
 from ..filetypes import HTML_TYPES
-from .records import Damage, Hashing, Unpacked, is_gzip, per_record, scan
+from .records import Damage, Hashing, Unpacked, Unxz, is_gzip, is_xz, per_record, scan
 from .sources import DamagedArchive, Source, Wacz, kind_of, sources_at
 
 LOOKED_AT = 8 * 1024 * 1024
@@ -84,7 +85,11 @@ def _first_page(source: Source) -> str:
     if source.kind != "warc":
         return ""
     with source.path.open("rb") as file:
-        content = io.BufferedReader(Unpacked(file)) if is_gzip(source.path) else file
+        content: IO[bytes] = file
+        if is_gzip(source.path):
+            content = io.BufferedReader(Unpacked(file))
+        elif is_xz(source.path):
+            content = io.BufferedReader(Unxz(file))
         head = io.BytesIO(content.read(LOOKED_AT))
     for record in scan(io.BytesIO(b"".join(per_record(Hashing(head))))):
         if isinstance(record, Damage):
@@ -97,7 +102,7 @@ def _first_page(source: Source) -> str:
 def _stem(path: Path) -> str:
     name = path.name
     if path.is_file() and kind_of(path) is not None:
-        for ending in (".open", ".gz", ".warc", ".wacz"):
+        for ending in (".open", ".gz", ".xz", ".warc", ".wacz"):
             if name.lower().endswith(ending):
                 name = name[: -len(ending)]
     return " ".join(name.split())

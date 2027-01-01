@@ -12,8 +12,9 @@ from ruamel.yaml.comments import CommentedMap
 
 from maruvan_core.drafts import portable_path, shorten, slugify
 
-from .export import KINDS, Chat, chats_of, export_at
+from .export import KINDS, Chat, chats_of
 from .importer import choose
+from .sources import export_at
 
 WHAT = {"channel": "Telegram channel", "supergroup": "Telegram group", "group": "Telegram group"}
 
@@ -22,7 +23,8 @@ def chat_projects(path: Path, wanted: Sequence[str] = (), *, every: bool = False
     """The texts of the project files that import the chats of the export at ``path``, one for
     each: the only one, those that are ``wanted``, or ``every`` one."""
     path = path.expanduser().resolve()
-    chats = chats_of(export_at(path))
+    with export_at(path) as export:
+        chats = chats_of(export.file)
     if every:
         chosen = chats
     else:

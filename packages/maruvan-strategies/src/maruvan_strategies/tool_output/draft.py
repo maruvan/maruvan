@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import io
-from pathlib import Path
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
@@ -37,7 +36,7 @@ def output_project(output: ToolOutput, taken: set[str]) -> str:
         title = str(document.get("name") or folder.name)
         name = slugify(title) or slugify(folder.name) or "yandex-disk"
         what = "Yandex Disk file" if document.get("type") == "file" else "Yandex Disk folder"
-    name = _free(name, folder, taken)
+    name = free_name(name, taken)
     doc = CommentedMap()
     doc["maruvan"] = "1.1"
     doc["kind"] = "project"
@@ -59,7 +58,7 @@ def output_project(output: ToolOutput, taken: set[str]) -> str:
     return buffer.getvalue()
 
 
-def _free(name: str, folder: Path, taken: set[str]) -> str:
+def free_name(name: str, taken: set[str]) -> str:
     """A name that no other project of this import has: two outputs may be of one site."""
     found, number = name, 1
     while found in taken:
@@ -69,4 +68,4 @@ def _free(name: str, folder: Path, taken: set[str]) -> str:
     return found
 
 
-__all__ = ["output_project"]
+__all__ = ["free_name", "output_project"]

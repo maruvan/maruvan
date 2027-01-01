@@ -127,6 +127,7 @@
     "export_google_takeout": "Google Takeout",
     "export_mail": "E-Mail",
     "export_warc": "Webarchiv",
+    "export_mirror": "Website-Spiegel (HTTrack, wget)",
     "export_telegram_desktop": "Telegram-Desktop-Export",
     "export_wparc": "Ausgabe von wparc",
     "export_ydiskarc": "Ausgabe von ydiskarc",

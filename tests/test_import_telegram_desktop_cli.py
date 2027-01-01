@@ -18,6 +18,7 @@ from telegram_desktop_fixture import (
     channel_export,
     chat,
     message,
+    pack,
     write_export,
 )
 from warc_fixture import write_warc
@@ -62,6 +63,23 @@ def test_fr_imp_03_one_command_imports_a_chat(tmp_path: Path) -> None:
     code, document = cli(storage, "import", export / "result.json")
     assert code == 6
     assert "`maruvan run otkrytye-dannye`" in document["packages"][0]["message"]
+
+
+def test_fr_imp_09_one_command_imports_a_zip(tmp_path: Path) -> None:
+    export, storage = channel_export(tmp_path / "ChatExport_2026"), tmp_path / "storage"
+    archive = pack(export, tmp_path / "data_channel.zip", "ChatExport_2026/")
+    code, document = cli(storage, "import", archive)
+    assert code == 0, document
+    project = project_file(storage, "otkrytye-dannye")
+    assert project["target"]["path"] == str(archive.resolve())
+    assert project["description"].endswith("Telegram Desktop export data_channel.zip.")
+    code, document = cli(storage, "verify", "otkrytye-dannye")
+    assert code == 0, document
+    data = pack(write_export(tmp_path / "Data", account(), ACCOUNT_FILES), tmp_path / "data.zip")
+    code, document = cli(storage, "import", data)
+    assert code == 2 and [one["id"] for one in document["packages"][0]["chats"]] == [100, 5, 42]
+    code, document = cli(storage, "import", data, "--chat", "42")
+    assert code == 0, document
 
 
 def test_fr_imp_03_an_account_needs_a_choice(tmp_path: Path) -> None:

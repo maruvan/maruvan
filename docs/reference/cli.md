@@ -1479,25 +1479,26 @@ Exit codes: 0 after Ctrl+C, 2 when the target is not found or has no web copy fo
 
 ## maruvan import
 
-Bring captures of another computer into the storage, the web archives of other programs, chats that
+Bring captures of another computer into the storage, the web archives of other programs, mirrors of websites, chats that
 Telegram Desktop exported, and the output of wparc and ydiskarc. New in 0.2 (FR-IMP-06); web archives (FR-IMP-02), Telegram
-(FR-IMP-03) and the output of tools (FR-IMP-04) since 0.7.
+(FR-IMP-03), the output of tools (FR-IMP-04) and mirrors (FR-IMP-07) since 0.7.
 
 ```bash
 maruvan import example-org.zip
 maruvan import /media/usb/exports --storage ~/archive
 maruvan import old-site.wacz
 maruvan import ChatExport_2026-12-30
+maruvan import ~/mirrors/example.org
 maruvan import ~/archive/blog.example.org
 ```
 
 | Argument or option | Meaning |
 |---|---|
-| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too). Since 0.7 also [web archives](#web-archives): `.warc`, `.warc.gz` and `.wacz` files, or folders with them; [exports of Telegram Desktop](#telegram-exports): the folder or its `result.json`; and the [output of wparc and ydiskarc](#output-of-wparc-and-ydiskarc): its folder, or a folder with several |
+| `PATHS…` | Packages of Maruvan: ZIP files of [`maruvan export --format bagit`](#maruvan-export), capture folders copied as they are, or folders with them (a project folder with its `captures/` too). Since 0.7 also [web archives](#web-archives): `.warc`, `.warc.gz`, `.warc.xz` and `.wacz` files, or folders with them; [mirrors of websites](#mirrors-of-websites): the folder that HTTrack or wget wrote, or a folder with several of HTTrack; [exports of Telegram Desktop](#telegram-exports): the folder, its `result.json` or a ZIP file with the folder; and the [output of wparc and ydiskarc](#output-of-wparc-and-ydiskarc): its folder, or a folder with several |
 | `--chat CHAT` | Number or exact name of a chat in the export of a Telegram account. Can be given several times. New in 0.7 |
 | `--all-chats` | Every chat of such an export, each as a project of its own. Not with `--chat`. New in 0.7 |
 | `--storage DIR` | Storage root; made when it does not exist |
-| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems`. A web archive, a Telegram chat and the output of a tool also have the `status` of the capture (`complete` or `partial`). When a chat has to be chosen, the failed item has `chats`, each with `id`, `title`, `type` and `bytes` |
+| `--json` | `exit_code`, `storage` and `packages`: each with `source`, `state` (`imported`, `present`, `failed`) and `exit_code`; then `capture_id`, `capture` (its folder), `project` (`id`, `name`, `collection`, `new`), `files`, `bytes` and `warnings`, or `message` and `problems`. A web archive, a mirror, a Telegram chat and the output of a tool also have the `status` of the capture (`complete` or `partial`). When a chat has to be chosen, the failed item has `chats`, each with `id`, `title`, `type` and `bytes` |
 
 A capture goes into the project with the same `id`, whatever that project is called here.
 Without such a project, one is made from the `project.yaml` of the package, the newest one
@@ -1536,9 +1537,20 @@ checksum in it is wrong or it has no records.
 An import that was interrupted goes on with `maruvan run NAME`. See
 [Web archives](../guides/local-imports.md#web-archives-importwarc) in the guide.
 
+### Mirrors of websites
+
+A folder that HTTrack or wget wrote becomes a new project with a capture of its files, made by the strategy
+[`import.mirror`](strategies.md#importmirror). A mirror of HTTrack is known by its `hts-cache/` or `hts-log.txt`; a folder that has several
+of them gives a project for each. A mirror of wget is known only by names: all folders in it are named as sites and there are pages in them, or
+it is named so itself. WARC files beside these folders come first.
+
+The project is named after the site. What HTTrack could not save is in the `warnings` and does not change the exit code. Exit code 6 when
+the storage has a project with this name already. See
+[the guide](../guides/local-imports.md#mirrors-of-httrack-and-wget-importmirror).
+
 ### Telegram exports
 
-A folder that Telegram Desktop exported in the format JSON becomes a new project with a capture for each chat, made by the
+A folder that Telegram Desktop exported in the format JSON, or a ZIP file with it, becomes a new project with a capture for each chat, made by the
 strategy [`import.telegram_desktop`](strategies.md#importtelegram_desktop). An export of one chat needs no option.
 
 The export of a whole account needs `--chat` or `--all-chats`. Without them nothing is imported: the

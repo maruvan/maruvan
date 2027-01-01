@@ -1,12 +1,13 @@
-# Local imports: Google Takeout, mail, web archives, Telegram, wparc and ydiskarc
+# Local imports: Google Takeout, mail, web archives, mirrors, Telegram, wparc and ydiskarc
 
 [Русская версия](../ru/guides/local-imports.md)
 
-Six strategies read files you already have instead of a link:
+Seven strategies read files you already have instead of a link:
 
 - `import.google.takeout` imports a Google account export (Google Takeout).
 - `import.mail` imports mailboxes: mbox, EML, Apple Mail EMLX, Maildir and PST.
 - `import.warc` imports the web archives of other programs: WARC and WACZ files (new in 0.7).
+- `import.mirror` imports websites that HTTrack or wget saved as files (new in 0.7).
 - `import.telegram_desktop` imports chats that Telegram Desktop exported (new in 0.7).
 - `import.wparc` and `import.ydiskarc` import what the tools wparc and ydiskarc saved without Maruvan (new in 0.7).
 
@@ -25,7 +26,8 @@ field needs project format 1.1 ([ADR-0020](../adr/0020-local-import-target.md)):
   folder can move to another machine together with the data; `~` is the home folder;
 - `strategy.id` is required: local files are not detected, and `maruvan project new`
   takes only links. Write the project file by hand, or let `maruvan import` write it for a
-  [web archive](#web-archives-importwarc), a [Telegram chat](#telegram-importtelegram_desktop) or the
+  [web archive](#web-archives-importwarc), a [mirror of a website](#mirrors-of-httrack-and-wget-importmirror),
+  a [Telegram chat](#telegram-importtelegram_desktop) or the
   [output of wparc and ydiskarc](#output-of-wparc-and-ydiskarc-importwparc-importydiskarc).
 
 Check the file before the first run:
@@ -179,7 +181,7 @@ makes a project with a capture of such a file:
 maruvan import old-site.wacz
 ```
 
-It takes `.warc`, `.warc.gz` and `.wacz` files. A folder with them, at any depth, becomes one capture, because
+It takes `.warc`, `.warc.gz`, `.warc.xz` and `.wacz` files. A folder with them, at any depth, becomes one capture, because
 programs such as grab-site split one crawl into many files:
 
 ```bash
@@ -210,6 +212,7 @@ What happens with the files:
 - **The records are not changed.** A file is copied as it is. Only a file that is not compressed, or is compressed as a
   whole, is compressed again, each record on its own: a viewer could not open a page from it otherwise. Its unpacked
   content stays the same to the byte. `raw/warc/files.jsonl` has the SHA-256 of the file you gave.
+  A `.warc.xz` file is always packed again in this way, so its copy in the capture is larger.
 - **The index is made from the records**, and not taken from the WACZ. The checksums in the archive are
   compared. When one is wrong, the file is kept, and the run ends with exit code 5.
 - **A damaged file is read to its end**, over the damaged places. The capture is `partial` then, and
@@ -243,6 +246,76 @@ has no text for the search unless the list of the WACZ has it.
 
 Options: [reference](../reference/strategies.md#importwarc).
 
+## Mirrors of HTTrack and wget: `import.mirror`
+
+New in 0.7. HTTrack and `wget --mirror` save a website as a folder with files that a browser opens from the disk. For a site that is
+gone, such a folder is often the only copy. One command makes a project with a capture of it:
+
+```bash
+maruvan import ~/mirrors/example.org
+```
+
+The folder is the whole mirror, and not one of the folders in it: for HTTrack the one that has `hts-cache/` and `hts-log.txt`, for wget the one
+where the folders with the names of the sites are. A folder that has several mirrors of HTTrack gives a project for each. A mirror in
+an archive has to be unpacked first.
+
+A mirror of wget has no sign of its own. The command takes a folder for one when all folders in it are named as sites and there are
+pages in them, or when it is itself named as a site and has pages. When there are WARC files beside them (`wget --warc-file`), it [imports these](#web-archives-importwarc) instead, because they have the
+answers of the server too.
+
+### A project file
+
+Write it by hand for a folder that the command does not know, such as a part of a mirror:
+
+```yaml
+maruvan: "1.1"
+kind: project
+name: example-2012
+title: Example.org in 2012
+description: "The site as I saved it with wget in 2012."
+target:
+  path: ~/mirrors/old-site/
+  url: https://example.org/
+strategy:
+  id: import.mirror
+```
+
+`target.url` is needed only when neither HTTrack nor the names of the folders say which site it is. Its `https` counts for the
+files of this site: the names of files do not have it.
+
+### The addresses of the files
+
+`raw/mirror/files.jsonl` has the address of each file and, in `address_from`, what it comes from:
+
+| `address_from` | Where the address is from | How sure it is |
+|---|---|---|
+| `cache` | `hts-cache/` of HTTrack, which lists every address that it asked for | The address itself |
+| `page` | the comment that HTTrack writes into a page | The address itself, often without `https` |
+| `path` | the folder and the name of the file | A guess: `about.html` may have been `/about` |
+
+### What is in the capture
+
+```
+data/
+├── files/…                       the files, in the folders of the mirror
+├── raw/mirror/files.jsonl        every file: its path in the mirror, address, type, size and sha256
+├── raw/mirror/mirror.json        the folder, the version of HTTrack, what was left out
+├── raw/mirror/new.zip            the cache of HTTrack: the pages as the site sent them
+└── normalized/entities.jsonl.gz  page and file entities
+```
+
+- **Pages and documents** are found by `maruvan search`, as those of a crawled site. Pages that HTTrack wrote itself, answers with an
+  error and the `.orig` files of wget are kept as files only.
+- **It is no web archive.** `maruvan view` shows a list of pages with their text and their files, and no replay of the site. HTTrack
+  changed the links in the pages, so that they lead to files. A name that is not safe on every system, such as
+  `index.html?p=2`, is changed in the capture, and links to it do not open there. Keep the mirror itself for reading.
+- **Not copied:** `cookies.txt`, the logs with the command line, which may have a password, and the rest of the cache.
+  `mirror.json` has their names.
+- **Gaps are told.** The command says which addresses HTTrack could not save, which files are gone from the folder, and whether
+  HTTrack was stopped before the end. The capture is complete all the same, because it has all that the folder has.
+
+Options: none, see the [reference](../reference/strategies.md#importmirror).
+
 ## Telegram: `import.telegram_desktop`
 
 New in 0.7. Telegram Desktop can export one chat ("Export chat history" in the menu of the chat) or a whole account
@@ -254,6 +327,8 @@ One command makes a project with a capture of an exported chat:
 ```bash
 maruvan import "~/Downloads/Telegram Desktop/ChatExport_2026-12-30"
 ```
+
+A ZIP file with the folder is taken as well, without unpacking it first: `maruvan import ChatExport_2026-12-30.zip`.
 
 Then the chat is like a channel that Maruvan saved itself: open it with `maruvan view` or in the interface, find its
 messages with `maruvan search`, export it, keep it checked.
@@ -443,4 +518,5 @@ Options: none, see the reference of [`import.wparc`](../reference/strategies.md#
 - [ADR-0059: web archives](../adr/0059-web-archive-import.md) (in Russian)
 - [ADR-0060: Telegram Desktop](../adr/0060-telegram-desktop-import.md) (in Russian)
 - [ADR-0061: output of wparc and ydiskarc](../adr/0061-tool-output-import.md) (in Russian)
+- [ADR-0065: mirrors of HTTrack and wget](../adr/0065-mirror-import.md) (in Russian)
 - [Strategy catalog, sections 1.14 and 1.15](../03-strategies.md) (in Russian)

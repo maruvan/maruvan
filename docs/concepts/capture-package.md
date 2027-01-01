@@ -92,6 +92,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `raw/yt-dlp/` | `videos.jsonl` and `lists.jsonl`: one line per video and per list; `videos/` and `lists/`: what yt-dlp says of them, without cookies and short-lived addresses (since 0.7) | `video.ytdlp` |
 | `raw/browser/` | `pages.jsonl`: what the browser showed, page by page: title, language and text of the screen | `web.page.browser`, `web.site.browser` |
 | `raw/warc/` | `files.jsonl`: where each WARC file came from, and its checksum there; the other files of a WACZ (since 0.7) | `import.warc` |
+| `raw/mirror/` | `files.jsonl`: each file of the mirror with its address; `mirror.json`: the folder and what made it; `new.zip`: the cache of HTTrack (since 0.7) | `import.mirror` |
 | `raw/telegram_desktop/` | `result.json`: the chat as Telegram Desktop exported it; `files.jsonl`: the files that its messages name; `import.json`: the source and its checksum (since 0.7) | `import.telegram_desktop` |
 | `raw/takeout/` | `files.jsonl`: the archive and the original path of every imported file | `import.google.takeout` |
 | `raw/mail/` | `folders.jsonl` and `messages.jsonl`: where each folder and message was in the source | `import.mail` |
@@ -268,7 +269,7 @@ Formats of raw files:
 | `urn:maruvan:format:telegram-mtproto-accounts:1.0` | `raw/telegram/accounts.jsonl` | `telegram.channel.mtproto` | One line per user, bot or chat that wrote messages |
 | `urn:maruvan:format:telegram-desktop-chat:1.0` | `raw/telegram_desktop/result.json` | `import.telegram_desktop` | The chat as Telegram Desktop exported it, byte for byte |
 | `urn:maruvan:format:telegram-desktop-files:1.0` | `raw/telegram_desktop/files.jsonl` | `import.telegram_desktop` | One line per file that a message names: where it is, or why it is not there |
-| `urn:maruvan:format:telegram-desktop-import:1.0` | `raw/telegram_desktop/import.json` | `import.telegram_desktop` | The file of the export, its checksum, the chat and the time zone of its times |
+| `urn:maruvan:format:telegram-desktop-import:1.0` | `raw/telegram_desktop/import.json` | `import.telegram_desktop` | The file of the export, its checksum (and that of the ZIP file it was in, `archive`), the chat and the time zone of its times |
 | `urn:maruvan:format:wiki-site:1.0` | `wiki/site.json` | `wiki.*` | The wiki: name, version, language, limits |
 | `urn:maruvan:format:wiki-pages:1.0` | `wiki/pages.jsonl` | `wiki.*` | One line per page: its fields of the wiki and status |
 | `urn:maruvan:format:wiki-revisions:1.0` | `wiki/revisions.jsonl.gz` | `wiki.*` | One line per saved revision with its source |
@@ -285,6 +286,9 @@ Formats of raw files:
 | `urn:maruvan:format:yt-dlp-lists:1.0` | `raw/yt-dlp/lists.jsonl` | `video.ytdlp` | One line per channel or playlist: its videos in their order |
 | `urn:maruvan:format:yt-dlp-info:1.0` | `raw/yt-dlp/*.info.json` | `video.ytdlp` | What yt-dlp says of a video or a list, without cookies and short-lived addresses |
 | `urn:maruvan:format:warc-files:1.0` | `raw/warc/files.jsonl` | `import.warc` | One line per WARC file: the file it came from (`source`, `member` in a WACZ), its size and checksum there, and how many records of each type it has |
+| `urn:maruvan:format:mirror-files:1.0` | `raw/mirror/files.jsonl` | `import.mirror` | One line per file of the mirror: its path there (`source`), its address and what the address comes from |
+| `urn:maruvan:format:mirror-import:1.0` | `raw/mirror/mirror.json` | `import.mirror` | The folder of the mirror, what made it, and what was left out |
+| `urn:maruvan:format:httrack-cache:1.0` | `raw/mirror/new.zip` | `import.mirror` | `hts-cache/new.zip` of HTTrack: the pages as the site sent them, with their headers |
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | One line per file: its archive (`part`), its path in the export and its copy in the package |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | One line per mail folder: its path in the mail, its title and its folder in the package |
 | `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | One line per message: where it was in the source, its EML file, the flags of Maildir and the `From` line of mbox |

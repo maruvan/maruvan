@@ -1,11 +1,11 @@
 """Strategy ``import.warc``: the web archives of other programs (FR-IMP-02, ADR-0059).
 
 The source is ``target.path``: a WARC or WACZ file, or a folder with them. The WARC files go to
-``web/archive/`` as they are. One that is not compressed by record is compressed again, with the
-same content. The index is made from the records, the pages come from the lists of the WACZ
-files or are found among the records, and the package opens, exports and is searched like a
-crawled site. What else a WACZ has goes to ``raw/warc/``. Nothing is sent over the network.
-State lives in ``.tmp/warc.sqlite``: an interrupted import goes on with the next file.
+``web/archive/`` as they are. One that is not compressed by record, such as a ``.warc.xz``, is
+compressed again, with the same content. The index is made from the records, the pages come from
+the lists of the WACZ files or are found among the records, and the package opens, exports and is
+searched like a crawled site. What else a WACZ has goes to ``raw/warc/``. Nothing is sent over the
+network. State lives in ``.tmp/warc.sqlite``: an interrupted import goes on with the next file.
 """
 
 from __future__ import annotations
@@ -41,7 +41,17 @@ from maruvan_core.web import WebIndex
 from ..file_http import safe_filename
 from ..formats import WEB_ARCHIVE_FORMATS, extra_schema
 from .entities import WebArchiveEntities
-from .records import CHUNK, Hashing, NotByRecord, Unpacked, is_gzip, per_record, scan
+from .records import (
+    CHUNK,
+    Hashing,
+    NotByRecord,
+    Unpacked,
+    Unxz,
+    is_gzip,
+    is_xz,
+    per_record,
+    scan,
+)
 from .sources import DamagedArchive, Source, Wacz, sources_at
 from .state import ImportState, saved_entities
 
@@ -50,6 +60,8 @@ FILES = "raw/warc/files.jsonl"
 SPACE_MARGIN = 1_000_000_000
 """Free space kept on the disk besides the archive itself (FR-JOB-09)."""
 PROGRESS_BYTES = 256 * 1024 * 1024
+XZ_GROWTH = 2
+"""How much larger the records of an XZ file are at most, when each is compressed on its own."""
 DAMAGED_LOG = "logs/damaged.tsv"
 DAMAGED_LOG_HEADER = ("source", "file", "offset", "reason")
 
@@ -189,7 +201,9 @@ def _space(source: Source) -> int:
                 return sum(info.file_size for info in wacz.members.values())
         except DamagedArchive:
             return 0  # nothing is read of it
-    return source.path.stat().st_size if source.kind == "warc" else 0
+    if source.kind == "unread":
+        return 0
+    return source.path.stat().st_size * (XZ_GROWTH if is_xz(source.path) else 1)
 
 
 class WarcImport:
@@ -334,12 +348,15 @@ class WarcImport:
             **({"member": member} if member else {}),
             "file": f"data/{relpath}",
         }
-        with opened() as stream:
-            hashed = Hashing(stream)
-            self.package.save_file(relpath, self._counted(hashed.chunks(), source.name))
-        line |= {"bytes": hashed.size, "sha256": hashed.sha256}
-        path = self.package.path(relpath)
-        if not is_gzip(path):
+        packed = not member and is_xz(source.path)
+        if packed:
+            line |= self._unpack_xz(source, relpath, f"{folder}/{safe_filename(file_name)}")
+        else:
+            with opened() as stream:
+                hashed = Hashing(stream)
+                self.package.save_file(relpath, self._counted(hashed.chunks(), source.name))
+            line |= {"bytes": hashed.size, "sha256": hashed.sha256}
+        if not packed and not is_gzip(self.package.path(relpath)):
             line |= self._pack(opened, relpath, whole=False)
         other = expected is not None and expected != hashed.sha256
         try:
@@ -375,6 +392,29 @@ class WarcImport:
                 f"{damage[0].offset}"
             )
         self.package.register(f"web/archive/{name}", "warc", "application/warc")
+
+    def _unpack_xz(self, source: Source, relpath: str, kept: str) -> dict[str, Any]:
+        """The content of an XZ file with every record compressed on its own (FR-IMP-08). A
+        damaged file stays in the package too, at ``kept``."""
+        with source.path.open("rb") as stream:
+            hashed = Hashing(stream)
+            inner = Unxz(hashed)  # type: ignore[arg-type]
+            content = Hashing(inner)  # type: ignore[arg-type]
+            self.package.save_file(relpath, self._counted(per_record(content), source.name))
+            hashed.to_end()
+        if inner.problem:
+            self.ctx.events.warning(f"{source.name} is not unpacked to its end: {inner.problem}")
+            with self.state.batch():
+                self.state.add_damage(source.name, "", None, "damaged")
+            self.package.save_file(kept, source.path)
+            self.package.register(kept, "raw")
+        return {
+            "bytes": hashed.size,
+            "sha256": hashed.sha256,
+            "repacked": True,
+            "content_bytes": content.size,
+            "content_sha256": content.sha256,
+        }
 
     def _pack(self, opened: Opener, relpath: str, *, whole: bool) -> dict[str, Any]:
         """Compress every record of a WARC file on its own."""
@@ -512,7 +552,7 @@ def _warc_name(name: str) -> str:
     """The name of a WARC file in the package: every one is compressed there."""
     name = safe_filename(name)
     lower = name.lower()
-    for ending in (".open", ".gz", ".warc"):
+    for ending in (".open", ".gz", ".xz", ".warc"):
         if lower.endswith(ending):
             name, lower = name[: -len(ending)], lower[: -len(ending)]
     return safe_filename(f"{name or 'archive'}.warc.gz")

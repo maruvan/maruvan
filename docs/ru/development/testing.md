@@ -83,9 +83,10 @@ uv run pytest -k resume
 | `tests/nextcloud_server.py` | Публичные общие папки Nextcloud и ownCloud в обеих формах WebDAV, с паролями, запретами скачивания, контрольными суммами сервера и префиксами. `serve_nextcloud(config)` |
 | `tests/wiki_servers.py` | Поддельные MediaWiki, DokuWiki, Confluence, XWiki и Wiki.js, которые отвечают как их API. `serve_app(app)` |
 | `tests/telegram_fixture.py` | Разметка веб-превью Telegram (`t.me/s/`) с тестовым каналом; её отдаёт `http_server.py` |
-| `tests/telegram_desktop_fixture.py` | Экспорты Telegram Desktop: один чат, весь аккаунт и старые виды `result.json` |
+| `tests/telegram_desktop_fixture.py` | Экспорты Telegram Desktop: один чат, весь аккаунт, старые виды `result.json` и папка в ZIP |
 | `tests/tool_output_fixture.py` | Папки, какими их пишут wparc и ydiskarc, для импорта их вывода |
-| `tests/warc_fixture.py` | Веб-архивы, какими их пишут другие программы: файлы WARC, сжатые по записям, целиком или никак, и файлы WACZ |
+| `tests/warc_fixture.py` | Веб-архивы, какими их пишут другие программы: файлы WARC, сжатые по записям, целиком, через xz или никак, и файлы WACZ |
+| `tests/mirror_fixture.py` | Зеркала сайтов, какими их пишут HTTrack и wget, с кэшем HTTrack |
 | `tests/takeout_fixture.py` | Небольшие выгрузки Google Takeout: ZIP, многотомный ZIP, TGZ и распакованные папки |
 | `tests/mail_fixture.py` | Небольшие почтовые ящики: mbox, Maildir, профиль Thunderbird, EML, EMLX и поддельный PST с поддельным `readpst`, который ставится первым на `PATH` |
 

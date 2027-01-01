@@ -282,12 +282,10 @@
 - [WordPress как данные с веб-копией](guides/websites.md#данные-и-веб-копия-cmswordpresshybrid) в одном снимке (`cms.wordpress.hybrid`) — готово.
 - [Ленты RSS и Atom, подкасты](guides/feeds.md) с выпусками (`feed.rss`) — готово.
 - [Видео, каналы и плейлисты](guides/video.md) через yt-dlp (`video.ytdlp`) — готово.
-- [Импорт WARC и WACZ](guides/local-imports.md#веб-архивы-importwarc) (`import.warc`, `maruvan import`) — готово.
-- [Импорт выгрузок Telegram Desktop](guides/local-imports.md#telegram-importtelegram_desktop) (`import.telegram_desktop`, `maruvan import`) — готово.
+- [Импорт WARC и WACZ](guides/local-imports.md#веб-архивы-importwarc), в том числе файлов WARC, сжатых xz (`import.warc`, `maruvan import`) — готово.
+- [Импорт зеркал сайтов](guides/local-imports.md#зеркала-httrack-и-wget-importmirror), которые сделали HTTrack и wget (`import.mirror`, `maruvan import`) — готово.
+- [Импорт выгрузок Telegram Desktop](guides/local-imports.md#telegram-importtelegram_desktop), папкой или одним ZIP (`import.telegram_desktop`, `maruvan import`) — готово.
 - [Импорт вывода wparc и ydiskarc](guides/local-imports.md#вывод-wparc-и-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — готово.
-- Импорт **файлов WARC, сжатых xz** (`.warc.xz`).
-- Импорт **зеркал сайтов**, которые сделали HTTrack и wget.
-- Импорт **выгрузок Telegram Desktop одним ZIP**, без ручной распаковки.
 - Списки ссылок в интерфейсе.
 - Страница о **месте на диске**, которое занимают коллекции, проекты и виды данных,
   общее **ограничение скорости загрузки**, скриншоты двух снимков рядом и график числа элементов в

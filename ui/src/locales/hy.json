@@ -127,6 +127,7 @@
     "export_google_takeout": "Google Takeout",
     "export_mail": "Փոստ",
     "export_warc": "Վեբ արխիվ",
+    "export_mirror": "Կայքի հայելի (HTTrack, wget)",
     "export_telegram_desktop": "Telegram Desktop-ի արտահանում",
     "export_wparc": "wparc-ի ելքը",
     "export_ydiskarc": "ydiskarc-ի ելքը",

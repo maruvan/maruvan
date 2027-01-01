@@ -47,8 +47,8 @@ project file, the options that matter and what ends up in the package.
 - [Files, FTP, S3 and cloud drives](guides/files-and-storage.md) — `file.http`, `storage.ftp`,
   `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`,
   `cloud.gdrive.public`
-- [Local imports: Google Takeout, mail, web archives, Telegram, wparc and ydiskarc](guides/local-imports.md) —
-  `import.google.takeout`, `import.mail`, and new in 0.7 `import.warc`, `import.telegram_desktop`, `import.wparc` and `import.ydiskarc`
+- [Local imports: Google Takeout, mail, web archives, mirrors, Telegram, wparc and ydiskarc](guides/local-imports.md) —
+  `import.google.takeout`, `import.mail`, and new in 0.7 `import.warc`, `import.mirror`, `import.telegram_desktop`, `import.wparc` and `import.ydiskarc`
 - [Logins and client certificates](guides/logins-and-certificates.md) — browser profiles,
   TLS client certificates, WordPress application passwords, API keys
 - [Interrupted and large captures](guides/large-captures.md) — resume, limits, the crawl
