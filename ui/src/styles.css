@@ -511,9 +511,37 @@ form.link {
 form.link > * {
   margin: 0;
 }
-form.link label {
+form.link {
+  align-items: start;
+}
+form.link label,
+form.link > .muted {
   grid-column: 1 / -1;
+}
+form.link label {
   font-weight: 600;
+}
+form.link textarea {
+  resize: vertical;
+}
+.scroll {
+  overflow-x: auto;
+}
+.links {
+  min-width: 52rem;
+}
+.links thead td {
+  width: 2rem;
+}
+.links th:nth-child(2),
+.links th:nth-child(4) {
+  width: 30%;
+}
+.links th:nth-child(3) {
+  width: 14%;
+}
+.notes > li + li {
+  margin-top: 0.35rem;
 }
 .options {
   display: grid;

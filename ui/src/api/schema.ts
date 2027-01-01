@@ -1,5 +1,53 @@
 // Made by scripts/gen_api_types.py from the API of maruvan serve. Do not edit.
 
+export interface AgainRequest {
+  detection_ids: string[];
+  /** As for one link. */
+  tls_verify?: boolean;
+}
+
+export interface Batch {
+  batch_id: string;
+  state: "running" | "done";
+  started_at: string;
+  links: BatchLink[];
+}
+
+export interface BatchChoice {
+  candidate_id: string;
+  strategy_id: string;
+  /** Those that the policy needs. */
+  options: Record<string, unknown>;
+}
+
+export interface BatchChoices {
+  recommended: BatchChoice | null;
+  warc_only: BatchChoice | null;
+}
+
+export interface BatchLink {
+  detection_id: string;
+  url: string;
+  line: number;
+  state: "running" | "done" | "failed" | "cancelled";
+  error: Failure | null;
+  /** The document of the detection without what only its own page shows. */
+  result: DetectionResult | null;
+  /** None until it is done. */
+  choices: BatchChoices | null;
+  /** Made from this link here. */
+  project: KnownProject | null;
+  /** Projects that the storage has for the same address, by candidate_id. */
+  known: Record<string, KnownProject>;
+}
+
+export interface BatchRequest {
+  /** Links, one in a line. Empty lines and comments (#) are left out, and a link that is there twice is taken once. */
+  text: string;
+  /** As for one link. */
+  tls_verify?: boolean;
+}
+
 export interface CancelRequest {
   /** Move what was saved to the trash instead of keeping it to go on later. */
   discard?: boolean;
@@ -700,6 +748,11 @@ export interface KeptCapture {
   objects: number;
 }
 
+export interface KnownProject {
+  project_id: string;
+  title: string;
+}
+
 export interface LatestCapture {
   capture_id: string;
   status: string;
@@ -1107,6 +1160,8 @@ export interface ProjectRequest {
   language?: "en" | "ru" | "hy" | "fr" | "de" | null;
   /** Save it now. */
   run?: boolean;
+  /** A name that is taken gets a number (-2, -3) and is not refused. */
+  free_name?: boolean;
 }
 
 export interface ProjectText {
@@ -1531,6 +1586,10 @@ export const OPERATIONS = {
   detect: ["POST", "/detect"],
   get_detection: ["GET", "/detect/{detection_id}"],
   cancel_detection: ["DELETE", "/detect/{detection_id}"],
+  detect_batch: ["POST", "/batches"],
+  get_batch: ["GET", "/batches/{batch_id}"],
+  cancel_batch: ["DELETE", "/batches/{batch_id}"],
+  detect_again: ["POST", "/batches/{batch_id}/again"],
   strategies: ["GET", "/strategies"],
   templates: ["GET", "/templates"],
   collections: ["GET", "/collections"],
@@ -1608,6 +1667,14 @@ export interface Operations {
   get_detection: { path: { detection_id: string }; query: { language?: "en" | "ru" | "hy" | "fr" | "de" | null }; body: undefined; answer: Detection; };
   /** Stop a detection (FR-UI-02). */
   cancel_detection: { path: { detection_id: string }; query: undefined; body: undefined; answer: Detection; };
+  /** Start to recognize a list of links (FR-UI-01). The event ``detect.batch`` tells when more of them are done, and when all are. */
+  detect_batch: { path: undefined; query: undefined; body: BatchRequest; answer: Batch; };
+  /** A list of links: what each is, how the policies would save it, and the project that was made from it or that has the same address. */
+  get_batch: { path: { batch_id: string }; query: { language?: "en" | "ru" | "hy" | "fr" | "de" | null }; body: undefined; answer: Batch; };
+  /** Stop to recognize a list of links. Those that are done stay. */
+  cancel_batch: { path: { batch_id: string }; query: undefined; body: undefined; answer: Batch; };
+  /** Recognize some links of a list once more. */
+  detect_again: { path: { batch_id: string }; query: undefined; body: AgainRequest; answer: Batch; };
   /** The installed strategies with the JSON Schemas of their options. */
   strategies: { path: undefined; query: undefined; body: undefined; answer: Strategies; };
   /** The templates for a new project (FR-PRJ-11). One with an error is left out: `maruvan templates list` says what is wrong with it. */

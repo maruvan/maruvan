@@ -111,6 +111,10 @@
       "title": "Zu viel auf einmal",
       "action": "Warten Sie ein wenig und versuchen Sie es noch einmal."
     },
+    "too_many_links": {
+      "title": "Zu viele Links",
+      "action": "Teilen Sie die Liste und fügen Sie sie in Teilen ein. Wie viele Links eine Liste haben kann, steht in den Details."
+    },
     "offline": {
       "title": "Maruvan antwortet nicht",
       "action": "Prüfen Sie, ob maruvan serve im Terminal noch läuft."
@@ -222,6 +226,7 @@
     "lead": "Fügen Sie einen Link zu einer Website, einer Seite, einem Kanal, einem Ordner oder einer Datei ein. Maruvan findet heraus, was es ist, und schlägt vor, wie es sich speichern lässt.",
     "link": "Link",
     "placeholder": "https://…",
+    "several": "Um mehrere Links zu speichern, fügen Sie sie mit einem Link pro Zeile ein.",
     "submit": "Erkennen",
     "running": "Der Link wird untersucht",
     "elapsed": "{{elapsed}} von höchstens etwa {{limit}}",
@@ -321,6 +326,38 @@
     "rename": "{{name}} nennen",
     "not_queued": "Das Projekt wurde angelegt, aber das Speichern hat nicht begonnen.",
     "open": "Projekt öffnen"
+  },
+  "batch": {
+    "title": "Links",
+    "other": "Andere Links",
+    "recognized": "{{done}} von {{total}} erkannt",
+    "recognizing": "Die Links werden erkannt",
+    "for_all": "Für alle Links",
+    "recommended": "Auf die empfohlene Weise",
+    "warc_only": "Nur als Webseiten und Dateien (WARC)",
+    "policy_note": "Unten können Sie für jeden Link eine andere Weise wählen.",
+    "all": "Alle Links auswählen",
+    "save_link": "Speichern: {{name}}",
+    "what": "Was es ist",
+    "mind": "Hinweise",
+    "how_link": "Wie speichern: {{name}}",
+    "no_way": "So nicht möglich",
+    "settings": "Einstellungen",
+    "settings_link": "Einstellungen: {{name}}",
+    "waiting": "Wird erkannt …",
+    "what_to_do": "Was zu tun ist",
+    "project": "Projekt:",
+    "known": "Schon gespeichert:",
+    "no_check": "Wird ohne Prüfung des Zertifikats der Website gespeichert.",
+    "needs_login": "Die empfohlene Weise „{{name}}“ braucht eine Anmeldung. Sie wird im Terminal eingerichtet.",
+    "needs_tool": "Die empfohlene Weise „{{name}}“ braucht das Programm {{tool}}.",
+    "needs_away": "Die empfohlene Weise „{{name}}“ ist zurzeit nicht verfügbar.",
+    "unknown": "Größe unbekannt bei {{number}}",
+    "save": "Ausgewählte speichern: {{number}}",
+    "saving": "Angelegte Projekte: {{done}} von {{total}}",
+    "stop": "Anhalten",
+    "again": "Noch einmal erkennen: {{number}}",
+    "back": "Zurück zur Liste"
   },
   "option": {
     "max_pages": "Seiten höchstens",
@@ -932,6 +969,7 @@
     "placeholder": "Ein Link oder Wörter",
     "actions": "Was zu tun ist",
     "add": "{{link}} hinzufügen",
+    "add_all": "Links erkennen: {{number}}",
     "find": "„{{words}}“ suchen",
     "project": "Projekt"
   },

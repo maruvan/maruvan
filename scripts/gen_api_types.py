@@ -24,7 +24,10 @@ OUTPUT = ROOT / "ui" / "src" / "api" / "schema.ts"
 HEADER = """\
 // Made by scripts/gen_api_types.py from the API of maruvan serve. Do not edit.
 """
-OVERRIDES = {("Detection", "result"): "DetectionResult | null"}
+OVERRIDES = {
+    ("Detection", "result"): "DetectionResult | null",
+    ("BatchLink", "result"): "DetectionResult | null",
+}
 """Fields that the server describes as any object, with the type of their own schema."""
 PLAIN = {"string": "string", "integer": "number", "number": "number", "boolean": "boolean"}
 

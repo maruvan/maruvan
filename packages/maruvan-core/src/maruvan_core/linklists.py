@@ -63,6 +63,11 @@ def read_links(path: Path, fmt: str | None = None) -> list[Link]:
     return _unique(links)
 
 
+def links_of_lines(text: str) -> list[Link]:
+    """The links of a text with one in a line, such as the field of the interface (FR-UI-01)."""
+    return _unique(_txt_links(text))
+
+
 def list_format(path: Path, text: str) -> str:
     suffix = path.suffix.lower()
     if suffix == ".csv":

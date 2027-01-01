@@ -82,6 +82,7 @@ from maruvan_core.trash import folder_size, partial_captures, trash_capture
 from maruvan_core.viewer import replay_assets
 
 from ..worker import queue_options
+from .batches import batch_document
 from .blogs import Blogs
 from .detections import Detections
 from .differences import Differences
@@ -90,6 +91,9 @@ from .failures import ApiError, NotFound, failure_of
 from .feeds import Feeds
 from .histories import Histories
 from .models import (
+    AgainRequest,
+    Batch,
+    BatchRequest,
     CancelRequest,
     CaptureDetail,
     CaptureDiff,
@@ -341,6 +345,28 @@ class Api:
         """Stop a detection (FR-UI-02)."""
         return self.detections.cancel(detection_id, self.language)
 
+    def detect_batch(self, body: BatchRequest) -> Batch:
+        """Start to recognize a list of links (FR-UI-01). The event ``detect.batch`` tells when
+        more of them are done, and when all are."""
+        batch = self.detections.start_batch(body.text, tls_verify=body.tls_verify)
+        return batch_document(batch, self.catalog, self.language)
+
+    def get_batch(self, batch_id: str, query: LanguageQuery) -> Batch:
+        """A list of links: what each is, how the policies would save it, and the project that
+        was made from it or that has the same address."""
+        batch = self.detections.batch(batch_id)
+        return batch_document(batch, self.catalog, query.language or self.language)
+
+    def cancel_batch(self, batch_id: str) -> Batch:
+        """Stop to recognize a list of links. Those that are done stay."""
+        batch = self.detections.cancel_batch(batch_id)
+        return batch_document(batch, self.catalog, self.language)
+
+    def detect_again(self, batch_id: str, body: AgainRequest) -> Batch:
+        """Recognize some links of a list once more."""
+        batch = self.detections.again(batch_id, body.detection_ids, tls_verify=body.tls_verify)
+        return batch_document(batch, self.catalog, self.language)
+
     def strategies(self) -> Strategies:
         """The installed strategies with the JSON Schemas of their options."""
         found = describe()["strategies"]
@@ -490,24 +516,30 @@ class Api:
             common = template.project.get("collection")
             if common is not None:
                 collection = common if body.collection is None else DEFAULT_COLLECTION
-        text = draft_project(
-            detection,
-            Choice(candidate, body.strategy_id),
-            name=name,
-            title=title,
-            description=(body.description or "").strip() or None,
-            collection=collection,
-            options=body.options or None,
-            language=language,
-            made_by="maruvan serve",
-            template=template,
-            only_options=only_options,
-        )
-        try:
-            stored = store_project(self.storage, text, strategies)
-        except ConflictError as exc:
-            raise self._exists(exc, collection or DEFAULT_COLLECTION, name) from None
+        while True:
+            text = draft_project(
+                detection,
+                Choice(candidate, body.strategy_id),
+                name=name,
+                title=title,
+                description=(body.description or "").strip() or None,
+                collection=collection,
+                options=body.options or None,
+                language=language,
+                made_by="maruvan serve",
+                template=template,
+                only_options=only_options,
+            )
+            try:
+                stored = store_project(self.storage, text, strategies)
+                break
+            except ConflictError as exc:
+                taken = self._exists(exc, collection or DEFAULT_COLLECTION, name)
+                if not body.free_name:
+                    raise taken from None
+                name = taken.details["free_name"]
         registered = stored.registered
+        self.detections.saved(body.detection_id, registered.id)
         sync_project(self.catalog, self.root, registered.directory)
         job, failure = None, None
         if body.run:

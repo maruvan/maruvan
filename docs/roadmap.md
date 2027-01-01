@@ -280,7 +280,7 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 - [Imports of mirrors of websites](guides/local-imports.md#mirrors-of-httrack-and-wget-importmirror) that HTTrack and wget made (`import.mirror`, `maruvan import`) — done.
 - [Imports of Telegram Desktop exports](guides/local-imports.md#telegram-importtelegram_desktop), a folder or a ZIP file (`import.telegram_desktop`, `maruvan import`) — done.
 - [Imports of the output of wparc and ydiskarc](guides/local-imports.md#output-of-wparc-and-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — done.
-- Lists of links in the interface.
+- [Lists of links in the interface](guides/interface.md#save-a-list-of-links) — done.
 - A page with the **disk space** that collections, projects and kinds of data take, a
   common **bandwidth limit**, the screenshots of two captures side by side, and a chart of how many items
   the captures of a project have.

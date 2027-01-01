@@ -50,6 +50,14 @@ and with it the origin of the pages, is new in every run.
 
 Tests in `tests/test_serve.py` talk to it over HTTP.
 
+A list of links (FR-UI-01, ADR-0066) is a `LinkBatch` of `detections.py`: every link is a detection with
+an id of its own, so the card of one link and `POST /projects` need nothing of the list; `detect_each` of
+the core recognizes them in one thread. `batches.py` makes the document of the table: it runs `choose` of the
+commands for each policy among the strategies that work without a login and a missing tool (the same rule as
+`obstacle` in `ui/src/links.ts`: change both), and `projects_at` finds projects of the same address, which the catalog
+has masked. `detect.batch` comes at most once a second, because the page reads the whole table after it. Tests in
+`tests/test_serve_batches.py` and `tests/test_ui_batch.py`.
+
 ## Viewers
 
 `opened.py` keeps the captures that a viewer has open (`Opened`, the last four) and has
@@ -122,6 +130,12 @@ notifications, with `src/components/notices.tsx`; `Project.tsx` has the rules of
 "Capture files") on the long list of `src/components/stream.tsx` with the fields of
 `src/components/filter.tsx` (tests in `tests/test_ui_feed.py`, `tests/test_ui_files.py`,
 `tests/test_ui_posts.py` and `tests/test_ui_package.py`).
+
+`Save.tsx` takes one link or a list, `Batch.tsx` is the table of a list, and `Choice.tsx` the card of one link,
+also of one in a list (`FromList`). What the page makes of links without React is in `src/links.ts`
+(`ui/tests/links.test.ts`); `src/batch.ts` keeps what the user chose and makes the projects, one after another,
+apart from the screen, so both go on behind another one. A key of a text must not end in `_one`, `_other` and the
+like unless it is a plural form.
 
 `Search.tsx` is the search, `src/components/quick.tsx` the quick command `Ctrl/Cmd+K`; every text is
 in `src/locales/`, one file for each of the five languages (raw text in JSX is a lint error),

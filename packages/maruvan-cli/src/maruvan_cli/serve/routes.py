@@ -22,6 +22,9 @@ from .api import Api
 from .events import EVENTS
 from .failures import ApiError
 from .models import (
+    AgainRequest,
+    Batch,
+    BatchRequest,
     CancelRequest,
     CaptureDetail,
     CaptureDiff,
@@ -156,6 +159,10 @@ ROUTES = (
         storage=False,
     ),
     Route("DELETE", "/detect/{detection_id}", Api.cancel_detection, Detection, storage=False),
+    Route("POST", "/batches", Api.detect_batch, Batch, BatchRequest, status=202),
+    Route("GET", "/batches/{batch_id}", Api.get_batch, Batch, query=LanguageQuery),
+    Route("DELETE", "/batches/{batch_id}", Api.cancel_batch, Batch),
+    Route("POST", "/batches/{batch_id}/again", Api.detect_again, Batch, AgainRequest, status=202),
     Route("GET", "/strategies", Api.strategies, Strategies, storage=False),
     Route("GET", "/templates", Api.templates, Templates, storage=False),
     Route("GET", "/collections", Api.collections, Collections),

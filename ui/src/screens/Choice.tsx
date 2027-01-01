@@ -7,23 +7,32 @@ import { OptionFields, type Options } from "../components/options.tsx";
 import { ScheduleText } from "../components/schedule.tsx";
 import type { Language } from "../format.ts";
 import { useText } from "../i18n.ts";
+import { obstacle, type Way } from "../links.ts";
 import { Link, navigate } from "../router.tsx";
 
-/** Why a strategy cannot be used from the interface now, or null. */
-function obstacle(offer: Assessment, strategy: Strategy | undefined): string | null {
-  const needs = offer.requires ?? [];
-  if (needs.some((need) => need.startsWith("credential"))) return "login";
-  if (strategy === undefined || strategy.available) return null;
-  return needs.find((need) => need.startsWith("tool:")) ?? "other";
+/** What a list of links gives to the card of one of them: how it would be saved there, and the way
+ * back. */
+export interface FromList {
+  way: Way | null;
+  collection: string;
+  onBack: () => void;
 }
 
 /** The choice card (FR-UI-03, FR-DET-05): what was found, how to save it and what to call it.
  * The technical part is under "Details". */
-export function Choice({ detection, onOther }: { detection: Detection; onOther: () => void }) {
+export function Choice({
+  detection,
+  list,
+  onOther,
+}: {
+  detection: Detection;
+  list?: FromList | undefined;
+  onOther: () => void;
+}) {
   const { t, named, language } = useText();
   const strategies = useStrategies();
   const candidates = detection.result?.candidates ?? [];
-  const [chosen, setChosen] = useState(candidates[0]?.candidate_id);
+  const [chosen, setChosen] = useState(list?.way?.candidate_id ?? candidates[0]?.candidate_id);
   const candidate = candidates.find((one) => one.candidate_id === chosen) ?? candidates[0];
   if (strategies.isPending) return <Loading />;
   if (strategies.isError) return <Problem error={strategies.error} />;
@@ -65,6 +74,7 @@ export function Choice({ detection, onOther }: { detection: Detection; onOther: 
         candidate={candidate}
         strategies={strategies.data.strategies}
         language={language}
+        list={list}
       />
     </section>
   );
@@ -75,22 +85,29 @@ function Offer({
   candidate,
   strategies,
   language,
+  list,
 }: {
   detection: Detection;
   candidate: Candidate;
   strategies: Strategy[];
   language: Language;
+  list: FromList | undefined;
 }) {
   const { t } = useText();
   const create = useCreateProject();
   const collections = useCollections();
   const about = (offer: Assessment) => strategies.find((one) => one.id === offer.strategy_id);
   const usable = candidate.strategies.filter((offer) => !obstacle(offer, about(offer)));
-  const [chosen, setChosen] = useState(usable[0]?.strategy_id);
-  const [options, setOptions] = useState<Record<string, Options>>({});
+  const way = list?.way?.candidate_id === candidate.candidate_id ? list.way : null;
+  const [chosen, setChosen] = useState(way?.strategy_id ?? usable[0]?.strategy_id);
+  const [options, setOptions] = useState<Record<string, Options>>(
+    way ? { [way.strategy_id]: way.options } : {},
+  );
   const [template, setTemplate] = useState<Template>();
   // what the user typed; the rest follows the draft, also in another language
-  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [typed, setTyped] = useState<Record<string, string>>(
+    list?.collection ? { collection: list.collection } : {},
+  );
   const id = useId();
   const draft = detection.drafts[candidate.candidate_id];
   const strategy = strategies.find((one) => one.id === chosen);
@@ -125,7 +142,9 @@ function Offer({
       },
       {
         onSuccess: ({ project, run_error }) => {
-          if (run_error === null) navigate(`/projects/${project.project_id}`);
+          if (run_error !== null) return;
+          if (list) list.onBack();
+          else navigate(`/projects/${project.project_id}`);
         },
       },
     );

@@ -112,6 +112,10 @@
       "title": "Trop de choses à la fois",
       "action": "Attendez un peu et réessayez."
     },
+    "too_many_links": {
+      "title": "Trop de liens",
+      "action": "Divisez la liste et collez-la en plusieurs parties. Les détails indiquent combien de liens une liste peut contenir."
+    },
     "offline": {
       "title": "Maruvan ne répond pas",
       "action": "Vérifiez que maruvan serve fonctionne toujours dans le terminal."
@@ -238,6 +242,7 @@
     "lead": "Collez un lien vers un site, une page, un canal, un dossier ou un fichier. Maruvan reconnaît ce que c’est et propose des façons de l’enregistrer.",
     "link": "Lien",
     "placeholder": "https://…",
+    "several": "Pour enregistrer plusieurs liens, collez-les un par ligne.",
     "submit": "Reconnaître",
     "running": "Examen du lien",
     "elapsed": "{{elapsed}} sur {{limit}} environ au maximum",
@@ -337,6 +342,38 @@
     "rename": "L’appeler {{name}}",
     "not_queued": "Le projet a été créé, mais l’enregistrement n’a pas commencé.",
     "open": "Ouvrir le projet"
+  },
+  "batch": {
+    "title": "Liens",
+    "other": "D’autres liens",
+    "recognized": "{{done}} sur {{total}} reconnus",
+    "recognizing": "Reconnaissance des liens",
+    "for_all": "Pour tous les liens",
+    "recommended": "De la façon recommandée",
+    "warc_only": "Seulement comme pages web et fichiers (WARC)",
+    "policy_note": "Ci-dessous, vous pouvez choisir une autre façon pour chaque lien.",
+    "all": "Sélectionner tous les liens",
+    "save_link": "Enregistrer : {{name}}",
+    "what": "Ce que c’est",
+    "mind": "Remarques",
+    "how_link": "Comment enregistrer : {{name}}",
+    "no_way": "Impossible de cette façon",
+    "settings": "Paramètres",
+    "settings_link": "Paramètres : {{name}}",
+    "waiting": "Reconnaissance en cours…",
+    "what_to_do": "Que faire",
+    "project": "Projet :",
+    "known": "Déjà enregistré :",
+    "no_check": "Sera enregistré sans vérifier le certificat du site.",
+    "needs_login": "La façon recommandée, « {{name}} », demande une connexion, qui se configure dans le terminal.",
+    "needs_tool": "La façon recommandée, « {{name}} », demande le programme {{tool}}.",
+    "needs_away": "La façon recommandée, « {{name}} », n’est pas utilisable pour le moment.",
+    "unknown": "taille inconnue pour {{number}}",
+    "save": "Enregistrer la sélection : {{number}}",
+    "saving": "Projets créés : {{done}} sur {{total}}",
+    "stop": "Arrêter",
+    "again": "Reconnaître à nouveau : {{number}}",
+    "back": "Retour à la liste"
   },
   "option": {
     "max_pages": "Pages au maximum",
@@ -971,6 +1008,7 @@
     "placeholder": "Un lien ou des mots",
     "actions": "Que faire",
     "add": "Ajouter {{link}}",
+    "add_all": "Reconnaître les liens : {{number}}",
     "find": "Chercher « {{words}} »",
     "project": "Projet"
   },

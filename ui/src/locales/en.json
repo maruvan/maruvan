@@ -111,6 +111,10 @@
       "title": "Too much at once",
       "action": "Wait a little and try again."
     },
+    "too_many_links": {
+      "title": "Too many links",
+      "action": "Split the list and paste it in parts. The details say how many links one list can have."
+    },
     "offline": {
       "title": "Maruvan does not answer",
       "action": "Check that maruvan serve still runs in the terminal."
@@ -222,6 +226,7 @@
     "lead": "Paste a link to a site, a page, a channel, a folder or a file. Maruvan finds out what it is and offers ways to save it.",
     "link": "Link",
     "placeholder": "https://…",
+    "several": "To save several links, paste them one in a line.",
     "submit": "Recognize",
     "running": "Looking at the link",
     "elapsed": "{{elapsed}} of about {{limit}} at most",
@@ -321,6 +326,38 @@
     "rename": "Name it {{name}}",
     "not_queued": "The project was made, but saving did not start.",
     "open": "Open the project"
+  },
+  "batch": {
+    "title": "Links",
+    "other": "Other links",
+    "recognized": "{{done}} of {{total}} recognized",
+    "recognizing": "Recognizing the links",
+    "for_all": "For all links",
+    "recommended": "In the recommended way",
+    "warc_only": "As web pages and files only (WARC)",
+    "policy_note": "Below, you can choose another way for any link.",
+    "all": "Select all links",
+    "save_link": "Save: {{name}}",
+    "what": "What it is",
+    "mind": "Notes",
+    "how_link": "How to save: {{name}}",
+    "no_way": "Cannot be saved this way",
+    "settings": "Settings",
+    "settings_link": "Settings: {{name}}",
+    "waiting": "Being recognized…",
+    "what_to_do": "What to do",
+    "project": "Project:",
+    "known": "Saved already:",
+    "no_check": "Will be saved without checking the certificate of the site.",
+    "needs_login": "The recommended way “{{name}}” needs a login, which is set up in the terminal.",
+    "needs_tool": "The recommended way “{{name}}” needs the program {{tool}}.",
+    "needs_away": "The recommended way “{{name}}” cannot be used now.",
+    "unknown": "size unknown for {{number}}",
+    "save": "Save selected: {{number}}",
+    "saving": "Projects made: {{done}} of {{total}}",
+    "stop": "Stop",
+    "again": "Recognize again: {{number}}",
+    "back": "Back to the list"
   },
   "option": {
     "max_pages": "Pages at most",
@@ -932,6 +969,7 @@
     "placeholder": "A link or words",
     "actions": "What to do",
     "add": "Add {{link}}",
+    "add_all": "Recognize the links: {{number}}",
     "find": "Find “{{words}}”",
     "project": "Project"
   },

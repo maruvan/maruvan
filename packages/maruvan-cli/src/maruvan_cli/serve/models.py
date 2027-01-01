@@ -143,6 +143,67 @@ class Detection(Document):
     drafts: dict[str, Draft] = Field(default={}, description="By candidate_id.")
 
 
+class BatchRequest(Body):
+    text: str = Field(
+        min_length=1,
+        max_length=500_000,
+        description="Links, one in a line. Empty lines and comments (#) are left out, and a link "
+        "that is there twice is taken once.",
+    )
+    tls_verify: bool = Field(default=True, description="As for one link.")
+
+
+class AgainRequest(Body):
+    detection_ids: list[str] = Field(min_length=1, max_length=500)
+    tls_verify: bool = Field(default=True, description="As for one link.")
+
+
+class BatchChoice(Document):
+    """A way to save a link that a policy chose."""
+
+    candidate_id: str
+    strategy_id: str
+    options: dict[str, Any] = Field(description="Those that the policy needs.")
+
+
+class BatchChoices(Document):
+    """What the policies choose (FR-RUL-03) among the ways that work here: without a login and
+    without a tool that is not installed. None: there is no such way."""
+
+    recommended: BatchChoice | None
+    warc_only: BatchChoice | None
+
+
+class KnownProject(Document):
+    project_id: str
+    title: str
+
+
+class BatchLink(Document):
+    """A link of a batch: a detection, which GET /detect/{detection_id} gives in full."""
+
+    detection_id: str
+    url: str
+    line: int
+    state: Literal["running", "done", "failed", "cancelled"]
+    error: Failure | None
+    result: dict[str, Any] | None = Field(
+        description="The document of the detection without what only its own page shows."
+    )
+    choices: BatchChoices | None = Field(description="None until it is done.")
+    project: KnownProject | None = Field(description="Made from this link here.")
+    known: dict[str, KnownProject] = Field(
+        description="Projects that the storage has for the same address, by candidate_id."
+    )
+
+
+class Batch(Document):
+    batch_id: str
+    state: Literal["running", "done"]
+    started_at: str
+    links: list[BatchLink]
+
+
 class Strategy(Document):
     id: str
     version: str
@@ -1611,6 +1672,10 @@ class ProjectRequest(Body):
         default=None, description="The language of a title and a description that are not given."
     )
     run: bool = Field(default=True, description="Save it now.")
+    free_name: bool = Field(
+        default=False,
+        description="A name that is taken gets a number (-2, -3) and is not refused.",
+    )
 
 
 class ProjectCreated(Document):
