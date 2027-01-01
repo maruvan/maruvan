@@ -1,0 +1,39 @@
+# What the sites of 1C-Bitrix gave on 2026-12-26 is in docs/03-strategies.md, 4.2.
+id: bitrix
+name: 1C-Bitrix
+signs:
+  header: ['^x-powered-cms: bitrix']
+  cookie: ['^BITRIX_SM_']
+  generator: ['^(1C-)?Bitrix']
+  file:
+    - '/bitrix/(js|css|cache|panel|templates|components|images)/'
+    - '/upload/(iblock|resize_cache)/'
+    - '/local/(templates|components)/'
+ignore:
+  # not /bitrix/ as a whole: the styles and scripts of the pages are there
+  - '/bitrix/admin/'
+  - '/auth/(index\.php)?(\?|$)'
+  # not /personal/ itself: sites have pages about their staff there
+  - '/personal/(cart|order|orders|make|profile|private|account|subscribe|basket)(/|$)'
+  - '/search/(index\.php)?\?'
+  - '[?&]action=(ADD2BASKET|BUY|ADD_TO_COMPARE_LIST|DELETE_FROM_COMPARE_LIST|SUBSCRIBE_PRODUCT)\b'
+ignore_params:
+  - print
+  - sort
+  - order
+  - order_by
+  - set_filter
+  - del_filter
+  - 'arrFilter*'
+  - login
+  - logout
+  - register
+  - auth
+  - forgot_password
+  - change_password
+  - back_url
+  - backurl
+  - back_url_admin
+strip_params: [bxajaxid, clear_cache, clear_cache_session, sphrase_id, bxrand]
+# without readable addresses all records of a section are at one path: /news/?eid=N
+max_query_variants: 5000

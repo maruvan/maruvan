@@ -1,0 +1,13 @@
+# Also the sites of Gosweb (*.gosweb.gosuslugi.ru), the usual ones of Russian state bodies and schools.
+id: netcat
+name: NetCat
+signs:
+  host: ['\.gosweb\.gosuslugi\.ru$']
+  file: ['/netcat_(files|template|cache)/', '/netcat/(modules|admin|require)/']
+  html: ['/netcat_files/']
+ignore:
+  - '/netcat/(admin|modules/auth)/'
+  - '/unauth\.php\b'
+  - '^/install/'
+  - '/(add|search|subscribe)_(reply|topic|message)\b'
+  - '[?&]action=(add|change|delete|search|subscribe|login)\b'

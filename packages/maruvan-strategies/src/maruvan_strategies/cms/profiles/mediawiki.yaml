@@ -1,0 +1,14 @@
+# The API strategy wiki.mediawiki.api saves the texts and their history better.
+id: mediawiki
+name: MediaWiki
+signs:
+  generator: ['^MediaWiki\b']
+  html: ['<link rel="EditURI"[^>]*api\.php\?action=rsd']
+ignore_sets: [mediawiki]
+ignore:
+  - '[?&]action=(edit|submit|history|info|raw|protect|unprotect|delete|watch|unwatch|purge|markpatrolled|rollback)\b'
+  # special pages have no text of their own. Not the lists of pages, which lead to all of them, and
+  # not the addresses of files
+  - '([?&]title=|/)(Special|Служебная|Spécial|Spezial|Սպասարկող):(?!(AllPages|Все_страницы|Toutes_les_pages|Alle_Seiten|Categories|Категории|Catégories|Kategorien|FilePath|Redirect|MyLanguage)\b)'
+ignore_params: [diff, oldid, veaction, redlink, returnto]
+max_query_variants: 10000

@@ -1,0 +1,10 @@
+id: instantcms
+name: InstantCMS
+signs:
+  generator: ['^InstantCMS']
+ignore:
+  - '^/go/url'
+  - '^/redirect\b'
+  - '^/comments/(track|refresh)\b'
+  - '^/subscriptions\b'
+  - '^/auth/(login|register|restore|reset)\b'

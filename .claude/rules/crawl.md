@@ -11,6 +11,8 @@ paths:
   - "packages/maruvan-strategies/src/maruvan_strategies/dupes.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/ignoresets.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/ignore_sets/*.yaml"
+  - "packages/maruvan-strategies/src/maruvan_strategies/cms/*.py"
+  - "packages/maruvan-strategies/src/maruvan_strategies/cms/profiles/*.yaml"
   - "packages/maruvan-strategies/src/maruvan_strategies/filetypes.py"
   - "packages/maruvan-strategies/src/maruvan_strategies/seeds.py"
   - "packages/maruvan-core/src/maruvan_core/crawlstate.py"
@@ -98,6 +100,24 @@ NULL in the frontier.
 `Crawl._enqueue` leaves a URL that the frontier knows alone (`Frontier.knows`) before the costly
 checks, unless the project has hooks; `IgnoreRules` tries the patterns that begin with `^` only at
 the start of a URL.
+
+## Crawl profiles of a CMS (FR-DET-14, ADR-0063)
+
+`cms/profiles/*.yaml` have the signs of a system and the rules for its sites; `cms.recognize` reads one page.
+`Crawl._learn_cms` asks it about the page where the first start URL leads, in `_begin` before the sitemaps and in
+`_follow` when a saved capture is read back. What it found is in the frontier meta `cms`, and `_recall_cms` gives it to
+a resumed capture: the rules of a capture never change on the way, and one of an earlier version has none.
+
+A lost page is worse than one that is saved twice. So `_of_profile` leaves alone files, pages of a sitemap, and start
+URLs with their targets; a link that was left out is forgotten (`Frontier.forget_skipped`) when a sitemap or a start URL
+names it later. `start_urls` uses `canonical(profile=False)`, so a start URL is the same before and after the crawl
+knows the system. Patterns of a profile are for the path and the query (`^` is the start of the path).
+
+A new profile needs its signs, addresses it leaves out and addresses it keeps in `tests/test_crawl_profiles.py`. Try its
+patterns on the links of real pages before: five of the first ones were wrong or missed a kind of link.
+
+`Crawl.query_variants` is the limit of the profile only when the project does not say `max_query_variants`: the options
+go into the crawl with `exclude_unset`, so that `model_fields_set` tells.
 
 ## Faults of sites
 

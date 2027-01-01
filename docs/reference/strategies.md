@@ -672,6 +672,7 @@ Cons:
 | `requisites_depth` | integer | `5` | Hops from a page to its requisites: CSS imports, fonts, frames (FR-CRW-02). |
 | `max_redirects` | integer | `20` | Longest redirect chain (FR-CRW-01). |
 | `ignore_sets` | list of string | `["global", "nosortedindex"]` | Named sets of URL patterns to skip (FR-CRW-04); [] turns them off. |
+| `crawl_profile` | string | `"auto"` | Rules for the sites of a content management system (FR-DET-14): auto takes those of the system that the first page shows, none takes no such rules, a name such as bitrix takes its rules in any case, a .yaml file next to project.yaml is a profile of your own. A profile does not follow links to logins, editing, searches and printed versions, and keeps every page that a sitemap names. |
 | `external_links` | `none` \| `depth1` | `"none"` | depth1: also save pages of other sites linked from the scope (FR-CRW-06). |
 | `skip_types` | list of string | — | Types to skip: a category (video, audio, archive, disk_image, executable, document, image, stylesheet, font, script), a MIME type such as image/* or an extension such as .iso (FR-CRW-07). |
 | `accept_types` | list of string | — | If set, only these types are saved besides HTML pages (FR-CRW-07). |
@@ -740,6 +741,7 @@ Cons:
 | `max_redirects` | integer | `20` | Longest redirect chain (FR-CRW-01). |
 | `remote_encoding` | string | `"auto"` | Encoding of HTML pages: auto, or a label such as windows-1251 (FR-CRW-03). |
 | `ignore_sets` | list of string | `["global", "nosortedindex"]` | Named sets of URL patterns to skip (FR-CRW-04); [] turns them off. |
+| `crawl_profile` | string | `"auto"` | Rules for the sites of a content management system (FR-DET-14): auto takes those of the system that the first page shows, none takes no such rules, a name such as bitrix takes its rules in any case, a .yaml file next to project.yaml is a profile of your own. A profile does not follow links to logins, editing, searches and printed versions, and keeps every page that a sitemap names. |
 | `external_links` | `none` \| `depth1` | `"none"` | depth1: also save pages of other sites linked from the scope (FR-CRW-06). |
 | `skip_types` | list of string | — | Types to skip: a category (video, audio, archive, disk_image, executable, document, image, stylesheet, font, script), a MIME type such as image/* or an extension such as .iso (FR-CRW-07). |
 | `accept_types` | list of string | — | If set, only these types are saved besides HTML pages (FR-CRW-07). |

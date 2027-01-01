@@ -207,6 +207,7 @@ break the CLI.
 | `maruvan.detectors` | Detector classes | `file`, `wordpress`, `wiki`, `telegram`, `web`, … |
 | `maruvan.normalizers` | Normalizer classes, which build entities from the raw layer (`maruvan normalize`) | `web_site`, `wiki`, `telegram_preview`, `telegram_mtproto`, `wordpress`, `file_http`, `ftp`, `s3`, `nextcloud`, `yandex_disk`, `gdrive`, `web_page`, `takeout`, `mail` |
 | `maruvan.ignore_sets` | Named URL pattern sets for `web.site.http` (`ignore_sets` option) | Built in as YAML files in `maruvan_strategies/ignore_sets/` |
+| `maruvan.crawl_profiles` | Crawl profiles of content management systems for `web.site.http` and `web.site.browser` (`crawl_profile` option) | Built in as YAML files in `maruvan_strategies/cms/profiles/` |
 | `maruvan.crawl_hooks` | `CrawlHook` subclasses for `web.site.http` (`hooks` option) | — |
 | `maruvan.tools` | `ToolSpec` objects of external tools that strategies run as separate programs | `readpst`, `wparc`, `ydiskarc` in `maruvan_strategies/external_tools.py` |
 

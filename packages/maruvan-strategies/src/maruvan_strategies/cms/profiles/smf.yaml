@@ -1,0 +1,14 @@
+id: smf
+name: Simple Machines Forum
+signs:
+  html: ['var smf_(theme_url|scripturl|default_theme_url|images_url)\b']
+ignore_sets: [forums]
+ignore:
+  - '[?&;/]action[=,](profile|search2?|login2?|register|signup|printpage|post2?|pm|mlist|help|reminder|emailuser|markasread|notify|stats|who|calendar|recent|unread|unreadreplies|reporttm|sendtopic|verificationcode|activate|credits|\.xml)\b'
+  - '/\.xml/?\?'
+  # the topic again, at one of its posts
+  - 'topic[=,]\d+\.(new|msg\d+|from\d+)'
+  - '/msg\d+/?(\?|$)'
+strip_params: [topicseen]
+ignore_params: [prev_next, sort, wap, wap2, imode]
+max_query_variants: 100000

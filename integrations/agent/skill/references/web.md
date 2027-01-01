@@ -192,6 +192,16 @@ When the start URL itself is disallowed, the dry run warns. Tell the user; the o
 `save_disallowed_seeds: true` or `robots_policy: ignore` are set only if the user explicitly
 asks for them. A `Crawl-delay` in robots.txt slows the crawl and is reported in the dry run.
 
+## Sites of a CMS or a forum
+
+With `crawl_profile: auto` (the default) the crawl recognizes 23 systems, such as WordPress, 1C-Bitrix and phpBB, from
+the first page and does not follow links to logins, editing, searches and printed versions. The dry run has the
+profile and its signs in `rules`, under `crawl_profile`: name it in the plan. Links it left out are `profile:ID` in `coverage`.
+
+If the user misses such pages, propose `crawl_profile: none`. If the dry run has no profile because the site answered
+with a check for robots or hides its system, and the user knows the system, propose its name. Do not write a profile
+of your own (`crawl_profile: NAME.yaml`) unless the user asks for rules that `exclude` cannot say.
+
 ## Crawl traps
 
 A crawl that keeps growing (calendars, endless filters, session IDs in URLs) is a trap.

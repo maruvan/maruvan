@@ -81,6 +81,7 @@ from maruvan_core.web import WebIndex, index_entry, page_entry
 from maruvan_core.webchain import earlier_line
 from maruvan_core.writing import WriteFailed
 
+from . import cms
 from . import seeds as seed_lists
 from . import site_absent as absent
 from . import site_unchanged as unchanged
@@ -147,6 +148,7 @@ ROBOTS = "robots "  # frontier state: how the site answered for the robots.txt o
 STARTED = "started"  # frontier state: whether all start URLs and sitemaps are queued
 GROWN = "grown"  # frontier state: the last link left out before the scope grew (FR-CRW-01)
 OUTSIDE = "external_requisites"  # skipped: a file at a host that is not one of the site
+CMS = "cms"  # frontier state: the system of the site and its crawl profile (FR-DET-14)
 LINKS = "links"  # frontier state: the link rules the saved pages were read with
 LINK_RULES = 4
 """Version of the rules that find links in a saved response (FR-CRW-14).
@@ -260,6 +262,16 @@ class WebSiteHttpOptions(BaseModel):
         default=list(DEFAULT_SETS),
         description="Named sets of URL patterns to skip (FR-CRW-04); [] turns them off.",
     )
+    crawl_profile: str = Field(
+        default="auto",
+        description=(
+            "Rules for the sites of a content management system (FR-DET-14): auto takes those of "
+            "the system that the first page shows, none takes no such rules, a name such as "
+            "bitrix takes its rules in any case, a .yaml file next to project.yaml is a profile "
+            "of your own. A profile does not follow links to logins, editing, searches and "
+            "printed versions, and keeps every page that a sitemap names."
+        ),
+    )
     external_links: Literal["none", "depth1"] = Field(
         default="none",
         description="depth1: also save pages of other sites linked from the scope (FR-CRW-06).",
@@ -369,6 +381,14 @@ class WebSiteHttpOptions(BaseModel):
         unknown = sorted(name for name in set(value) - set(available()) if not is_file(name))
         if unknown:
             raise ValueError(f"unknown ignore sets {unknown}; available: {available()}")
+        return value
+
+    @field_validator("crawl_profile")
+    @classmethod
+    def _known_profile(cls, value: str) -> str:
+        known = ["auto", "none", *cms.available()]
+        if value not in known and not is_file(value):
+            raise ValueError(f"unknown crawl profile {value!r}; available: {known}")
         return value
 
     @field_validator("skip_types", "accept_types")
@@ -548,9 +568,10 @@ class WebSiteHttp:
                 "per minute to this host"
             )
         pages: int | None = None
-        if opts.use_sitemaps and crawl.scope != "page":
+        sitemaps = opts.use_sitemaps and crawl.scope != "page"
+        end = await crawl.follow_start() if sitemaps or crawl.cms_due else seed
+        if sitemaps:
             crawl.sitemaps_until = time.monotonic() + DRY_RUN_SITEMAPS_TIME
-            end = await crawl.follow_start()
             pages = sum([len(urls) async for urls in crawl.sitemap_urls(seed, end)]) or None
             warnings.extend(crawl.sitemap_warnings)
         if crawl.sitemaps_ended == "max_pages":
@@ -599,7 +620,8 @@ class WebSiteHttp:
         *,
         dry_run: bool = False,
     ) -> Crawl:
-        opts = WebSiteHttpOptions.model_validate(options.model_dump())
+        # what the project does not say stays unset: a crawl profile may have another value
+        opts = WebSiteHttpOptions.model_validate(options.model_dump(exclude_unset=True))
         return Crawl(ctx, candidate, opts, dry_run=dry_run)
 
 
@@ -1145,6 +1167,7 @@ class Frontier:
     NEVER_QUEUED = (
         "trap:%",
         "ignore:%",
+        "profile:%",
         "hook:%",
         "max_depth",
         "requisites_depth",
@@ -1199,6 +1222,12 @@ class Frontier:
             for number, url, kind in rows:
                 yield str(url), str(kind)
                 last = int(number)
+
+    def forget_skipped(self, url: str, reason: str) -> None:
+        """Ask the rules about a URL again that was skipped for ``reason`` (a LIKE pattern)."""
+        self.db.execute(
+            "DELETE FROM urls WHERE url = ? AND state = 'skipped' AND reason LIKE ?", (url, reason)
+        )
 
     def unskip(self, url: str, cls: str, rank: int) -> None:
         """Queue a URL that was skipped before it was queued."""
@@ -1569,7 +1598,14 @@ class Crawl:
             for name in opts.ignore_sets
         ]
         self.ignore = IgnoreRules(sets)
-        self.ignore.compile(self.scope_netlocs)
+        self.cms: cms.Found | None = None
+        """The system of the site, when there is a crawl profile for it (FR-DET-14)."""
+        self._cms_rules: IgnoreRules | None = None
+        self.cms_due = opts.crawl_profile == "auto" and self.scope != "page"
+        """Whether the first page is still to tell it."""
+        if opts.crawl_profile not in ("auto", "none"):
+            self._use_cms(cms.Found(self._named_profile(), ("crawl_profile",)))
+        self._compile_rules()
         installed = discover_crawl_hooks()
         missing = sorted(set(opts.hooks) - set(installed))
         if missing:
@@ -1619,6 +1655,81 @@ class Crawl:
         """Of an incremental capture: what the captures before it have (FR-VER-02)."""
         self.stats = Stats()
 
+    # --- the system of the site (FR-DET-14, ADR-0063) --------------------------------------
+
+    def _compile_rules(self) -> None:
+        """The ignore sets and the crawl profile, for the hosts of the start URLs."""
+        self.ignore.compile(self.scope_netlocs)
+        if self._cms_rules is not None:
+            self._cms_rules.compile(self.scope_netlocs)
+
+    def _named_profile(self) -> cms.Profile:
+        name = self.opts.crawl_profile
+        if is_file(name):
+            return cms.load_file(seed_lists.project_path(self.ctx.project_dir, name, CMS))
+        return cms.load(name)
+
+    def _use_cms(self, found: cms.Found | None) -> None:
+        self.cms, self.cms_due = found, False
+        self._cms_rules = IgnoreRules([found.profile.ignore]) if found is not None else None
+        self._compile_rules()
+
+    def _recall_cms(self, frontier: Frontier, resuming: bool) -> None:
+        """A capture keeps the profile that it started with, and one that an earlier version
+        started has none: its rules do not change on the way."""
+        if self.opts.crawl_profile != "auto":
+            return
+        if not resuming:
+            frontier.set_meta(CMS, {"due": self.cms_due})
+            return
+        noted = frontier.meta(CMS) or {}
+        if noted.get("due"):
+            return
+        name = str(noted.get("id", ""))
+        known = name in cms.available()
+        self._use_cms(cms.Found(cms.load(name), tuple(noted["evidence"])) if known else None)
+
+    def _recognize(self, url: str, captured: Captured) -> bool:
+        """Learn the system of the site from the page where the first start URL leads."""
+        if captured.status != 200 or captured.mime not in HTML_TYPES:
+            return False
+        text = decoded_body(captured)[: cms.READ].decode("utf-8", "replace")
+        self._use_cms(cms.recognize(url, captured.response_headers, text))
+        return True
+
+    def _learn_cms(self, frontier: Frontier, item: Item, captured: Captured) -> None:
+        if not self.cms_due or item.url != frontier.end_of(self.first_seed):
+            return
+        if not self._recognize(captured.url, captured):
+            return
+        found = self.cms
+        if found is None:
+            frontier.set_meta(CMS, {"due": False})
+            return
+        name = found.profile.id
+        frontier.set_meta(CMS, {"due": False, "id": name, "evidence": list(found.evidence)})
+        self._note(
+            f"the site runs on {found.profile.name} ({'; '.join(found.evidence)}): the crawl "
+            f"profile {name} leaves out its service pages, crawl_profile: none turns it off"
+        )
+
+    def _of_profile(self, url: str, kind: str, via: str | None) -> bool:
+        """Whether the crawl profile leaves out this link. Files of a page stay, for its looks,
+        and so do a page that a sitemap names, because the site itself calls it content, and
+        the page where a start URL leads."""
+        if self._cms_rules is None or kind != "page" or via == "sitemap":
+            return False
+        return self._cms_rules.match(url) is not None and not self.frontier.is_seed(url)
+
+    @property
+    def query_variants(self) -> int:
+        """``max_query_variants`` of the project, or the one of the profile when that is more
+        and the project says nothing."""
+        own = self.opts.max_query_variants
+        if self.cms is None or "max_query_variants" in self.opts.model_fields_set:
+            return own
+        return max(own, self.cms.profile.max_query_variants or 0)
+
     # --- start URLs ----------------------------------------------------------------------
 
     def _seed_lines(self) -> Iterator[str]:
@@ -1635,13 +1746,14 @@ class Crawl:
         """
         for line in self._seed_lines():
             for expanded in seed_lists.expand(line):
-                url = self.canonical(expanded)
+                # the same before and after the crawl knows the system of the site
+                url = self.canonical(expanded, profile=False)
                 if url is not None:
                     yield url
 
     # --- URL rules ---------------------------------------------------------------------
 
-    def canonical(self, url: str, *, sessions: bool = True) -> str | None:
+    def canonical(self, url: str, *, sessions: bool = True, profile: bool = True) -> str | None:
         # percent escapes of the query are kept as they are: they may be in the
         # encoding of the page the link comes from (FR-CRW-03)
         url = url.strip()
@@ -1659,11 +1771,6 @@ class Crawl:
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return None
         strip_sessions = sessions and self.opts.strip_session_ids
-        query = "&".join(
-            pair
-            for pair in parts.query.split("&")
-            if pair and not self._stripped(pair, strip_sessions)
-        )
         netloc = parts.hostname.lower()
         if not netloc.isascii():
             netloc = ascii_host(netloc)  # one host, however its name is written
@@ -1671,15 +1778,19 @@ class Crawl:
             netloc = f"[{netloc}]"
         if port and (parts.scheme, port) not in (("http", 80), ("https", 443)):
             netloc += f":{port}"
+        names: tuple[str, ...] = tuple(self.opts.strip_params)
+        if profile and sessions and self.cms is not None and self._is_own(netloc):
+            names += self.cms.profile.strip_params
+        query = "&".join(
+            pair
+            for pair in parts.query.split("&")
+            if pair and not _stripped(pair, names, strip_sessions)
+        )
         path = strip_path(parts.path) if strip_sessions else parts.path
         return urlunsplit((parts.scheme, netloc, path or "/", query, ""))
 
-    def _stripped(self, pair: str, sessions: bool) -> bool:
-        name, _, value = pair.partition("=")
-        name = unquote(name)
-        if any(fnmatch.fnmatch(name.lower(), pattern) for pattern in self.opts.strip_params):
-            return True
-        return sessions and is_session_param(name, unquote(value))
+    def _is_own(self, netloc: str) -> bool:
+        return netloc in self.scope_netlocs or _other_form(netloc) in self.scope_netlocs
 
     def rules(self) -> dict[str, Any]:
         """The crawl rules after expansion, shown by ``--dry-run`` (FR-CRW-12)."""
@@ -1706,6 +1817,16 @@ class Crawl:
                 {"id": item.id, "patterns": len(item.patterns), "source": item.source}
                 for item in self.ignore.sets
             ],
+            "crawl_profile": None
+            if self.cms is None
+            else {
+                "id": self.cms.profile.id,
+                "name": self.cms.profile.name,
+                "evidence": list(self.cms.evidence),
+                "patterns": len(self.cms.profile.ignore.patterns),
+                "strip_params": list(self.cms.profile.strip_params),
+                "source": self.cms.profile.source,
+            },
             "dupe_detection": opts.dupe_detection,
             "js_link_extraction": opts.js_link_extraction,
             "hooks": opts.hooks,
@@ -1730,7 +1851,7 @@ class Crawl:
                 "max_duration": opts.max_duration,
                 "max_file_bytes": int(opts.max_file_bytes),
                 "max_depth": opts.max_depth,
-                "max_query_variants": opts.max_query_variants,
+                "max_query_variants": self.query_variants,
             },
         }
 
@@ -1761,7 +1882,7 @@ class Crawl:
             self.frontier.set_meta(STARTED, False)
             self._saved_sitemap_pages = 0  # an earlier capture read them again here too
         if self.scope_netlocs != netlocs:
-            self.ignore.compile(self.scope_netlocs)
+            self._compile_rules()
             self.ctx.events.emit(
                 "log",
                 level="info",
@@ -1832,7 +1953,7 @@ class Crawl:
                 return "trap:repeated_segments"
         # distinct URLs count, not links: the crawl takes max_query_variants of a path
         taken = frontier.variants(url) if parts.query else 0
-        return QUERY_TRAP if taken >= self.opts.max_query_variants else None
+        return QUERY_TRAP if taken >= self.query_variants else None
 
     def _queue(
         self,
@@ -1863,7 +1984,7 @@ class Crawl:
         self._trapped.add(key)
         more = " (further paths are not named, see logs/skipped.tsv)"
         self._note(
-            f"trap guard: {self.opts.max_query_variants} URLs of "
+            f"trap guard: {self.query_variants} URLs of "
             f"{mask_url(f'{parts.scheme}://{parts.netloc}{parts.path}')} with different "
             "queries are taken, the next ones are skipped; if they are pages of the site, "
             "raise max_query_variants: a resumed capture takes the new value and queues them"
@@ -1878,7 +1999,7 @@ class Crawl:
         order they were found, as in a crawl that had this limit from its start; their
         class in the queue comes from the URL alone, the tag that linked them is not kept.
         """
-        limit, taken = self.opts.max_query_variants, 0
+        limit, taken = self.query_variants, 0
         frontier.begin()
         try:
             frontier.count_variants()
@@ -1993,13 +2114,20 @@ class Crawl:
                 answer = await self.ctx.http.capture(
                     url,
                     retries=AUX_RETRIES,
-                    check=lambda _: "only its headers count",
+                    max_bytes=cms.READ,
+                    check=lambda answer: (
+                        None if self.cms_due and not answer.location else "only its headers count"
+                    ),
                     internal=not self._guarded(url),
                 )
             except Exception as exc:
                 log.debug("%s: %s", mask_url(url), describe_error(exc))
                 break
-            answer.body_path.unlink(missing_ok=True)
+            try:
+                if self.cms_due and answer.rejected is None:
+                    self._recognize(url, answer)
+            finally:
+                answer.body_path.unlink(missing_ok=True)
             if self.site_internal is None and answer.ip:
                 self.site_internal = is_internal(answer.ip)  # as _locate learns it in a capture
             moved = answer.location if 300 <= answer.status < 400 else None
@@ -2008,7 +2136,7 @@ class Crawl:
                 break
             self._extend_scope(target)
             url = target
-        self.ignore.compile(self.scope_netlocs)
+        self._compile_rules()
         return url
 
     async def sitemap_urls(self, start: str, end: str) -> AsyncIterator[list[str]]:
@@ -2047,12 +2175,17 @@ class Crawl:
                 self._leave_sitemaps(beyond, via)
 
         listed: set[str] = set()
+        usual: set[str] = set()
         for site in _sites(start, end):
             await self.robots_for(site + "/")
             named = self._named_sitemaps(site)
             listed.update(named)
-            add([*named, site + USUAL_SITEMAP], site + "/robots.txt")
-        usual = {site + USUAL_SITEMAP for site in _sites(start, end)} - listed
+            # where the system of the site puts its sitemap, when the site does not say
+            places = () if named or self.cms is None else self.cms.profile.sitemaps
+            places = (USUAL_SITEMAP, *places)
+            usual.update(site + place for place in places)
+            add([*named, *(site + place for place in places)], site + "/robots.txt")
+        usual -= listed
         self.sitemaps_ended = None
         self.sitemap_others = self._others_listed = 0
         left = self.opts.max_pages
@@ -2787,6 +2920,7 @@ class Crawl:
             }
             frontier.set_meta(LINKS, links)
         rereading = not links["done"]
+        self._recall_cms(frontier, resuming)
         if not starting and self._sitemaps_due(frontier, rereading):
             starting = True
             frontier.set_meta(STARTED, False)
@@ -2830,7 +2964,7 @@ class Crawl:
                 self.site_internal = frontier.meta(SITE_INTERNAL)
             for url in frontier.seed_rows():  # targets of seed redirects of an earlier run
                 self._extend_scope(url)
-            self.ignore.compile(self.scope_netlocs)
+            self._compile_rules()
             if continued is not None and replaying:
                 # the earlier capture holds the responses of the start URLs: they are queued
                 # before it is read, and robots.txt is asked after it, as the site has it now
@@ -2950,6 +3084,8 @@ class Crawl:
         if self.opts.goal != "replay" or self.opts.priority is not None:
             coverage["goal"] = self.opts.goal  # FR-CRW-19: not a capture made for replay
             coverage["priority"] = self.queue_order
+        if self.cms is not None:
+            coverage["crawl_profile"] = self.cms.profile.id  # FR-DET-14: whose rules applied
         if limits.stop_reason is not None:
             coverage["stopped_by"] = limits.stop_reason
             coverage["queued_left"] = queued_left
@@ -3486,6 +3622,7 @@ class Crawl:
         item, captured = opened
         captured.date = captured.date or utc_now()  # the sitemaps may take long
         try:
+            self._learn_cms(frontier, item, captured)  # it says which sitemaps to ask for
             await self._read_sitemaps(frontier, limits)
             try:
                 await self._keep(frontier, item, captured)
@@ -3777,6 +3914,7 @@ class Crawl:
         self, frontier: Frontier, item: Item, captured: Captured, ids: dict[str, str]
     ) -> None:
         """Queue what a recorded response links to, then settle its URL."""
+        self._learn_cms(frontier, item, captured)
         if captured.status == 200 or (300 <= captured.status < 400 and captured.location):
             frontier.seed_opened(item.url)
         note = self._links(frontier, item, captured, ids)
@@ -4020,6 +4158,9 @@ class Crawl:
         if self._leads_inside(url):
             frontier.offsite(url, via, INTERNAL)
             return
+        if self.cms is not None and (via == "sitemap" or (redirect and frontier.is_seed(url))):
+            # a page that was read before may have linked it
+            frontier.forget_skipped(url, "profile:%")
         if not self.hooks and frontier.knows(url):
             # most links of a page are in its menu and known since the first page: nothing
             # below changes a URL the crawl knows. Hooks are asked about every link.
@@ -4035,6 +4176,9 @@ class Crawl:
         ignored = self.ignore.match(url)
         if ignored:
             frontier.skip(url, kind, depth, via, f"ignore:{ignored}")
+            return
+        if self.cms is not None and self._of_profile(url, kind, via):
+            frontier.skip(url, kind, depth, via, f"profile:{self.cms.profile.id}")
             return
         reason = self.trap(frontier, url)
         if reason:
@@ -4067,6 +4211,15 @@ class Crawl:
         if isinstance(order, list) and len(order) > 3:
             shown += ", ..."
         return f", goal {self.opts.goal}, queue {shown}"
+
+
+def _stripped(pair: str, names: Iterable[str], sessions: bool) -> bool:
+    """Whether a parameter of a query is left out of an address."""
+    name, _, value = pair.partition("=")
+    name = unquote(name)
+    if any(fnmatch.fnmatch(name.lower(), pattern) for pattern in names):
+        return True
+    return sessions and is_session_param(name, unquote(value))
 
 
 def _found(patterns: list[re.Pattern[str]], url: str) -> bool:

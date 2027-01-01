@@ -1,0 +1,11 @@
+id: tilda
+name: Tilda
+signs:
+  script: ['//(static|neo|thb|stat|ws|optim)\.tildacdn\.\w+/', '//static\.tildacdn\.\w+/']
+  file: ['/(js|css)/tilda-[\w.-]+\.(js|css)']
+  html: ['<!--\s*(made on tilda|tilda\.ws)', 'id="allrecords" class="t-records"']
+# the records of the feeds (news, blog, events)
+sitemaps: [/sitemap-feeds.xml]
+ignore:
+  # addresses for the counters of visits
+  - '^/tilda/'

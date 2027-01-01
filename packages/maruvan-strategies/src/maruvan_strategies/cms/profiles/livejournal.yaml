@@ -1,0 +1,9 @@
+id: livejournal
+name: LiveJournal, Dreamwidth
+signs:
+  host: ['(^|\.)(livejournal\.com|dreamwidth\.org)$']
+ignore:
+  - '^/friends(/|\?|$)'
+  - '[?&]mode=reply\b'
+ignore_params: [replyto]
+strip_params: [style]

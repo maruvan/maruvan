@@ -12,6 +12,7 @@ from maruvan_core.http import Fetched
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.routes import at_route, route_of
 
+from . import cms
 from .feed.document import looks_like_feed
 from .s3.bucket import looks_like_listing
 
@@ -595,6 +596,9 @@ class WebDetector:
         if (reason := info.javascript) is not None:
             evidence.append(reason)
             attributes["rendering"] = "javascript"
+        if (found := cms.recognize(page.url, page.headers.multi_items(), page.text)) is not None:
+            evidence.append(f"{found.profile.name}: {'; '.join(found.evidence)}")
+            attributes["cms"] = found.profile.id  # FR-DET-14: the crawl has a profile for it
         candidates = [
             make_candidate(
                 "website",

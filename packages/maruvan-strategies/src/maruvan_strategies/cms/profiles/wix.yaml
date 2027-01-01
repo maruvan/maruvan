@@ -1,0 +1,11 @@
+# JavaScript builds the pages: web.site.browser fits better.
+id: wix
+name: Wix
+signs:
+  generator: ['^Wix\.com']
+  header: ['^x-wix-request-id:']
+  script: ['//static\.parastorage\.com/']
+ignore:
+  - '^/(account|members-area)(/|$)'
+  - '^/cart-page\b'
+ignore_params: [lightbox]

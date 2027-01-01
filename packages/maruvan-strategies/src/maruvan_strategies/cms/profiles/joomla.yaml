@@ -1,0 +1,17 @@
+id: joomla
+name: Joomla
+signs:
+  generator: ['^Joomla!']
+  file: ['/media/(system|jui|vendor/joomla)/', '/components/com_\w+/']
+  html: ['class="joomla-script-options']
+ignore:
+  - '/component/(users|mailto|search|finder)\b'
+  - '[?&]option=com_(users|user|mailto|search|finder|login)\b'
+  - '^/administrator(/|$)'
+  - '[?&]print=1\b'
+  # a feed of each category
+  - '[?&]format=feed\b'
+ignore_params: [return, filter_order, filter_order_Dir]
+# the page without its frame, for a window of its own
+strip_params: [tmpl]
+max_query_variants: 10000

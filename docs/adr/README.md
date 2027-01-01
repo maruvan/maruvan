@@ -68,6 +68,7 @@
 | [0060](0060-telegram-desktop-import.md) | Импорт экспорта Telegram Desktop: один чат — один снимок, сущности как у `telegram.channel.mtproto` | Принято | 2027-01-01 |
 | [0061](0061-tool-output-import.md) | Импорт готового вывода wparc и ydiskarc: сущности как у `cms.wordpress.api` и `cloud.yandex_disk.public` | Принято | 2027-01-01 |
 | [0062](0062-video-ytdlp.md) | Видео через yt-dlp: один процесс на ролик, `info.json` без адресов и cookies, последняя версия инструмента с PyPI | Принято | 2027-01-01 |
+| [0063](0063-crawl-profiles.md) | Профили обхода для CMS: признаки и правила в YAML, CMS узнаёт сам обход по первой странице | Принято | 2027-01-01 |
 
 ## Шаблон
 

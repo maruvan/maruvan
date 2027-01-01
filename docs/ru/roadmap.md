@@ -277,7 +277,8 @@
 
 ## 0.7 — новые источники
 
-- Интеграция с Browsertrix Crawler, профили обхода для CMS.
+- Интеграция с Browsertrix Crawler.
+- [Профили обхода](guides/websites.md#сайты-на-cms) для 23 CMS и форумов (`crawl_profile`) — готово.
 - **WordPress** как гибрид данных API и веб-копии (`cms.wordpress.hybrid`).
 - [Ленты RSS и Atom, подкасты](guides/feeds.md) с выпусками (`feed.rss`) — готово.
 - [Видео, каналы и плейлисты](guides/video.md) через yt-dlp (`video.ytdlp`) — готово.

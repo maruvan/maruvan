@@ -214,6 +214,7 @@ cd ui && npm run check && npm test && npm run build
 | `maruvan.detectors` | Классы детекторов | `file`, `wordpress`, `wiki`, `telegram`, `web`, … |
 | `maruvan.normalizers` | Классы нормализаторов, которые строят сущности из исходного слоя (`maruvan normalize`) | `web_site`, `wiki`, `telegram_preview`, `telegram_mtproto`, `wordpress`, `file_http`, `ftp`, `s3`, `nextcloud`, `yandex_disk`, `gdrive`, `web_page`, `takeout`, `mail` |
 | `maruvan.ignore_sets` | Именованные наборы шаблонов URL для `web.site.http` (параметр `ignore_sets`) | Встроены как файлы YAML в `maruvan_strategies/ignore_sets/` |
+| `maruvan.crawl_profiles` | Профили обхода для CMS в `web.site.http` и `web.site.browser` (параметр `crawl_profile`) | Встроены как файлы YAML в `maruvan_strategies/cms/profiles/` |
 | `maruvan.crawl_hooks` | Подклассы `CrawlHook` для `web.site.http` (параметр `hooks`) | — |
 | `maruvan.tools` | Объекты `ToolSpec` внешних инструментов, которые стратегии запускают отдельными программами | `readpst`, `wparc`, `ydiskarc` в `maruvan_strategies/external_tools.py` |
 

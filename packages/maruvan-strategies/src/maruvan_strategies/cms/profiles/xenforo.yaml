@@ -1,0 +1,11 @@
+id: xenforo
+name: XenForo
+signs:
+  cookie: ['^xf_(csrf|session|user)']
+  html: ['<html id="(XF|XenForo)"', 'data-xf-init="']
+ignore:
+  - '[/?](members|search|login|register|lost-password|account|conversations|direct-messages|online|misc|find-new|goto)(/|$)'
+  - '/(reply|react|latest|unread|watch|bookmark|report)(\?|$)'
+  - '/posts/\d+/(react|reactions|bookmark|share|report|quote|history)\b'
+ignore_params: [order, direction, prefix_id, last_days]
+max_query_variants: 100000

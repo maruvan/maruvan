@@ -418,7 +418,7 @@ flowchart LR
 | FR-DET-11 | Пакетное распознавание списка ссылок: параллельно, с ограничением на хост, с отчётом | M | 0.1 |
 | FR-DET-12 | Распознаватели — плагины с приоритетом. Кандидаты от нескольких распознавателей собираются в один список | M | 0.1 |
 | FR-DET-13 | Обнаружение SPA (мало текста в HTML, пустой корневой контейнер, просьба включить JavaScript, файлы сборщика без единой ссылки) с рекомендацией браузерного режима. Судит по странице, которую и так запрашивает; у кандидата `attributes.rendering: javascript` и строка в `evidence` ([ADR-0056](adr/0056-browser-crawl.md)) | S | 0.6 |
-| FR-DET-14 | Определение CMS и движков для профилей обхода: WordPress, 1С-Битрикс, Drupal, Joomla, MediaWiki, DokuWiki, Ghost, Discourse, Tilda, Wix, uCoz, NetCat (в том числе Госвеб), DataLife Engine, форумные движки (phpBB, vBulletin, XenForo, Invision, SMF, MyBB) | S | 0.7 |
+| FR-DET-14 | Определение CMS и движков для профилей обхода: WordPress, 1С-Битрикс, Drupal, Joomla, MediaWiki, DokuWiki, Ghost, Discourse, Tilda, Wix, uCoz, NetCat (в том числе Госвеб), DataLife Engine, форумные движки (phpBB, vBulletin, XenForo, Invision, SMF, MyBB). CMS узнаёт сам обход по первой странице, параметр `crawl_profile`; у кандидата `attributes.cms` и строка в `evidence` ([ADR-0063](adr/0063-crawl-profiles.md)) | S | 0.7 |
 | FR-DET-15 | Оценка объёма сайта по картам сайта (`robots.txt` → `Sitemap:`, `/sitemap.xml`; ограничения — FR-CRW-21) | S | 0.1 |
 | FR-DET-16 | Признаки распознавания специализированных платформ ([каталог стратегий, раздел 5](03-strategies.md#5-специализированные-платформы)) хранятся данными (YAML) рядом со стратегией и проверяются на эталонных ссылках ([ADR-0013](adr/0013-specialized-platforms.md)) | S | 0.7 |
 | FR-DET-17 | При зондировании действуют те же прокси, User-Agent и правила вежливости, что и при архивации. `maruvan detect --proxy` повторяет распознавание через прокси | M | 0.2 |
@@ -1259,7 +1259,7 @@ CLI и скилл — основной интерфейс для продвин�
 
 | ID | Требование | Пр. | Релиз |
 |---|---|---|---|
-| FR-PLG-01 | Плагины — Python-пакеты с точками входа: `maruvan.detectors`, `maruvan.strategies`, `maruvan.normalizers`, `maruvan.viewers`, `maruvan.exporters`, `maruvan.importers`. В 0.1 загружаются `maruvan.detectors` и `maruvan.strategies`, а также `maruvan.tools` (FR-STR-11) и `maruvan.ignore_sets` (FR-CRW-04). Группа `maruvan.normalizers` — с 0.2, `maruvan.exporters`, `maruvan.importers` и `maruvan.viewers` (FR-PLG-06) — с 1.0 | M | 0.1 |
+| FR-PLG-01 | Плагины — Python-пакеты с точками входа: `maruvan.detectors`, `maruvan.strategies`, `maruvan.normalizers`, `maruvan.viewers`, `maruvan.exporters`, `maruvan.importers`. В 0.1 загружаются `maruvan.detectors` и `maruvan.strategies`, а также `maruvan.tools` (FR-STR-11) и `maruvan.ignore_sets` (FR-CRW-04). Группа `maruvan.normalizers` — с 0.2, `maruvan.crawl_profiles` (FR-DET-14) — с 0.7, `maruvan.exporters`, `maruvan.importers` и `maruvan.viewers` (FR-PLG-06) — с 1.0 | M | 0.1 |
 | FR-PLG-02 | Версионирование API плагинов (`maruvan.plugin_api`, semver). Несовместимый плагин отключается с объяснением | M | 0.2 |
 | FR-PLG-03 | Метаданные плагина: id, название, версия, автор, лицензия, адрес, что предоставляет, внешние зависимости, объявленные разрешения (`network`, `browser`, `docker`, `credentials:<вид>`) | M | 0.2 |
 | FR-PLG-04 | Плагин получает доступ только к учётным данным объявленных видов. В 0.1 стратегия получает только учётные данные, перечисленные в проекте ([ADR-0018](adr/0018-browser-profiles.md)) | M | 0.2 |
