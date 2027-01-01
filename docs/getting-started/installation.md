@@ -77,7 +77,7 @@ maruvan describe
 `maruvan describe` lists the installed strategies. All 19 built-in strategies are part of
 the base install. `web.page.browser` and `web.site.browser` need the optional browser support below,
 `telegram.channel.mtproto` the [Telegram library](#optional-telegram-with-an-account);
-`import.mail` for PST files, `cms.wordpress.api` and `cloud.yandex_disk.public` need
+`import.mail` for PST files, `cms.wordpress.*` and `cloud.yandex_disk.public` need
 [external tools](#external-tools).
 
 ## Use it from a development checkout
@@ -168,7 +168,7 @@ Some strategies run other programs as separate processes:
 | Tool | License | Used by | Install |
 |---|---|---|---|
 | `readpst` | GPL-2.0-or-later | `import.mail` for PST and OST files | see [above](#optional-pst-mail-files) |
-| `wparc` | MIT | `cms.wordpress.api` | `uv tool install wparc==1.0.10` or `pipx install wparc==1.0.10` |
+| `wparc` | MIT | `cms.wordpress.api`, `cms.wordpress.hybrid` | `uv tool install wparc==1.0.10` or `pipx install wparc==1.0.10` |
 | `ydiskarc` | MIT | `cloud.yandex_disk.public` | `uv tool install ydiskarc==1.1.0 --with tqdm`, or `pipx install ydiskarc==1.1.0` and `pipx inject ydiskarc tqdm` |
 
 Check which tools are installed, their versions and which strategies use them:

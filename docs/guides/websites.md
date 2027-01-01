@@ -2,7 +2,7 @@
 
 [Русская версия](../ru/guides/websites.md)
 
-Three strategies save the web, and a fourth saves the data of WordPress sites:
+Three strategies save the web, and two more are for WordPress sites:
 
 - `web.site.http` crawls a website over HTTP, without JavaScript. It follows links and
   saves pages with their styles, scripts, images and fonts. It is fast and polite and works
@@ -15,8 +15,10 @@ Three strategies save the web, and a fourth saves the data of WordPress sites:
   links.
 - `cms.wordpress.api` saves posts, pages, comments and media of a WordPress site through
   its REST API, as data rather than as pages.
+- `cms.wordpress.hybrid` saves the same data and a web copy of every post and page, in one
+  capture (since 0.7).
 
-The first three write WARC files in the WACZ layout, so a capture opens in any web archive player and
+All but `cms.wordpress.api` write WARC files in the WACZ layout, so a capture opens in any web archive player and
 exports to WACZ without repacking.
 
 ## Which one to choose
@@ -32,6 +34,7 @@ exports to WACZ without repacking.
 | A site that JavaScript builds needs your login | `web.site.browser` with the same profile |
 | A whole site needs your login, such as a forum | `web.site.http` with [the cookies of your login](logins-and-certificates.md#cookies-from-your-browser) (since 0.2) |
 | The posts, pages and comments of a WordPress site as data | `cms.wordpress.api` |
+| A WordPress site as data and as it looks | `cms.wordpress.hybrid` (since 0.7) |
 
 For a link to a site, detection offers `web.site.http` and `web.site.browser` (since 0.6), so
 `maruvan project new` asks which one to take: name it with `--strategy`, or pass
@@ -41,8 +44,9 @@ says why ([how it is found](#is-it-a-javascript-site)). For a link to a single p
 `web.page.browser` and `web.site.http` apply; the first is recommended when Playwright is
 installed.
 
-For a WordPress site, detection offers `cms.wordpress.api` besides these; see
-[a WordPress site as data](#a-wordpress-site-as-data-cmswordpressapi). Wikis have their own
+For a WordPress site, detection offers `cms.wordpress.api` and `cms.wordpress.hybrid` besides these;
+see [a WordPress site as data](#a-wordpress-site-as-data-cmswordpressapi) and
+[data and a web copy](#data-and-a-web-copy-cmswordpresshybrid). Wikis have their own
 strategies: see [wikis](wikis.md).
 
 ## Crawl a website: `web.site.http`
@@ -739,11 +743,11 @@ data/
 
 `cms.wordpress.api` saves the content of a WordPress site through its REST API: posts,
 pages, comments, media files, authors, categories and tags. You get the data without
-duplicates from date and tag archives, but not the look of the pages. For the look, crawl
-the same site with `web.site.http`; for both, make two projects.
+duplicates from date and tag archives, but not the look of the pages. For both, use
+[`cms.wordpress.hybrid`](#data-and-a-web-copy-cmswordpresshybrid).
 
 Detection marks WordPress sites as `website.wordpress`. When the REST API answers, the
-candidate has counts of posts, pages and media, and both strategies apply.
+candidate has counts of posts, pages and media, and this strategy is recommended.
 
 ```yaml
 maruvan: "1.0"
@@ -878,6 +882,66 @@ An incremental capture needs the captures before it, back to the last full one. 
 does not delete those without it. See
 [incremental captures](../concepts/capture-package.md#incremental-captures) and
 [when a run makes a full capture](../reference/cli.md#only-what-changed).
+
+## Data and a web copy: `cms.wordpress.hybrid`
+
+Since 0.7. `cms.wordpress.hybrid` makes one capture in two steps. First it saves the data, as
+[`cms.wordpress.api`](#a-wordpress-site-as-data-cmswordpressapi) does, with the same options and the same
+tool wparc. Then it opens the page of every post and page by the address that the API gives, and the home
+page, and saves each with its pictures, styles and scripts. It follows no other links, so the archives by
+date, by tag and by page number, which show the same posts again, are not in the way.
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-blog
+title: "Example blog"
+description: Posts, comments and images of the blog, and a web copy of every post.
+target:
+  url: https://blog.example.org/
+  type: website.wordpress
+  scope: site
+strategy:
+  id: cms.wordpress.hybrid
+  options:
+    web_include: [posts, pages, home, categories]
+```
+
+Options of the web copy:
+
+- `web_include`: what to save, out of `posts`, `pages`, `home`, `categories`, `tags` and `authors`. The
+  default is the first three.
+- `taxonomy_pagination`: save all numbered pages of the archives in `web_include`, not only the first.
+- `web_renderer`: `http` by default; `browser` for a site that shows its text only after its scripts ran.
+  That needs [what `web.site.browser` needs](#crawl-a-website-in-a-browser-websitebrowser) and is about ten
+  times slower.
+- `skip_types`: files of pages to leave out, such as `video`.
+- `max_pages` (50,000), `max_bytes` (20 GB), `max_duration` (24 hours) and `max_file_bytes` (500 MB): limits
+  of the web copy. The data of the API do not count.
+
+In the capture, `data/web/` is the web copy and the rest is as in `cms.wordpress.api`. A post or a page has the
+address of its web copy in `extra.web_copy`. The pages of the web copy are not listed as items of their own:
+the search and the history know the posts. `maruvan serve` opens the capture as
+[posts and pages](interface.md#read-a-blog), and **Site** in **Show as** shows the
+same post as it looked.
+
+Good to know:
+
+- It takes longer than the data alone: with two requests a second, 10,000 posts need an hour and a half and the
+  files of the pages. `maruvan run --dry-run` shows the number of pages in `estimate.web_pages`.
+- Pictures are in the capture twice, as files and in the web copy. `download_media: false` leaves the
+  files out.
+- `robots.txt` counts for the pages, not for the API. Posts that it closes have data and no web copy.
+- A post or a page whose page did not open makes the capture partial (exit code 3). `coverage.web.missing` in
+  `maruvan.json` counts the reasons, and `data/web/logs/` has the addresses.
+- Some plugins send a post to another site. Such a page is not saved and counts as `other_site`. A draft
+  that only a login shows has no page either.
+- When the API answers and the site refuses its pages, the data stay. Run the same command later: it asks
+  only for the pages. If they are refused again, the capture is closed as partial with the data.
+- With `--incremental`, pages that did not change are not saved again, unless `web_renderer` is
+  `browser`.
+
+Options: [reference](../reference/strategies.md#cmswordpresshybrid).
 
 ## Related
 

@@ -92,3 +92,6 @@ The exception for options is `adjustable_options` of a strategy (FR-JOB-17,
 `plugin_api.adjustable_options_of`): options it reads again in every run and that do not change what
 is saved; the runner lets them differ, logs the change and writes the new values into
 `maruvan-resume.json`.
+
+`ctx.end_step()` (ADR-0064) ends a step of a combined strategy: it closes and registers the WARC files, and
+`ctx.step_ended` makes the runner keep the partial capture when a later step fails, also when that step saved nothing.

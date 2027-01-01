@@ -60,6 +60,10 @@ REST API with the external tool wparc: native JSONL in `data/raw/wparc/`, media 
 `data/files/`, entities with sanitized HTML. A WordPress application password
 (`app_password:NAME`) reaches wparc through a temporary netrc file. Resumable.
 
+`cms.wordpress.hybrid` (`src/maruvan_strategies/wordpress/hybrid.py`) saves the same data and then
+a web copy of every post and page in `data/web/`, by the addresses of the API. The crawl of listed
+pages is in `src/maruvan_strategies/web_copy.py`, for any strategy that knows its pages. Resumable.
+
 `cloud.gdrive.public` (`src/maruvan_strategies/gdrive/`) saves a Google Drive folder, file or
 document shared by link: the web endpoints of Drive without a key, or Drive API v3 with an
 `api_key:NAME` credential (complete listings, checked MD5, SHA-1 and SHA-256, the key masked

@@ -199,7 +199,7 @@ cases:
     fixture: >-
       WordPress site with the REST API on; detection gives `website.wordpress` with an estimate
       of posts, pages and media. wparc is installed, so `cms.wordpress.api` (recommended),
-      `web.site.http` and `web.site.browser` apply and `project new` without `--strategy` exits with code 2.
+      `cms.wordpress.hybrid`, `web.site.http` and `web.site.browser` apply and `project new` without `--strategy` exits with code 2.
     user_replies: ["Через API, как данные.", "Да."]
     expect:
       outcome: capture

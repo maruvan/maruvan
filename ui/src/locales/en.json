@@ -809,6 +809,7 @@
     "failed_geo_blocked": "closed in your country",
     "failed_tool_outdated": "yt-dlp could not read them: update it",
     "failed_no_format": "no file in the quality asked for",
+    "no_web_copy": "posts and pages without a web copy",
     "failed_no_file": "the site has no file of them",
     "failed_unsupported": "the site is not known to yt-dlp",
     "failed_refused": "the site refused them",

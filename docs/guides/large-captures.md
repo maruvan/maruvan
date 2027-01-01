@@ -158,6 +158,7 @@ nothing is saved.
 |---|---|
 | `web.site.http` | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_depth` (0, unlimited), `max_file_bytes` (500 MB) |
 | `web.site.browser` | The same as `web.site.http`; a page takes seconds, so `max_duration` comes first on a large site |
+| `cms.wordpress.hybrid` | For the web copy, not for the data: `max_pages` (50000), `max_bytes` (20 GB), `max_duration` (`24h`), `max_file_bytes` (500 MB) |
 | Wiki strategies | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_revisions` (0, all) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (no limit by default), `max_depth` (30, not for S3) |
 | `feed.rss` | `max_entries`, `max_total_bytes`, `max_file_bytes` (no limit by default) |

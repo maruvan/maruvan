@@ -34,9 +34,9 @@ from urllib.parse import unquote
 from .detect import TRACKING_PARAMS
 from .package import is_companion
 from .sessionids import is_session_param
-from .warcread import saved_at
+from .warcread import read_head, saved_at
 from .web import index_entries, surt
-from .webchain import whole_index
+from .webchain import earlier_of, whole_index
 
 INDEX = "indexes/index.cdxj"
 PAGES = "pages/pages.jsonl"
@@ -54,6 +54,8 @@ INDEX_BLOCK = 1024
 """Lines of the index in one compressed block, as py-wacz writes them."""
 
 CHUNK = 256 * 1024
+MAX_REDIRECTS = 20
+"""How many redirects :func:`saved_page` follows, as many as a crawl."""
 _MAX32 = 0xFFFFFFFF
 _UTF8 = 0x800
 _VERSION = 45
@@ -213,6 +215,37 @@ def saved_address(
     if near and (_KNOWN_BY_PATH.search(page) or _same_page(url, near, dropped)):
         return url
     return None
+
+
+def saved_page(web: Path, url: str, *, dropped: Sequence[str] = ()) -> str | None:
+    """The address that shows the page of ``url``: its own in the capture
+    (:func:`saved_address`), or the one where its redirects end. ``None`` when the capture has no
+    page there, also when the site answered with an error."""
+    asked: list[str] = []
+    address = saved_address(web, url, dropped=dropped)
+    while address is not None and address not in asked and len(asked) <= MAX_REDIRECTS:
+        asked.append(address)
+        target = None
+        for entry in index_entries(web / INDEX, surt(address)):
+            if entry.get("url") != address or "method" in entry:
+                continue
+            if entry.get("status") == "200" or earlier_of(entry) is not None:
+                return address
+            target = _redirect_of(web, entry) or target
+        address = saved_address(web, target, dropped=dropped) if target is not None else None
+    return None
+
+
+def _redirect_of(web: Path, entry: dict[str, Any]) -> str | None:
+    """Where the answer of a line of the index sends to."""
+    name, offset = str(entry.get("filename")), str(entry.get("offset"))
+    if not str(entry.get("status")).startswith("3") or PurePosixPath(name).name != name:
+        return None
+    records = web / "archive" / name
+    if not offset.isdecimal() or records.is_symlink() or not records.is_file():
+        return None
+    head = read_head(records, int(offset))
+    return head.captured.location if head is not None else None
 
 
 def saved_image(

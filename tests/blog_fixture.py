@@ -68,15 +68,16 @@ class Blog(Source):
 
         async def local(session: HttpSession, url: str, **kwargs: Any) -> Any:
             """A question of Maruvan reaches the fake site, as those of the fake wparc."""
+            assert url.startswith((wp.PUBLIC, self.origin))
             parts = urlsplit(url)
-            self.asked.append(
-                (
-                    parts.path.rsplit("/", 1)[1],
-                    dict(parse_qsl(parts.query)),
-                    kwargs["headers"].get("Authorization"),
+            if parts.path.startswith("/wp-json/"):
+                self.asked.append(
+                    (
+                        parts.path.rsplit("/", 1)[1],
+                        dict(parse_qsl(parts.query)),
+                        kwargs["headers"].get("Authorization"),
+                    )
                 )
-            )
-            assert url.startswith(wp.PUBLIC)
             found = await capture(session, url.replace(wp.PUBLIC, self.origin), **kwargs)
             return dataclasses.replace(found, url=url)
 

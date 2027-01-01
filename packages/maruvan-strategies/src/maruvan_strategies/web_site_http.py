@@ -546,27 +546,10 @@ class WebSiteHttp:
     ) -> dict[str, Any]:
         crawl = self.crawl(ctx, candidate, options, dry_run=True)
         opts = crawl.opts
-        warnings: list[str] = []
         seed = crawl.first_seed
-        robots = await crawl.robots_for(seed)
-        if crawl.robots_policy != "ignore" and robots is not None and not robots.allows(seed):
-            refused = crawl.robots_refusal(seed)
-            warnings.append(
-                str(refused)
-                if refused is not None
-                else "robots.txt disallows the start URL (save_disallowed_seeds: true to save it)"
-            )
-        delay = crawl.crawl_delay(seed)
-        if delay > MAX_CRAWL_DELAY:
-            warnings.append(
-                f"robots.txt asks for Crawl-delay {delay:.0f} s; "
-                f"capped at {MAX_CRAWL_DELAY:.0f} s, the crawl will be slow"
-            )
-        elif delay > 0:
-            warnings.append(
-                f"robots.txt asks for Crawl-delay {delay:g} s: about {60 / delay:.0f} requests "
-                "per minute to this host"
-            )
+        warnings = await crawl.robots_warnings(
+            "robots.txt disallows the start URL (save_disallowed_seeds: true to save it)"
+        )
         pages: int | None = None
         sitemaps = opts.use_sitemaps and crawl.scope != "page"
         end = await crawl.follow_start() if sitemaps or crawl.cms_due else seed
@@ -1539,6 +1522,9 @@ class Crawl:
     fatal: ClassVar[tuple[type[Exception], ...]] = (WriteFailed,)
     """Errors of an address that end the crawl instead: no other page can be saved either. The
     address stays in the queue for the run that continues."""
+    makes_entities: ClassVar[bool] = True
+    """Whether its pages and documents are objects of the capture. They are not when they only
+    show records that another step has (:mod:`.web_copy`)."""
 
     def __init__(
         self,
@@ -2081,6 +2067,27 @@ class Crawl:
         origin = f"{parts.scheme}://{parts.netloc}"
         status = self._robots_refused.get(origin)
         return robots_refusal(self.ctx.http, origin, status) if status else None
+
+    async def robots_warnings(self, disallowed: str) -> list[str]:
+        """In a dry run: what the robots.txt of the first start URL means for the capture.
+        ``disallowed`` is said when it does not let that page be opened."""
+        seed, warnings = self.first_seed, []
+        robots = await self.robots_for(seed)
+        if self.robots_policy != "ignore" and robots is not None and not robots.allows(seed):
+            refused = self.robots_refusal(seed)
+            warnings.append(str(refused) if refused is not None else disallowed)
+        delay = self.crawl_delay(seed)
+        if delay > MAX_CRAWL_DELAY:
+            warnings.append(
+                f"robots.txt asks for Crawl-delay {delay:.0f} s; "
+                f"capped at {MAX_CRAWL_DELAY:.0f} s, the crawl will be slow"
+            )
+        elif delay > 0:
+            warnings.append(
+                f"robots.txt asks for Crawl-delay {delay:g} s: about {60 / delay:.0f} requests "
+                "per minute to this host"
+            )
+        return warnings
 
     def crawl_delay(self, url: str) -> float:
         rules = self._robots.get(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}")
@@ -2852,7 +2859,7 @@ class Crawl:
 
     def _document(self, captured: Captured, ids: dict[str, str], digest: str) -> None:
         """A saved document becomes an entity, so the search finds it (FR-SRCH-02)."""
-        name = saved_document(captured)
+        name = saved_document(captured) if self.makes_entities else None
         if name is None or not captured.size:
             return
         if not self.frontier.add_document(mask_url(captured.url), digest):
@@ -2992,11 +2999,8 @@ class Crawl:
                 ):
                     if (refused := self.robots_refusal(seed)) is not None:
                         raise self._refused_at_once(refused)
-                    raise UsageError(
-                        f"robots.txt disallows {mask_url(seed)}; set the strategy option "
-                        "save_disallowed_seeds: true to save it anyway, "
-                        "or network.robots_policy: ignore (ADR-0006)"
-                    )
+                    self._disallowed_start(frontier, seed)
+                    continue
                 self._queue(frontier, seed, "page", 0, None)
             if starting:
                 self.ctx.events.emit(
@@ -3141,6 +3145,14 @@ class Crawl:
         if messages:
             output.message = "; ".join(messages)
         return output
+
+    def _disallowed_start(self, frontier: Frontier, seed: str) -> None:
+        """A start URL that robots.txt does not let the crawl open."""
+        raise UsageError(
+            f"robots.txt disallows {mask_url(seed)}; set the strategy option "
+            "save_disallowed_seeds: true to save it anyway, "
+            "or network.robots_policy: ignore (ADR-0006)"
+        )
 
     def _page_rows(self, frontier: Frontier) -> Iterator[dict[str, Any]]:
         """The pages; one that was outside the scope when it was read may belong to the site."""
@@ -4024,7 +4036,9 @@ class Crawl:
             if not follow and note is None:
                 page["external"] = True
             frontier.add_page(page)
-            if isinstance(captured, unchanged.Unchanged):
+            if not self.makes_entities:
+                pass
+            elif isinstance(captured, unchanged.Unchanged):
                 unchanged.add(frontier.db, "page", captured, parsed.title)
             else:
                 frontier.add_entity(self._page_entity(captured, parsed, ids))

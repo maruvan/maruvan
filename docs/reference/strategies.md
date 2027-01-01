@@ -39,6 +39,7 @@ Requirements:
 | [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `incremental`, `resumable`, `warc_output` | — |
 | [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Public file or folder of Yandex Disk | `cloud.yandex_disk` | `incremental`, `resumable`, `warc_output` | `tool:ydiskarc` |
 | [`cms.wordpress.api`](#cmswordpressapi) | WordPress through the REST API | `website.wordpress` | `incremental`, `resumable` | `tool:wparc` |
+| [`cms.wordpress.hybrid`](#cmswordpresshybrid) | WordPress: API data and a web copy | `website.wordpress` | `incremental`, `resumable`, `warc_output` | `tool:wparc` |
 | [`feed.rss`](#feedrss) | RSS or Atom feed, podcast | `feed` | `incremental`, `resumable`, `warc_output` | — |
 | [`file.http`](#filehttp) | File by URL | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
@@ -200,6 +201,48 @@ Cons:
 | `retry_count` | integer | `5` | Attempts for one API page. |
 | `workers` | integer | `1` | API routes read in parallel (wparc 1.0.10 or later); never more than network.per_host_connections. |
 | `app_password` | string \| null | `null` | Login with a WordPress application password for data that is closed to anonymous readers: a reference app_password:NAME, also listed in credentials. The secret comes from the OS keyring, where `maruvan auth add app_password` saves it, or as LOGIN:PASSWORD from the environment variable MARUVAN_CRED_NAME; it never goes into the project. HTTPS only. |
+
+## cms.wordpress.hybrid
+
+**WordPress: API data and a web copy.** WordPress posts, comments and media through the REST API and a web copy of every post and page in one capture, without the repeats of date and tag archives.
+
+Pros:
+
+- Both the JSON data and the look of every post and page, in one capture
+- A web copy without repeats: the addresses come from the API, not from links
+
+Cons:
+
+- Takes longer than the data alone: every post is opened
+- Pictures are saved twice: as files and in the web copy
+
+- Version: `0.1.0`
+- Resource types: `website.wordpress`
+- Capabilities: `incremental`, `resumable`, `warc_output`
+- Requires: `tool:wparc`
+- Permissions: `browser`, `credentials:app_password`, `credentials:client_cert`, `network`
+- Options an interrupted capture can be resumed with a new value of: `max_bytes`, `max_duration`
+- Entities: `account`, `comment`, `media`, `page`, `post`, `taxonomy`; platform `wordpress`
+- Schema of `extra`: `urn:maruvan:schema:extra:cms.wordpress.hybrid:1.0`
+- Raw formats: `raw/wparc/*` (`urn:maruvan:format:wparc-dump:1.0`)
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `download_media` | boolean | `true` | Download the media files the API lists (wparc getfiles) into files/. |
+| `media_types` | list of string | — | MIME types of media files to download, as glob patterns such as 'image/*' or 'application/pdf'. Empty downloads all. |
+| `page_size` | integer | `100` | Records per API request (per_page). |
+| `timeout` | integer | `360` | Seconds to wait for one API response. |
+| `retry_count` | integer | `5` | Attempts for one API page. |
+| `workers` | integer | `1` | API routes read in parallel (wparc 1.0.10 or later); never more than network.per_host_connections. |
+| `app_password` | string \| null | `null` | Login with a WordPress application password for data that is closed to anonymous readers: a reference app_password:NAME, also listed in credentials. The secret comes from the OS keyring, where `maruvan auth add app_password` saves it, or as LOGIN:PASSWORD from the environment variable MARUVAN_CRED_NAME; it never goes into the project. HTTPS only. |
+| `web_include` | list of string | `["posts", "pages", "home"]` | Pages of the web copy: posts, pages, home, and the archives categories, tags and authors, which show the same posts again. |
+| `taxonomy_pagination` | boolean | `false` | Save all numbered pages of the archives in web_include (/category/news/page/2/), not only the first one. |
+| `web_renderer` | `http` \| `browser` | `"http"` | How the web copy is made: http, as web.site.http does, or browser for a site that builds its pages with JavaScript, about ten times slower. |
+| `skip_types` | list of string | — | Files of pages that the web copy leaves out, by class or MIME type, such as video or 'audio/*'. Media files of the API are chosen by media_types. |
+| `max_pages` | integer | `50000` | Pages of the web copy. |
+| `max_bytes` | size \| integer | `20000000000` | Size of the web copy. |
+| `max_duration` | string | `"24h"` | Time for the web copy, after the data of the API. |
+| `max_file_bytes` | size \| integer | `500000000` | Size of one file of the web copy. |
 
 ## feed.rss
 

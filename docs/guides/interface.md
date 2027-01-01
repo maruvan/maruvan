@@ -288,7 +288,8 @@ seconds. Since 0.7 a [feed or a podcast](feeds.md) opens the same way, and an ep
   name. It works as [the file manager](#look-through-files), and says which post a file belongs to.
 
 This is the text of the site and not its look. To keep the look too, save the site with
-`web.site.http`: see [websites](websites.md). A post behind a password is in the list, but the site
+[`cms.wordpress.hybrid`](websites.md#data-and-a-web-copy-cmswordpresshybrid) (since 0.7): its captures open here
+the same way, and **Site** in **Show as** shows the page. A post behind a password is in the list, but the site
 does not give its text.
 
 ## See what is on the disk

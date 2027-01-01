@@ -410,7 +410,7 @@ maruvan run example-files --incremental
 
 - Strategies with the capability `incremental` do this: `web.site.http`
   ([how it works](../guides/websites.md#only-what-changed)), the `wiki.*` strategies
-  ([how each tells that a page did not change](../guides/wikis.md#only-what-changed)), `cms.wordpress.api`
+  ([how each tells that a page did not change](../guides/wikis.md#only-what-changed)), `cms.wordpress.*`
   ([what it saves again](../guides/websites.md#save-only-what-changed-on-the-blog)), `feed.rss`
   ([when a file counts as the same](../guides/feeds.md#save-the-feed-again)), and `storage.ftp`,
   `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public` and `cloud.gdrive.public`

@@ -163,6 +163,7 @@ maruvan captures show example-news
 |---|---|
 | `web.site.http` | `max_pages` (10000), `max_bytes` (5 ГБ), `max_duration` (`12h`), `max_depth` (0, без ограничения), `max_file_bytes` (500 МБ) |
 | `web.site.browser` | Те же, что у `web.site.http`; страница занимает секунды, поэтому на большом сайте первым сработает `max_duration` |
+| `cms.wordpress.hybrid` | Для веб-копии, не для данных: `max_pages` (50000), `max_bytes` (20 ГБ), `max_duration` (`24h`), `max_file_bytes` (500 МБ) |
 | Вики-стратегии | `max_pages` (10000), `max_bytes` (5 ГБ), `max_duration` (`12h`), `max_revisions` (0, все) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (по умолчанию без ограничения), `max_depth` (30, не для S3) |
 | `feed.rss` | `max_entries`, `max_total_bytes`, `max_file_bytes` (по умолчанию без ограничения) |

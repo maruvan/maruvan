@@ -14,7 +14,7 @@
   ([ADR-0021](../../adr/0021-client-certificates.md));
 - **сессия Telegram** вашего собственного аккаунта, для `telegram.channel.mtproto`
   ([ADR-0003](../../adr/0003-telegram-client.md));
-- **пароль приложения WordPress** для `cms.wordpress.api`;
+- **пароль приложения WordPress** для `cms.wordpress.api` и `cms.wordpress.hybrid`;
 - **API-ключ**, например API-ключ Google для `cloud.gdrive.public`.
 
 Профили, cookies, сертификаты и сессии Telegram хранятся на этом компьютере, в папках,
@@ -231,8 +231,8 @@ credentials:
 
 ## Пароли приложений WordPress
 
-`cms.wordpress.api` может читать данные, закрытые для анонимных читателей, с паролем
-приложения аккаунта WordPress (в WordPress: Users → Profile → Application Passwords).
+`cms.wordpress.api` и `cms.wordpress.hybrid` могут читать данные, закрытые для анонимных читателей,
+с паролем приложения аккаунта WordPress (в WordPress: Users → Profile → Application Passwords).
 
 1. Создайте пароль приложения для отдельного аккаунта с наименьшей ролью, которой хватает,
    чтобы читать нужное. Запуск предупреждает об этом, потому что wparc получает все права

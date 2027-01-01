@@ -1,7 +1,7 @@
 # Websites and web pages
 
-Three built-in strategies save web content, and `cms.wordpress.api` saves the data of a
-WordPress site. Check that they are installed in `maruvan describe --json` and read their
+Three built-in strategies save web content, and `cms.wordpress.api` and `cms.wordpress.hybrid` are for
+WordPress sites. Check that they are installed in `maruvan describe --json` and read their
 `options_schema` for the exact options.
 
 | Strategy | What it does | Choose it for |
@@ -95,17 +95,19 @@ proxy, run the same command later. Do not retry in a loop.
 ## WordPress
 
 A WordPress site comes back as `website.wordpress`. When its REST API answers, the candidate
-has counts of posts, pages and media in `estimate`, and two strategies apply:
+has counts of posts, pages and media in `estimate`, and these strategies apply:
 
 - `cms.wordpress.api` saves posts, pages, comments, media files, authors, categories and
   tags as data through the REST API (with the wparc tool), with entities for the HTML view.
   No duplicates from date and tag archives; the look of pages is not kept.
-- `web.site.http` saves how the pages look, as a web copy.
+- `cms.wordpress.hybrid` saves the same data and then a web copy of every post and page, in one capture. It
+  opens every post, so it takes longer: the dry run gives the number of pages in `estimate`.
+- `web.site.http` saves how the pages look, as a web copy, without the data.
 
-Show both and ask which one the user wants; for a full copy they can make two projects.
+Show them and ask which one the user wants: the data, the data with the look, or the look only.
 Things to know:
 
-- `cms.wordpress.api` needs the external tool wparc (`requires`). Check it with
+- Both `cms.wordpress.*` strategies need the external tool wparc (`requires`). Check it with
   `maruvan tools status wparc --json`. If it is missing, detection warns and the run exits
   with code 4 and an install hint. Pass the hint to the user and offer the web copy with
   `web.site.http` as the alternative that works without wparc; do not install it yourself
@@ -114,6 +116,11 @@ Things to know:
 - WordPress must live at the site root on the default port: the target is
   `https://example.org/`. A blog in a subfolder or on another port is not applicable; offer
   the web copy.
+- `cms.wordpress.hybrid` has the options of `cms.wordpress.api` and `web_include` (`posts`, `pages`, `home` by
+  default; `categories`, `tags` and `authors` too), `web_renderer` (`http`, or `browser` for a site that
+  JavaScript builds) and the limits `max_pages` and `max_bytes` of the web copy. Exit code 3 may
+  mean posts without a web copy, counted with the reasons in `coverage`; their data is saved. When the site refuses the pages,
+  run the same command later: it asks for the pages only.
 - Options: `download_media` (on by default), `media_types` to keep only some files (for
   example `image/*`), `page_size`, `workers`. Example:
   [../examples/projects/wordpress.yaml](../examples/projects/wordpress.yaml).

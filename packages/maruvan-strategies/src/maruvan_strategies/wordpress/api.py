@@ -27,7 +27,8 @@ import json
 import mimetypes
 import os
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -310,14 +311,19 @@ class CmsWordpressApi:
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> dict[str, Any]:
         opts = CmsWordpressApiOptions.model_validate(options.model_dump())
-        site = Site.from_url(candidate.canonical_url)
+        return await self._plan(ctx, Site.from_url(candidate.canonical_url), opts)
+
+    async def _plan(
+        self, ctx: JobContext, site: Site, opts: CmsWordpressApiOptions
+    ) -> dict[str, Any]:
+        """What a dry run says of the records of the API."""
         warnings = site.problems()
         status = Wparc.status()
         tool: dict[str, Any] = {"name": "wparc", "state": status.state, "version": status.version}
         if status.usable:  # the runner adds the message of a missing tool itself
             warnings += Wparc(status.tool()).warnings()
         warnings += self._login_problems(ctx, site, opts)
-        counts, problem = await _count(ctx, site)
+        counts, problem = await self._count(ctx, site)
         if problem:
             warnings.append(problem)
         requests = None if counts is None else count_requests(counts, opts)
@@ -332,6 +338,9 @@ class CmsWordpressApi:
             },
             "warnings": warnings,
         }
+
+    async def _count(self, ctx: JobContext, site: Site) -> tuple[dict[str, int] | None, str | None]:
+        return await count_records(ctx, site, ESTIMATED_KINDS)
 
     def _login_problems(
         self, ctx: JobContext, site: Site, opts: CmsWordpressApiOptions
@@ -358,6 +367,14 @@ class CmsWordpressApi:
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
     ) -> RunOutput:
         opts = CmsWordpressApiOptions.model_validate(options.model_dump())
+        with self._capture(ctx, candidate, opts) as capture:
+            return await capture.run()
+
+    @contextmanager
+    def _capture(
+        self, ctx: JobContext, candidate: ResourceCandidate, opts: CmsWordpressApiOptions
+    ) -> Iterator[WordpressCapture]:
+        """The capture of the records, with the tool and the login it needs."""
         site = Site.from_url(candidate.canonical_url)
         problems = site.problems()
         if problems:
@@ -375,14 +392,16 @@ class CmsWordpressApi:
         with netrc_file(login, site.host) as netrc:
             capture = WordpressCapture(ctx, package, wparc, site, opts, login, netrc)
             try:
-                return await capture.run()
+                yield capture
             except BaseException:
                 capture.close()
                 raise
 
 
-async def _count(ctx: JobContext, site: Site) -> tuple[dict[str, int] | None, str | None]:
-    """Records of the main routes from ``X-WP-Total``, for the dry run; not recorded."""
+async def count_records(
+    ctx: JobContext, site: Site, kinds: Iterable[str]
+) -> tuple[dict[str, int] | None, str | None]:
+    """Records of these routes from ``X-WP-Total``, for the dry run; not recorded."""
     try:
         index = await ctx.http.fetch(site.api_root + "?_fields=name,namespaces")
     except MaruvanError as exc:
@@ -396,7 +415,7 @@ async def _count(ctx: JobContext, site: Site) -> tuple[dict[str, int] | None, st
     if not isinstance(document, dict) or "wp/v2" not in (document.get("namespaces") or []):
         return None, f"{site.api_root} is not a WordPress REST API with wp/v2"
     counts: dict[str, int] = {}
-    for kind in ESTIMATED_KINDS:
+    for kind in kinds:
         try:
             page = await ctx.http.fetch(f"{site.api_root}wp/v2/{kind}?per_page=1&_fields=id")
         except MaruvanError:
