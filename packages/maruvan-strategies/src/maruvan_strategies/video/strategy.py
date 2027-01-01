@@ -97,6 +97,7 @@ NOT_GIVEN = frozenset({"drm", "login", "members_only", "private", "upcoming"})
 ODD = frozenset({"failed", "no_format", "tool_outdated", "unsupported"})
 """Failures that often mean that yt-dlp is too old for the site."""
 UPDATE = "if other videos fail too, update yt-dlp: `maruvan tools update yt-dlp`"
+NO_VIDEOS = f"the list has no videos; if the site shows some, {UPDATE.partition(', ')[2]}"
 NAME_BYTES = 120
 MIMES = {
     ".jpg": "image/jpeg",
@@ -284,7 +285,8 @@ class VideoYtdlp:
                 "estimate": {"videos": 1, "bytes": size},
                 "warnings": warnings,
             }
-        return {**_estimate_of_list(answer, url, opts), "warnings": warnings + _guesses(answer)}
+        plan = _estimate_of_list(answer, url, opts)
+        return {**plan, "warnings": warnings + _guesses(answer, plan)}
 
     async def run(
         self, ctx: JobContext, candidate: ResourceCandidate, options: BaseModel
@@ -338,8 +340,12 @@ def _estimate_of_list(answer: Answer, url: str, opts: VideoYtdlpOptions) -> dict
     }
 
 
-def _guesses(answer: Answer) -> list[str]:
+def _guesses(answer: Answer, plan: Mapping[str, Any]) -> list[str]:
+    if not plan["list"]["videos"]:
+        return [NO_VIDEOS]
     found = ["the size is a guess from the durations: a list does not give sizes"]
+    if plan["estimate"]["bytes"] is None:
+        found = ["the size is not known: the list gives neither sizes nor durations"]
     if not answer.whole:
         found.append("the list was not read to its end: there may be more videos")
     return found
@@ -535,6 +541,8 @@ class VideoCapture:
                 f"{item.video.url}: the list was not read to its end, some videos may be missing"
             )
         count = sum(len(listed.entries) for listed in found)
+        if found and not count:
+            self.ctx.events.warning(f"{item.video.url}: {NO_VIDEOS}")
         self.ctx.events.progress(
             "list", done=count, current=item.video.url, message=f"{count} videos"
         )
@@ -800,7 +808,8 @@ class VideoCapture:
     ) -> list[dict[str, Any]]:
         """What was looked through: the first list with the lists in it. An entry that did not
         come may be a list, and nobody knows what it holds; not one of a part of yt-dlp that
-        gave videos here."""
+        gave videos here. An empty list proves nothing: an old yt-dlp may give one of a channel
+        that has videos."""
         if not lists:
             return []
         known = {_service(one) for one in videos if one.state in ("saved", "same")}
@@ -809,7 +818,9 @@ class VideoCapture:
             for one in videos
             if one.state in ("failed", "queued", "skipped") and _service(one) not in known
         ]
-        found = area(lists[0]["key"], [*unread, *silent])
+        with_lists = {one.get("listed_in") for one in lists}
+        empty = [one["key"] for one in lists if not one["items"] and one["key"] not in with_lists]
+        found = area(lists[0]["key"], [*unread, *silent, *empty])
         return [{**one, "kinds": ["playlist", "video"]} for one in found]
 
     def _lines(self, lists: list[dict[str, Any]], videos: list[Video]) -> Iterator[dict[str, Any]]:

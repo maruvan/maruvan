@@ -62,6 +62,19 @@ def test_fr_ver_02_only_new_videos_are_asked_for(tmp_path: Path, site: VideoSite
     assert states(tmp_path, "gone") == set()
 
 
+def test_fr_ver_04_an_empty_list_does_not_say_that_the_videos_are_gone(
+    tmp_path: Path, site: VideoSite
+) -> None:
+    """An old yt-dlp may give an empty list of a channel that has videos, and no error."""
+    capture(tmp_path, site)
+    site.channel(CHANNEL, [])
+    capture(tmp_path, site)
+    assert states(tmp_path, "gone") == set()
+    site.channel(CHANNEL, [NEW])
+    capture(tmp_path, site)
+    assert f"youtube:{OLD}" in states(tmp_path, "gone")
+
+
 def test_a_video_with_another_title_keeps_its_file(tmp_path: Path, site: VideoSite) -> None:
     capture(tmp_path, site)
     site.video(NEW, "New and better", day=2)

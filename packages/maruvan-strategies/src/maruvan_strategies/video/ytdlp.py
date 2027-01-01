@@ -38,7 +38,7 @@ from maruvan_core.tools import Tool, ToolMissing, ToolStatus, find_tool
 from maruvan_core.warc import mask_urls_in_text
 
 from ..external_tools import FFMPEG, YT_DLP
-from .info import is_list
+from .info import cut_short, is_list
 
 DEFAULT_RPS = 2.0
 PROGRESS_EVERY = 2
@@ -133,7 +133,9 @@ class Answer:
     @property
     def whole(self) -> bool:
         """Nothing says that a part of the list did not come."""
-        return self.error is None and not any(CUT_LIST.search(text) for text in self.warnings)
+        if self.error is not None or cut_short(self.info or {}):
+            return False
+        return not any(CUT_LIST.search(text) for text in self.warnings)
 
 
 @dataclass

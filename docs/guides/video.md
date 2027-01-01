@@ -90,8 +90,11 @@ strategy:
 - `max_file_bytes`: skip larger videos. `max_total_bytes`: stop before the files take more than this. When a site does not give
   the size, the last video may go over it.
 
-An address of a channel on YouTube is all of it: videos, Shorts, broadcasts and playlists. Add `/videos`,
-`/shorts` or `/streams` to save only that part.
+An address of a channel on YouTube is its videos, Shorts and broadcasts. Add `/videos`, `/shorts` or `/streams` to save
+only that part. `/playlists` saves the playlists of the channel with all their videos.
+
+Dailymotion gives only the newest 1000 videos of a user. A longer list makes the capture `partial`, and the videos that are not
+in it are not taken for deleted.
 
 **Another site.** Maruvan recognizes only the sites named above by their address. For any other site that yt-dlp
 [knows](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), write the project file by hand, with
@@ -139,12 +142,12 @@ maruvan run example-channel.yaml --incremental
 ```
 
 Such a run reads the list as a whole and asks only for new videos and for those with another title. New comments
-and new counters of old videos come only with a full capture, and so does a better quality. VK Video gives no titles in its
-lists, so Maruvan asks for every video there, and downloads only the files that changed.
+and new counters of old videos come only with a full capture, and so does a better quality. VK Video and Dailymotion give no
+titles in their lists, so Maruvan asks for every video there, and downloads only the files that changed.
 
 A video that is no longer in a channel or a playlist that was read to its end is shown as deleted in the
 [history of the project](../reference/storage-and-environment.md#history-of-a-project) after two captures did not find it. The files stay in the captures that
-have them.
+have them. An empty list does not count: an old yt-dlp may give one of a channel that has videos.
 
 ## Videos that need a login
 

@@ -18,6 +18,8 @@ from maruvan_core.warc import mask_url
 
 LISTS = frozenset({"playlist", "multi_video"})
 """``_type`` of a document that names videos."""
+MOST_OF_DAILYMOTION = 1000
+"""Its API gives no more entries of a list, also of a user with 150,000 videos."""
 SECRET = frozenset({"cookies", "http_headers", "http_post_data", "downloader_options"})
 OF_THE_RUN = frozenset(
     {
@@ -92,6 +94,20 @@ def key_of(info: Mapping[str, Any], other: str) -> str:
     return other
 
 
+def _number_of(info: Mapping[str, Any]) -> Any:
+    """The id of a list. YouTube names a channel by its handle, and every tab in it by the id of the
+    channel: the id, because the owner can change the handle."""
+    number, channel = info.get("id"), info.get("channel_id")
+    return channel if channel and number == info.get("uploader_id") else number
+
+
+def cut_short(info: Mapping[str, Any]) -> bool:
+    """Whether a list has as many entries as the site gives at most, without a word about more."""
+    if not (service_of(info) or "").lower().startswith("dailymotion"):
+        return False
+    return len(info.get("entries") or ()) >= MOST_OF_DAILYMOTION
+
+
 def address_of(info: Mapping[str, Any]) -> str | None:
     """The page of a video or of a list: http(s), or nothing. Of an entry that is only named it is
     ``url``; of one with formats ``url`` is a file."""
@@ -163,7 +179,8 @@ def lists_of(info: Mapping[str, Any], url: str) -> Iterator[Listed]:
     """The list, and the lists in it that are not a part of it. The tabs of a channel, which are
     lists with the id of the channel, are a part."""
     page = address_of(info) or url
-    key = key_of(info, mask_url(page))
+    number_of_all = _number_of(info)
+    key = key_of({**info, "id": number_of_all}, mask_url(page))
     entries: list[Entry] = []
     inner: list[Listed] = []
     seen: set[str] = set()
@@ -173,7 +190,7 @@ def lists_of(info: Mapping[str, Any], url: str) -> Iterator[Listed]:
             if not isinstance(entry, dict):
                 continue
             if is_list(entry) and isinstance(entry.get("entries"), list):
-                if entry.get("id") == info.get("id"):
+                if _number_of(entry) == number_of_all:
                     take(entry, part * 100 + number)
                 else:
                     inner.extend(lists_of(entry, address_of(entry) or page))
@@ -225,13 +242,16 @@ def is_channel(info: Mapping[str, Any]) -> bool:
 
 def title_of(info: Mapping[str, Any]) -> str | None:
     """The title of a list, else whose it is: of a channel some sites name the author only, in every
-    entry."""
+    entry, and others only the name in its address."""
     found = text_of(info.get("title")) or text_of(info.get("channel"))
     if found is not None or not is_channel(info):
         return found
     entries = [one for one in info.get("entries") or () if isinstance(one, dict)]
     authors = {text_of(one.get("uploader")) or text_of(one.get("channel")) for one in entries}
-    return authors.pop() if len(authors) == 1 else None
+    if len(authors) == 1 and None not in authors:
+        return authors.pop()
+    name = text_of(info.get("id"))
+    return name if name is not None and name[0].isalpha() else None
 
 
 def height_of(info: Mapping[str, Any]) -> int | None:
@@ -322,6 +342,7 @@ __all__ = [
     "address_of",
     "chosen_formats",
     "cleaned",
+    "cut_short",
     "height_of",
     "hosts_of",
     "is_channel",

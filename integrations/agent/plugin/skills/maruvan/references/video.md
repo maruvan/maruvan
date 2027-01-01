@@ -16,6 +16,9 @@ gives both; `--scope playlist` takes the list. For another site that yt-dlp know
 - **Size.** Read `estimate` of the dry run: `videos` and `bytes`. The size of a list is a guess from the
   durations: say so. A channel takes tens or hundreds of gigabytes. Propose `quality` (`720p`, `audio`), `date_from`,
   `max_videos` or `max_total_bytes`.
+- **What an address holds.** A channel of YouTube is its videos, Shorts and broadcasts; its playlists are at `/playlists`.
+  Dailymotion gives only the newest 1000 videos of a user: the capture of a longer list is `partial`, and running it again
+  does not help.
 - **Time.** Comments take long for videos that have thousands; `max_comments: 0` leaves them out.
 
 Example: [../examples/projects/video-channel.yaml](../examples/projects/video-channel.yaml).

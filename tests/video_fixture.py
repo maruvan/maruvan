@@ -174,6 +174,7 @@ class VideoSite:
             "_type": "playlist",
             "id": number,
             "channel_id": "UC1",
+            "uploader_id": "@night",
             "channel": "Night talks",
             "title": "Night talks",
             "description": "Talks at night",
@@ -185,6 +186,25 @@ class VideoSite:
         }
         self.page(url, info)
         return info
+
+    def tabs(self, url: str, **tabs: list[str | dict[str, Any]]) -> dict[str, Any]:
+        """A channel with more than one tab. YouTube names it by its handle, and every tab by the
+        id of the channel. ``tabs``: the videos of each, or entries."""
+
+        def tab(name: str, entries: list[str | dict[str, Any]]) -> dict[str, Any]:
+            return {
+                "_type": "playlist",
+                "id": "UC1",
+                "channel_id": "UC1",
+                "uploader_id": "@night",
+                "title": f"Night talks - {name}",
+                "extractor_key": "YoutubeTab",
+                "webpage_url": f"{url}/{name}",
+                "entries": [self.entry(one) if isinstance(one, str) else one for one in entries],
+            }
+
+        entries = [tab(name, found) for name, found in tabs.items()]
+        return self.channel(url, [], number="@night", entries=entries)
 
     def entry(self, number: str) -> dict[str, Any]:
         url = f"{HOST}/watch?v={number}"

@@ -288,16 +288,15 @@ def test_the_tabs_of_a_channel_and_its_playlists(tmp_path: Path, site: VideoSite
     playlist = f"{HOST}/playlist?list=PL1"
     site.channel(playlist, ["a" * 11, "d" * 11], number="PL1", title="Best")
 
-    def tab(name: str, *videos: str) -> dict[str, Any]:
-        entries = [site.entry(one * 11) for one in videos]
-        return {"_type": "playlist", "id": "UC1", "title": name, "entries": entries}
-
     listed = {"_type": "url", "ie_key": "YoutubeTab", "id": "PL1", "url": playlist}
-    lists = {"_type": "playlist", "id": "UC1", "title": "Playlists", "entries": [listed]}
-    site.channel(CHANNEL, [], entries=[tab("Videos", "a", "b"), tab("Shorts", "c", "a"), lists])
+    site.tabs(CHANNEL, videos=["a" * 11, "b" * 11], shorts=["c" * 11, "a" * 11], playlists=[listed])
     result = run(tmp_path, CHANNEL)
-    assert result.exit_code == 0, result.message
+    assert result.exit_code == 0 and result.manifest is not None, result.message
+    assert result.manifest["coverage"]["checked"] == [
+        {"kinds": ["playlist", "video"], "by": "listing", "of": "youtubetab:UC1"}
+    ]
     [channel] = entities(result, "channel").values()
+    assert channel["native_id"] == "youtubetab:UC1" and channel["title"] == "Night talks"
     assert channel["extra"]["items"] == [
         *(f"youtube:{name * 11}" for name in "abc"),
         "youtubetab:PL1",
@@ -423,14 +422,13 @@ def test_limits(tmp_path: Path, site: VideoSite) -> None:
 
 
 def test_dates_end_each_tab_of_a_channel_on_its_own(tmp_path: Path, site: VideoSite) -> None:
-    def tab(title: str, letter: str) -> dict[str, Any]:
+    def tab(letter: str) -> list[str | dict[str, Any]]:
         names = [letter * 9 + f"{number:02}" for number in range(14)]
         for number, name in enumerate(names):
             site.video(name, day=20 if not number else 1)
-        entries = [site.entry(name) for name in names]
-        return {"_type": "playlist", "id": "UC1", "title": title, "entries": entries}
+        return [*names]
 
-    site.channel(CHANNEL, [], entries=[tab("Videos", "v"), tab("Shorts", "s")])
+    site.tabs(CHANNEL, videos=tab("v"), shorts=tab("s"))
     result = run(tmp_path, CHANNEL, date_from="2026-12-10")
     assert result.exit_code == 0, result.message
     assert set(entities(result, "video")) == {"youtube:vvvvvvvvv00", "youtube:sssssssss00"}
@@ -446,6 +444,28 @@ def test_a_list_that_was_not_read_to_its_end(tmp_path: Path, site: VideoSite) ->
     assert result.exit_code == ExitCode.PARTIAL and result.manifest is not None
     assert result.manifest["coverage"]["checked"] == []
     assert len(entities(result, "video")) == 3
+
+
+def test_a_list_that_the_site_cuts_without_a_word() -> None:
+    """Dailymotion gives 1000 videos of a user who has 150,000."""
+
+    def whole(count: int, service: str = "DailymotionUser") -> bool:
+        entries = [{"id": str(number)} for number in range(count)]
+        return Answer({"_type": "playlist", "extractor_key": service, "entries": entries}).whole
+
+    assert whole(999) and not whole(1000) and whole(1000, "YoutubeTab")
+
+
+def test_an_empty_list_proves_nothing(tmp_path: Path, site: VideoSite) -> None:
+    three(site)
+    site.channel(f"{HOST}/playlist?list=PL1", [], number="PL1", title="Empty")
+    listed = {"_type": "url", "ie_key": "YoutubeTab", "id": "PL1"}
+    listed["url"] = f"{HOST}/playlist?list=PL1"
+    site.tabs(CHANNEL, videos=["aaaaaaaaaaa"], playlists=[listed])
+    result = run(tmp_path, CHANNEL)
+    assert result.exit_code == 0 and result.manifest is not None, result.message
+    [checked] = result.manifest["coverage"]["checked"]
+    assert checked["of"] == "youtubetab:UC1" and checked["except"] == ["youtubetab:PL1"]
 
 
 def test_fr_crw_02_a_video_at_an_internal_address(tmp_path: Path, site: VideoSite) -> None:
@@ -530,7 +550,23 @@ def test_a_list_that_breaks_off_before_its_first_video(tmp_path: Path, site: Vid
         assert result.exit_code == ExitCode.ERROR
         assert "string indices" in str(result.message) and "tools update" in str(result.message)
     site.page(CHANNEL, channel)
-    assert run(tmp_path, CHANNEL).exit_code == 0, "a channel without videos"
+    result = run(tmp_path, CHANNEL, request={"dry_run": True})
+    assert "the list has no videos" in json.dumps(vars(result), default=str)
+    result = run(tmp_path, CHANNEL)
+    assert result.exit_code == 0 and result.manifest is not None, "a channel without videos"
+    assert result.manifest["coverage"]["checked"] == []
+
+
+def test_fr_str_05_a_list_without_titles_and_durations(tmp_path: Path, site: VideoSite) -> None:
+    """As Dailymotion gives one: only the name of the user and the addresses."""
+    url = "https://www.dailymotion.com/night"
+    entry = {"_type": "url", "ie_key": "Dailymotion", "id": "x1"}
+    entry["url"] = "https://www.dailymotion.com/video/x1"
+    none = dict.fromkeys(("channel", "channel_id", "title", "uploader_id"))
+    service = {"extractor_key": "DailymotionUser", "entries": [entry], **none}
+    site.channel(url, [], number="night", **service)
+    text = json.dumps(vars(run(tmp_path, url, request={"dry_run": True})), default=str)
+    assert '"title": "night"' in text and "the size is not known" in text
 
 
 def test_what_is_a_channel() -> None:
