@@ -279,6 +279,9 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 - [Imports of WARC and WACZ](guides/local-imports.md#web-archives-importwarc) (`import.warc`, `maruvan import`) — done.
 - [Imports of Telegram Desktop exports](guides/local-imports.md#telegram-importtelegram_desktop) (`import.telegram_desktop`, `maruvan import`) — done.
 - [Imports of the output of wparc and ydiskarc](guides/local-imports.md#output-of-wparc-and-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — done.
+- Imports of **WARC files packed with xz** (`.warc.xz`).
+- Imports of **mirrors of websites** that HTTrack and wget made.
+- Imports of **Telegram Desktop exports in a ZIP file**, without unpacking it first.
 - Lists of links in the interface.
 - A page with the **disk space** that collections, projects and kinds of data take, a
   common **bandwidth limit**, the screenshots of two captures side by side, and a chart of how many items
@@ -299,6 +302,7 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 ## 0.10 — social networks and clouds
 
 - X/Twitter (import and browser recording), VK, Mastodon, Bluesky, gallery-dl.
+- Imports of the output of instaloader (profiles of Instagram).
 - OneDrive, Dropbox, Cloud Mail.ru, logins through OAuth.
 
 ## 1.0
@@ -310,8 +314,8 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 - Semantic search and questions to the archive.
 
 Later, in the order users ask for them: more CMS, data portals, SharePoint, code repositories,
-IMAP mail, copies from the Wayback Machine, a browser extension. A strategy does not depend on
-the others and may come earlier, also as a plugin.
+IMAP mail, copies from the Wayback Machine, imports of the output of apibackuper and of wiki dumps
+by WikiTeam, a browser extension. A strategy does not depend on the others and may come earlier, also as a plugin.
 
 ## How the roadmap changes
 

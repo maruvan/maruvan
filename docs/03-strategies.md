@@ -1802,10 +1802,16 @@ Thunderbird с `.sbd` и `.msf`, папка EML, Apple Mail `.emlx`, mbox в gzi
 | `import.warc` | Импорт WARC и WACZ | Копирование в пакет без изменений, индексация CDXJ, построение `pages.jsonl`, сущности страниц и документов ([ADR-0059](adr/0059-web-archive-import.md)). Реализовано в 0.7 | Cookies и пароли в записях остаются. ARC и `.warc.zst` не читаются |
 | `import.telegram_desktop` | Импорт экспорта Telegram Desktop | Разбор `result.json` и медиа в сущности того же вида, что у `telegram.channel.mtproto`; один чат — один снимок ([ADR-0060](adr/0060-telegram-desktop-import.md)). Реализовано в 0.7 | Только то, что попало в экспорт: нет просмотров, комментариев, признака альбома. HTML-экспорт не читается |
 | `import.wparc`, `import.ydiskarc` | Импорт готовых каталогов инструментов | Перенос в `raw/` и нормализация в сущности того же вида, что у `cms.wordpress.api` и `cloud.yandex_disk.public`; сверка файлов со списками и контрольными суммами ([ADR-0061](adr/0061-tool-output-import.md)). Реализовано в 0.7 | Только то, что сохранил инструмент; папка Диска одним ZIP не разбирается |
+| `import.mirror` | Импорт зеркала сайта, которое сделали HTTrack или wget | Дерево файлов из папки копируется в пакет с контрольными суммами, страницы и документы становятся сущностями. Исходные адреса — из `hts-cache/` зеркала HTTrack, если он есть, иначе из путей (FR-IMP-07). Запланировано на 0.7 | Это файлы, а не веб-архив: заголовков ответов нет, ссылки в страницах HTTrack переписаны. Формат `hts-cache/` сверить при реализации |
+
+**Что ещё запланировано в 0.7 для импортов.** `import.warc` читает `.warc.xz` (FR-IMP-08), `import.telegram_desktop` —
+ZIP с экспортом (FR-IMP-09). Форматы сверены с ruarxive-db 2027-01-01: у 686 записей WARC есть только как `.warc.xz`,
+у 117 единственная копия — зеркало HTTrack, у 7 — ZIP с экспортом Telegram. Не планируются `.warc.lzo`, `.warc.srep` и
+многотомные `.7z`: таких записей 10, их проще один раз перепаковать.
 
 ## 3. Стратегии релиза 0.10 и позже
 
-Соцсети, `media.gallerydl` и облака выходят в 0.10, остальные стратегии таблицы — после 1.0,
+Соцсети, `media.gallerydl`, `import.instaloader` и облака выходят в 0.10, остальные стратегии таблицы — после 1.0,
 в порядке запросов пользователей ([ADR-0057](adr/0057-release-0-6-scope.md)). Стратегия не зависит от остальных и может
 выйти раньше, в том числе как плагин.
 
@@ -1818,12 +1824,15 @@ Thunderbird с `.sbd` и `.msf`, папка EML, Apple Mail `.emlx`, mbox в gzi
 | `social.mastodon.api` | Аккаунт Mastodon и Fediverse | `GET /api/v1/accounts/:id/statuses`, медиа. Распознавание через `/.well-known/nodeinfo` | Нет (зависит от инстанса) | Инстанс может требовать авторизацию |
 | `social.bluesky.repo` | Аккаунт Bluesky | `com.atproto.sync.getRepo` (полный репозиторий в CAR), `com.atproto.sync.listBlobs` и `getBlob` для медиа | Нет | — |
 | `media.gallerydl` | Instagram, Reddit, Pinterest, DeviantArt и др. | gallery-dl с метаданными JSON | Опционально cookies | Платформы активно противодействуют. Экспериментальная для части сайтов |
+| `import.instaloader` | Готовый вывод instaloader | Папки профилей: записи `.json.xz`, подписи `.txt`, медиа (FR-IMP-10) | — | Только то, что сохранил инструмент; медиа может не быть |
 | `cloud.onedrive.graph` | OneDrive, SharePoint по ссылке | Microsoft Graph: `GET /shares/{u!<base64url>}/driveItem`, обход `children`, загрузка | OAuth, обязательно | По документации Microsoft анонимный доступ не поддерживается для OneDrive для бизнеса и SharePoint. Наименьшее делегированное разрешение — `Files.ReadWrite`. Прямой анонимный путь для личного OneDrive исследовать на этапе 0 |
 | `cloud.dropbox.shared` | Общая папка или файл Dropbox | Dropbox API `sharing/get_shared_link_metadata`, `files/list_folder` с `shared_link`, либо `?dl=1` | Нет или OAuth | — |
 | `cloud.mailru.public` | Облако Mail.ru | Веб-API публичных ссылок | Нет | Неофициальный API |
 | `cloud.rclone` | Свои авторизованные облака: Drive, OneDrive, Яндекс, Dropbox, Mail.ru, MEGA и др. | rclone `copy` с `--metadata`, конфигурация создаётся из учётных данных Maruvan | OAuth | Только ресурсы самого пользователя |
 | `wiki.mediawiki.wikiteam` | Вики на MediaWiki без API или очень старых версий | WikiTeam (wikiteam3): XML-дамп с историей правок и файлы. Запасной вариант к `wiki.mediawiki.api` (1.10) | Нет | Большие вики — долго |
 | `data.api.apibackuper` | Произвольные REST API и API-профили платформ (5.2) | apibackuper: `init`, `run full`, `getfiles`, `export … WARC`. CKAN выгружается через ckanapi (`data.ckan.ckanapi`, 5.6) | Опционально | Для произвольных API нужна настройка. Мастер настройки на базе `apibackuper detect` |
+| `import.apibackuper` | Готовый вывод apibackuper | Выгрузка и файлы из `storage/` (FR-IMP-11) | — | В `headers` и `apibackuper.cfg` могут быть ключи и cookies: такие файлы не копируются без проверки |
+| `import.wikidump` | Готовый дамп вики WikiTeam, `*-wikidump.7z` | Сущности — те же, что у `wiki.mediawiki.api` (FR-IMP-12) | — | Чтение 7z — отдельным процессом или библиотекой с подходящей лицензией ([ADR-0001](adr/0001-license.md)). Состав дампов сверить при реализации |
 | `portal.sharepoint.public` | Публичные инсталляции SharePoint | spcrawler | Нет | — |
 | `code.git.mirror` | Репозиторий GitHub или GitLab | `git clone --mirror`, плюс API: issues, pull requests, релизы, wiki. Можно использовать готовые инструменты резервного копирования GitHub | Опционально токен | Лимиты API без токена |
 | `import.messenger.whatsapp` | Экспорт чата WhatsApp | Разбор текстового экспорта и вложений | — | Только экспорт пользователя |

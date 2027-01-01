@@ -285,6 +285,9 @@
 - [Импорт WARC и WACZ](guides/local-imports.md#веб-архивы-importwarc) (`import.warc`, `maruvan import`) — готово.
 - [Импорт выгрузок Telegram Desktop](guides/local-imports.md#telegram-importtelegram_desktop) (`import.telegram_desktop`, `maruvan import`) — готово.
 - [Импорт вывода wparc и ydiskarc](guides/local-imports.md#вывод-wparc-и-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — готово.
+- Импорт **файлов WARC, сжатых xz** (`.warc.xz`).
+- Импорт **зеркал сайтов**, которые сделали HTTrack и wget.
+- Импорт **выгрузок Telegram Desktop одним ZIP**, без ручной распаковки.
 - Списки ссылок в интерфейсе.
 - Страница о **месте на диске**, которое занимают коллекции, проекты и виды данных,
   общее **ограничение скорости загрузки**, скриншоты двух снимков рядом и график числа элементов в
@@ -305,6 +308,7 @@
 ## 0.10 — социальные сети и облака
 
 - X/Twitter (импорт и запись в браузере), VK, Mastodon, Bluesky, gallery-dl.
+- Импорт вывода instaloader (профили Instagram).
 - OneDrive, Dropbox, Облако Mail.ru, вход через OAuth.
 
 ## 1.0
@@ -316,8 +320,8 @@
 - Семантический поиск и вопросы к архиву.
 
 Позже, в порядке запросов пользователей: другие CMS, порталы данных, SharePoint, репозитории
-кода, почта по IMAP, копии из Wayback Machine, расширение для браузера. Стратегия не зависит
-от остальных и может выйти раньше, в том числе как плагин.
+кода, почта по IMAP, копии из Wayback Machine, импорт вывода apibackuper и дампов вики WikiTeam,
+расширение для браузера. Стратегия не зависит от остальных и может выйти раньше, в том числе как плагин.
 
 ## Как меняется дорожная карта
 
