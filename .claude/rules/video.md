@@ -50,8 +50,7 @@ The fake of `tests/video_fixture.py` copies what the real one was seen to do; ke
 - A list that breaks off gives a document with `entries: [null]` and an error: `look` takes it for no answer.
 - A channel with one tab has `channel_id` as `id`; with more tabs (`videos`, `streams`, `shorts`, never `playlists`) the handle
   (`VideoSite.tabs`). Entries have titles and durations (Shorts no durations) and no dates.
-- YouTube asked whether it is a robot after 27 videos in five minutes, with the default pause. Every video is asked for with
-  its comments, also one that `date_from` leaves out then: these requests are for nothing.
+- YouTube asked whether it is a robot after 27 videos in five minutes, with the default pause and their comments.
 - Dailymotion gives at most 1000 entries of a list and says nothing about more (`cut_short`), without titles and durations.
 - yt-dlp warns that `curl_cffi` is not there. That stays so: to pass for a browser is going around a protection (ADR-0062).
 - Its errors give advice about its own options (`--cookies`, a VPN, `yt-dlp -U`): `Answer.said` leaves it out.
@@ -73,7 +72,8 @@ Try a change with the real one on a local page with `<video>`, without a request
 ## Dates
 
 A list of YouTube has no dates: every video is asked for, and after `MAX_OLD` older ones in a row the rest of that **tab** is
-skipped (`part`): each tab has its own order. Playlists have no order, so nothing is skipped there.
+skipped (`part`): each tab has its own order. Playlists have no order, so nothing is skipped there. With dates a video of YouTube is first asked
+for without its comments, which may take 50 requests, and once more with them when its day is right (`_dates_first`).
 
 ## The history
 

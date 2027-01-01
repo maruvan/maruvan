@@ -17,7 +17,7 @@ from maruvan_core.exitcodes import ExitCode
 from maruvan_core.runner import RunResult
 from maruvan_strategies.video.info import is_channel, title_of
 from maruvan_strategies.video.strategy import _downloaded
-from maruvan_strategies.video.ytdlp import Answer, environment, reason_of
+from maruvan_strategies.video.ytdlp import Answer, YtDlp, environment, reason_of
 from video_fixture import (
     HOST,
     JPG,
@@ -433,7 +433,40 @@ def test_dates_end_each_tab_of_a_channel_on_its_own(tmp_path: Path, site: VideoS
     assert result.exit_code == 0, result.message
     assert set(entities(result, "video")) == {"youtube:vvvvvvvvv00", "youtube:sssssssss00"}
     assert reasons(result) == {"date_from": 26}
-    assert len([one for one in site.asked() if one.startswith("/watch")]) == 22
+    looks = [one for one in site.calls() if "/watch" in one.get("url", "")]
+    with_comments = [one["url"][-11:] for one in looks if "--write-comments" in one["args"]]
+    # only a video whose day is right is asked for its comments
+    assert with_comments == ["vvvvvvvvv00", "sssssssss00"] and len(looks) == 22 + 2
+    assert len(entities(result, "comment")) == 4
+
+
+def test_dates_without_comments_ask_once(tmp_path: Path, site: VideoSite) -> None:
+    site.video("aaaaaaaaaaa", day=20)
+    site.video("bbbbbbbbbbb", day=20, comment_count=0, comments=[])
+    site.channel(CHANNEL, ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+    run(tmp_path, CHANNEL, date_from="2026-12-10", max_comments=0)
+    assert len([one for one in site.asked() if one.startswith("/watch")]) == 2
+    result = run(tmp_path, CHANNEL, date_from="2026-12-10")
+    assert site.asked().count("/watch?v=bbbbbbbbbbb") == 1 and result.exit_code == 0
+
+
+def test_a_check_for_robots_at_the_comments_leaves_the_video_in_the_queue(
+    tmp_path: Path, site: VideoSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site.video("aaaaaaaaaaa", day=20)
+    site.channel(CHANNEL, ["aaaaaaaaaaa"])
+    look = YtDlp.look
+
+    async def asked(self: YtDlp, *args: Any, **options: Any) -> Answer:
+        if options["comments"] != 0 and "/watch" in args[2]:
+            return Answer(error="[youtube] a: Sign in to confirm you\u2019re not a bot")
+        return await look(self, *args, **options)
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr(YtDlp, "look", asked)
+        assert run(tmp_path, CHANNEL, date_from="2026-12-10").exit_code == ExitCode.BLOCKED
+    result = run(tmp_path, CHANNEL, date_from="2026-12-10")
+    assert result.exit_code == 0 and len(entities(result, "comment")) == 2
 
 
 def test_a_list_that_was_not_read_to_its_end(tmp_path: Path, site: VideoSite) -> None:

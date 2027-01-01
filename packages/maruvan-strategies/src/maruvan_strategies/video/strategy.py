@@ -470,19 +470,8 @@ class VideoCapture:
         if not self.inside and names_internal(_host(item.url)):
             self._leave(item, item.video, "internal_address")
             return True
-        await self.ctx.pace(item.url, self.pause)
-        answer = await self.tool.look(
-            *(self.ctx, self.private, item.url, self.choice),
-            comments=self.opts.max_comments,
-            whole_list=not item.depth,
-            index=item.index,
-        )
-        self._warn(warnings_about(answer.warnings))
+        answer = await self._ask(item, 0 if self._dates_first(item) else self.opts.max_comments)
         info = answer.info
-        if info is not None and item.index is not None:
-            # the one entry that was asked for; it has no page of its own
-            entries = [one for one in info.get("entries") or () if isinstance(one, dict)]
-            info = entries[0] if entries else None
         if info is None:
             self._problem(item, item.video, answer)
             return True
@@ -495,6 +484,32 @@ class VideoCapture:
         else:
             self._take(item, info, whole=answer.whole)
         return True
+
+    async def _ask(self, item: Item, comments: int | None) -> Answer:
+        await self.ctx.pace(item.url, self.pause)
+        answer = await self.tool.look(
+            *(self.ctx, self.private, item.url, self.choice),
+            comments=comments,
+            whole_list=not item.depth,
+            index=item.index,
+        )
+        self._warn(warnings_about(answer.warnings))
+        if answer.info is None or item.index is None:
+            return answer
+        # the one entry that was asked for; it has no page of its own
+        entries = [one for one in answer.info.get("entries") or () if isinstance(one, dict)]
+        return replace(answer, info=entries[0] if entries else None)
+
+    def _dates_first(self, item: Item) -> bool:
+        """Whether to ask for a video without its comments until its day is known. YouTube gives
+        them in up to 50 requests, and its lists have no dates."""
+        return (
+            (self.opts.date_from is not None or self.opts.date_to is not None)
+            and self.opts.max_comments != 0
+            and item.depth > 0
+            and item.video.created_at is None
+            and item.video.key.startswith("youtube:")
+        )
 
     def _warn(self, warnings: list[str]) -> None:
         for text in warnings:
@@ -593,6 +608,12 @@ class VideoCapture:
         picture = self.earlier.picture(key, height_of(info))
         if limit is not None and picture is None and self.saved_bytes + size > limit:
             return False
+        if self._dates_first(item) and info.get("comment_count") != 0:
+            answer = await self._ask(item, self.opts.max_comments)
+            if answer.info is None:
+                self._problem(item, video, answer)
+                return True
+            info = answer.info
         return await self._download(item, video, info, picture)
 
     def _unwanted(self, info: Mapping[str, Any], video: Video) -> str | None:
