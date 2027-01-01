@@ -12,8 +12,11 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
+
 from .describe import DEFAULTS
 from .errors import UsageError
+from .units import parse_duration
 from .warc import MASKED_HEADERS
 
 PROXY_SCHEMES = frozenset({"http", "https", "socks5", "socks5h"})
@@ -68,6 +71,14 @@ def local_address(network: Mapping[str, Any]) -> str | None:
     if family != "auto" and f"ipv{address.version}" != family:
         raise UsageError(f"network.bind_address {bind} does not match ip_family {family}")
     return str(address)
+
+
+def request_timeout(network: Mapping[str, Any]) -> httpx.Timeout:
+    """``network.timeouts`` for one request, without the limit of a whole answer (FR-NET-09)."""
+    timeouts = {**DEFAULTS["timeouts"], **(network.get("timeouts") or {})}
+    return httpx.Timeout(
+        parse_duration(timeouts["read"]), connect=parse_duration(timeouts["connect"])
+    )
 
 
 def per_host_rps(network: Mapping[str, Any]) -> float:

@@ -82,8 +82,13 @@ In the JSON each has its `rating`, `pros`, `cons`, `warnings` and, when detectio
 enough, an `estimate` with `requests` and `duration_s`. The texts are in the language of the
 locale, named in `language`: `ru` or `en`, and `hy`, `fr` or `de` (since 0.4).
 
-Detection makes a small, bounded number of requests per link: at most 20 in 15 seconds.
-It is as polite as a capture:
+The first candidate is what the link is. Since 0.7 the home page of a site is the site, also
+when it leads to a page below, such as `/en/`; so is the address of a blog or a wiki in a
+folder of its site. Any other address is a page, and its site is the second candidate.
+
+Detection makes a small, bounded number of requests per link: at most 20 in 15 seconds. A slow
+site has longer for its first answer, as long as `network.timeouts` gives a capture. Detection
+is as polite as a capture:
 
 - Requests to one host keep its rate: the first 4 go at once, then 2 a second
   (`per_host_rps`). Several links are detected in parallel, within both limits, and the

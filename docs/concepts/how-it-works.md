@@ -49,7 +49,8 @@ entry point group. A detector works in two steps:
 - `probe` makes a few light requests: headers, meta tags, service addresses such as
   `/wp-json/` or `api.php`.
 
-All detectors of one detection share a request budget: at most 20 requests and 15 seconds.
+All detectors of one detection share a request budget: at most 20 requests and 15 seconds;
+only the first answer of a slow site may take longer.
 Responses are cached, so two detectors that need the same page cost one request.
 Detection is as polite as a capture: requests to one host keep its rate, and a host that
 asks to wait with `Retry-After` is not asked again before that time. A project detected at

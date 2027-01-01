@@ -13,6 +13,7 @@ paths:
   - "tests/test_broken_answers.py"
   - "tests/refusing.py"
   - "tests/test_refused_requests.py"
+  - "tests/test_ip_families.py"
   - "tests/test_unreachable.py"
   - "tests/test_tls_verify.py"
 ---
@@ -24,6 +25,13 @@ paths:
 Per-host rate (`pacing.py`, FR-NET-15): strategies wait with `ctx.pace(url, interval)` (or
 `HostLimiter`, which uses `ctx.pacer`); the turns are shared by all processes through
 `pacing.sqlite` in the user cache (`MARUVAN_PACING_FILE`, a temporary file in tests).
+
+## IPv6 and IPv4
+
+The connection library takes the first address that accepts, IPv6 before IPv4. `_EitherFamily` of `http.py` goes
+on over IPv4 when the TLS handshake over IPv6 breaks off (FR-NET-13, ADR-0067), and keeps the host in
+mind. Not with a proxy, `host_overrides`, `ip_family` or `bind_address`, and never to an internal
+address when the first one was not. Tests in `tests/test_ip_families.py`.
 
 ## Refusals
 

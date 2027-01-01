@@ -60,6 +60,8 @@ MAX_REDIRECTS = 10
 DEFAULT_TIMEOUTS = {"connect": "10s", "read": "30s", "response": "30m"}
 """``network.timeouts`` defaults (FR-NET-09): ``response`` limits one crawl response."""
 MAX_RETRY_AFTER = 600.0
+ANY_IPV4 = "0.0.0.0"
+"""The local address that makes a connection an IPv4 one."""
 CHUNK = 64 * 1024
 PART_STATE_VERSION = 1
 _CONTENT_RANGE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
@@ -247,6 +249,8 @@ class HttpSession:
             # with fixed addresses the environment's proxy would get the request instead
             trust_env=not self.host_overrides,
         )
+        if transport is None and not self.proxy and not local_address:
+            _try_ipv4_too(self._client._transport)
 
     def _certificate_mounts(
         self, verify: bool | str, local_address: str | None
@@ -266,12 +270,13 @@ class HttpSession:
                         context, self.host_overrides, local_address
                     )
                 else:
-                    mounts[f"https://{host}"] = httpx.AsyncHTTPTransport(
-                        verify=context,
-                        local_address=local_address,
-                        proxy=self._proxy_for(host.removeprefix("*.")),
-                        trust_env=False,
+                    proxy = self._proxy_for(host.removeprefix("*."))
+                    mount = httpx.AsyncHTTPTransport(
+                        verify=context, local_address=local_address, proxy=proxy, trust_env=False
                     )
+                    if not proxy and not local_address:
+                        _try_ipv4_too(mount)
+                    mounts[f"https://{host}"] = mount
         return mounts
 
     def _proxy_for(self, host: str) -> str | None:
@@ -1205,6 +1210,124 @@ class _FixedAddresses(httpcore.AsyncNetworkBackend):
 
     async def sleep(self, seconds: float) -> None:
         await self._inner.sleep(seconds)
+
+
+class _EitherFamily(httpcore.AsyncNetworkBackend):
+    """Goes on over IPv4 when the TLS handshake over IPv6 breaks (FR-NET-13).
+
+    The connection library takes the address that accepts first, and prefers IPv6. A VPN or a
+    router without a way out over IPv6 may accept every connection and drop it then, so each
+    site with an IPv6 address would look dead while a browser opens it. Only an end of the
+    connection counts: a certificate that fails the check fails it over IPv4 too.
+    """
+
+    def __init__(self, inner: httpcore.AsyncNetworkBackend) -> None:
+        self._inner = inner
+        self._ipv4: set[str] = set()
+        """Hosts that answered over IPv4 only: the next connection does not try the other."""
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.AsyncNetworkStream:
+        async def connect(source: str | None) -> httpcore.AsyncNetworkStream:
+            return await self._inner.connect_tcp(
+                host,
+                port,
+                timeout=timeout,
+                local_address=source,
+                socket_options=socket_options,
+            )
+
+        if local_address is not None or host in self._ipv4:
+            return await connect(local_address or ANY_IPV4)
+        stream = await connect(None)
+        address = _peer(stream)
+        if address is None or ":" not in address or host == address:
+            return stream
+
+        async def over_ipv4() -> httpcore.AsyncNetworkStream:
+            other = await connect(ANY_IPV4)
+            found = _peer(other)
+            # the caller has checked the first address only (`_refuse_internal`)
+            if found is None or (is_internal(found) and not is_internal(address)):
+                await other.aclose()
+                raise httpcore.ConnectError("the name leads to an internal address over IPv4")
+            return other
+
+        return _SecondTry(stream, over_ipv4, lambda: self._ipv4.add(host))
+
+    async def connect_unix_socket(
+        self, path: str, timeout: float | None = None, socket_options: Any = None
+    ) -> httpcore.AsyncNetworkStream:
+        return await self._inner.connect_unix_socket(
+            path, timeout=timeout, socket_options=socket_options
+        )
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+class _SecondTry(httpcore.AsyncNetworkStream):
+    """An open connection whose TLS handshake may go on over another one."""
+
+    def __init__(
+        self,
+        inner: httpcore.AsyncNetworkStream,
+        again: Callable[[], Awaitable[httpcore.AsyncNetworkStream]],
+        worked: Callable[[], None],
+    ) -> None:
+        self._inner = inner
+        self._again = again
+        self._worked = worked
+
+    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        return await self._inner.read(max_bytes, timeout)
+
+    async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        await self._inner.write(buffer, timeout)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+    def get_extra_info(self, info: str) -> Any:
+        return self._inner.get_extra_info(info)
+
+    async def start_tls(
+        self,
+        ssl_context: ssl.SSLContext,
+        server_hostname: str | None = None,
+        timeout: float | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        try:
+            return await self._inner.start_tls(ssl_context, server_hostname, timeout)
+        except httpcore.ConnectError as exc:
+            if not connection_broke(exc):
+                raise
+            try:
+                other = await self._again()
+                stream = await other.start_tls(ssl_context, server_hostname, timeout)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout):
+                raise exc from exc.__cause__  # there is no IPv4, or it is no better
+        self._worked()
+        return stream
+
+
+def _peer(stream: httpcore.AsyncNetworkStream) -> str | None:
+    """The address that a connection leads to."""
+    address = stream.get_extra_info("server_addr")
+    return str(address[0]) if isinstance(address, tuple) and address else None
+
+
+def _try_ipv4_too(transport: httpx.AsyncBaseTransport) -> None:
+    """Let a transport that connects directly use :class:`_EitherFamily`."""
+    if isinstance(transport, httpx.AsyncHTTPTransport):
+        pool = transport._pool  # httpx has no option for the network backend of its pool
+        pool._network_backend = _EitherFamily(pool._network_backend)
 
 
 def _tls_context(verify: bool | str) -> ssl.SSLContext:
