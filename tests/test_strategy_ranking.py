@@ -81,6 +81,13 @@ def recommended(items: dict[str, dict[str, Any]]) -> str:
 WORDPRESS = {"posts": 1240, "pages": 80, "media": 300, "comments": 5210}
 CANDIDATES = {
     "file": candidate("file", "https://example.org/a.zip", scope="file"),
+    "feed": candidate("feed", "https://example.org/feed", scope="channel"),
+    "podcast": candidate(
+        "feed.podcast",
+        "https://example.org/feed",
+        scope="channel",
+        estimate={"posts": 20, "files": 21},
+    ),
     "ftp": candidate("ftp", "ftp://example.org/", access={"level": "needs_auth"}),
     "gdrive": candidate("cloud.gdrive"),
     "gdrive form": candidate(

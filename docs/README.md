@@ -40,6 +40,7 @@ project file, the options that matter and what ends up in the package.
   capture you can open, without commands (new in 0.3)
 - [Websites and web pages](guides/websites.md) — `web.site.http`, `web.site.browser`, `web.page.browser`,
   `cms.wordpress.api`
+- [RSS and Atom feeds, podcasts](guides/feeds.md) — `feed.rss` (new in 0.7)
 - [Telegram channels](guides/telegram.md) — `telegram.channel.preview`
 - [Wikis](guides/wikis.md) — MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js
 - [Files, FTP, S3 and cloud drives](guides/files-and-storage.md) — `file.http`, `storage.ftp`,

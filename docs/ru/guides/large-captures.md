@@ -149,7 +149,7 @@ maruvan captures show example-news
 работают по-разному:
 
 - **Останавливающие ограничения** заканчивают снимок раньше: `max_pages`, `max_bytes`,
-  `max_duration`, `max_files`, `max_total_bytes` и `max_messages`. Снимок завершается,
+  `max_duration`, `max_files`, `max_total_bytes`, `max_messages` и `max_entries`. Снимок завершается,
   а не выбрасывается: его статус — `partial`, и `maruvan run` завершается с кодом 3.
   Обход `web.site.http` можно продолжить с этого снимка: см.
   [Продолжение обхода, остановленного ограничением](#продолжение-обхода-остановленного-ограничением).
@@ -165,6 +165,7 @@ maruvan captures show example-news
 | `web.site.browser` | Те же, что у `web.site.http`; страница занимает секунды, поэтому на большом сайте первым сработает `max_duration` |
 | Вики-стратегии | `max_pages` (10000), `max_bytes` (5 ГБ), `max_duration` (`12h`), `max_revisions` (0, все) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (по умолчанию без ограничения), `max_depth` (30, не для S3) |
+| `feed.rss` | `max_entries`, `max_total_bytes`, `max_file_bytes` (по умолчанию без ограничения) |
 | `telegram.channel.preview` | `max_messages`, `date_from`, `date_to` |
 | `telegram.channel.mtproto` | `max_messages`, `date_from`, `date_to`, `media_types`, `max_media_bytes` (100 МБ) |
 | `file.http` | `max_bytes` |
@@ -291,7 +292,7 @@ maruvan captures queue example-news --status queued --host example.org --limit 1
 | `files-only` | Только в `data/files/`; WARC хранит запрос и запись `metadata` с заголовками ответа, размером, sha256 и местом файла в пакете |
 | `warc-only` | Только в WARC |
 
-Они действуют для `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+Они действуют для `file.http`, `feed.rss` (по умолчанию 20 МБ), `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public` и загруженных файлов вики-стратегий. С `auto` видео на 2 ГБ
 хранится один раз, как файл, а не дважды.
 

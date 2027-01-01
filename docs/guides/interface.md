@@ -164,8 +164,8 @@ New in 0.5.
 
 Save a project again, and the tab **Changes** shows what is new, changed and gone since the capture
 before. For [websites](websites.md#only-what-changed),
-[WordPress](websites.md#save-only-what-changed-on-the-blog), [wikis](wikis.md#only-what-changed) and
-[folders](files-and-storage.md#only-what-changed) of FTP, S3, Nextcloud, Yandex Disk and Google Drive,
+[WordPress](websites.md#save-only-what-changed-on-the-blog), [wikis](wikis.md#only-what-changed),
+[feeds](feeds.md#save-the-feed-again) and [folders](files-and-storage.md#only-what-changed) of FTP, S3, Nextcloud, Yandex Disk and Google Drive,
 **Save only what changed** does not download again what an earlier capture has; such a capture needs the ones
 before it, so keep them. In **Captures**, the counts in the column **Changes** lead to the same list for every capture.
 
@@ -271,7 +271,7 @@ New in 0.4.
 
 A capture made with [`cms.wordpress.api`](websites.md#a-wordpress-site-as-data-cmswordpressapi)
 opens as the site itself: **Posts**, **Pages** and **Media**. A site of 50,000 posts opens in a few
-seconds.
+seconds. Since 0.7 a [feed or a podcast](feeds.md) opens the same way, and an episode plays under its text.
 
 - **Posts** have filters by category, tag, author and date. A category has the posts of the
   categories inside it too. When there are more than 200 tags, type the first letters of one. The

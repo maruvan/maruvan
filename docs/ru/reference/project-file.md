@@ -207,7 +207,7 @@ limits:
 
 | Поле | Становится параметром стратегии |
 |---|---|
-| `max_items` | `max_pages`, `max_files` или `max_messages` — какой есть у стратегии |
+| `max_items` | `max_pages`, `max_files`, `max_messages` или `max_entries` — какой есть у стратегии |
 | `max_bytes` | `max_total_bytes` или `max_bytes` |
 | `max_duration` | `max_duration`; недели (`2w`) становятся днями |
 

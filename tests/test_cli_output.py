@@ -12,7 +12,7 @@ import pytest
 from typer.testing import CliRunner
 
 from http_server import serve
-from maruvan_cli.app import app
+from maruvan_cli.app import _summary, app
 from maruvan_cli.console import DEBUG, NORMAL, QUIET, VERBOSE, Console, human_bytes
 from maruvan_core.http import describe_error
 from maruvan_core.storage import Storage
@@ -199,6 +199,14 @@ def test_console_progress_is_throttled_and_redrawn_on_a_terminal() -> None:
     # the warning is printed above the progress line, which is drawn again
     assert text.index("warning: w\n") < text.rindex("u3")
     assert text.endswith("\r\x1b[K")
+
+
+def test_summary_names_the_entities_in_the_right_number() -> None:
+    def line(**entities: int) -> str:
+        return _summary({"status": "complete", "stats": {"entities": entities}}, 2)
+
+    assert line(media=1, taxonomy=1, post=1) == "complete: 1 media, 1 taxonomy, 1 post in 2s"
+    assert line(media=2, taxonomy=2, post=3) == "complete: 2 media, 2 taxonomies, 3 posts in 2s"
 
 
 def test_human_bytes() -> None:

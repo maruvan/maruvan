@@ -79,8 +79,8 @@ URL в манифесте проходят маскирование секрет
 | Папка | Содержимое | Кто пишет |
 |---|---|---|
 | `web/` | Веб-снимок в структуре WACZ (см. ниже) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview` |
-| `api/` | Файлы WARC с запросами и ответами стратегий API и протоколов | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
-| `files/` | Скачанные или импортированные файлы в структуре папок источника | `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (медиафайлы), `wiki.*` (загруженные файлы), `import.google.takeout` (по сервисам), `web.page.browser` (PDF и слепок DOM) |
+| `api/` | Файлы WARC с запросами и ответами стратегий API и протоколов | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
+| `files/` | Скачанные или импортированные файлы в структуре папок источника | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.api` (медиафайлы), `wiki.*` (загруженные файлы), `import.google.takeout` (по сервисам), `web.page.browser` (PDF и слепок DOM) |
 | `screenshots/` | PNG всей страницы и миниатюра WebP каждой страницы | `web.page.browser` |
 | `media/<message id>/` | Фото, видео, голосовые сообщения и стикеры | `telegram.channel.preview` |
 | `raw/telegram_preview/` | Сведения о канале и сообщения в JSON | `telegram.channel.preview` |
@@ -89,10 +89,11 @@ URL в манифесте проходят маскирование секрет
 | `source/` | Файлы mbox и PST целиком | `import.mail` (с `keep_source`) |
 | `raw/<tool>/` | Собственный вывод внешнего инструмента | стратегии, которые запускают внешние инструменты |
 | `raw/yadisk/`, `raw/gdrive/` | `inventory.jsonl`: каждый файл из списка с результатом проверки его контрольной суммы | `cloud.yandex_disk.public`, `cloud.gdrive.public` |
+| `raw/feed/` | `page-0001.xml`, …: страницы ленты, как они пришли; `pages.jsonl` и `media.jsonl`: по строке на страницу и на вложенный файл (с версии 0.7) | `feed.rss` |
 | `raw/browser/` | `pages.jsonl`: что показал браузер, по страницам: заголовок, язык и текст с экрана | `web.page.browser`, `web.site.browser` |
 | `raw/takeout/` | `files.jsonl`: архив и исходный путь каждого импортированного файла | `import.google.takeout` |
 | `raw/mail/` | `folders.jsonl` и `messages.jsonl`: где папка и письмо были в источнике | `import.mail` |
-| `logs/` | `maruvan.jsonl`, журнал задания: события запусков с замаскированными секретами; журналы стратегий, например `skipped.tsv`, и `<tool>.log` каждого запуска внешнего инструмента | каждый снимок (`maruvan.jsonl`); `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, стратегии, которые запускают внешние инструменты |
+| `logs/` | `maruvan.jsonl`, журнал задания: события запусков с замаскированными секретами; журналы стратегий, например `skipped.tsv`, и `<tool>.log` каждого запуска внешнего инструмента | каждый снимок (`maruvan.jsonl`); `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `import.mail`, `import.google.takeout`, стратегии, которые запускают внешние инструменты |
 | `normalized/` | `entities.jsonl.gz`: нормализованные сущности; `checked.jsonl.gz` (с версии 0.5): [что снимок проверил и не сохранил](#что-снимок-проверил) | все стратегии, которые создают сущности; `checked.jsonl.gz` — стратегии, которые об этом сообщают |
 
 Что именно сохраняет каждая стратегия — в [руководствах](../guides/README.md).
@@ -140,7 +141,7 @@ gzip. Каждая сущность следует
 что сохранил. Без этого «не проверено» нельзя отличить от «удалено». Об этом сообщают стратегии,
 которые читают списки папок (`storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public` и `cloud.gdrive.public`), стратегии для вики (`wiki.*`),
-`cms.wordpress.api`, стратегии для Telegram (`telegram.*`) и `web.site.http`. Две части:
+`cms.wordpress.api`, стратегии для Telegram (`telegram.*`), `web.site.http` и `feed.rss`. Две части:
 
 - `data/normalized/checked.jsonl.gz` — по строке на каждый объект, который источник назвал или про
   который ответил, а снимок его не сохранил. В строке `kind`, `native_id`, `state` (`same` —
@@ -159,7 +160,8 @@ gzip. Каждая сущность следует
   и ответы — строки `checked.jsonl.gz`. Если поля нет, спросить удалось не обо всех. Так же `telegram.*`
   спрашивает о каждом пропавшем сообщении: список пуст, если ответы есть на все, иначе в нём область
   `by: part`. `web.site.http` спрашивает о каждой известной странице, до которой не довели ссылки: список
-  пуст, если каждая сохранена или имеет строку, иначе поля нет.
+  пуст, если каждая сохранена или имеет строку, иначе поля нет. У `feed.rss` список пуст всегда: лента
+  теряет старые записи, поэтому запись, которой в ней нет, не считается удалённой.
 
 ```json
 "checked": [
@@ -271,6 +273,8 @@ Maruvan читает цепочку вместе: просмотр показы�
 | `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public` | То же для Яндекс Диска |
 | `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public` | `_metadata.json` от ydiskarc: ответ API для папки |
 | `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser`, `web.site.browser` | По строке на страницу: запрошенный и конечный URL, статус, заголовок, язык, текст с экрана, сохранённые файлы, запись WARC |
+| `urn:maruvan:format:feed-pages:1.0` | `raw/feed/pages.jsonl` | `feed.rss` | По строке на страницу ленты: адрес, файл, что с ней не так |
+| `urn:maruvan:format:feed-media:1.0` | `raw/feed/media.jsonl` | `feed.rss` | По строке на файл, который назвала лента: что она о нём говорит и что с ним стало |
 | `urn:maruvan:format:takeout-files:1.0` | `raw/takeout/files.jsonl` | `import.google.takeout` | По строке на файл: его архив (`part`), путь в выгрузке и копия в пакете |
 | `urn:maruvan:format:mail-folders:1.0` | `raw/mail/folders.jsonl` | `import.mail` | По строке на почтовую папку: её путь в почте, название и папка в пакете |
 | `urn:maruvan:format:mail-messages:1.0` | `raw/mail/messages.jsonl` | `import.mail` | По строке на письмо: где оно было в источнике, его файл EML, флаги Maildir и строка `From` из mbox |

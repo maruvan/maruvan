@@ -144,7 +144,7 @@ manifest (`maruvan.json`). Add `--json` to either command for scripts.
 Limits are options of each strategy, not a common section. Two kinds work differently:
 
 - **Stopping limits** end the capture early: `max_pages`, `max_bytes`, `max_duration`,
-  `max_files`, `max_total_bytes` and `max_messages`. The capture is finished, not thrown
+  `max_files`, `max_total_bytes`, `max_messages` and `max_entries`. The capture is finished, not thrown
   away: its status is `partial` and `maruvan run` exits with code 3. A `web.site.http`
   crawl can go on from it: see
   [Continue a crawl that a limit stopped](#continue-a-crawl-that-a-limit-stopped).
@@ -160,6 +160,7 @@ nothing is saved.
 | `web.site.browser` | The same as `web.site.http`; a page takes seconds, so `max_duration` comes first on a large site |
 | Wiki strategies | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_revisions` (0, all) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (no limit by default), `max_depth` (30, not for S3) |
+| `feed.rss` | `max_entries`, `max_total_bytes`, `max_file_bytes` (no limit by default) |
 | `telegram.channel.preview` | `max_messages`, `date_from`, `date_to` |
 | `telegram.channel.mtproto` | `max_messages`, `date_from`, `date_to`, `media_types`, `max_media_bytes` (100 MB) |
 | `file.http` | `max_bytes` |
@@ -286,7 +287,7 @@ Strategies that save files share two options:
 | `files-only` | Only in `data/files/`; WARC keeps the request and a `metadata` record with the response headers, size, sha256 and the file's place in the package |
 | `warc-only` | Only in WARC |
 
-They apply to `file.http`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
+They apply to `file.http`, `feed.rss` (default 20 MB), `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`,
 `cloud.yandex_disk.public` and the uploaded files of the wiki strategies. With `auto`, a 2 GB video is stored once, as a
 file, instead of twice.
 

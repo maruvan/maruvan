@@ -683,6 +683,9 @@ def _print_run(path: Path, result: RunResult, level: int, seconds: float) -> Non
         typer.echo(f"queued: {result.job_id}")
 
 
+_PLURALS = {"media": "media", "taxonomy": "taxonomies"}
+
+
 def _summary(manifest: dict[str, Any], seconds: float) -> str:
     """One line about a finished capture: status, counts, size, errors, duration."""
     stats = manifest.get("stats") or {}
@@ -692,7 +695,7 @@ def _summary(manifest: dict[str, Any], seconds: float) -> str:
             parts.append(f"{stats[key]} {label}")
     if not parts:
         for kind, count in (stats.get("entities") or {}).items():
-            parts.append(f"{count} {kind}{'' if count == 1 else 's'}")
+            parts.append(f"{count} {kind if count == 1 else _PLURALS.get(kind, f'{kind}s')}")
     if stats.get("bytes") is not None:
         parts.append(human_bytes(stats["bytes"]))
     if manifest.get("mode") == INCREMENTAL and stats.get("unchanged") is not None:

@@ -404,6 +404,7 @@ class Posts(SearchedCapture):
             picture = self._featured(entity)
             if picture is not None and _shows(nodes, picture):
                 picture = None  # themes show it above the text, and some authors put it there too
+            nodes += self._attached(entity, nodes)
             return {
                 **self._line(entity_id, query),
                 "picture": picture,
@@ -596,6 +597,25 @@ class Posts(SearchedCapture):
             if one.get("role") == "featured_media" and self._can_show(medium, "image"):
                 return medium
         return None
+
+    def _attached(self, entity: Document, nodes: list[Node]) -> list[Node]:
+        """The files that go with a post and are not in its text, such as the episode of a
+        podcast: a player or a picture, and a link to what a browser cannot show."""
+        found = []
+        for one in entity.get("attachments") or []:
+            medium = str(one.get("entity_id"))
+            file = self._entity(medium)
+            if one.get("role") == "featured_media" or self._source(file) is None:
+                continue
+            if file is None or _shows(nodes, medium):
+                continue
+            kinds: tuple[MediumKind, ...] = ("audio", "video", "image")
+            shown = next((kind for kind in kinds if is_shown(file, kind)), None)
+            if shown is not None:
+                found.append(Node(shown, item=medium))
+            else:
+                found.append(Node("text", [Run(file_name(file), item=medium)]))
+        return found
 
     def _path(self, parent: str) -> list[Document]:
         """The pages that lead to one, from the top."""

@@ -206,7 +206,7 @@ limits:
 
 | Field | Becomes the strategy option |
 |---|---|
-| `max_items` | `max_pages`, `max_files` or `max_messages`, whichever the strategy has |
+| `max_items` | `max_pages`, `max_files`, `max_messages` or `max_entries`, whichever the strategy has |
 | `max_bytes` | `max_total_bytes` or `max_bytes` |
 | `max_duration` | `max_duration`; weeks (`2w`) become days |
 

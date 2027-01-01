@@ -39,6 +39,7 @@ Requirements:
 | [`cloud.nextcloud.public`](#cloudnextcloudpublic) | Public share of Nextcloud or ownCloud | `cloud.nextcloud` | `incremental`, `resumable`, `warc_output` | — |
 | [`cloud.yandex_disk.public`](#cloudyandex_diskpublic) | Public file or folder of Yandex Disk | `cloud.yandex_disk` | `incremental`, `resumable`, `warc_output` | `tool:ydiskarc` |
 | [`cms.wordpress.api`](#cmswordpressapi) | WordPress through the REST API | `website.wordpress` | `incremental`, `resumable` | `tool:wparc` |
+| [`feed.rss`](#feedrss) | RSS or Atom feed, podcast | `feed` | `incremental`, `resumable`, `warc_output` | — |
 | [`file.http`](#filehttp) | File by URL | `file` | `resumable`, `warc_output` | — |
 | [`import.google.takeout`](#importgoogletakeout) | Google Takeout import | `export.google_takeout` | `resumable` | — |
 | [`import.mail`](#importmail) | Mail import | `export.mail` | `resumable` | `tool:readpst` (optional) |
@@ -194,6 +195,41 @@ Cons:
 | `retry_count` | integer | `5` | Attempts for one API page. |
 | `workers` | integer | `1` | API routes read in parallel (wparc 1.0.10 or later); never more than network.per_host_connections. |
 | `app_password` | string \| null | `null` | Login with a WordPress application password for data that is closed to anonymous readers: a reference app_password:NAME, also listed in credentials. The secret comes from the OS keyring, where `maruvan auth add app_password` saves it, or as LOGIN:PASSWORD from the environment variable MARUVAN_CRED_NAME; it never goes into the project. HTTPS only. |
+
+## feed.rss
+
+**RSS or Atom feed, podcast.** The entries of an RSS or Atom feed with their text, authors and categories, the episodes of a podcast and other attached files: the feed and the files in WARC, older pages when the feed names them, resume after a stop.
+
+Pros:
+
+- Saves the episodes of a podcast and other attached files
+- An incremental capture downloads only new files
+
+Cons:
+
+- A feed usually has only the latest entries
+- The pages of the entries are not saved when the feed has only the beginning of a text
+
+- Version: `0.1.0`
+- Resource types: `feed`
+- Capabilities: `incremental`, `resumable`, `warc_output`
+- Permissions: `credentials:client_cert`, `network`
+- Options an interrupted capture can be resumed with a new value of: `max_entries`, `max_total_bytes`
+- Entities: `channel`, `media`, `post`, `taxonomy`; platform `feed`
+- Schema of `extra`: `urn:maruvan:schema:extra:feed.rss:1.0`
+- Raw formats: `raw/feed/pages.jsonl` (`urn:maruvan:format:feed-pages:1.0`), `raw/feed/media.jsonl` (`urn:maruvan:format:feed-media:1.0`)
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `older_pages` | boolean | `true` | Read the older pages that the feed names (RFC 5005), not only the newest entries. |
+| `max_entries` | integer \| null | `null` | Stop after this many entries, the newest first. |
+| `enclosures` | boolean | `true` | Save the files that the feed attaches: episodes of a podcast, pictures, documents. |
+| `skip_types` | list of string | — | Categories, MIME types or extensions of attached files to skip (FR-CRW-07). |
+| `accept_types` | list of string | — | When set, only attached files of these types are saved (FR-CRW-07). |
+| `max_file_bytes` | size \| integer \| null | `null` | Skip attached files larger than this. |
+| `max_total_bytes` | size \| integer \| null | `null` | Stop after saving this many bytes of attached files. |
+| `payload_policy` | `auto` \| `files-only` \| `warc-only` \| `both` | `"auto"` | Where the bodies of attached files go: files/ and WARC (both), only one of them, or auto: both up to payload_threshold, files-only above it and for a file that an earlier capture has too (FR-REC-04, FR-STO-07). |
+| `payload_threshold` | size \| integer | `20000000` | — |
 
 ## file.http
 

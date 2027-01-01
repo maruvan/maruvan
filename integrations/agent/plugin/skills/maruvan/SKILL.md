@@ -1,8 +1,8 @@
 ---
 name: maruvan
 description: >-
-  Archive websites, web pages, WordPress sites, Telegram channels, wikis, files by URL, FTP
-  servers, public S3 buckets, Nextcloud shares, public Yandex.Disk and Google Drive folders,
+  Archive websites, web pages, WordPress sites, Telegram channels, wikis, RSS feeds and podcasts, files by
+  URL, FTP servers, public S3 buckets, Nextcloud shares, public Yandex.Disk and Google Drive folders,
   Google Takeout exports and mailboxes into open formats (WARC/WACZ, BagIt, JSON) with the
   maruvan CLI. Use when the user asks to archive, save, preserve, back up, snapshot or make a
   web copy of a link, site, channel, folder or export, to save the sources a text cites, or
@@ -233,7 +233,7 @@ export its capture with `--format jsonl` and find the line with its `entity_id`.
 search updates the index by itself; only when results look wrong after captures were
 changed by hand, rebuild it with `maruvan reindex --json`.
 
-**Save again.** Run the same project. For websites, WordPress, wikis and folders of FTP, S3, Nextcloud, Yandex Disk and
+**Save again.** Run the same project. For websites, WordPress, wikis, feeds and folders of FTP, S3, Nextcloud, Yandex Disk and
 Google Drive (strategies with the capability `incremental` in `describe`), `--incremental` downloads only
 what is new or changed; offer it when the user updates a large site, wiki or folder. That capture needs the ones
 before it:
@@ -372,6 +372,7 @@ Load the one that matches the resource, when you need it:
 - [references/telegram.md](references/telegram.md): Telegram channels, groups and chats,
   from the web preview or through the user's own account.
 - [references/wikis.md](references/wikis.md): MediaWiki, DokuWiki, Confluence, XWiki, Wiki.js.
+- [references/feeds.md](references/feeds.md): RSS and Atom feeds, podcasts.
 - [references/files-and-storage.md](references/files-and-storage.md): files by URL, FTP,
   public S3 buckets, Nextcloud and ownCloud shares, public Yandex.Disk files and folders,
   public Google Drive.

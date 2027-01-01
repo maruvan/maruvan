@@ -12,6 +12,7 @@ from maruvan_core.http import Fetched
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.routes import at_route, route_of
 
+from .feed.document import looks_like_feed
 from .s3.bucket import looks_like_listing
 
 FILE_EXTENSIONS = frozenset(
@@ -215,6 +216,8 @@ class FileDetector:
             return []
         if not attachment and looks_like_listing(response.body):
             return []  # the listing of an S3 bucket: the s3 detector offers the bucket
+        if looks_like_feed(response.body):
+            return []  # the feed detector offers it with its entries and files
         evidence = [f"Content-Type: {response.headers.get('content-type', 'unknown')}"]
         if attachment:
             evidence.append("Content-Disposition: attachment")
@@ -584,6 +587,8 @@ class WebDetector:
         page = await ctx.try_get(url)
         if page is None or page.status >= 400 or not is_html(page):
             return []
+        if looks_like_feed(page.body):
+            return []  # some servers call a feed HTML
         info = PageInfo.parse(page.text)
         root = site_root(page.url)
         evidence, attributes = ["HTML page"], {}

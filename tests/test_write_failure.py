@@ -98,6 +98,7 @@ def disk(monkeypatch: pytest.MonkeyPatch) -> Disk:
         ("web.site.browser", "/", "website"),
         ("web.page.browser", "/", "web.page"),
         ("file.http", "/report.pdf", "file"),
+        ("feed.rss", "/feed.xml", "feed"),
         ("storage.s3.public", "/bucket/", "storage.s3"),
         ("cloud.nextcloud.public", "/s/Token1234567", "cloud.nextcloud"),
         ("wiki.mediawiki.api", "/", "website.mediawiki"),

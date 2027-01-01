@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:maruvan:schema:extra:feed.rss:1.0",
+  "title": "extra of the entities of feed.rss",
+  "description": "Entries and files of an RSS or Atom feed. One definition per entity kind in $defs: validate extra of an entity against #/$defs/<kind>. Platform-specific fields kept without loss (FR-ENT-06, FR-ENT-09).",
+  "$defs": {
+    "channel": {
+      "type": "object",
+      "description": "The feed.",
+      "properties": {
+        "format": {
+          "type": "string",
+          "description": "Format and version: rss 2.0, rss 1.0, atom 1.0 and the like."
+        },
+        "generator": {
+          "type": "string",
+          "description": "The program that made the feed."
+        },
+        "rights": {
+          "type": "string",
+          "description": "Copyright notice."
+        },
+        "explicit": {
+          "type": "string",
+          "description": "Whether the podcast marks it as explicit, as the feed says it."
+        },
+        "podcast_type": {
+          "type": "string",
+          "description": "episodic or serial."
+        },
+        "moved_to": {
+          "type": "string",
+          "description": "The new address of a podcast that moved."
+        },
+        "updated": {
+          "type": "string",
+          "description": "When the feed changed last, as the feed says it."
+        },
+        "categories": {
+          "type": "array",
+          "description": "What the feed is about.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "image": {
+          "type": "string",
+          "description": "Address of the picture of the feed."
+        }
+      },
+      "required": [
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    "taxonomy": {
+      "type": "object",
+      "description": "A category or a tag: a feed does not tell them apart.",
+      "properties": {
+        "taxonomy": {
+          "const": "category"
+        }
+      },
+      "required": [
+        "taxonomy"
+      ],
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "description": "A file that the feed attaches, or a picture of it.",
+      "properties": {
+        "declared": {
+          "type": "object",
+          "description": "What the feed says of the file. An incremental capture compares it.",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "MIME type."
+            },
+            "size": {
+              "type": "integer",
+              "description": "Size in bytes.",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "etag": {
+          "type": "string",
+          "description": "ETag of the answer."
+        },
+        "last_modified": {
+          "type": "string",
+          "description": "Last-Modified of the answer."
+        }
+      },
+      "additionalProperties": false
+    },
+    "post": {
+      "type": "object",
+      "description": "An entry of the feed.",
+      "properties": {
+        "guid": {
+          "type": "string",
+          "description": "The id that the feed gives to the entry, when it is not its native_id: several entries have it."
+        },
+        "categories": {
+          "type": "array",
+          "description": "Names of its categories: their native_id is category:<name>.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excerpt": {
+          "type": "string",
+          "description": "The short text of an entry that has a full one too, as safe HTML."
+        },
+        "enclosures": {
+          "type": "array",
+          "description": "The files that the entry names, saved or not.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Address, with secrets masked."
+              },
+              "type": {
+                "type": "string",
+                "description": "MIME type, or image/* and the like when the feed gives only the kind."
+              },
+              "size": {
+                "type": "integer",
+                "description": "Size in bytes that the feed gives.",
+                "minimum": 0
+              },
+              "title": {
+                "type": "string",
+                "description": "Title of the file."
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "content_url": {
+          "type": "string",
+          "description": "Where the text is, when Atom names only its address."
+        },
+        "date": {
+          "type": "string",
+          "description": "The date as the feed has it, when it cannot be read."
+        },
+        "source": {
+          "type": "string",
+          "description": "The feed that the entry was taken from."
+        },
+        "comments_url": {
+          "type": "string",
+          "description": "The page with the comments."
+        },
+        "comments_feed": {
+          "type": "string",
+          "description": "The feed of the comments."
+        },
+        "comments": {
+          "type": "string",
+          "description": "The number of comments, as the feed gives it."
+        },
+        "duration": {
+          "type": "string",
+          "description": "Length of an episode, as the feed gives it."
+        },
+        "season": {
+          "type": "string",
+          "description": "Season of an episode."
+        },
+        "episode": {
+          "type": "string",
+          "description": "Number of an episode."
+        },
+        "episode_type": {
+          "type": "string",
+          "description": "full, trailer or bonus."
+        },
+        "explicit": {
+          "type": "string",
+          "description": "Whether the podcast marks it as explicit, as the feed says it."
+        },
+        "keywords": {
+          "type": "string",
+          "description": "Keywords of an episode."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Subtitle of an episode."
+        },
+        "rights": {
+          "type": "string",
+          "description": "Copyright notice."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

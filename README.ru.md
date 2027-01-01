@@ -48,7 +48,7 @@ maruvan run project.yaml
 `maruvan detect` смотрит на ссылку несколькими лёгкими запросами и говорит, что за ней:
 файл, сайт или страница, сайт на WordPress (с оценкой размера по его REST API), вики на
 MediaWiki, DokuWiki, Confluence, XWiki или Wiki.js, публичный Telegram-канал, пост или
-аккаунт, FTP-сервер, открытый бакет S3, общая папка Nextcloud или ownCloud, публичная
+аккаунт, лента RSS или Atom, FTP-сервер, открытый бакет S3, общая папка Nextcloud или ownCloud, публичная
 папка Яндекс.Диска или ссылка на Google Drive. Для каждого кандидата он перечисляет
 установленные стратегии, которые могут его сохранить, и отмечает рекомендуемую. Он никогда
 не выбирает стратегию молча, если подходят несколько: без `--policy recommended`
@@ -99,6 +99,7 @@ MediaWiki, DokuWiki, Confluence, XWiki или Wiki.js, публичный Telegr
 | Wiki.js | `wiki.wikijs.graphql` | Страницы, комментарии и ресурсы через GraphQL |
 | WordPress | `cms.wordpress.api` | Записи, страницы, комментарии, медиа, авторы и таксономии через REST API, с инструментом wparc |
 | Анонимный FTP | `storage.ftp` | Списки файлов и файлы в WARC с адресами `ftp://`, старые кодировки имён файлов |
+| Лента RSS или Atom, подкаст | `feed.rss` | Записи с текстом, выпуски и другие вложения, старые страницы ленты (с 0.7) |
 | Открытый бакет S3 | `storage.s3.public` | Объекты S3, MinIO или Yandex Object Storage, MD5 сверяется с ETag |
 | Общая папка Nextcloud или ownCloud | `cloud.nextcloud.public` | Файлы публичной общей папки по WebDAV, контрольные суммы сервера проверены |
 | Публичный файл или папка Яндекс.Диска | `cloud.yandex_disk.public` | Файлы в их структуре папок, с инструментом ydiskarc; размер, MD5 и SHA-256 сверяются с API |
