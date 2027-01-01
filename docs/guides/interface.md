@@ -46,6 +46,28 @@ A way that needs a login or a program that is not installed cannot be chosen and
 Set up a login in the terminal, then save this way with the commands: see
 [logins](logins-and-certificates.md).
 
+## Save a list of links
+
+Since 0.7 the field takes many links at once, up to 500.
+
+1. Paste the links, one in a line, and press **Recognize** or Ctrl+Enter (Cmd+Enter on a Mac). Empty lines and
+   comments that begin with `#` are left out. You can cancel: what is recognized stays.
+2. The table shows what every link is and how it will be saved. **For all links** sets the way for the whole
+   list: the recommended one, or only web pages and files as they are (WARC). It also takes a collection.
+   In the table you can choose another way for a link, and **Settings** opens its card with the limits, the
+   title and a template.
+3. Look at the notes. They name a link that is saved already, a way that needs a login or a program, and a
+   link that does not open. A link that is saved already is not selected: select it to make a second
+   project.
+4. Press **Save selected**. Maruvan makes a project for each link and puts the captures into the queue. Keep the page
+   open until all projects are made; the captures go on without it.
+
+**Recognize again** tries the links once more that did not answer. Setting another way for all links also changes
+those for which you chose one yourself.
+
+For a list in a file, for CSV and bookmarks, use the commands: see
+[Lists of links](../reference/cli.md#lists-of-links).
+
 ## Follow the jobs
 
 **Jobs** lists what runs, what waits and what is finished, with the progress, the speed and the

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,9 @@ from .db import Catalog
 from .index import _project_dirs, _Skip, sync_project
 from .jobs import ACTIVE, WAITING
 from .schema import captures, integrity_checks, jobs, projects
+
+_AT_ONCE = 500
+"""Addresses in one query."""
 
 
 def add_missing(catalog: Catalog, root: Path) -> int:
@@ -137,6 +140,26 @@ def find_listed(
     with catalog.read() as conn:
         row = conn.execute(select(projects).where(condition)).first()
     return None if row is None else {**_project(row), "file_path": row.file_path}
+
+
+def projects_at(catalog: Catalog, addresses: Iterable[str]) -> dict[str, dict[str, str]]:
+    """The projects that save these addresses, as ``project_id`` and ``title`` by address; the
+    oldest when several do. The catalog has no passwords of addresses, so give them masked."""
+    wanted = sorted(set(addresses))
+    found: dict[str, dict[str, str]] = {}
+    with catalog.read() as conn:
+        for start in range(0, len(wanted), _AT_ONCE):
+            some = wanted[start : start + _AT_ONCE]
+            for row in conn.execute(
+                select(projects)
+                .where(or_(projects.c.input_url.in_(some), projects.c.canonical_url.in_(some)))
+                .order_by(projects.c.id)
+            ):
+                about = {"project_id": row.id, "title": row.title or row.name}
+                for address in (row.input_url, row.canonical_url):
+                    if address is not None:
+                        found.setdefault(address, about)
+    return found
 
 
 def capture_row_of(catalog: Catalog, capture_id: str) -> dict[str, Any] | None:

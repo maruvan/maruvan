@@ -145,8 +145,8 @@ address and IP family, and random jitter between requests.
 
 ### An interface in your browser
 
-`maruvan serve` (since 0.3) opens a page on your own computer: paste a link, choose how to
-save it, follow the capture and open it without a network. It works with the same projects and
+`maruvan serve` (since 0.3) opens a page on your own computer: paste a link, or since 0.7 a list
+of them, choose how to save it, follow the capture and open it without a network. It works with the same projects and
 the same storage as the commands, in English, Russian and, since 0.4, Armenian, French
 and German, from the keyboard too, and asks nothing of other hosts.
 

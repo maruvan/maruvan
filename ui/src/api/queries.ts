@@ -115,6 +115,10 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
     case "detect.finished":
       again("detection", String(data.detection_id));
       break;
+    case "detect.batch":
+      again("batch", String(data.batch_id));
+      if (data.state === "done") again("detection"); // the card of one of its links
+      break;
     case "search.updated":
       client.setQueryData<Pending>(PENDING, {
         captures: Number(data.pending),
@@ -401,6 +405,32 @@ export const useDetect = () =>
       call("detect", { body: { tls_verify: true, ...body } }),
   });
 
+/** A list of links (FR-UI-01). */
+export const useBatch = (id: string | null, language: Language) =>
+  useQuery({
+    queryKey: ["batch", id, language],
+    queryFn: () => call("get_batch", { path: { batch_id: id as string }, query: { language } }),
+    enabled: id !== null,
+    placeholderData: keepPreviousData, // while the texts come in another language
+    refetchInterval: ({ state }) => (state.data?.state === "running" ? 5000 : false),
+  });
+
+export const useDetectBatch = () =>
+  useMutation({ mutationFn: (text: string) => call("detect_batch", { body: { text } }) });
+
+/** Recognize some links of a list once more. */
+export function useAgain(batchId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { detection_ids: string[]; tls_verify?: boolean }) =>
+      call("detect_again", { path: { batch_id: batchId }, body }),
+    onSuccess: () => {
+      void askAgain(client, ["batch", batchId]);
+      void askAgain(client, ["detection"]);
+    },
+  });
+}
+
 export function useCreateProject() {
   const client = useQueryClient();
   return useMutation({
@@ -408,6 +438,7 @@ export function useCreateProject() {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["projects"] });
       void client.invalidateQueries({ queryKey: ["collections"] });
+      void askAgain(client, ["batch"]); // the link may be one of a list
     },
   });
 }

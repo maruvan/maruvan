@@ -1203,7 +1203,7 @@ def test_nfr_perf_01_actions_are_answered_fast(
         route.path.format(**ids, job_id="job_site-00000-0")
         for route in ROUTES
         if route.method == "GET"
-        and not route.path.startswith(("/detect", "/events", "/search"))
+        and not route.path.startswith(("/detect", "/batches", "/events", "/search"))
         and "/feed" not in route.path
         and "/files" not in route.path
         and "/posts" not in route.path

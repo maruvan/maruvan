@@ -139,7 +139,7 @@ def test_fr_det_11_limits_per_host_and_overall(monkeypatch: pytest.MonkeyPatch) 
         await asyncio.sleep(0.01)
         active[host] -= 1
         total["now"] -= 1
-        return {"input": value}
+        return {"en": {"input": value}}
 
     monkeypatch.setattr(detect_module, "_detect", fake_detect)
     values = [f"https://a.example/{i}" for i in range(6)] + [

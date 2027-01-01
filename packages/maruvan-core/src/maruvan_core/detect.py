@@ -7,12 +7,13 @@ import math
 import re
 import ssl
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urldefrag, urlencode, urlsplit, urlunsplit
 
 from . import USER_AGENT
+from .errors import UsageError
 from .events import utc_now
 from .http import (
     Fetched,
@@ -457,6 +458,10 @@ def detect_sync(value: str, **kwargs: Any) -> dict[str, Any]:
     return asyncio.run(detect(value, **kwargs))
 
 
+class NotALink(UsageError):
+    """A line of a list that is no link."""
+
+
 DETECT_CONCURRENCY = 8
 DETECT_PER_HOST = 2
 
@@ -481,6 +486,50 @@ async def detect_many(
     ``tls_verify``, ``network`` and ``language`` work as in :func:`detect`, for each link;
     the per-host rate is shared by all the links (FR-DET-17).
     """
+    found: dict[int, dict[str, Any]] = {}
+
+    def done(place: int, result: dict[str, dict[str, Any]] | Exception) -> None:
+        if isinstance(result, NotALink):
+            found[place] = {"input": values[place], "error": str(result)}
+        elif isinstance(result, Exception):
+            error = f"{type(result).__name__}: {result}"
+            found[place] = {"input": values[place], "error": error}
+        else:
+            found[place] = result[language]
+
+    await detect_each(
+        values,
+        (language,),
+        done,
+        concurrency=concurrency,
+        per_host=per_host,
+        detectors=detectors,
+        strategies=strategies,
+        http=http,
+        tls_verify=tls_verify,
+        unverified_http=unverified_http,
+        network=network,
+    )
+    return [found[place] for place in range(len(values))]
+
+
+async def detect_each(
+    values: Sequence[str],
+    languages: Sequence[str],
+    done: Callable[[int, dict[str, dict[str, Any]] | Exception], None],
+    *,
+    concurrency: int = DETECT_CONCURRENCY,
+    per_host: int = DETECT_PER_HOST,
+    detectors: Sequence[type[Detector]] | None = None,
+    strategies: Mapping[str, type[Strategy]] | None = None,
+    http: HttpSession | None = None,
+    tls_verify: bool = True,
+    unverified_http: HttpSession | None = None,
+    network: Mapping[str, Any] | None = None,
+) -> None:
+    """Recognize a list of links as :func:`detect_many` does, and call ``done`` for each of them
+    as soon as it is ready: with its place in ``values`` and its documents by language, or with
+    what went wrong (:class:`NotALink` for what is none)."""
     if concurrency < 1 or per_host < 1:
         raise ValueError("concurrency and per_host must be at least 1")
     detector_classes = list(detectors) if detectors is not None else discover_detectors()
@@ -493,28 +542,30 @@ async def detect_many(
     limit = asyncio.Semaphore(concurrency)
     hosts: dict[str, asyncio.Semaphore] = {}
 
-    async def one(value: str) -> dict[str, Any]:
+    async def one(value: str) -> dict[str, dict[str, Any]] | Exception:
         try:
             host = urlsplit(normalize_url(value)).netloc
         except ValueError as exc:
-            return {"input": value, "error": str(exc)}
+            return NotALink(str(exc))
         host_limit = hosts.setdefault(host, asyncio.Semaphore(per_host))
         async with host_limit, limit:
             try:
-                documents = await _detect(
+                return await _detect(
                     value,
                     detectors=detector_classes,
                     strategies=strategy_classes,
                     sessions=sessions,
                     tls_verify=tls_verify,
-                    languages=(language,),
+                    languages=languages,
                 )
-                return documents[language]
             except Exception as exc:  # one link must not stop the list
-                return {"input": value, "error": f"{type(exc).__name__}: {exc}"}
+                return exc
+
+    async def tell(place: int, value: str) -> None:
+        done(place, await one(value))
 
     try:
-        return list(await asyncio.gather(*(one(value) for value in values)))
+        await asyncio.gather(*(tell(place, value) for place, value in enumerate(values)))
     finally:
         await sessions.aclose()
 

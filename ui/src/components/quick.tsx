@@ -1,8 +1,9 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { failureOf } from "../api/client.ts";
-import { useDetect, useProjects } from "../api/queries.ts";
+import { useDetect, useDetectBatch, useProjects } from "../api/queries.ts";
 import { TYPING } from "../draft.ts";
 import { useText } from "../i18n.ts";
+import { linksOf } from "../links.ts";
 import { navigate } from "../router.tsx";
 import { Problem } from "./basic.tsx";
 
@@ -53,13 +54,17 @@ export function Quick() {
 }
 
 function Palette({ onClose }: { onClose: () => void }) {
-  const { t } = useText();
+  const { t, number } = useText();
   const box = useRef<HTMLDialogElement>(null);
   const [field, list] = [useId(), useId()];
   const [draft, setDraft] = useState("");
   const [asked, setAsked] = useState("");
   const [at, setAt] = useState(0);
-  const detect = useDetect();
+  // a field of one line would make one word of the lines of a pasted list
+  const [pasted, setPasted] = useState("");
+  const one = useDetect();
+  const many = useDetectBatch();
+  const detect = many.isIdle ? one : many;
   const words = draft.trim();
   useEffect(() => {
     if (box.current && !box.current.open) box.current.showModal();
@@ -75,18 +80,24 @@ function Palette({ onClose }: { onClose: () => void }) {
     navigate(to);
   };
   const actions: Action[] = [];
-  if (isLink(words)) {
+  if (pasted) {
+    actions.push({
+      id: "add-all",
+      label: t("quick.add_all", { number: number(linksOf(pasted).length) }),
+      run: () => many.mutate(pasted, { onSuccess: ({ batch_id }) => go(`/?batch=${batch_id}`) }),
+    });
+  } else if (isLink(words)) {
     actions.push({
       id: "add",
       label: t("quick.add", { link: words }),
       run: () =>
-        detect.mutate(
+        one.mutate(
           { url: words },
           { onSuccess: ({ detection_id }) => go(`/?detection=${detection_id}`) },
         ),
     });
   }
-  if (words) {
+  if (words && !pasted) {
     actions.push({
       id: "find",
       label: t("quick.find", { words }),
@@ -129,10 +140,20 @@ function Palette({ onClose }: { onClose: () => void }) {
         placeholder={t("quick.placeholder")}
         value={draft}
         onKeyDown={press}
+        onPaste={(event) => {
+          const text = event.clipboardData.getData("text/plain");
+          if (linksOf(text).length < 2) return;
+          event.preventDefault();
+          setDraft(linksOf(text).join(" "));
+          setPasted(text);
+          setAt(0);
+        }}
         onChange={(event) => {
           setDraft(event.target.value);
+          setPasted("");
           setAt(0);
-          detect.reset();
+          one.reset();
+          many.reset();
         }}
       />
       <div id={list} role="listbox" aria-label={t("quick.actions")}>
