@@ -344,7 +344,8 @@ tools/
 The newest supported version wins. Maruvan does not install tools into it by itself:
 [`maruvan tools install`](cli.md#maruvan-tools-install) puts a Python tool there, in a uv
 environment with `maruvan-install.json`, when you ask; you can also put a tool there or on
-`PATH`. `maruvan tools status` shows where each tool was found.
+`PATH`. `maruvan tools status` shows where each tool was found. The image of a tool in a container is kept by Docker or
+Podman; the folder has only `maruvan-install.json` for it.
 
 ## Log folder
 
@@ -374,6 +375,7 @@ its job, see [`maruvan jobs show`](cli.md#maruvan-jobs-show).
 | `MARUVAN_LOG_DIR` | The folder of the [log](#log-folder) of `maruvan serve` |
 | `MARUVAN_UV` | The uv executable `maruvan tools install` runs; `uv` on `PATH` by default |
 | `MARUVAN_PACKAGE_INDEX` | Where `maruvan tools install` and `update` ask for the newest version of yt-dlp, `https://pypi.org/pypi` by default (since 0.7) |
+| `MARUVAN_CONTAINER_ENGINE` | What runs tools in a container: `docker`, `podman` or a path. By default Docker if it runs, else Podman (since 0.7) |
 | `MARUVAN_PACING_FILE` | The file of the turns of hosts shared by Maruvan processes (FR-NET-15); by default `pacing.sqlite` in the cache folder. Empty: each process paces itself |
 | `MARUVAN_MIN_FREE_SPACE` | The free space a capture keeps on the disk of its package, such as `2GB`; below it the capture pauses (FR-JOB-09). By default the larger of 5 GB and 5% of the disk; `0` turns the check off |
 | `MARUVAN_SHARE_FILES` | How captures [share the files](#files-that-captures-share) that they both have (FR-STO-07): `auto` (default) makes a clone, or a hard link where there are no clones; `clone` never makes a hard link; `link` makes only hard links; `off` makes copies |

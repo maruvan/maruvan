@@ -95,7 +95,7 @@ How it works:
   capture that Maruvan 0.5 or earlier began does not say what its credentials were, and is resumed as before.
 - The exception is the options a strategy declares adjustable: an interrupted capture
   takes their new values and goes on. For `web.site.http` and `web.site.browser` they are `concurrency`,
-  `max_bytes`, `max_duration` and `max_query_variants`, so you can stop a crawl, raise a
+  `max_bytes`, `max_duration` and `max_query_variants`, and for `web.site.browsertrix` the first three, so you can stop a crawl, raise a
   cap and run the same command. `maruvan describe` and the
   [strategy reference](../reference/strategies.md) list them for each strategy, and the
   log of the run names the options that changed. `max_pages` is not adjustable.
@@ -158,6 +158,7 @@ nothing is saved.
 |---|---|
 | `web.site.http` | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_depth` (0, unlimited), `max_file_bytes` (500 MB) |
 | `web.site.browser` | The same as `web.site.http`; a page takes seconds, so `max_duration` comes first on a large site |
+| `web.site.browsertrix` | `max_pages`, `max_bytes`, `max_duration`, `max_depth` as in `web.site.http`; raise them for a large site |
 | `cms.wordpress.hybrid` | For the web copy, not for the data: `max_pages` (50000), `max_bytes` (20 GB), `max_duration` (`24h`), `max_file_bytes` (500 MB) |
 | Wiki strategies | `max_pages` (10000), `max_bytes` (5 GB), `max_duration` (`12h`), `max_revisions` (0, all) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (no limit by default), `max_depth` (30, not for S3) |

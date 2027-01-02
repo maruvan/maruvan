@@ -35,6 +35,10 @@ DEFAULT_MAX_FILE_SIZE = 1024**3
 _PLACEHOLDER = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}$")
 """``${VAR}`` of a project file names where a secret comes from and is kept as it is."""
 _URL_IN_TEXT = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://(?:\$\{[^}\s]*\}|[^\s'\"<>\[\]{}])+")
+_WRITTEN_PASSWORD = re.compile(r"(://[^/?#@:\s]*:)(?!\$\{)[^/@\s]+@")
+_WRITTEN_PARAM = re.compile(
+    rf"([?&](?:{'|'.join(sorted(SECRET_PARAMS))})=)(?!\$\{{)[^&#\s]+", re.IGNORECASE
+)
 
 
 def has_secret_param(url: str) -> bool:
@@ -141,6 +145,16 @@ def mask_url(url: str) -> str:
     return url
 
 
+def mask_written_url(url: str) -> str:
+    """:func:`mask_url` for what looks like an address in a text that Maruvan did not write. It may
+    be none, such as an expression in the log of a tool, and can have a secret all the same."""
+    try:
+        return mask_url(url)
+    except ValueError:
+        url = _WRITTEN_PASSWORD.sub(rf"\1{MASK}@", url)
+        return _WRITTEN_PARAM.sub(rf"\1{MASK}", url)
+
+
 def header_address(value: Any) -> str:
     """The address in a WARC header, such as ``WARC-Target-URI``. Some programs write it as
     ``<https://…>``: brackets around the whole address are not a part of it. One at its end
@@ -158,7 +172,7 @@ def mask_urls_in_text(text: str) -> str:
     def replace(match: re.Match[str]) -> str:
         url = match.group(0)
         stripped = url.rstrip(",")
-        return mask_url(stripped) + url[len(stripped) :]
+        return mask_written_url(stripped) + url[len(stripped) :]
 
     return _URL_IN_TEXT.sub(replace, text)
 

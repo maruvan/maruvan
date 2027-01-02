@@ -1,6 +1,6 @@
 # Websites and web pages
 
-Three built-in strategies save web content, and `cms.wordpress.api` and `cms.wordpress.hybrid` are for
+Four built-in strategies save web content, and `cms.wordpress.api` and `cms.wordpress.hybrid` are for
 WordPress sites. Check that they are installed in `maruvan describe --json` and read their
 `options_schema` for the exact options.
 
@@ -8,14 +8,15 @@ WordPress sites. Check that they are installed in `maruvan describe --json` and 
 |---|---|---|
 | `web.site.http` | HTTP crawl without JavaScript; follows links within a scope; resumable | Sites, blogs, documentation, news sections, anything that renders without scripts |
 | `web.site.browser` | The same crawl in a real browser: every page is opened, runs its scripts and is scrolled; resumable; about ten times slower | Sites that JavaScript builds, whole sites behind the user's own login that need JavaScript |
+| `web.site.browsertrix` | The same crawl by Browsertrix Crawler in a container of Docker or Podman; resumable; no login | JavaScript sites with more than about 10,000 pages, or with many videos, when the user has Docker or Podman |
 | `web.page.browser` | Records pages in a real browser: JavaScript content, lazy loading, scrolling, a screenshot, optionally PDF; does not follow links | Single pages built by scripts, pages behind the user's own login, when the user wants a screenshot |
 
-All three write WARC with a WACZ layout under `data/web/`; export with `--format wacz` to open the
+All four write WARC with a WACZ layout under `data/web/`; export with `--format wacz` to open the
 capture in ReplayWeb.page.
 
 ## What detection returns
 
-- A root URL (`https://example.org/`) gives a `website` candidate with scope `site`. Two strategies
+- A root URL (`https://example.org/`) gives a `website` candidate with scope `site`. Three strategies
   apply to every website: see [HTTP or browser](#http-or-browser).
 - A deep link (`https://example.org/news/2024/item`) gives a `web.page` candidate with scope
   `page` first, then the site. Both strategies may apply to the page. Ask the user two things:
@@ -36,13 +37,23 @@ the recommended one first:
 - When the candidate has `rendering: javascript` in `attributes`, `web.site.browser` is recommended:
   over HTTP the pages would be saved without text and links. `evidence` says how it was recognized.
 - The browser takes 2 to 5 seconds for a page. Name the time of both from `duration_s`, or for a
-  site of more than about 10,000 pages say that the browser needs days.
+  site of more than about 10,000 pages say that the browser needs days, and name `web.site.browsertrix`.
 - The user's words may settle it: "fast", "only the texts" and "all the PDFs" of an ordinary site
   need no browser; "it is empty without JavaScript" or "scroll everything" does. Say which one
   follows and why.
 
 The rules of a crawl (scope, caps, `goal`, robots.txt) are the same for both. `web.site.browser` has no
 `continue_partial` and makes no incremental captures.
+
+`web.site.browsertrix` runs in a container. Offer it for a large JavaScript site, not for an ordinary one:
+
+- `maruvan tools status browsertrix-crawler --json` says whether Docker or Podman runs and the image is there. Installing and
+  starting Docker is for the user.
+- The image is about 1 GB to download and 3 GB on the disk. Say so and ask. Only on a yes run
+  `maruvan tools install browsertrix-crawler --yes`.
+- It has no login, no `goal` and no incremental captures, and it does not check certificates. A project with
+  `robots_policy: all`, `network.headers` or `mask_headers` is refused with the reason: then take `web.site.browser`.
+- When a warning says that the capture has answers of the user's own network, tell the user before the capture is shared.
 
 ## Broken certificates
 

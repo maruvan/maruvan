@@ -466,6 +466,10 @@ class WebSiteHttp:
         extra_schema=extra_schema("web.site.http"),
     )
     Options: ClassVar[type[BaseModel]] = WebSiteHttpOptions
+    disallowed_note: ClassVar[str] = (
+        "robots.txt disallows the start URL (save_disallowed_seeds: true to save it)"
+    )
+    """What a dry run says when robots.txt does not let the first page be opened."""
 
     def assess(self, candidate: ResourceCandidate) -> Assessment:
         cons: list[Text] = []
@@ -547,9 +551,7 @@ class WebSiteHttp:
         crawl = self.crawl(ctx, candidate, options, dry_run=True)
         opts = crawl.opts
         seed = crawl.first_seed
-        warnings = await crawl.robots_warnings(
-            "robots.txt disallows the start URL (save_disallowed_seeds: true to save it)"
-        )
+        warnings = await crawl.robots_warnings(self.disallowed_note)
         pages: int | None = None
         sitemaps = opts.use_sitemaps and crawl.scope != "page"
         end = await crawl.follow_start() if sitemaps or crawl.cms_due else seed
@@ -1637,6 +1639,8 @@ class Crawl:
         self._others_listed = 0  # of them, those that the log lists
         self._answered_before = 0
         """The last answer that the queue had before this run (:mod:`.site_absent`)."""
+        self.start_failure: Exception | None = None
+        """In a dry run: why the first start URL did not answer (:meth:`follow_start`)."""
         self.earlier: unchanged.EarlierSite | None = None
         """Of an incremental capture: what the captures before it have (FR-VER-02)."""
         self.stats = Stats()
@@ -2129,6 +2133,7 @@ class Crawl:
                 )
             except Exception as exc:
                 log.debug("%s: %s", mask_url(url), describe_error(exc))
+                self.start_failure = exc
                 break
             try:
                 if self.cms_due and answer.rejected is None:

@@ -33,7 +33,7 @@ MW_SITEINFO = {
 }
 
 # a wiki without its API is a website: over HTTP first, or in a browser
-WEB_COPIES = ["web.site.http", "web.site.browser"]
+WEB_COPIES = ["web.site.http", "web.site.browser", "web.site.browsertrix"]
 
 
 def html(body: str, status: int = 200, **headers: str) -> httpx.Response:

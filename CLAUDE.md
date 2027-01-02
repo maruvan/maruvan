@@ -53,6 +53,7 @@ the limit of a rule (40,000 characters), and that every pattern matches a file.
   entry point group.
   - `crawl.md` — `web.site.http`, and what `web.site.browser` shares with it.
   - `browser.md` — `web.site.browser`, `web.page.browser`.
+  - `browsertrix.md` — `web.site.browsertrix`.
   - `telegram.md`, `wikis.md`, `wordpress.md` — `telegram.*`, `wiki.*`, `cms.wordpress.api`.
   - `feeds.md` — `feed.rss`: RSS, Atom, podcasts.
   - `video.md` — `video.ytdlp`: videos, channels, playlists.

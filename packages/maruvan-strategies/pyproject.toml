@@ -48,6 +48,7 @@ telegram = ["telethon>=1.40,<2"]
 "web.site.http" = "maruvan_strategies.web_site_http:WebSiteHttp"
 "web.page.browser" = "maruvan_strategies.web_page_browser:WebPageBrowser"
 "web.site.browser" = "maruvan_strategies.web_site_browser:WebSiteBrowser"
+"web.site.browsertrix" = "maruvan_strategies.browsertrix.strategy:WebSiteBrowsertrix"
 "telegram.channel.preview" = "maruvan_strategies.telegram.preview:TelegramChannelPreview"
 "cms.wordpress.api" = "maruvan_strategies.wordpress.api:CmsWordpressApi"
 "cms.wordpress.hybrid" = "maruvan_strategies.wordpress.hybrid:CmsWordpressHybrid"
@@ -116,6 +117,7 @@ wparc = "maruvan_strategies.external_tools:WPARC"
 ydiskarc = "maruvan_strategies.external_tools:YDISKARC"
 yt-dlp = "maruvan_strategies.external_tools:YT_DLP"
 ffmpeg = "maruvan_strategies.external_tools:FFMPEG"
+browsertrix-crawler = "maruvan_strategies.external_tools:BROWSERTRIX"
 
 [project.urls]
 Homepage = "https://github.com/maruvan/maruvan"

@@ -758,7 +758,7 @@ def page_candidate(
     return _candidate_doc(candidate, strategies, language, per_host_rps({}))
 
 
-SECTION_STRATEGIES = ("web.site.http", "web.site.browser")
+SECTION_STRATEGIES = ("web.site.http", "web.site.browser", "web.site.browsertrix")
 """The crawls that can stay in a part of a site; the other strategies save a page or all of it."""
 
 

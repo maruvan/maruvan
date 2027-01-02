@@ -352,7 +352,8 @@ tools/
 [`maruvan tools install`](cli.md#maruvan-tools-install) кладёт туда Python-инструмент
 в окружении uv с `maruvan-install.json`, когда вы попросите; можно и самому положить
 инструмент туда или в `PATH`. `maruvan tools status` показывает, где найден каждый
-инструмент.
+инструмент. Образ инструмента в контейнере хранит Docker или Podman; в папке для него есть только
+`maruvan-install.json`.
 
 ## Папка журнала
 
@@ -383,6 +384,7 @@ tools/
 | `MARUVAN_LOG_DIR` | Папка [журнала](#папка-журнала) `maruvan serve` |
 | `MARUVAN_UV` | Исполняемый файл uv, который запускает `maruvan tools install`; по умолчанию `uv` в `PATH` |
 | `MARUVAN_PACKAGE_INDEX` | Где `maruvan tools install` и `update` узнают последнюю версию yt-dlp; по умолчанию `https://pypi.org/pypi` (с версии 0.7) |
+| `MARUVAN_CONTAINER_ENGINE` | Что запускает инструменты в контейнере: `docker`, `podman` или путь. По умолчанию Docker, если он работает, иначе Podman (с версии 0.7) |
 | `MARUVAN_PACING_FILE` | Файл очереди хостов, общей для процессов Maruvan (FR-NET-15); по умолчанию `pacing.sqlite` в папке кэша. Пустое значение: каждый процесс соблюдает скорость сам |
 | `MARUVAN_MIN_FREE_SPACE` | Свободное место, которое снимок держит на диске своего пакета, например `2GB`; ниже него снимок встаёт на паузу (FR-JOB-09). По умолчанию большее из 5 ГБ и 5% диска; `0` выключает проверку |
 | `MARUVAN_CRED_<NAME>` | Секрет учётных данных вместо того, что лежит в хранилище секретов системы: парольная фраза зашифрованного ключа `client_cert:<name>`, `LOGIN:PASSWORD` для `app_password:<name>` или ключ `api_key:<name>`. Имя переводится в верхний регистр, а символы, кроме `A–Z` и `0–9`, заменяются на `_`: `client_cert:portal-2` читает `MARUVAN_CRED_PORTAL_2` |

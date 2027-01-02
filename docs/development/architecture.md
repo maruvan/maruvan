@@ -77,6 +77,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `timeline.py` | A project at the time of a capture and the history of one object, for `maruvan captures state` and `maruvan captures history` |
 | `versions.py` | What the packages have of the versions that the history names: title, address, file, attachments; for `compare.py` and `timeline.py` |
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
+| `containers.py` | Docker and Podman through their command-line clients: which one runs, an image by its digest, a container that is started and stopped (FR-TOOL-06) |
 | `tools.py` | External tools: `ToolSpec` from the `maruvan.tools` entry points, `find_tool` (managed folder, then `PATH`, version check), `Tool.run` without a shell with logs, progress and exit code mapping; `maruvan tools status` |
 | `crawlstate.py` | Reading the crawl queue of a running or interrupted capture (`maruvan captures queue`) |
 | `exitcodes.py`, `errors.py` | `ExitCode` and the exceptions that map to it (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`, `Unreachable`, `ConnectionLost`) |

@@ -224,7 +224,8 @@ def test_fr_crw_22_only_a_website_has_sections(tmp_path: Path, site: Site) -> No
         *("--strategy", "web.page.browser"),
     )
     assert code == 2
-    assert "by web.site.http or web.site.browser, not web.page.browser" in answer["error"]
+    assert "is saved by web.site.http or web.site.browser" in answer["error"]
+    assert "not web.page.browser" in answer["error"]
     code, answer = cli("project", "new", f"{site.url}/gone", "--scope", "section")
     assert code == 2 and "nothing matching was detected" in answer["error"]
 

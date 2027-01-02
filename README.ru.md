@@ -88,6 +88,7 @@ MediaWiki, DokuWiki, Confluence, XWiki или Wiki.js, публичный Telegr
 |---|---|---|
 | Сайт без JavaScript | `web.site.http` | Обход по HTTP в WARC со структурой WACZ: карты сайта (sitemap), охваты, защита от ловушек, дедупликация |
 | Сайт, который строит JavaScript | `web.site.browser` | Тот же обход в установленном Chrome или Edge: каждая страница открывается, выполняет свои скрипты и прокручивается |
+| Большой сайт на JavaScript | `web.site.browsertrix` | Обход программой Browsertrix Crawler в контейнере Docker или Podman, для десятков тысяч страниц (с версии 0.7) |
 | Страница, которой нужен браузер | `web.page.browser` | Запись в установленном Chrome или Edge: ленивая загрузка, прокрутка, медиа, снимок экрана, по желанию PDF и слепок DOM |
 | Файл по ссылке | `file.http` | Файл с его обменом по HTTP в WARC и проверкой SHA-256 |
 | Публичный Telegram-канал | `telegram.channel.preview` | Сообщения, медиа и веб-копия с `t.me/s/`, без аккаунта Telegram |
@@ -229,10 +230,11 @@ Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI и других аг�
 ### Внешние инструменты
 
 Некоторые стратегии запускают проверенные инструменты отдельными программами: `readpst`
-для файлов Outlook PST, `wparc` для REST API WordPress, `ydiskarc` для Яндекс.Диска, `yt-dlp` для видео.
+для файлов Outlook PST, `wparc` для REST API WordPress, `ydiskarc` для Яндекс.Диска, `yt-dlp` для видео,
+Browsertrix Crawler в контейнере Docker или Podman для больших сайтов на JavaScript.
 `maruvan tools status` показывает, какие инструменты установлены, их версии и какие
 стратегии их используют. Сам Maruvan никогда не устанавливает инструмент; он печатает, как
-его установить, `maruvan tools install` устанавливает Python-инструмент, когда вы попросите,
+его установить, `maruvan tools install` устанавливает Python-инструмент или загружает образ, когда вы попросите,
 а стратегия без обязательного инструмента не запускается.
 
 ### Расширяемость

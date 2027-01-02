@@ -2,7 +2,7 @@
 
 [Русская версия](../ru/guides/websites.md)
 
-Three strategies save the web, and two more are for WordPress sites:
+Four strategies save the web, and two more are for WordPress sites:
 
 - `web.site.http` crawls a website over HTTP, without JavaScript. It follows links and
   saves pages with their styles, scripts, images and fonts. It is fast and polite and works
@@ -10,6 +10,8 @@ Three strategies save the web, and two more are for WordPress sites:
 - `web.site.browser` crawls a website in a real browser (an installed Chrome, Edge or
   Chromium; since 0.6). It opens every page, runs its scripts and scrolls it, so it saves sites
   that JavaScript builds. It is about ten times slower.
+- `web.site.browsertrix` crawls a large or difficult website with Browsertrix Crawler, in a container of Docker or
+  Podman (since 0.7).
 - `web.page.browser` records single pages in the same browser. It takes a full-page
   screenshot too, and a PDF if you like. It saves only the pages you list and does not follow
   links.
@@ -28,6 +30,7 @@ exports to WACZ without repacking.
 | A site, a section or a blog; pages are plain HTML | `web.site.http` |
 | A big site: thousands of pages, resume after a stop | `web.site.http` |
 | A site whose content appears only after scripts run, or on scroll | `web.site.browser` |
+| The same, and the site has more than about 10,000 pages, or many videos | `web.site.browsertrix` (since 0.7) |
 | One page or a few of such a site | `web.page.browser` |
 | You need a screenshot or a PDF of the page | `web.page.browser` |
 | The page needs your login | `web.page.browser` with a [browser profile](logins-and-certificates.md) |
@@ -36,11 +39,13 @@ exports to WACZ without repacking.
 | The posts, pages and comments of a WordPress site as data | `cms.wordpress.api` |
 | A WordPress site as data and as it looks | `cms.wordpress.hybrid` (since 0.7) |
 
-For a link to a site, detection offers `web.site.http` and `web.site.browser` (since 0.6), so
+For a link to a site, detection offers `web.site.http`, `web.site.browser` (since 0.6) and `web.site.browsertrix`
+(since 0.7), so
 `maruvan project new` asks which one to take: name it with `--strategy`, or pass
 `--policy recommended`. Usually `web.site.http` is recommended. When the page has almost no text
 and only a script can fill it, `web.site.browser` is, and the evidence of `maruvan detect --json`
-says why ([how it is found](#is-it-a-javascript-site)). For a link to a single page,
+says why ([how it is found](#is-it-a-javascript-site)). `web.site.browsertrix` is recommended only for such a site with more than
+10,000 pages, and only when [it is ready](#setup) on your computer. For a link to a single page,
 `web.page.browser` and `web.site.http` apply; the first is recommended when Playwright is
 installed.
 
@@ -615,7 +620,7 @@ sitemaps, [robots.txt](#robotstxt-and-politeness), [guards against traps](#traps
 - `concurrency` (default 2, up to 4): tabs open at the same time.
 - `wait_timeout` (30 s), `autoscroll`, `scroll_timeout` (20 s), `expand_selectors`, `play_media`,
   `viewport`, `headful`, `browser` and `profile` do what they do in
-  [`web.page.browser`](#options-that-matter-1), for every page. Without `autoscroll` a crawl is
+  [`web.page.browser`](#options-that-matter-2), for every page. Without `autoscroll` a crawl is
   faster and misses what appears on scroll.
 - `hash_routes` (on by default): addresses such as `/#/about` and `/#!/news` are pages of their
   own. An ordinary anchor, such as `/about#team`, never is.
@@ -659,7 +664,114 @@ quiet in time), `scroll_timeout`, `not_shown` (its script left it at once: the t
 - What appears only after typing, after a click that is not in `expand_selectors`, or in a closed
   shadow tree is not saved. An endless feed is scrolled for `scroll_timeout` seconds.
 - It does not solve a CAPTCHA or pass a bot check. It warns when a site shows one.
-- Integration with Browsertrix Crawler is **Planned (0.7)**.
+- For more than about 10,000 pages see [Browsertrix Crawler](#crawl-a-large-site-with-browsertrix-crawler-websitebrowsertrix).
+
+## Crawl a large site with Browsertrix Crawler: `web.site.browsertrix`
+
+Since 0.7. Browsertrix Crawler is the crawler of the Webrecorder project, for sites that are large or hard to
+save: tens of thousands of pages built by JavaScript, videos, endless feeds. Maruvan runs it in a container,
+gives it the rules of your project and makes an ordinary capture from what it saves.
+
+For a site without JavaScript, `web.site.http` saves the same in a fraction of the time. For a smaller JavaScript
+site, take [`web.site.browser`](#crawl-a-website-in-a-browser-websitebrowser): it needs no container.
+
+### Setup
+
+1. Install [Docker](https://docs.docker.com/get-started/get-docker/) or [Podman](https://podman.io/docs/installation)
+   and start it. Maruvan does neither for you.
+2. Download the crawler. Its image takes about 1 GB to download and about 3 GB on the disk, so Maruvan asks first:
+
+   ```bash
+   maruvan tools install browsertrix-crawler
+   ```
+
+3. Check that everything is ready:
+
+   ```bash
+   maruvan tools status browsertrix-crawler
+   ```
+
+Maruvan takes Docker if it runs, and else Podman. To choose another one, set `MARUVAN_CONTAINER_ENGINE` to
+`docker`, `podman` or a path. Without an engine or the image, `maruvan run` exits with code 4. A capture never
+downloads the image by itself.
+
+The image is fixed by its checksum, and Browsertrix Crawler (AGPL-3.0) stays a program of its own. The container
+sees only the working folder of the capture: no other files, no variables and no passwords of yours.
+
+### A project file
+
+```yaml
+maruvan: "1.0"
+kind: project
+name: example-portal
+title: Example portal
+description: The public portal of example.org, built by JavaScript.
+target:
+  url: https://portal.example.org/
+  type: website
+  scope: site
+strategy:
+  id: web.site.browsertrix
+  options:
+    max_pages: 50000
+    max_bytes: 50GB
+    max_duration: 3d
+    concurrency: 4
+```
+
+[Scope](#scope), `seeds`, `include` and `exclude`, sitemaps, [ignore sets](#traps-and-noise),
+[crawl profiles](#sites-of-a-content-management-system) and the limits mean the same as in `web.site.http`. All
+options: [strategy reference](../reference/strategies.md#websitebrowsertrix).
+
+### Options that matter
+
+- `concurrency` (default 2, up to 8): browser windows that work at the same time. Each one needs memory: if the
+  container is killed, give the engine more of it or lower this number.
+- `behaviors`: what is done on a page. By default it plays video and audio, fetches the images for other screens,
+  scrolls, and takes the steps that the crawler knows for social networks. `autoclick` also clicks what may open
+  something; it is off, because a click may do more than that.
+- `behavior_timeout` (90 s), `page_timeout` (90 s), `wait_after_load`: how long a page may take.
+- `hash_routes` (off by default): addresses such as `/#/about` are pages of their own. It is on by itself when the
+  start URL is such an address.
+- `block_ads`: do not load advertising.
+- `include` and `exclude` are checked before the run: a few things that Python can read in an expression, such as
+  `a++` or `(?>…)`, the crawler cannot, and the project is refused with a message.
+
+### How it goes
+
+- **Speed.** Every window waits after a page, so that all of them together open `per_host_rps` pages a second at
+  most. When `robots.txt` asks for a longer `Crawl-delay`, one window works with that pause. The pause is a whole number
+  of seconds, rounded up. Images and scripts of a page are not counted, and the crawler asks for most pages twice: first to
+  see whether it is a page or a file, then in the browser. Other captures that Maruvan runs at the same time do not wait
+  for this one.
+- **robots.txt** is followed for pages. With `robots_policy: ignore` it is not read.
+- **Refusals.** After 20 answers 429 or 503 in five minutes the run stops with exit code 7. A capture where not one
+  page could be opened is not kept.
+- **After an interruption** the same command goes on from the queue, which is saved every minute. An interrupted
+  capture takes new values of `concurrency`, `max_bytes` and `max_duration`.
+- **The proxy** of the project works too, also one on your computer: `localhost` in `network.proxy` becomes the name
+  that leads out of the container.
+
+### What you get
+
+The same as [over HTTP](#what-you-get): WARC files with an index in `web/`, pages and documents as entities. The title
+and the text are those that the browser showed after scrolling. The WARC files are as the crawler wrote them. Its
+lists of pages, the list of the addresses it left out and its settings are in `raw/browsertrix-crawler/`.
+
+### Limits
+
+- **No login.** The crawler writes all cookies into the WARC files, so Maruvan gives it none of yours. For a site
+  behind a login, use `web.site.browser` with a [browser profile](logins-and-certificates.md).
+- **Certificates.** Maruvan checks the certificate of the start URL. The crawler itself does not check any.
+- **Your own network.** A page of a public site cannot make the browser open addresses of your computer or your
+  network. The crawler fetches a few images without the browser, and a name on the internet may lead to such an address. If an
+  answer from there got into the capture, a warning says so: look at it before you share the capture.
+- **Your own computer** is not `localhost` in the container. With Docker Desktop, use
+  `http://host.docker.internal:PORT/`.
+- A project with `robots_policy: all`, `network.headers`, `mask_headers`, `mask_cookies: always`, `bind_address` or
+  `ip_family: ipv6` is refused, because the crawler cannot do it.
+- There is no `goal`, no `max_file_bytes`, no screenshots and no incremental captures.
+- It does not solve a CAPTCHA or pass a bot check.
 
 ## Record pages in a browser: `web.page.browser`
 

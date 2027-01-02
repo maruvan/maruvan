@@ -92,7 +92,7 @@ leaves no half-written file.
 maruvan export example-news --format wacz -o example-news.wacz
 ```
 
-WACZ is available for captures with a web part: `web.site.http`, `web.site.browser`, `web.page.browser` and
+WACZ is available for captures with a web part: `web.site.http`, `web.site.browser`, `web.site.browsertrix`, `web.page.browser` and
 `telegram.channel.preview`. The web part of the package is already laid out as WACZ
 (`archive/`, `indexes/index.cdxj`, `pages/pages.jsonl`, `datapackage.json`), so the export
 only zips it; WARC files and indexes are stored uncompressed inside the ZIP, as the format

@@ -296,7 +296,7 @@ class WebArchiveNormalizer:
     id: ClassVar[str] = "web.archive"
     version: ClassVar[str] = "1.0"
     plugin_api: ClassVar[str] = PLUGIN_API_VERSION
-    handles: ClassVar[frozenset[str]] = frozenset({"import.warc"})
+    handles: ClassVar[frozenset[str]] = frozenset({"import.warc", "web.site.browsertrix"})
 
     def normalize(self, capture: CaptureReader) -> Iterator[dict[str, Any]]:
         entities = WebArchiveEntities(capture)

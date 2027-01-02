@@ -38,7 +38,7 @@ project file, the options that matter and what ends up in the package.
 
 - [The interface in the browser](guides/interface.md) — `maruvan serve`: from a link to a
   capture you can open, without commands (new in 0.3)
-- [Websites and web pages](guides/websites.md) — `web.site.http`, `web.site.browser`, `web.page.browser`,
+- [Websites and web pages](guides/websites.md) — `web.site.http`, `web.site.browser`, `web.site.browsertrix`, `web.page.browser`,
   `cms.wordpress.api`, `cms.wordpress.hybrid`
 - [RSS and Atom feeds, podcasts](guides/feeds.md) — `feed.rss` (new in 0.7)
 - [Videos, channels and playlists](guides/video.md) — `video.ytdlp` (new in 0.7)

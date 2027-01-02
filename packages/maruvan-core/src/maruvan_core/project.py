@@ -599,7 +599,8 @@ def _check_route(
     url = target.get("url") if isinstance(target, dict) else None
     route = route_of(url) if isinstance(url, str) else ""
     web = cls.resource_types & {"web.page", "website"}
-    if not route or not web or "needs_browser" in cls.capabilities:
+    opens_routes = "needs_browser" in cls.capabilities or "hash_routes" in cls.Options.model_fields
+    if not route or not web or opens_routes:
         return []
     options = strategy.get("options")
     if route.startswith("!") and isinstance(options, dict) and options.get("escaped_fragment"):

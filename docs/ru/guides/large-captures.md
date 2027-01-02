@@ -98,7 +98,7 @@ maruvan run project.yaml
   данных и продолжается как раньше.
 - Исключение — параметры, которые стратегия объявила изменяемыми: прерванный снимок
   принимает их новые значения и продолжается. У `web.site.http` и `web.site.browser` это `concurrency`,
-  `max_bytes`, `max_duration` и `max_query_variants`: обход можно остановить, поднять
+  `max_bytes`, `max_duration` и `max_query_variants`, у `web.site.browsertrix` — первые три: обход можно остановить, поднять
   лимит и запустить ту же команду. Для каждой стратегии их перечисляют `maruvan describe`
   и [справочник стратегий](../reference/strategies.md), а изменённые параметры названы
   в журнале запуска. `max_pages` к изменяемым не относится.
@@ -163,6 +163,7 @@ maruvan captures show example-news
 |---|---|
 | `web.site.http` | `max_pages` (10000), `max_bytes` (5 ГБ), `max_duration` (`12h`), `max_depth` (0, без ограничения), `max_file_bytes` (500 МБ) |
 | `web.site.browser` | Те же, что у `web.site.http`; страница занимает секунды, поэтому на большом сайте первым сработает `max_duration` |
+| `web.site.browsertrix` | `max_pages`, `max_bytes`, `max_duration`, `max_depth`, как у `web.site.http`; для большого сайта увеличьте их |
 | `cms.wordpress.hybrid` | Для веб-копии, не для данных: `max_pages` (50000), `max_bytes` (20 ГБ), `max_duration` (`24h`), `max_file_bytes` (500 МБ) |
 | Вики-стратегии | `max_pages` (10000), `max_bytes` (5 ГБ), `max_duration` (`12h`), `max_revisions` (0, все) |
 | `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public` | `max_files`, `max_total_bytes`, `max_file_bytes` (по умолчанию без ограничения), `max_depth` (30, не для S3) |
