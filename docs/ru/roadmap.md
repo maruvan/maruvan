@@ -277,7 +277,7 @@
 
 ## 0.7 — новые источники
 
-- Интеграция с Browsertrix Crawler.
+- [Browsertrix Crawler](guides/websites.md#обход-большого-сайта-через-browsertrix-crawler-websitebrowsertrix) для больших сайтов на JavaScript, в Docker или Podman (`web.site.browsertrix`) — готово.
 - [Профили обхода](guides/websites.md#сайты-на-cms) для 23 CMS и форумов (`crawl_profile`) — готово.
 - [WordPress как данные с веб-копией](guides/websites.md#данные-и-веб-копия-cmswordpresshybrid) в одном снимке (`cms.wordpress.hybrid`) — готово.
 - [Ленты RSS и Atom, подкасты](guides/feeds.md) с выпусками (`feed.rss`) — готово.

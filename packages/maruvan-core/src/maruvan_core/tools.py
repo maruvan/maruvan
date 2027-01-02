@@ -20,6 +20,7 @@ The adapter:
   and the growth of the output folder into job events;
 - maps exit codes to the error classes of Maruvan (FR-JOB-07);
 - on cancellation sends SIGTERM, waits up to 30 seconds, then kills the tool;
+- runs a tool that comes as a container image in Docker or Podman (FR-TOOL-06, ADR-0068);
 - records the tool and its version for the manifest (FR-TOOL-05).
 """
 
@@ -45,6 +46,7 @@ from typing import IO, TYPE_CHECKING, Any, ClassVar, Literal
 
 import platformdirs
 
+from .containers import Container, ContainerImage, Engine, find_engine
 from .credentials import PASSWORD_ENV_PREFIX
 from .errors import (
     AccessDenied,
@@ -56,7 +58,7 @@ from .errors import (
 )
 from .exitcodes import ExitCode
 from .plugin_api import TOOL_ENTRY_POINT_GROUP
-from .warc import mask_url
+from .warc import mask_written_url
 
 if TYPE_CHECKING:
     from .context import JobContext
@@ -66,6 +68,8 @@ TOOLS_ENV = "MARUVAN_TOOLS_DIR"
 """Overrides the managed tools folder (tests, portable installations)."""
 TERMINATE_GRACE = 30.0
 """Seconds between SIGTERM and SIGKILL when a tool is cancelled (ADR-0009)."""
+CLIENT_GRACE = 10.0
+"""Seconds for the client of a container engine to see that its container is gone."""
 WATCH_INTERVAL = 5.0
 """Seconds between checks of the output folder and of the time limit."""
 VERSION_TIMEOUT = 30.0
@@ -90,7 +94,7 @@ TOOL_EXIT_MEANINGS: Mapping[ExitCode, str] = {
 ToolState = Literal["ok", "missing", "unsupported", "broken", "unknown"]
 """``ok``: usable; ``missing``: not found; ``unsupported``: a version outside the spec;
 ``broken``: found but cannot be started; ``unknown``: no spec of that name is installed."""
-ToolSource = Literal["managed", "path"]
+ToolSource = Literal["managed", "path", "container"]
 
 LineHandler = Callable[[str, str], None]
 """Called with ``(stream, line)`` for every output line that is not a JSON event; a
@@ -201,6 +205,8 @@ class ToolSpec:
     also_install: tuple[str, ...] = ()
     """Names of Python distributions that the pinned version imports but does not declare;
     ``maruvan tools install`` puts them into its environment too."""
+    image: ContainerImage | None = None
+    """The tool runs in a container of this image, which has the version :attr:`pinned`."""
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", self.name):
@@ -210,6 +216,11 @@ class ToolSpec:
     @property
     def command(self) -> str:
         return self.executable or self.name
+
+    @property
+    def installable(self) -> bool:
+        """``maruvan tools install`` can install it (FR-TOOL-03)."""
+        return bool(self.pinned and (self.distribution or self.image))
 
     @property
     def requirement(self) -> str | None:
@@ -291,6 +302,8 @@ class ToolStatus:
     version: str | None = None
     source: ToolSource | None = None
     message: str = ""
+    engine: Engine | None = None
+    """What runs the container of a tool that comes as an image."""
 
     @property
     def usable(self) -> bool:
@@ -300,7 +313,9 @@ class ToolStatus:
         """The usable tool, or :class:`ToolMissing` with what to do about it."""
         if not self.usable or self.spec is None or self.executable is None:
             raise ToolMissing(self.message, tool=self.name)
-        return Tool(self.spec, self.executable, self.version, self.source or "path")
+        return Tool(
+            self.spec, self.executable, self.version, self.source or "path", engine=self.engine
+        )
 
     def describe(self) -> dict[str, Any]:
         spec = self.spec
@@ -323,9 +338,12 @@ class ToolStatus:
                     "homepage": spec.homepage,
                     "install_hint": spec.install_hint,
                     # FR-TOOL-03: `maruvan tools install NAME` can install it
-                    "installable": bool(spec.distribution and spec.pinned),
+                    "installable": spec.installable,
                 }
             )
+            if spec.image is not None:
+                info["image"] = spec.image.reference
+                info["engine"] = self.engine.software() if self.engine is not None else None
         return info
 
 
@@ -351,6 +369,8 @@ def find_tool(
                 message=f"no external tool named {spec!r} is registered by installed plugins",
             )
         spec = found_spec
+    if spec.image is not None:
+        return _find_image(spec, spec.image, path)
     root = default_tools_root() if tools_root is None else tools_root
     rejected: ToolStatus | None = None
     for executable, source in _candidates(spec, root, path):
@@ -387,6 +407,46 @@ def find_tool(
         return rejected
     hint = f": {spec.install_hint}" if spec.install_hint else ""
     return ToolStatus(spec.name, "missing", spec, message=f"{spec.name} is not installed{hint}")
+
+
+def _find_image(spec: ToolSpec, image: ContainerImage, path: str | None) -> ToolStatus:
+    """A tool in a container (FR-TOOL-06): an engine that runs, and the image on its disk."""
+    found = find_engine(path)
+    engine = found.engine
+    if engine is None:
+        return ToolStatus(
+            spec.name,
+            "broken" if found.executable else "missing",
+            spec,
+            found.executable,
+            source="container" if found.executable else None,
+            message=f"{spec.name} runs in a container, and {found.message}",
+        )
+    if engine.architecture and engine.architecture not in image.architectures:
+        return ToolStatus(
+            spec.name,
+            "unsupported",
+            spec,
+            engine.executable,
+            source="container",
+            message=f"{spec.name} has no image for {engine.architecture}",
+            engine=engine,
+        )
+    if not engine.has(image):
+        size = f" ({spec.install_size})" if spec.install_size else ""
+        return ToolStatus(
+            spec.name,
+            "missing",
+            spec,
+            engine.executable,
+            source="container",
+            message=f"the image of {spec.name} {spec.pinned} is not downloaded: "
+            f"maruvan tools install {spec.name}{size}",
+            engine=engine,
+        )
+    return ToolStatus(
+        spec.name, "ok", spec, engine.executable, spec.pinned, "container", engine=engine
+    )
 
 
 def require_tool(spec: ToolSpec | str, **kwargs: Any) -> Tool:
@@ -691,6 +751,8 @@ class Tool:
     executable: str
     version: str | None
     source: ToolSource = "path"
+    engine: Engine | None = None
+    """Of a tool in a container: :attr:`executable` is the client of this engine."""
 
     terminate_grace: ClassVar[float] = TERMINATE_GRACE
     watch_interval: ClassVar[float] = WATCH_INTERVAL
@@ -701,7 +763,8 @@ class Tool:
 
     def software(self) -> dict[str, str]:
         """Entry of ``software`` in the manifest (FR-TOOL-05)."""
-        return {"name": self.name, "version": self.version or "unknown"}
+        image = {"image": self.spec.image.reference} if self.spec.image is not None else {}
+        return {"name": self.name, "version": self.version or "unknown", **image}
 
     def raw_dir(self, ctx: JobContext) -> Path:
         """``data/raw/<tool>/`` of the capture: the native output of the tool (FR-STR-11)."""
@@ -740,6 +803,51 @@ class Tool:
             run.close()
         return run.result(returncode)
 
+    async def run_container(
+        self,
+        args: Sequence[str],
+        ctx: JobContext,
+        *,
+        name: str,
+        folders: Mapping[Path, str],
+        hosts: Mapping[str, str] | None = None,
+        secrets: Sequence[str] = (),
+        on_line: LineHandler | None = None,
+        log: str | None = None,
+    ) -> ToolResult:
+        """:meth:`run` for a tool in a container (FR-TOOL-06). ``args`` are those of its program,
+        ``name`` is that of the container, and ``folders`` are what it sees of this computer.
+
+        A container of that name that an earlier run left is removed first: a killed Maruvan
+        cannot stop it. Its program gets no variables and no proxy of this computer."""
+        assert self.engine is not None and self.spec.image is not None
+        container = Container(
+            self.engine,
+            self.spec.image,
+            name,
+            folders=folders,
+            hosts=hosts or {},
+            grace=self.terminate_grace,
+        )
+        guard = getattr(ctx, "disk_guard", None)
+        if guard is not None:
+            await guard.wait(now=True)
+        await asyncio.to_thread(self.engine.remove, name)
+        if self.engine.software() not in ctx.software:
+            ctx.software.append(self.engine.software())
+        run = self._prepare(
+            *(container.command(args), ctx, next(iter(folders)), None, secrets, on_line),
+            *(None, None, log, None),
+            container=container,
+        )
+        try:
+            returncode = await run.wait_async()
+        finally:
+            run.close()
+            # the client can be gone while the container runs on
+            await asyncio.to_thread(self.engine.remove, name)
+        return run.result(returncode)
+
     def run_sync(
         self,
         args: Sequence[str | os.PathLike[str]],
@@ -774,6 +882,8 @@ class Tool:
         timeout: float | None,
         log: str | None,
         output: Path | None,
+        *,
+        container: Container | None = None,
     ) -> _Run:
         package = ctx.package if cwd is not None else ctx.require_package()
         log_rel = log or f"logs/{self.name}.log"
@@ -788,7 +898,8 @@ class Tool:
             ctx.software.append(self.software())
         masker = LogMasker(secrets, directory if package is None else package.root)
         command = [self.executable, *(os.fspath(a) for a in args)]
-        shown = " ".join([self.name, *(masker(os.fspath(a)) for a in args)])
+        program = container.engine.name if container is not None else self.name
+        shown = " ".join([program, *(masker(os.fspath(a)) for a in args)])
         ctx.events.emit("log", level="info", message=f"running {shown}")
         return _Run(
             tool=self,
@@ -804,6 +915,7 @@ class Tool:
             watch=watch,
             timeout=timeout,
             output=output,
+            container=container,
         )
 
 
@@ -824,7 +936,7 @@ class LogMasker:
             if old in text:
                 text = text.replace(old, new)
         if "://" in text:
-            text = _URL.sub(lambda m: mask_url(m.group(0)), text)
+            text = _URL.sub(lambda m: mask_written_url(m.group(0)), text)
         return text
 
 
@@ -847,8 +959,10 @@ class _Run:
         watch: Path | None,
         timeout: float | None,
         output: Path | None,
+        container: Container | None = None,
     ) -> None:
         self.tool = tool
+        self.container = container
         self.command = command
         self.cwd = cwd
         self.env = env
@@ -918,7 +1032,7 @@ class _Run:
                 done=_int(event.get("done")),
                 total=_int(event.get("total")),
                 bytes_=_int(event.get("bytes")),
-                current=mask_url(str(current)) if current else None,
+                current=mask_written_url(str(current)) if current else None,
                 message=message,
             )
         elif kind == "warning":
@@ -999,6 +1113,16 @@ class _Run:
 
     async def _stop_async(self, process: asyncio.subprocess.Process, waiter: Any) -> None:
         if process.returncode is not None:
+            return
+        if self.container is not None:
+            # the client passes no signal on everywhere, and its end is not that of the container
+            self._note(f"stopping the container {self.container.name}")
+            await asyncio.to_thread(self.container.stop, waiter.done)
+            try:
+                await asyncio.wait_for(asyncio.shield(waiter), CLIENT_GRACE)
+            except TimeoutError:
+                process.kill()
+                await asyncio.shield(waiter)
             return
         self._note("stopping: SIGTERM")
         try:

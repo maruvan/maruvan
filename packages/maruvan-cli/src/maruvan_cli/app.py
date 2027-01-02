@@ -5409,11 +5409,13 @@ def tools_install(
     """Install Python tools into the managed folder, each into an environment of its own
     made by uv from the pinned version (FR-TOOL-03, FR-TOOL-09). yt-dlp gets its newest
     version, which PyPI names, because video platforms change often (FR-TOOL-04).
+    browsertrix-crawler is a container image, which Docker or Podman downloads (FR-TOOL-06).
 
     Nothing is installed without your yes: in a terminal the command names the version,
     the folder and about how large it is, and asks; without a terminal, or with --json, it
     stops with exit code 2 and the plan until --yes. A tool of the operating system, such
-    as readpst, is refused with its install hint (exit code 2). Without uv: exit code 4.
+    as readpst, is refused with its install hint (exit code 2). Without uv, or without Docker
+    and Podman for a container image: exit code 4.
     """
     _install_tools(names, yes=yes, update=False, json_output=json_output)
 
@@ -5483,7 +5485,7 @@ def _install_tools(names: list[str] | None, *, yes: bool, update: bool, json_out
         return
     if not yes and not _confirm_install(todo, json_output):
         message = (
-            f"{_install_summary(todo)} would be installed into {root}; "
+            f"{_install_summary(todo)} would be installed{_places(todo, root)}; "
             "run again with --yes to install"
         )
         if json_output:
@@ -5543,6 +5545,17 @@ def _install_summary(plans: list[InstallPlan]) -> str:
     )
 
 
+def _places(plans: list[InstallPlan], root: Path) -> str:
+    """Where the tools go: into the managed folder, and an image to the container engine."""
+    places = [f"into {root}"] if any(plan.spec.image is None for plan in plans) else []
+    places += [
+        f"as the image {plan.spec.image.reference} ({plan.spec.license}) of {plan.engine.name}"
+        for plan in plans
+        if plan.spec.image is not None and plan.engine is not None
+    ]
+    return f" {' and '.join(places)}"
+
+
 def _with(plan: InstallPlan) -> str:
     """The packages that are installed beside the tool."""
     return f" with {', '.join(plan.spec.also_install)}" if plan.spec.also_install else ""
@@ -5554,16 +5567,17 @@ def _confirm_install(plans: list[InstallPlan], json_output: bool) -> bool:
         return False
     for plan in plans:
         size = f", about {plan.size}" if plan.size else ", size not known in advance"
-        typer.echo(
-            f"  {plan.spec.name} {plan.version} from PyPI ({plan.spec.distribution}"
-            f"{_with(plan)}{size}) into {plan.target}",
-            err=True,
-        )
+        image, engine = plan.spec.image, plan.engine
+        if image is not None and engine is not None:
+            what = f"{image.reference} ({plan.spec.license}{size}), downloaded by {engine.name}"
+        else:
+            what = f"PyPI ({plan.spec.distribution}{_with(plan)}{size}) into {plan.target}"
+        typer.echo(f"  {plan.spec.name} {plan.version} from {what}", err=True)
         if plan.note:
             typer.echo(f"  {plan.note}", err=True)
     return bool(
         typer.confirm(
-            "Install them? Each runs with your rights as a separate program",
+            "Install them? Each runs as a separate program, with your rights or in a container",
             default=False,
             err=True,
         )
@@ -5579,7 +5593,8 @@ def tools_status(
 ) -> None:
     """Show whether external tools are installed, their versions and who uses them.
 
-    Tools are looked up in the managed folder (MARUVAN_TOOLS_DIR) and on PATH. Maruvan never
+    Tools are looked up in the managed folder (MARUVAN_TOOLS_DIR) and on PATH; one that is a
+    container image, in Docker or Podman (MARUVAN_CONTAINER_ENGINE chooses one). Maruvan never
     installs a tool by itself: install a missing one as the hint says (FR-TOOL-03). With a
     TOOL that is not usable the exit code is 4.
     """

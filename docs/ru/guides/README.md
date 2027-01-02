@@ -14,6 +14,7 @@
 |---|---|---|
 | Весь сайт, его раздел или несколько страниц без JavaScript | [Сайты и веб-страницы](websites.md) | `web.site.http` |
 | Сайт, который строит JavaScript | [Сайты и веб-страницы](websites.md#обход-сайта-в-браузере-websitebrowser) | `web.site.browser` |
+| Большой сайт на JavaScript, с Docker или Podman | [Сайты и веб-страницы](websites.md#обход-большого-сайта-через-browsertrix-crawler-websitebrowsertrix) | `web.site.browsertrix` |
 | Страницу, которой нужны JavaScript, прокрутка или вход | [Сайты и веб-страницы](websites.md) | `web.page.browser` |
 | Записи, страницы, комментарии и медиафайлы сайта на WordPress как данные | [Сайты и веб-страницы](websites.md#сайт-wordpress-как-данные-cmswordpressapi) | `cms.wordpress.api` |
 | Сайт WordPress и как данные, и в его настоящем виде | [Сайты и веб-страницы](websites.md#данные-и-веб-копия-cmswordpresshybrid) | `cms.wordpress.hybrid` |

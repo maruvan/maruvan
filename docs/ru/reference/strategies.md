@@ -59,6 +59,7 @@
 | [`video.ytdlp`](#videoytdlp) | Видео, канал или плейлист через yt-dlp | `video` | `incremental`, `resumable` | `tool:yt-dlp`, `tool:ffmpeg` (необязательно) |
 | [`web.page.browser`](#webpagebrowser) | Веб-страница (браузерная запись) | `web.page` | `needs_browser`, `warc_output` | `browser` |
 | [`web.site.browser`](#websitebrowser) | Веб-копия сайта (обход в браузере) | `website` | `needs_browser`, `resumable`, `warc_output` | `browser` |
+| [`web.site.browsertrix`](#websitebrowsertrix) | Веб-копия сайта (Browsertrix Crawler) | `website` | `needs_docker`, `resumable`, `warc_output` | `tool:browsertrix-crawler` |
 | [`web.site.http`](#websitehttp) | Веб-копия сайта (HTTP-обход) | `web.page`, `website` | `incremental`, `resumable`, `warc_output` | — |
 | [`wiki.confluence.api`](#wikiconfluenceapi) | Confluence: публичные пространства (API) | `website.confluence` | `incremental`, `resumable`, `warc_output` | — |
 | [`wiki.dokuwiki.api`](#wikidokuwikiapi) | Вики на DokuWiki (экспорт исходников) | `website.dokuwiki` | `incremental`, `resumable`, `warc_output` | — |
@@ -770,6 +771,52 @@
 | `headful` | boolean | `false` | Show the browser window. |
 | `browser` | `auto` \| `chrome` \| `msedge` \| `chromium` | `"auto"` | auto: installed Chrome, then Edge, then Chromium for Playwright. |
 | `profile` | string \| null | `null` | Browser profile with a login: browser_profile:NAME, created by `maruvan auth login browser` and listed in the project's credentials, so that cookies are masked in WARC (ADR-0016, ADR-0018). |
+
+## web.site.browsertrix
+
+**Веб-копия сайта (Browsertrix Crawler).** Обход сайта программой Browsertrix Crawler в контейнере Docker или Podman: каждая страница открывается в браузере, прокручивается и проигрывает видео; WARC в раскладке WACZ.
+
+Плюсы:
+
+- Лучше всех сохраняет сложные сайты на JavaScript, видео и бесконечные ленты
+- Рассчитан на десятки тысяч страниц
+
+Минусы:
+
+- Нужен Docker или Podman и образ: загрузка около 1 ГБ, на диске около 3 ГБ
+- Не проверяет сертификаты сайтов, входа по учётной записи нет
+
+- Версия: `0.1.0`
+- Типы ресурсов: `website`
+- Возможности: `needs_docker`, `resumable`, `warc_output`
+- Требует: `tool:browsertrix-crawler`
+- Разрешения: `docker`, `network`
+- Параметры, которые можно изменить у прерванного снимка: `concurrency`, `max_bytes`, `max_duration`
+- Сущности: `file`, `page`; платформа нет (открытый веб)
+- Схема `extra`: `urn:maruvan:schema:extra:web.site.browsertrix:1.0`
+- Исходные форматы: `raw/browsertrix-crawler/*ages.jsonl` (`urn:maruvan:format:browsertrix-pages:1.0`)
+
+| Параметр | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `scope` | `auto` \| `page` \| `prefix` \| `host` \| `domain` | `"auto"` | page, prefix, host, domain; auto follows the target scope |
+| `seeds` | список string | — | Additional start URLs. |
+| `seeds_file` | string \| null | `null` | File of start URLs next to project.yaml, one per line (FR-CRW-11). |
+| `include` | список string | — | Regular expressions of URLs to keep. |
+| `exclude` | список string | — | Regular expressions of URLs to skip. |
+| `max_depth` | integer | `0` | Link depth from the seeds; 0 means unlimited. |
+| `max_pages` | integer | `10000` | — |
+| `max_bytes` | размер \| integer | `5000000000` | — |
+| `max_duration` | string | `"12h"` | — |
+| `use_sitemaps` | boolean | `true` | — |
+| `ignore_sets` | список string | `["global", "nosortedindex"]` | Named sets of URL patterns to skip (FR-CRW-04); [] turns them off. |
+| `crawl_profile` | string | `"auto"` | Rules for the sites of a content management system (FR-DET-14): auto takes those of the system that the first page shows, none takes no such rules, a name such as bitrix takes its rules in any case, a .yaml file next to project.yaml is a profile of your own. A profile does not follow links to logins, editing, searches and printed versions, and keeps every page that a sitemap names. |
+| `concurrency` | integer | `2` | Browser windows that open pages at the same time. |
+| `hash_routes` | boolean | `false` | Take addresses such as /#/about and /#!/news as pages of their own. On by itself when the start URL is such an address. |
+| `behaviors` | список string | `["autoplay", "autofetch", "autoscroll", "siteSpecific"]` | What is done on each page: autoplay (start video and audio), autofetch (images for other screens), autoscroll, autoclick (click what may open something), siteSpecific (steps for social networks that the crawler knows). |
+| `behavior_timeout` | integer | `90` | Seconds that the behaviors take on a page at most. |
+| `page_timeout` | integer | `90` | Seconds to wait until a page is loaded. |
+| `wait_after_load` | integer | `0` | Seconds to wait on a loaded page before the rest. |
+| `block_ads` | boolean | `false` | Do not load advertising. |
 
 ## web.site.http
 

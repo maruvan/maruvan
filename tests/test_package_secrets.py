@@ -13,7 +13,7 @@ import pytest
 
 from http_server import serve
 from maruvan_core.runner import RunRequest, RunResult, run_project
-from maruvan_core.warc import mask_url, mask_urls, mask_urls_in_text
+from maruvan_core.warc import mask_url, mask_urls, mask_urls_in_text, mask_written_url
 
 SECRET = "SECRET4242"
 
@@ -104,6 +104,22 @@ def test_mask_url_password_and_placeholders() -> None:
     assert mask_url("http://user@host/") == "http://user@host/"
     assert mask_url("https://x.org/?token=${TOKEN}&a=1") == "https://x.org/?token=${TOKEN}&a=1"
     assert mask_url("https://x.org/?token=${TOKEN:-abc}") == "https://x.org/?token=<masked>"
+
+
+def test_what_only_looks_like_an_address_is_masked_too() -> None:
+    rule = r"^https?://(?:example\.org)[/?#]"  # from the log of a crawler
+    assert mask_written_url(rule) == rule
+    with pytest.raises(ValueError):
+        mask_url("http://u:pa55@[x/?a=1&token=abc")
+    assert mask_written_url("http://u:pa55@[x/?a=1&token=abc") == (
+        "http://u:<masked>@[x/?a=1&token=<masked>"
+    )
+    assert mask_written_url("http://[x/?Token=${T}&key=1#a") == (
+        "http://[x/?Token=${T}&key=<masked>#a"
+    )
+    assert mask_urls_in_text("see http://a\u2100b.org/?key=1") == (
+        "see http://a\u2100b.org/?key=<masked>"
+    )
 
 
 def test_mask_urls_in_yaml_and_json() -> None:

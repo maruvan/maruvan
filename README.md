@@ -82,6 +82,7 @@ over; `maruvan captures queue` shows the crawl queue to spot a crawler trap.
 |---|---|---|
 | Website without JavaScript | `web.site.http` | HTTP crawl into WARC with a WACZ layout: sitemaps, scopes, trap guards, deduplication |
 | Website built by JavaScript | `web.site.browser` | The same crawl in an installed Chrome or Edge: every page is opened, runs its scripts and is scrolled |
+| Large JavaScript website | `web.site.browsertrix` | A crawl with Browsertrix Crawler in a container of Docker or Podman, for tens of thousands of pages (since 0.7) |
 | Page that needs a browser | `web.page.browser` | Recording in an installed Chrome or Edge: lazy loading, scrolling, media, screenshot, optional PDF and DOM snapshot |
 | File by URL | `file.http` | The file with its HTTP exchange in WARC and a SHA-256 check |
 | Public Telegram channel | `telegram.channel.preview` | Messages, media and a web copy from `t.me/s/`, without a Telegram account |
@@ -221,10 +222,11 @@ Desktop, Codex, Kimi Code, MiniMax Code, ZCode, Gemini CLI and other agents:
 ### External tools
 
 Some strategies run proven tools as separate programs: `readpst` for Outlook PST files,
-`wparc` for the WordPress REST API, `ydiskarc` for Yandex Disk, `yt-dlp` for videos. `maruvan tools status`
+`wparc` for the WordPress REST API, `ydiskarc` for Yandex Disk, `yt-dlp` for videos, Browsertrix Crawler in a
+container of Docker or Podman for large JavaScript sites. `maruvan tools status`
 shows which tools are installed, their versions and which strategies use them. Maruvan
 never installs a tool by itself; it prints how to install it, `maruvan tools install` installs
-a Python tool when you ask, and a strategy whose required tool is missing does not start.
+a Python tool or downloads an image when you ask, and a strategy whose required tool is missing does not start.
 
 ### Extensible
 

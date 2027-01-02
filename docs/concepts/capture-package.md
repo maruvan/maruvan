@@ -77,7 +77,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 
 | Folder | Contents | Written by |
 |---|---|---|
-| `web/` | Web capture in WACZ layout (see below) | `web.site.http`, `web.site.browser`, `web.page.browser`, `telegram.channel.preview`, `import.warc` |
+| `web/` | Web capture in WACZ layout (see below) | `web.site.http`, `web.site.browser`, `web.site.browsertrix`, `web.page.browser`, `telegram.channel.preview`, `import.warc` |
 | `api/` | WARC files with the exchanges of API and protocol strategies | `file.http`, `feed.rss`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `wiki.*` |
 | `files/` | Downloaded or imported files in the source folder structure | `file.http`, `feed.rss`, `video.ytdlp`, `storage.ftp`, `storage.s3.public`, `cloud.nextcloud.public`, `cloud.yandex_disk.public`, `cloud.gdrive.public`, `cms.wordpress.*` (media), `wiki.*` (uploads), `import.google.takeout` (by service), `web.page.browser` (PDF and DOM snapshot) |
 | `screenshots/` | Full-page PNG and a WebP thumbnail of each page | `web.page.browser` |
@@ -91,6 +91,7 @@ Which folders appear depends on the strategy. All of them are under `data/`.
 | `raw/feed/` | `page-0001.xml`, …: the pages of the feed as they came; `pages.jsonl` and `media.jsonl`: one line per page and per attached file (since 0.7) | `feed.rss` |
 | `raw/yt-dlp/` | `videos.jsonl` and `lists.jsonl`: one line per video and per list; `videos/` and `lists/`: what yt-dlp says of them, without cookies and short-lived addresses (since 0.7) | `video.ytdlp` |
 | `raw/browser/` | `pages.jsonl`: what the browser showed, page by page: title, language and text of the screen | `web.page.browser`, `web.site.browser` |
+| `raw/browsertrix-crawler/` | `pages.jsonl`, `extraPages.jsonl`, `skippedPages.jsonl`: the pages that Browsertrix Crawler opened and the addresses that it left out; `settings.yaml`: what it was told (since 0.7) | `web.site.browsertrix` |
 | `raw/warc/` | `files.jsonl`: where each WARC file came from, and its checksum there; the other files of a WACZ (since 0.7) | `import.warc` |
 | `raw/mirror/` | `files.jsonl`: each file of the mirror with its address; `mirror.json`: the folder and what made it; `new.zip`: the cache of HTTrack (since 0.7) | `import.mirror` |
 | `raw/telegram_desktop/` | `result.json`: the chat as Telegram Desktop exported it; `files.jsonl`: the files that its messages name; `import.json`: the source and its checksum (since 0.7) | `import.telegram_desktop` |
@@ -280,6 +281,7 @@ Formats of raw files:
 | `urn:maruvan:format:yandex-disk-inventory:1.0` | `raw/yadisk/inventory.jsonl` | `cloud.yandex_disk.public`, `import.ydiskarc` | The same for Yandex Disk |
 | `urn:maruvan:format:ydiskarc-metadata:1.0` | `raw/ydiskarc/_metadata.json`, `raw/ydiskarc/*/_metadata.json` | `cloud.yandex_disk.public`, `import.ydiskarc` | `_metadata.json` of ydiskarc: the API answer for a folder |
 | `urn:maruvan:format:browser-pages:1.0` | `raw/browser/pages.jsonl` | `web.page.browser`, `web.site.browser` | One line per page: requested and final URL, status, title, language, text of the screen, saved files, its WARC record |
+| `urn:maruvan:format:browsertrix-pages:1.0` | `raw/browsertrix-crawler/*ages.jsonl` | `web.site.browsertrix` | One line per page as Browsertrix Crawler lists it, or per address that it left out |
 | `urn:maruvan:format:feed-pages:1.0` | `raw/feed/pages.jsonl` | `feed.rss` | One line per page of the feed: its address, its file, what is wrong with it |
 | `urn:maruvan:format:feed-media:1.0` | `raw/feed/media.jsonl` | `feed.rss` | One line per file that the feed names: what it says of it and what became of it |
 | `urn:maruvan:format:yt-dlp-videos:1.0` | `raw/yt-dlp/videos.jsonl` | `video.ytdlp` | One line per video: its files, or why it is not there |

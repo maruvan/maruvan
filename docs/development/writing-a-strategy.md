@@ -580,6 +580,12 @@ way ([ADR-0001](../adr/0001-license.md)). The adapter is `maruvan_core.tools`:
    masked, maps exit codes to errors, stops it on cancel and adds it to `software` in the
    manifest. `Tool.raw_dir(ctx)` is `data/raw/<tool>/` for the tool's native output.
 
+A tool may also come as a container image (since 0.7, [ADR-0068](../adr/0068-browsertrix.md)): give the `ToolSpec` an
+`image` (`ContainerImage`, a repository and the digest of its index) and `pinned`, its version. `find_tool` then looks for Docker or
+Podman and the image, and `Tool.run_container` starts it with the folders that you name and nothing else of the
+computer. Declare the capability `needs_docker`. The real example is `maruvan_strategies/browsertrix/`; its tests use the
+fake engine of `tests/container_fixture.py`.
+
 Maruvan never installs a tool. A missing required tool makes the strategy unavailable in
 `describe` and `maruvan run` exits with code 4 and the install hint. The real example is
 `maruvan_strategies/mail/readpst.py`. Tests use the fake tool of `tests/tool_fixture.py`,

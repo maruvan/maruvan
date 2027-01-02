@@ -599,6 +599,12 @@ class FileDetector:
    при отмене и добавляет в `software` манифеста. `Tool.raw_dir(ctx)` — это
    `data/raw/<tool>/` для собственного вывода инструмента.
 
+Инструмент может быть и образом контейнера (с версии 0.7, [ADR-0068](../../adr/0068-browsertrix.md)): укажите в `ToolSpec`
+`image` (`ContainerImage`, репозиторий и digest его индекса) и `pinned`, его версию. Тогда `find_tool` ищет Docker или
+Podman и этот образ, а `Tool.run_container` запускает его с папками, которые вы назвали, и больше ни с чем на
+компьютере. Объявите возможность `needs_docker`. Настоящий пример — `maruvan_strategies/browsertrix/`; его тесты
+используют поддельный движок из `tests/container_fixture.py`.
+
 Maruvan никогда не устанавливает инструменты. Если обязательного инструмента нет,
 стратегия недоступна в `describe`, а `maruvan run` завершается с кодом 4 и подсказкой по
 установке. Настоящий пример — `maruvan_strategies/mail/readpst.py`. Тесты используют

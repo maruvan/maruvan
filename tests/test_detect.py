@@ -223,9 +223,10 @@ def test_generic_website() -> None:
     assert [(c["resource_type"], c["title"]) for c in result["candidates"]] == [
         ("website", "Example")
     ]
-    crawl, browser = result["candidates"][0]["strategies"]
+    crawl, *browsers = result["candidates"][0]["strategies"]
     assert crawl["strategy_id"] == "web.site.http" and crawl["recommended"]
-    assert browser["strategy_id"] == "web.site.browser"  # it can, and takes ten times longer
+    # they can too, and take ten times longer
+    assert [one["strategy_id"] for one in browsers] == ["web.site.browser", "web.site.browsertrix"]
     assert result["candidates"][0]["attributes"] == {}
 
 

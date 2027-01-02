@@ -40,7 +40,7 @@ Maruvan сохраняет сайты, Telegram-каналы, вики, файл
 
 - [Интерфейс в браузере](guides/interface.md) — `maruvan serve`: от ссылки до снимка, который
   можно открыть, без команд (новое в 0.3)
-- [Сайты и веб-страницы](guides/websites.md) — `web.site.http`, `web.site.browser`, `web.page.browser`,
+- [Сайты и веб-страницы](guides/websites.md) — `web.site.http`, `web.site.browser`, `web.site.browsertrix`, `web.page.browser`,
   `cms.wordpress.api`, `cms.wordpress.hybrid`
 - [Ленты RSS и Atom, подкасты](guides/feeds.md) — `feed.rss` (новое в 0.7)
 - [Видео, каналы и плейлисты](guides/video.md) — `video.ytdlp` (новое в 0.7)

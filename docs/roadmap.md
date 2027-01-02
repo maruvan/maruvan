@@ -271,7 +271,7 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 
 ## 0.7 — new sources
 
-- Browsertrix Crawler integration.
+- [Browsertrix Crawler](guides/websites.md#crawl-a-large-site-with-browsertrix-crawler-websitebrowsertrix) for large JavaScript sites, in Docker or Podman (`web.site.browsertrix`) — done.
 - [Crawl profiles](guides/websites.md#sites-of-a-content-management-system) for 23 content management systems and forums (`crawl_profile`) — done.
 - [WordPress as data with a web copy](guides/websites.md#data-and-a-web-copy-cmswordpresshybrid) in one capture (`cms.wordpress.hybrid`) — done.
 - [RSS and Atom feeds, podcasts](guides/feeds.md) with their episodes (`feed.rss`) — done.

@@ -8,6 +8,7 @@ installs them by itself (FR-TOOL-03): the install hint tells a person how, and
 
 from __future__ import annotations
 
+from maruvan_core.containers import ContainerImage
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.tools import ToolSpec
 
@@ -92,4 +93,21 @@ FFMPEG = ToolSpec(
     exit_codes={0: ExitCode.OK},
 )
 
-__all__ = ["FFMPEG", "READPST", "WPARC", "YDISKARC", "YT_DLP"]
+BROWSERTRIX = ToolSpec(
+    name="browsertrix-crawler",
+    title="Browsertrix Crawler: large and difficult sites in a browser, in a container",
+    pinned="1.15.6",
+    # the index of the tag 1.15.6, for amd64 and arm64: a new version is a change of both
+    image=ContainerImage(
+        "docker.io/webrecorder/browsertrix-crawler",
+        "sha256:6e6e84ce2936624ed826194b41e7f9c09d29331eb41dd51f98ca6c0f6ca6e65d",
+    ),
+    license="AGPL-3.0-or-later",
+    copyleft=True,
+    homepage="https://github.com/webrecorder/browsertrix-crawler",
+    install_hint=("install Docker or Podman, then maruvan tools install browsertrix-crawler"),
+    install_size="~1 GB to download, ~3 GB on the disk",
+    exit_codes={0: ExitCode.OK},
+)
+
+__all__ = ["BROWSERTRIX", "FFMPEG", "READPST", "WPARC", "YDISKARC", "YT_DLP"]

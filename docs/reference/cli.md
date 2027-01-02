@@ -1909,8 +1909,8 @@ removing plugins from Maruvan (`plugins install`, `plugins remove`) is **Planned
 
 ## maruvan tools install
 
-Install Python tools into the managed tools folder. New in 0.2
-(FR-TOOL-03, FR-TOOL-09).
+Install Python tools into the managed tools folder, and download the images of tools that run in a
+container (since 0.7). New in 0.2 (FR-TOOL-03, FR-TOOL-06, FR-TOOL-09).
 
 ```bash
 maruvan tools install wparc
@@ -1920,9 +1920,9 @@ maruvan tools install wparc
 |---|---|
 | `NAME...` | Tools to install, such as `wparc` or `yt-dlp` |
 | `--yes` | Install without asking |
-| `--json` | `installed` (each with `tool`, `distribution`, `version`, `path`, `executable`, `bytes`) and `up_to_date`; without `--yes`, exit code 2 with `message` and `plans` (`version`, `with`, `path`, `size`) |
+| `--json` | `installed` (each with `tool`, `distribution`, `version`, `path`, `executable`, `bytes`) and `up_to_date`; without `--yes`, exit code 2 with `message` and `plans` (`version`, `with`, `path`, `size`). A tool in a container also has `image` and `engine` |
 
-Each tool gets an environment of its own, `<tools folder>/<tool>/<version>/`, made by
+Each Python tool gets an environment of its own, `<tools folder>/<tool>/<version>/`, made by
 [uv](https://docs.astral.sh/uv/) from the version Maruvan pins (the `pinned` of
 `tools status --json`), so it is isolated from Maruvan and from the other tools; Maruvan then
 finds it there before `PATH`. yt-dlp is different (since 0.7, FR-TOOL-04): video sites change often, so you
@@ -1934,7 +1934,11 @@ A tool that is already installed this way is left as it is. A package that a too
 not declare is installed with it and named in `with`, such as `tqdm` for `ydiskarc` 1.1.0; an
 environment without it is made again.
 
-Only Python tools are installed so: `tools status --json` shows `installable`. A tool of the
+`browsertrix-crawler` runs in a container (since 0.7). The command asks Docker or Podman to download its image, which
+is named by its checksum, and shows the license, the size and the engine in the question. The managed folder gets only a note of
+it. Docker or Podman has to be installed and to run, otherwise the exit code is 4.
+
+Other tools are not installed: `tools status --json` shows `installable`. A tool of the
 operating system, such as `readpst` or `ffmpeg`, is refused with exit code 2 and its install hint. Without
 uv on `PATH` (or `MARUVAN_UV`), the exit code is 4; a failed install leaves nothing behind and
 exits with code 1.
@@ -1954,7 +1958,8 @@ maruvan tools update --yes
 | `--yes`, `--json` | As in `tools install` |
 
 It asks as `tools install` does. Of yt-dlp it installs the newest version; when PyPI does not answer, the exit
-code is 8 and nothing changes. Versions put into the managed folder by hand, and tools on
+code is 8 and nothing changes. For a tool in a container it downloads the image of this Maruvan and removes the
+older one that Maruvan downloaded. Versions put into the managed folder by hand, and tools on
 `PATH`, are left as they are.
 
 ## maruvan tools status
@@ -1977,7 +1982,9 @@ maruvan tools status readpst --json
 | `--json` | Machine-readable output, with the managed tools folder in `tools_dir` |
 
 Tools are looked up in the managed tools folder (see
-[Storage and environment](storage-and-environment.md#tools-folder)), then on `PATH`.
+[Storage and environment](storage-and-environment.md#tools-folder)), then on `PATH`. For a tool in a container, such as
+`browsertrix-crawler`, Maruvan asks Docker or Podman whether the image is there: `source` is `container`, and `engine` says
+which of them it is (since 0.7).
 Maruvan never installs a tool by itself: [`maruvan tools install`](#maruvan-tools-install)
 installs a Python tool when you ask. A yt-dlp older than 60 days is usable and has a message about it. With `NAME` of a tool that is not usable, the exit
 code is 4. A strategy whose required tool is missing does not start: `maruvan run` exits

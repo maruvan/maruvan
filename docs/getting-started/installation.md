@@ -170,6 +170,7 @@ Some strategies run other programs as separate processes:
 | `readpst` | GPL-2.0-or-later | `import.mail` for PST and OST files | see [above](#optional-pst-mail-files) |
 | `wparc` | MIT | `cms.wordpress.api`, `cms.wordpress.hybrid` | `uv tool install wparc==1.0.10` or `pipx install wparc==1.0.10` |
 | `ydiskarc` | MIT | `cloud.yandex_disk.public` | `uv tool install ydiskarc==1.1.0 --with tqdm`, or `pipx install ydiskarc==1.1.0` and `pipx inject ydiskarc tqdm` |
+| `browsertrix-crawler` | AGPL-3.0-or-later | `web.site.browsertrix` | Docker or Podman, then `maruvan tools install browsertrix-crawler`, see [the guide](../guides/websites.md#crawl-a-large-site-with-browsertrix-crawler-websitebrowsertrix) |
 
 Check which tools are installed, their versions and which strategies use them:
 

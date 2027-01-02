@@ -58,7 +58,7 @@ command above.
 `web.site.http`, `file.http`, `video.ytdlp` and the wiki strategies can use a login the user already has in
 their own browser. Use it when a whole site is behind a login; for a few pages prefer
 `web.page.browser` with a browser profile, and for a site that JavaScript builds
-`web.site.browser` with one.
+`web.site.browser` with one. `web.site.browsertrix` takes no login.
 
 ```bash
 maruvan auth add cookies --label NAME --file cookies.txt --host forum.example.org

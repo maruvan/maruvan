@@ -78,6 +78,7 @@ uv run pytest -k resume
 | `tests/s3_server.py` | S3-совместимый бакет: адресация по пути и по виртуальному хосту, только `ListObjectsV2` или только V1, ETag в виде MD5, отказ в листинге, один ответ 503, объекты Glacier. `serve_s3(config)` |
 | `tests/yandex_disk_server.py` | Поддельный публичный API Яндекс Диска и поддельный `ydiskarc` |
 | `tests/feed_fixture.py` | Сайт с лентой RSS из нескольких страниц, собранной из записей, и файлами, которые они прикладывают. `FeedSite(pages).serve()` |
+| `tests/container_fixture.py` | Поддельный Docker или Podman с поддельным Browsertrix Crawler, который пишет файлы обхода, описанного в тесте. `FakeEngine(folder).site(page, …)` |
 | `tests/video_fixture.py` | Видеоплощадка за поддельным `yt-dlp`, который отвечает из файла и записывает, о чём его спросили. `VideoSite(folder, monkeypatch)` |
 | `tests/wordpress_fixture.py` | Локальный сайт с WordPress REST API и поддельный `wparc` |
 | `tests/nextcloud_server.py` | Публичные общие папки Nextcloud и ownCloud в обеих формах WebDAV, с паролями, запретами скачивания, контрольными суммами сервера и префиксами. `serve_nextcloud(config)` |
@@ -156,9 +157,9 @@ session = HttpSession(user_agent="test", transport=httpx.MockTransport(handler),
   открывается при выключенном источнике (AC-23), и запускает axe-core на каждом экране. Проверки,
   которым нужны пакеты npm, без `ui/node_modules` пропускаются сами.
 - **Внешние инструменты подделаны.** Тесты никогда не запускают настоящие `readpst`,
-  `wparc`, `ydiskarc` или `yt-dlp`: они используют поддельные инструменты (`tests/tool_fixture.py`,
+  `wparc`, `ydiskarc`, `yt-dlp`, Docker или Podman: они используют поддельные инструменты (`tests/tool_fixture.py`,
   `tests/mail_fixture.py`, `tests/wordpress_fixture.py`, `tests/yandex_disk_server.py`,
-  `tests/video_fixture.py`).
+  `tests/video_fixture.py`, `tests/container_fixture.py`).
 - **Называйте тесты по требованиям**, где это помогает: `test_fr_cli_11_queue_errors`,
   `test_fr_net_11_cookies_survive_a_resume`, `test_ac_05_content_from_javascript_and_lazy_loading`.
   Идентификаторы взяты из [технического задания](../../02-technical-specification.md).

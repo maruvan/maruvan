@@ -126,6 +126,14 @@ BROWSER_FORMATS = (
     ),
 )
 
+BROWSERTRIX_FORMATS = (
+    ArtifactFormat(
+        "raw/browsertrix-crawler/*ages.jsonl",
+        format_id("browsertrix-pages"),
+        "One line per page as Browsertrix Crawler lists it, or per address that it left out.",
+    ),
+)
+
 FEED_FORMATS = (
     ArtifactFormat(
         "raw/feed/pages.jsonl",
@@ -231,6 +239,7 @@ WPARC_FORMATS = (
 )
 
 __all__ = [
+    "BROWSERTRIX_FORMATS",
     "BROWSER_FORMATS",
     "FEED_FORMATS",
     "GDRIVE_FORMATS",

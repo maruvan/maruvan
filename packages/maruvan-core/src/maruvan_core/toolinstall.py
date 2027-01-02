@@ -12,6 +12,10 @@ A tool that follows platforms, such as yt-dlp, is ``rolling`` (FR-TOOL-04): its 
 is installed, which the index of Python packages names (:func:`newest_version`). Nobody asks the
 index before the user runs ``maruvan tools install`` or ``maruvan tools update``.
 
+A tool that comes as a container image (FR-TOOL-06) is downloaded by Docker or Podman, by the
+digest of the image. In the managed folder it has only ``maruvan-install.json``, which names the
+engine and the image, so ``maruvan tools update`` knows which older images to remove.
+
 ``maruvan-install.json`` in the environment marks it as installed by Maruvan: only such
 environments are removed when ``maruvan tools update`` replaces a version. Downloaded
 binaries with checksums are not part of this yet.
@@ -33,6 +37,7 @@ from typing import Any
 
 import httpx
 
+from .containers import ContainerImage, Engine, download, find_engine
 from .errors import MaruvanError, Unreachable, UsageError
 from .tools import (
     ToolMissing,
@@ -52,6 +57,8 @@ MARKER = "maruvan-install.json"
 _VERSION = re.compile(r"\d+(\.\d+)*((\.?(post|dev)|a|b|rc)\d+)*")
 TIMEOUT = 900.0
 """Seconds one uv command may take: a slow mirror, a large dependency."""
+IMAGE_TIMEOUT = 3 * 3600.0
+"""Seconds the download of an image may take: it has a gigabyte or more."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +72,8 @@ class InstallPlan:
     """This version is already in the managed folder, installed by Maruvan."""
     note: str = ""
     """Why it is not the newest version, when it should be."""
+    engine: Engine | None = None
+    """What downloads the image of a tool that runs in a container."""
 
     @property
     def size(self) -> str | None:
@@ -76,6 +85,8 @@ class InstallPlan:
             "distribution": self.spec.distribution,
             "version": self.version,
             "with": list(self.spec.also_install),
+            **({"image": self.spec.image.reference} if self.spec.image is not None else {}),
+            **({"engine": self.engine.software()} if self.engine is not None else {}),
             "path": str(self.target),
             "size": self.size,
             "installed": self.installed,
@@ -104,7 +115,7 @@ class Installed:
 
 def not_installable(spec: ToolSpec) -> str | None:
     """Why Maruvan cannot install the tool, or ``None`` when it can."""
-    if spec.distribution and spec.pinned:
+    if spec.installable:
         return None
     hint = f": {spec.install_hint}" if spec.install_hint else ""
     return f"{spec.name} is not a Python tool that Maruvan installs; install it yourself{hint}"
@@ -118,6 +129,15 @@ def plan_install(spec: ToolSpec, root: Path, *, update: bool = False) -> Install
     if reason is not None:
         raise UsageError(reason)
     assert spec.pinned is not None
+    if spec.image is not None:
+        found = find_engine()
+        if found.engine is None:
+            raise ToolMissing(
+                f"{spec.name} runs in a container, and {found.message}", tool="docker"
+            )
+        target = root / spec.name / spec.pinned
+        there = found.engine.has(spec.image)
+        return InstallPlan(spec, spec.pinned, target, there, engine=found.engine)
     version, note = spec.pinned, ""
     if spec.rolling:
         try:
@@ -200,6 +220,8 @@ def install(
     With ``replace_older``, environments of other versions that Maruvan installed are
     removed afterwards (``maruvan tools update``)."""
     spec = plan.spec
+    if spec.image is not None:
+        return _install_image(plan, spec.image, replace_older=replace_older, say=say)
     assert spec.distribution is not None
     command = uv or find_uv()
     target = plan.target
@@ -254,6 +276,58 @@ def install(
 
 
 # --- internals ----------------------------------------------------------------------------
+
+
+def _install_image(
+    plan: InstallPlan,
+    image: ContainerImage,
+    *,
+    replace_older: bool,
+    say: Callable[[str], None] | None,
+) -> Installed:
+    """Download the image of a tool, and with ``replace_older`` remove the earlier ones that
+    Maruvan downloaded. An image that a container uses stays: the engine refuses it."""
+    engine = plan.engine
+    assert engine is not None
+    if not engine.has(image):
+        if say is not None:
+            say(f"downloading {image.reference} with {engine.name}: this takes a while")
+        done = download(engine, image, timeout=IMAGE_TIMEOUT)
+        if done is None:
+            raise MaruvanError(f"{engine.name} did not download {image.reference}")
+        if done.returncode != 0 or not engine.has(image):
+            lines = [line.strip() for line in (done.stderr or "").splitlines() if line.strip()]
+            tail = lines[-1] if lines else f"exit code {done.returncode}"
+            raise MaruvanError(f"{engine.name} pull failed: {tail}")
+    record = {
+        "tool": plan.spec.name,
+        "image": image.reference,
+        "version": plan.version,
+        "installer": engine.name,
+        "installed_at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    plan.target.mkdir(parents=True, exist_ok=True)
+    (plan.target / MARKER).write_text(json.dumps(record, indent=2), encoding="utf-8")
+    removed: list[Path] = []
+    for other in managed_installs(plan.spec, plan.target.parent.parent) if replace_older else ():
+        if other.resolve() == plan.target.resolve():
+            continue
+        old = json.loads((other / MARKER).read_text(encoding="utf-8")).get("image")
+        if (
+            isinstance(old, str)
+            and old.startswith(f"{image.repository}@")
+            and old != image.reference
+        ):
+            engine.call("image", "rm", old)
+        _remove(other)
+        removed.append(other)
+    return Installed(plan, Path(engine.executable), _image_size(engine, image), tuple(removed))
+
+
+def _image_size(engine: Engine, image: ContainerImage) -> int:
+    done = engine.call("image", "inspect", "--format", "{{.Size}}", image.reference)
+    said = done.stdout.strip() if done is not None and done.returncode == 0 else ""
+    return int(said) if said.isdigit() else 0
 
 
 def _usable(spec: ToolSpec, target: Path, version: str) -> bool:

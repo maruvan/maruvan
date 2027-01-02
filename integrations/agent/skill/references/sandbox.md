@@ -58,7 +58,8 @@ Claude.ai lets the user download files up to 30 MB.
   here. Never ask the user to paste a password, a code, a token, a key or cookies into the
   chat.
 - **A browser** (`web.page.browser`, `web.site.browser`) needs Chrome or Edge, which a sandbox does not
-  have. Offer an HTTP strategy, or Maruvan on the user's computer for that page or site.
+  have. `web.site.browsertrix` needs Docker or Podman, which is not there either. Offer an HTTP strategy, or Maruvan on the
+  user's computer for that page or site.
 - **External tools.** `maruvan tools status --json` lists them with an install hint. In a
   sandbox you may install one that the hint installs from PyPI (`wparc`, `ydiskarc`) into
   the same environment, with the version of the hint:

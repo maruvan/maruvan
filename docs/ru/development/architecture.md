@@ -79,6 +79,7 @@ flowchart TB
 | `timeline.py` | Проект на момент снимка и история одного объекта, для `maruvan captures state` и `maruvan captures history` |
 | `versions.py` | Что есть в пакетах о версиях, которые назвала история: заголовок, адрес, файл, вложения; для `compare.py` и `timeline.py` |
 | `view.py` | Статический HTML-просмотр снимка (`maruvan export --format html`): страницы, собранные из сущностей, медиафайлы, скопированные с путями пакета, без скриптов |
+| `containers.py` | Docker и Podman через их клиенты командной строки: какой из них работает, образ по digest, запуск и остановка контейнера (FR-TOOL-06) |
 | `tools.py` | Внешние инструменты: `ToolSpec` из точек входа `maruvan.tools`, `find_tool` (управляемая папка, затем `PATH`, проверка версии), `Tool.run` без оболочки, с журналами, ходом работы и переводом кодов выхода; `maruvan tools status` |
 | `crawlstate.py` | Чтение очереди обхода идущего или прерванного снимка (`maruvan captures queue`) |
 | `exitcodes.py`, `errors.py` | `ExitCode` и исключения, которые в него переводятся (`UsageError`, `AccessDenied`, `ConflictError`, `Blocked`, `Unavailable`, `Unreachable`, `ConnectionLost`) |

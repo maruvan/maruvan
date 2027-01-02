@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import urldefrag, urlsplit
 
 from maruvan_core.web import index_entry, page_entry, surt
@@ -30,7 +30,7 @@ DOCUMENT = ("", "document")
 
 
 class ImportState:
-    SCHEMA = (
+    SCHEMA: ClassVar[tuple[str, ...]] = (
         "CREATE TABLE IF NOT EXISTS sources (name TEXT PRIMARY KEY, folder TEXT UNIQUE,"
         " line TEXT, title TEXT, main_page TEXT, done INTEGER DEFAULT 0)",
         "CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, source TEXT, member TEXT,"

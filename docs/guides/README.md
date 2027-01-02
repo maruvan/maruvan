@@ -14,6 +14,7 @@ New to Maruvan? Start with the [quickstart](../getting-started/quickstart.md).
 |---|---|---|
 | A whole website, a section of it or a few pages without JavaScript | [Websites and web pages](websites.md) | `web.site.http` |
 | A website that JavaScript builds | [Websites and web pages](websites.md#crawl-a-website-in-a-browser-websitebrowser) | `web.site.browser` |
+| A large JavaScript website, with Docker or Podman | [Websites and web pages](websites.md#crawl-a-large-site-with-browsertrix-crawler-websitebrowsertrix) | `web.site.browsertrix` |
 | A page that needs JavaScript, scrolling or a login | [Websites and web pages](websites.md) | `web.page.browser` |
 | The posts, pages, comments and media of a WordPress site as data | [Websites and web pages](websites.md#a-wordpress-site-as-data-cmswordpressapi) | `cms.wordpress.api` |
 | A WordPress site as data and as it looks | [Websites and web pages](websites.md#data-and-a-web-copy-cmswordpresshybrid) | `cms.wordpress.hybrid` |

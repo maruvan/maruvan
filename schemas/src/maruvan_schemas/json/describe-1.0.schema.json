@@ -401,8 +401,10 @@
           "enum": [
             "managed",
             "path",
+            "container",
             null
-          ]
+          ],
+          "description": "managed: the folder of Maruvan; path: the system; container: an image that Docker or Podman runs, and `path` is the engine."
         },
         "message": {
           "type": "string"
@@ -454,8 +456,22 @@
           }
         },
         "installable": {
-          "description": "`maruvan tools install NAME` can install the tool into the managed folder (FR-TOOL-03).",
+          "description": "`maruvan tools install NAME` can install the tool: into the managed folder, or as an image of the container engine (FR-TOOL-03).",
           "type": "boolean"
+        },
+        "image": {
+          "type": "string",
+          "description": "The container image of the tool, by its digest (FR-TOOL-06)."
+        },
+        "engine": {
+          "type": ["object", "null"],
+          "description": "The container engine that was found; null when none runs.",
+          "required": ["name", "version"],
+          "properties": {
+            "name": {"type": "string", "enum": ["docker", "podman"]},
+            "version": {"type": "string"}
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

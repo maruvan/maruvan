@@ -175,6 +175,7 @@ sudo dnf install libpst
 | `readpst` | GPL-2.0-or-later | `import.mail` для файлов PST и OST | см. [выше](#необязательно-почтовые-файлы-pst) |
 | `wparc` | MIT | `cms.wordpress.api`, `cms.wordpress.hybrid` | `uv tool install wparc==1.0.10` или `pipx install wparc==1.0.10` |
 | `ydiskarc` | MIT | `cloud.yandex_disk.public` | `uv tool install ydiskarc==1.1.0 --with tqdm` или `pipx install ydiskarc==1.1.0` и `pipx inject ydiskarc tqdm` |
+| `browsertrix-crawler` | AGPL-3.0-or-later | `web.site.browsertrix` | Docker или Podman, затем `maruvan tools install browsertrix-crawler`, см. [руководство](../guides/websites.md#обход-большого-сайта-через-browsertrix-crawler-websitebrowsertrix) |
 
 Посмотрите, какие инструменты установлены, их версии и какие стратегии их используют:
 
