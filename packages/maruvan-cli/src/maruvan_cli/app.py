@@ -214,7 +214,12 @@ from maruvan_core.templates import (
     save_template,
     templates_dir,
 )
-from maruvan_core.timeline import OBJECT_STATES, object_history, project_state
+from maruvan_core.timeline import (
+    OBJECT_STATES,
+    object_history,
+    project_state,
+    project_timeline,
+)
 from maruvan_core.toolinstall import (
     InstallPlan,
     install,
@@ -244,6 +249,7 @@ from maruvan_core.trash import (
 from maruvan_core.upgrade import upgrade_file
 from maruvan_core.usage import measure
 from maruvan_core.verify import VerifyReport, capture_targets
+from maruvan_core.versions import check_choice
 from maruvan_core.viewer import Viewer
 from maruvan_core.warc import mask_urls_in_text
 from maruvan_strategies import browser as browsers
@@ -1215,7 +1221,8 @@ def captures_diff(
     one. An object is gone only when a capture found that the source does not have it, not
     when a capture missed it. "missing" waits for the next capture, because too much
     disappeared at once. --text shows the words that are different, as [-removed-] and
-    {+added+} (FR-DIFF-01).
+    {+added+} (FR-DIFF-01). Of a page that a browser recorded, the files of both screenshots are
+    named (FR-DIFF-05).
     """
     root = Storage(_root(storage, json_output))
     console = Console(verbosity=QUIET if json_output else OUTPUT.level())
@@ -1311,6 +1318,49 @@ def captures_state(
         typer.echo(_object_line(item["state"], item, details))
     if document["next_cursor"]:
         typer.echo(f"more: add {capture['capture_id']} --cursor {document['next_cursor']}")
+    _print_left_out(document)
+
+
+@captures_app.command("timeline")
+def captures_timeline(
+    project: Annotated[str, typer.Argument(help="Project name.")],
+    kind: Annotated[
+        str | None, typer.Option(help=f"Count only this kind: {', '.join(entity_kinds())}.")
+    ] = None,
+    storage: StorageOption = None,
+    collection: CollectionOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show how many objects a project had at each capture, and what changed (FR-DIFF-04).
+
+    The numbers are those of `maruvan captures state`: what all captures up to that one say
+    together, so a capture that missed a page does not make it fewer. --json has them for every
+    kind.
+    """
+    root = Storage(_root(storage, json_output))
+    console = Console(verbosity=QUIET if json_output else OUTPUT.level())
+    try:
+        check_choice("kind", kind, entity_kinds())
+        document = project_timeline(root, find_project(root, project, collection), progress=console)
+    except MaruvanError as exc:
+        console.close()
+        raise _fail(exc, json_output) from None
+    finally:
+        console.close()
+    if json_output:
+        _print_json(document)
+        return
+    if not document["captures"]:
+        typer.echo("no finished captures yet")
+    for capture in document["captures"]:
+        found = capture if kind is None else capture["kinds"].get(kind)
+        counts = found["counts"] if found else {}
+        changes = found["changes"] if found else {}
+        said = ", ".join(f"{count} {name}" for name, count in changes.items() if count)
+        typer.echo(
+            f"{capture['started_at'] or '':<20}  {capture['capture_id']}  "
+            f"{counts.get('there', 0):>9}  {said}".rstrip()
+        )
     _print_left_out(document)
 
 
@@ -1417,6 +1467,11 @@ def _print_differences(document: dict[str, Any]) -> None:
             f"more: add {sides[0]['capture_id']} {sides[1]['capture_id']} "
             f"--cursor {document['next_cursor']}"
         )
+    for shown in document["screenshots"]:
+        same = ", the same picture" if shown["same"] else ""
+        typer.echo(f"screenshots of {clean(shown['url'])}{same}:")
+        for word, name in (("from", "before"), ("to", "after")):
+            typer.echo(f"  {word + ':':<6}{shown[name]['path'] if shown[name] else 'none'}")
     if not OUTPUT.quiet:
         if sides[1]["status"] == "partial":
             typer.echo(

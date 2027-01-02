@@ -16,7 +16,7 @@ from typing import Any
 from maruvan_core.errors import UsageError
 from maruvan_core.opened import date_text, web_address
 from maruvan_core.storage import Storage
-from maruvan_core.timeline import object_history, object_marks, project_state
+from maruvan_core.timeline import object_history, object_marks, project_state, project_timeline
 
 from .differences import TEXT_CHARS, refusals, shorten
 from .failures import NotFound
@@ -27,6 +27,7 @@ from .models import (
     ObjectHistory,
     ObjectQuery,
     StateQuery,
+    Timeline,
 )
 
 
@@ -55,6 +56,10 @@ class Histories:
         return ObjectHistory.model_validate(
             {**_shown(found["object"]), "events": events, "damaged": len(found["errors"])}
         )
+
+    def timeline(self, project: Path) -> Timeline:
+        found = project_timeline(self.storage, project)
+        return Timeline.model_validate({**found, "damaged": len(found["errors"])})
 
     def state(self, capture: Path, query: StateQuery) -> CaptureState:
         with refusals():

@@ -114,6 +114,7 @@ from .models import (
     StorageUsage,
     Strategies,
     Templates,
+    Timeline,
     UsageRequest,
     View,
     ViewRequest,
@@ -177,6 +178,7 @@ ROUTES = (
     Route("POST", "/projects/{project_id}/run", Api.run_project, Started, RunRequest, status=202),
     Route("POST", "/projects/{project_id}/marks", Api.marks, Marks, MarksRequest),
     Route("GET", "/projects/{project_id}/history", Api.history, ObjectHistory, query=ObjectQuery),
+    Route("GET", "/projects/{project_id}/timeline", Api.timeline, Timeline),
     Route("PATCH", "/projects/{project_id}", Api.change_project, ProjectText, body=ProjectChange),
     Route("GET", "/projects/{project_id}/yaml", Api.project_text, ProjectText),
     Route(

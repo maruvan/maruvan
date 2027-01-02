@@ -104,7 +104,7 @@ class Interface:
         self.blogs = Blogs(Storage(root), locate, self.files)
         self.packages = Packages(Storage(root), locate, self.files)
         self.searches = Searches(Storage(root), self.catalog, watch, self.hub)
-        self.differences = Differences(Storage(root), locate)
+        self.differences = Differences(Storage(root), locate, self.files)
         self.histories = Histories(Storage(root))
         self.detections = Detections(self.hub.emit)
         self.usages = Usages(Storage(root), self.catalog, self.hub)

@@ -1,10 +1,12 @@
-"""Two captures of a project side by side (FR-DIFF-01…03, AC-27).
+"""Two captures of a project side by side (FR-DIFF-01…03, FR-DIFF-05, AC-27).
 
 The history of the project (:mod:`.history`, ADR-0049) knows what differs between the source at
 two moments: not the entities that one package has and the other has not, because a capture that
 missed a page does not say that the page is gone. This module takes one page of those objects
 and reads their versions from the packages (:mod:`.versions`): the title, the address, the file
-with its hash, the attachments, and the places where the text differs. ``maruvan captures diff``
+with its hash, the attachments, and the places where the text differs. A page may look different
+with the same text, so the screenshots of both captures are listed apart from the objects, whether
+something differs or not (:mod:`.screenshots`). ``maruvan captures diff``
 prints the document of :func:`compare_captures`; the interface shows the same one.
 """
 
@@ -20,6 +22,7 @@ from typing import Any
 from .errors import UsageError
 from .history import CHANGES, Compared, Difference, History, Progress
 from .query import entity_kinds
+from .screenshots import compare_screenshots
 from .storage import Storage
 from .versions import (
     DEFAULT_LIMIT,
@@ -53,6 +56,7 @@ def compare_captures(
     kind: str | None = None,
     item: Key | None = None,
     texts: bool = False,
+    screenshots: bool = True,
     limit: int = DEFAULT_LIMIT,
     cursor: str | None = None,
     progress: Progress | None = None,
@@ -63,7 +67,8 @@ def compare_captures(
     ``captures`` are ids or folders, in any order: the one that was made first is the first.
     One is compared with the last capture of the project; without any, the last two are
     compared. ``change`` and ``kind`` choose what is listed, or ``item`` one object, ``texts``
-    adds where the texts differ, ``cursor`` is the ``next_cursor`` of the page before."""
+    adds where the texts differ, ``cursor`` is the ``next_cursor`` of the page before. The
+    first page has the ``screenshots`` of both, if they are wanted."""
     check_choice("change", change, CHANGES)
     check_page(kind, limit)
     folders = [capture_folder(storage, project_dir, ref) for ref in captures]
@@ -89,6 +94,11 @@ def compare_captures(
         "total": total,
         "items": items,
         "next_cursor": cursor_after,
+        "screenshots": compare_screenshots(
+            *(versions.captures / side.folder for side in (first, last))
+        )
+        if screenshots and cursor is None and item is None
+        else [],
         "errors": [
             *damaged_captures(project_dir, known[known.index(first) : known.index(last) + 1]),
             *versions.errors,

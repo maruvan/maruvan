@@ -259,7 +259,8 @@ the objects with `change`, `title`, `url` and the versions `before` and `after`.
 `--kind page` narrows the list, `--text` adds the words that differ (`places`), `next_cursor` goes
 back with `--cursor` and both capture ids. `gone` means that the source does not have the object any more;
 `missing` that too much disappeared at once to be sure before the next capture. When `to` is
-`partial`, say that not everything that is gone may be listed.
+`partial`, say that not everything that is gone may be listed. For pages recorded with `web.page.browser`, `screenshots` has the
+picture files of both captures: open them to say how a page looked before and after.
 
 For one page, message or file, ask when it came, changed and went, by its address or `native_id`:
 
@@ -271,7 +272,8 @@ maruvan captures history NAME https://example.org/visit --text --json
 one before. For what the project had on a day or at a capture, use `maruvan captures state NAME 2026-03-01
 --json`: the last capture made by then and all before it. `items` are the objects with `state`, `title`,
 `changed_at` and `version`; `--state gone` lists what was gone by then. These times are when a capture
-found it, not when the source was changed.
+found it, not when the source was changed. `maruvan captures timeline NAME --json` has how many objects there were at
+every capture (`there` in its `counts`), in all and by kind, and what each capture found.
 
 **Remarks about a capture.** When the user wants to write something down about a project, a
 capture or an entity of a search result, never edit the files of a capture (they are

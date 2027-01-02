@@ -833,8 +833,8 @@ stateDiagram-v2
 | FR-DIFF-01 | Веб-страница: текстовый diff извлечённого основного текста. Скриншоты рядом — FR-DIFF-05 | S | 0.5 |
 | FR-DIFF-02 | Файлы: добавленные, удалённые, изменённые по хешу | S | 0.5 |
 | FR-DIFF-03 | Ленты и CMS: новые, изменённые, удалённые элементы списком с переходом к ним | S | 0.5 |
-| FR-DIFF-04 | Сводка изменений проекта по всем снимкам: график числа элементов во времени | C | 0.7 |
-| FR-DIFF-05 | Веб-страница: скриншоты двух снимков рядом | S | 0.7 |
+| FR-DIFF-04 | Сводка изменений проекта по всем снимкам: график числа элементов во времени, всех или одного вида, и таблица с изменениями каждого снимка. То же показывает `maruvan captures timeline` ([ADR-0071](adr/0071-screenshots-and-timeline.md)) | C | 0.7 |
+| FR-DIFF-05 | Веб-страница: скриншоты двух снимков рядом, прокручиваются вместе. Файлы обоих называет `maruvan captures diff` ([ADR-0071](adr/0071-screenshots-and-timeline.md)) | S | 0.7 |
 
 ## 11. Поиск
 
@@ -1038,7 +1038,8 @@ HTML-просмотра. Причины: в сохранённой копии `p
 | `GET /api/v1/captures/{id}/state` | Что было у проекта к моменту снимка (FR-VER-06): `state` (`there`, `missing`, `gone`), `kind`, `limit` (0 — только числа), `cursor` (0.5, [ADR-0049](adr/0049-versions-and-deletions.md)) |
 | `POST /api/v1/projects/{id}/marks` | Что все снимки знают об объектах, которые показывает просмотрщик (FR-VIEW-24): до 500 пар `kind` и `native_id` (0.5) |
 | `GET /api/v1/projects/{id}/history` | История одного объекта по `kind` и `native_id`, сначала новые события, с изменениями текста (0.5) |
-| `GET /api/v1/captures/{a}/diff/{b}` | Чем отличаются два снимка проекта, в любом порядке: `change`, `kind`, `cursor`; числа по видам, объекты с обеими версиями и началом изменений текста (0.5, [ADR-0049](adr/0049-versions-and-deletions.md)) |
+| `GET /api/v1/projects/{id}/timeline` | Сколько объектов было у проекта при каждом снимке и что он нашёл, всего и по видам (0.7, FR-DIFF-04, [ADR-0071](adr/0071-screenshots-and-timeline.md)) |
+| `GET /api/v1/captures/{a}/diff/{b}` | Чем отличаются два снимка проекта, в любом порядке: `change`, `kind`, `cursor`; числа по видам, объекты с обеими версиями и началом изменений текста (0.5, [ADR-0049](adr/0049-versions-and-deletions.md)). На первой странице — скриншоты обоих снимков (`screenshots`, 0.7, FR-DIFF-05) |
 | `GET /api/v1/captures/{a}/diff/{b}/text` | Все изменения текста одного объекта: `kind`, `native_id` |
 | `GET /api/v1/captures/{id}/feed` | Канал снимка: шапка, период, сколько сообщений и медиа каждого вида (0.4, [ADR-0041](adr/0041-feed-viewer.md)) |
 | `GET /api/v1/captures/{id}/feed/items` | Сообщения с места `offset`: `q`, `kind`, `since`, `until`, `newest`, `thread` (комментарии к сообщению) |
@@ -1157,6 +1158,7 @@ maruvan captures diff PROJECT [FROM] [TO] [--change C] [--kind K] [--text]   # 0
                       [--limit N] [--cursor C]
 maruvan captures state PROJECT [CAPTURE|DAY] [--state S] [--kind K]          # 0.5 (FR-VER-06)
                        [--limit N] [--cursor C]
+maruvan captures timeline PROJECT [--kind K]                                 # 0.7 (FR-DIFF-04)
 maruvan captures history PROJECT OBJECT [--kind K] [--text]                  # 0.5 (FR-VER-06)
 maruvan captures queue PROJECT|CAPTURE [--status S] [--host H] [--group-by host|prefix]
 maruvan export PROJECT|CAPTURE_ID --format wacz|bagit|jsonl|csv|html [--no-files]

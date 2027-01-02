@@ -1,4 +1,4 @@
-"""Two captures side by side in the pages of ``maruvan serve``, in a real browser (FR-DIFF-01…03,
+"""Two captures side by side in the pages of ``maruvan serve``, in a real browser (FR-DIFF-01…05,
 AC-27): the lists of a website, a folder, a blog and a channel are those of the command, and every
 object opens with its earlier version."""
 
@@ -17,9 +17,10 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import pytest
 
 from browser_fixture import browser_available
-from history_fixture import Past, line, listing, page
+from history_fixture import Past, file, line, listing, page
 from maruvan_cli.serve import Interface
 from maruvan_core.package import delete_tree
+from screenshot_fixture import shot_capture
 from test_compare import damage, message, photo
 from test_compare_sources import EXPECTED, cms, diff, feed, files, lists, website
 from test_serve import ask, wait_for
@@ -335,3 +336,116 @@ def test_fr_ui_08_accessibility(show: Show, past: Past, scheme: str) -> None:
     screen.locator("table").wait_for()
     assert axe(screen) == []
     assert screen.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_fr_diff_04_the_number_of_items_over_time(show: Show, past: Past) -> None:
+    from playwright.sync_api import expect
+
+    made = [
+        past.capture([page(f"p{n}", str(at // 2)) for n in range(count)], areas=[])
+        for at, count in enumerate((4, 6, 6, 9))
+    ]
+    past.capture([page("p0", "1"), file("f")], [line("page", "p1", "gone")], [])
+    screen = show(past.storage)
+    chart = screen.get_by_role("region", name="Number of items")
+    picture = chart.get_by_role("img")
+    expect(picture).to_have_accessible_name(re.compile("4 at first, 9 in the end"))
+    expect(chart.locator(".zone")).to_have_count(5)
+    expect(chart.locator(".tip")).to_have_count(0)
+    # the pointer finds a capture anywhere above or below its mark
+    box = picture.bounding_box()
+    screen.mouse.move(box["x"] + box["width"] * 0.55, box["y"] + 5)
+    expect(chart.locator(".tip")).to_have_text(re.compile("^6.*Changed: 6$"))
+    screen.mouse.click(box["x"] + box["width"] * 0.55, box["y"] + 5)
+    expect(screen.get_by_text("6 differences")).to_be_visible()
+    asked = parse_qs(urlsplit(screen.url).query)
+    assert (asked["to"], "from" in asked) == ([made[2]], False)
+    expect(chart.locator(".zone.chosen")).to_have_count(1)
+    # the same in the table, for the keyboard and a screen reader
+    chart.get_by_text("All numbers").click()
+    lines = chart.locator("tbody tr")
+    assert [row.split("\t")[1:] for row in lines.all_inner_texts()] == [
+        ["9", "1", "0", "1"],
+        ["9", "3", "0", "0"],
+        ["6", "0", "6", "0"],
+        ["6", "2", "0", "0"],
+        ["4", "4", "0", "0"],
+    ]
+    expect(chart.locator("thead th")).to_have_text(
+        ["Capture", "Number of items", "New", "Changed", "Gone"]
+    )
+    expect(lines.get_by_role("link")).to_have_count(4)  # the first capture has none before it
+    assert axe(screen) == []
+    lines.nth(1).get_by_role("link").click()
+    assert parse_qs(urlsplit(screen.url).query)["to"] == [made[3]]
+    # one kind of them, and its changes in the list
+    chart.get_by_label("Count").select_option("file")
+    expect(picture).to_have_accessible_name(re.compile("0 at first, 1 in the end"))
+    lines.first.get_by_role("link").click()
+    expect(screen.get_by_text("1 difference", exact=True)).to_be_visible()
+    # a capture that the command deletes leaves the line at once
+    assert cli("captures", "delete", made[0], storage=past.storage).exit_code == 0
+    expect(chart.locator(".zone")).to_have_count(4, timeout=30_000)
+
+
+def test_fr_diff_05_screenshots_side_by_side(show: Show, past: Past) -> None:
+    from playwright.sync_api import expect
+
+    red, blue = (200, 40, 40), (40, 40, 200)
+    shot_capture(past, {"a": red, "b": red, "old": red})
+    shot_capture(past, {"a": red, "b": blue, "new": red}, new={"notes": ["screenshot_cut"]})
+    screen = show(past.storage)
+    part = screen.get_by_role("region", name="Screenshots")
+    # the first page that looks different is open
+    pages = part.get_by_label("Page", exact=True)
+    expect(pages.locator("option:checked")).to_have_text("Page b")
+    groups = [(one.get_attribute("label"), one.locator("option").all_inner_texts())
+              for one in pages.locator("optgroup").all()]  # fmt: skip
+    assert groups == [
+        ("The pictures differ", ["Page b", "Page new", "Page old"]),
+        ("The pictures are the same", ["Page a"]),
+    ]
+    pictures = part.get_by_role("img")
+    expect(pictures).to_have_count(2)
+    expect(pictures.first).to_have_accessible_name(re.compile("^Earlier version, .*: Page b$"))
+    expect(pictures.last).to_have_accessible_name(re.compile("^Later version, .*: Page b$"))
+    loaded = "all => all.map(one => one.complete && one.naturalWidth)"
+    wait_for(lambda: pictures.evaluate_all(loaded) == [64, 64], "the pictures")
+    first, last = (one.bounding_box() for one in pictures.all())
+    assert first["y"] == last["y"] and first["x"] + first["width"] < last["x"]
+    expect(part.get_by_text("Both pictures are the same.")).to_have_count(0)
+    assert axe(screen) == []
+    screen.emulate_media(color_scheme="dark")
+    screen.set_viewport_size({"width": 360, "height": 740})
+    assert axe(screen) == []
+    assert screen.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    pages.select_option(label="Page a")
+    expect(part.get_by_text("Both pictures are the same.")).to_be_visible()
+    pages.select_option(label="Page old")
+    expect(pictures).to_have_count(1)
+    expect(part.get_by_text("This capture has no screenshot of the page.")).to_be_visible()
+    pages.select_option(label="Page new")
+    expect(part.get_by_text("does not show the page down to its end")).to_be_visible()
+    # a picture opens as it is, and the filters of the list do not change what is shown
+    with screen.context.expect_page() as opened:
+        pictures.first.click()
+    opened.value.wait_for_load_state()
+    assert opened.value.evaluate("document.contentType") == "image/png"
+    opened.value.close()
+    screen.get_by_role("link", name="Gone").or_(
+        screen.get_by_role("link", name="New")
+    ).first.click()
+    expect(pages.locator("option:checked")).to_have_text("Page new")
+
+
+def test_fr_diff_05_one_page_needs_no_choice(show: Show, past: Past) -> None:
+    from playwright.sync_api import expect
+
+    shot_capture(past, {"a": (200, 40, 40)})
+    shot_capture(past, {"a": (200, 40, 40)})
+    past.capture([page("https://example.org/a", "text of a", title="Page a")], areas=[])
+    screen = show(past.storage)
+    part = screen.get_by_role("region", name="Screenshots")
+    expect(part.get_by_text("Page a", exact=True)).to_be_visible()
+    expect(part.get_by_role("combobox")).to_have_count(0)
+    expect(part.get_by_text("This capture has no screenshot of the page.")).to_be_visible()

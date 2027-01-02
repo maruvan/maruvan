@@ -122,6 +122,8 @@ export interface CaptureDiff {
   next_cursor: string | null;
   /** Damaged captures in between, which take no part. */
   damaged: number;
+  /** Pages that a browser recorded, whether something differs or not. Only the first page of the list has them. */
+  screenshots: PagePictures[];
 }
 
 export interface CaptureState {
@@ -923,6 +925,24 @@ export interface PackageMain {
   role: string;
 }
 
+export interface PagePictures {
+  /** The address that was asked for. */
+  url: string | null;
+  title: string | null;
+  /** Both files are the same. */
+  same: boolean;
+  before: Picture | null;
+  after: Picture | null;
+}
+
+export interface Picture {
+  file_url: string;
+  width: number;
+  height: number;
+  /** It shows the page down to its end. */
+  whole: boolean;
+}
+
 export interface PostComment {
   id: string;
   /** The comment in all captures. */
@@ -1500,6 +1520,31 @@ export interface Templates {
   templates: Template[];
 }
 
+export interface Timeline {
+  /** The oldest first, without damaged ones. */
+  captures: TimelineCapture[];
+  damaged: number;
+}
+
+export interface TimelineCapture {
+  /** What the project had at that time. */
+  counts: StateCounts;
+  /** What this capture found. */
+  changes: DiffCounts;
+  capture_id: string;
+  started_at: string | null;
+  /** It says what it checked. What is gone can be known only from such a capture. */
+  checked: boolean;
+  kinds: Record<string, TimelineNumbers>;
+}
+
+export interface TimelineNumbers {
+  /** What the project had at that time. */
+  counts: StateCounts;
+  /** What this capture found. */
+  changes: DiffCounts;
+}
+
 export interface UnfinishedCapture {
   capture_id: string | null;
   strategy: string | null;
@@ -1676,6 +1721,7 @@ export const OPERATIONS = {
   run_project: ["POST", "/projects/{project_id}/run"],
   marks: ["POST", "/projects/{project_id}/marks"],
   history: ["GET", "/projects/{project_id}/history"],
+  timeline: ["GET", "/projects/{project_id}/timeline"],
   project_text: ["GET", "/projects/{project_id}/yaml"],
   replace_project: ["PUT", "/projects/{project_id}/yaml"],
   notify_rules: ["GET", "/projects/{project_id}/notify"],
@@ -1776,6 +1822,8 @@ export interface Operations {
   marks: { path: { project_id: string }; query: undefined; body: MarksRequest; answer: Marks; };
   /** When an object of a project came, changed and went, and its versions (FR-VER-06). */
   history: { path: { project_id: string }; query: { kind?: string; native_id?: string }; body: undefined; answer: ObjectHistory; };
+  /** How many objects a project had at each of its captures, and how many changed (FR-DIFF-04). */
+  timeline: { path: { project_id: string }; query: undefined; body: undefined; answer: Timeline; };
   /** The file of a project, with what is wrong in it. */
   project_text: { path: { project_id: string }; query: undefined; body: undefined; answer: ProjectText; };
   /** Write another file of the project. One with an error is not written, and neither is one of another project: the id, the name and the collection stay. */
@@ -1798,7 +1846,7 @@ export interface Operations {
   view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
   /** What a project had at the time of a capture, and what it did not have any more (FR-VER-06). */
   state: { path: { capture_id: string }; query: { state?: "there" | "missing" | "gone" | null; kind?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: CaptureState; };
-  /** What is new, changed, gone, back or missing between two captures of a project (FR-DIFF-01…03), in any order: the one that was made first is ``earlier``. */
+  /** What is new, changed, gone, back or missing between two captures of a project (FR-DIFF-01…03), in any order: the one that was made first is ``earlier``. Of pages that a browser recorded, both screenshots (FR-DIFF-05). */
   diff: { path: { capture_id: string; other_id: string }; query: { change?: "new" | "changed" | "gone" | "returned" | "missing" | null; kind?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: CaptureDiff; };
   /** All places where the text of one object differs between two captures. */
   diff_text: { path: { capture_id: string; other_id: string }; query: { kind?: string; native_id?: string }; body: undefined; answer: DiffText; };

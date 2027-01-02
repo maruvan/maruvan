@@ -191,7 +191,13 @@ before. For [websites](websites.md#only-what-changed),
 **Save only what changed** does not download again what an earlier capture has; such a capture needs the ones
 before it, so keep them. In **Captures**, the counts in the column **Changes** lead to the same list for every capture.
 
+- New in 0.7: **Number of items** draws how many pages, messages, files and so on the project had at each capture, all
+  together or only one kind. Point at the line to see the numbers of a capture, and click to compare it with the one before. **All
+  numbers** has the same as a table.
 - **Compare … with …** takes any two captures of the project, the earlier one first.
+- New in 0.7: **Screenshots** has the pictures of both captures side by side, for pages recorded with
+  [`web.page.browser`](websites.md#record-pages-in-a-browser-webpagebrowser). They scroll together, and a click opens one in full size. With
+  several pages, the first one that looks different is open. A note says when both pictures are the same.
 - The buttons under them leave only what is new, changed, gone or back, and **Kind** only pages,
   messages, files and so on. **Missing** is what disappeared together with so much else that Maruvan
   waits for the next capture before it says that it is gone.
@@ -205,7 +211,8 @@ A page that a capture did not reach is not listed as gone. When the later captur
 does not say what it checked, a note above the list says so. What changed and changed back
 between the two captures is not listed. The rules are in the
 [history of a project](../reference/storage-and-environment.md#history-of-a-project), and
-[`maruvan captures diff`](../reference/cli.md#maruvan-captures-diff) prints the same lists.
+[`maruvan captures diff`](../reference/cli.md#maruvan-captures-diff) prints the same lists,
+[`maruvan captures timeline`](../reference/cli.md#maruvan-captures-timeline) the numbers of the chart.
 
 ## See earlier versions and what is gone
 

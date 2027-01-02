@@ -111,6 +111,7 @@ def _large_changes(
             [before, capture],
             change="changed",
             texts=True,
+            screenshots=False,
             limit=TEXTS_AT_ONCE,
             cursor=cursor,
         )

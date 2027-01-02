@@ -792,6 +792,44 @@ class CaptureState(Document):
     damaged: int = Field(description="Damaged captures up to this one, which take no part.")
 
 
+class TimelineNumbers(Document):
+    counts: StateCounts = Field(description="What the project had at that time.")
+    changes: DiffCounts = Field(description="What this capture found.")
+
+
+class TimelineCapture(TimelineNumbers):
+    capture_id: str
+    started_at: str | None
+    checked: bool = Field(
+        description="It says what it checked. What is gone can be known only from such a capture."
+    )
+    kinds: dict[str, TimelineNumbers]
+
+
+class Timeline(Document):
+    """How many objects a project had at each of its captures (FR-DIFF-04)."""
+
+    captures: list[TimelineCapture] = Field(description="The oldest first, without damaged ones.")
+    damaged: int
+
+
+class Picture(Document):
+    file_url: str
+    width: int
+    height: int
+    whole: bool = Field(description="It shows the page down to its end.")
+
+
+class PagePictures(Document):
+    """The screenshots of a page in two captures (FR-DIFF-05)."""
+
+    url: str | None = Field(description="The address that was asked for.")
+    title: str | None
+    same: bool = Field(description="Both files are the same.")
+    before: Picture | None
+    after: Picture | None
+
+
 class CaptureDiff(Document):
     project_id: str
     earlier: DiffSide
@@ -802,6 +840,10 @@ class CaptureDiff(Document):
     items: list[DiffItem]
     next_cursor: str | None
     damaged: int = Field(description="Damaged captures in between, which take no part.")
+    screenshots: list[PagePictures] = Field(
+        description="Pages that a browser recorded, whether something differs or not. Only the "
+        "first page of the list has them."
+    )
 
 
 # --- an open capture --------------------------------------------------------------------

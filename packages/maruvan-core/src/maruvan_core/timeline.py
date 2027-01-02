@@ -1,4 +1,5 @@
-"""A project at a moment, and the history of one object (FR-VER-06).
+"""A project at a moment and over all its captures, and the history of one object (FR-VER-06,
+FR-DIFF-04).
 
 Both are read from the history of the project (:mod:`.history`, ADR-0049) and from the packages
 (:mod:`.versions`). What the project had at the time of a capture is what the captures up to
@@ -7,9 +8,9 @@ does not have it in its own package. What only a later capture found out is not 
 that disappeared with many others is *missing* at the time of the first capture without it,
 also when the next one confirmed that it is gone.
 
-``maruvan captures state`` and ``maruvan captures history`` print the documents of
-:func:`project_state` and :func:`object_history`. The viewers of the interface put
-:func:`object_marks` next to what they show.
+``maruvan captures state``, ``maruvan captures timeline`` and ``maruvan captures history`` print
+the documents of :func:`project_state`, :func:`project_timeline` and :func:`object_history`. The
+viewers of the interface put :func:`object_marks` next to what they show.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import UsageError
-from .history import STATES, Compared, History, Progress
+from .history import CHANGES, STATES, Compared, History, Progress
 from .query import day_of, end_of, entity_kinds
 from .storage import Storage
 from .versions import (
@@ -134,6 +135,43 @@ def project_state(
         "next_cursor": f"{page[-1][0] if page else after}:{stamp}" if more else None,
         "errors": [*damaged_captures(project_dir, by_then), *versions.errors],
     }
+
+
+def project_timeline(
+    storage: Storage, project_dir: Path, *, progress: Progress | None = None
+) -> dict[str, Any]:
+    """How many objects a project had at the time of each capture and how many the capture found
+    changed, the oldest first: the document of ``maruvan captures timeline --json``. The
+    ``counts`` of a capture are those of :func:`project_state`. No package is read."""
+    with reading_history(storage, project_dir, progress) as history:
+        known, numbers = history.captures(), history.numbers()
+    order = entity_kinds()
+    captures = []
+    for one in known:
+        if one.error is not None:
+            continue
+        kinds = numbers[one.folder]
+        captures.append(
+            {
+                "capture_id": one.capture_id,
+                "started_at": one.started_at,
+                "checked": one.reports,
+                "counts": _sums(kinds, "counts", OBJECT_STATES),
+                "changes": _sums(kinds, "changes", CHANGES),
+                "kinds": {kind: kinds[kind] for kind in order if kind in kinds},
+            }
+        )
+    return {
+        "project": about_project(history, project_dir),
+        "captures": captures,
+        "errors": damaged_captures(project_dir, known),
+    }
+
+
+def _sums(
+    kinds: dict[str, dict[str, dict[str, int]]], part: str, names: Sequence[str]
+) -> dict[str, int]:
+    return {name: sum(one[part][name] for one in kinds.values()) for name in names}
 
 
 def _last(
@@ -309,4 +347,11 @@ def _choose(project: str, ref: str, kind: str | None, objects: list[Key]) -> Key
     )
 
 
-__all__ = ["DEFAULT_LIMIT", "OBJECT_STATES", "object_history", "object_marks", "project_state"]
+__all__ = [
+    "DEFAULT_LIMIT",
+    "OBJECT_STATES",
+    "object_history",
+    "object_marks",
+    "project_state",
+    "project_timeline",
+]
