@@ -6,7 +6,9 @@ FR-VIEW-06, FR-VIEW-40, FR-VIEW-41, FR-VIEW-43, ADR-0043)."""
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -14,9 +16,11 @@ import pytest
 from browser_fixture import browser_available
 from channel_fixture import PROJECT
 from maruvan_cli.serve import Interface
+from maruvan_core.viewer import replay_assets
 from site_fixture import TALK, Site
+from test_cms_wordpress_hybrid import Town, town  # noqa: F401
 from test_serve import ask
-from test_ui_browser import AXE, axe, chromium, interface, page  # noqa: F401
+from test_ui_browser import AXE, axe, chromium, frame_with, interface, page  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not browser_available(), reason="no browser for Playwright")
 
@@ -234,6 +238,27 @@ def test_fr_view_43_the_media_library(blog: Any, go: Callable[[str], None]) -> N
     expect(blog.locator(".lines .name")).to_have_count(5)
     blog.get_by_label("Search by name").fill("report.pdf")
     expect(blog.locator(".lines .name")).to_have_text(["The report"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake wparc is a script")
+@pytest.mark.skipif(replay_assets() is None, reason="needs maruvan-replay")
+def test_fr_view_42_a_post_opens_as_it_looked(page: Any, interface: Interface, town: Town) -> None:
+    from playwright.sync_api import expect
+
+    with ThreadPoolExecutor(1) as other:  # Playwright has an event loop in this one
+        assert other.submit(town.run).result().exit_code == 0
+    assert town.storage == interface.root
+    page.get_by_role("link", name="Library").click()
+    page.get_by_role("link", name="Folders").click()
+    page.get_by_role("link", name="Record posts/2").click()
+    expect(page.get_by_role("heading", name="Record posts/2")).to_be_visible()
+    page.get_by_role("link", name="Open the web version").click()
+    expect(page.get_by_label("Show as")).to_have_value("replay")
+    copy = frame_with(page, "Record posts/2")
+    assert copy.get_by_role("link", name="May").count() == 1  # a link of the page, not of the API
+    page.go_back()
+    expect(page.get_by_role("heading", name="Record posts/2")).to_be_visible()
+    expect(page.get_by_label("Show as")).to_have_value("posts")
 
 
 @pytest.mark.skipif(not AXE.is_file(), reason="axe-core is not installed: npm ci in ui/")

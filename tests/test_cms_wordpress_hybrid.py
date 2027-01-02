@@ -24,6 +24,7 @@ from pydantic import ValidationError
 import wordpress_fixture as wp
 from blog_fixture import Blog
 from browser_fixture import browser_available
+from chain_fixture import source_id
 from maruvan_cli.serve.views import Views
 from maruvan_core.context import JobContext
 from maruvan_core.events import Emitter
@@ -31,6 +32,8 @@ from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import export_capture, iter_entities
 from maruvan_core.http import HttpSession
 from maruvan_core.plugin_api import ResourceCandidate
+from maruvan_core.posts import Posts
+from maruvan_core.storage import Storage
 from maruvan_core.verify import verify_capture
 from maruvan_core.viewer import is_website, replay_assets
 from maruvan_core.wacz import saved_page
@@ -476,3 +479,42 @@ def test_a_browser_makes_the_web_copy(town: Town, monkeypatch: pytest.MonkeyPatc
     assert set(town.entities) == set(RECORDS)
     assert town.coverage["web"]["renderer"] == "browser"
     assert "playwright" in {one["name"] for one in town.manifest["software"]}
+
+
+# --- the page of a post in the viewer -----------------------------------------------------
+
+
+def test_fr_view_42_the_viewer_names_the_web_copy_of_a_post(town: Town) -> None:
+    town.links["posts/2"] = "http://192.168.1.1/admin/"  # no copy of it is made
+    town.run()
+    first = town.capture_dir
+
+    def copies(capture: Path) -> dict[str, tuple[str, str] | None]:
+        posts = Posts(capture, Storage(town.storage))
+        try:
+            lines = [one for one in (*posts.page()["posts"], *posts.page("page")["posts"])]
+            items = [posts.item(one["id"]) for one in lines]
+        finally:
+            posts.close()
+        return {
+            str(one["title"]): (one["web"]["capture"], one["web"]["url"]) if one["web"] else None
+            for one in items
+            if one is not None
+        }
+
+    titles = {name: town.records[name] for name in ("posts/1", "posts/2", "posts/3", "pages/11")}
+    found = copies(first)
+    own = source_id(first)
+    assert found[titles["posts/1"]] == (own, f"{wp.PUBLIC}/posts/1/")
+    assert found[titles["pages/11"]] == (own, f"{wp.PUBLIC}/pages/11/")
+    assert found[titles["posts/2"]] is None
+    # an incremental capture has neither the post nor its page again
+    town.mode = "incremental"
+    town.change("posts/3", title="Another title")
+    town.run()
+    assert town.capture_dir != first
+    later = copies(town.capture_dir)
+    assert later[titles["posts/1"]] is not None and later[titles["posts/2"]] is None
+    capture, address = later[titles["posts/1"]] or ("", "")
+    web = {own: first, source_id(town.capture_dir): town.capture_dir}[capture] / "data/web"
+    assert saved_page(web, address) == address == f"{wp.PUBLIC}/posts/1/"

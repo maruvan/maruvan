@@ -115,8 +115,8 @@ in it are not taken for deleted.
 The `info.json` of yt-dlp has cookies and addresses with your IP address. Maruvan takes them out before it saves the
 file. There is no WARC: yt-dlp makes the requests itself.
 
-Open the capture with [`maruvan view`](export.md#view-a-capture) or as a list of files in `maruvan serve`. A grid of
-videos like that of a video site is **Planned**.
+`maruvan serve` opens the capture as [a grid of videos](interface.md#watch-videos) with a player, subtitles, chapters and
+comments. [`maruvan view`](export.md#view-a-capture) shows it as plain pages.
 
 ## Videos that do not come
 
@@ -177,5 +177,6 @@ captures of videos that are not public.
 ## Related
 
 - [Interrupted and large captures](large-captures.md)
+- [Watch videos in the interface](interface.md#watch-videos)
 - [RSS and Atom feeds, podcasts](feeds.md)
 - [Options of `video.ytdlp`](../reference/strategies.md#videoytdlp)

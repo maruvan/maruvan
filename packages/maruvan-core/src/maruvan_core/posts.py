@@ -20,12 +20,12 @@ from typing import Any, Literal
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from .chain import HELD
+from .commented import MAX_PAGE, TOP, TREE, CommentedCapture, away_of, runs_of, time_of
 from .document import MediumKind, Node, from_html, with_found
-from .export import MANIFEST
+from .export import MANIFEST, has_web
 from .files import file_name, folded, is_shown, natural, node_data
 from .opened import (
     Document,
-    SearchedCapture,
     check_day,
     date_text,
     kinds_of,
@@ -35,10 +35,10 @@ from .opened import (
     web_address,
 )
 from .query import Query, places
-from .richtext import Block, Run, from_text
+from .richtext import Run, from_text
 from .richtext import from_html as blocks_from_html
-from .richtext import with_found as with_found_in_blocks
 from .view import file_mime, packaged_file
+from .wacz import saved_page
 
 PostKind = Literal["post", "page"]
 TermKind = Literal["category", "tag", "author"]
@@ -48,9 +48,7 @@ TAXONOMIES: dict[str, TermKind] = {"category": "category", "post_tag": "tag"}
 """The taxonomies of WordPress that a reader knows."""
 FILED: dict[str, str] = {"categories": "category", "tags": "post_tag"}
 """The fields of a post that number its terms."""
-TOP = ""
 
-MAX_PAGE = 100
 MAX_TERMS = 500
 SUMMARY = 300
 """Characters of a post in a list."""
@@ -60,7 +58,6 @@ MAX_THUMBNAIL = 10_000_000
 """Bytes of a picture that a list shows; a bigger one is shown with its post."""
 HTML_CHARS = 1_000_000
 """How much of a post is shown."""
-NO_DATE = -1e18
 _COMMENT = re.compile(r"comment-\d+")
 _NUMBERED = ("p", "page_id", "attachment_id")
 """Parts of a query that name a page of WordPress; the others only say where a reader is from."""
@@ -96,7 +93,7 @@ def is_posts(capture: Path) -> bool:
     return bool(kinds.get("page")) and strategy.startswith("cms.")
 
 
-class Posts(SearchedCapture):
+class Posts(CommentedCapture):
     """The posts and pages of one capture. Safe to use from several threads."""
 
     # --- reading the capture --------------------------------------------------------------
@@ -104,23 +101,13 @@ class Posts(SearchedCapture):
     def _load(self) -> None:
         super()._load()
         db = self.db
-        db.execute(
-            "CREATE TABLE entities (seq INTEGER PRIMARY KEY, id TEXT UNIQUE, kind TEXT, data TEXT)"
-        )
         # what an address in a text names
         db.execute("CREATE TABLE addresses (key TEXT PRIMARY KEY, id TEXT) WITHOUT ROWID")
-        # Three trees with the same columns: rows of one `kind` are ordered by `sort`, `name` and
-        # `seq` inside their parent, and `pos` is the place in the whole tree.
-        tree = (
-            "id TEXT PRIMARY KEY, kind TEXT, parent TEXT, sort REAL, name TEXT, seq INTEGER, "
-            "pos INTEGER, depth INTEGER"
-        )
-        db.execute(f"CREATE TABLE posts ({tree}, day TEXT, comments INTEGER DEFAULT 0)")
+        db.execute(f"CREATE TABLE posts ({TREE}, day TEXT, comments INTEGER DEFAULT 0)")
         db.execute(
-            f"CREATE TABLE terms ({tree}, label TEXT, fold TEXT, native TEXT, detail TEXT, "
+            f"CREATE TABLE terms ({TREE}, label TEXT, fold TEXT, native TEXT, detail TEXT, "
             "posts INTEGER DEFAULT 0)"
         )
-        db.execute(f"CREATE TABLE comments ({tree})")
         db.execute("CREATE TABLE refs (post TEXT, native TEXT)")
         db.executemany(
             "INSERT OR IGNORE INTO entities (seq, id, kind, data) VALUES (?, ?, ?, ?)",
@@ -130,8 +117,6 @@ class Posts(SearchedCapture):
         db.execute("DELETE FROM comments WHERE kind NOT IN (SELECT id FROM posts)")
         for table in ("posts", "terms", "comments"):
             self._walk(table)
-        db.execute("CREATE INDEX posts_pos ON posts (kind, pos)")
-        db.execute("CREATE INDEX comments_pos ON comments (kind, pos)")
         db.execute(
             "UPDATE posts SET comments = (SELECT count(*) FROM comments c WHERE c.kind = posts.id)"
         )
@@ -145,30 +130,17 @@ class Posts(SearchedCapture):
             elif kind == "taxonomy":
                 self._add_term(seq, entity)
             elif kind == "comment":
-                self._insert(
-                    "comments",
-                    (entity_id, str(entity.get("parent_id")), entity.get("reply_to_id")),
-                    (_time(entity), "", seq),
-                )
+                self._add_comment(seq, entity)
             self._add_addresses(entity)
             data = json.dumps(entity, ensure_ascii=False, separators=(",", ":"))
             yield seq, entity_id, kind, data
-
-    def _insert(
-        self, table: str, node: tuple[str, str, Any], order: tuple[float, str, int], *more: Any
-    ) -> None:
-        """A row of a tree: its id, its kind and its parent, and what puts it in order."""
-        values = (*node[:2], str(node[2] or TOP), *order, None, None, *more)
-        self.db.execute(
-            f"INSERT OR IGNORE INTO {table} VALUES ({', '.join('?' * len(values))})", values
-        )
 
     def _add_post(self, seq: int, kind: str, entity: Document) -> None:
         entity_id, extra = str(entity.get("id")), entity.get("extra") or {}
         moment = moment_of(entity.get("created_at"))
         day = moment.strftime("%Y-%m-%d") if moment else None
         if kind == "post":
-            order = (_time(entity), "", seq)
+            order = (time_of(entity), "", seq)
         else:  # pages stand where their author put them
             place = extra.get("menu_order")
             order = (
@@ -220,34 +192,6 @@ class Posts(SearchedCapture):
             "INSERT OR IGNORE INTO addresses VALUES (?, ?)",
             ((str(key), str(entity.get("id"))) for key in keys if key),
         )
-
-    def _walk(self, table: str) -> None:
-        """Give every row of a tree its place and its depth."""
-        db = self.db
-        db.execute(
-            f"UPDATE {table} SET parent = '' WHERE parent != '' AND NOT EXISTS (SELECT 1 "
-            f"FROM {table} up WHERE up.id = {table}.parent AND up.kind = {table}.kind)"
-        )
-        db.execute(f"CREATE INDEX {table}_parent ON {table} (parent)")
-        db.execute("CREATE TABLE walked (pos INTEGER PRIMARY KEY, id TEXT UNIQUE, depth INTEGER)")
-        # the deepest first: what is inside a row comes right after it
-        walk = (
-            "INSERT INTO walked (id, depth) WITH RECURSIVE tree (id, depth, kind, sort, name, seq) "
-            f"AS (SELECT id, 0, kind, sort, name, seq FROM {table} WHERE parent = '' UNION ALL "
-            f"SELECT t.id, tree.depth + 1, t.kind, t.sort, t.name, t.seq FROM {table} t "
-            "JOIN tree ON t.parent = tree.id ORDER BY 2 DESC, 3, 4, 5, 6) "
-            "SELECT id, depth FROM tree"
-        )
-        db.execute(walk)
-        lost = db.execute(f"UPDATE {table} SET parent = '' WHERE id NOT IN (SELECT id FROM walked)")
-        if lost.rowcount:  # inside each other: nothing leads to them from the top
-            db.execute("DELETE FROM walked")
-            db.execute(walk)
-        db.execute(
-            f"UPDATE {table} SET (pos, depth) = "
-            f"(SELECT pos, depth FROM walked WHERE walked.id = {table}.id)"
-        )
-        db.execute("DROP TABLE walked")
 
     def _file(self) -> None:
         """Put the posts under their terms, and under those that the terms are in."""
@@ -369,13 +313,11 @@ class Posts(SearchedCapture):
             row = self.db.execute("SELECT kind FROM posts WHERE id = ?", (entity_id,)).fetchone()
             if row is not None:
                 return {"kind": row[0], "item": entity_id, "comment": None}
-            row = self.db.execute(
-                "SELECT p.kind, p.id, (SELECT count(*) FROM comments b WHERE b.kind = c.kind "
-                "AND b.pos < c.pos) FROM comments c JOIN posts p ON p.id = c.kind WHERE c.id = ?",
-                (entity_id,),
-            ).fetchone()
-            if row is not None:
-                return {"kind": row[0], "item": row[1], "comment": row[2]}
+            found = self._comment_place(entity_id)
+            if found is not None:
+                post, place = found
+                row = self.db.execute("SELECT kind FROM posts WHERE id = ?", (post,)).fetchone()
+                return {"kind": row[0], "item": post, "comment": place}
             entity = self._entity(entity_id)
             if entity is None or entity.get("kind") != "media":
                 return None
@@ -411,7 +353,8 @@ class Posts(SearchedCapture):
                 "edited_at": date_text(entity.get("edited_at")),
                 "nodes": [node_data(node) for node in nodes],
                 "cut": len(html) > HTML_CHARS,
-                "away": _away(entity),
+                "away": away_of(entity),
+                "web": self._web_copy(entity),
                 "path": self._path(parent),
                 "inside": [
                     {"id": row[0], "title": self._title(row[0])}
@@ -427,37 +370,6 @@ class Posts(SearchedCapture):
                     if name not in ("text", "content_html", HELD)
                 },
             }
-
-    def comments(self, post: str, *, offset: int = 0, limit: int = 50) -> Document:
-        """The comments of a post from the place ``offset`` on, each right after the one it
-        answers."""
-        with self._reading():
-            total = self.db.execute(
-                "SELECT count(*) FROM comments WHERE kind = ?", (post,)
-            ).fetchone()[0]
-            rows = self.db.execute(
-                "SELECT id, depth, parent FROM comments WHERE kind = ? "
-                "ORDER BY pos LIMIT ? OFFSET ?",
-                (post, max(1, min(limit, MAX_PAGE)), max(0, offset)),
-            ).fetchall()
-            comments = []
-            for entity_id, depth, parent in rows:
-                entity = self._entity(entity_id) or {}
-                above = self._entity(parent) if parent else None
-                comments.append(
-                    {
-                        "id": entity_id,
-                        "objects": object_of(entity),
-                        "author": (entity.get("author") or {}).get("name"),
-                        "url": web_address(entity.get("url")),
-                        "created_at": date_text(entity.get("created_at")),
-                        "depth": depth,
-                        "answers": (above.get("author") or {}).get("name") if above else None,
-                        "nodes": [node_data(node) for node in self._nodes(entity)],
-                        "away": _away(entity),
-                    }
-                )
-            return {"total": total, "offset": max(0, offset), "comments": comments}
 
     def file(self, entity_id: str) -> tuple[Path, str, str] | None:
         """The file of a medium: its path, its type and its name."""
@@ -531,7 +443,7 @@ class Posts(SearchedCapture):
             "kind": kind,
             "title": title,
             "objects": object_of(entity),
-            "title_runs": _runs(str(title or ""), query),
+            "title_runs": runs_of(str(title or ""), query),
             "url": web_address(entity.get("url")),
             "created_at": date_text(entity.get("created_at")),
             "author": next(iter(terms["author"]), None),
@@ -617,6 +529,25 @@ class Posts(SearchedCapture):
                 found.append(Node("text", [Run(file_name(file), item=medium)]))
         return found
 
+    def _web_copy(self, entity: Document) -> Document | None:
+        """Where the page of a post is saved as it looked (FR-VIEW-42): in this capture, or in
+        the earlier one that has the post of an incremental capture. The strategy names its address
+        when it is not that of the post."""
+        named = (entity.get("extra") or {}).get("web_copy")
+        addresses = [one for one in (named, entity.get("url")) if web_address(one) is not None]
+        held = entity.get(HELD) or {}
+        places = [(str(self.manifest.get("capture_id")), self.root)]
+        if held.get("folder") is not None:
+            places.append((str(held["capture_id"]), Path(held["folder"])))
+        for capture_id, folder in places:
+            if not has_web(folder):
+                continue
+            for address in addresses:
+                saved = saved_page(folder / "data" / "web", str(address))
+                if saved is not None:
+                    return {"capture": capture_id, "url": saved}
+        return None
+
     def _path(self, parent: str) -> list[Document]:
         """The pages that lead to one, from the top."""
         path: list[Document] = []
@@ -629,10 +560,6 @@ class Posts(SearchedCapture):
 
     def _title(self, entity_id: str) -> str | None:
         return (self._entity(entity_id) or {}).get("title")
-
-    def _entity(self, entity_id: str) -> Document | None:
-        row = self.db.execute("SELECT data FROM entities WHERE id = ?", (entity_id,)).fetchone()
-        return json.loads(row[0]) if row else None
 
 
 def page_key(address: Any) -> str | None:
@@ -664,17 +591,6 @@ def _descending(kind: str, oldest: bool) -> bool:
     return kind == "post" and not oldest
 
 
-def _time(entity: Document) -> float:
-    moment = moment_of(entity.get("created_at"))
-    return moment.timestamp() if moment else NO_DATE
-
-
-def _away(entity: Document) -> str | None:
-    """The capture that has the text of an entity, when that one is not here."""
-    held = entity.get(HELD)
-    return str(held["capture_id"]) if held is not None and held["folder"] is None else None
-
-
 def _author(entity: Document) -> Document | None:
     """Who wrote a post. A site that does not name its users to everyone gives only numbers."""
     author = entity.get("author") or {}
@@ -697,24 +613,12 @@ def _summary(entity: Document, query: Query | None) -> list[Document]:
     found = next(places(text, query), None) if query is not None else None
     if found is not None and found[1] > SUMMARY:
         start = text.rfind(" ", 0, max(0, found[0] - BEFORE_FOUND)) + 1
-        return _runs("…" + str(short_text(text[start:], SUMMARY)), query)
+        return runs_of("…" + str(short_text(text[start:], SUMMARY)), query)
     excerpt = (entity.get("extra") or {}).get("excerpt")
     html = excerpt.get("rendered") if isinstance(excerpt, dict) else excerpt
     if found is None and html:
         text = " ".join(block.text for block in blocks_from_html(str(html))) or text
-    return _runs(short_text(text, SUMMARY) or "", query)
-
-
-def _runs(text: str, query: Query | None) -> list[Document]:
-    blocks = [Block("text", [Run(text)] if text else [])]
-    if query is not None:
-        wanted = query
-        blocks = with_found_in_blocks(blocks, lambda one: places(one, wanted))
-    return [
-        {"text": run.text, "marks": list(run.marks), "href": None, "item": None}
-        for block in blocks
-        for run in block.runs
-    ]
+    return runs_of(short_text(text, SUMMARY) or "", query)
 
 
 def _shows(nodes: list[Node], medium: str) -> bool:

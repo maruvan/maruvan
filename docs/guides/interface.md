@@ -127,8 +127,8 @@ these tabs:
 - **View** opens a capture without a network: a website as a site, a channel as a
   [feed of messages](#read-a-channel), a shared folder or a storage as
   [folders and files](#look-through-files), the data of a WordPress site as
-  [posts and pages](#read-a-blog), everything else as plain pages. Choose an older capture or
-  another form above it. Since 0.5 what is open stays open in the other capture, and marks say
+  [posts and pages](#read-a-blog), a channel of videos as [a grid of them](#watch-videos), everything
+  else as plain pages. Choose an older capture or another form above it. Since 0.5 what is open stays open in the other capture, and marks say
   [what became of it](#see-earlier-versions-and-what-is-gone).
 - **Captures** lists all captures with their dates, contents, sizes and the last check, and since 0.5
   with how many things changed since the capture before. Above the list you choose
@@ -318,8 +318,29 @@ seconds. Since 0.7 a [feed or a podcast](feeds.md) opens the same way, and an ep
 
 This is the text of the site and not its look. To keep the look too, save the site with
 [`cms.wordpress.hybrid`](websites.md#data-and-a-web-copy-cmswordpresshybrid) (since 0.7): its captures open here
-the same way, and **Site** in **Show as** shows the page. A post behind a password is in the list, but the site
-does not give its text.
+the same way, and **Open the web version** in a post shows its page as it looked. The **Back** button of the
+browser returns to the post. A post behind a password is in the list, but the site does not give its text.
+
+## Watch videos
+
+New in 0.7.
+
+A capture made with [`video.ytdlp`](video.md) opens as the channel or the playlist itself: what it says about
+itself, how many subscribers it had, and a grid of its videos. A capture of one video opens the video at once.
+
+- **List** shows the videos of one playlist, in its own order. Everything else has the newest first; **Order** also
+  has the oldest and the most viewed first.
+- **Search in the videos** looks in titles and descriptions, with the same queries as
+  [`maruvan search`](../reference/cli.md#maruvan-search).
+- A video has its player, description, tags, files and comments. The pinned comment is the first. A link to another
+  video that the capture has opens it inside the capture.
+- Under **Subtitles** choose a language: the words appear over the picture, and all of them below it. Click a line,
+  or a chapter, to go there. **Automatic** subtitles were made by a program of the site.
+- **Previous** and **Next** go through the videos that the filter left.
+
+A video whose file is not in the capture stays in the grid with a mark. Your browser plays the file as it is, so it may
+not know the format, such as `.mkv`: then there is a link to download it. In a capture of
+[only what changed](video.md#save-the-channel-again) the order of a playlist is not known, so it is not offered.
 
 ## See what is on the disk
 

@@ -1047,8 +1047,8 @@ Options of the web copy:
 In the capture, `data/web/` is the web copy and the rest is as in `cms.wordpress.api`. A post or a page has the
 address of its web copy in `extra.web_copy`. The pages of the web copy are not listed as items of their own:
 the search and the history know the posts. `maruvan serve` opens the capture as
-[posts and pages](interface.md#read-a-blog), and **Site** in **Show as** shows the
-same post as it looked.
+[posts and pages](interface.md#read-a-blog), and **Open the web version** in a post shows it
+as it looked.
 
 Good to know:
 

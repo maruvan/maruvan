@@ -3,6 +3,7 @@ import {
   armenianCompact,
   armenianDate,
   armenianDay,
+  armenianLanguage,
   armenianMoment,
   armenianUnit,
   isArmenian,
@@ -83,6 +84,16 @@ export function formatDay(value: string, locale: string): string {
 export function formatCompact(value: number, locale: string): string {
   if (isArmenian(locale)) return armenianCompact(value);
   return new Intl.NumberFormat(locale, { notation: "compact" }).format(value);
+}
+
+/** The name of a language by its code: "English" for "en". */
+export function formatLanguage(code: string, locale: string): string {
+  if (isArmenian(locale)) return armenianLanguage(code);
+  try {
+    return new Intl.DisplayNames(locale, { type: "language" }).of(code) ?? code;
+  } catch {
+    return code; // a site may call anything a language
+  }
 }
 
 /** Where a time is on a clock that starts at zero: "1:02:03", "0:05". */

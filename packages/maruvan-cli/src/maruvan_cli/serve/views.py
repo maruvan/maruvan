@@ -22,6 +22,7 @@ from maruvan_core.feed import is_feed
 from maruvan_core.files import has_documents, is_files
 from maruvan_core.languages import Language
 from maruvan_core.posts import is_posts
+from maruvan_core.videos import is_videos
 from maruvan_core.viewer import Viewer, is_website, replay_assets
 from maruvan_core.viewer.server import SECRET_BYTES, Answer, Request
 from maruvan_core.wacz import saved_address
@@ -37,6 +38,7 @@ SHOWN: dict[ViewMode, tuple[str, ...]] = {
     "feed": ("message", "comment", "media"),
     "files": ("file", "folder", "media"),
     "posts": ("post", "page", "comment", "media"),
+    "videos": ("video", "channel", "playlist", "comment", "media"),
 }
 """The kinds of entities that a viewer of the interface opens at."""
 
@@ -78,9 +80,9 @@ class Views:
         entity: dict[str, Any] | None = None,
         page: str | None = None,
     ) -> View:
-        """What shows a capture (FR-VIEW-06): the interface itself for a channel, for files and
-        for the posts of a site, a page of its own for everything else. A site with saved
-        documents opens as the site, and a document of it as a file.
+        """What shows a capture (FR-VIEW-06): the interface itself for a channel, for files,
+        for the posts of a site and for videos, a page of its own for everything else. A site
+        with saved documents opens as the site, and a document of it as a file.
 
         ``item`` is an entity to open it at (FR-SRCH-05) and ``entity`` what is known of it:
         nothing when the capture does not have it. A viewer that would not show it gives way to
@@ -91,11 +93,13 @@ class Views:
         kind = entity["kind"] if entity else None
         web = has_web(capture)
         feed, files, posts = is_feed(capture), is_files(capture), is_posts(capture)
+        videos = is_videos(capture)
         documents = has_documents(capture)
         own: tuple[tuple[ViewMode, bool, str], ...] = (
             ("feed", feed, "a channel or a chat"),
             ("files", files or documents, "a folder or a file"),
             ("posts", posts, "a site through its CMS"),
+            ("videos", videos, "videos"),
         )
         for name, fits, what in own:
             if mode == name and not fits:
@@ -111,6 +115,7 @@ class Views:
                     can_feed=feed,
                     can_files=files or documents,
                     can_posts=posts,
+                    can_videos=videos,
                     can_replay=web,
                     replay_missing=False,
                 )
@@ -151,6 +156,7 @@ class Views:
             can_feed=feed,
             can_files=files or documents,
             can_posts=posts,
+            can_videos=videos,
             can_replay=web,
             replay_missing=False,
         )

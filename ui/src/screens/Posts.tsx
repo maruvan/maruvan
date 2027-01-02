@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   createContext,
   type MouseEvent,
@@ -13,14 +13,15 @@ import {
 import { call, failureOf } from "../api/client.ts";
 import type {
   FileOwner,
-  PostComment,
   PostDetail,
   PostEntry,
   PostsAbout,
   PostTerm,
   PostTitle,
+  PostWebCopy,
 } from "../api/schema.ts";
 import { Badge, Button, CopyButton, Loading, Problem } from "../components/basic.tsx";
+import { Comments, DEEPEST } from "../components/comments.tsx";
 import { Runs, SavedDocument } from "../components/document.tsx";
 import { DayField, Field, PickField, WordsField } from "../components/filter.tsx";
 import { type RowProps, type Rows, Stream } from "../components/stream.tsx";
@@ -30,9 +31,6 @@ import { cameBy, Link, navigate, remember, useAddress, withQuery } from "../rout
 import { Library } from "./Files.tsx";
 
 const PAGE = 30;
-const COMMENTS = 50;
-/** Deeper answers stand where these do. */
-const DEEPEST = 6;
 const TERMS = ["category", "tag", "author"] as const;
 const FILTER = {
   q: null,
@@ -63,6 +61,9 @@ const hrefOf = (capture: string, item: string) =>
 /** The same with the filter, which says what comes before and after the post. */
 const inList = (capture: string, item: string) =>
   withQuery({ ...PLACE, tab: null, part: null, capture, item });
+/** The page of a post as it looked (FR-VIEW-42): "back" returns to the post. */
+const webHref = ({ capture, url }: PostWebCopy) =>
+  withQuery({ ...FILTER, ...PLACE, ...SHELF, tab: null, part: null, as: "replay", capture, url });
 const partHref = (part: Part) =>
   withQuery({ ...FILTER, ...PLACE, ...SHELF, part: part === "posts" ? null : part });
 
@@ -489,6 +490,7 @@ function OnePost({ post, comment }: { post: PostDetail; comment: number | null }
             {t("feed.original")}
           </a>
         )}
+        {post.web && <Link href={webHref(post.web)}>{t("posts.web")}</Link>}
         <CopyButton text={location.origin + hrefOf(capture, post.id)} label={t("feed.copy_link")} />
       </div>
       <Versions key={post.id} objects={post.objects} always />
@@ -523,87 +525,21 @@ function OnePost({ post, comment }: { post: PostDetail; comment: number | null }
           <pre>{JSON.stringify(post.entity, null, 2)}</pre>
         </div>
       </details>
-      {post.comments > 0 && <Comments key={comment} post={post.id} at={comment} />}
+      {post.comments > 0 && (
+        <Comments
+          key={comment}
+          id={["posts", capture, "comments", post.id]}
+          at={comment}
+          load={(offset, limit) =>
+            call("post_comments", {
+              path: { capture_id: capture },
+              query: { item: post.id, offset, limit },
+            })
+          }
+          hrefOf={(item) => hrefOf(capture, item)}
+          link={link}
+        />
+      )}
     </article>
-  );
-}
-
-/** The comments of a post, each after the one that it answers (FR-VIEW-41). */
-function Comments({ post, at }: { post: string; at: number | null }) {
-  const { t, number } = useText();
-  const capture = useContext(Capture);
-  const list = useInfiniteQuery({
-    queryKey: ["posts", capture, "comments", post, at],
-    queryFn: ({ pageParam }) =>
-      call("post_comments", {
-        path: { capture_id: capture },
-        query: { item: post, offset: pageParam, limit: COMMENTS },
-      }),
-    initialPageParam: Math.floor((at ?? 0) / COMMENTS) * COMMENTS,
-    getNextPageParam: (last) =>
-      last.offset + COMMENTS < last.total ? last.offset + COMMENTS : undefined,
-    getPreviousPageParam: (first) => (first.offset > 0 ? first.offset - COMMENTS : undefined),
-  });
-  const pages = list.data?.pages ?? [];
-  const total = pages[0]?.total ?? 0;
-  const before = pages[0]?.offset ?? 0;
-  const after = total - before - pages.reduce((sum, page) => sum + page.comments.length, 0);
-  const more = (words: string, load: () => unknown) => (
-    <Button aria-busy={list.isFetching} onClick={() => list.isFetching || void load()}>
-      {words}
-    </Button>
-  );
-  return (
-    <section aria-label={t("feed.comments")} className="comments">
-      <h3>
-        {t("feed.comments")} <span className="muted">{total > 0 && number(total)}</span>
-      </h3>
-      {list.isPending && <Loading />}
-      {list.isError && <Problem error={list.error} />}
-      {before > 0 && more(t("posts.earlier", { count: before }), list.fetchPreviousPage)}
-      <ol>
-        {pages.flatMap((page) =>
-          page.comments.map((one, place) => (
-            <OneComment key={one.id} comment={one} target={page.offset + place === at} />
-          )),
-        )}
-      </ol>
-      {after > 0 && more(t("posts.more", { count: after }), list.fetchNextPage)}
-    </section>
-  );
-}
-
-function OneComment({ comment, target }: { comment: PostComment; target: boolean }) {
-  const { t, date } = useText();
-  const capture = useContext(Capture);
-  const link = useItemLink();
-  const element = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (target && cameBy() !== "history") element.current?.focus();
-  }, [target]);
-  return (
-    <li
-      ref={element}
-      tabIndex={-1}
-      className={target ? "comment target" : "comment"}
-      data-depth={Math.min(comment.depth, DEEPEST)}
-    >
-      <p className="about muted">
-        <strong>{comment.author ?? t("posts.nameless")}</strong>
-        <Link href={hrefOf(capture, comment.id)}>
-          {comment.created_at ? (
-            <time dateTime={comment.created_at}>{date(comment.created_at)}</time>
-          ) : (
-            t("feed.no_date")
-          )}
-        </Link>
-        {comment.depth > 0 && (
-          <span>{t("posts.answers", { name: comment.answers ?? t("posts.nameless") })}</span>
-        )}
-      </p>
-      {comment.away && <p className="note">{t("posts.away", { capture: comment.away })}</p>}
-      <SavedDocument nodes={comment.nodes} link={link} />
-      <Versions objects={comment.objects} />
-    </li>
   );
 }

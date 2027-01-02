@@ -84,6 +84,7 @@ from maruvan_core.viewer import replay_assets
 from ..worker import queue_options
 from .batches import batch_document
 from .blogs import Blogs
+from .clips import Clips
 from .detections import Detections
 from .differences import Differences
 from .events import Hub, event_document, job_document
@@ -100,6 +101,8 @@ from .models import (
     CaptureState,
     Citation,
     Collections,
+    Comments,
+    CommentsQuery,
     Detection,
     DetectRequest,
     DiffQuery,
@@ -144,8 +147,6 @@ from .models import (
     PackageAbout,
     PackageLog,
     PackageLogQuery,
-    PostComments,
-    PostCommentsQuery,
     PostDetail,
     PostItemQuery,
     PostList,
@@ -191,6 +192,18 @@ from .models import (
     Timeline,
     UnfinishedCapture,
     UsageRequest,
+    VideoDetail,
+    VideoItemQuery,
+    VideoList,
+    VideoListQuery,
+    VideoLists,
+    VideoListsQuery,
+    VideoPlace,
+    VideoPlaceQuery,
+    VideosAbout,
+    VideosQuery,
+    VideoSubtitles,
+    VideoSubtitlesQuery,
     View,
     ViewRequest,
 )
@@ -233,6 +246,7 @@ class Api:
         feeds: Feeds,
         trees: Trees,
         blogs: Blogs,
+        clips: Clips,
         packages: Packages,
         searches: Searches,
         differences: Differences,
@@ -254,6 +268,7 @@ class Api:
         self.feeds = feeds
         self.trees = trees
         self.blogs = blogs
+        self.clips = clips
         self.packages = packages
         self.searches = searches
         self.differences = differences
@@ -608,9 +623,9 @@ class Api:
 
     def view(self, capture_id: str, body: ViewRequest) -> View:
         """Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or
-        a tab, or the word that the interface shows it itself, as a feed, files or posts. With
-        ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). When somebody
-        goes to another capture, what was open there opens here too (FR-VIEW-13)."""
+        a tab, or the word that the interface shows it itself, as a feed, files, posts or
+        videos. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). When
+        somebody goes to another capture, what was open there opens here too (FR-VIEW-13)."""
         _, folder = self._capture(capture_id)
         item, entity = body.item, None
         if item is not None:
@@ -759,9 +774,38 @@ class Api:
         """A post or a page with its text (FR-VIEW-41)."""
         return self.blogs.item(capture_id, query)
 
-    def post_comments(self, capture_id: str, query: PostCommentsQuery) -> PostComments:
+    def post_comments(self, capture_id: str, query: CommentsQuery) -> Comments:
         """The comments of a post, each after the one that it answers."""
         return self.blogs.comments(capture_id, query)
+
+    def videos(self, capture_id: str, query: VideosQuery) -> VideosAbout:
+        """How many videos a capture has, and the channel or the playlist that they are in
+        (FR-VIEW-50)."""
+        return self.clips.about(capture_id, query)
+
+    def video_lists(self, capture_id: str, query: VideoListsQuery) -> VideoLists:
+        """The channels and the playlists that videos can be filtered by."""
+        return self.clips.lists(capture_id, query)
+
+    def video_list(self, capture_id: str, query: VideoListQuery) -> VideoList:
+        """Videos from any place on."""
+        return self.clips.page(capture_id, query)
+
+    def video_place(self, capture_id: str, query: VideoPlaceQuery) -> VideoPlace:
+        """What shows a video, a comment, a file or a list."""
+        return self.clips.place(capture_id, query)
+
+    def video_item(self, capture_id: str, query: VideoItemQuery) -> VideoDetail:
+        """A video with its description, its chapters and its files."""
+        return self.clips.item(capture_id, query)
+
+    def video_subtitles(self, capture_id: str, query: VideoSubtitlesQuery) -> VideoSubtitles:
+        """What is said in a video and when, from one of its files with subtitles."""
+        return self.clips.subtitles(capture_id, query)
+
+    def video_comments(self, capture_id: str, query: CommentsQuery) -> Comments:
+        """The comments of a video, each after the one that it answers."""
+        return self.clips.comments(capture_id, query)
 
     # --- jobs --------------------------------------------------------------------------
 

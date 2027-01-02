@@ -65,3 +65,31 @@ export const armenianDate = (date: Date) =>
 export const armenianMoment = (date: Date) =>
   `${two(date.getDate())}.${two(date.getMonth() + 1)}.${two(date.getFullYear() % 100)}, ` +
   `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
+
+const LANGUAGES: Record<string, string> = {
+  ar: "արաբերեն",
+  be: "բելառուսերեն",
+  de: "գերմաներեն",
+  en: "անգլերեն",
+  es: "իսպաներեն",
+  fa: "պարսկերեն",
+  fr: "ֆրանսերեն",
+  hy: "հայերեն",
+  it: "իտալերեն",
+  ja: "ճապոներեն",
+  ka: "վրացերեն",
+  ko: "կորեերեն",
+  pl: "լեհերեն",
+  pt: "պորտուգալերեն",
+  ru: "ռուսերեն",
+  tr: "թուրքերեն",
+  uk: "ուկրաիներեն",
+  zh: "չինարեն",
+};
+
+/** "անգլերեն" for "en", "անգլերեն (en-GB)" for a variant; the code of a rarer language. */
+export function armenianLanguage(code: string): string {
+  const name = LANGUAGES[code.split("-")[0]?.toLowerCase() ?? ""];
+  if (!name) return code;
+  return code.includes("-") ? `${name} (${code})` : name;
+}

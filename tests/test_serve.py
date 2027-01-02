@@ -1207,6 +1207,7 @@ def test_nfr_perf_01_actions_are_answered_fast(
         and "/feed" not in route.path
         and "/files" not in route.path
         and "/posts" not in route.path
+        and "/videos" not in route.path
         and "/package" not in route.path
         and "/diff/" not in route.path
         and not route.path.endswith("/history")

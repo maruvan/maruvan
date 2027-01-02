@@ -1,7 +1,8 @@
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
-import { call } from "../api/client.ts";
+import { call, failureOf } from "../api/client.ts";
 import {
   type Mode,
+  type Spot,
   useCapture,
   useJobAction,
   useKeep,
@@ -9,7 +10,7 @@ import {
   useStrategies,
   useView,
 } from "../api/queries.ts";
-import type { Capture, CaptureDetail, ProjectDetail } from "../api/schema.ts";
+import type { Capture, CaptureDetail, ProjectDetail, View } from "../api/schema.ts";
 import {
   Button,
   Command,
@@ -35,6 +36,7 @@ import { awayOf, Gone, GoneLinks } from "./Gone.tsx";
 import { Package } from "./Package.tsx";
 import { Posts } from "./Posts.tsx";
 import { Settings } from "./Settings.tsx";
+import { Videos } from "./Videos.tsx";
 
 /** One project (FR-VIEW-04): a look at a capture, all its captures, and what is known of one. */
 export function Project({ id }: { id: string }) {
@@ -256,17 +258,29 @@ function useSavedPage(frame: RefObject<HTMLIFrameElement | null>): string | null
   return page;
 }
 
+const MODES: Mode[] = ["feed", "files", "posts", "videos", "replay", "static"];
+const modeOf = (asked: string | null): Mode => MODES.find((one) => one === asked) ?? "auto";
+const spotOf = (query: URLSearchParams): Spot => ({
+  item: query.get("item"),
+  page: query.get("url"),
+});
+
 /** The saved content in a frame of its own origin (FR-VIEW-01, FR-VIEW-03). */
 function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail }) {
   const { t, language } = useText();
   const { query } = useAddress();
-  const [mode, setMode] = useState<Mode>("auto");
-  // where to open it (FR-SRCH-05); a viewer of the interface goes on from there by itself
-  const [spot] = useState(() => {
-    const place = new URLSearchParams(location.search);
-    return { item: place.get("item"), page: place.get("url") };
-  });
+  const mode = modeOf(query.get("as"));
+  // where to open it (FR-SRCH-05); a viewer of the interface goes on from there by itself, until
+  // somebody asks for another one
+  const [opened, setOpened] = useState(() => ({ mode, spot: spotOf(query) }));
+  const { spot } = opened.mode === mode ? opened : { spot: spotOf(query) };
+  if (opened.mode !== mode) setOpened({ mode, spot });
   const view = useView(capture, mode, language, spot);
+  // the capture before this one could be shown so, and this one cannot
+  const unfit = mode !== "auto" && view.isError && failureOf(view.error).code === "usage";
+  useEffect(() => {
+    if (unfit) navigate(withQuery({ as: null }), { replace: true });
+  }, [unfit]);
   const id = useId();
   const frame = useRef<HTMLIFrameElement>(null);
   const page = useSavedPage(frame);
@@ -281,12 +295,19 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
     if (moved) navigate(withQuery({ item: twin }), { replace: true });
   }, [moved, twin]);
   const shown = moved ? undefined : view.data?.mode;
+  // while another view opens the choice stays as it was, or it would lose the focus
+  const before = useRef<View>(undefined);
+  useEffect(() => {
+    if (view.data) before.current = view.data;
+  }, [view.data]);
+  const known = view.data ?? before.current;
   const modes = (
     [
-      ["feed", view.data?.can_feed],
-      ["files", view.data?.can_files],
-      ["posts", view.data?.can_posts],
-      ["replay", view.data?.can_replay && !view.data.replay_missing],
+      ["feed", known?.can_feed],
+      ["files", known?.can_files],
+      ["posts", known?.can_posts],
+      ["videos", known?.can_videos],
+      ["replay", known?.can_replay && !known.replay_missing],
       ["static", true],
     ] as const
   ).flatMap(([one, can]) => (can ? [one] : []));
@@ -294,10 +315,14 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
     <div className="viewer">
       <div className="row">
         <ChooseCapture captures={project.captures} capture={capture} />
-        {view.data && modes.length > 1 && (
+        {known && modes.length > 1 && (
           <div className="row">
             <label htmlFor={id}>{t("project.mode")}</label>
-            <select id={id} value={shown} onChange={(event) => setMode(event.target.value as Mode)}>
+            <select
+              id={id}
+              value={view.data || mode === "auto" ? known.mode : mode}
+              onChange={(event) => navigate(withQuery({ as: event.target.value }))}
+            >
               {modes.map((one) => (
                 <option key={one} value={one}>
                   {t(`project.mode_${one}`)}
@@ -321,10 +346,11 @@ function Viewer({ capture, project }: { capture: Capture; project: ProjectDetail
       )}
       {view.data?.url && view.data.missing && <p className="note">{t("project.not_here")}</p>}
       {view.isPending && <p role="status">{t("project.opening")}</p>}
-      {view.isError && <Problem error={view.error} />}
+      {view.isError && !unfit && <Problem error={view.error} />}
       {shown === "feed" && <Feed capture={capture.capture_id} />}
       {shown === "files" && <Files capture={capture.capture_id} />}
       {shown === "posts" && <Posts capture={capture.capture_id} />}
+      {shown === "videos" && <Videos capture={capture.capture_id} />}
       {shown === "replay" && page && (
         <Versions
           key={page}

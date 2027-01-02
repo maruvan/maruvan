@@ -7,7 +7,10 @@ paths:
   - "packages/maruvan-core/src/maruvan_core/richtext.py"
   - "packages/maruvan-core/src/maruvan_core/files.py"
   - "packages/maruvan-core/src/maruvan_core/document.py"
+  - "packages/maruvan-core/src/maruvan_core/commented.py"
   - "packages/maruvan-core/src/maruvan_core/posts.py"
+  - "packages/maruvan-core/src/maruvan_core/subtitles.py"
+  - "packages/maruvan-core/src/maruvan_core/videos.py"
   - "packages/maruvan-core/src/maruvan_core/package_files.py"
   - "packages/maruvan-core/src/maruvan_core/records.py"
   - "ui/*"
@@ -15,6 +18,7 @@ paths:
   - "ui/tests/*"
   - "scripts/gen_api_types.py"
   - "tests/channel_fixture.py"
+  - "tests/clips_fixture.py"
   - "tests/folder_fixture.py"
   - "tests/site_fixture.py"
   - "tests/package_fixture.py"
@@ -25,6 +29,8 @@ paths:
   - "tests/test_feed.py"
   - "tests/test_files.py"
   - "tests/test_posts.py"
+  - "tests/test_subtitles.py"
+  - "tests/test_videos.py"
   - "tests/test_package_files.py"
 ---
 
@@ -80,7 +86,16 @@ them. The viewer of the browser shows a PDF. Tests in `tests/test_files.py` and
 `blogs.py` (ADR-0043) opens a site from its CMS: `maruvan_core/posts.py` has the posts, and the
 pages, the terms and the comments as trees that `_walk` puts in order; `page_key` finds the post
 that a link names. Its media library is `trees.py`. Tests in `tests/test_posts.py` and
-`tests/test_serve_posts.py` use `tests/site_fixture.py`.
+`tests/test_serve_posts.py` use `tests/site_fixture.py`. `commented.py` is what it shares with the
+videos: trees in one table each, `_walk`, and the comments. `web` of a post (FR-VIEW-42) is an address that
+`saved_page` found in the web copy, in the capture that has the post.
+
+`clips.py` (ADR-0072) opens videos: `maruvan_core/videos.py`, with the channels and playlists as a tree that is the
+filter `list`. The sort `listed` is the order of the entities, which an incremental capture does not have: `sorts` of
+`about` leaves it out. Subtitles are data (`subtitles.py`), because a `<track>` of the server of files would need CORS:
+`player.tsx` makes the track of the player and the text below it from the same cues. Tests in `tests/test_subtitles.py`,
+`tests/test_videos.py`, `tests/test_serve_videos.py` and `tests/test_ui_videos.py` use `tests/clips_fixture.py`, with
+`fixtures/clip.webm`, twelve seconds that every Chromium plays.
 
 `packages.py` (ADR-0044) shows what every capture has on the disk: `maruvan_core/package_files.py`
 is the tree of `files.py` over the files of the package, where the id of a file is its path, and has
@@ -131,7 +146,7 @@ only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Seven sc
 notifications, with `src/components/notices.tsx`; `Project.tsx` has the rules of `keep` in
 `src/components/keep.tsx` and the tab `Settings.tsx`, whose form keeps only the edits of the user,
 `src/change.ts`, and sends a merge patch), and the viewers `Feed.tsx` (a channel), `Files.tsx`
-(folders and files, and the media library of a site), `Posts.tsx` (a site from its CMS) and
+(folders and files, and the media library of a site), `Posts.tsx` (a site from its CMS), `Videos.tsx` and
 `Package.tsx` (the job log and the WARC records, inside `Files.tsx` over the package: the tab
 "Capture files") on the long list of `src/components/stream.tsx` with the fields of
 `src/components/filter.tsx` (tests in `tests/test_ui_feed.py`, `tests/test_ui_files.py`,

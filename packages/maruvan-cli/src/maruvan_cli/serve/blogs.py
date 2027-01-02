@@ -16,8 +16,8 @@ from maruvan_core.storage import Storage
 
 from .failures import NotFound
 from .models import (
-    PostComments,
-    PostCommentsQuery,
+    Comments,
+    CommentsQuery,
     PostDetail,
     PostFilter,
     PostItemQuery,
@@ -86,14 +86,14 @@ class Blogs(Opened[Posts]):
         self._add_addresses(capture_id, found)
         return PostDetail.model_validate(found)
 
-    def comments(self, capture_id: str, query: PostCommentsQuery) -> PostComments:
+    def comments(self, capture_id: str, query: CommentsQuery) -> Comments:
         found = self.use(
             capture_id,
             lambda posts: posts.comments(query.item, offset=query.offset, limit=query.limit),
         )
         for comment in found["comments"]:
             self._add_addresses(capture_id, comment)
-        return PostComments.model_validate(found)
+        return Comments.model_validate(found)
 
     def _add_picture(self, capture_id: str, post: dict[str, Any]) -> None:
         if post["picture"] is not None:
