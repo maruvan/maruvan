@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from copy import copy
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal
@@ -76,6 +77,8 @@ LARGE_SITE = 10_000
 SECONDS_PER_PAGE = 6.0
 """What a page takes with the default behaviors, besides the pause after it."""
 REFUSALS = frozenset({401, 403, 429, 451})
+LOST_NAMED = 3
+"""How many lost files the warning names."""
 Behavior = Literal["autoplay", "autofetch", "autoscroll", "autoclick", "siteSpecific"]
 BEHAVIORS: tuple[Behavior, ...] = ("autoplay", "autofetch", "autoscroll", "siteSpecific")
 
@@ -625,7 +628,8 @@ class Run:
         statuses = state.statuses()
         failed = sum(n for status, n in statuses.items() if status == 0 or status >= 400)
         records = state.record_counts()
-        skipped = state.skipped_counts()
+        lost = state.lost()
+        skipped = Counter(state.skipped_counts()) + Counter(reason for _, reason in lost)
         coverage: dict[str, Any] = {
             "complete": stopped_by is None and not damaged,
             "scope": plan["scope"],
@@ -646,6 +650,14 @@ class Run:
             )
         if damaged:
             messages.append(f"damaged places in the WARC files: {damaged}")
+        broken = [url for url, reason in lost if reason != "unfinished"]
+        if lost:
+            first = broken + [url for url, reason in lost if reason == "unfinished"]
+            named = ", ".join(mask_url(url) for url in first[:LOST_NAMED])
+            self.ctx.events.warning(
+                "files that the pages asked for and did not get whole, so the capture does not "
+                f"have them: {len(lost)}, such as {named}. All are in the log of the crawler"
+            )
         private = state.internal_answers() if not plan["inside"] else 0
         if private:
             self.ctx.events.warning(
@@ -662,7 +674,7 @@ class Run:
                     path.stat().st_size
                     for path in self.package.path("web/archive").glob("*.warc.gz")
                 ),
-                "errors": failed + damaged,
+                "errors": failed + damaged + len(broken),
                 "statuses": {str(k): v for k, v in sorted(statuses.items()) if k},
             },
             coverage=coverage,

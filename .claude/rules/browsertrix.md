@@ -24,7 +24,7 @@ An option that means the same as in `web.site.http` is taken from there (`_same`
 
 ## What the crawler does
 
-Seen in the sources of 1.15.6, and with a real 1.15.2 on a local site. Look again when the version changes, with the real image, which
+Seen in the sources of 1.15.6, and with a real 1.15.2 and 1.15.6 on a local site. Look again when the version changes, with the real image, which
 needs the user's yes to download:
 
 - `include` widens the scope, so `included` puts the scope and `include` into one expression.
@@ -39,6 +39,8 @@ needs the user's yes to download:
   the computer (`HOST_NAMES`) nowhere.
 - It writes cookies and tokens into the WARC, so it gets no login and no header of a project.
 - `--pageExtraDelay` takes whole seconds only: with a fraction every window ends with a Redis error at its first page.
+- A file that the network cuts has no record and is not asked for again: only the log says so. `Site.lost` reads
+  `logs/*.log` (one for each run), and `CrawlState.lost` leaves out what has a record after all.
 - It asks for each HTML page twice, through Node and in the browser.
 - It prints its expressions to the log: they look like addresses and `urlsplit` raises for them (`warc.mask_written_url`).
 - Autoscroll leaves a page alone that does not listen to `scroll` and does not grow.

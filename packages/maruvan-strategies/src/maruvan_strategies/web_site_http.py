@@ -33,6 +33,7 @@ from maruvan_core.diskspace import disk_space, gigabytes
 from maruvan_core.encoding import css_encoding, decode, encode_url, html_encoding, normalize
 from maruvan_core.errors import (
     Blocked,
+    BrokenOff,
     ConnectionLost,
     InternalAddress,
     MaruvanError,
@@ -2462,7 +2463,8 @@ class Crawl:
         ``DEAD_HOST_FAILURES`` failures, at once on a DNS error. A host that answered before
         is down when that many different URLs failed in a row: its URLs wait with growing
         pauses without losing attempts, and it is given up when it stays silent for
-        ``max_host_outage``.
+        ``max_host_outage``. There an answer that broke off is no silence: some networks cut the
+        large files of a site whose pages come whole.
         """
         now = time.time()
         health = self._health.setdefault(host, HostHealth())
@@ -2481,6 +2483,9 @@ class Crawl:
         if not health.answered:
             if error == "dns" or health.failures >= DEAD_HOST_FAILURES:
                 self._give_up(host)
+            return False
+        if isinstance(exc, BrokenOff):
+            self._host_answered(host)
             return False
         if len(health.urls) < DEAD_HOST_FAILURES:
             return False  # one URL that fails is a problem of that URL, not of its host

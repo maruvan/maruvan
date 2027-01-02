@@ -604,6 +604,85 @@ def test_a_site_that_does_not_answer_is_unavailable(tmp_path: Path) -> None:
     assert "connection refused" in (result.message or "")
 
 
+LOADER = """
+for (const name of NAMES) {
+  const script = document.createElement("script");
+  script.src = name;
+  document.head.append(script);
+}
+"""
+"""Files that only a browser asks for: no address of them is in the HTML."""
+
+
+def page_with(*names: str) -> str:
+    script = LOADER.replace("NAMES", json.dumps(names))
+    return f"<!DOCTYPE html><title>Files</title><p>The page</p><script>{script}</script>"
+
+
+@needs_browser
+def test_a_file_that_the_network_cut_is_not_saved_as_whole(tmp_path: Path) -> None:
+    site = AppSite()
+    whole = "/" * 40_000
+    site.put("/", page_with("/once.js", "/never.js", "/marked.js") + '<img src="/cut.png">')
+    site.put("/once.js", whole, "text/javascript")
+    site.put("/never.js", whole, "text/javascript")
+    site.put("/cut.png", PNG * 400, "image/png")
+    # the browser gives it without its mark, three bytes shorter than the server said
+    site.put("/marked.js", b"\xef\xbb\xbf" + b"/" * 30_000, "text/javascript")
+    site.breaks = {"/once.js": 1, "/never.js": 99, "/cut.png": 99}
+    told: list[dict[str, Any]] = []
+    with site.serve() as origin:
+        path = project(tmp_path, f"{origin}/", max_retries=1)
+        saved = Saved(run(path, tmp_path, events=Emitter(told.append)), origin)
+    assert saved.result.exit_code == 0 and saved.pages["/"]["text"] == "The page"
+    assert saved.body(f"{origin}/once.js") == whole.encode()
+    assert not saved.answers["/never.js"] and not saved.answers["/cut.png"]
+    assert site.requests["/marked.js"] == 1 and saved.answers["/marked.js"] == 1
+    lost = {saved.path(row["url"]): row["note"] for row in saved.log("crawl.log") if row["note"]}
+    assert lost == {"/never.js": "failed:network", "/cut.png": "failed:network"}
+    assert saved.manifest["stats"]["errors"] == 2
+    warnings = [event["message"] for event in told if event["event"] == "warning"]
+    assert any("/never.js" in one and "peer closed connection" in one for one in warnings)
+
+
+@needs_browser
+def test_a_page_that_the_network_cut_is_asked_for_again(tmp_path: Path) -> None:
+    site = AppSite()
+    page = "<!DOCTYPE html><title>Long</title>" + "<p>more</p>" * 4000
+    site.show("/", "Home", "/once", "/never")
+    site.put("/once", page)
+    site.put("/never", page + "<p>other</p>")
+    site.breaks = {"/once": 1, "/never": 99}
+    with site.serve() as origin:
+        path = project(tmp_path, f"{origin}/", max_retries=1, autoscroll=False)
+        saved = Saved(run(path, tmp_path), origin)
+    assert saved.result.exit_code == 0 and set(saved.pages) == {"/", "/once"}
+    assert saved.body(f"{origin}/once") == page.encode()
+    [lost] = [row for row in saved.log("crawl.log") if row["note"]]
+    assert lost["url"] == f"{origin}/never" and lost["note"] == "failed:network"
+
+
+@needs_browser
+def test_a_file_that_does_not_end_is_asked_for_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A script whose answer stops in its middle: the browser does not even say that it began."""
+    monkeypatch.setattr(module, "DRAIN_TIMEOUT", 0.5)
+    site = AppSite()
+    site.put("/", page_with("/stuck.js"))
+    site.put("/stuck.js", "/" * 40_000, "text/javascript")
+    site.hangs = {"/stuck.js"}
+    network = "  timeouts: {read: 1s}\n"
+    with site.serve() as origin:
+        path = project(tmp_path, f"{origin}/", network=network, wait_timeout=1, autoscroll=False)
+        saved = Saved(run(path, tmp_path), origin)
+    assert saved.result.exit_code == 0 and saved.pages["/"]["text"] == "The page"
+    assert site.requests["/stuck.js"] >= 2 and not saved.answers["/stuck.js"]
+    [lost] = [row for row in saved.log("crawl.log") if row["note"]]
+    assert lost["url"] == f"{origin}/stuck.js" and lost["note"] == "failed:timeout"
+    assert saved.manifest["stats"]["errors"] == 1
+
+
 @needs_browser
 def test_two_pages_are_open_at_the_same_time(tmp_path: Path) -> None:
     """Also after a first page that takes long: the others wait for its links."""

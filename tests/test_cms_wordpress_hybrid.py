@@ -326,6 +326,11 @@ def test_fr_str_10_a_site_that_closes_its_pages_keeps_the_data(town: Town) -> No
 def test_fr_job_06_a_resumed_capture_goes_on_with_the_pages(town: Town) -> None:
     asked: list[str] = []
     capture = HttpSession.capture
+    of_crawl = CmsWordpressHybridOptions.of_crawl
+
+    def one_by_one(opts: CmsWordpressHybridOptions) -> dict[str, Any]:
+        """A page that is on its way at the interruption is rightly opened again: have none."""
+        return of_crawl(opts) | {"concurrency": 1}
 
     async def interrupted(session: HttpSession, url: str, **kwargs: Any) -> Any:
         asked.append(url)
@@ -335,6 +340,7 @@ def test_fr_job_06_a_resumed_capture_goes_on_with_the_pages(town: Town) -> None:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(HttpSession, "capture", interrupted)
+        patch.setattr(CmsWordpressHybridOptions, "of_crawl", one_by_one)
         with pytest.raises(KeyboardInterrupt):
             town.run()
         first = list(town.opened)

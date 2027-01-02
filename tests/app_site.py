@@ -65,6 +65,11 @@ class AppSite:
         """The cookies of the last request for a path."""
         self.closed_without: dict[str, str] = {}
         """Paths that open only with this cookie."""
+        self.breaks: dict[str, int] = {}
+        """Paths whose answer ends in its middle, this many times."""
+        self.hangs: set[str] = set()
+        """Paths whose answer stops in its middle and does not end."""
+        self.ended = threading.Event()
         self.robots = ""
         self.origin = ""
         self._lock = threading.Lock()
@@ -139,6 +144,7 @@ class AppSite:
                     site.requests[self.path] += 1
                     site.cookies[self.path] = cookies
                     held = sum(site.requests.values()) == site._hold_at
+                    broken = site.requests[self.path] <= site.breaks.get(self.path, 0)
                 if held:
                     site.reached.set()
                     site.release.wait(60)
@@ -151,6 +157,13 @@ class AppSite:
                     self.send_header(name, value)
                 self.send_header("Content-Length", str(len(answer.body)))
                 self.end_headers()
+                if broken or self.path in site.hangs:
+                    self.wfile.write(answer.body[: len(answer.body) // 2])
+                    self.wfile.flush()
+                    self.close_connection = True
+                    if self.path in site.hangs:
+                        site.ended.wait(60)
+                    return
                 self.wfile.write(answer.body)
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -161,5 +174,6 @@ class AppSite:
             yield self.origin
         finally:
             self.release.set()
+            self.ended.set()
             server.shutdown()
             server.server_close()

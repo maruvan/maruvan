@@ -55,7 +55,9 @@ page and for a Telegram account that is `started`. Tests in `tests/test_refused_
 
 Failures of the network (FR-JOB-07): no `httpx.TransportError` leaves `HttpSession`. `_read` sends a
 request again, of any method, when the body of its answer breaks off; `transport_failure` makes a
-`ConnectionLost` (exit 1) or, without a connection, an `Unreachable` (exit 8). The runner keeps the
+`ConnectionLost` (exit 1) or, without a connection, an `Unreachable` (exit 8). `BrokenOff` is the
+`ConnectionLost` of an answer that had begun: a crawl does not take it for the silence of a host that
+has answered before, because some networks cut only large files (`Crawl._host_failed`). The runner keeps the
 partial capture on both, unless the run was new and got no answer (`nothing_saved`). A strategy must
 not take a `ConnectionLost` for a wrong address of an API (`UsageError`), and one item that never
 comes whole must not stop every run: `_lose` of `storage.s3.public` and `cloud.nextcloud.public`

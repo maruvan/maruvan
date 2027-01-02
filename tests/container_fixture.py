@@ -89,13 +89,17 @@ head, _, saved = text.partition("\nstate: ")
 settings = json.loads(head)
 done = json.loads(saved) if saved else []
 site = folder / "collections" / settings["collection"]
-for name in ("archive", "pages", "reports", "crawls"):
+for name in ("archive", "pages", "reports", "crawls", "logs"):
     (site / name).mkdir(parents=True, exist_ok=True)
+log_file = site / "logs" / f"2027010210000{len(list((site / 'logs').iterdir()))}000.log"
 
 
-def say(level, context, message, **details):
-    print(json.dumps({"timestamp": "2027-01-02T10:00:00.000Z", "logLevel": level,
-                      "context": context, "message": message, "details": details}), flush=True)
+def say(level, context, message, /, **details):
+    line = json.dumps({"timestamp": "2027-01-02T10:00:00.000Z", "logLevel": level,
+                       "context": context, "message": message, "details": details})
+    print(line, flush=True)
+    with log_file.open("a", encoding="utf-8") as file:
+        file.write(line + "\n")
 
 
 def save_state():
@@ -185,6 +189,8 @@ for one in plan["pages"]:
     done.append(url)
     for extra in one.get("loads", []):
         record({"dest": "image", **extra})
+    for message, details in one.get("lost", []):
+        say("warn", "recorder", message, **{**details, "page": url, "workerid": 0})
 if plan.get("hang") and not saved:
     print("waiting", flush=True)
     while not (HOME / "signals").exists():
