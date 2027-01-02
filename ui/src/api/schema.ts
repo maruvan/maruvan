@@ -153,6 +153,31 @@ export interface Collections {
   collections: Collection[];
 }
 
+export interface Comment {
+  id: string;
+  /** The comment in all captures. */
+  objects: ObjectName[];
+  author: string | null;
+  /** Of the one whose video it is. */
+  by_owner: boolean;
+  pinned: boolean;
+  likes: number | null;
+  url: string | null;
+  created_at: string | null;
+  depth: number;
+  /** Who wrote the comment that it answers. */
+  answers: string | null;
+  nodes: FileNode[];
+  /** The capture that has the text, when it is not here. */
+  away: string | null;
+}
+
+export interface Comments {
+  total: number;
+  offset: number;
+  comments: Comment[];
+}
+
 export interface DetectRequest {
   url: string;
   /** False: detect again without the check when the certificate fails it. */
@@ -943,27 +968,6 @@ export interface Picture {
   whole: boolean;
 }
 
-export interface PostComment {
-  id: string;
-  /** The comment in all captures. */
-  objects: ObjectName[];
-  author: string | null;
-  url: string | null;
-  created_at: string | null;
-  depth: number;
-  /** Who wrote the comment that it answers. */
-  answers: string | null;
-  nodes: FileNode[];
-  /** The capture that has the text, when it is not here. */
-  away: string | null;
-}
-
-export interface PostComments {
-  total: number;
-  offset: number;
-  comments: PostComment[];
-}
-
 export interface PostDetail {
   id: string;
   /** The post in all captures. */
@@ -992,6 +996,8 @@ export interface PostDetail {
   cut: boolean;
   /** The capture that has the text, when it is not here. */
   away: string | null;
+  /** Its page as it looked (FR-VIEW-42). */
+  web: PostWebCopy | null;
   /** The pages right inside this one. */
   inside: PostTitle[];
   /** In the list that the filter leaves. */
@@ -1068,6 +1074,13 @@ export interface PostTerms {
 export interface PostTitle {
   id: string;
   title: string | null;
+}
+
+export interface PostWebCopy {
+  /** Of an incremental capture it may be an earlier one. */
+  capture: string;
+  /** The address of the page in the web copy. */
+  url: string;
 }
 
 export interface PostsAbout {
@@ -1615,11 +1628,182 @@ export interface UsageRequest {
   again?: boolean;
 }
 
+export interface VideoChapter {
+  start: number;
+  title: string | null;
+}
+
+export interface VideoChoice {
+  id: string;
+  name: string;
+  /** How many lists it is in. */
+  depth: number;
+  videos: number;
+}
+
+export interface VideoCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface VideoDetail {
+  id: string;
+  title: string | null;
+  /** The title with the words that were found. */
+  title_runs: FeedRun[];
+  /** The video in all captures. */
+  objects: ObjectName[];
+  url: string | null;
+  created_at: string | null;
+  author: string | null;
+  listed_in: VideoTitle | null;
+  /** Seconds. */
+  duration: number | null;
+  views: number | null;
+  /** In the capture. */
+  comments: number;
+  /** The part that a search found. */
+  summary: FeedRun[];
+  /** Of the cover, on an origin of its own. */
+  picture: string | null;
+  /** Whether the capture has the video itself. */
+  state: "saved" | "missing" | "away";
+  nodes: FileNode[];
+  /** Only the beginning of the description is here. */
+  cut: boolean;
+  /** The capture that has the text, when it is not here. */
+  away: string | null;
+  likes: number | null;
+  /** How many its site said there are. */
+  listed_comments: number | null;
+  chapters: VideoChapter[];
+  tags: string[];
+  categories: string[];
+  facts: Record<string, string>;
+  files: VideoFile[];
+  /** In the list that the filter leaves. */
+  place: number | null;
+  previous: VideoTitle | null;
+  next: VideoTitle | null;
+  /** What else the capture knows of it. */
+  entity: Record<string, unknown>;
+}
+
+export interface VideoEntry {
+  id: string;
+  title: string | null;
+  /** The title with the words that were found. */
+  title_runs: FeedRun[];
+  /** The video in all captures. */
+  objects: ObjectName[];
+  url: string | null;
+  created_at: string | null;
+  author: string | null;
+  listed_in: VideoTitle | null;
+  /** Seconds. */
+  duration: number | null;
+  views: number | null;
+  /** In the capture. */
+  comments: number;
+  /** The part that a search found. */
+  summary: FeedRun[];
+  /** Of the cover, on an origin of its own. */
+  picture: string | null;
+  /** Whether the capture has the video itself. */
+  state: "saved" | "missing" | "away";
+}
+
+export interface VideoFile {
+  id: string;
+  /** subtitles: somebody wrote them; captions: a machine made them. */
+  role: "video" | "subtitles" | "captions" | "thumbnail" | "other";
+  name: string;
+  lang: string | null;
+  size: number | null;
+  mime: string | null;
+  state: "saved" | "missing" | "away";
+  /** The capture that has the file, when it is not here. */
+  away: string | null;
+  /** The player that takes it, if its format is one that browsers know. */
+  plays: "video" | "audio" | null;
+  /** Subtitles that can be read as text. */
+  words: boolean;
+  program: boolean;
+  width: number | null;
+  height: number | null;
+  url: string | null;
+}
+
+export interface VideoList {
+  total: number;
+  offset: number;
+  videos: VideoEntry[];
+}
+
+export interface VideoLists {
+  total: number;
+  lists: VideoChoice[];
+  chosen: VideoChoice | null;
+}
+
+export interface VideoPlace {
+  kind: "video" | "list";
+  item: string;
+  /** The place of a comment among those of the video. */
+  comment: number | null;
+}
+
+export interface VideoSource {
+  id: string;
+  kind: "channel" | "playlist";
+  title: string | null;
+  objects: ObjectName[];
+  url: string | null;
+  author: string | null;
+  nodes: FileNode[];
+  /** The capture that has the text, when it is not here. */
+  away: string | null;
+  followers: number | null;
+  views: number | null;
+  /** How many videos the source had in it. */
+  listed: number | null;
+  /** How many of them the capture has. */
+  videos: number;
+}
+
+export interface VideoSubtitles {
+  cues: VideoCue[];
+  /** There is more in the file. */
+  cut: boolean;
+}
+
+export interface VideoTitle {
+  id: string;
+  title: string | null;
+}
+
+export interface VideosAbout {
+  videos: number;
+  lists: number;
+  comments: number;
+  first_day: string | null;
+  last_day: string | null;
+  captured_at: string | null;
+  /** The video, when there is no other. */
+  only: string | null;
+  sorts: ("newest" | "oldest" | "listed" | "views")[];
+  /** The usual one of the list. */
+  sort: "newest" | "oldest" | "listed" | "views";
+  /** The list that was asked for, or the one that has everything in it. */
+  source: VideoSource | null;
+}
+
 export interface View {
   capture_id: string;
-  /** The path of the page for an iframe or a new tab. None for a feed, for files and for posts, which the interface shows itself. */
+  /** The path of the page for an iframe or a new tab. None for a feed, for files, for posts and for videos, which the interface shows itself. */
   url: string | null;
-  mode: "feed" | "files" | "posts" | "replay" | "static";
+  mode: "feed" | "files" | "posts" | "videos" | "replay" | "static";
   /** The entity it opened at, always one of this capture. */
   item: string | null;
   /** The capture does not have the item or the page. */
@@ -1630,6 +1814,8 @@ export interface View {
   can_files: boolean;
   /** The capture is of a site through its CMS. */
   can_posts: boolean;
+  /** The capture is of videos. */
+  can_videos: boolean;
   /** The capture has a web copy. */
   can_replay: boolean;
   /** A web copy is shown as plain pages: ReplayWeb.page is not installed. */
@@ -1637,8 +1823,8 @@ export interface View {
 }
 
 export interface ViewRequest {
-  /** feed: the messages of a channel; files: folders and files; posts: the posts and pages of a site from its CMS; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
-  mode?: "feed" | "files" | "posts" | "replay" | "static" | "auto";
+  /** feed: the messages of a channel; files: folders and files; posts: the posts and pages of a site from its CMS; videos: a channel, a playlist or a video; replay: the saved site; static: its content as plain pages. auto takes the first of them that suits the capture. */
+  mode?: "feed" | "files" | "posts" | "videos" | "replay" | "static" | "auto";
   language?: "en" | "ru" | "hy" | "fr" | "de" | null;
   /** An entity to open the capture at, such as a found page. One of another capture of the project stands for the same object in this one. */
   item?: string | null;
@@ -1760,6 +1946,13 @@ export const OPERATIONS = {
   post_place: ["GET", "/captures/{capture_id}/posts/place"],
   post_item: ["GET", "/captures/{capture_id}/posts/item"],
   post_comments: ["GET", "/captures/{capture_id}/posts/comments"],
+  videos: ["GET", "/captures/{capture_id}/videos"],
+  video_lists: ["GET", "/captures/{capture_id}/videos/lists"],
+  video_list: ["GET", "/captures/{capture_id}/videos/list"],
+  video_place: ["GET", "/captures/{capture_id}/videos/place"],
+  video_item: ["GET", "/captures/{capture_id}/videos/item"],
+  video_subtitles: ["GET", "/captures/{capture_id}/videos/subtitles"],
+  video_comments: ["GET", "/captures/{capture_id}/videos/comments"],
   jobs: ["GET", "/jobs"],
   job: ["GET", "/jobs/{job_id}"],
   pause_job: ["POST", "/jobs/{job_id}/pause"],
@@ -1842,7 +2035,7 @@ export interface Operations {
   remove_keep: { path: { project_id: string }; query: undefined; body: undefined; answer: Keep; };
   /** Where a capture came from, how complete it is and how to check and cite it. */
   capture: { path: { capture_id: string }; query: undefined; body: undefined; answer: CaptureDetail; };
-  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files or posts. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). When somebody goes to another capture, what was open there opens here too (FR-VIEW-13). */
+  /** Open a capture (FR-VIEW-01, FR-VIEW-06): the address of its page, for an iframe or a tab, or the word that the interface shows it itself, as a feed, files, posts or videos. With ``item`` it opens at an entity, in a viewer that shows it (FR-SRCH-05). When somebody goes to another capture, what was open there opens here too (FR-VIEW-13). */
   view: { path: { capture_id: string }; query: undefined; body: ViewRequest; answer: View; };
   /** What a project had at the time of a capture, and what it did not have any more (FR-VER-06). */
   state: { path: { capture_id: string }; query: { state?: "there" | "missing" | "gone" | null; kind?: string | null; limit?: number; cursor?: string | null }; body: undefined; answer: CaptureState; };
@@ -1899,7 +2092,21 @@ export interface Operations {
   /** A post or a page with its text (FR-VIEW-41). */
   post_item: { path: { capture_id: string }; query: { q?: string | null; category?: string | null; tag?: string | null; author?: string | null; since?: string | null; until?: string | null; oldest?: boolean; item?: string }; body: undefined; answer: PostDetail; };
   /** The comments of a post, each after the one that it answers. */
-  post_comments: { path: { capture_id: string }; query: { item?: string; offset?: number; limit?: number }; body: undefined; answer: PostComments; };
+  post_comments: { path: { capture_id: string }; query: { item?: string; offset?: number; limit?: number }; body: undefined; answer: Comments; };
+  /** How many videos a capture has, and the channel or the playlist that they are in (FR-VIEW-50). */
+  videos: { path: { capture_id: string }; query: { list?: string | null }; body: undefined; answer: VideosAbout; };
+  /** The channels and the playlists that videos can be filtered by. */
+  video_lists: { path: { capture_id: string }; query: { q?: string | null; chosen?: string | null; limit?: number }; body: undefined; answer: VideoLists; };
+  /** Videos from any place on. */
+  video_list: { path: { capture_id: string }; query: { q?: string | null; list?: string | null; since?: string | null; until?: string | null; sort?: "newest" | "oldest" | "listed" | "views" | null; offset?: number; limit?: number }; body: undefined; answer: VideoList; };
+  /** What shows a video, a comment, a file or a list. */
+  video_place: { path: { capture_id: string }; query: { item?: string }; body: undefined; answer: VideoPlace; };
+  /** A video with its description, its chapters and its files. */
+  video_item: { path: { capture_id: string }; query: { q?: string | null; list?: string | null; since?: string | null; until?: string | null; sort?: "newest" | "oldest" | "listed" | "views" | null; item?: string }; body: undefined; answer: VideoDetail; };
+  /** What is said in a video and when, from one of its files with subtitles. */
+  video_subtitles: { path: { capture_id: string }; query: { item?: string }; body: undefined; answer: VideoSubtitles; };
+  /** The comments of a video, each after the one that it answers. */
+  video_comments: { path: { capture_id: string }; query: { item?: string; offset?: number; limit?: number }; body: undefined; answer: Comments; };
   /** Jobs, the newest first. */
   jobs: { path: undefined; query: { group?: "all" | "open" | "attention" | "finished"; limit?: number; cursor?: string | null }; body: undefined; answer: Jobs; };
   /** A job and its journal. */

@@ -232,11 +232,13 @@ def test_ac_23_a_folder_with_files(page: Any) -> None:
     files.get_by_role("link", name="reports").click()
     files.get_by_role("link", name="2026.txt").click()
     expect(page.get_by_role("region", name="The content of 2026.txt")).to_have_text("twelve")
-    # the plain pages are still there
+    # the plain pages are still there, and open at the same file
     page.get_by_label("Show as").select_option("static")
-    view = frame_with(page, "Contents")
-    view.get_by_role("link", name="Files").first.click()
-    expect(frame_with(page, "2026.txt").get_by_text("read me.txt").first).to_be_visible()
+    view = frame_with(page, "2026.txt")
+    assert re.search(r"/files-1\.html#e-ent_\w+$", view.url)
+    expect(view.get_by_text("read me.txt").first).to_be_visible()
+    view.get_by_role("link", name="Overview").first.click()
+    expect(frame_with(page, "Contents").get_by_role("link", name="Files").first).to_be_visible()
 
 
 def test_fr_ui_03_a_way_that_needs_a_login_says_so(

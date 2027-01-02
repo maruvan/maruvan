@@ -849,15 +849,16 @@ class CaptureDiff(Document):
 # --- an open capture --------------------------------------------------------------------
 
 
-ViewMode = Literal["feed", "files", "posts", "replay", "static"]
+ViewMode = Literal["feed", "files", "posts", "videos", "replay", "static"]
 
 
 class ViewRequest(Body):
     mode: ViewMode | Literal["auto"] = Field(
         default="auto",
         description="feed: the messages of a channel; files: folders and files; posts: the "
-        "posts and pages of a site from its CMS; replay: the saved site; static: its content as "
-        "plain pages. auto takes the first of them that suits the capture.",
+        "posts and pages of a site from its CMS; videos: a channel, a playlist or a video; "
+        "replay: the saved site; static: its content as plain pages. auto takes the first of them "
+        "that suits the capture.",
     )
     language: Language | None = None
     item: str | None = Field(
@@ -874,7 +875,7 @@ class View(Document):
     capture_id: str
     url: str | None = Field(
         description="The path of the page for an iframe or a new tab. None for a feed, for "
-        "files and for posts, which the interface shows itself."
+        "files, for posts and for videos, which the interface shows itself."
     )
     mode: ViewMode
     item: str | None = Field(description="The entity it opened at, always one of this capture.")
@@ -885,6 +886,7 @@ class View(Document):
         "documents."
     )
     can_posts: bool = Field(description="The capture is of a site through its CMS.")
+    can_videos: bool = Field(description="The capture is of videos.")
     can_replay: bool = Field(description="The capture has a web copy.")
     replay_missing: bool = Field(
         description="A web copy is shown as plain pages: ReplayWeb.page is not installed."
@@ -1427,7 +1429,7 @@ class PostItemQuery(PostFilter):
     item: str
 
 
-class PostCommentsQuery(Body):
+class CommentsQuery(Body):
     item: str
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=50, ge=1, le=100)
@@ -1503,11 +1505,17 @@ class PostPlace(Document):
     comment: int | None = Field(description="The place of a comment among those of the post.")
 
 
+class PostWebCopy(Document):
+    capture: str = Field(description="Of an incremental capture it may be an earlier one.")
+    url: str = Field(description="The address of the page in the web copy.")
+
+
 class PostDetail(PostEntry):
     edited_at: str | None
     nodes: list[FileNode]
     cut: bool = Field(description="Only the beginning of the text is here.")
     away: str | None = Field(description="The capture that has the text, when it is not here.")
+    web: PostWebCopy | None = Field(description="Its page as it looked (FR-VIEW-42).")
     inside: list[PostTitle] = Field(description="The pages right inside this one.")
     place: int = Field(description="In the list that the filter leaves.")
     previous: PostTitle | None
@@ -1515,10 +1523,13 @@ class PostDetail(PostEntry):
     entity: dict[str, Any] = Field(description="What else the capture knows of it.")
 
 
-class PostComment(Document):
+class Comment(Document):
     id: str
     objects: list[ObjectName] = Field(description="The comment in all captures.")
     author: str | None
+    by_owner: bool = Field(description="Of the one whose video it is.")
+    pinned: bool
+    likes: int | None
     url: str | None
     created_at: str | None
     depth: int
@@ -1527,10 +1538,193 @@ class PostComment(Document):
     away: str | None = Field(description="The capture that has the text, when it is not here.")
 
 
-class PostComments(Document):
+class Comments(Document):
     total: int
     offset: int
-    comments: list[PostComment]
+    comments: list[Comment]
+
+
+# --- videos (FR-VIEW-50, ADR-0072) -----------------------------------------------------
+
+
+VideoSort = Literal["newest", "oldest", "listed", "views"]
+VideoRole = Literal["video", "subtitles", "captions", "thumbnail", "other"]
+VideoState = Literal["saved", "missing", "away"]
+
+
+class VideosQuery(Body):
+    list: str | None = Field(
+        default=None, description="A channel or a playlist to describe, in place of the whole one."
+    )
+
+
+class VideoFilter(Body):
+    q: str | None = Field(default=None, max_length=1000, description="As maruvan search has it.")
+    list: str | None = Field(
+        default=None, description="A channel or a playlist; the lists inside it count too."
+    )
+    since: str | None = Field(default=None, pattern=DAY)
+    until: str | None = Field(default=None, pattern=DAY)
+    sort: VideoSort | None = Field(
+        default=None,
+        description="Without it a playlist has its own order, everything else the newest first.",
+    )
+
+
+class VideoListQuery(VideoFilter):
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=30, ge=1, le=100)
+
+
+class VideoListsQuery(Body):
+    q: str | None = Field(default=None, max_length=200, description="Words of the title.")
+    chosen: str | None = Field(default=None, description="One that is wanted in any case.")
+    limit: int = Field(default=200, ge=1, le=500)
+
+
+class VideoPlaceQuery(Body):
+    item: str = Field(description="A video, a comment, a file of a video, or a list.")
+
+
+class VideoItemQuery(VideoFilter):
+    item: str
+
+
+class VideoSubtitlesQuery(Body):
+    item: str = Field(description="The file with the subtitles.")
+
+
+class VideoSource(Document):
+    """A channel or a playlist."""
+
+    id: str
+    kind: Literal["channel", "playlist"]
+    title: str | None
+    objects: list[ObjectName]
+    url: str | None
+    author: str | None
+    nodes: list[FileNode]
+    away: str | None = Field(description="The capture that has the text, when it is not here.")
+    followers: int | None
+    views: int | None
+    listed: int | None = Field(description="How many videos the source had in it.")
+    videos: int = Field(description="How many of them the capture has.")
+
+
+class VideosAbout(Document):
+    videos: int
+    lists: int
+    comments: int
+    first_day: str | None
+    last_day: str | None
+    captured_at: str | None
+    only: str | None = Field(description="The video, when there is no other.")
+    sorts: list[VideoSort]
+    sort: VideoSort = Field(description="The usual one of the list.")
+    source: VideoSource | None = Field(
+        description="The list that was asked for, or the one that has everything in it."
+    )
+
+
+class VideoChoice(Document):
+    id: str
+    name: str
+    depth: int = Field(description="How many lists it is in.")
+    videos: int
+
+
+class VideoLists(Document):
+    total: int
+    lists: list[VideoChoice]
+    chosen: VideoChoice | None
+
+
+class VideoTitle(Document):
+    id: str
+    title: str | None
+
+
+class VideoEntry(Document):
+    id: str
+    title: str | None
+    title_runs: list[FeedRun] = Field(description="The title with the words that were found.")
+    objects: list[ObjectName] = Field(description="The video in all captures.")
+    url: str | None
+    created_at: str | None
+    author: str | None
+    listed_in: VideoTitle | None
+    duration: float | None = Field(description="Seconds.")
+    views: int | None
+    comments: int = Field(description="In the capture.")
+    summary: list[FeedRun] = Field(description="The part that a search found.")
+    picture: str | None = Field(description="Of the cover, on an origin of its own.")
+    state: VideoState = Field(description="Whether the capture has the video itself.")
+
+
+class VideoList(Document):
+    total: int
+    offset: int
+    videos: list[VideoEntry]
+
+
+class VideoPlace(Document):
+    kind: Literal["video", "list"]
+    item: str
+    comment: int | None = Field(description="The place of a comment among those of the video.")
+
+
+class VideoChapter(Document):
+    start: float
+    title: str | None
+
+
+class VideoFile(Document):
+    id: str
+    role: VideoRole = Field(
+        description="subtitles: somebody wrote them; captions: a machine made them."
+    )
+    name: str
+    lang: str | None
+    size: int | None
+    mime: str | None
+    state: VideoState
+    away: str | None = Field(description="The capture that has the file, when it is not here.")
+    plays: Literal["video", "audio"] | None = Field(
+        description="The player that takes it, if its format is one that browsers know."
+    )
+    words: bool = Field(description="Subtitles that can be read as text.")
+    program: bool
+    width: int | None
+    height: int | None
+    url: str | None
+
+
+class VideoDetail(VideoEntry):
+    nodes: list[FileNode]
+    cut: bool = Field(description="Only the beginning of the description is here.")
+    away: str | None = Field(description="The capture that has the text, when it is not here.")
+    likes: int | None
+    listed_comments: int | None = Field(description="How many its site said there are.")
+    chapters: list[VideoChapter]
+    tags: list[str]
+    categories: list[str]
+    facts: dict[str, str]
+    files: list[VideoFile]
+    place: int | None = Field(description="In the list that the filter leaves.")
+    previous: VideoTitle | None
+    next: VideoTitle | None
+    entity: dict[str, Any] = Field(description="What else the capture knows of it.")
+
+
+class VideoCue(Document):
+    start: float
+    end: float
+    text: str
+
+
+class VideoSubtitles(Document):
+    cues: list[VideoCue]
+    cut: bool = Field(description="There is more in the file.")
 
 
 # --- projects --------------------------------------------------------------------------

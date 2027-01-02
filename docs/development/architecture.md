@@ -143,6 +143,7 @@ What ends up in the package: [the capture package](../concepts/capture-package.m
 | `feeds.py` | Channels open as feeds. The feed itself is `maruvan_core/feed.py` |
 | `trees.py` | Folders and files as a file manager ([ADR-0042](../adr/0042-file-viewer.md)). The tree itself is `maruvan_core/files.py`, a Markdown document as data `maruvan_core/document.py` |
 | `blogs.py` | The posts and pages of a site from its CMS ([ADR-0043](../adr/0043-post-viewer.md)). The posts themselves are `maruvan_core/posts.py`; the media library is `trees.py` |
+| `clips.py` | The videos of a channel, a playlist or a page ([ADR-0072](../adr/0072-video-viewer.md)). The videos themselves are `maruvan_core/videos.py`, their subtitles `maruvan_core/subtitles.py`; `maruvan_core/commented.py` has the comments, for the posts too |
 | `packages.py` | The files of a package, its job log and the records of its WARC files ([ADR-0044](../adr/0044-package-inspector.md)). The files are `maruvan_core/package_files.py`, the records `maruvan_core/records.py` |
 | `differences.py` | Two captures side by side: the document of `maruvan_core/compare.py` for a page, with the beginning of a long text ([ADR-0049](../adr/0049-versions-and-deletions.md)) |
 | `histories.py` | What the captures of a project together say: the marks of what a viewer shows, the history of an object, and the state at the time of a capture, all from `maruvan_core/timeline.py` |
@@ -159,8 +160,8 @@ repository, in `serve/ui/`, so that nobody needs Node.js to install Maruvan.
 
 | Path in `ui/src/` | What it holds |
 |---|---|
-| `screens/` | The five screens: `Save.tsx` and `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; and the viewers: `Feed.tsx` of a channel, `Files.tsx` of folders and files, `Changes.tsx` of what differs between two captures, `Gone.tsx` of what a project did not have any more, `Posts.tsx` of a site from its CMS, `Package.tsx` of the job log and the WARC records of a package |
-| `components/` | What several screens use: tabs, dialogs, messages, the form of options, a job; for viewers a long list (`stream.tsx`), the fields of a filter, the preview of a file, a calendar and media; the quick command (`quick.tsx`); the marks and the history of an object (`versions.tsx`) and the words that differ (`differences.tsx`) |
+| `screens/` | The five screens: `Save.tsx` and `Choice.tsx`, `Jobs.tsx`, `Library.tsx`, `Search.tsx`, `Project.tsx`; and the viewers: `Feed.tsx` of a channel, `Files.tsx` of folders and files, `Changes.tsx` of what differs between two captures, `Gone.tsx` of what a project did not have any more, `Posts.tsx` of a site from its CMS, `Videos.tsx` of videos, `Package.tsx` of the job log and the WARC records of a package |
+| `components/` | What several screens use: tabs, dialogs, messages, the form of options, a job; for viewers a long list (`stream.tsx`), the fields of a filter, the preview of a file, a calendar and media, comments (`comments.tsx`), the player of a video with its subtitles (`player.tsx`); the quick command (`quick.tsx`); the marks and the history of an object (`versions.tsx`) and the words that differ (`differences.tsx`) |
 | `api/` | `schema.ts` (generated), requests, the event stream and what an event makes stale |
 | `locales/` | All texts, a file for each language: `en.json`, `ru.json`, `hy.json`, `fr.json`, `de.json` |
 | `session.ts`, `router.tsx`, `i18n.ts`, `format.ts` | The token, the addresses, the language, numbers and dates |

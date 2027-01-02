@@ -25,6 +25,7 @@ from maruvan_core.storage import Storage
 from ..worker import Worker
 from .api import Api, capture_folder
 from .blogs import Blogs
+from .clips import Clips
 from .detections import Detections
 from .differences import Differences
 from .events import Hub
@@ -102,6 +103,7 @@ class Interface:
         self.feeds = Feeds(Storage(root), locate, self.files)
         self.trees = Trees(Storage(root), locate, self.files)
         self.blogs = Blogs(Storage(root), locate, self.files)
+        self.clips = Clips(Storage(root), locate, self.files)
         self.packages = Packages(Storage(root), locate, self.files)
         self.searches = Searches(Storage(root), self.catalog, watch, self.hub)
         self.differences = Differences(Storage(root), locate, self.files)
@@ -121,6 +123,7 @@ class Interface:
             self.feeds,
             self.trees,
             self.blogs,
+            self.clips,
             self.packages,
             self.searches,
             self.differences,
@@ -171,6 +174,7 @@ class Interface:
         self.feeds.close()
         self.trees.close()
         self.blogs.close()
+        self.clips.close()
         self.packages.close()
         while self._worker_thread.is_alive():
             self._worker_thread.join(timeout=0.5)  # short: a signal is handled in between

@@ -8,6 +8,7 @@ import {
   formatDate,
   formatDay,
   formatDuration,
+  formatLanguage,
   formatMoment,
   formatNumber,
   type Language,
@@ -92,6 +93,7 @@ export function useText() {
       duration: (seconds: number) => formatDuration(seconds, locale),
       date: (value: string) => formatDate(value, locale),
       moment: (value: string) => formatMoment(value, locale),
+      languageName: (code: string) => formatLanguage(code, locale),
       /** A name that comes from the server, such as a type of a resource. One that this
        * version does not know is shown as it is. */
       named: (group: string, value: string): string => {
