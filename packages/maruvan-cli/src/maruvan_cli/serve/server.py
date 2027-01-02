@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 from importlib.resources import files
+from io import BufferedIOBase
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qsl, unquote
@@ -39,6 +40,8 @@ from .views import Views
 log = logging.getLogger(__name__)
 
 MAX_BODY = 1024 * 1024
+"""Bytes of a request, but not of a file that is sent (``Route.file``)."""
+FILE_CHUNK = 1024 * 1024
 CODE_LIFE = 120.0
 """Seconds a one-time code of the address for the browser works."""
 
@@ -159,6 +162,38 @@ class InterfaceServer(LocalServer):
         return Answer(found, mime)
 
 
+class _Sent:
+    """The body of a request that is a file: it may be larger than the memory."""
+
+    def __init__(self, stream: BufferedIOBase, length: int) -> None:
+        self.stream = stream
+        self.length = length
+        self.left = length
+
+    def read(self) -> bytes:
+        if self.left == 0:
+            return b""
+        try:
+            data = self.stream.read(min(self.left, FILE_CHUNK))
+        except TimeoutError:
+            data = b""
+        if not data:
+            raise ConnectionResetError("the page stopped to send the file")
+        self.left -= len(data)
+        return data
+
+    def skip(self) -> None:
+        """Read what is left: a browser does not take an answer while it sends."""
+        while self.read():
+            pass
+
+    def refuse(self) -> bool:
+        """Whether the connection may go on after a refusal. Nobody sends gigabytes for it."""
+        if self.left <= MAX_BODY:
+            self.skip()
+        return self.left == 0
+
+
 class _Handler(LocalHandler):
     def do_GET(self) -> None:
         self._route()
@@ -184,10 +219,22 @@ class _Handler(LocalHandler):
 
     def _route(self) -> None:
         self._started = False
-        body = self._read_body()
-        if body is None or not self._is_ours():
-            return
         path, _, query = self.path.partition("?")
+        if routes.takes_file(self.command, path):
+            length = self._length(None)
+            if length is not None:
+                sent = _Sent(self.rfile, length)
+                if self._is_ours():
+                    self._api(path, query, sent)
+                elif not sent.refuse():
+                    self.close_connection = True
+            return
+        length = self._length(MAX_BODY)
+        if length is None:
+            return
+        body = self.rfile.read(length)
+        if not self._is_ours():
+            return
         if path.startswith("/api/"):
             self._api(path, query, body)
             return
@@ -199,19 +246,19 @@ class _Handler(LocalHandler):
             return
         self._reply(lambda: self._interface.page(unquote(path)))
 
-    def _read_body(self) -> bytes | None:
-        """The body of the request; None after an error, which also ends the connection: what
-        was not read must not be taken for the next request."""
+    def _length(self, most: int | None) -> int | None:
+        """The length of the body; None after an error, which also ends the connection: what was
+        not read must not be taken for the next request."""
         lengths = set(self.headers.get_all("Content-Length") or ())
         length = lengths.pop() if lengths else "0"
         if self.headers.get("Transfer-Encoding") or lengths or not length.isascii():
             status, message = 411, "a request needs one Content-Length"
         elif not length.isdigit():
             status, message = 400, "Content-Length is not a number"
-        elif len(length) > 12 or int(length) > MAX_BODY:
-            status, message = 413, f"a request is at most {MAX_BODY} bytes long"
+        elif len(length) > 15 or (most is not None and int(length) > most):
+            status, message = 413, f"a request is at most {most or 10**15} bytes long"
         else:
-            return self.rfile.read(int(length))
+            return int(length)
         self._error(status, message, {"Connection": "close"})
         return None
 
@@ -237,7 +284,7 @@ class _Handler(LocalHandler):
 
         self._reply(make)
 
-    def _api(self, path: str, query: str, body: bytes) -> None:
+    def _api(self, path: str, query: str, body: bytes | _Sent) -> None:
         try:
             if path in (routes.EVENTS_PATH, routes.OPENAPI_PATH):
                 if self.command != "GET":
@@ -256,7 +303,9 @@ class _Handler(LocalHandler):
             arguments: dict[str, Any] = dict(parameters)
             if route.query is not None:
                 arguments["query"] = route.query.model_validate(dict(parse_qsl(query)))
-            if route.body is not None:
+            if isinstance(body, _Sent):
+                arguments["body"] = body
+            elif route.body is not None:
                 arguments["body"] = self._model(route.body, body)
             api = self._interface.api
             if route.storage:
@@ -269,6 +318,11 @@ class _Handler(LocalHandler):
                 raise
             status, failure = failure_of(exc)
             extra = {"WWW-Authenticate": "Bearer"} if status == 401 else {}
+            if isinstance(body, _Sent):
+                if status != 401:
+                    body.skip()
+                elif not body.refuse():
+                    extra["Connection"] = "close"
             self._json(status, error_document(failure), extra)
             return
         self._json(route.status, text)

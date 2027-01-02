@@ -4,6 +4,7 @@ import { call } from "./api/client.ts";
 import { useEvents, useJobs, useStatus, useUnread } from "./api/queries.ts";
 import type { Status } from "./api/schema.ts";
 import { Command, Title } from "./components/basic.tsx";
+import { DropArea } from "./components/drop.tsx";
 import { Quick } from "./components/quick.tsx";
 import type { Language } from "./format.ts";
 import { LANGUAGES, setLanguage, showTheme, type Theme, useText } from "./i18n.ts";
@@ -49,6 +50,7 @@ function Interface() {
       <main id="content" tabIndex={-1} className={wide ? "wide" : ""}>
         {screenOf(path)}
       </main>
+      <DropArea />
     </>
   );
 }

@@ -10,7 +10,7 @@ only. ``integrity.py`` keeps the outcome and checks captures on a schedule (FR-S
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -61,17 +61,20 @@ class VerifyReport:
         }
 
 
-def verify_capture(path: Path) -> VerifyReport:
-    """Check one bag. Never raises for a damaged bag: damage is a problem in the report."""
+def verify_capture(path: Path, *, told: Callable[[int], None] | None = None) -> VerifyReport:
+    """Check one bag. Never raises for a damaged bag: damage is a problem in the report.
+
+    ``told`` is called after each payload file with the bytes that are checked; what it raises
+    ends the check."""
     report = VerifyReport(path=path, capture_id=_capture_id(path))
     try:
-        _verify(path, report)
+        _verify(path, report, told)
     except OSError as exc:  # a folder of a failing disk that cannot be listed
         report.problems.append(VerifyProblem("unreadable", f"cannot read it: {exc}"))
     return report
 
 
-def _verify(path: Path, report: VerifyReport) -> None:
+def _verify(path: Path, report: VerifyReport, told: Callable[[int], None] | None) -> None:
     if not (path / "bagit.txt").is_file():
         report.problems.append(VerifyProblem("format", "bagit.txt is missing: not a BagIt bag"))
         return
@@ -89,6 +92,8 @@ def _verify(path: Path, report: VerifyReport) -> None:
             continue
         listed.add(relpath)
         _check_file(path, relpath, expected, report, count=True)
+        if told is not None:
+            told(report.bytes)
 
     data = path / "data"
     if data.is_dir():

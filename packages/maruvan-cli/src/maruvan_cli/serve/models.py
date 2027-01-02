@@ -45,7 +45,8 @@ class Failure(Document):
     code: str = Field(
         description="What went wrong, for the pages to say in the language of the user: the "
         "error class of a job, or not_found, invalid_request, unauthorized, project_exists, "
-        "job_open, file_changed, busy."
+        "job_open, file_changed, busy, unknown_file, empty_file, bad_list, no_links, bad_file, "
+        "no_space, too_many_files."
     )
     message: str = Field(description="The details, in English.")
     exit_code: int | None = Field(
@@ -202,6 +203,79 @@ class Batch(Document):
     state: Literal["running", "done"]
     started_at: str
     links: list[BatchLink]
+
+
+# --- files that were dropped on the page (FR-UI-14) ------------------------------------
+
+
+class UploadFile(Body):
+    name: str = Field(min_length=1, max_length=1000)
+    bytes: int = Field(ge=0)
+
+
+class UploadsRequest(Body):
+    """Files that the page has, before it sends one of them."""
+
+    files: list[UploadFile] = Field(min_length=1, description="At most 500.")
+
+
+class Upload(Document):
+    upload_id: str
+    name: str
+    bytes: int
+    kind: Literal["links", "archive", "package"] | None = Field(
+        description="What it is for, by its name: a list of links, a web archive or a package of "
+        "Maruvan. None: Maruvan does not take it."
+    )
+    state: Literal["waiting", "receiving", "ready", "failed", "used"] = Field(
+        description="waiting: for its content. ready: to be imported. used: imported, or a list "
+        "that gave its links."
+    )
+    error: Failure | None
+    links: list[str] | None = Field(description="Those of a list, each of them once.")
+
+
+class Uploads(Document):
+    files: list[Upload]
+    needed: int = Field(
+        description="Bytes that the disk needs for a moment to import all of them: for the copies "
+        "and for what is made from them."
+    )
+    free: int = Field(description="Bytes that are free above the reserve.")
+    fits: bool
+
+
+class ImportRequest(Body):
+    upload_ids: list[str] = Field(min_length=1, description="At most 500.")
+    together: bool = Field(
+        default=False,
+        description="All web archives as one project: the files of one crawl. Otherwise each of "
+        "them is a project.",
+    )
+
+
+class ImportItem(Document):
+    """A project made from web archives, or a package."""
+
+    names: list[str] = Field(description="The files.")
+    kind: Literal["archive", "package"]
+    state: Literal["waiting", "running", "done", "failed", "cancelled"]
+    phase: Literal["copying", "checking"] | None = Field(description="Of a package.")
+    done: int = Field(description="Bytes of the phase.")
+    total: int
+    error: Failure | None
+    project: KnownProject | None
+    new_project: bool
+    present: bool = Field(description="The storage had this capture already.")
+    capture_id: str | None = Field(description="Of a package.")
+    job_id: str | None = Field(description="The capture that reads the web archives.")
+    warnings: list[str] = Field(description="In English.")
+
+
+class Import(Document):
+    import_id: str
+    state: Literal["running", "done"]
+    items: list[ImportItem]
 
 
 class Strategy(Document):
@@ -1935,6 +2009,10 @@ class ProjectDetail(Project):
     captures: list[Capture]
     unfinished: UnfinishedCapture | None
     job: Job | None
+    dropped: str | None = Field(
+        description="The name of the file that was dropped on the page and is imported already, "
+        "so the project cannot be saved again. Empty for several files."
+    )
 
 
 class ProjectText(Document):

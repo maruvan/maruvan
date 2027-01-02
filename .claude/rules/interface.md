@@ -64,6 +64,13 @@ commands for each policy among the strategies that work without a login and a mi
 has masked. `detect.batch` comes at most once a second, because the page reads the whole table after it. Tests in
 `tests/test_serve_batches.py` and `tests/test_ui_batch.py`.
 
+Dropped files (FR-UI-14, ADR-0073) are `uploads.py`: a page names them, sends each as the body of `PUT /uploads/{id}` (`file=True`
+of a `Route`, the only body that is not read before the token is checked) and asks for the import. A list gives its links and is
+gone, a web archive moves into `.dropped/` of a new project, whose capture is a usual job, and a package goes through
+`import_package`. All copies are in `.upload-…` of the storage until then, and every way out has to delete them: `nothing_left` of
+`tests/test_serve_uploads.py` looks. A message must not name the folder of the copy (`_named`). Tests in the same file and in
+`tests/test_ui_drop.py`, which drops files as the system does (`Input.dispatchDragEvent`).
+
 ## Viewers
 
 `opened.py` keeps the captures that a viewer has open (`Opened`, the last four) and has
@@ -157,6 +164,9 @@ also of one in a list (`FromList`). What the page makes of links without React i
 (`ui/tests/links.test.ts`); `src/batch.ts` keeps what the user chose and makes the projects, one after another,
 apart from the screen, so both go on behind another one. A key of a text must not end in `_one`, `_other` and the
 like unless it is a plural form.
+
+`src/drop.ts` has the dropped files apart from a screen too, and `src/components/drop.tsx` the area over the page and the cards of
+`Save.tsx`. The files are announced again at **Import**, so an upload that the server has forgotten does no harm.
 
 `Search.tsx` is the search, `src/components/quick.tsx` the quick command `Ctrl/Cmd+K`; every text is
 in `src/locales/`, one file for each of the five languages (raw text in JSX is a lint error),

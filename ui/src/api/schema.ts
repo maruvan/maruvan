@@ -298,7 +298,7 @@ export interface FacetValue {
 }
 
 export interface Failure {
-  /** What went wrong, for the pages to say in the language of the user: the error class of a job, or not_found, invalid_request, unauthorized, project_exists, job_open, file_changed, busy. */
+  /** What went wrong, for the pages to say in the language of the user: the error class of a job, or not_found, invalid_request, unauthorized, project_exists, job_open, file_changed, busy, unknown_file, empty_file, bad_list, no_links, bad_file, no_space, too_many_files. */
   code: string;
   /** The details, in English. */
   message: string;
@@ -657,6 +657,42 @@ export interface FilesAbout {
 export interface FilesAway {
   capture_id: string;
   files: number;
+}
+
+export interface Import {
+  import_id: string;
+  state: "running" | "done";
+  items: ImportItem[];
+}
+
+export interface ImportItem {
+  /** The files. */
+  names: string[];
+  kind: "archive" | "package";
+  state: "waiting" | "running" | "done" | "failed" | "cancelled";
+  /** Of a package. */
+  phase: "copying" | "checking" | null;
+  /** Bytes of the phase. */
+  done: number;
+  total: number;
+  error: Failure | null;
+  project: KnownProject | null;
+  new_project: boolean;
+  /** The storage had this capture already. */
+  present: boolean;
+  /** Of a package. */
+  capture_id: string | null;
+  /** The capture that reads the web archives. */
+  job_id: string | null;
+  /** In English. */
+  warnings: string[];
+}
+
+export interface ImportRequest {
+  /** At most 500. */
+  upload_ids: string[];
+  /** All web archives as one project: the files of one crawl. Otherwise each of them is a project. */
+  together?: boolean;
 }
 
 export interface Integrity {
@@ -1157,6 +1193,8 @@ export interface ProjectDetail {
   captures: Capture[];
   unfinished: UnfinishedCapture | null;
   job: Job | null;
+  /** The name of the file that was dropped on the page and is imported already, so the project cannot be saved again. Empty for several files. */
+  dropped: string | null;
 }
 
 export interface ProjectItem {
@@ -1564,6 +1602,38 @@ export interface UnfinishedCapture {
   started_at: string | null;
 }
 
+export interface Upload {
+  upload_id: string;
+  name: string;
+  bytes: number;
+  /** What it is for, by its name: a list of links, a web archive or a package of Maruvan. None: Maruvan does not take it. */
+  kind: "links" | "archive" | "package" | null;
+  /** waiting: for its content. ready: to be imported. used: imported, or a list that gave its links. */
+  state: "waiting" | "receiving" | "ready" | "failed" | "used";
+  error: Failure | null;
+  /** Those of a list, each of them once. */
+  links: string[] | null;
+}
+
+export interface UploadFile {
+  name: string;
+  bytes: number;
+}
+
+export interface Uploads {
+  files: Upload[];
+  /** Bytes that the disk needs for a moment to import all of them: for the copies and for what is made from them. */
+  needed: number;
+  /** Bytes that are free above the reserve. */
+  free: number;
+  fits: boolean;
+}
+
+export interface UploadsRequest {
+  /** At most 500. */
+  files: UploadFile[];
+}
+
 export interface Usage {
   storage: string;
   counted_at: string;
@@ -1894,6 +1964,12 @@ export const OPERATIONS = {
   get_batch: ["GET", "/batches/{batch_id}"],
   cancel_batch: ["DELETE", "/batches/{batch_id}"],
   detect_again: ["POST", "/batches/{batch_id}/again"],
+  announce_files: ["POST", "/uploads"],
+  receive_file: ["PUT", "/uploads/{upload_id}"],
+  remove_file: ["DELETE", "/uploads/{upload_id}"],
+  import_files: ["POST", "/imports"],
+  get_import: ["GET", "/imports/{import_id}"],
+  cancel_import: ["DELETE", "/imports/{import_id}"],
   strategies: ["GET", "/strategies"],
   templates: ["GET", "/templates"],
   collections: ["GET", "/collections"],
@@ -1989,6 +2065,18 @@ export interface Operations {
   cancel_batch: { path: { batch_id: string }; query: undefined; body: undefined; answer: Batch; };
   /** Recognize some links of a list once more. */
   detect_again: { path: { batch_id: string }; query: undefined; body: AgainRequest; answer: Batch; };
+  /** Name files before they are sent (FR-UI-14): what each of them is for, and whether the disk has room for all. */
+  announce_files: { path: undefined; query: undefined; body: UploadsRequest; answer: Uploads; };
+  /** Send the content of a file. A list of links gives its links and is not kept. */
+  receive_file: { path: { upload_id: string }; query: undefined; body: Blob; answer: Upload; };
+  /** Forget a file that was not imported. */
+  remove_file: { path: { upload_id: string }; query: undefined; body: undefined; answer: Upload; };
+  /** Import files that were sent: web archives as new projects, and packages of Maruvan into theirs. The event ``import.updated`` tells how it goes. */
+  import_files: { path: undefined; query: undefined; body: ImportRequest; answer: Import; };
+  /** An import: what became of each file. */
+  get_import: { path: { import_id: string }; query: undefined; body: undefined; answer: Import; };
+  /** Stop an import. What is imported already stays. */
+  cancel_import: { path: { import_id: string }; query: undefined; body: undefined; answer: Import; };
   /** The installed strategies with the JSON Schemas of their options. */
   strategies: { path: undefined; query: undefined; body: undefined; answer: Strategies; };
   /** The templates for a new project (FR-PRJ-11). One with an error is left out: `maruvan templates list` says what is wrong with it. */

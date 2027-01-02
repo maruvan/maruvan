@@ -13,8 +13,10 @@ import {
 import type { Batch, Detection } from "../api/schema.ts";
 import { useWork } from "../batch.ts";
 import { Button, Problem, Title } from "../components/basic.tsx";
+import { ChooseFiles, Dropped } from "../components/drop.tsx";
 import { JobCard } from "../components/jobs.tsx";
 import { ProjectTable } from "../components/projects.tsx";
+import { changeDropped, takeLinks, useDropped } from "../drop.ts";
 import { useText } from "../i18n.ts";
 import { linksOf, reasonOf, wayOf } from "../links.ts";
 import { Link, navigate, useAddress, withQuery } from "../router.tsx";
@@ -48,6 +50,14 @@ export function Save() {
   useEffect(() => {
     if (given) setLink(given);
   }, [given]);
+  const { lists } = useDropped();
+  useEffect(() => {
+    const links = lists ? takeLinks() : [];
+    if (links.length === 0) return;
+    // behind the links that are not recognized yet
+    setLink((now) => [...(now === given ? [] : [now.trim()]), ...links].filter(Boolean).join("\n"));
+    document.getElementById("link")?.focus();
+  }, [lists, given]);
 
   const start = (url: string, tls_verify = true) => {
     many.reset();
@@ -59,6 +69,7 @@ export function Save() {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const links = linksOf(link);
+    changeDropped({ lists: null });
     if (links.length > 1) {
       many.mutate(link, { onSuccess: ({ batch_id }) => navigate(`/?batch=${batch_id}`) });
     } else if (links[0]) start(links[0]);
@@ -105,6 +116,8 @@ export function Save() {
           {t("save.several")}
         </span>
       </form>
+      <ChooseFiles />
+      <Dropped />
       {detect.isError &&
         (failureOf(detect.error).code === "usage" ? (
           <div className="note bad" role="alert">

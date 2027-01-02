@@ -123,6 +123,38 @@
     "capture_damaged": {
       "title": "Une capture est endommagée",
       "action": "Ses fichiers ont changé après l’enregistrement. Choisissez une autre capture ou restaurez celle-ci à partir d’une copie."
+    },
+    "unknown_file": {
+      "title": "Maruvan n’accepte pas ce fichier ici",
+      "action": "On peut déposer des listes de liens, des archives web (WARC, WACZ) et des paquets de Maruvan. Pour les autres exports, il y a la commande maruvan import."
+    },
+    "empty_file": {
+      "title": "Le fichier est vide",
+      "action": "Son téléchargement n’est peut-être pas terminé. Choisissez un autre fichier."
+    },
+    "bad_list": {
+      "title": "La liste est illisible",
+      "action": "Il faut un texte avec un lien par ligne, un tableau CSV avec une colonne « url » ou des favoris exportés d’un navigateur. L’encodage est UTF-8."
+    },
+    "no_links": {
+      "title": "Le fichier ne contient aucun lien",
+      "action": "Écrivez un lien par ligne ou choisissez un autre fichier."
+    },
+    "bad_file": {
+      "title": "Le fichier ne peut pas être importé",
+      "action": "Il est endommagé ou n’est pas ce que dit son nom. Procurez-vous-le à nouveau ; les détails disent ce qui ne va pas."
+    },
+    "no_space": {
+      "title": "Il n’y a pas assez de place sur le disque",
+      "action": "Libérez de la place ou importez les fichiers en plusieurs fois."
+    },
+    "too_many_files": {
+      "title": "Trop de fichiers",
+      "action": "Importez-les en plusieurs fois, ou mettez-les dans un dossier et utilisez la commande maruvan import."
+    },
+    "file_unreadable": {
+      "title": "Le navigateur ne peut pas lire le fichier",
+      "action": "Il a été modifié, déplacé ou supprimé après votre choix. Choisissez-le à nouveau."
     }
   },
   "type": {
@@ -255,6 +287,41 @@
     "storage": "Stockage",
     "storage_free": "{{free}} libres sur {{total}}",
     "version": "Maruvan {{version}}"
+  },
+  "drop": {
+    "choose": "Choisir des fichiers…",
+    "hint": "Ou déposez-les n’importe où sur la page : listes de liens (TXT, CSV, favoris), archives web (WARC, WACZ) et paquets de Maruvan (ZIP).",
+    "here": "Déposez les fichiers ici",
+    "what": "Listes de liens, archives web (WARC, WACZ) et paquets de Maruvan",
+    "from_lists_one": "{{shown}} lien de {{names}} est dans le champ. Regardez-le et appuyez sur « Reconnaître ».",
+    "from_lists_many": "{{shown}} de liens de {{names}} sont dans le champ. Regardez-les et appuyez sur « Reconnaître ».",
+    "from_lists_other": "{{shown}} liens de {{names}} sont dans le champ. Regardez-les et appuyez sur « Reconnaître ».",
+    "folder": "Un dossier ne peut pas être déposé. Importez-le dans le terminal :",
+    "title": "Fichiers à importer",
+    "kind_archive": "archive web",
+    "kind_package": "paquet de Maruvan",
+    "leave_out": "Retirer",
+    "leave_out_file": "Retirer {{name}}",
+    "archives": "Archives web",
+    "apart": "Un projet pour chaque fichier",
+    "together": "Un seul projet pour tous les fichiers : ce sont les parties d’une même collecte",
+    "no_room": "L’importation a besoin d’environ {{needed}} pendant un moment, et {{free}} sont libres. Libérez de la place ou importez les fichiers en plusieurs fois.",
+    "import": "Importer",
+    "copying": "Copié dans le stockage : {{done}} sur {{total}}",
+    "copying_label": "Copie dans le stockage",
+    "stay": "Gardez cette page ouverte jusqu’à ce que les fichiers soient copiés.",
+    "importing": "Importation",
+    "imported": "Importation terminée",
+    "ready": "Traités : {{done}} sur {{total}}",
+    "close": "Fermer",
+    "waits": "Attend son tour.",
+    "cancelled": "Non importé.",
+    "reading": "Lecture…",
+    "checking": "Vérification des fichiers : {{done}} sur {{total}}",
+    "queued": "Le projet est créé et sa capture est dans la file :",
+    "present": "Le stockage avait déjà cette capture :",
+    "new_project": "Importé comme nouveau projet :",
+    "added": "Importé dans le projet :"
   },
   "unavailable": {
     "none": {
@@ -564,7 +631,9 @@
     "changes_first": "première capture",
     "changes_none": "aucun changement",
     "changes_compare": "comparer",
-    "tab_settings": "Réglages"
+    "tab_settings": "Réglages",
+    "dropped": "Ce projet a été créé à partir de {{name}}, déposé sur la page. La capture contient tout le fichier, sa copie est donc supprimée. Pour l’importer encore une fois, déposez-le à nouveau.",
+    "dropped_files": "Ce projet a été créé à partir de fichiers déposés sur la page. La capture les contient en entier, leurs copies sont donc supprimées. Pour les importer encore une fois, déposez-les à nouveau."
   },
   "changes": {
     "one": "Il n’y a encore qu’une seule capture. Après la suivante, cet onglet montrera ce qui a changé.",

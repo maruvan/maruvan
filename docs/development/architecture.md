@@ -65,6 +65,7 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `plugin_api.py` | The plugin API: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `Normalizer`, `CrawlHook` |
 | `languages.py`, `locales/` | The languages of the interface, the one of a locale, and the translations of texts that the core and the strategies have in English and Russian ([ADR-0048](../adr/0048-interface-languages.md), in Russian) |
 | `package_import.py` | `maruvan import`: packages of another computer, checked and put into the project with their id |
+| `dropped.py` | The copy of a file that was dropped on a page, in the folder of its project: `runner.py` deletes it when a capture has all of it ([ADR-0073](../adr/0073-dropped-files.md), in Russian) |
 | `export.py` | Finding captures and exporting them as WACZ, BagIt ZIP, JSON Lines or CSV; personal data warnings |
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: entities built again from the raw layer by a normalizer (`CaptureReader`), kept beside the package with their ids; every reader finds them through `rebuilt.entities_path` ([ADR-0036](../adr/0036-normalizers.md), in Russian) |
 | `warcindex.py` | `WarcIndex`: the WARC records of a finished capture by URL, for normalizers |
@@ -137,6 +138,7 @@ What ends up in the package: [the capture package](../concepts/capture-package.m
 | `api.py` | What the paths do, without HTTP: the same functions of the core as the commands |
 | `models.py`, `failures.py` | Pydantic models of requests and answers; errors with a code and a message |
 | `detections.py` | Detections in the background, with cancel |
+| `uploads.py` | Files that are dropped on a page: lists of links, web archives and packages, one import at a time ([ADR-0073](../adr/0073-dropped-files.md)) |
 | `events.py` | Server-Sent Events: looks at the catalog and tells the pages what changed |
 | `views.py` | Open captures, each with an origin of its own ([ADR-0038](../adr/0038-local-view.md)) |
 | `opened.py` | The captures that a viewer has open, and the server of their files, on an origin of its own ([ADR-0041](../adr/0041-feed-viewer.md)) |

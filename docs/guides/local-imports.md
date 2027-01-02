@@ -188,6 +188,8 @@ programs such as grab-site split one crawl into many files:
 maruvan import ~/crawls/example.org-2019/
 ```
 
+In the [interface](interface.md#import-files) you can drop the files on the page instead.
+
 Then the archive is like a site that Maruvan crawled itself: open it with `maruvan view`, find its pages with
 `maruvan search`, export it, cite it, keep it checked.
 

@@ -5,6 +5,7 @@ paths:
   - "packages/maruvan-core/src/maruvan_core/joblog.py"
   - "packages/maruvan-core/src/maruvan_core/events.py"
   - "packages/maruvan-core/src/maruvan_core/limits.py"
+  - "packages/maruvan-core/src/maruvan_core/dropped.py"
   - "packages/maruvan-core/src/maruvan_core/diskspace.py"
   - "packages/maruvan-core/src/maruvan_core/writing.py"
   - "packages/maruvan-core/src/maruvan_core/batch.py"
@@ -29,6 +30,10 @@ Core flow of `maruvan run` (direct mode): `runner.py` validates the project, reg
 
 The job log (`joblog.py`, FR-JOB-10) taps the events of the run into `data/logs/maruvan.jsonl` and
 is closed before the package is sealed.
+
+A file that was dropped on a page (`dropped.py`, ADR-0073) lies in `.dropped/` of its project. `_forget_dropped` deletes it after
+a capture that is finished, and only then: an interrupted one, or one that stopped at a limit, goes on with it. Nothing else beside a
+project file may be deleted.
 
 ## Progress and limits
 

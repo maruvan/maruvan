@@ -67,6 +67,7 @@ flowchart TB
 | `plugin_api.py` | API плагинов: `Strategy`, `Detector`, `ResourceCandidate`, `Assessment`, `RunOutput`, `Normalizer`, `CrawlHook` |
 | `languages.py`, `locales/` | Языки интерфейса, язык локали и переводы текстов, которые у ядра и стратегий есть на английском и русском ([ADR-0048](../../adr/0048-interface-languages.md)) |
 | `package_import.py` | `maruvan import`: пакеты с другого компьютера проверяются и попадают в проект с их идентификатором |
+| `dropped.py` | Копия файла, который перетащили на страницу, в папке его проекта: `runner.py` удаляет её, когда в снимке есть всё содержимое ([ADR-0073](../../adr/0073-dropped-files.md)) |
 | `export.py` | Поиск снимков и их экспорт в WACZ, BagIt ZIP, JSON Lines или CSV; предупреждения о персональных данных |
 | `normalize.py`, `rebuilt.py` | `maruvan normalize`: нормализатор строит сущности заново из исходного слоя (`CaptureReader`), они лежат рядом с пакетом с прежними идентификаторами; все читают их через `rebuilt.entities_path` ([ADR-0036](../../adr/0036-normalizers.md)) |
 | `warcindex.py` | `WarcIndex`: записи WARC законченного снимка по адресу, для нормализаторов |
@@ -141,6 +142,7 @@ flowchart TB
 | `api.py` | Что делают пути, без HTTP: те же функции ядра, что у команд |
 | `models.py`, `failures.py` | Модели Pydantic для запросов и ответов; ошибки с кодом и сообщением |
 | `detections.py` | Распознавание в фоне, с отменой |
+| `uploads.py` | Файлы, которые перетащили на страницу: списки ссылок, веб-архивы и пакеты, импорт по одному ([ADR-0073](../../adr/0073-dropped-files.md)) |
 | `events.py` | Server-Sent Events: смотрит на каталог и сообщает страницам, что изменилось |
 | `views.py` | Открытые снимки, у каждого свой origin ([ADR-0038](../../adr/0038-local-view.md)) |
 | `opened.py` | Снимки, открытые в просмотрщике, и сервер их файлов со своим origin ([ADR-0041](../../adr/0041-feed-viewer.md)) |

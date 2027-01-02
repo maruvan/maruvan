@@ -119,6 +119,9 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       again("batch", String(data.batch_id));
       if (data.state === "done") again("detection"); // the card of one of its links
       break;
+    case "import.updated":
+      again("import", String(data.import_id));
+      break;
     case "search.updated":
       client.setQueryData<Pending>(PENDING, {
         captures: Number(data.pending),
@@ -419,6 +422,13 @@ export const useSaved = (id: string, enabled: boolean) =>
     queryFn: () => call("job", { path: { job_id: id }, query: { limit: 1, saved: true } }),
     enabled,
     gcTime: 0,
+  });
+
+export const useImport = (id: string | null) =>
+  useQuery({
+    queryKey: ["import", id],
+    queryFn: () => call("get_import", { path: { import_id: id as string } }),
+    enabled: id !== null,
   });
 
 export const useDetect = () =>

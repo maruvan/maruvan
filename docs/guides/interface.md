@@ -65,8 +65,32 @@ Since 0.7 the field takes many links at once, up to 500.
 **Recognize again** tries the links once more that did not answer. Setting another way for all links also changes
 those for which you chose one yourself.
 
-For a list in a file, for CSV and bookmarks, use the commands: see
-[Lists of links](../reference/cli.md#lists-of-links).
+A list in a file, a CSV table and the bookmarks of a browser can be [dropped on the page](#import-files). For lists
+in the terminal see [Lists of links](../reference/cli.md#lists-of-links).
+
+## Import files
+
+Since 0.7 you can drop files on any screen, or press **Choose files…** on **Save**.
+
+| File | What happens |
+|---|---|
+| A list of links: `.txt`, a `.csv` with a column `url`, bookmarks in `.html` | Its links go into the field **Link**. Look at them, then press **Recognize** |
+| A web archive of another program: `.warc`, `.warc.gz`, `.warc.xz`, `.wacz` | It becomes a project, and its capture goes into the queue |
+| A package of Maruvan from `maruvan export --format bagit`: `.zip` | It is checked and goes into its project, as with [`maruvan import`](../reference/cli.md#maruvan-import) |
+
+Web archives and packages wait in a list until you press **Import**. Several web archives make a project each. Choose
+**One project for all files** when they are parts of one crawl.
+
+A page cannot know where a file is on your disk, so Maruvan copies it into the storage first. Keep the page open until
+the files are copied. An import needs about twice the size of the files for a while: the page says when there is not
+enough space. Maruvan deletes its copy when the capture is finished, and never touches your own file. An interrupted
+capture keeps the copy and goes on from it.
+
+A project made from a dropped file cannot be saved again, because its file is gone: drop the file once more to import
+it again.
+
+Folders, large archives and the exports of other programs, such as Telegram Desktop or Google Takeout, go through the
+terminal: see [Local imports](local-imports.md).
 
 ## Follow the jobs
 

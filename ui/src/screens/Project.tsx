@@ -156,6 +156,7 @@ function Head({ project }: { project: ProjectDetail }) {
   ].filter(Boolean);
   const { job } = project;
   const about = useId();
+  const usedUp = project.dropped !== null;
   const incremental = strategy?.capabilities.includes("incremental") ?? false;
   // an interrupted capture goes on as it was begun
   const changesOnly =
@@ -171,7 +172,7 @@ function Head({ project }: { project: ProjectDetail }) {
     <header className="project">
       <div className="head">
         <Title tab={project.title}>{project.title}</Title>
-        {job === null && (
+        {job === null && !usedUp && (
           <Button kind="main" disabled={action.isPending} onClick={() => save(false)}>
             {t("project.again")}
           </Button>
@@ -196,8 +197,12 @@ function Head({ project }: { project: ProjectDetail }) {
         )}{" "}
         {facts.join(" · ")}
       </p>
-      <ProjectSchedule key={project.project_id} id={project.project_id} changes={incremental} />
-      <ProjectRules key={`${project.project_id} rules`} id={project.project_id} />
+      {!usedUp && (
+        <>
+          <ProjectSchedule key={project.project_id} id={project.project_id} changes={incremental} />
+          <ProjectRules key={`${project.project_id} rules`} id={project.project_id} />
+        </>
+      )}
       {action.isError && <Problem error={action.error} />}
       {job && (
         <section className="card" aria-label={t("jobs.progress")}>
@@ -210,6 +215,13 @@ function Head({ project }: { project: ProjectDetail }) {
           <Waiting job={job} />
           <JobActions job={job} />
         </section>
+      )}
+      {job === null && project.dropped !== null && (
+        <p className="muted">
+          {project.dropped
+            ? t("project.dropped", { name: project.dropped })
+            : t("project.dropped_files")}
+        </p>
       )}
       {job === null && project.unfinished && <p className="note">{t("project.unfinished")}</p>}
     </header>

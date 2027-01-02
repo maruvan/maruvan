@@ -122,6 +122,38 @@
     "capture_damaged": {
       "title": "A capture is damaged",
       "action": "Its files changed after they were saved. Choose another capture, or restore this one from a copy."
+    },
+    "unknown_file": {
+      "title": "Maruvan does not take this file here",
+      "action": "Lists of links, web archives (WARC, WACZ) and packages of Maruvan can be dropped. For other exports there is the command maruvan import."
+    },
+    "empty_file": {
+      "title": "The file is empty",
+      "action": "It may not be downloaded completely. Choose another file."
+    },
+    "bad_list": {
+      "title": "The list cannot be read",
+      "action": "It is a text with a link in each line, a CSV table with a column “url”, or bookmarks that a browser exported. The encoding is UTF-8."
+    },
+    "no_links": {
+      "title": "There are no links in the file",
+      "action": "Write the links one in a line, or choose another file."
+    },
+    "bad_file": {
+      "title": "The file cannot be imported",
+      "action": "It is damaged or not what its name says. Get it once more; the details say what is wrong."
+    },
+    "no_space": {
+      "title": "There is not enough space on the disk",
+      "action": "Free space, or import the files in parts."
+    },
+    "too_many_files": {
+      "title": "Too many files",
+      "action": "Import them in parts, or put them into a folder and use the command maruvan import."
+    },
+    "file_unreadable": {
+      "title": "The browser cannot read the file",
+      "action": "It was changed, moved or deleted after you chose it. Choose it again."
     }
   },
   "type": {
@@ -239,6 +271,40 @@
     "storage": "Storage",
     "storage_free": "{{free}} free of {{total}}",
     "version": "Maruvan {{version}}"
+  },
+  "drop": {
+    "choose": "Choose files…",
+    "hint": "Or drop them anywhere on the page: lists of links (TXT, CSV, bookmarks), web archives (WARC, WACZ) and packages of Maruvan (ZIP).",
+    "here": "Drop the files here",
+    "what": "Lists of links, web archives (WARC, WACZ) and packages of Maruvan",
+    "from_lists_one": "{{shown}} link from {{names}} is in the field. Look at it and press “Recognize”.",
+    "from_lists_other": "{{shown}} links from {{names}} are in the field. Look at them and press “Recognize”.",
+    "folder": "A folder cannot be dropped. Import it in the terminal:",
+    "title": "Files to import",
+    "kind_archive": "web archive",
+    "kind_package": "package of Maruvan",
+    "leave_out": "Leave out",
+    "leave_out_file": "Leave out {{name}}",
+    "archives": "Web archives",
+    "apart": "A project for each file",
+    "together": "One project for all files: they are parts of one crawl",
+    "no_room": "The import needs about {{needed}} for a while, and {{free}} are free. Free space, or import the files in parts.",
+    "import": "Import",
+    "copying": "Copied to the storage: {{done}} of {{total}}",
+    "copying_label": "Copying to the storage",
+    "stay": "Keep this page open until the files are copied.",
+    "importing": "Importing",
+    "imported": "Import finished",
+    "ready": "{{done}} of {{total}} done",
+    "close": "Close",
+    "waits": "Waits for its turn.",
+    "cancelled": "Not imported.",
+    "reading": "Being read…",
+    "checking": "Checking the files: {{done}} of {{total}}",
+    "queued": "The project is made, and its capture is in the queue:",
+    "present": "The storage had this capture already:",
+    "new_project": "Imported as a new project:",
+    "added": "Imported into the project:"
   },
   "unavailable": {
     "none": {
@@ -544,7 +610,9 @@
     "changes_first": "first capture",
     "changes_none": "no changes",
     "changes_compare": "compare",
-    "tab_settings": "Settings"
+    "tab_settings": "Settings",
+    "dropped": "This project was made from {{name}}, which was dropped on the page. The capture has all of the file, so its copy is deleted. To import the file once more, drop it again.",
+    "dropped_files": "This project was made from files that were dropped on the page. The capture has all of them, so their copies are deleted. To import the files once more, drop them again."
   },
   "changes": {
     "one": "There is only one capture so far. After the next one, this tab shows what changed.",

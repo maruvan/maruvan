@@ -94,6 +94,17 @@ def rename_project(
     return Renamed(project_id, collection, old, new, target, external, moved)
 
 
+def free_name(storage: Storage, collection: str, name: str, *, most: int = 60) -> str:
+    """``name`` with a number behind it that no project of the collection has or had."""
+    number = 2
+    while True:
+        free = f"{name[: most - len(str(number)) - 1].rstrip('-')}-{number}"
+        taken = storage.project_dir(collection, free).exists()
+        if not taken and renamed_to(storage, collection, free) is None:
+            return free
+        number += 1
+
+
 def renamed_to(storage: Storage, collection: str, name: str) -> dict[str, Any] | None:
     """What a former name of a project of the collection is now: ``name`` and ``id``."""
     path = storage.root / "collections" / collection / RENAMES
