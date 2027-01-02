@@ -28,21 +28,26 @@ export function Library() {
   const choices = [{ name: "", projects: total }, ...collections];
   return (
     <div className="library">
-      <nav aria-label={t("library.collections")}>
-        <h2>{t("library.collections")}</h2>
-        <ul>
-          {choices.map(({ name, projects: count }) => (
-            <li key={name}>
-              <Link
-                href={`/library${name ? `?${new URLSearchParams({ collection: name })}` : ""}`}
-                aria-current={name === collection ? "page" : undefined}
-              >
-                {name || t("library.all")} <span className="muted">{number(count)}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <div>
+        <nav aria-label={t("library.collections")}>
+          <h2>{t("library.collections")}</h2>
+          <ul>
+            {choices.map(({ name, projects: count }) => (
+              <li key={name}>
+                <Link
+                  href={`/library${name ? `?${new URLSearchParams({ collection: name })}` : ""}`}
+                  aria-current={name === collection ? "page" : undefined}
+                >
+                  {name || t("library.all")} <span className="muted">{number(count)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <p>
+          <Link href="/storage">{t("usage.title")}</Link>
+        </p>
+      </div>
       <div>
         <Title tab={t("library.title")}>{t("library.title")}</Title>
         <input

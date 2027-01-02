@@ -282,8 +282,8 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 - [Imports of the output of wparc and ydiskarc](guides/local-imports.md#output-of-wparc-and-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — done.
 - [Lists of links in the interface](guides/interface.md#save-a-list-of-links) — done.
 - [One bandwidth limit](guides/large-captures.md#leave-some-of-the-line-free) for all captures of the computer (`bandwidth`) — done.
-- A page with the **disk space** that collections, projects and kinds of data take, the
-  screenshots of two captures side by side, and a chart of how many items the captures of a project have.
+- [The disk space](guides/interface.md#see-what-takes-the-space) that collections, projects and kinds of data take, as a page and a command (`maruvan storage usage`) — done.
+- The screenshots of two captures side by side, and a chart of how many items the captures of a project have.
 
 ## 0.8 — desktop app
 

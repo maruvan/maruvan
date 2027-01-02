@@ -1618,6 +1618,78 @@ class Collections(Document):
     collections: list[Collection]
 
 
+# --- the space on the disk -------------------------------------------------------------
+
+
+class UsageRequest(Body):
+    again: bool = Field(
+        default=False, description="Count also when nothing seems to have changed since."
+    )
+
+
+class UsagePart(Document):
+    part: Literal["captures", "trash", "derived", "catalog", "other"] = Field(
+        description="derived: the search index and other data that Maruvan can make again."
+    )
+    bytes: int
+    files: int
+
+
+class UsageKind(Document):
+    kind: Literal["web", "video", "audio", "image", "document", "archive", "data", "other"] = Field(
+        description="What the files of projects are. web: recorded pages and answers of "
+        "servers; data: entities, lists, manifests and logs."
+    )
+    bytes: int
+    files: int
+
+
+class UsageCollection(Document):
+    name: str
+    bytes: int
+    files: int
+
+
+class UsageProject(Document):
+    project_id: str | None
+    listed: bool = Field(description="The catalog has the project, so it has a page.")
+    collection: str
+    name: str
+    title: str
+    bytes: int
+    files: int
+    unfinished: int = Field(description="Bytes of interrupted captures, a part of bytes.")
+
+
+class UsageDisk(Document):
+    free: int
+    total: int
+    reserve: int = Field(description="Captures pause when less than this is free (FR-JOB-09).")
+
+
+class Usage(Document):
+    """Bytes on the disk. A file that captures share counts once, for the first of them."""
+
+    storage: str
+    counted_at: str
+    bytes: int
+    files: int
+    shared: int = Field(description="Bytes that were saved because captures share files.")
+    unread: int = Field(description="Files and folders that could not be looked at.")
+    disk: UsageDisk
+    parts: list[UsagePart]
+    kinds: list[UsageKind] = Field(description="Of the part captures.")
+    collections: list[UsageCollection] = Field(description="The largest first.")
+    projects: list[UsageProject] = Field(description="The largest first.")
+
+
+class StorageUsage(Document):
+    state: Literal["none", "counting", "ready", "failed"]
+    files_seen: int = Field(description="Files counted so far.")
+    error: Failure | None
+    usage: Usage | None = Field(description="The last count, also while a new one runs.")
+
+
 class ProjectDetail(Project):
     description: str | None
     scope: str | None

@@ -252,13 +252,19 @@ def test_fr_imp_08_a_damaged_xz_file_is_kept_too(tmp_path: Path) -> None:
     for bad in (data[:-5000], data[:-5000] + bytes(100) + data[-4900:]):
         (tmp_path / "site.warc.xz").write_bytes(bad)
         result = run(tmp_path, "site.warc.xz")
-        # XZ tells of the damage after it: a record may have wrong bytes, which its digest shows
-        capture = capture_of(result, 5 if "checksums" in str(result.message) else 3)
+        # XZ tells of the damage after it: the last record may have wrong bytes, which its digest
+        # shows, and something behind it that is no record. Whether it does is chance, because
+        # the ids in the file are new in every run
+        wrong = "checksums" in str(result.message)
+        capture = capture_of(result, 5 if wrong else 3)
         assert (capture / "data/raw/warc/site.warc.xz/site.warc.xz").read_bytes() == bad
         found = gzip.decompress((capture / "data/web/archive/site.warc.gz").read_bytes())
-        assert whole.startswith(found) and len(found) > len(whole) // 2
+        pairs = enumerate(zip(whole, found, strict=False))
+        same = next((at for at, (one, other) in pairs if one != other), len(found))
+        assert same > len(whole) // 2 and (wrong or same == len(found))
         assert {f"{SITE}/", f"{SITE}/p9"} <= titles(capture).keys()
-        assert {"reason": "damaged", "count": 1} in coverage(result)["skipped"]
+        reasons = {item["reason"]: item["count"] for item in coverage(result)["skipped"]}
+        assert reasons["damaged"] == 1 or (wrong and reasons["damaged"] == 2)
 
 
 def test_fr_imp_08_an_xz_file_that_wants_all_the_memory(

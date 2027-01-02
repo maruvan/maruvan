@@ -146,7 +146,8 @@ user is in a hurry or says "just do it".
 
 A project is registered in the storage by default (`--storage PATH` or `MARUVAN_STORAGE`
 choose where; pass the same storage to `verify`, `captures` and `export`;
-`maruvan storage show --json` tells which folder it is). Run `maruvan storage use` and
+`maruvan storage show --json` tells which folder it is, `maruvan storage usage --json` what
+takes the space on the disk). Run `maruvan storage use` and
 `maruvan storage move` only when the user asks for it. If the user wants
 the package in a specific folder without the storage, add `--output DIR --no-register` to
 `maruvan run`; then give `verify`, `captures show` and `export` the capture path instead of

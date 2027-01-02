@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from maruvan_core import drafts, errors, feed, package_files
+from maruvan_core import drafts, errors, feed, package_files, usage
 from maruvan_core.languages import LANGUAGES
 from maruvan_core.limits import LIMIT_OPTIONS
 from maruvan_core.registry import discover_strategies
@@ -39,7 +39,8 @@ FORMS = {
 PLURAL = re.compile(r"_(one|few|many|other)$")
 BY_NAME = ("type", "scope", "entities", "state", "capture_status", "phase", "limit", "option",
            "skipped", "error", "feed_kind", "feed_media", "file_type", "medium",
-           "service", "role", "record_type", "level", "kind", "platform", "change")  # fmt: skip
+           "service", "role", "record_type", "level", "kind", "platform", "change",
+           "usage_part", "usage_kind")  # fmt: skip
 """Groups looked up by a name that the server sends."""
 CHOSEN = {f"choice.{name}" for name in ("completeness", "speed", "access", "reliability")}
 
@@ -148,6 +149,8 @@ def test_nfr_i18n_01_names_from_the_server_have_a_text() -> None:
         *(f"{group}.{name}" for group in ("limit", "option") for name in limits),
         *(f"role.{name}" for name in {*roles, *package_files.ROLES.values()}),
         *(f"record_type.{name}" for name in records),
+        *(f"usage_part.{name}" for name in usage.PARTS),
+        *(f"usage_kind.{name}" for name in usage.KINDS),
         *(f"level.{name}" for name in ("warning", "error")),
         *(f"feed_kind.{name}" for name in feed.FILTERS),
         *(f"feed_media.{name}" for name in {*feed.KINDS.values()}),

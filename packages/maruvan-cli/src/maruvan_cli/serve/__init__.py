@@ -35,6 +35,7 @@ from .packages import Packages
 from .searches import Searches
 from .server import InterfaceServer
 from .trees import Trees
+from .usages import Usages
 from .views import Views
 
 log = logging.getLogger(__name__)
@@ -106,6 +107,7 @@ class Interface:
         self.differences = Differences(Storage(root), locate)
         self.histories = Histories(Storage(root))
         self.detections = Detections(self.hub.emit)
+        self.usages = Usages(Storage(root), self.catalog, self.hub)
         self.worker = Worker(root, workers=workers, verify_every=verify_every, report=self._report)
         self._worker_thread = threading.Thread(target=self._work, name="maruvan-worker")
         self.server.hub = self.hub
@@ -124,6 +126,7 @@ class Interface:
             self.differences,
             self.histories,
             self.detections,
+            self.usages,
             workers=workers,
             worker_running=self._worker_running,
             exchange=self.server.exchange,
@@ -158,6 +161,7 @@ class Interface:
             self.worker.stop()
         self.detections.close()
         self.searches.close()
+        self.usages.close()
         self.hub.close()
         if self.server.running:
             self.server.shutdown()

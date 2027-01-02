@@ -54,6 +54,7 @@ from .library import (
     page_projects,
     project_captures,
     project_states,
+    project_titles,
     projects_at,
 )
 from .notifications import (
@@ -107,6 +108,7 @@ __all__ = [
     "page_projects",
     "project_captures",
     "project_states",
+    "project_titles",
     "projects_at",
     "read_notifications",
     "rebuild",

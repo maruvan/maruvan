@@ -669,6 +669,85 @@ label.check {
   max-width: 30rem;
 }
 
+/* Disk space */
+.disk {
+  max-width: 46rem;
+}
+.meter {
+  display: flex;
+  gap: 2px;
+  height: 0.9rem;
+  margin-top: 0.75rem;
+}
+.meter span {
+  flex-basis: 0;
+  border-radius: 2px;
+}
+.meter .storage,
+.dot.storage,
+.share span {
+  background: var(--accent);
+}
+.meter .rest,
+.dot.rest {
+  background: var(--field);
+}
+.meter .free,
+.dot.free {
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--field);
+}
+/* a small storage on a large disk is there too */
+.meter .storage {
+  min-width: 3px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin: 0.75rem 0 0;
+}
+.legend > div {
+  display: block;
+}
+.legend dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.legend dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+}
+/* the bars of all tables have one length for one size of the largest */
+.sizes {
+  max-width: 46rem;
+  table-layout: fixed;
+}
+.sizes .size {
+  width: 8rem;
+}
+.sizes [aria-current] {
+  font-weight: 700;
+}
+.share {
+  display: block;
+  height: 0.4rem;
+  margin-top: 0.3rem;
+}
+.share span {
+  display: block;
+  min-width: 2px;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+}
+
 /* Search */
 .syntax {
   margin: 0.5rem 0 1.5rem;
